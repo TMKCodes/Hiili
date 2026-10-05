@@ -61,9 +61,13 @@ namespace Tomulo {
         constexpr float ShovelRadius = 1.0f;
         constexpr float PickaxeRadius = 0.7f;
         // Putting material down (right click, or hold the right button still): a small mound,
-        // a 0.2 m radius (a few liters). Dumping (G): a pile of what you carry most of, a 0.4 m radius.
+        // a 0.2 m radius (a few liters). Dumping (G): a pile of the selected material whose radius the
+        // player chooses (Z and C), in tenths of a meter so it fits in one byte.
         constexpr float PlaceRadius = 0.2f;
-        constexpr float DumpRadius = 0.4f;
+        constexpr uint8_t MinDumpTenths = 2;
+        constexpr uint8_t MaxDumpTenths = 30;
+        constexpr uint8_t DefaultDumpTenths = 8;
+        constexpr uint8_t DumpTenthsStep = 2;
         // Seconds between scoops while the button is held (clicks queue at the same pace), between
         // puts while the right button is held still, and between dumps while G is held.
         constexpr double ShovelSeconds = 0.2;
@@ -129,6 +133,8 @@ namespace Tomulo {
         bool toolWorks(Tool tool, uint8_t material);
         // Radius of the sphere a tool works on (ShovelRadius or PickaxeRadius above).
         float toolRadius(Tool tool);
+        // Radius in meters of a dump pile of the given size in tenths of a meter (kept within the limits).
+        float dumpRadius(uint8_t tenths);
         float unitsToLiters(uint32_t units);
         // Terrain file that goes with a world file: world.txt -> world.terrain (other names get
         // .terrain appended).

@@ -129,6 +129,7 @@ namespace Tomulo {
                 uint8_t action = 0;
                 Tomulo::Terrain::Tool tool = Tomulo::Terrain::Tool::Shovel;
                 uint8_t material = 0;
+                uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
                 glm::vec3 point = glm::vec3(0.0f);
                 glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
                 Tomulo::Terrain::Edit edit;
@@ -153,6 +154,12 @@ namespace Tomulo {
             std::vector<uint32_t> bagGlyphIds;
             // Position readout in the top right corner.
             std::vector<uint32_t> coordGlyphIds;
+            // The material right click and G put down (Tab changes it): soil, clay or rock.
+            uint8_t selectedMaterial = Tomulo::Terrain::Soil;
+            // Radius of a G dump pile in tenths of a meter (Z smaller, C larger).
+            uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
+            // Frame behind the selected carried-material counter.
+            uint32_t counterFrameId = 0;
             // The carried counters blink while the bag is full and we try to dig.
             double counterBlinkUntil = 0.0;
             // Dig feel: camera shake, tool swing, held tool, aim marker, HUD counters.

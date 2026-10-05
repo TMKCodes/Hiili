@@ -143,6 +143,9 @@ namespace Tomulo {
         float toolRadius(Tool tool) {
             return tool == Tool::Pickaxe ? PickaxeRadius : ShovelRadius;
         }
+        float dumpRadius(uint8_t tenths) {
+            return static_cast<float>(std::clamp(tenths, MinDumpTenths, MaxDumpTenths)) * 0.1f;
+        }
         float unitsToLiters(uint32_t units) {
             return units * LitersPerVoxel / FullFill;
         }

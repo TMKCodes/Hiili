@@ -348,6 +348,7 @@ namespace Tomulo {
             w.u8(message.material);
             w.vec3(message.point);
             w.vec3(message.normal);
+            w.u8(message.dumpTenths);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, TerrainRequestMessage& message) {
@@ -359,7 +360,9 @@ namespace Tomulo {
             message.material = r.u8();
             message.point = r.vec3();
             message.normal = r.vec3();
-            return finish(r) && message.action <= TerrainRequestMessage::Dump && message.material < Tomulo::Terrain::MaterialCount;
+            message.dumpTenths = r.u8();
+            return finish(r) && message.action <= TerrainRequestMessage::Dump && message.material < Tomulo::Terrain::MaterialCount
+                && message.dumpTenths >= Tomulo::Terrain::MinDumpTenths && message.dumpTenths <= Tomulo::Terrain::MaxDumpTenths;
         }
         std::vector<uint8_t> encode(const TerrainEditMessage& message) {
             Writer w = begin(MessageType::TerrainEdit);

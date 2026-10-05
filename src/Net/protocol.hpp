@@ -28,7 +28,7 @@ namespace Tomulo {
     //   RemoveRequest  client -> server  reliable    requestId u32, objectId u32
     //   Rejected       server -> client  reliable    requestId u32, result u8 (Building::Result)
     //   TerrainRequest client -> server  reliable    requestId u32, action u8 (0 dig, 1 place), tool u8,
-    //                                                material u8, point vec3, normal vec3
+    //                                                material u8, point vec3, normal vec3, dumpTenths u8
     //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
     //                                                material u8, center vec3, count u16,
     //                                                count x (voxel index u64, fill u8, material u8)
@@ -48,7 +48,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 7;
+        constexpr uint16_t ProtocolVersion = 8;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -151,7 +151,7 @@ namespace Tomulo {
         struct TerrainRequestMessage {
             static constexpr uint8_t Dig = 0;
             static constexpr uint8_t Place = 1;
-            // Puts a pile (DumpRadius) of any carried material, with either tool.
+            // Puts a pile (dumpTenths) of any carried material, with either tool.
             static constexpr uint8_t Dump = 2;
             uint32_t requestId = 0;
             uint8_t action = Dig;
@@ -160,6 +160,8 @@ namespace Tomulo {
             uint8_t material = Tomulo::Terrain::Soil;
             glm::vec3 point = glm::vec3(0.0f);
             glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            // Radius of a Dump pile in tenths of a meter (MinDumpTenths to MaxDumpTenths).
+            uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
         };
         struct TerrainEditMessage {
             uint32_t requestId = 0;

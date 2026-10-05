@@ -430,16 +430,15 @@ namespace Tomulo {
                 return;
             }
         } else {
-            // The shovel places soil or clay, the pickaxe sets stone; a dump puts down anything.
+            // Either tool puts down any carried material: the player chooses which.
             uint8_t material = request.material;
             bool dump = request.action == Net::TerrainRequestMessage::Dump;
-            bool matches = material != Terrain::Air && (dump || (tool == Terrain::Tool::Pickaxe ? material == Terrain::Rock : (material == Terrain::Soil || material == Terrain::Clay)));
-            if (!matches) {
+            if (material == Terrain::Air || material >= Terrain::MaterialCount) {
                 reject(player, request.requestId, Building::Result::WrongTool);
                 return;
             }
             uint32_t available = player.inventory.units[material];
-            if (available == 0 || !terrain.place(material, dump ? Terrain::DumpRadius : Terrain::PlaceRadius, point, normal, available, edit)) {
+            if (available == 0 || !terrain.place(material, dump ? Terrain::dumpRadius(request.dumpTenths) : Terrain::PlaceRadius, point, normal, available, edit)) {
                 reject(player, request.requestId, Building::Result::NothingToPlace);
                 return;
             }

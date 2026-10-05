@@ -64,7 +64,7 @@ namespace Tomulo {
             // Dig or place terrain (see Net::TerrainRequestMessage), answered with a TerrainEdit event
             // for everyone (carrying our request id) and an Inventory event for us, or a Rejected
             // event. Returns the request id (the same sequence as build requests).
-            uint32_t sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal);
+            uint32_t sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths);
             std::vector<WorldEvent> takeWorldEvents();
             // Our player's state in the newest snapshot, once per snapshot: the sequence of the last
             // input the server applied and the resulting transform. False if nothing new arrived.

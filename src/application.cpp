@@ -25,7 +25,7 @@ namespace Tomulo {
     static const char* FontMaterial = "textures/hud_font.png";
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?";
     static const size_t HudMessageGlyphs = 64;
-    static const size_t HudBagGlyphs = 24;
+    static const size_t HudBagGlyphs = 40;
     static const size_t HudCoordGlyphs = 24;
 
     // Euler angles (degrees, Transform order: yaw Y, then pitch X, then roll Z) of a rotation matrix.
@@ -214,7 +214,7 @@ namespace Tomulo {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
         }
         std::cout << "). Left click: place / use, right click: pick up (hand) or knock down (hammer), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation." << std::endl;
-        std::cout << "Shovel: hold left button to dig soil and clay, right click (or hold the right button still) puts soil (or clay) back. Pickaxe: hold left button to break rock (or anything), right click sets stone. Hold G to dump big piles of what you carry most of. You carry up to "
+        std::cout << "Shovel: hold left button to dig soil and clay, right click (or hold the right button still) puts the chosen material back. Pickaxe: hold left button to break rock (or anything). Tab picks which carried material right click and G put down (with either tool), Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
         while(!renderer->shouldClose()) {
@@ -661,6 +661,42 @@ namespace Tomulo {
                 changed = true;
             }
         }
+        // Tab picks which carried material right click and G put down.
+        if (cameraController->keyPressed(GLFW_KEY_TAB)) {
+            Tomulo::Terrain::Inventory carrying = carried();
+            // The next material you actually carry (or just the next one if you carry nothing).
+            const int kinds = Tomulo::Terrain::MaterialCount - 1;
+            uint8_t next = selectedMaterial;
+            for (int step = 1; step <= kinds; step++) {
+                uint8_t candidate = static_cast<uint8_t>(1 + (selectedMaterial - 1 + step) % kinds);
+                if (carrying.units[candidate] > 0) {
+                    next = candidate;
+                    break;
+                }
+            }
+            if (next == selectedMaterial && carrying.total() == 0) {
+                next = static_cast<uint8_t>(1 + selectedMaterial % kinds);
+            }
+            selectedMaterial = next;
+            showMessage(std::string("Putting down: ") + Tomulo::Terrain::carriedName(selectedMaterial));
+        }
+        // Z and C make the G dump pile smaller and larger.
+        {
+            int tenths = dumpTenths;
+            if (cameraController->keyPressed(GLFW_KEY_Z)) {
+                tenths -= Tomulo::Terrain::DumpTenthsStep;
+            }
+            if (cameraController->keyPressed(GLFW_KEY_C)) {
+                tenths += Tomulo::Terrain::DumpTenthsStep;
+            }
+            tenths = std::clamp<int>(tenths, Tomulo::Terrain::MinDumpTenths, Tomulo::Terrain::MaxDumpTenths);
+            if (tenths != dumpTenths) {
+                dumpTenths = static_cast<uint8_t>(tenths);
+                std::ostringstream text;
+                text << "Dump size: " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " m radius";
+                showMessage(text.str());
+            }
+        }
         if (cameraController->keyPressed(GLFW_KEY_BACKSPACE)) {
             placeRotation = glm::vec3(0.0f);
             changed = true;
@@ -1042,6 +1078,15 @@ namespace Tomulo {
             }
             hudCounters.push_back(counter);
         }
+        // Marks which carried material right click and G put down.
+        {
+            Tomulo::GameObject& frame = scene->addObject("hud:counterframe", nullptr, nullptr);
+            frame.modelName = HudQuadModel;
+            frame.materialName = HudSelectedMaterial;
+            frame.solid = false;
+            bindRenderResources(frame);
+            counterFrameId = frame.id;
+        }
         // Text lines (how full the bag is, messages): one quad per character, hidden when unused.
         for (size_t i = 0; i < HudMessageGlyphs + HudBagGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:glyph", nullptr, nullptr);
@@ -1096,9 +1141,28 @@ namespace Tomulo {
             glm::vec3 eye = camera->getPosition();
             double now = glfwGetTime();
             bool blinkOff = now < counterBlinkUntil && std::fmod(now, 0.3) < 0.15;
+            // Something to put down is always selected: when the chosen material runs out (or the
+            // first one arrives) the one carried most takes over.
+            if (carrying.units[selectedMaterial] == 0 && carrying.total() > 0) {
+                for (uint8_t m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                    if (carrying.units[m] > carrying.units[selectedMaterial]) {
+                        selectedMaterial = m;
+                    }
+                }
+            }
             for (size_t c = 0; c < hudCounters.size(); c++) {
                 const HudCounter& counter = hudCounters[c];
                 glm::vec3 groupLeft = rowLeft + right * (static_cast<float>(c) * (groupWidth + groupGap));
+                if (counter.material == selectedMaterial) {
+                    if (Tomulo::GameObject* frame = scene->findById(counterFrameId)) {
+                        // A little behind the digits, scaled up to look the same size.
+                        float behind = 0.003f;
+                        float scale = (distance + behind) / distance;
+                        glm::vec3 groupCenter = groupLeft + right * (groupWidth * 0.5f) + front * behind;
+                        frame->transform = Tomulo::Transform(groupCenter, eulerYXZ(facing), glm::vec3((groupWidth + slotSize * 0.2f) * scale, digitHeight * 1.5f * scale, 1.0f));
+                        frame->snap();
+                    }
+                }
                 if (Tomulo::GameObject* icon = scene->findById(counter.iconId)) {
                     glm::mat3 tilt = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3(1.0f, 0.0f, 0.0f)));
                     glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(40.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
@@ -1165,7 +1229,8 @@ namespace Tomulo {
             float bagHeight = slotSize * 0.5f + gap + digitHeight + slotSize * 0.14f + glyphHeight * 0.5f;
             std::ostringstream bag;
             bag << "BAG " << std::lround(Tomulo::Terrain::unitsToLiters(carrying.total())) << " / "
-                << std::lround(Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity)) << " L";
+                << std::lround(Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity)) << " L   DUMP "
+                << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M";
             layoutLine(bagGlyphIds, bag.str(), bagHeight);
             layoutLine(glyphIds, hudMessage, bagHeight + glyphHeight * 1.25f);
         }
@@ -1359,7 +1424,7 @@ namespace Tomulo {
                 if (capacityLeft == 0) {
                     counterBlinkUntil = glfwGetTime() + 1.5;
                     showMessage("Bag full (" + std::to_string(std::lround(Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity)))
-                                + " L): hold G to dump it or right click to put it down");
+                                + " L): hold G or right click to put some down (Tab picks what)");
                 } else if (tool == Tomulo::Terrain::Tool::Shovel && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Rock) {
                     showMessage("Rock is too hard for the shovel: use the pickaxe (7)");
                 } else {
@@ -1369,24 +1434,15 @@ namespace Tomulo {
             }
         } else {
             bool dump = action == Net::TerrainRequestMessage::Dump;
-            if (dump) {
-                // A dump puts down what we carry most of.
-                material = Tomulo::Terrain::Soil;
-                for (uint8_t m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-                    if (carrying.units[m] > carrying.units[material]) {
-                        material = m;
-                    }
-                }
-            } else {
-                material = tool == Tomulo::Terrain::Tool::Pickaxe ? static_cast<uint8_t>(Tomulo::Terrain::Rock)
-                           : carrying.units[Tomulo::Terrain::Soil] > 0 ? static_cast<uint8_t>(Tomulo::Terrain::Soil) : static_cast<uint8_t>(Tomulo::Terrain::Clay);
-            }
+            // Both put down the material chosen with Tab, with either tool.
+            material = selectedMaterial;
             uint32_t available = carrying.units[material];
             if (available == 0) {
-                showMessage(dump ? "Nothing to dump: dig first" : tool == Tomulo::Terrain::Tool::Pickaxe ? "No stone to set: break some rock first" : "Nothing to put down: dig first");
+                showMessage(carrying.total() == 0 ? std::string("Nothing to put down: dig first")
+                                                  : std::string("No ") + Tomulo::Terrain::carriedName(material) + " to put down: press Tab to pick another material");
                 return false;
             }
-            if (!terrain.place(material, dump ? Tomulo::Terrain::DumpRadius : Tomulo::Terrain::PlaceRadius, hit.point, hit.normal, available, edit)) {
+            if (!terrain.place(material, dump ? Tomulo::Terrain::dumpRadius(dumpTenths) : Tomulo::Terrain::PlaceRadius, hit.point, hit.normal, available, edit)) {
                 showMessage("No room to put it here");
                 return false;
             }
@@ -1395,10 +1451,11 @@ namespace Tomulo {
         if (net) {
             // Shown right away; the server's answer replaces it (applyTerrainEdit) or takes it back.
             PendingTerrainEdit pending;
-            pending.requestId = net->sendTerrain(action, tool, material, hit.point, hit.normal);
+            pending.requestId = net->sendTerrain(action, tool, material, hit.point, hit.normal, dumpTenths);
             pending.action = action;
             pending.tool = tool;
             pending.material = material;
+            pending.dumpTenths = dumpTenths;
             pending.point = hit.point;
             pending.normal = hit.normal;
             pending.edit = edit;
@@ -1450,7 +1507,7 @@ namespace Tomulo {
                 uint32_t capacityLeft = Tomulo::Terrain::CarryCapacity - std::min(Tomulo::Terrain::CarryCapacity, carrying.total());
                 terrain.dig(pending.tool, pending.point, pending.normal, capacityLeft, pending.edit);
             } else {
-                terrain.place(pending.material, pending.action == Net::TerrainRequestMessage::Dump ? Tomulo::Terrain::DumpRadius : Tomulo::Terrain::PlaceRadius, pending.point, pending.normal, carrying.units[pending.material], pending.edit);
+                terrain.place(pending.material, pending.action == Net::TerrainRequestMessage::Dump ? Tomulo::Terrain::dumpRadius(pending.dumpTenths) : Tomulo::Terrain::PlaceRadius, pending.point, pending.normal, carrying.units[pending.material], pending.edit);
             }
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
                 carrying.units[m] = static_cast<uint32_t>(std::max<int64_t>(0, static_cast<int64_t>(carrying.units[m]) + pending.edit.units[m]));
