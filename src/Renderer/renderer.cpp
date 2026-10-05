@@ -84,7 +84,13 @@ namespace Tomulo {
             createInfo.pNext = nullptr;
         }
 
-        if(vkCreateInstance(&createInfo, nullptr, &instance) != VK_SUCCESS) {
+        VkResult result = vkCreateInstance(&createInfo, nullptr, &instance);
+        if (result != VK_SUCCESS) {
+            std::cerr << "vkCreateInstance failed: " << result << "\n";
+            // -9  VK_ERROR_INCOMPATIBLE_DRIVER
+            // -6  VK_ERROR_LAYER_NOT_PRESENT
+            // -7  VK_ERROR_EXTENSION_NOT_PRESENT
+            // -3  VK_ERROR_INITIALIZATION_FAILED
             throw std::runtime_error("Failed to create instance!");
         }
     }
