@@ -14,12 +14,12 @@ namespace Tomulo {
         indexBuffer = new Tomulo::Buffer(device, bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         copyBuffer();
 
-        vkDestroyBuffer(device->logical(), stagingBuffer->getBuffer(), nullptr);
-        vkFreeMemory(device->logical(), stagingBuffer->getMemory(), nullptr);
+        // The staging buffer is only needed for the copy, so release it right away.
+        delete stagingBuffer;
+        stagingBuffer = nullptr;
     }
     IndexBuffer::~IndexBuffer() {
         delete indexBuffer;
-        delete stagingBuffer;
     }
     VkBuffer IndexBuffer::get() {
         return indexBuffer->getBuffer();

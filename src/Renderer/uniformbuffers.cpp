@@ -10,8 +10,7 @@ namespace Tomulo {
     }
     UniformBuffers::~UniformBuffers() {
         for(size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
-            vkDestroyBuffer(device->logical(), uniformBuffers[i]->getBuffer(), nullptr);
-            vkFreeMemory(device->logical(), uniformBuffers[i]->getMemory(), nullptr);
+            delete uniformBuffers[i];
         }
     }
     VkBuffer UniformBuffers::get(uint32_t currentFrame) {

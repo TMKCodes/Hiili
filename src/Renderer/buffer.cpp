@@ -28,6 +28,7 @@ namespace Tomulo {
     }
     Buffer::~Buffer() {
         vkDestroyBuffer(device->logical(), buffer, nullptr);
+        vkFreeMemory(device->logical(), bufferMemory, nullptr);
     }
     VkBuffer Buffer::getBuffer() {
         return buffer;
