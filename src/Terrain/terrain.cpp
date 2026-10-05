@@ -1151,6 +1151,17 @@ namespace Tomulo {
                     }
                 }
                 if (!fed) {
+                    // Ground water: a hole below the level of the lake close to it (within 20 m) fills from the ground.
+                    const float px = OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize;
+                    const float pz = OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize;
+                    static const float directions[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}};
+                    for (int d = 0; d < 8 && !fed; d++) {
+                        for (float distance = 1.0f; distance <= 20.0f && !fed; distance += distance < 6.0f ? 1.0f : 2.5f) {
+                            fed = waterLevelAt(px + directions[d][0] * distance, pz + directions[d][1] * distance) > -1.0e8f;
+                        }
+                    }
+                }
+                if (!fed) {
                     continue;
                 }
                 edit.center = voxelCenter(x, y, z);
@@ -1252,6 +1263,17 @@ namespace Tomulo {
                     bool downhill[4];
                     int targetCount = 0;
                     int drops = 0;
+                    // Where the ground ends under a column (in 1/255 voxels), looking a few voxels down from layer y.
+                    auto groundTop = [&](int gx, int gz) {
+                        for (int yy = y - 1; yy >= std::max(0, y - 4); yy--) {
+                            Voxel v = read(gx, yy, gz);
+                            if (v.fill > 0 && v.material != Water) {
+                                return yy * static_cast<int>(FullFill) + static_cast<int>(v.fill);
+                            }
+                        }
+                        return (y - 4) * static_cast<int>(FullFill);
+                    };
+                    const int hereTop = groundTop(x, z);
                     for (int k = 0; k < 4; k++) {
                         int nx = x + offsets[k][0], nz = z + offsets[k][1];
                         if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ) {
@@ -1265,6 +1287,8 @@ namespace Tomulo {
                         if (y > 0) {
                             Voxel under = read(nx, y - 1, nz);
                             drop = under.fill == 0 || (under.material == Water && under.fill < FullFill);
+                            // Or the ground there is lower than here (a slope): the water runs down it.
+                            drop = drop || groundTop(nx, nz) + 40 < hereTop;
                         }
                         if (drop ? side.fill < fill : side.fill + FlowSlack < fill) {
                             targets[targetCount] = k;
@@ -1293,6 +1317,15 @@ namespace Tomulo {
                         fill -= move;
                         change(i, Voxel{static_cast<uint8_t>(fill), Water}, edit);
                         moved = true;
+                    }
+                }
+                if (!moved && fill > 0 && fill <= 24 && y > 0) {
+                    // A last thin film on the ground soaks in.
+                    Voxel under = read(x, y - 1, z);
+                    if (under.fill >= FullFill && under.material != Water) {
+                        change(i, Voxel{0, Air}, edit);
+                        moved = true;
+                        fill = 0;
                     }
                 }
                 if (moved) {
