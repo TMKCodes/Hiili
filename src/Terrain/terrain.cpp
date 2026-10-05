@@ -206,7 +206,28 @@ namespace Tomulo {
                 const int32_t dx = directions[rnd(3, 0) % 4][0];
                 const int32_t dz = directions[rnd(3, 0) % 4][1];
                 const int32_t surface = makeColumn(ax, az, seed).surface;
-                const int32_t floorY = floorDiv(surface - 16000, 500) * 500;
+                // Deep enough that the ground stays over every room (3 m of rock over the tallest room), however the
+                // hills lie over the dungeon: a room under a dip would open to the sky. The entrance falls 2 mm per 5 mm
+                // along, so a deeper dungeon has a longer entrance (which moves the rooms further out).
+                auto floorFor = [&](int32_t length) {
+                    int32_t lowest = surface;
+                    for (int32_t u = 0; u <= length + 141000; u += 12000) {
+                        for (int32_t v = -72000; v <= 72000; v += 12000) {
+                            lowest = std::min(lowest, makeColumn(ax + u * dx - v * dz, az + u * dz + v * dx, seed).surface);
+                        }
+                    }
+                    return floorDiv(std::min(surface - 16000, lowest - 11000), 500) * 500;
+                };
+                int32_t floorY = floorFor(RampLengthMm);
+                int32_t rampLength = (surface - floorY) * 5 / 2;
+                if (rampLength > RampLengthMm) {
+                    // Deeper: look again over the longer layout.
+                    floorY = std::min(floorY, floorFor(rampLength));
+                    rampLength = (surface - floorY) * 5 / 2;
+                }
+                if (surface - floorY > 40000) {
+                    return nullptr;
+                }
                 auto dungeon = std::make_unique<Dungeon>();
                 // A box in the dungeon's own axes: u runs along the entrance, v to its side.
                 auto box = [&](int32_t u0, int32_t u1, int32_t v0, int32_t v1, int32_t y0, int32_t y1, uint8_t kind) {
@@ -223,16 +244,16 @@ namespace Tomulo {
                     dungeon->shapes.push_back(shape);
                 };
                 // The entrance: from the surface down to the floor of the rooms.
-                box(0, RampLengthMm, -1500, 1500, floorY, surface + RampHeadroomMm, ShapeRamp);
+                box(0, rampLength, -1500, 1500, floorY, surface + RampHeadroomMm, ShapeRamp);
                 Shape& ramp = dungeon->shapes.back();
                 ramp.rx = ax;
                 ramp.rz = az;
                 ramp.dx = dx;
                 ramp.dz = dz;
                 // Its floor ends exactly at the floor of the rooms (and starts at or just under the surface).
-                ramp.rampFloor = floorY + RampLengthMm * 2 / 5;
-                ramp.rampLength = RampLengthMm;
-                const int32_t entryEnd = RampLengthMm;
+                ramp.rampFloor = floorY + rampLength * 2 / 5;
+                ramp.rampLength = rampLength;
+                const int32_t entryEnd = rampLength;
                 // Two or three levels, each below the other, joined by stairs.
                 const int levels = 2 + (rnd(5, 0) % 3 == 0 ? 1 : 0);
                 auto centerU = [&](int i) { return entryEnd + 10000 + i * 30000; };
