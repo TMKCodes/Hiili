@@ -1255,17 +1255,8 @@ namespace Tomulo {
             // The surface of the water in a column, in 1/255 voxels, from a water voxel in it. The water lies on the ground:
             // when the voxel under the stack is only partly solid, the water starts at that ground, not at the bottom of its
             // own voxel (that is where the slope of a hill is, inside the partly filled voxels).
+            // (The floor of the stack plus all the water in it: water put anywhere in the stack raises it by as much.)
             auto stackTop = [&](int gx, int gy, int gz) {
-                int ty = gy;
-                Voxel top = read(gx, ty, gz);
-                while (ty + 1 < SizeY) {
-                    Voxel above = read(gx, ty + 1, gz);
-                    if (!isWater(above)) {
-                        break;
-                    }
-                    ty++;
-                    top = above;
-                }
                 int by = gy;
                 while (by > 0 && isWater(read(gx, by - 1, gz))) {
                     by--;
@@ -1277,7 +1268,15 @@ namespace Tomulo {
                         gap = full - static_cast<int>(floor.fill);
                     }
                 }
-                return ty * full + static_cast<int>(top.fill) - gap;
+                int total = 0;
+                for (int ty = by; ty < SizeY; ty++) {
+                    Voxel v = read(gx, ty, gz);
+                    if (!isWater(v)) {
+                        break;
+                    }
+                    total += static_cast<int>(v.fill);
+                }
+                return by * full - gap + total;
             };
             // Only the cells already waiting move this step; what they push waits for the next one (the pace of the flow).
             const size_t pending = std::min(budget, waterQueue.size());
@@ -1321,7 +1320,7 @@ namespace Tomulo {
                     Voxel under = y > 0 ? read(x, y - 1, z) : Voxel{FullFill, Rock};
                     const bool onGround = !isWater(under);
                     int surface = stackTop(x, y, z);
-                    struct Target { int k; int surface; bool drop; bool dry; int floor; };
+                    struct Target { int k; int surface; bool drop; bool dry; int floor; int ty; };
                     Target targets[4];
                     int targetCount = 0;
                     for (int k = 0; k < 4; k++) {
@@ -1334,9 +1333,24 @@ namespace Tomulo {
                             continue;
                         }
                         // floor: the ground under that cell when it is the bottom of its water (else very low: not used).
-                        Target t{k, y * full, false, false, -1 << 30};
+                        Target t{k, y * full, false, false, -1 << 30, y};
                         if (side.fill > 0) {
                             if (side.fill >= FullFill) {
+                                // Full there, but its surface can still be lower (it may stand on ground that is low in the
+                                // voxel under it): the water goes on top of that column.
+                                int ty = y;
+                                while (ty + 1 < SizeY && isWater(read(nx, ty, nz)) && read(nx, ty, nz).fill >= FullFill) {
+                                    ty++;
+                                }
+                                Voxel topCell = read(nx, ty, nz);
+                                if ((topCell.fill > 0 && topCell.material != Water) || topCell.fill >= FullFill) {
+                                    continue;
+                                }
+                                t.ty = ty;
+                                t.surface = stackTop(nx, y, nz);
+                                if (t.surface + FlowSlack < surface) {
+                                    targets[targetCount++] = t;
+                                }
                                 continue;
                             }
                             t.surface = stackTop(nx, y, nz);
@@ -1352,8 +1366,8 @@ namespace Tomulo {
                                 t.drop = true;
                             } else if (sideBelow.material == Water) {
                                 // Water under it: that water's surface (water put here joins it).
+                                // (Levelling with that water: half the difference, or the two would hand it back and forth.)
                                 t.surface = stackTop(nx, y - 1, nz);
-                                t.drop = sideBelow.fill < FullFill;
                             } else {
                                 // Dry ground: its real height, inside the voxel under the cell.
                                 t.surface = (y - 1) * full + static_cast<int>(sideBelow.fill);
@@ -1370,7 +1384,7 @@ namespace Tomulo {
                     for (int t = 0; t < targetCount && fill > 0; t++) {
                         const Target& target = targets[t];
                         int nx = x + offsets[target.k][0], nz = z + offsets[target.k][1];
-                        VoxelIndex s = index(nx, y, nz);
+                        VoxelIndex s = index(nx, target.ty, nz);
                         Voxel side = readIndex(s);
                         // Down a slope (dry ground there lower than the ground here) the water goes on as one packet. Any move
                         // smaller than the difference leaves the two more level than before, so this still settles.
@@ -1393,7 +1407,7 @@ namespace Tomulo {
                         if (!target.drop && !downhill && onGround && fill - move > 0 && fill - move < FlowMinSpread) {
                             continue;
                         }
-                        if (inLake(nx, y, nz)) {
+                        if (inLake(nx, target.ty, nz)) {
                             change(s, side, edit);
                         } else {
                             change(s, Voxel{static_cast<uint8_t>(side.fill + move), Water}, edit);
@@ -2157,7 +2171,11 @@ namespace Tomulo {
                         gap = full - static_cast<int>(floor.fill);
                     }
                 }
-                return y * full + static_cast<int>(field.getRaw(x, y, z).fill) - gap;
+                int total = 0;
+                for (int ty = bottom; ty <= y; ty++) {
+                    total += static_cast<int>(field.getRaw(x, ty, z).fill);
+                }
+                return bottom * full - gap + total;
             };
             // The level of the pool a top cell belongs to: the average surface of all the top cells joined to it (side by
             // side, a layer up or down, within 30 cm of each other). Every chunk finds the same level for the same pool, so
@@ -2251,6 +2269,36 @@ namespace Tomulo {
                         // Both sides count: water is seen from above and from under the surface.
                         for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
                             indices.push_back(base + k);
+                        }
+                        // The edge of the pool: where there is no water beside it and the ground there is lower than the
+                        // surface, a short wall of water from the surface down to that ground (no gap to look under).
+                        static const int edgeX[4] = {1, -1, 0, 0};
+                        static const int edgeZ[4] = {0, 0, 1, -1};
+                        for (int e = 0; e < 4; e++) {
+                            const int nx = x + edgeX[e], nz = z + edgeZ[e];
+                            if (isTop(nx, y, nz) || isTop(nx, y - 1, nz) || isTop(nx, y + 1, nz)) {
+                                continue;
+                            }
+                            const float ground = field.groundHeight(OriginX + (static_cast<float>(nx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(nz) + 0.5f) * VoxelSize, level + 0.5f);
+                            if (ground >= level - 0.01f) {
+                                continue;
+                            }
+                            const float low = std::max(ground - 0.05f, level - 0.6f);
+                            const glm::vec3 side(0.0f, 2.0f, 1.0f);
+                            const glm::vec3 normal(static_cast<float>(edgeX[e]), 0.0f, static_cast<float>(edgeZ[e]));
+                            glm::vec3 a, b2;
+                            if (edgeX[e] == 1) { a = {x1, 0.0f, z0}; b2 = {x1, 0.0f, z1}; }
+                            else if (edgeX[e] == -1) { a = {x0, 0.0f, z1}; b2 = {x0, 0.0f, z0}; }
+                            else if (edgeZ[e] == 1) { a = {x1, 0.0f, z1}; b2 = {x0, 0.0f, z1}; }
+                            else { a = {x0, 0.0f, z0}; b2 = {x1, 0.0f, z0}; }
+                            uint32_t wall = static_cast<uint32_t>(vertices.size());
+                            vertices.push_back({{a.x, low, a.z}, side, {0.0f, 1.0f}, normal});
+                            vertices.push_back({{b2.x, low, b2.z}, side, {1.0f, 1.0f}, normal});
+                            vertices.push_back({{b2.x, level, b2.z}, side, {1.0f, 0.0f}, normal});
+                            vertices.push_back({{a.x, level, a.z}, side, {0.0f, 0.0f}, normal});
+                            for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
+                                indices.push_back(wall + k);
+                            }
                         }
                     }
                 }
