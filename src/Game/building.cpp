@@ -78,11 +78,19 @@ namespace Tomulo {
                 case Result::RateLimited: return "too fast, slow down";
                 case Result::NotRemovable: return "that object can't be removed";
                 case Result::BadRequest: return "bad request";
+                case Result::InsideTerrain: return "inside the ground";
+                case Result::OutOfReach: return "out of reach";
+                case Result::WrongTool: return "nothing this tool can dig there";
+                case Result::InventoryFull: return "can't carry more";
+                case Result::NothingToPlace: return "nothing to place (or no room)";
             }
             return "unknown";
         }
 
         PlacedObjects::PlacedObjects(size_t maxObjects) : maxObjects{maxObjects} {
+        }
+        void PlacedObjects::setTerrain(const Tomulo::Terrain::Field* field) {
+            terrain = field;
         }
 
         Result PlacedObjects::canPlace(const std::string& assetId, const glm::vec3& rawPosition, float yaw) const {
@@ -96,8 +104,12 @@ namespace Tomulo {
             glm::vec3 position = snapPosition(rawPosition);
             float bottom = position.y - asset->size.y * 0.5f;
             float top = position.y + asset->size.y * 0.5f;
-            if (std::fabs(position.x) > AreaHalfSize || std::fabs(position.z) > AreaHalfSize || bottom < GroundHeight - 0.01f || top > MaxHeight) {
+            float lowest = terrain != nullptr ? Tomulo::Terrain::OriginY + Tomulo::Terrain::VoxelSize : GroundHeight - 0.01f;
+            if (std::fabs(position.x) > AreaHalfSize || std::fabs(position.z) > AreaHalfSize || bottom < lowest || top > MaxHeight) {
                 return Result::OutOfBounds;
+            }
+            if (terrain != nullptr && terrain->sample(position) >= 0.5f) {
+                return Result::InsideTerrain;
             }
             if (objects.size() >= maxObjects) {
                 return Result::TooManyObjects;
@@ -183,6 +195,14 @@ namespace Tomulo {
         size_t PlacedObjects::getMaxObjects() const {
             return maxObjects;
         }
+        Tomulo::Terrain::Inventory PlacedObjects::getInventory(const std::string& name) const {
+            auto found = inventories.find(name);
+            return found != inventories.end() ? found->second : Tomulo::Terrain::Inventory();
+        }
+        void PlacedObjects::setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory) {
+            inventories[name] = inventory;
+            dirty = true;
+        }
         bool PlacedObjects::isDirty() const {
             return dirty;
         }
@@ -191,9 +211,11 @@ namespace Tomulo {
         }
 
         // World file format (text, UTF-8, '#' starts a comment line):
-        //   tomulo-world 1
+        //   tomulo-world 2
         //   next-uid <n>
         //   object <uid> <asset id> <x> <y> <z> <yaw degrees> <owner, rest of the line>
+        //   inventory <soil> <clay> <stone> <player name, rest of the line>
+        // Version 1 files (no inventories) load too. The terrain is in its own file.
         bool PlacedObjects::load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings) {
             std::ifstream file(path);
             if (!file) {
@@ -222,8 +244,8 @@ namespace Tomulo {
                 if (!headerSeen) {
                     int version = 0;
                     in >> version;
-                    if (keyword != "tomulo-world" || version != 1) {
-                        error = path + " is not a Tomulo world file (version 1)";
+                    if (keyword != "tomulo-world" || (version != 1 && version != 2)) {
+                        error = path + " is not a Tomulo world file (version 1 or 2)";
                         return false;
                     }
                     headerSeen = true;
@@ -249,6 +271,20 @@ namespace Tomulo {
                     object.position = snapPosition(object.position);
                     object.yaw = snapYaw(object.yaw);
                     add(scene, object);
+                } else if (keyword == "inventory") {
+                    Tomulo::Terrain::Inventory inventory;
+                    in >> inventory.units[Tomulo::Terrain::Soil] >> inventory.units[Tomulo::Terrain::Clay] >> inventory.units[Tomulo::Terrain::Rock];
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || inventory.total() > Tomulo::Terrain::CarryCapacity) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad inventory");
+                        }
+                        continue;
+                    }
+                    inventories[name] = inventory;
                 } else if (warnings != nullptr) {
                     warnings->push_back("line " + std::to_string(lineNumber) + " skipped: unknown keyword " + keyword);
                 }
@@ -271,15 +307,24 @@ namespace Tomulo {
                     sorted.push_back(&entry.second);
                 }
                 std::sort(sorted.begin(), sorted.end(), [](const PlacedObject* a, const PlacedObject* b) { return a->uid < b->uid; });
-                file << "tomulo-world 1\n"
+                file << "tomulo-world 2\n"
                      << "# Objects placed by players. One per line:\n"
                      << "# object <uid> <asset id> <x> <y> <z> <yaw degrees> <owner>\n"
+                     << "# Material players carry (units, 255 = 125 liters):\n"
+                     << "# inventory <soil> <clay> <stone> <player name>\n"
                      << "next-uid " << nextUid << "\n";
                 // 9 significant digits round-trip every float exactly.
                 file << std::setprecision(9);
                 for (const PlacedObject* object : sorted) {
                     file << "object " << object->uid << " " << object->asset << " " << object->position.x << " " << object->position.y << " "
                          << object->position.z << " " << object->yaw << " " << object->owner << "\n";
+                }
+                for (const auto& entry : inventories) {
+                    const Tomulo::Terrain::Inventory& inventory = entry.second;
+                    if (inventory.total() > 0) {
+                        file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
+                             << inventory.units[Tomulo::Terrain::Rock] << " " << entry.first << "\n";
+                    }
                 }
                 file.flush();
                 if (!file) {
@@ -305,16 +350,24 @@ namespace Tomulo {
             return object.modelName == CubeModel;
         }
 
-        bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId) {
+        bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId, const Tomulo::Terrain::Field* terrain) {
             bool found = false;
             float best = maxDistance;
-            // Ground plane: 30 x 30 at y = GroundHeight.
-            if (direction.y < -1e-6f) {
+            if (terrain != nullptr) {
+                glm::vec3 point, normal;
+                float distance = 0.0f;
+                if (terrain->raycast(origin, direction, maxDistance, point, normal, distance)) {
+                    best = distance;
+                    hit = RayHit{0, true, point, normal, distance};
+                    found = true;
+                }
+            } else if (direction.y < -1e-6f) {
+                // Ground plane: 30 x 30 at y = GroundHeight.
                 float t = (GroundHeight - origin.y) / direction.y;
                 glm::vec3 point = origin + direction * t;
                 if (t > 0.0f && t < best && std::fabs(point.x) <= 15.0f && std::fabs(point.z) <= 15.0f) {
                     best = t;
-                    hit = RayHit{0, point, glm::vec3(0.0f, 1.0f, 0.0f), t};
+                    hit = RayHit{0, false, point, glm::vec3(0.0f, 1.0f, 0.0f), t};
                     found = true;
                 }
             }
@@ -354,7 +407,7 @@ namespace Tomulo {
                 localNormal[entryAxis] = localDirection[entryAxis] > 0.0f ? -1.0f : 1.0f;
                 glm::vec3 normal = glm::normalize(glm::mat3(object.transform.normalMatrix()) * localNormal);
                 best = tMin;
-                hit = RayHit{object.id, origin + direction * tMin, normal, tMin};
+                hit = RayHit{object.id, false, origin + direction * tMin, normal, tMin};
                 found = true;
             }
             return found;

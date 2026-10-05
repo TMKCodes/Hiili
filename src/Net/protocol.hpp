@@ -7,6 +7,7 @@
 
 #include "Scene/transform.hpp"
 #include "Game/world.hpp"
+#include "Terrain/terrain.hpp"
 
 namespace Tomulo {
     // Messages between TomuloServer and the Tomulo client, sent over ENet.
@@ -16,7 +17,7 @@ namespace Tomulo {
     // change; the server disconnects clients with another version.
     //
     //   Hello          client -> server  reliable    version u16, name str
-    //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8
+    //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32
     //   Spawn          server -> client  reliable    id u32, colorIndex u8, name str, transform
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
@@ -26,6 +27,12 @@ namespace Tomulo {
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, yaw f32
     //   RemoveRequest  client -> server  reliable    requestId u32, objectId u32
     //   Rejected       server -> client  reliable    requestId u32, result u8 (Building::Result)
+    //   TerrainRequest client -> server  reliable    requestId u32, action u8 (0 dig, 1 place), tool u8,
+    //                                                material u8, point vec3, normal vec3
+    //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
+    //                                                material u8, center vec3, count u16,
+    //                                                count x (voxel index u32, fill u8, material u8)
+    //   Inventory      server -> client  reliable    soil u32, clay u32, stone u32 (units, 255 = 125 liters)
     //
     // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
     // Unreliable messages use ENet's sequenced delivery: late packets are dropped, never reordered.
@@ -35,8 +42,13 @@ namespace Tomulo {
     // player the sequence of its last applied input (inputAck), which the client needs to
     // reconcile its predicted position. Placed objects (ObjectAdd/Remove) are reliable and sent to
     // newcomers right after Welcome, so every client sees the same world.
+    //
+    // Terrain: every client generates the same terrain from the seed in Welcome, then gets the
+    // voxels that differ from it as TerrainEdit (kind Sync). Digging, placing and slumping send the
+    // changed voxels with their new absolute values; requestId tells the digging client which of
+    // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 2;
+        constexpr uint16_t ProtocolVersion = 3;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -45,6 +57,8 @@ namespace Tomulo {
         constexpr uint16_t MaxSnapshotEntities = 1024;
         // Inputs repeated in one Input message.
         constexpr uint8_t MaxInputsPerMessage = 8;
+        // Voxel changes in one TerrainEdit message (6 bytes each).
+        constexpr uint16_t MaxTerrainChanges = 8000;
 
         enum class MessageType : uint8_t {
             Hello = 1,
@@ -57,7 +71,10 @@ namespace Tomulo {
             ObjectRemove = 8,
             PlaceRequest = 9,
             RemoveRequest = 10,
-            Rejected = 11
+            Rejected = 11,
+            TerrainRequest = 12,
+            TerrainEdit = 13,
+            Inventory = 14
         };
 
         // Sent as ENet disconnect data.
@@ -77,6 +94,7 @@ namespace Tomulo {
             uint32_t playerId = 0;
             float tickRate = 20.0f;
             uint8_t snapshotInterval = 2;
+            uint32_t terrainSeed = Tomulo::Terrain::DefaultSeed;
         };
         struct SpawnMessage {
             uint32_t id = 0;
@@ -127,6 +145,28 @@ namespace Tomulo {
             uint32_t requestId = 0;
             uint8_t result = 0;
         };
+        struct TerrainRequestMessage {
+            static constexpr uint8_t Dig = 0;
+            static constexpr uint8_t Place = 1;
+            uint32_t requestId = 0;
+            uint8_t action = Dig;
+            uint8_t tool = static_cast<uint8_t>(Tomulo::Terrain::Tool::Shovel);
+            // What to place (ignored when digging).
+            uint8_t material = Tomulo::Terrain::Soil;
+            glm::vec3 point = glm::vec3(0.0f);
+            glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
+        };
+        struct TerrainEditMessage {
+            uint32_t requestId = 0;
+            uint32_t playerId = 0;
+            uint8_t kind = static_cast<uint8_t>(Tomulo::Terrain::EditKind::Dig);
+            uint8_t material = 0;
+            glm::vec3 center = glm::vec3(0.0f);
+            std::vector<Tomulo::Terrain::VoxelChange> changes;
+        };
+        struct InventoryMessage {
+            Tomulo::Terrain::Inventory inventory;
+        };
 
         class Writer {
             public:
@@ -175,6 +215,9 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const PlaceRequestMessage& message);
         std::vector<uint8_t> encode(const RemoveRequestMessage& message);
         std::vector<uint8_t> encode(const RejectedMessage& message);
+        std::vector<uint8_t> encode(const TerrainRequestMessage& message);
+        std::vector<uint8_t> encode(const TerrainEditMessage& message);
+        std::vector<uint8_t> encode(const InventoryMessage& message);
 
         // Each decode reads the type byte too and fails on the wrong type, truncated or
         // trailing data, or values that make no sense (e.g. non-finite floats).
@@ -189,6 +232,9 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, PlaceRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, RemoveRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, RejectedMessage& message);
+        bool decode(const uint8_t* data, size_t size, TerrainRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, TerrainEditMessage& message);
+        bool decode(const uint8_t* data, size_t size, InventoryMessage& message);
 
         // Type byte of a packet, or 0 for an empty packet.
         uint8_t peekType(const uint8_t* data, size_t size);

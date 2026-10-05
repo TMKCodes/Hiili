@@ -143,6 +143,7 @@ namespace Tomulo {
             w.u32(message.playerId);
             w.f32(message.tickRate);
             w.u8(message.snapshotInterval);
+            w.u32(message.terrainSeed);
             return w.data();
         }
         std::vector<uint8_t> encode(const SpawnMessage& message) {
@@ -203,6 +204,7 @@ namespace Tomulo {
             message.playerId = r.u32();
             message.tickRate = r.f32();
             message.snapshotInterval = r.u8();
+            message.terrainSeed = r.u32();
             return finish(r) && message.tickRate > 0.0f && message.snapshotInterval > 0;
         }
         bool decode(const uint8_t* data, size_t size, SpawnMessage& message) {
@@ -324,6 +326,79 @@ namespace Tomulo {
             if (!expect(r, MessageType::Rejected)) return false;
             message.requestId = r.u32();
             message.result = r.u8();
+            return finish(r);
+        }
+
+        std::vector<uint8_t> encode(const TerrainRequestMessage& message) {
+            Writer w = begin(MessageType::TerrainRequest);
+            w.u32(message.requestId);
+            w.u8(message.action);
+            w.u8(message.tool);
+            w.u8(message.material);
+            w.vec3(message.point);
+            w.vec3(message.normal);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, TerrainRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::TerrainRequest)) return false;
+            message.requestId = r.u32();
+            message.action = r.u8();
+            message.tool = r.u8();
+            message.material = r.u8();
+            message.point = r.vec3();
+            message.normal = r.vec3();
+            return finish(r) && message.action <= TerrainRequestMessage::Place && message.material < Tomulo::Terrain::MaterialCount;
+        }
+        std::vector<uint8_t> encode(const TerrainEditMessage& message) {
+            Writer w = begin(MessageType::TerrainEdit);
+            w.u32(message.requestId);
+            w.u32(message.playerId);
+            w.u8(message.kind);
+            w.u8(message.material);
+            w.vec3(message.center);
+            uint16_t count = static_cast<uint16_t>(std::min<size_t>(message.changes.size(), MaxTerrainChanges));
+            w.u16(count);
+            for (uint16_t i = 0; i < count; i++) {
+                w.u32(message.changes[i].index);
+                w.u8(message.changes[i].fill);
+                w.u8(message.changes[i].material);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, TerrainEditMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::TerrainEdit)) return false;
+            message.requestId = r.u32();
+            message.playerId = r.u32();
+            message.kind = r.u8();
+            message.material = r.u8();
+            message.center = r.vec3();
+            uint16_t count = r.u16();
+            if (!r.ok() || count > MaxTerrainChanges) return false;
+            message.changes.resize(count);
+            for (auto& change : message.changes) {
+                change.index = r.u32();
+                change.fill = r.u8();
+                change.material = r.u8();
+                if (change.index >= Tomulo::Terrain::VoxelCount || change.material >= Tomulo::Terrain::MaterialCount) return false;
+            }
+            return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Sync);
+        }
+        std::vector<uint8_t> encode(const InventoryMessage& message) {
+            Writer w = begin(MessageType::Inventory);
+            w.u32(message.inventory.units[Tomulo::Terrain::Soil]);
+            w.u32(message.inventory.units[Tomulo::Terrain::Clay]);
+            w.u32(message.inventory.units[Tomulo::Terrain::Rock]);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, InventoryMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Inventory)) return false;
+            message.inventory = Tomulo::Terrain::Inventory();
+            message.inventory.units[Tomulo::Terrain::Soil] = r.u32();
+            message.inventory.units[Tomulo::Terrain::Clay] = r.u32();
+            message.inventory.units[Tomulo::Terrain::Rock] = r.u32();
             return finish(r);
         }
 

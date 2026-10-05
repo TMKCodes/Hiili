@@ -35,12 +35,25 @@ namespace Tomulo {
         return std::string(ip) + ":" + std::to_string(peer->address.port);
     }
 
-    Server::Server(const ServerConfig& config) : config{config}, simulation{&scene, config.tickRate, 5}, world{config.maxObjects} {
+    Server::Server(const ServerConfig& config) : config{config}, simulation{&scene, config.tickRate, 5}, world{config.maxObjects},
+                                                 terrain{config.terrainSeed != 0 ? config.terrainSeed : Terrain::DefaultSeed} {
         if (this->config.snapshotInterval == 0) {
             this->config.snapshotInterval = static_cast<uint8_t>(std::clamp(std::lround(config.tickRate / 30.0), 1L, 255L));
         }
         Tomulo::World::build(scene);
+        world.setTerrain(&terrain);
         if (config.worldPath != "none") {
+            // The terrain first: placed objects are checked against it.
+            terrainPath = Terrain::pathForWorld(config.worldPath);
+            std::string terrainError;
+            size_t loaded = 0;
+            if (!terrain.load(terrainPath, terrainError, &loaded)) {
+                throw std::runtime_error("Terrain file: " + terrainError);
+            }
+            if (config.terrainSeed != 0 && terrain.getSeed() != config.terrainSeed) {
+                std::cout << "[server] " << terrainPath << " was made with seed " << terrain.getSeed() << ", keeping it (--seed " << config.terrainSeed << " ignored)" << std::endl;
+            }
+            std::cout << "[server] terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
             std::string error;
             std::vector<std::string> warnings;
             if (!world.load(config.worldPath, scene, error, &warnings)) {
@@ -132,6 +145,7 @@ namespace Tomulo {
                               << ", sim " << (simulation.getTick() - statsTick) / statsSeconds << " Hz"
                               << ", players " << players.size()
                               << ", objects " << world.getObjects().size()
+                              << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s)"
                               << ", snapshots " << snapshotsSent / statsSeconds << "/s"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
                               << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s" << std::endl;
@@ -143,9 +157,12 @@ namespace Tomulo {
                 statsIn = host->totalReceivedData;
                 statsOut = host->totalSentData;
                 snapshotsSent = 0;
+                terrainEdits = 0;
+                slumpEdits = 0;
+                terrainBytes = 0;
             }
             double elapsed = std::chrono::duration<double>(now - start).count();
-            if (world.isDirty() && elapsed - lastSaveTime >= SaveIntervalSeconds) {
+            if ((world.isDirty() || terrainDirty) && elapsed - lastSaveTime >= SaveIntervalSeconds) {
                 saveWorld();
                 lastSaveTime = elapsed;
             }
@@ -155,7 +172,7 @@ namespace Tomulo {
             }
         }
         shutdownClients();
-        if (world.isDirty()) {
+        if (world.isDirty() || terrainDirty) {
             saveWorld();
         }
         std::cout << "[server] stopped after " << simulation.getTick() << " ticks" << std::endl;
@@ -188,16 +205,19 @@ namespace Tomulo {
                 welcome.playerId = player.id;
                 welcome.tickRate = static_cast<float>(simulation.getTickRate());
                 welcome.snapshotInterval = config.snapshotInterval;
+                welcome.terrainSeed = terrain.getSeed();
                 send(peer, Net::encode(welcome), Net::ReliableChannel, true);
                 // Then the world as it is now: everything players placed (the static part every
-                // client builds itself) ...
+                // client builds itself), how the terrain differs from what the seed generates ...
                 for (const auto& entry : world.getObjects()) {
                     send(peer, Net::encode(objectAddMessage(entry.second)), Net::ReliableChannel, true);
                 }
+                sendTerrainSync(peer);
                 // ... and everyone (the newcomer included); addPlayer already told the others.
                 for (const auto& entry : players) {
                     send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
                 }
+                sendInventory(player);
                 break;
             }
             case Net::MessageType::Input: {
@@ -247,6 +267,19 @@ namespace Tomulo {
                 handleRemove(it->second, message);
                 break;
             }
+            case Net::MessageType::TerrainRequest: {
+                Net::TerrainRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end()) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleTerrain(it->second, message);
+                break;
+            }
             default:
                 break;
         }
@@ -273,7 +306,7 @@ namespace Tomulo {
         while (color < Tomulo::World::PlayerColors && usedColors.count(color)) color++;
         if (color == Tomulo::World::PlayerColors) color = slot % Tomulo::World::PlayerColors;
 
-        Tomulo::GameObject& object = Tomulo::World::spawnPlayer(scene, name, color, slot);
+        Tomulo::GameObject& object = Tomulo::World::spawnPlayer(scene, name, color, slot, &terrain);
         object.snap();
         Player& player = players[object.id];
         player.id = object.id;
@@ -282,6 +315,7 @@ namespace Tomulo {
         player.spawnSlot = slot;
         player.peer = peer;
         player.bot = bot;
+        player.inventory = bot ? Terrain::Inventory() : world.getInventory(name);
         std::cout << "[server] " << name << " joined as player " << player.id << " (color " << color << ")" << std::endl;
         // Everyone else learns about the new player; the newcomer gets the full list after Welcome.
         std::vector<uint8_t> spawn = Net::encode(spawnMessage(player));
@@ -325,7 +359,7 @@ namespace Tomulo {
                 continue;
             }
             if (player.bot) {
-                Tomulo::World::applyInput(*object, Tomulo::World::demoInput(time, player.id), deltaTime);
+                Tomulo::World::applyInput(*object, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain);
                 continue;
             }
             // One input per tick, exactly like the client predicted it. With nothing queued the
@@ -333,13 +367,153 @@ namespace Tomulo {
             // two inputs per tick.
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
-                Tomulo::World::applyInput(*object, player.inputQueue.front().second, deltaTime);
+                Tomulo::World::applyInput(*object, player.inputQueue.front().second, deltaTime, &terrain);
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
-            // Refill build tokens.
+            // Refill build and dig tokens.
             player.buildTokens = std::min(BuildBurst, player.buildTokens + BuildRate * deltaTime);
+            player.digTokens = std::min(DigBurst, player.digTokens + DigRate * deltaTime);
         }
+        // Loose soil and clay settle and slide down slopes steeper than their angle of repose.
+        Terrain::Edit slump;
+        if (terrain.slump(SlumpBudget, slump)) {
+            broadcastTerrainEdit(slump, 0, 0);
+            terrainDirty = true;
+            slumpEdits++;
+        }
+    }
+
+    void Server::handleTerrain(Player& player, const Net::TerrainRequestMessage& request) {
+        if (player.digTokens < 1.0) {
+            reject(player, request.requestId, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        Terrain::Tool tool = static_cast<Terrain::Tool>(request.tool);
+        bool validTool = tool == Terrain::Tool::Shovel || tool == Terrain::Tool::Pickaxe;
+        float normalLength = glm::length(request.normal);
+        if (!validTool || !(normalLength > 0.5f && normalLength < 1.5f)) {
+            reject(player, request.requestId, Building::Result::BadRequest);
+            return;
+        }
+        glm::vec3 normal = request.normal / normalLength;
+        Tomulo::GameObject* object = scene.findById(player.id);
+        if (object == nullptr) {
+            return;
+        }
+        // Within reach of the player's eyes (a little extra for movement during the round trip),
+        // and at the ground's surface: no digging behind rock or through objects from afar.
+        glm::vec3 eye = object->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        if (glm::distance(eye, request.point) > Terrain::Reach + 0.75f) {
+            reject(player, request.requestId, Building::Result::OutOfReach);
+            return;
+        }
+        float density = terrain.sample(request.point);
+        if (density < 0.1f || density > 0.9f) {
+            reject(player, request.requestId, Building::Result::BadRequest);
+            return;
+        }
+        Terrain::Edit edit;
+        const char* verb = "dug";
+        if (request.action == Net::TerrainRequestMessage::Dig) {
+            uint32_t capacityLeft = Terrain::CarryCapacity - std::min(Terrain::CarryCapacity, player.inventory.total());
+            if (capacityLeft == 0) {
+                reject(player, request.requestId, Building::Result::InventoryFull);
+                return;
+            }
+            if (!terrain.dig(tool, request.point, normal, capacityLeft, edit)) {
+                reject(player, request.requestId, Building::Result::WrongTool);
+                return;
+            }
+        } else {
+            // The shovel places soil or clay, the pickaxe sets stone.
+            uint8_t material = request.material;
+            bool matches = tool == Terrain::Tool::Pickaxe ? material == Terrain::Rock : (material == Terrain::Soil || material == Terrain::Clay);
+            if (!matches) {
+                reject(player, request.requestId, Building::Result::WrongTool);
+                return;
+            }
+            uint32_t available = player.inventory.units[material];
+            if (available == 0 || !terrain.place(material, Terrain::toolRadius(tool), request.point, normal, available, edit)) {
+                reject(player, request.requestId, Building::Result::NothingToPlace);
+                return;
+            }
+            verb = "placed";
+        }
+        uint32_t moved = 0;
+        for (int m = 1; m < Terrain::MaterialCount; m++) {
+            player.inventory.units[m] = static_cast<uint32_t>(static_cast<int64_t>(player.inventory.units[m]) + edit.units[m]);
+            moved += static_cast<uint32_t>(std::abs(edit.units[m]));
+        }
+        terrainDirty = true;
+        world.setInventory(player.name, player.inventory);
+        size_t bytes = broadcastTerrainEdit(edit, request.requestId, player.id);
+        sendInventory(player);
+        std::cout << std::fixed << std::setprecision(0) << "[server] " << player.name << " " << verb << " " << Terrain::unitsToLiters(moved) << " L "
+                  << Terrain::carriedName(edit.material) << ": " << edit.changes.size() << " voxels, edit " << bytes << " bytes to each of "
+                  << players.size() << " players, carrying " << Terrain::unitsToLiters(player.inventory.total()) << " L" << std::endl;
+        std::cout.unsetf(std::ios::floatfield);
+        std::cout.precision(6);
+    }
+    size_t Server::broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId) {
+        Net::TerrainEditMessage message;
+        message.requestId = requestId;
+        message.playerId = playerId;
+        message.kind = static_cast<uint8_t>(edit.kind);
+        message.material = edit.material;
+        message.center = edit.center;
+        // A voxel can change more than once in an edit (slumping); only its final value counts.
+        std::map<uint32_t, size_t> last;
+        for (size_t i = 0; i < edit.changes.size(); i++) {
+            last[edit.changes[i].index] = i;
+        }
+        for (size_t i = 0; i < edit.changes.size(); i++) {
+            if (last[edit.changes[i].index] == i) {
+                message.changes.push_back(edit.changes[i]);
+            }
+        }
+        size_t total = 0;
+        for (size_t start = 0; start < message.changes.size() || start == 0; start += Net::MaxTerrainChanges) {
+            Net::TerrainEditMessage part = message;
+            part.changes.assign(message.changes.begin() + static_cast<std::ptrdiff_t>(start),
+                                message.changes.begin() + static_cast<std::ptrdiff_t>(std::min(message.changes.size(), start + Net::MaxTerrainChanges)));
+            std::vector<uint8_t> bytes = Net::encode(part);
+            broadcast(bytes, Net::ReliableChannel, true);
+            total += bytes.size();
+            if (message.changes.empty()) {
+                break;
+            }
+        }
+        terrainEdits++;
+        for (const auto& entry : players) {
+            if (entry.second.peer != nullptr) {
+                terrainBytes += total;
+            }
+        }
+        return total;
+    }
+    void Server::sendTerrainSync(ENetPeer* peer) {
+        std::vector<Terrain::VoxelChange> changes = terrain.modified();
+        size_t bytes = 0;
+        for (size_t start = 0; start < changes.size(); start += Net::MaxTerrainChanges) {
+            Net::TerrainEditMessage message;
+            message.kind = static_cast<uint8_t>(Terrain::EditKind::Sync);
+            message.changes.assign(changes.begin() + static_cast<std::ptrdiff_t>(start),
+                                   changes.begin() + static_cast<std::ptrdiff_t>(std::min(changes.size(), start + Net::MaxTerrainChanges)));
+            std::vector<uint8_t> encoded = Net::encode(message);
+            bytes += encoded.size();
+            send(peer, encoded, Net::ReliableChannel, true);
+        }
+        std::cout << "[server] terrain sync to " << peerAddress(peer) << ": " << changes.size() << " modified voxels, " << bytes << " bytes" << std::endl;
+    }
+    void Server::sendInventory(const Player& player) {
+        if (player.peer == nullptr) {
+            return;
+        }
+        Net::InventoryMessage message;
+        message.inventory = player.inventory;
+        send(player.peer, Net::encode(message), Net::ReliableChannel, true);
     }
 
     bool Server::takeBuildToken(Player& player) {
@@ -402,9 +576,21 @@ namespace Tomulo {
     void Server::saveWorld() {
         if (config.worldPath == "none") {
             world.clearDirty();
+            terrainDirty = false;
             return;
         }
         std::string error;
+        if (terrainDirty) {
+            if (terrain.save(terrainPath, error)) {
+                terrainDirty = false;
+                std::cout << "[server] saved the terrain to " << terrainPath << std::endl;
+            } else {
+                std::cout << "[server] saving the terrain failed: " << error << std::endl;
+            }
+        }
+        if (!world.isDirty()) {
+            return;
+        }
         if (world.save(config.worldPath, error)) {
             world.clearDirty();
             std::cout << "[server] saved " << world.getObjects().size() << " objects to " << config.worldPath << std::endl;

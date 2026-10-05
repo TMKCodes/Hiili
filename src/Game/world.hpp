@@ -4,6 +4,7 @@
 #include <string>
 
 #include "Scene/scene.hpp"
+#include "Terrain/terrain.hpp"
 
 namespace Tomulo {
     // Player input for one simulation step. Sent by clients, applied by the server.
@@ -23,23 +24,27 @@ namespace Tomulo {
     namespace World {
         constexpr int PlayerColors = 4;
         constexpr float PlayerSpeed = 4.0f;
-        // Players stay inside the ground plane.
-        constexpr float PlayerAreaHalfSize = 14.0f;
+        // Players stay inside the terrain area (64 x 64 m), 1 m from its edges.
+        constexpr float PlayerAreaHalfSize = 31.0f;
+        // Highest step a player walks up in one simulation step, and the falling speed.
+        constexpr float MaxStepUp = 0.75f;
+        constexpr float FallSpeed = 9.0f;
         // Players are a generated blocky body (Primitives::humanoid on the client), 1.86 tall,
         // origin between the feet, facing local +X.
         constexpr const char* PlayerModel = "primitive:player";
         constexpr float PlayerEyeHeight = 1.65f;
 
-        // Adds the static world (ground, crates, cubes). Server and client both call this, so the
+        // Adds the static world (crates, cubes; the ground is the terrain). Server and client both call this, so the
         // objects get the same ids everywhere. Add new world objects here.
         void build(Tomulo::Scene& scene);
-        // Adds a player object (colored body) at the spawn point for the slot.
-        Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot);
-        // Moves a player for one step and turns its body to the input's look direction. The server
-        // runs it for every input it receives and the client runs the very same code to predict its
-        // own player, so both arrive at the same position for the same inputs.
-        void applyInput(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime);
-        void applyInput(Tomulo::GameObject& player, const Tomulo::PlayerInput& input, float deltaTime);
+        // Adds a player object (colored body) at the spawn point for the slot, on the terrain.
+        Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot, const Tomulo::Terrain::Field* terrain);
+        // Moves a player for one step on the terrain and turns its body to the input's look
+        // direction. The server runs it for every input it receives and the client runs the very same
+        // code to predict its own player, so both arrive at the same position for the same inputs
+        // (and the same terrain). Without terrain the player moves in its horizontal plane.
+        void applyInput(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain);
+        void applyInput(Tomulo::GameObject& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain);
         // Generated input that walks in a circle, for bots and the client's --demo-input.
         Tomulo::PlayerInput demoInput(double seconds, uint32_t seed);
         std::string playerMaterial(int colorIndex);

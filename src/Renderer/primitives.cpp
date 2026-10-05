@@ -82,6 +82,14 @@ namespace Tomulo {
         };
         indices = {0, 1, 2, 0, 2, 3};
     }
+    void Primitives::flatQuadCell(int cell, int cells, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        flatQuad(vertices, indices);
+        float u0 = static_cast<float>(cell) / static_cast<float>(cells);
+        float u1 = static_cast<float>(cell + 1) / static_cast<float>(cells);
+        for (Vertex& vertex : vertices) {
+            vertex.texCoord.x = vertex.texCoord.x < 0.5f ? u0 : u1;
+        }
+    }
     // Quadrant middles of textures/items.png (u right, v down).
     static const glm::vec2 SkinUV(0.25f, 0.25f);
     static const glm::vec2 WoodUV(0.75f, 0.25f);
@@ -109,5 +117,32 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.16f, 0.06f, 0.06f}, MetalUV);
         addBox(vertices, indices, {0.095f, 0.15f, 0.0f}, {0.03f, 0.075f, 0.075f}, MetalUV);
         addBox(vertices, indices, {-0.1f, 0.135f, 0.0f}, {0.05f, 0.03f, 0.045f}, MetalUV);
+    }
+    void Primitives::shovel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // Wooden shaft with a T grip on top, a metal socket and a wide, slightly cupped blade.
+        addBox(vertices, indices, {0.0f, 0.03f, 0.0f}, {0.028f, 0.26f, 0.028f}, WoodUV);
+        addBox(vertices, indices, {0.0f, 0.17f, 0.0f}, {0.09f, 0.025f, 0.03f}, WoodUV);
+        addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.04f, 0.04f, 0.04f}, MetalUV);
+        addBox(vertices, indices, {0.0f, -0.17f, 0.006f}, {0.11f, 0.09f, 0.012f}, MetalUV);
+        addBox(vertices, indices, {0.0f, -0.225f, 0.004f}, {0.08f, 0.025f, 0.012f}, MetalUV);
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {0.057f * side, -0.165f, -0.004f}, {0.012f, 0.08f, 0.02f}, MetalUV);
+        }
+    }
+    void Primitives::pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // Wooden handle with a grip, a curved metal head: a center block and two pointed arms
+        // drooping towards their tips.
+        addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.032f, 0.31f, 0.032f}, WoodUV);
+        addBox(vertices, indices, {0.0f, -0.15f, 0.0f}, {0.042f, 0.07f, 0.042f}, SleeveUV);
+        addBox(vertices, indices, {0.0f, 0.14f, 0.0f}, {0.06f, 0.05f, 0.05f}, MetalUV);
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {0.075f * side, 0.142f, 0.0f}, {0.09f, 0.036f, 0.036f}, MetalUV);
+            addBox(vertices, indices, {0.135f * side, 0.125f, 0.0f}, {0.045f, 0.026f, 0.026f}, MetalUV);
+            addBox(vertices, indices, {0.162f * side, 0.108f, 0.0f}, {0.02f, 0.018f, 0.018f}, MetalUV);
+        }
     }
 }

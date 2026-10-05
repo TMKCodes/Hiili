@@ -9,6 +9,8 @@ namespace Tomulo {
                 {"tomulo_cube", "Tomulo cube", Kind::Placeable, "tomulo_cube"},
                 {"pillar", "Pillar", Kind::Placeable, "pillar"},
                 {"hammer", "Hammer", Kind::Hammer, ""},
+                {"shovel", "Shovel", Kind::Shovel, ""},
+                {"pickaxe", "Pickaxe", Kind::Pickaxe, ""},
             };
             return items;
         }
@@ -30,12 +32,16 @@ namespace Tomulo {
             return item.kind == Kind::Hand || item.kind == Kind::Hammer;
         }
 
+        bool digs(const Item& item) {
+            return item.kind == Kind::Shovel || item.kind == Kind::Pickaxe;
+        }
+
         Hotbar::Hotbar() {
             setSlots(defaultLoadout());
         }
 
         std::vector<std::string> Hotbar::defaultLoadout() {
-            return {"hand", "crate", "tomulo_cube", "pillar", "hammer"};
+            return {"hand", "crate", "tomulo_cube", "pillar", "hammer", "shovel", "pickaxe"};
         }
 
         void Hotbar::setSlots(const std::vector<std::string>& itemIds) {

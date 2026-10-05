@@ -86,12 +86,13 @@ if (WIN32)
   target_link_libraries(enet PUBLIC ws2_32 winmm)
 endif()
 
-# Code without Vulkan or GLFW (scene, simulation, game rules, network protocol), shared by the
+# Code without Vulkan or GLFW (scene, simulation, game rules, terrain, network protocol), shared by the
 # client and the headless server.
 file(GLOB_RECURSE SHARED_SOURCES
   ${PROJECT_SOURCE_DIR}/src/Scene/*.cpp
   ${PROJECT_SOURCE_DIR}/src/Simulation/*.cpp
   ${PROJECT_SOURCE_DIR}/src/Game/*.cpp
+  ${PROJECT_SOURCE_DIR}/src/Terrain/*.cpp
   ${PROJECT_SOURCE_DIR}/src/Net/*.cpp)
 add_library(TomuloShared STATIC ${SHARED_SOURCES})
 target_compile_features(TomuloShared PUBLIC cxx_std_17)
@@ -109,7 +110,7 @@ target_link_libraries(TomuloServer TomuloShared)
 if (TOMULO_BUILD_CLIENT)
   # Client: everything else under src/ except the server.
   file(GLOB_RECURSE SOURCES ${PROJECT_SOURCE_DIR}/src/*.cpp)
-  list(FILTER SOURCES EXCLUDE REGEX "/src/(Scene|Simulation|Game|Net|Server)/")
+  list(FILTER SOURCES EXCLUDE REGEX "/src/(Scene|Simulation|Game|Terrain|Net|Server)/")
 
   add_executable(${PROJECT_NAME} ${SOURCES})
 

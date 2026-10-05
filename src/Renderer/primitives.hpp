@@ -20,10 +20,14 @@ namespace Tomulo {
             // Unit square on the XY plane facing +Z, UVs 0-1, without normals so it is drawn unlit
             // (hotbar slot backgrounds).
             static void flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Same, showing one cell of a texture split into `cells` equal columns (HUD digits).
+            static void flatQuadCell(int cell, int cells, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Hotbar item models, about 0.36 units tall, centered at the origin. UVs expect the
             // item atlas textures/items.png (see tools/generate_build_textures.py): skin, wood, metal
             // and sleeve quadrants.
             static void hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void hammer(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void shovel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
     };
 }

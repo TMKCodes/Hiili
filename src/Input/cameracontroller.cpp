@@ -106,6 +106,9 @@ namespace Tomulo {
         wasDown = down;
         return pressed;
     }
+    bool CameraController::mouseDown(int button) {
+        return glfwGetMouseButton(window, button) == GLFW_PRESS;
+    }
     double CameraController::takeScroll() {
         double steps = scrollSteps;
         scrollSteps = 0.0;

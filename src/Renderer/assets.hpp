@@ -28,6 +28,13 @@ namespace Tomulo {
             // Generated meshes are cached by name. Creating an existing name returns the cached model.
             Tomulo::Model* createModel(const std::string& name, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
             Tomulo::Material* loadMaterial(const std::string& textureFilename);
+            // Meshes that change at runtime (terrain chunks): owned here but not cached by name.
+            Tomulo::Model* createDynamicModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
+            // Frees a dynamic model once no frame in flight can still use it (the renderer calls
+            // collectRetired every frame). Stop drawing it before retiring it.
+            void retireModel(Tomulo::Model* model);
+            // frameNumber: frames submitted so far; called right after waiting for the next frame's fence.
+            void collectRetired(uint64_t frameNumber);
         private:
             Tomulo::Device* device;
             Tomulo::CommandPool* commandpool;
@@ -36,5 +43,9 @@ namespace Tomulo {
             std::unordered_map<std::string, Tomulo::Model*> models;
             std::unordered_map<std::string, Tomulo::Texture*> textures;
             std::unordered_map<std::string, Tomulo::Material*> materials;
+            std::vector<Tomulo::Model*> dynamicModels;
+            // Retired models with the frame number at retirement.
+            std::vector<std::pair<Tomulo::Model*, uint64_t>> retiredModels;
+            uint64_t currentFrame = 0;
     };
 }

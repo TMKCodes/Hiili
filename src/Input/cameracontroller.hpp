@@ -24,6 +24,8 @@ namespace Tomulo {
             bool keyPressed(int key);
             // Same for mouse buttons.
             bool mousePressed(int button);
+            // True while the mouse button is held.
+            bool mouseDown(int button);
             // Mouse wheel steps since the last call (positive = away from you).
             double takeScroll();
             // True while the mouse is captured for looking around.

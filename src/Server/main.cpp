@@ -9,7 +9,8 @@
 // TomuloServer: headless game server.
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
 //          --snapshot-interval N (ticks, default automatic), --bots N, --duration SECONDS, --stats,
-//          --world PATH (placed objects, default world.txt, "none" = don't save), --max-objects N
+//          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
+//          terrain goes next to it, e.g. world.terrain), --max-objects N, --seed N (terrain of a new world)
 static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ServerConfig config;
     for (int i = 1; i < argc; i++) {
@@ -42,8 +43,12 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             int maxObjects = std::stoi(argv[++i]);
             if (maxObjects < 0 || maxObjects > 100000) throw std::invalid_argument("--max-objects must be 0-100000");
             config.maxObjects = static_cast<size_t>(maxObjects);
+        } else if (arg == "--seed" && hasValue) {
+            long long seed = std::stoll(argv[++i]);
+            if (seed < 1 || seed > 4294967295LL) throw std::invalid_argument("--seed must be 1-4294967295");
+            config.terrainSeed = static_cast<uint32_t>(seed);
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N)");
         }
     }
     return config;

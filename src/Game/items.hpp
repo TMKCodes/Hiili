@@ -16,7 +16,12 @@ namespace Tomulo {
             Placeable,
             // Hammer: left or right click knocks down (removes) a placed object.
             Hammer,
-            // Later: Shovel (digs terrain), Pickaxe, scripted tools.
+            // Shovel: left button digs soil and clay (hold to keep digging), a right click puts
+            // soil (or clay) from your bag back.
+            Shovel,
+            // Pickaxe: left button breaks rock into stone (and clay), a right click sets stone.
+            Pickaxe,
+            // Later: scripted tools.
         };
 
         struct Item {
@@ -34,6 +39,8 @@ namespace Tomulo {
         // Whether the item removes the placed object you aim at with this mouse button.
         bool removesWithLeftClick(const Item& item);
         bool removesWithRightClick(const Item& item);
+        // Shovel and pickaxe work the terrain.
+        bool digs(const Item& item);
 
         // Number keys 1-9 select a slot, the mouse wheel steps through them.
         class Hotbar {
@@ -41,7 +48,7 @@ namespace Tomulo {
                 static constexpr size_t MaxSlots = 9;
                 // Starts with the default loadout (defaultLoadout).
                 Hotbar();
-                // Empty hand, crate, tomulo cube, pillar, hammer.
+                // Empty hand, crate, tomulo cube, pillar, hammer, shovel, pickaxe.
                 static std::vector<std::string> defaultLoadout();
                 // Replaces the slots with these item ids; unknown ids become empty hands. At most MaxSlots.
                 void setSlots(const std::vector<std::string>& itemIds);

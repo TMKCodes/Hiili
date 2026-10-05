@@ -62,6 +62,7 @@ namespace Tomulo {
             VkSurfaceKHR surface;
             VkFormat depthFormat;
             uint32_t currentFrame = 0;
+            uint64_t submittedFrames = 0;
 
             void createSurface();
             void createValidation();

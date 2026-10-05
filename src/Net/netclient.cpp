@@ -175,6 +175,7 @@ namespace Tomulo {
                 if (Net::decode(data, size, message)) {
                     playerId = message.playerId;
                     tickRate = message.tickRate;
+                    terrainSeed = message.terrainSeed;
                     interpolationDelay = std::max(MinInterpolationDelay, 2.0 * message.snapshotInterval / tickRate);
                     welcomed = true;
                 }
@@ -252,6 +253,25 @@ namespace Tomulo {
                     WorldEvent event;
                     event.type = WorldEvent::Type::ObjectRemoved;
                     event.objectId = message.id;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::TerrainEdit: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.terrain)) {
+                    event.type = WorldEvent::Type::TerrainEdit;
+                    event.bytes = size;
+                    worldEvents.push_back(std::move(event));
+                }
+                break;
+            }
+            case Net::MessageType::Inventory: {
+                Net::InventoryMessage message;
+                if (Net::decode(data, size, message)) {
+                    WorldEvent event;
+                    event.type = WorldEvent::Type::Inventory;
+                    event.inventory = message.inventory;
                     worldEvents.push_back(event);
                 }
                 break;
@@ -363,6 +383,17 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
         return message.requestId;
     }
+    uint32_t NetClient::sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal) {
+        Net::TerrainRequestMessage message;
+        message.requestId = ++requestSequence;
+        message.action = action;
+        message.tool = static_cast<uint8_t>(tool);
+        message.material = material;
+        message.point = point;
+        message.normal = normal;
+        send(Net::encode(message), Net::ReliableChannel, true);
+        return message.requestId;
+    }
     std::vector<NetClient::WorldEvent> NetClient::takeWorldEvents() {
         std::vector<WorldEvent> events;
         events.swap(worldEvents);
@@ -415,6 +446,9 @@ namespace Tomulo {
     }
     uint32_t NetClient::getPlayerId() const {
         return playerId;
+    }
+    uint32_t NetClient::getTerrainSeed() const {
+        return terrainSeed;
     }
     double NetClient::getTickRate() const {
         return tickRate;

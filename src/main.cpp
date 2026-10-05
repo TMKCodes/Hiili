@@ -8,9 +8,10 @@
 // Options: --stats (print simulation and render rates once per second), --tick-rate N (simulation Hz),
 //          --connect HOST[:PORT] (join a TomuloServer, default port 7777), --name NAME,
 //          --demo-input (player walks in a circle by itself, for tests), --demo-build (places and removes
-//          a few objects by script, for tests), --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT
-//          (simulate a slower network on this client's connection), --world PATH (offline: load and
-//          save placed objects).
+//          a few objects by script, for tests), --demo-dig (digs a pit and piles soil by script, for
+//          tests), --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT (simulate a slower network
+//          on this client's connection), --world PATH (offline: load and save placed objects, carried
+//          material and the terrain).
 static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ApplicationConfig config;
     for (int i = 1; i < argc; i++) {
@@ -33,6 +34,8 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
             config.demoInput = true;
         } else if (arg == "--demo-build") {
             config.demoBuild = true;
+        } else if (arg == "--demo-dig") {
+            config.demoDig = true;
         } else if (arg == "--sim-latency" && hasValue) {
             config.simLatencyMs = std::stod(argv[++i]);
             if (config.simLatencyMs < 0.0 || config.simLatencyMs > 5000.0) throw std::invalid_argument("--sim-latency must be 0-5000 ms");
@@ -45,7 +48,7 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
         } else if (arg == "--world" && hasValue) {
             config.worldPath = argv[++i];
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --tick-rate N, --connect HOST[:PORT], --name NAME, --demo-input, --demo-build, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT, --world PATH)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --tick-rate N, --connect HOST[:PORT], --name NAME, --demo-input, --demo-build, --demo-dig, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT, --world PATH)");
         }
     }
     if (config.demoInput && config.connectHost.empty()) {

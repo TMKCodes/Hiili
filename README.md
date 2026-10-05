@@ -14,7 +14,8 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Scene with multiple objects, transforms, shared models and materials and a ground plane.  
 10.2026 Mipmapped textures and a fixed-timestep game loop with render interpolation.  
 10.2026 Client-server multiplayer prototype (ENet): headless TomuloServer, players with bodies, snapshot interpolation.  
-10.2026 Client-side prediction with reconciliation; building as part of normal play with a hotbar (no build mode): place and remove objects, synced by the server and saved to a world file. Server ticks at 20 Hz by default.
+10.2026 Client-side prediction with reconciliation; building as part of normal play with a hotbar (no build mode): place and remove objects, synced by the server and saved to a world file. Server ticks at 20 Hz by default.  
+10.2026 Voxel terrain you can dig: shovel and pickaxe, soil / clay / rock, carried material counted in liters (conserved), loose soil slumps to its angle of repose; synced by the server and saved.
 
 # Building
 
@@ -127,10 +128,12 @@ at the same time.
 | 3 | Tomulo cube | Place | |
 | 4 | Pillar | Place | |
 | 5 | Hammer | Knock down (remove) the placed object you aim at | Same |
+| 6 | Shovel | Dig soil and clay (hold to keep digging) | Put soil back where you aim (clay when you carry no soil) |
+| 7 | Pickaxe | Break rock (hold to keep breaking) | Set stone where you aim |
 
 | Input | Action |
 | --- | --- |
-| 1-5, mouse wheel | Select a hotbar slot |
+| 1-7, mouse wheel | Select a hotbar slot |
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand or hammer highlights the placed object they would remove (orange) |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | X or Delete | Remove the placed object you aim at, whatever you hold |
@@ -138,17 +141,30 @@ at the same time.
 
 Pieces go on the ground or on top of other objects, or next to a side you point at, on a 0.25 m
 grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). Only placed objects can be
-removed, not the built-in world. Items are defined in `src/Game/items.cpp` (shared with the server);
-later items such as a shovel slot in the same way.
+removed, not the built-in world. Items are defined in `src/Game/items.cpp` (shared with the server).
+
+## Digging
+
+The ground is voxel terrain and changes only by digging and filling, and material is conserved:
+what you dig goes into your bag, what you put back comes out of it. Above the hotbar the HUD shows
+how many liters of soil, clay and stone you carry (also in the window title); you carry at most
+2000 liters in total. Hold the left button with the shovel (slot 6) to dig a scoop every 0.4 s
+(soil and clay, about 250-400 liters each), a short right click puts soil back. Rock needs the
+pickaxe (slot 7, a smaller bite every 0.5 s); try it on the boulder next to the spawn points. The
+small cube where you aim is green when the tool can work there and red otherwise. Digging throws
+some clumps of the material, the tool swings and the camera dips a little. Loose soil and clay that
+stand steeper than their angle of repose (soil about 34 degrees, clay about 50, rock never) slump
+down slowly, and material with nothing under it settles. Players walk on the terrain and climb
+steps up to 0.75 m; building pieces stand on it.
 
 # Assets
 
 `textures/tomulo.png`, `textures/ground.png`, `textures/crate.png`, `textures/player_0..3.png`,
-`textures/build_*.png`, `textures/hud_*.png`, `textures/items.png` and `models/cube.obj` are
-original test assets made by the scripts in `tools/`
+`textures/build_*.png`, `textures/hud_*.png`, `textures/items.png`, `textures/terrain.png`,
+`textures/mat_*.png` and `models/cube.obj` are original test assets made by the scripts in `tools/`
 (`python3 tools/generate_test_texture.py`, `python3 tools/generate_scene_textures.py`,
 `python3 tools/generate_player_textures.py`, `python3 tools/generate_build_textures.py`,
-`python3 tools/generate_cube_model.py`).
+`python3 tools/generate_terrain_textures.py`, `python3 tools/generate_cube_model.py`).
 
 Placeable assets are listed in `Building::palette()` in `src/Game/building.cpp` with an id
 (`crate`, `tomulo_cube`, `pillar`), a model, a material and a size. The network and the world file
@@ -174,8 +190,10 @@ Tomulo::GameObject& box = scene->addObject("box", cube, crate,
 box.spin = glm::vec3(0.0f, 20.0f, 0.0f); // optional, degrees per second
 ```
 
-Generated meshes go through `assets->createModel(name, vertices, indices)`, for example the ground
-from `Tomulo::Primitives::plane(size, uvRepeat, ...)`. Objects can be moved at runtime through
+Generated meshes go through `assets->createModel(name, vertices, indices)`, for example the cubes
+from `Tomulo::Primitives`. Meshes that change at runtime (terrain chunks) use
+`assets->createDynamicModel(vertices, indices)` and `assets->retireModel(model)`, which frees the
+old mesh once no frame in flight still draws it. Objects can be moved at runtime through
 `scene->find("box")->transform`. Up to `MAX_MATERIALS` (32, in `src/Renderer/assets.hpp`)
 materials are supported. Re-run `cmake` after adding new asset files so they get copied to `build/`.
 
@@ -225,27 +243,35 @@ Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20
 least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--bots N`
 (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`,
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
-memory only), `--max-objects N` (default 512). Stop it with Ctrl+C. Playing over a network needs the
+memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 512),
+`--seed N` (terrain seed for a new world; an existing terrain file keeps its own). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
 
 Client options: `--connect HOST[:PORT]`, `--name NAME`, `--stats` (adds snapshot rate, round trip
 time, player positions, prediction error, interpolation holds and placed object count; a prediction
 and interpolation summary is printed at exit). For tests: `--demo-input` (your player walks in a
 circle by itself), `--demo-build` (places and removes a few objects by script with the hotbar,
-aiming a little above the screen middle instead of with the mouse; also offline), `--sim-latency MS` (adds that much round trip time to this client's connection),
+aiming a little above the screen middle instead of with the mouse; also offline), `--demo-dig`
+(digs a pit in front of your player, puts some soil on a pile, breaks a piece off the boulder; also
+offline), `--sim-latency MS` (adds that much round trip time to this client's connection),
 `--sim-jitter MS` (up to that much extra random delay), `--sim-loss PERCENT` (drops unreliable
-packets: inputs and snapshots). Offline, `--world PATH` loads and saves what you build.
+packets: inputs and snapshots). Offline, `--world PATH` loads and saves what you build and dig
+(terrain in `PATH` with the extension `.terrain`).
 
 World file: plain text, written by the server at most every 2 seconds after a change and when it
 stops (to `PATH.tmp` first, then renamed over the old file, so a crash never leaves half a world):
 ```
-tomulo-world 1
+tomulo-world 2
 next-uid 4
 object 1 crate -5 0 -7 0 alice
 object 3 pillar -1 1 -7 45 bob
+inventory 1020 0 255 alice
 ```
 One line per placed object: a stable id, the asset id, the center position, the yaw in degrees and
-the player who placed it. Lines that are invalid (unknown asset, outside the area) are skipped with
+the player who placed it. `inventory` lines keep what each player carries (soil, clay and stone in
+units, 255 = 125 liters) between sessions. Version 1 files still load. The terrain file (binary,
+`TFTERR01`) holds the seed and only the voxels that differ from the generated terrain, so it stays
+small; it is written the same safe way. Lines that are invalid (unknown asset, outside the area) are skipped with
 a warning when the server starts.
 
 How it works:
@@ -270,12 +296,25 @@ How it works:
   another placed object's spot, object limit, at most 8 requests at once then 4 per second per
   player), gives the object an id and tells every client; it refuses with a reason otherwise. A
   player who joins later gets all placed objects right after Welcome.
-- The protocol (message layout in `src/Net/protocol.hpp`) is versioned; the server turns away clients
+- Terrain (`src/Terrain`, shared): a 128 x 64 x 128 grid of 0.5 m voxels (64 x 32 x 64 m), each a
+  fill level 0-255 and a material, generated from a seed with integer-only noise so the server and
+  every client get exactly the same ground (flat around the spawn, hills further out). Everything
+  that changes it works in integer units, so material is conserved exactly. Clients draw it as a
+  smooth surface (surface nets) in 16^3 voxel chunks and remesh only the chunks an edit touches.
+- Digging: the client sends a terrain request (dig or place, tool, the aimed point and surface
+  normal). The server checks the rate (5 at once, then 4 per second), the reach (5.5 m from the
+  eyes), that the point is on the surface, the tool (shovel: soil and clay, pickaxe: rock and clay)
+  and the bag space or what you carry, then applies it and sends every client only the changed
+  voxels (about 30-80 bytes per dig) and you your new bag. The digging client shows its dig
+  right away and reconciles with the server's answer. Slumping runs on the server each tick and is
+  sent the same way. A player who joins later gets the modified voxels after the placed objects.
+- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 3); the server turns away clients
   with another version.
 
 Known limitations of the prototype: players walk through objects and each other (no collision);
-the hotbar is a fixed loadout on the client (no inventory or material costs yet, and the server
-does not check what a player holds);
+the hotbar is a fixed loadout on the client (building pieces cost no material yet, and the server
+does not check what a player holds); the terrain is a fixed 64 x 64 m area; no sound yet;
+others don't see the tool in your hand;
 placed objects appear after the server confirms them (one round trip, no optimistic placement);
 anyone can remove anyone's placed objects; the static world is built identically everywhere (the
 spinning cube spins locally); no authentication or encryption.

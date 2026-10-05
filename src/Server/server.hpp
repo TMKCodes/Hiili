@@ -10,6 +10,7 @@
 #include "Game/world.hpp"
 #include "Game/building.hpp"
 #include "Net/protocol.hpp"
+#include "Terrain/terrain.hpp"
 
 struct _ENetHost;
 struct _ENetPeer;
@@ -34,6 +35,9 @@ namespace Tomulo {
         // every SaveIntervalSeconds) and at shutdown. "none" = keep the world in memory only.
         std::string worldPath = "world.txt";
         size_t maxObjects = Building::DefaultMaxObjects;
+        // Seed for the terrain of a new world, 0 = Terrain::DefaultSeed. An existing terrain file
+        // keeps its own seed.
+        uint32_t terrainSeed = 0;
     };
 
     // Headless authoritative server: runs the shared world simulation, applies player input,
@@ -44,6 +48,11 @@ namespace Tomulo {
             // Build requests (place or remove) per player: a burst of BuildBurst, then BuildRate per second.
             static constexpr double BuildBurst = 8.0;
             static constexpr double BuildRate = 4.0;
+            // Terrain requests (dig or place) per player: a burst of DigBurst, then DigRate per second.
+            static constexpr double DigBurst = 5.0;
+            static constexpr double DigRate = 4.0;
+            // Columns checked for slumping per tick.
+            static constexpr size_t SlumpBudget = 96;
             // Inputs waiting to be applied. More than CatchUpThreshold: apply two per tick until the
             // queue is short again (e.g. after a network hiccup delivered a burst). Above
             // MaxQueuedInputs the oldest are dropped.
@@ -69,6 +78,8 @@ namespace Tomulo {
                 // Sent back in snapshots so the client can reconcile its prediction.
                 uint32_t lastAppliedSequence = 0;
                 double buildTokens = BuildBurst;
+                double digTokens = DigBurst;
+                Terrain::Inventory inventory;
             };
             ServerConfig config;
             Tomulo::Scene scene;
@@ -76,6 +87,13 @@ namespace Tomulo {
             _ENetHost* host = nullptr;
             std::map<uint32_t, Player> players;
             Building::PlacedObjects world;
+            Terrain::Field terrain;
+            std::string terrainPath;
+            bool terrainDirty = false;
+            // Terrain traffic: edits and bytes broadcast (per player sent to), for --stats.
+            uint32_t terrainEdits = 0;
+            uint32_t slumpEdits = 0;
+            uint64_t terrainBytes = 0;
             double lastSaveTime = 0.0;
             uint64_t lastSnapshotTick = 0;
             uint32_t snapshotsSent = 0;
@@ -87,6 +105,11 @@ namespace Tomulo {
             void step(float deltaTime);
             void handlePlace(Player& player, const Net::PlaceRequestMessage& request);
             void handleRemove(Player& player, const Net::RemoveRequestMessage& request);
+            void handleTerrain(Player& player, const Net::TerrainRequestMessage& request);
+            // Sends a terrain edit to every player; returns the bytes per player.
+            size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId);
+            void sendTerrainSync(_ENetPeer* peer);
+            void sendInventory(const Player& player);
             bool takeBuildToken(Player& player);
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);

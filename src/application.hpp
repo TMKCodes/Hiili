@@ -20,6 +20,9 @@
 #include "Game/building.hpp"
 #include "Game/items.hpp"
 #include "Net/netclient.hpp"
+#include "Terrain/terrain.hpp"
+#include "Client/terrainview.hpp"
+#include "Client/digeffects.hpp"
 
 namespace Tomulo {
     struct ApplicationConfig {
@@ -39,12 +42,16 @@ namespace Tomulo {
         // Place and remove a fixed set of objects by script with the hotbar (--demo-build), for
         // tests. It also aims a little above the screen middle instead of with the mouse cursor.
         bool demoBuild = false;
+        // Dig a pit and pile soil by script with the shovel next to our player (--demo-dig), for
+        // tests. Aims like --demo-build.
+        bool demoDig = false;
         // Testing aids (--sim-latency MS, --sim-jitter MS, --sim-loss PERCENT): extra round trip
         // time, random extra delay and dropped unreliable packets on this client's connection.
         double simLatencyMs = 0.0;
         double simJitterMs = 0.0;
         double simLossPercent = 0.0;
-        // Offline only: world file to load and save placed objects (--world PATH).
+        // Offline only: world file to load and save placed objects and carried material
+        // (--world PATH); the terrain goes next to it (world.txt -> world.terrain).
         std::string worldPath;
     };
 
@@ -54,6 +61,9 @@ namespace Tomulo {
             // CorrectionSeconds, unless it is bigger than SnapDistance, then it jumps.
             static constexpr float CorrectionSeconds = 0.1f;
             static constexpr float SnapDistance = 2.0f;
+            // Holding the left button with a shovel or pickaxe digs again after this many seconds.
+            static constexpr double ShovelSeconds = 0.4;
+            static constexpr double PickaxeSeconds = 0.5;
 
             Application(const ApplicationConfig& config = ApplicationConfig());
             ~Application();
@@ -111,6 +121,59 @@ namespace Tomulo {
 
             // Objects placed at runtime: authoritative offline, a mirror of the server online.
             Tomulo::Building::PlacedObjects placed;
+            // The terrain: authoritative offline; online the server's, plus our own digs shown
+            // right away (predicted) until the server confirms or rejects them.
+            Tomulo::Terrain::Field terrain;
+            Tomulo::TerrainView* terrainView = nullptr;
+            Tomulo::DigEffects* digEffects = nullptr;
+            struct PendingTerrainEdit {
+                uint32_t requestId = 0;
+                uint8_t action = 0;
+                Tomulo::Terrain::Tool tool = Tomulo::Terrain::Tool::Shovel;
+                uint8_t material = 0;
+                glm::vec3 point = glm::vec3(0.0f);
+                glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
+                Tomulo::Terrain::Edit edit;
+                double sentAt = 0.0;
+            };
+            std::deque<PendingTerrainEdit> pendingTerrain;
+            // Material we carry: the server's numbers online (pending digs are added on top for the
+            // display), our own offline.
+            Tomulo::Terrain::Inventory inventory;
+            bool offlineTerrainDirty = false;
+            double offlineTerrainSaveTime = 0.0;
+            // glfwGetTime() when a held shovel or pickaxe digs again.
+            double toolReadyTime = 0.0;
+            // Dig feel: camera shake, tool swing, held tool, aim marker, HUD counters.
+            double shakeAge = 10.0;
+            float shakeStrength = 0.0f;
+            double swingAge = 10.0;
+            uint32_t heldToolId = 0;
+            uint32_t markerId = 0;
+            struct HudCounter {
+                uint8_t material = 0;
+                uint32_t iconId = 0;
+                std::vector<uint32_t> digitIds;
+            };
+            std::vector<HudCounter> hudCounters;
+            struct TerrainStats {
+                uint64_t localEdits = 0;
+                uint64_t confirmed = 0;
+                uint64_t rejected = 0;
+                // Edits from the server: ours, other players', slumping, late join sync.
+                uint64_t editsReceived = 0;
+                uint64_t bytesReceived = 0;
+                uint64_t ownEditBytes = 0;
+                uint64_t slumpEdits = 0;
+                double confirmMsSum = 0.0;
+                double confirmMsMax = 0.0;
+                void add(const TerrainStats& other);
+            };
+            TerrainStats terrainSecond;
+            TerrainStats terrainTotal;
+            double demoDigTime = 0.0;
+            size_t demoDigStep = 0;
+            glm::vec3 demoDigOrigin = glm::vec3(0.0f);
             // Building is part of normal play: the selected hotbar item decides what the mouse does.
             Tomulo::Items::Hotbar hotbar;
             float placeYaw = 0.0f;
@@ -133,13 +196,15 @@ namespace Tomulo {
             std::vector<HudSlot> hudSlots;
             double hudTime = 0.0;
 
-            // Builds the world (see World::build in src/Game/world.cpp) and binds render resources.
+            // Builds the world (see World::build in src/Game/world.cpp) and the terrain, and binds
+            // render resources.
             void createScene();
             // Looks up the model and material of every object that only has their names.
             void bindRenderResources();
             void bindRenderResources(Tomulo::GameObject& object);
-            // Model for a name: "primitive:ground", "primitive:player", "primitive:hud_quad",
-            // "primitive:hand", "primitive:hammer" or an OBJ file path.
+            // Model for a name: "primitive:player", "primitive:hud_quad", "primitive:digit_N",
+            // "primitive:hand", "primitive:hammer", "primitive:shovel", "primitive:pickaxe" or an OBJ
+            // file path.
             Tomulo::Model* resolveModel(const std::string& name);
             void cleanup();
             void goOffline();
@@ -172,6 +237,23 @@ namespace Tomulo {
             // Ray from the camera through a window position in pixels.
             bool rayThrough(double x, double y, glm::vec3& origin, glm::vec3& direction);
             void createHud();
+            // Material carried, including our digs the server hasn't confirmed yet.
+            Tomulo::Terrain::Inventory carried() const;
+            // Digs (primary) or places (secondary) terrain with the selected shovel or pickaxe at a
+            // ray hit. Returns true if something changed.
+            bool useTerrainTool(const Tomulo::Building::RayHit& hit, bool secondary);
+            // Where reach is measured from: our player's eyes, or the camera without a player.
+            glm::vec3 reachOrigin();
+            // Server terrain edit: undo our predictions, apply it, redo the ones still pending.
+            void applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event);
+            void undoPendingTerrain();
+            void redoPendingTerrain();
+            // Offline: the slumping the server does online. Runs every simulation step.
+            void terrainStep();
+            void saveOfflineTerrain();
+            // Particles, held tool, camera shake. Returns the camera offset for this frame.
+            glm::vec3 updateFeel(double frameSeconds);
+            void updateDemoDig(double frameSeconds);
             // Places the hotbar icons in front of the camera; call after the camera moved.
             void updateHud(double frameSeconds);
             // Model and material names showing an item (its hotbar icon and preview).

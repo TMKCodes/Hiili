@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include "Scene/scene.hpp"
+#include "Terrain/terrain.hpp"
 
 namespace Tomulo {
     // Runtime world editing shared by the server (authoritative) and the client (placement
@@ -28,9 +29,10 @@ namespace Tomulo {
         // Building parts snap to a 0.25 m grid and rotate in 15 degree steps (docs/TERRAFORGE_DESIGN.md).
         constexpr float GridSize = 0.25f;
         constexpr float RotationStep = 15.0f;
-        // Placed objects stay above the ground plane (y = -0.5) and inside the play area.
+        // Ground level of the flat spawn area; side placement stands on grid levels counted from it.
         constexpr float GroundHeight = -0.5f;
-        constexpr float AreaHalfSize = 14.5f;
+        // Placed objects stay inside the terrain area, not inside the ground.
+        constexpr float AreaHalfSize = 31.0f;
         constexpr float MaxHeight = 20.0f;
         constexpr size_t DefaultMaxObjects = 512;
         constexpr float MaxReach = 40.0f;
@@ -54,7 +56,13 @@ namespace Tomulo {
             Occupied = 4,
             RateLimited = 5,
             NotRemovable = 6,
-            BadRequest = 7
+            BadRequest = 7,
+            // Terrain results (also used for dig and place requests).
+            InsideTerrain = 8,
+            OutOfReach = 9,
+            WrongTool = 10,
+            InventoryFull = 11,
+            NothingToPlace = 12
         };
         const char* resultText(Result result);
 
@@ -77,6 +85,8 @@ namespace Tomulo {
         class PlacedObjects {
             public:
                 PlacedObjects(size_t maxObjects = DefaultMaxObjects);
+                // With terrain, objects can't be placed with their center inside the ground.
+                void setTerrain(const Tomulo::Terrain::Field* terrain);
                 // Checks an asset, position and yaw without changing anything.
                 Result canPlace(const std::string& asset, const glm::vec3& position, float yaw) const;
                 // Validates, then adds the object to the scene. id 0 = use the new scene object's id.
@@ -92,32 +102,40 @@ namespace Tomulo {
                 const std::map<uint32_t, PlacedObject>& getObjects() const;
                 size_t getMaxObjects() const;
 
-                // World file: a text file, one object per line (see save()). Load adds the objects
+                // World file: a text file, one object or inventory per line (see save()). Load adds the objects
                 // to the scene and skips invalid lines with a warning. Both return false and set
                 // error on failure; a missing file loads as an empty world.
                 bool load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings = nullptr);
                 // Writes to path + ".tmp" first, then replaces the file, so a crash never leaves a
                 // half written world.
                 bool save(const std::string& path, std::string& error) const;
+                // Material each player carries, by player name (saved in the world file).
+                Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
+                void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);
                 bool isDirty() const;
                 void clearDirty();
             private:
                 size_t maxObjects;
                 uint64_t nextUid = 1;
                 bool dirty = false;
+                const Tomulo::Terrain::Field* terrain = nullptr;
                 std::map<uint32_t, PlacedObject> objects;
+                std::map<std::string, Tomulo::Terrain::Inventory> inventories;
         };
 
         struct RayHit {
             // Scene id of the object hit, 0 for the ground.
             uint32_t sceneId = 0;
+            // True if the terrain was hit (then sceneId is 0).
+            bool terrain = false;
             glm::vec3 point = glm::vec3(0.0f);
             glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
             float distance = 0.0f;
         };
-        // Casts a ray against the ground and every box shaped object (the cube model), skipping
-        // ignoreSceneId (e.g. the build preview) and invisible objects. direction must be normalized.
-        bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId = 0);
+        // Casts a ray against the terrain (or without one, a ground plane at GroundHeight) and every
+        // box shaped object (the cube model), skipping ignoreSceneId (e.g. the build preview) and
+        // invisible objects. direction must be normalized.
+        bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId = 0, const Tomulo::Terrain::Field* terrain = nullptr);
         // Where an asset goes when placed at a ray hit: on top of what was hit, or next to it for a
         // side, snapped to the grid. Returns false for surfaces you can't build on (undersides).
         bool placementFor(const RayHit& hit, const Asset& asset, float yaw, glm::vec3& position);
