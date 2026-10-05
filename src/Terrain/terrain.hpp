@@ -349,6 +349,9 @@ namespace Tomulo {
                 bool waterFlow = false;
                 int32_t lakeLevelMm = WaterLevelMm;
                 std::deque<VoxelIndex> waterQueue;
+                // Voxels that were dug out below the lake level: the lake runs into them when they are connected to it.
+                std::deque<VoxelIndex> lakeSeeds;
+                bool lakeFeed(size_t budget, Edit& edit);
                 std::unordered_set<VoxelIndex> waterQueued;
                 void wakeWater(VoxelIndex index);
                 // Puts the water voxels at and around index in the queue (something next to them changed).

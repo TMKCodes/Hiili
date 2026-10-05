@@ -1104,7 +1104,67 @@ namespace Tomulo {
             edit.changes.push_back({voxelIndex, voxel.fill, voxel.material});
             if (waterFlow) {
                 wakeAround(voxelIndex);
+                if (voxel.fill == 0 && old.fill > 0 && old.material != Water) {
+                    lakeSeeds.push_back(voxelIndex);
+                }
             }
+        }
+        // The lake runs into the holes dug next to it (and into holes next to those): a dug out voxel below the level of the
+        // lake with the lake or water beside it becomes water, and so do its neighbours in turn.
+        bool Field::lakeFeed(size_t budget, Edit& edit) {
+            bool any = false;
+            static const int offsets[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}};
+            const float level = lakeLevel();
+            for (size_t n = 0; n < budget && !lakeSeeds.empty(); n++) {
+                VoxelIndex i = lakeSeeds.front();
+                lakeSeeds.pop_front();
+                int x, y, z;
+                coords(i, x, y, z);
+                if (readIndex(i).fill != 0) {
+                    continue;
+                }
+                const float bottom = OriginY + static_cast<float>(y) * VoxelSize;
+                if (bottom >= level || waterLevelAt(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize) > -1.0e8f) {
+                    // Above the lake, or in a lake column (that is water already).
+                    continue;
+                }
+                bool fed = false;
+                for (const auto& offset : offsets) {
+                    int nx = x + offset[0], ny = y + offset[1], nz = z + offset[2];
+                    if (!inside(nx, ny, nz)) {
+                        continue;
+                    }
+                    Voxel next = read(nx, ny, nz);
+                    if (next.material == Water && next.fill > 0) {
+                        fed = true;
+                    } else if (next.fill < FullFill && OriginY + static_cast<float>(ny) * VoxelSize < level
+                               && waterLevelAt(OriginX + (static_cast<float>(nx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(nz) + 0.5f) * VoxelSize) > -1.0e8f) {
+                        // Next to a lake column: open (air, which is lake water down there) or the shore's bed voxel
+                        // that is partly lake (the ground in it is lower than its top).
+                        int32_t surfaceMm = 0, rockMm = 0;
+                        columnAt(nx, nz, surfaceMm, rockMm);
+                        const float top = OriginY + static_cast<float>(ny + 1) * VoxelSize;
+                        fed = next.fill == 0 || top * 1000.0f > static_cast<float>(surfaceMm);
+                    }
+                    if (fed) {
+                        break;
+                    }
+                }
+                if (!fed) {
+                    continue;
+                }
+                edit.center = voxelCenter(x, y, z);
+                const int fill = std::clamp(static_cast<int>(std::ceil((level - bottom) / VoxelSize * FullFill)), 1, static_cast<int>(FullFill));
+                change(i, Voxel{static_cast<uint8_t>(fill), Water}, edit);
+                any = true;
+                for (const auto& offset : offsets) {
+                    int nx = x + offset[0], ny = y + offset[1], nz = z + offset[2];
+                    if (inside(nx, ny, nz) && read(nx, ny, nz).fill == 0) {
+                        lakeSeeds.push_back(index(nx, ny, nz));
+                    }
+                }
+            }
+            return any;
         }
 
         // ---- Water ----
@@ -1155,7 +1215,7 @@ namespace Tomulo {
         bool Field::flow(size_t budget, Edit& edit) {
             edit.clear();
             edit.kind = EditKind::Flow;
-            bool any = false;
+            bool any = lakeFeed(budget / 2, edit);
             glm::vec3 sum(0.0f);
             int count = 0;
             static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -1183,32 +1243,53 @@ namespace Tomulo {
                         moved = true;
                     }
                 }
-                // Then sideways, into lower neighbours in the same layer: they share the difference.
+                // Then sideways. Over a drop (the neighbour has no ground under it) all of the water goes: it runs down to the
+                // lowest place it can. On the level it only goes into a neighbour that is lower by FlowSlack or more, so a pool
+                // has some depth instead of a film over everything.
                 if (fill > 0) {
                     int targets[4];
                     int targetFill[4];
+                    bool downhill[4];
                     int targetCount = 0;
+                    int drops = 0;
                     for (int k = 0; k < 4; k++) {
                         int nx = x + offsets[k][0], nz = z + offsets[k][1];
                         if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ) {
                             continue;
                         }
                         Voxel side = read(nx, y, nz);
-                        if ((side.fill == 0 || side.material == Water) && side.fill + FlowSlack < fill) {
+                        if (side.fill != 0 && side.material != Water) {
+                            continue;
+                        }
+                        bool drop = false;
+                        if (y > 0) {
+                            Voxel under = read(nx, y - 1, nz);
+                            drop = under.fill == 0 || (under.material == Water && under.fill < FullFill);
+                        }
+                        if (drop ? side.fill < fill : side.fill + FlowSlack < fill) {
                             targets[targetCount] = k;
                             targetFill[targetCount] = side.fill;
+                            downhill[targetCount] = drop;
+                            drops += drop ? 1 : 0;
                             targetCount++;
                         }
                     }
-                    for (int t = 0; t < targetCount && fill > 1; t++) {
-                        int move = std::max(1, (fill - targetFill[t]) / (targetCount + 1));
-                        move = std::min(move, (fill - targetFill[t]) / 2);
-                        if (move <= 0) {
+                    for (int t = 0; t < targetCount && fill > 0; t++) {
+                        int move;
+                        if (downhill[t]) {
+                            // Its share of what is left among the drops still to do.
+                            move = std::min(fill - targetFill[t], (fill + drops - 1) / drops);
+                            drops--;
+                        } else {
+                            move = std::max(1, (fill - targetFill[t]) / (targetCount + 1));
+                            move = std::min(move, (fill - targetFill[t]) / 2);
+                        }
+                        if (move <= 0 || (!downhill[t] && fill <= 1)) {
                             continue;
                         }
-                        VoxelIndex s = index(x + offsets[targets[t]][0], y, z + offsets[targets[t]][1]);
-                        Voxel side = readIndex(s);
-                        change(s, Voxel{static_cast<uint8_t>(side.fill + move), Water}, edit);
+                        VoxelIndex sIndex = index(x + offsets[targets[t]][0], y, z + offsets[targets[t]][1]);
+                        Voxel side = readIndex(sIndex);
+                        change(sIndex, Voxel{static_cast<uint8_t>(side.fill + move), Water}, edit);
                         fill -= move;
                         change(i, Voxel{static_cast<uint8_t>(fill), Water}, edit);
                         moved = true;
