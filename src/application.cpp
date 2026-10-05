@@ -36,7 +36,7 @@ namespace Tomulo {
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 40;
-    static const size_t HudCoordGlyphs = 40;
+    static const size_t HudCoordGlyphs = 48;
 
     // Seconds on the wall clock: offline, trees grow while the game is closed too.
     static double unixSeconds() {
@@ -1589,7 +1589,7 @@ namespace Tomulo {
                 position = player->transform.position;
             }
             std::ostringstream text;
-            text << "X " << std::lround(std::floor(position.x)) << "  Z " << std::lround(std::floor(position.z));
+            text << "X " << std::lround(std::floor(position.x)) << "  Y " << std::lround(std::floor(position.y)) << "  Z " << std::lround(std::floor(position.z));
             // The way to the nearest dungeon entrance (X is east, Z south).
             float entranceX = 0.0f, entranceZ = 0.0f;
             if (terrain.nearestDungeon(position.x, position.z, entranceX, entranceZ)) {
