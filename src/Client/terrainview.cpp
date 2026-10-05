@@ -1,5 +1,7 @@
 #include "terrainview.hpp"
 
+#include <unordered_set>
+
 #include <algorithm>
 #include <chrono>
 #include "Renderer/primitives.hpp"
@@ -428,6 +430,31 @@ namespace Tomulo {
     }
 
     void TerrainView::markWaterVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes) {
+        // A pool is drawn at one level worked out from all of it, so a change rebuilds the water of the chunks around it
+        // too (a pool reaches over a few chunks at most), not only the ones it touches.
+        std::unordered_set<int> around;
+        for (const Tomulo::Terrain::VoxelChange& change : changes) {
+            int vx, vy, vz, cx, cy, cz;
+            Tomulo::Terrain::Field::coords(change.index, vx, vy, vz);
+            Tomulo::Terrain::Field::chunkCoords(Tomulo::Terrain::Field::chunkOf(vx, vy, vz), cx, cy, cz);
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        const int nx = cx + dx, ny = cy + dy, nz = cz + dz;
+                        if (nx < 0 || ny < 0 || nz < 0 || nx >= Tomulo::Terrain::ChunksX || ny >= Tomulo::Terrain::ChunksY || nz >= Tomulo::Terrain::ChunksZ) {
+                            continue;
+                        }
+                        around.insert((ny * Tomulo::Terrain::ChunksZ + nz) * Tomulo::Terrain::ChunksX + nx);
+                    }
+                }
+            }
+        }
+        for (int chunk : around) {
+            auto found = loaded.find(chunk);
+            if (found != loaded.end()) {
+                found->second.waterDirty = true;
+            }
+        }
         for (const Tomulo::Terrain::VoxelChange& change : changes) {
             touched.clear();
             Tomulo::Terrain::chunksTouching(change.index, touched);

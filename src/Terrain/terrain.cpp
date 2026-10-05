@@ -2291,10 +2291,10 @@ namespace Tomulo {
                         if (lakeTop > -1.0e8f && OriginY + static_cast<float>(y + 1) * VoxelSize <= lakeTop + 0.03f) {
                             continue;
                         }
-                        // The pool's level, but never above this cell's own water: a cell at the rim whose water is lower
-                        // lies on its own ground instead of sticking out over it (where one could look under the water).
-                        const float own = OriginY + static_cast<float>(surfaceOf(x, y, z)) / FullFill * VoxelSize;
-                        float level = std::min(poolLevel(x, y, z), own) - 0.02f;
+                        // The level of the whole pool: one flat sheet. (Where the ground beside it is lower, the wall below
+                        // closes the gap. TerrainView builds the water of the chunks around a change again, so the pool's level
+                        // stays the same in all of them.)
+                        float level = poolLevel(x, y, z) - 0.02f;
                         // A little under the lake sheet where the two meet (no flicker between them).
                         if (std::fabs(level - field.lakeLevel()) < 0.13f) {
                             level = field.lakeLevel() - 0.13f;
