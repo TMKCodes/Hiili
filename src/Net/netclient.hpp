@@ -34,10 +34,11 @@ namespace Tomulo {
 
             // World edits from the server, in the order they happened.
             struct WorldEvent {
-                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory };
+                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
+                Net::TreeFelledMessage trees;
                 Tomulo::Terrain::Inventory inventory;
                 // Size of the TerrainEdit packet.
                 size_t bytes = 0;
@@ -64,6 +65,8 @@ namespace Tomulo {
             // Dig or place terrain (see Net::TerrainRequestMessage), answered with a TerrainEdit event
             // for everyone (carrying our request id) and an Inventory event for us, or a Rejected
             // event. Returns the request id (the same sequence as build requests).
+            // Chop at the tree standing at this position (Terrain::Trees::Tree xMm, zMm).
+            uint32_t sendChop(int32_t xMm, int32_t zMm);
             uint32_t sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths);
             std::vector<WorldEvent> takeWorldEvents();
             // Our player's state in the newest snapshot, once per snapshot: the sequence of the last

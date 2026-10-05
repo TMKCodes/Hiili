@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -124,8 +125,15 @@ namespace Tomulo {
         // Material a player carries, in units (255 = one voxel = 125 liters). Index = Material.
         struct Inventory {
             std::array<uint32_t, MaterialCount> units{};
+            // Pieces of wood from chopping trees (not material: it does not count for total(), the bag).
+            uint32_t wood = 0;
             uint32_t total() const;
         };
+
+        // The generator's noise, for things that grow on the generated ground (Terrain/trees.hpp): a hash
+        // of a grid cell, and smooth value noise in 0..1000 with lattice cells of cellMm millimeters.
+        uint32_t cellHash(int32_t x, int32_t z, uint32_t seed);
+        int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed);
 
         const char* materialName(uint8_t material);
         // Name of the dug form: rock comes out as stone.
@@ -168,6 +176,30 @@ namespace Tomulo {
                 // platform and compiler). Instant, nothing is generated until it is read.
                 void generate(uint32_t seed);
                 uint32_t getSeed() const;
+
+                // The generated ground (before edits) of a column of voxels, in millimeters: the surface and the
+                // top of the rock under it. False outside the grid.
+                bool columnAt(int x, int z, int32_t& surfaceMm, int32_t& rockMm) const;
+
+                // Trees that fell (see Terrain/trees.hpp), by Trees::keyOf. Part of the terrain's state: saved
+                // with it, dropped by generate().
+                // Each is kept with the time it fell, on the clock set with setTreeClock (seconds, any
+                // origin: the server uses the real time, so trees grow while it is stopped). A felled tree
+                // stays gone for good; a new one grows somewhere near (Trees::inRect).
+                void setTreeClock(double seconds);
+                double getTreeClock() const;
+                bool isTreeFelled(uint64_t key) const;
+                // Fells a tree now (or secondsAgo seconds ago).
+                void fellTree(uint64_t key, double secondsAgo = 0.0);
+                // Seconds since it fell, -1 if it did not.
+                double treeAge(uint64_t key) const;
+                const std::unordered_map<uint64_t, double>& getFelledTrees() const;
+                // The felled trees whose position is in an 8 x 8 m cell (null if none).
+                const std::vector<uint64_t>* felledInCell(int32_t cellX, int32_t cellZ) const;
+                // A new tree does not grow where this says no (the placed objects: build without trees
+                // coming up). Set by whoever knows them; none by default.
+                void setTreeBlocker(std::function<bool(int32_t xMm, int32_t zMm)> blocker);
+                bool treeBlocked(int32_t xMm, int32_t zMm) const;
 
                 static bool inside(int x, int y, int z);
                 static VoxelIndex index(int x, int y, int z);
@@ -229,7 +261,7 @@ namespace Tomulo {
                 // Every voxel that differs from the generated terrain.
                 std::vector<VoxelChange> modified() const;
 
-                // Terrain file: binary, the seed plus the modified voxels. Written to path + ".tmp"
+                // Terrain file: binary, the seed, the modified voxels and the trees that fell. Written to path + ".tmp"
                 // first, then replacing the file. A missing file loads nothing and returns true;
                 // a file made from another seed regenerates the terrain from that seed.
                 bool save(const std::string& path, std::string& error) const;
@@ -250,6 +282,11 @@ namespace Tomulo {
                 mutable int lastTileX = -1;
                 mutable int lastTileZ = -1;
                 std::unordered_set<uint32_t> markedSet;
+                std::unordered_map<uint64_t, double> felledTrees;
+                std::unordered_map<uint64_t, std::vector<uint64_t>> felledCells;
+                double treeClock = 0.0;
+                std::function<bool(int32_t, int32_t)> treeBlocker;
+                void addFelled(uint64_t key, double at);
                 std::deque<uint32_t> markedColumns;
                 const Tile& tileAt(int tileX, int tileZ) const;
                 void evictTiles() const;

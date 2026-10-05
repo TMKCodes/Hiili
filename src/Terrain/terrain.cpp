@@ -112,6 +112,13 @@ namespace Tomulo {
             uint64_t used = 0;
         };
 
+        uint32_t cellHash(int32_t x, int32_t z, uint32_t seed) {
+            return hash(x, z, seed);
+        }
+        int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
+            return valueNoise(xMm, zMm, cellMm, seed);
+        }
+
         uint32_t Inventory::total() const {
             uint32_t sum = 0;
             for (uint32_t value : units) {
@@ -189,6 +196,52 @@ namespace Tomulo {
             lastTileX = lastTileZ = -1;
             markedSet.clear();
             markedColumns.clear();
+            felledTrees.clear();
+            felledCells.clear();
+        }
+        void Field::setTreeClock(double seconds) {
+            treeClock = seconds;
+        }
+        double Field::getTreeClock() const {
+            return treeClock;
+        }
+        bool Field::isTreeFelled(uint64_t key) const {
+            return felledTrees.count(key) != 0;
+        }
+        namespace {
+            // Position of a tree key in 8 m cells, packed.
+            uint64_t cellOfKey(uint64_t key) {
+                int32_t x = static_cast<int32_t>(static_cast<uint32_t>(key >> 32));
+                int32_t z = static_cast<int32_t>(static_cast<uint32_t>(key & 0xFFFFFFFFu));
+                return (static_cast<uint64_t>(static_cast<uint32_t>(floorDiv(x, 8000))) << 32) | static_cast<uint32_t>(floorDiv(z, 8000));
+            }
+        }
+        void Field::addFelled(uint64_t key, double at) {
+            if (felledTrees.emplace(key, at).second) {
+                felledCells[cellOfKey(key)].push_back(key);
+            } else {
+                felledTrees[key] = at;
+            }
+        }
+        void Field::fellTree(uint64_t key, double secondsAgo) {
+            addFelled(key, treeClock - secondsAgo);
+        }
+        double Field::treeAge(uint64_t key) const {
+            auto found = felledTrees.find(key);
+            return found == felledTrees.end() ? -1.0 : std::max(0.0, treeClock - found->second);
+        }
+        const std::unordered_map<uint64_t, double>& Field::getFelledTrees() const {
+            return felledTrees;
+        }
+        const std::vector<uint64_t>* Field::felledInCell(int32_t cellX, int32_t cellZ) const {
+            auto found = felledCells.find((static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ));
+            return found == felledCells.end() ? nullptr : &found->second;
+        }
+        void Field::setTreeBlocker(std::function<bool(int32_t, int32_t)> blocker) {
+            treeBlocker = std::move(blocker);
+        }
+        bool Field::treeBlocked(int32_t xMm, int32_t zMm) const {
+            return treeBlocker && treeBlocker(xMm, zMm);
         }
 
         void Field::evictTiles() const {
@@ -279,6 +332,17 @@ namespace Tomulo {
                 }
             }
             return tile;
+        }
+
+        bool Field::columnAt(int x, int z, int32_t& surfaceMm, int32_t& rockMm) const {
+            if (x < 0 || z < 0 || x >= SizeX || z >= SizeZ) {
+                return false;
+            }
+            const Tile& tile = tileAt(x / ChunkVoxels, z / ChunkVoxels);
+            const Column& column = tile.columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
+            surfaceMm = column.surface;
+            rockMm = column.rock;
+            return true;
         }
 
         Voxel Field::generated(int x, int y, int z) const {
@@ -928,7 +992,11 @@ namespace Tomulo {
         }
 
         namespace {
-            const char FileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '2'};
+            const char FileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '4'};
+            // The third format lists felled trees without the time they fell.
+            const char V3Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '3'};
+            // The second format has no list of felled trees at the end.
+            const char V2Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '2'};
             const char OldFileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '1'};
             void put32(std::string& out, uint32_t value) {
                 for (int i = 0; i < 4; i++) {
@@ -963,6 +1031,13 @@ namespace Tomulo {
                 put64(data, change.index);
                 data += static_cast<char>(change.fill);
                 data += static_cast<char>(change.material);
+            }
+            std::vector<std::pair<uint64_t, double>> felled(felledTrees.begin(), felledTrees.end());
+            std::sort(felled.begin(), felled.end());
+            put32(data, static_cast<uint32_t>(felled.size()));
+            for (const auto& entry : felled) {
+                put64(data, entry.first);
+                put64(data, static_cast<uint64_t>(std::max(0.0, entry.second)));
             }
             std::string temporary = path + ".tmp";
             {
@@ -1003,7 +1078,12 @@ namespace Tomulo {
             const size_t header = sizeof(FileMagic) + 5 * 4;
             // Files of the first format hold a smaller world: handled below like any other size.
             const bool oldFormat = data.size() >= header && data.compare(0, sizeof(OldFileMagic), std::string(OldFileMagic, sizeof(OldFileMagic))) == 0;
-            if (data.size() < header || (!oldFormat && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) != 0)) {
+            const bool secondFormat = data.size() >= header && data.compare(0, sizeof(V2Magic), std::string(V2Magic, sizeof(V2Magic))) == 0;
+            const bool fourth = data.size() >= header && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) == 0;
+            const bool third = data.size() >= header && data.compare(0, sizeof(V3Magic), std::string(V3Magic, sizeof(V3Magic))) == 0;
+            const bool hasTrees = fourth || third;
+            const size_t treeEntrySize = fourth ? 16 : 8;
+            if (data.size() < header || (!oldFormat && !secondFormat && !hasTrees)) {
                 error = path + " is not a terrain file";
                 return false;
             }
@@ -1023,7 +1103,16 @@ namespace Tomulo {
                 return true;
             }
             uint32_t count = get32(p + 16);
-            if (data.size() != header + static_cast<size_t>(count) * 10) {
+            size_t voxelsEnd = header + static_cast<size_t>(count) * 10;
+            uint32_t felledCount = 0;
+            if (hasTrees) {
+                if (data.size() < voxelsEnd + 4) {
+                    error = path + " is truncated";
+                    return false;
+                }
+                felledCount = get32(reinterpret_cast<const unsigned char*>(data.data()) + voxelsEnd);
+            }
+            if (data.size() != voxelsEnd + (hasTrees ? 4 + static_cast<size_t>(felledCount) * treeEntrySize : 0)) {
                 error = path + " is truncated or has extra data";
                 return false;
             }
@@ -1041,6 +1130,14 @@ namespace Tomulo {
                 }
                 set(voxelIndex, Voxel{fill, fill == 0 ? static_cast<uint8_t>(Air) : material});
                 applied++;
+            }
+            if (hasTrees) {
+                const unsigned char* trees = reinterpret_cast<const unsigned char*>(data.data()) + voxelsEnd + 4;
+                for (uint32_t n = 0; n < felledCount; n++) {
+                    const unsigned char* entry = trees + static_cast<size_t>(n) * treeEntrySize;
+                    // Files of the third format do not say when: just now.
+                    addFelled(get64(entry), fourth ? static_cast<double>(get64(entry + 8)) : treeClock);
+                }
             }
             if (loaded != nullptr) {
                 *loaded = applied;

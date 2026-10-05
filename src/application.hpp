@@ -164,6 +164,8 @@ namespace Tomulo {
             struct PlayerRig {
                 // Head, torso, left arm, right arm, left leg, right leg.
                 Tomulo::GameObject* parts[6] = {};
+                // The name above the head of other players, one quad per character.
+                std::vector<Tomulo::GameObject*> nameGlyphs;
                 glm::vec3 lastPosition = glm::vec3(0.0f);
                 bool hasLast = false;
                 float phase = 0.0f;
@@ -303,6 +305,16 @@ namespace Tomulo {
             void redoPendingTerrain();
             // Offline: the slumping the server does online. Runs every simulation step.
             void terrainStep();
+            // New trees grow back near trees that fell: the stage they are in shows in the meshes.
+            void updateTreeGrowth(float deltaTime);
+            float treeGrowthTimer = 0.0f;
+            std::unordered_map<uint64_t, int> treeStages;
+            // Axe: chops the tree aimed at (a request online, the same rules offline).
+            void chopTree(const glm::vec3& origin, const glm::vec3& direction);
+            std::unordered_map<uint64_t, int> offlineChopHits;
+            // Trees that fell (from the server, or after an offline edit): out of the static trees, falling over.
+            void applyFelledTrees(const Net::TreeFelledMessage& message);
+            void fellTreesAfter(const Tomulo::Terrain::Edit& edit);
             void saveOfflineTerrain();
             // Particles, held tool, camera shake. Returns the camera offset for this frame.
             glm::vec3 updateFeel(double frameSeconds);

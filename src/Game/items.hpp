@@ -21,6 +21,9 @@ namespace Tomulo {
             Shovel,
             // Pickaxe: left button breaks rock into stone (and clay), a right click sets stone.
             Pickaxe,
+            // Axe: left click chops the tree you aim at (four hits fell it) and gives wood, which the
+            // wooden building pieces cost.
+            Axe,
             // Later: scripted tools.
         };
 
@@ -41,6 +44,8 @@ namespace Tomulo {
         bool removesWithRightClick(const Item& item);
         // Shovel and pickaxe work the terrain.
         bool digs(const Item& item);
+        // The axe chops trees.
+        bool chops(const Item& item);
 
         // Number keys 1-9 select a slot, the mouse wheel steps through them.
         class Hotbar {
@@ -48,7 +53,7 @@ namespace Tomulo {
                 static constexpr size_t MaxSlots = 9;
                 // Starts with the default loadout (defaultLoadout).
                 Hotbar();
-                // Empty hand, crate, tomulo cube, pillar, hammer, shovel, pickaxe.
+                // Empty hand, crate, tomulo cube, pillar, hammer, shovel, pickaxe, axe.
                 static std::vector<std::string> defaultLoadout();
                 // Replaces the slots with these item ids; unknown ids become empty hands. At most MaxSlots.
                 void setSlots(const std::vector<std::string>& itemIds);

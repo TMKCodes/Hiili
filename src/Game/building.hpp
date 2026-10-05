@@ -24,6 +24,8 @@ namespace Tomulo {
             std::string material;
             // Size in world units. All current assets are the unit cube model scaled to this size.
             glm::vec3 size = glm::vec3(1.0f);
+            // Pieces of wood it costs to place (an axe gets wood from trees).
+            uint32_t woodCost = 0;
         };
 
         // Building parts snap to a 0.25 m grid and rotate in 15 degree steps (docs/TERRAFORGE_DESIGN.md).
@@ -41,6 +43,8 @@ namespace Tomulo {
         const std::vector<Asset>& palette();
         // Null for an unknown id.
         const Asset* findAsset(const std::string& id);
+        // Wood a placeable asset costs (0 for an unknown id).
+        uint32_t woodCostOf(const std::string& id);
         // Ids: 1-48 characters of a-z, 0-9 and _ - . : (no spaces, so they fit the world file).
         bool validAssetId(const std::string& id);
         // Object transform for an asset at a position (its center) and rotation: Euler angles in
@@ -65,7 +69,10 @@ namespace Tomulo {
             OutOfReach = 9,
             WrongTool = 10,
             InventoryFull = 11,
-            NothingToPlace = 12
+            NothingToPlace = 12,
+            // Chopping: no tree there, and not enough wood to place something.
+            NoTree = 13,
+            NeedWood = 14
         };
         const char* resultText(Result result);
 

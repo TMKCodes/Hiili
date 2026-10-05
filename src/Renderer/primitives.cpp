@@ -16,7 +16,7 @@ namespace Tomulo {
     }
     // Adds an axis-aligned box. Each face is counter clockwise seen from outside. faceUV is the
     // (u0, v0, u1, v1) rectangle for the +X face (v down); all other faces use a small area around uv.
-    static void addBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr, float spread = 0.1f) {
+    static void addBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr, float spread = 0.1f, glm::vec3 tint = glm::vec3(1.0f)) {
         struct Face { glm::vec3 normal, right, up; };
         // right x up = normal, so the corners below wind counter clockwise seen from outside.
         const Face faces[6] = {
@@ -28,7 +28,7 @@ namespace Tomulo {
             {{ 0,-1, 0}, { 1, 0,  0}, {0, 0,  1}},
         };
         glm::vec3 half = size * 0.5f;
-        glm::vec3 white(1.0f);
+        glm::vec3 white = tint;
         for (int f = 0; f < 6; f++) {
             const Face& face = faces[f];
             glm::vec3 n = face.normal * glm::dot(glm::abs(face.normal), half);
@@ -70,6 +70,9 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 1.075f, 0.0f}, {0.3f, 0.65f, 0.56f}, body);
         addBox(vertices, indices, {0.0f, 1.65f, 0.0f}, {0.42f, 0.42f, 0.42f}, body, &face);
         addBox(vertices, indices, {0.26f, 1.62f, 0.0f}, {0.1f, 0.08f, 0.08f}, accent);
+    }
+    void Primitives::coloredBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, float spread, glm::vec3 tint) {
+        addBox(vertices, indices, center, size, uv, nullptr, spread, tint);
     }
     void Primitives::playerPart(PlayerPart part, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
@@ -197,6 +200,15 @@ namespace Tomulo {
         for (float side : {-1.0f, 1.0f}) {
             addBox(vertices, indices, {0.057f * side, -0.165f, -0.004f}, {0.012f, 0.08f, 0.02f}, MetalUV);
         }
+    }
+    void Primitives::axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.032f, 0.31f, 0.032f}, WoodUV);
+        addBox(vertices, indices, {0.0f, -0.15f, 0.0f}, {0.042f, 0.07f, 0.042f}, SleeveUV);
+        addBox(vertices, indices, {0.0f, 0.13f, 0.0f}, {0.05f, 0.09f, 0.05f}, MetalUV);
+        addBox(vertices, indices, {0.065f, 0.13f, 0.0f}, {0.08f, 0.14f, 0.022f}, MetalUV);
+        addBox(vertices, indices, {0.12f, 0.13f, 0.0f}, {0.03f, 0.18f, 0.018f}, MetalUV);
     }
     void Primitives::pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();

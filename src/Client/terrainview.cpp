@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include "Renderer/primitives.hpp"
 #include <cmath>
 
 namespace Tomulo {
@@ -23,6 +24,154 @@ namespace Tomulo {
 
     void TerrainView::create() {
         material = assets->loadMaterial(Material);
+        treeMaterial = assets->loadMaterial(TreeMaterial);
+    }
+
+    // Adds one tree to a mesh, as boxes (a trunk and blocky leaves) with the bark and leaves atlas:
+    // oak and birch with layered crowns, pines with tiers. Positions are relative to origin. A tree
+    // that is still growing is the same shape, smaller (tree.scale).
+    static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& origin) {
+        const glm::vec2 bark(0.25f, 0.25f), leaves(0.75f, 0.25f), needles(0.25f, 0.75f), birchBark(0.75f, 0.75f);
+        const float spread = 0.08f;
+        // A few random numbers per tree, from its variant bits.
+        uint32_t state = tree.variant | 1u;
+        auto random = [&state]() {
+            state = state * 1664525u + 1013904223u;
+            return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
+        };
+        const float s = tree.scale;
+        // Young trunks are thin, but not as thin as they are small.
+        const float thick = std::max(s, 0.45f);
+        const float x = static_cast<float>(tree.xMm) * 0.001f;
+        const float z = static_cast<float>(tree.zMm) * 0.001f;
+        const float base = static_cast<float>(tree.baseMm) * 0.001f;
+        const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
+        const float top = base + trunk;
+        auto box = [&](float cx, float cy, float cz, float sx, float sy, float sz, glm::vec2 uv, glm::vec3 tint) {
+            Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(cx, cy, cz) - origin, glm::vec3(sx, sy, sz), uv, spread, tint);
+        };
+        auto shade = [&](float low, float high, glm::vec3 color) { return color * (low + (high - low) * random()); };
+        if (tree.kind == Tomulo::Terrain::Trees::Pine) {
+            box(x, base + trunk * 0.5f, z, 0.5f * thick, trunk, 0.5f * thick, bark, shade(0.85f, 1.0f, glm::vec3(1.0f)));
+            // Tiers from a third of the way up, each smaller than the one below.
+            const float widths[6] = {3.6f, 3.0f, 2.4f, 1.8f, 1.2f, 0.7f};
+            for (int tier = 0; tier < 6; tier++) {
+                float width = widths[tier] * s * (0.9f + 0.2f * random());
+                box(x, base + trunk * 0.35f + static_cast<float>(tier) * 0.85f * s, z, width, 0.95f * s, width, needles, shade(0.8f, 1.1f, glm::vec3(1.0f)));
+            }
+        } else {
+            const bool birch = tree.kind == Tomulo::Terrain::Trees::Birch;
+            const float trunkWidth = (birch ? 0.4f : 0.55f) * thick;
+            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, birch ? birchBark : bark, shade(0.9f, 1.0f, glm::vec3(1.0f)));
+            const glm::vec3 tint = birch ? glm::vec3(1.15f, 1.2f, 0.8f) : glm::vec3(1.0f);
+            const float size = (birch ? 0.8f : 1.0f) * s;
+            box(x, top - 0.1f * s, z, (3.0f + random() * 0.6f) * size, 1.0f * s, (3.0f + random() * 0.6f) * size, leaves, shade(0.85f, 1.05f, tint));
+            box(x, top + 0.9f * s, z, (3.8f + random() * 0.5f) * size, 1.1f * s, (3.8f + random() * 0.5f) * size, leaves, shade(0.9f, 1.1f, tint));
+            box(x, top + 1.95f * s, z, (2.4f + random() * 0.4f) * size, 1.0f * s, (2.4f + random() * 0.4f) * size, leaves, shade(1.0f, 1.2f, tint));
+            // A few extra clumps of leaves so the crown is not a stack of plates.
+            for (int blob = 0; blob < 4; blob++) {
+                if (random() < 0.3f) {
+                    continue;
+                }
+                float angle = (static_cast<float>(blob) + random() * 0.6f) * 1.5708f;
+                float reach = (1.7f + random() * 0.4f) * size;
+                box(x + std::cos(angle) * reach, top + (0.2f + random() * 1.0f) * s, z + std::sin(angle) * reach, 1.3f * s, 1.3f * s, 1.3f * s, leaves, shade(0.85f, 1.1f, tint));
+            }
+        }
+    }
+
+    // One tree column: all trees whose trunk stands in the 16 x 16 m column, as one mesh.
+    void TerrainView::buildTreeColumn(const Tomulo::Terrain::Field& field, int column) {
+        const int columnX = column % Tomulo::Terrain::ChunksX;
+        const int columnZ = column / Tomulo::Terrain::ChunksX;
+        const int32_t sizeMm = static_cast<int32_t>(Tomulo::Terrain::ChunkVoxels * 500);
+        const int32_t minX = static_cast<int32_t>(Tomulo::Terrain::OriginX * 1000.0f) + columnX * sizeMm;
+        const int32_t minZ = static_cast<int32_t>(Tomulo::Terrain::OriginZ * 1000.0f) + columnZ * sizeMm;
+        std::vector<Tomulo::Terrain::Trees::Tree> trees = Tomulo::Terrain::Trees::inRect(field, minX, minZ, minX + sizeMm, minZ + sizeMm);
+        TreeColumn& entry = treeColumns[column];
+        if (trees.empty()) {
+            return;
+        }
+        std::vector<Tomulo::Vertex> treeVertices;
+        std::vector<uint32_t> treeIndices;
+        for (const Tomulo::Terrain::Trees::Tree& tree : trees) {
+            appendTree(treeVertices, treeIndices, tree, glm::vec3(0.0f));
+        }
+        entry.model = assets->createDynamicModel(treeVertices, treeIndices);
+        Tomulo::GameObject& object = scene->addObject("trees:" + std::to_string(column), entry.model, treeMaterial);
+        object.materialName = TreeMaterial;
+        object.solid = false;
+        entry.objectId = object.id;
+    }
+
+    void TerrainView::refreshTrees(int32_t xMm, int32_t zMm) {
+        const int32_t sizeMm = static_cast<int32_t>(Tomulo::Terrain::ChunkVoxels * 500);
+        int column = ((zMm - static_cast<int32_t>(Tomulo::Terrain::OriginZ * 1000.0f)) / sizeMm) * Tomulo::Terrain::ChunksX + (xMm - static_cast<int32_t>(Tomulo::Terrain::OriginX * 1000.0f)) / sizeMm;
+        if (treeColumns.count(column) != 0) {
+            dropTreeColumn(column);
+            treeQueue.push_back(column);
+        }
+    }
+
+    void TerrainView::fall(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, float directionDegrees) {
+        (void)field;
+        refreshTrees(tree.xMm, tree.zMm);
+        // The whole tree as its own object, around its foot, so it can tip over.
+        FallingTree falling_;
+        glm::vec3 base(static_cast<float>(tree.xMm) * 0.001f, static_cast<float>(tree.baseMm) * 0.001f + 0.3f, static_cast<float>(tree.zMm) * 0.001f);
+        std::vector<Tomulo::Vertex> treeVertices;
+        std::vector<uint32_t> treeIndices;
+        appendTree(treeVertices, treeIndices, tree, glm::vec3(base.x, base.y - 0.3f, base.z));
+        falling_.model = assets->createDynamicModel(treeVertices, treeIndices);
+        Tomulo::GameObject& object = scene->addObject("falling tree", falling_.model, treeMaterial);
+        object.materialName = TreeMaterial;
+        object.solid = false;
+        object.transform = Tomulo::Transform(base);
+        object.snap();
+        falling_.objectId = object.id;
+        falling_.base = base;
+        // Tipping around the local Z axis leans the top towards -X; turn that to the fall direction.
+        falling_.yaw = 180.0f - directionDegrees;
+        falling.push_back(falling_);
+    }
+
+    void TerrainView::update(float deltaTime) {
+        const float fallSeconds = 2.4f;
+        const float lieSeconds = 30.0f;
+        const float shrinkSeconds = 0.6f;
+        for (auto it = falling.begin(); it != falling.end();) {
+            it->age += deltaTime;
+            Tomulo::GameObject* object = scene->findById(it->objectId);
+            if (object == nullptr || it->age >= fallSeconds + lieSeconds + shrinkSeconds) {
+                if (it->model != nullptr) {
+                    assets->retireModel(it->model);
+                }
+                scene->removeObject(it->objectId);
+                it = falling.erase(it);
+                continue;
+            }
+            // Slowly at first, then faster as it tips over: a heavy tree.
+            float t = std::min(it->age / fallSeconds, 1.0f);
+            float angle = 90.0f * std::pow(t, 2.2f);
+            float scale = 1.0f - std::clamp((it->age - fallSeconds - lieSeconds) / shrinkSeconds, 0.0f, 1.0f);
+            object->transform = Tomulo::Transform(it->base, glm::vec3(0.0f, it->yaw, angle), glm::vec3(scale));
+            object->snap();
+            ++it;
+        }
+    }
+
+    void TerrainView::dropTreeColumn(int column) {
+        auto found = treeColumns.find(column);
+        if (found == treeColumns.end()) {
+            return;
+        }
+        if (found->second.model != nullptr) {
+            assets->retireModel(found->second.model);
+        }
+        if (found->second.objectId != 0) {
+            scene->removeObject(found->second.objectId);
+        }
+        treeColumns.erase(found);
     }
 
     void TerrainView::markAll() {
@@ -54,6 +203,15 @@ namespace Tomulo {
             assets->retireModel(it->second.model);
         }
         scene->removeObject(it->second.objectId);
+        {
+            int cx, cy, cz;
+            Tomulo::Terrain::Field::chunkCoords(it->first, cx, cy, cz);
+            int column = cz * Tomulo::Terrain::ChunksX + cx;
+            if (--columnChunks[column] <= 0) {
+                columnChunks.erase(column);
+                dropTreeColumn(column);
+            }
+        }
         loaded.erase(it);
     }
 
@@ -118,6 +276,15 @@ namespace Tomulo {
             vertices[i] = Tomulo::Vertex{source.position, source.color, source.uv, source.normal};
         }
         auto meshed = Clock::now();
+        if (loaded.count(chunk) == 0) {
+            // The first chunk of a column that is drawn brings its trees.
+            int cx, cy, cz;
+            Tomulo::Terrain::Field::chunkCoords(chunk, cx, cy, cz);
+            int column = cz * Tomulo::Terrain::ChunksX + cx;
+            if (columnChunks[column]++ == 0) {
+                treeQueue.push_back(column);
+            }
+        }
         Loaded& entry = loaded[chunk];
         entry.dirty = false;
         if (entry.model != nullptr) {
@@ -179,6 +346,14 @@ namespace Tomulo {
             }
             build(field, chunk, meshMs, uploadMs);
             built++;
+        }
+        // Trees of the columns that came into view, a few per frame (nearest chunks were built first).
+        for (int trees = 0; !treeQueue.empty() && trees < (budgetMs < 0.0 ? 1000000 : 8); trees++) {
+            int column = treeQueue.back();
+            treeQueue.pop_back();
+            if (columnChunks.count(column) != 0 && treeColumns.count(column) == 0) {
+                buildTreeColumn(field, column);
+            }
         }
         if (built > 0) {
             double ms = meshMs + uploadMs;

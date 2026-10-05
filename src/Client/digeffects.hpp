@@ -19,7 +19,8 @@ namespace Tomulo {
 
             DigEffects(Tomulo::Assets* assets, Tomulo::Scene* scene);
             // material: Terrain::Material. strength 1 = a shovel load.
-            void burst(const glm::vec3& center, const glm::vec3& normal, uint8_t material, int count, float strength);
+            // texture: chips of this texture instead of the material's (wood chips from an axe).
+            void burst(const glm::vec3& center, const glm::vec3& normal, uint8_t material, int count, float strength, const char* texture = nullptr);
             // Moves the particles by real frame time; they land on the terrain.
             void update(const Tomulo::Terrain::Field& field, float deltaTime);
             static const char* materialTexture(uint8_t material);

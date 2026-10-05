@@ -32,7 +32,9 @@ namespace Tomulo {
     //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
     //                                                material u8, center vec3, count u16,
     //                                                count x (voxel index u64, fill u8, material u8)
-    //   Inventory      server -> client  reliable    soil u32, clay u32, stone u32 (units, 255 = 125 liters)
+    //   Inventory      server -> client  reliable    soil u32, clay u32, stone u32 (units, 255 = 125 liters), wood u32 (pieces)
+    //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
+    //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //
     // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
     // Unreliable messages use ENet's sequenced delivery: late packets are dropped, never reordered.
@@ -48,7 +50,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 8;
+        constexpr uint16_t ProtocolVersion = 11;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -59,6 +61,8 @@ namespace Tomulo {
         constexpr uint8_t MaxInputsPerMessage = 8;
         // Voxel changes in one TerrainEdit message (10 bytes each).
         constexpr uint16_t MaxTerrainChanges = 5000;
+        // Trees in one TreeFelled message (16 bytes each).
+        constexpr uint16_t MaxFelledTrees = 3000;
 
         enum class MessageType : uint8_t {
             Hello = 1,
@@ -74,7 +78,9 @@ namespace Tomulo {
             Rejected = 11,
             TerrainRequest = 12,
             TerrainEdit = 13,
-            Inventory = 14
+            Inventory = 14,
+            TreeFelled = 15,
+            ChopRequest = 16
         };
 
         // Sent as ENet disconnect data.
@@ -163,6 +169,20 @@ namespace Tomulo {
             // Radius of a Dump pile in tenths of a meter (MinDumpTenths to MaxDumpTenths).
             uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
         };
+        // Trees that fell: the server sends them right when they do (animate = 1) and a late joiner gets
+        // all of them at once (animate = 0), already lying gone.
+        struct TreeFelledMessage {
+            struct Entry {
+                int32_t xMm = 0;
+                int32_t zMm = 0;
+                // Direction the tree falls in, degrees (atan2(z, x)).
+                float direction = 0.0f;
+                // Seconds since it fell (0 for a tree that just did): a new one grows from then.
+                uint32_t age = 0;
+            };
+            uint8_t animate = 1;
+            std::vector<Entry> trees;
+        };
         struct TerrainEditMessage {
             uint32_t requestId = 0;
             uint32_t playerId = 0;
@@ -170,6 +190,12 @@ namespace Tomulo {
             uint8_t material = 0;
             glm::vec3 center = glm::vec3(0.0f);
             std::vector<Tomulo::Terrain::VoxelChange> changes;
+        };
+        // Chop at the tree that stands at this position (what the client aimed at).
+        struct ChopRequestMessage {
+            uint32_t requestId = 0;
+            int32_t xMm = 0;
+            int32_t zMm = 0;
         };
         struct InventoryMessage {
             Tomulo::Terrain::Inventory inventory;
@@ -227,6 +253,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const TerrainRequestMessage& message);
         std::vector<uint8_t> encode(const TerrainEditMessage& message);
         std::vector<uint8_t> encode(const InventoryMessage& message);
+        std::vector<uint8_t> encode(const TreeFelledMessage& message);
+        std::vector<uint8_t> encode(const ChopRequestMessage& message);
 
         // Each decode reads the type byte too and fails on the wrong type, truncated or
         // trailing data, or values that make no sense (e.g. non-finite floats).
@@ -244,6 +272,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, TerrainRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, TerrainEditMessage& message);
         bool decode(const uint8_t* data, size_t size, InventoryMessage& message);
+        bool decode(const uint8_t* data, size_t size, TreeFelledMessage& message);
+        bool decode(const uint8_t* data, size_t size, ChopRequestMessage& message);
 
         // Type byte of a packet, or 0 for an empty packet.
         uint8_t peekType(const uint8_t* data, size_t size);

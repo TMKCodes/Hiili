@@ -7,6 +7,7 @@
 #include "Renderer/assets.hpp"
 #include "Scene/scene.hpp"
 #include "Terrain/terrain.hpp"
+#include "Terrain/trees.hpp"
 
 namespace Tomulo {
     // Draws the voxel terrain: one scene object per chunk (surface nets, see
@@ -27,6 +28,8 @@ namespace Tomulo {
                 void add(const Stats& other);
             };
             static constexpr const char* Material = "textures/terrain.png";
+            // Trees: bark and leaves atlas (tools/generate_tree_texture.py).
+            static constexpr const char* TreeMaterial = "textures/tree.png";
             // How far around the camera chunks are drawn, in chunks (16 m each).
             static constexpr int ViewChunks = 10;
             // Meshing time per frame once the first view is built, in milliseconds.
@@ -47,6 +50,13 @@ namespace Tomulo {
             // Chunks with a mesh on screen now, and chunks still waiting to be built.
             size_t loadedChunks() const;
             size_t waitingChunks() const;
+            // A tree fell (Terrain::Trees::fellAfterEdit, or a message from the server): it is taken out
+            // of the static trees and falls over (animate), lies a moment and is gone.
+            void fall(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, float directionDegrees);
+            // The static trees around a position are built again (a tree there is gone).
+            void refreshTrees(int32_t xMm, int32_t zMm);
+            // Moves the falling trees.
+            void update(float deltaTime);
             Stats takeSecondStats();
             // Forgets all statistics (after the first full build, so they show the edits only).
             void resetStats();
@@ -60,6 +70,26 @@ namespace Tomulo {
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
             Tomulo::Material* material = nullptr;
+            Tomulo::Material* treeMaterial = nullptr;
+            // The trees of a 16 x 16 m column of chunks are one mesh, loaded with the first chunk of the
+            // column that is drawn and dropped with the last one.
+            struct TreeColumn {
+                uint32_t objectId = 0;
+                Tomulo::Model* model = nullptr;
+            };
+            std::unordered_map<int, TreeColumn> treeColumns;
+            std::unordered_map<int, int> columnChunks;
+            std::vector<int> treeQueue;
+            void buildTreeColumn(const Tomulo::Terrain::Field& field, int column);
+            void dropTreeColumn(int column);
+            struct FallingTree {
+                uint32_t objectId = 0;
+                Tomulo::Model* model = nullptr;
+                glm::vec3 base = glm::vec3(0.0f);
+                float yaw = 0.0f;
+                float age = 0.0f;
+            };
+            std::vector<FallingTree> falling;
             std::unordered_map<int, Loaded> loaded;
             // Chunks to load, farthest first (the nearest is taken from the back).
             std::vector<int> waiting;

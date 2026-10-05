@@ -26,6 +26,9 @@ namespace Tomulo {
             // (neck, hip, shoulder, hip) so a part is turned by rotating the object. Same size and
             // facing (+X) as humanoid(). UVs expect the 4 x 4 cell atlas of
             // tools/generate_player_textures.py.
+            // Appends an axis-aligned box to a mesh: UVs sample a small area around uv (spread, in texture
+            // units) and the vertex color tints the texture.
+            static void coloredBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, float spread, glm::vec3 tint);
             enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3 };
             static void playerPart(PlayerPart part, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Unit sphere seen from the inside (the sky): UVs are equirectangular for textures/sky.png
@@ -38,5 +41,7 @@ namespace Tomulo {
             static void hammer(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void shovel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Wooden handle, a metal head with the blade pointing to +X.
+            static void axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
     };
 }

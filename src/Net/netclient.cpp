@@ -267,6 +267,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::TreeFelled: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.trees)) {
+                    event.type = WorldEvent::Type::TreeFelled;
+                    worldEvents.push_back(std::move(event));
+                }
+                break;
+            }
             case Net::MessageType::Inventory: {
                 Net::InventoryMessage message;
                 if (Net::decode(data, size, message)) {
@@ -374,6 +382,14 @@ namespace Tomulo {
         message.asset = asset;
         message.position = position;
         message.rotation = rotation;
+        send(Net::encode(message), Net::ReliableChannel, true);
+        return message.requestId;
+    }
+    uint32_t NetClient::sendChop(int32_t xMm, int32_t zMm) {
+        Net::ChopRequestMessage message;
+        message.requestId = ++requestSequence;
+        message.xMm = xMm;
+        message.zMm = zMm;
         send(Net::encode(message), Net::ReliableChannel, true);
         return message.requestId;
     }

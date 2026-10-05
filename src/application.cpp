@@ -17,6 +17,9 @@ namespace Tomulo {
     static const char* HammerModel = "primitive:hammer";
     static const char* ShovelModel = "primitive:shovel";
     static const char* PickaxeModel = "primitive:pickaxe";
+    static const char* AxeModel = "primitive:axe";
+    // The carried-wood counter on the HUD (the others show Terrain::Material numbers).
+    static const uint8_t WoodCounter = 200;
     static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
     static const char* SkyModel = "primitive:sky";
     static const char* SkyMaterial = "textures/sky.png";
@@ -28,10 +31,17 @@ namespace Tomulo {
     static const int DigitLiters = 10;
     // textures/hud_font.png: one cell per character, in this order (tools/generate_terrain_textures.py).
     static const char* FontMaterial = "textures/hud_font.png";
+    // The same font with a transparent background and an outline, for names above players.
+    static const char* NameFontMaterial = "textures/hud_font_name.png";
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 40;
     static const size_t HudCoordGlyphs = 24;
+
+    // Seconds on the wall clock: offline, trees grow while the game is closed too.
+    static double unixSeconds() {
+        return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    }
 
     // Euler angles (degrees, Transform order: yaw Y, then pitch X, then roll Z) of a rotation matrix.
     static glm::vec3 eulerYXZ(const glm::mat3& m) {
@@ -55,7 +65,7 @@ namespace Tomulo {
                 }
                 cameraMode = CameraMode::ThirdPerson;
             }
-            baseTitle = net ? "Tomulo Engine - " + config.playerName : "Tomulo Engine";
+            baseTitle = net ? "TerraForge - " + config.playerName : "TerraForge";
             renderer = new Tomulo::Renderer(800, 600, baseTitle, false);
             // Optionally print extensions.
             renderer->printExtensions();
@@ -111,6 +121,20 @@ namespace Tomulo {
         // offline from the default seed plus the terrain file next to the world file.
         terrain.generate(net ? net->getTerrainSeed() : Tomulo::Terrain::DefaultSeed);
         placed.setTerrain(&terrain);
+        terrain.setTreeClock(net ? glfwGetTime() : unixSeconds());
+        // New trees do not grow within 8 m of anything players placed.
+        terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
+            const float x = static_cast<float>(xMm) * 0.001f;
+            const float z = static_cast<float>(zMm) * 0.001f;
+            for (const auto& entry : placed.getObjects()) {
+                float dx = entry.second.position.x - x;
+                float dz = entry.second.position.z - z;
+                if (dx * dx + dz * dz < 64.0f) {
+                    return true;
+                }
+            }
+            return false;
+        });
         if (!net && !config.worldPath.empty()) {
             std::string error;
             size_t loaded = 0;
@@ -119,6 +143,10 @@ namespace Tomulo {
                 throw std::runtime_error("Terrain file: " + error);
             }
             std::cout << "Terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
+            // Trees whose ground was dug away before they could fall are gone.
+            if (Tomulo::Terrain::Trees::fellInEditedGround(terrain) > 0) {
+                offlineTerrainDirty = true;
+            }
         }
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
@@ -203,7 +231,7 @@ namespace Tomulo {
             Tomulo::Primitives::skyDome(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        if (name == HudQuadModel || name == HandModel || name == HammerModel || name == ShovelModel || name == PickaxeModel) {
+        if (name == HudQuadModel || name == HandModel || name == HammerModel || name == ShovelModel || name == PickaxeModel || name == AxeModel) {
             // Generated meshes are cached by name, so this builds each one once.
             if (name == HudQuadModel) {
                 Tomulo::Primitives::flatQuad(vertices, indices);
@@ -211,6 +239,8 @@ namespace Tomulo {
                 Tomulo::Primitives::hand(vertices, indices);
             } else if (name == HammerModel) {
                 Tomulo::Primitives::hammer(vertices, indices);
+            } else if (name == AxeModel) {
+                Tomulo::Primitives::axe(vertices, indices);
             } else if (name == ShovelModel) {
                 Tomulo::Primitives::shovel(vertices, indices);
             } else {
@@ -297,6 +327,9 @@ namespace Tomulo {
             // Until the ground around you is there (just started, or teleported) meshing gets more time.
             bool arriving = terrainView->waitingChunks() > 0 && terrainView->loadedChunks() < 150;
             terrainView->rebuild(terrain, camera->getPosition(), arriving ? 60.0 : Tomulo::TerrainView::FrameBudgetMs);
+            terrainView->update(static_cast<float>(std::min(frameSeconds, 0.1)));
+            terrain.setTreeClock(net ? glfwGetTime() : unixSeconds());
+            updateTreeGrowth(static_cast<float>(std::min(frameSeconds, 0.1)));
             // The shake moves the camera for this frame only; the HUD is placed after it, so it
             // stays steady on screen.
             glm::vec3 shake = updateFeel(frameSeconds);
@@ -462,6 +495,9 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::TerrainEdit:
                     applyTerrainEdit(event);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::TreeFelled:
+                    applyFelledTrees(event.trees);
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Inventory:
                     inventory = event.inventory;
                     updateTitle();
@@ -538,6 +574,9 @@ namespace Tomulo {
                         scene->removeObject(part->id);
                     }
                 }
+                for (Tomulo::GameObject* glyph : it->second.nameGlyphs) {
+                    scene->removeObject(glyph->id);
+                }
                 it = rigs.erase(it);
             } else {
                 ++it;
@@ -562,6 +601,20 @@ namespace Tomulo {
                 }
             }
             const bool own = entry.first == ownId;
+            if (!own && rig.nameGlyphs.empty()) {
+                // The name (the object is called "player:" + name), in the HUD font (capitals, digits and a few
+                // marks; other characters stay blank).
+                std::string name = root->name.size() > 7 ? root->name.substr(7) : std::string();
+                for (char c : name) {
+                    size_t cell = HudFontChars.find(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+                    Tomulo::GameObject& glyph = scene->addObject("nameplate", nullptr, nullptr);
+                    glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    glyph.materialName = NameFontMaterial;
+                    glyph.solid = false;
+                    bindRenderResources(glyph);
+                    rig.nameGlyphs.push_back(&glyph);
+                }
+            }
             // Where the body is drawn: interpolated between simulation steps (others are already
             // interpolated between snapshots, so previous equals the current there).
             glm::vec3 position = glm::mix(root->previous.position, root->transform.position, simulation->interpolationAlpha());
@@ -690,6 +743,26 @@ namespace Tomulo {
             place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
             place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL, one, false);
             place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR, one, false);
+
+            // The name floats above the head, facing the camera, at a fixed size in the world.
+            if (!rig.nameGlyphs.empty()) {
+                glm::vec3 front = camera->getFront();
+                glm::vec3 right = camera->getRight();
+                glm::vec3 up = glm::normalize(glm::cross(right, front));
+                glm::mat3 facing(right, up, -front);
+                glm::vec3 anchor = position + glm::vec3(0.0f, 2.3f + bob, 0.0f);
+                float distance = glm::distance(camera->getPosition(), anchor);
+                float size = 0.2f;
+                float width = size * 0.75f;
+                float count = static_cast<float>(rig.nameGlyphs.size());
+                for (size_t g = 0; g < rig.nameGlyphs.size(); g++) {
+                    Tomulo::GameObject* glyph = rig.nameGlyphs[g];
+                    glm::vec3 center = anchor + right * ((static_cast<float>(g) + 0.5f - count * 0.5f) * width);
+                    glyph->transform = Tomulo::Transform(center, eulerYXZ(facing), glm::vec3(width, size, 1.0f));
+                    glyph->visible = distance < 120.0f;
+                    glyph->snap();
+                }
+            }
         }
     }
 
@@ -956,7 +1029,7 @@ namespace Tomulo {
             hideGhost();
         } else {
             // The server decides, but checking here too shows a red preview where it would say no.
-            ghostValid = placed.canPlace(asset->id, position, placeRotation) == Tomulo::Building::Result::Ok;
+            ghostValid = placed.canPlace(asset->id, position, placeRotation) == Tomulo::Building::Result::Ok && carried().wood >= Tomulo::Building::woodCostOf(asset->id);
             ghostPosition = position;
             Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
             if (ghost == nullptr) {
@@ -1071,6 +1144,12 @@ namespace Tomulo {
 
     void Application::useItem(const glm::vec3& origin, const glm::vec3& direction, bool secondary) {
         const Tomulo::Items::Item& item = hotbar.selected();
+        if (Tomulo::Items::chops(item)) {
+            if (!secondary) {
+                chopTree(origin, direction);
+            }
+            return;
+        }
         Tomulo::Building::RayHit hit;
         if (!Tomulo::Building::raycast(*scene, origin, direction, Tomulo::Building::MaxReach, hit, ghostSceneId, &terrain)) {
             return;
@@ -1090,6 +1169,11 @@ namespace Tomulo {
         glm::vec3 position;
         if (!secondary && asset != nullptr && Tomulo::Building::placementFor(hit, *asset, placeRotation, position)) {
             if (placed.canPlace(asset->id, position, placeRotation) == Tomulo::Building::Result::Ok) {
+                uint32_t cost = Tomulo::Building::woodCostOf(asset->id);
+                if (carried().wood < cost) {
+                    showMessage("Need " + std::to_string(cost) + " wood: chop trees with the axe (8)");
+                    return;
+                }
                 requestPlace(asset->id, position, placeRotation);
             }
         }
@@ -1110,6 +1194,12 @@ namespace Tomulo {
         if (sceneObject != nullptr) {
             bindRenderResources(*sceneObject);
         }
+        {
+            // Offline, wood is spent here (online the server does it).
+            uint32_t cost = Tomulo::Building::woodCostOf(asset);
+            inventory.wood = inventory.wood > cost ? inventory.wood - cost : 0;
+            placed.setInventory(config.playerName, inventory);
+        }
         std::cout << "Placed " << asset << " (object " << object.id << "), " << placed.getObjects().size() << " placed" << std::endl;
         saveOfflineWorld();
     }
@@ -1122,7 +1212,11 @@ namespace Tomulo {
         if (id == hoveredId) {
             setHovered(0);
         }
+        const Tomulo::Building::PlacedObject* removing = placed.find(id);
+        uint32_t refund = removing != nullptr ? Tomulo::Building::woodCostOf(removing->asset) : 0;
         if (placed.remove(*scene, id)) {
+            inventory.wood += refund;
+            placed.setInventory(config.playerName, inventory);
             std::cout << "Removed object " << id << ", " << placed.getObjects().size() << " placed" << std::endl;
             saveOfflineWorld();
         }
@@ -1227,6 +1321,7 @@ namespace Tomulo {
             case Tomulo::Items::Kind::Hammer: model = HammerModel; break;
             case Tomulo::Items::Kind::Shovel: model = ShovelModel; break;
             case Tomulo::Items::Kind::Pickaxe: model = PickaxeModel; break;
+            case Tomulo::Items::Kind::Axe: model = AxeModel; break;
             default: model = HandModel; break;
         }
         material = ItemsMaterial;
@@ -1253,12 +1348,12 @@ namespace Tomulo {
             hudSlots.push_back(slot);
         }
         // Carried material: an icon and up to five digits plus "L" per material.
-        for (uint8_t material : {Tomulo::Terrain::Soil, Tomulo::Terrain::Clay, Tomulo::Terrain::Rock}) {
+        for (uint8_t material : {static_cast<uint8_t>(Tomulo::Terrain::Soil), static_cast<uint8_t>(Tomulo::Terrain::Clay), static_cast<uint8_t>(Tomulo::Terrain::Rock), WoodCounter}) {
             HudCounter counter;
             counter.material = material;
             Tomulo::GameObject& icon = scene->addObject("hud:material", nullptr, nullptr);
             icon.modelName = "models/cube.obj";
-            icon.materialName = Tomulo::DigEffects::materialTexture(material);
+            icon.materialName = material == WoodCounter ? "textures/wood_planks.png" : Tomulo::DigEffects::materialTexture(material);
             icon.solid = false;
             bindRenderResources(icon);
             counter.iconId = icon.id;
@@ -1365,7 +1460,7 @@ namespace Tomulo {
                     icon->transform = Tomulo::Transform(eye + (iconCenter - eye) * closer, eulerYXZ(facing * tilt * turn), glm::vec3(iconSize * 0.62f * closer));
                     icon->snap();
                 }
-                int liters = static_cast<int>(std::lround(Tomulo::Terrain::unitsToLiters(carrying.units[counter.material])));
+                int liters = counter.material == WoodCounter ? static_cast<int>(carrying.wood) : static_cast<int>(std::lround(Tomulo::Terrain::unitsToLiters(carrying.units[counter.material])));
                 std::string text = std::to_string(std::min(liters, 999999));
                 for (size_t d = 0; d < counter.digitIds.size(); d++) {
                     Tomulo::GameObject* digit = scene->findById(counter.digitIds[d]);
@@ -1373,7 +1468,8 @@ namespace Tomulo {
                         continue;
                     }
                     // Six right aligned digits, then "L".
-                    int cell = DigitLiters;
+                    // Liters get an "L"; wood is counted in pieces, with nothing after the number.
+                    int cell = counter.material == WoodCounter ? DigitCells - 1 : DigitLiters;
                     bool show = true;
                     if (d < 6) {
                         int index = static_cast<int>(d) - (6 - static_cast<int>(text.size()));
@@ -1661,6 +1757,7 @@ namespace Tomulo {
             }
             placed.setInventory(config.playerName, inventory);
             offlineTerrainDirty = true;
+            fellTreesAfter(edit);
         }
         terrainSecond.localEdits++;
         // Feel: debris flies, the camera dips, the tool swings.
@@ -1743,6 +1840,52 @@ namespace Tomulo {
         }
     }
 
+    void Application::chopTree(const glm::vec3& origin, const glm::vec3& direction) {
+        Tomulo::Terrain::Trees::Tree tree;
+        float distance = 0.0f;
+        swingAge = 0.0;
+        if (!Tomulo::Terrain::Trees::raycast(terrain, origin, direction, Tomulo::Building::MaxReach, tree, distance)) {
+            showMessage("No tree there: aim at a trunk");
+            return;
+        }
+        // The ground or a placed object in front of the tree is in the way.
+        Tomulo::Building::RayHit hit;
+        if (Tomulo::Building::raycast(*scene, origin, direction, distance, hit, ghostSceneId, &terrain)) {
+            showMessage("No tree there: aim at a trunk");
+            return;
+        }
+        glm::vec3 point = origin + direction * distance;
+        if (glm::distance(reachOrigin(), point) > Tomulo::Terrain::Reach) {
+            showMessage("Too far away: get closer");
+            return;
+        }
+        // Wood chips fly and the camera gives a little jolt.
+        digEffects->burst(point, -direction, Tomulo::Terrain::Soil, 8, 0.8f, "textures/wood_planks.png");
+        shakeAge = 0.0;
+        shakeStrength = 0.5f;
+        if (net) {
+            net->sendChop(tree.xMm, tree.zMm);
+            return;
+        }
+        // Offline: the same rules as the server.
+        const uint64_t key = Tomulo::Terrain::Trees::keyOf(tree.xMm, tree.zMm);
+        int& hits = offlineChopHits[key];
+        hits++;
+        const int needed = Tomulo::Terrain::Trees::hitsFor(tree);
+        const uint32_t total = Tomulo::Terrain::Trees::woodFor(tree);
+        const uint32_t share = total / static_cast<uint32_t>(needed);
+        const bool last = hits >= needed;
+        inventory.wood += last ? total - share * static_cast<uint32_t>(needed - 1) : share;
+        placed.setInventory(config.playerName, inventory);
+        saveOfflineWorld();
+        if (last) {
+            offlineChopHits.erase(key);
+            terrain.fellTree(key);
+            terrainView->fall(terrain, tree, glm::degrees(std::atan2(direction.z, direction.x)));
+            offlineTerrainDirty = true;
+        }
+    }
+
     void Application::terrainStep() {
         if (net) {
             // Online the server slumps and sends the result.
@@ -1751,6 +1894,58 @@ namespace Tomulo {
         Tomulo::Terrain::Edit edit;
         if (terrain.slump(Tomulo::Terrain::SlumpBudget, edit)) {
             terrainView->markVoxels(edit.changes);
+            offlineTerrainDirty = true;
+            fellTreesAfter(edit);
+        }
+    }
+
+    void Application::applyFelledTrees(const Net::TreeFelledMessage& message) {
+        for (const Net::TreeFelledMessage::Entry& entry : message.trees) {
+            // The tree as it stands (not yet fallen here), to animate it.
+            std::vector<Tomulo::Terrain::Trees::Tree> found = Tomulo::Terrain::Trees::inRect(terrain, entry.xMm, entry.zMm, entry.xMm + 1, entry.zMm + 1);
+            terrain.fellTree(Tomulo::Terrain::Trees::keyOf(entry.xMm, entry.zMm), static_cast<double>(entry.age));
+            if (!found.empty() && message.animate != 0) {
+                terrainView->fall(terrain, found.front(), entry.direction);
+            } else {
+                terrainView->refreshTrees(entry.xMm, entry.zMm);
+            }
+        }
+    }
+
+    void Application::updateTreeGrowth(float deltaTime) {
+        treeGrowthTimer += deltaTime;
+        if (treeGrowthTimer < 4.0f) {
+            return;
+        }
+        treeGrowthTimer = 0.0f;
+        for (const auto& entry : terrain.getFelledTrees()) {
+            double age = terrain.treeAge(entry.first);
+            if (age > Tomulo::Terrain::Trees::FullGrownSeconds + 60.0) {
+                // Grown: nothing changes any more.
+                treeStages.erase(entry.first);
+                continue;
+            }
+            int stage = Tomulo::Terrain::Trees::stageOf(age);
+            auto found = treeStages.find(entry.first);
+            if (found == treeStages.end()) {
+                treeStages[entry.first] = stage;
+            } else if (found->second != stage) {
+                found->second = stage;
+                // The new tree stands within 6.5 m of the old one: the meshes around it are built again.
+                const int32_t x = Tomulo::Terrain::Trees::keyX(entry.first);
+                const int32_t z = Tomulo::Terrain::Trees::keyZ(entry.first);
+                for (int32_t dz = -7000; dz <= 7000; dz += 7000) {
+                    for (int32_t dx = -7000; dx <= 7000; dx += 7000) {
+                        terrainView->refreshTrees(x + dx, z + dz);
+                    }
+                }
+            }
+        }
+    }
+
+    void Application::fellTreesAfter(const Tomulo::Terrain::Edit& edit) {
+        for (const Tomulo::Terrain::Trees::Fall& fall : Tomulo::Terrain::Trees::fellAfterEdit(terrain, edit)) {
+            terrainView->fall(terrain, fall.tree, fall.directionDegrees);
             offlineTerrainDirty = true;
         }
     }
@@ -1777,7 +1972,7 @@ namespace Tomulo {
         // The tool in our player's right hand (third person), swinging when used.
         const Tomulo::Items::Item& item = hotbar.selected();
         Tomulo::GameObject* player = ownPlayerObject();
-        bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Hammer;
+        bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Hammer || item.kind == Tomulo::Items::Kind::Axe;
         Tomulo::GameObject* held = heldToolId != 0 ? scene->findById(heldToolId) : nullptr;
         if (held == nullptr) {
             held = &scene->addObject("held tool", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
@@ -1786,7 +1981,7 @@ namespace Tomulo {
         }
         held->visible = false;
         if (holds && player != nullptr && ownHandValid) {
-            std::string model = item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : HammerModel;
+            std::string model = item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : item.kind == Tomulo::Items::Kind::Axe ? AxeModel : HammerModel;
             if (held->modelName != model) {
                 held->modelName = model;
                 held->model = resolveModel(model);
@@ -1804,7 +1999,7 @@ namespace Tomulo {
                     angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                 }
             }
-            float scale = item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 1.6f;
+            float scale = item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : item.kind == Tomulo::Items::Kind::Axe ? 2.4f : 1.6f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
             glm::vec3 grip(0.0f, pickaxe ? -0.12f : 0.1f, 0.0f);
             float yaw = ownYaw;

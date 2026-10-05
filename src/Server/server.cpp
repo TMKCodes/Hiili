@@ -9,6 +9,7 @@
 #include <enet/enet.h>
 
 #include "server.hpp"
+#include "Terrain/trees.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -35,6 +36,13 @@ namespace Tomulo {
         return std::string(ip) + ":" + std::to_string(peer->address.port);
     }
 
+namespace {
+    // Seconds on the wall clock (trees grow back while the server is stopped too).
+    double unixSeconds() {
+        return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    }
+}
+
     Server::Server(const ServerConfig& config) : config{config}, simulation{&scene, config.tickRate, 5}, world{config.maxObjects},
                                                  terrain{config.terrainSeed != 0 ? config.terrainSeed : Terrain::DefaultSeed} {
         if (this->config.snapshotInterval == 0) {
@@ -42,6 +50,20 @@ namespace Tomulo {
         }
         Tomulo::World::build(scene);
         world.setTerrain(&terrain);
+        terrain.setTreeClock(unixSeconds());
+        // New trees do not grow within 8 m of anything players placed: build without trees coming up.
+        terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
+            const float x = static_cast<float>(xMm) * 0.001f;
+            const float z = static_cast<float>(zMm) * 0.001f;
+            for (const auto& entry : world.getObjects()) {
+                float dx = entry.second.position.x - x;
+                float dz = entry.second.position.z - z;
+                if (dx * dx + dz * dz < 64.0f) {
+                    return true;
+                }
+            }
+            return false;
+        });
         if (config.worldPath != "none") {
             // The terrain first: placed objects are checked against it.
             terrainPath = Terrain::pathForWorld(config.worldPath);
@@ -54,6 +76,12 @@ namespace Tomulo {
                 std::cout << "[server] " << terrainPath << " was made with seed " << terrain.getSeed() << ", keeping it (--seed " << config.terrainSeed << " ignored)" << std::endl;
             }
             std::cout << "[server] terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
+            // Trees whose ground was dug away before they could fall are gone.
+            size_t fallen = Terrain::Trees::fellInEditedGround(terrain);
+            if (fallen > 0) {
+                std::cout << "[server] " << fallen << " tree(s) without ground fell" << std::endl;
+                terrainDirty = true;
+            }
             std::string error;
             std::vector<std::string> warnings;
             if (!world.load(config.worldPath, scene, error, &warnings)) {
@@ -223,6 +251,7 @@ namespace Tomulo {
                     send(peer, Net::encode(objectAddMessage(entry.second)), Net::ReliableChannel, true);
                 }
                 sendTerrainSync(peer);
+                sendTreesSync(peer);
                 // ... and everyone (the newcomer included); addPlayer already told the others.
                 for (const auto& entry : players) {
                     send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
@@ -262,6 +291,19 @@ namespace Tomulo {
                     break;
                 }
                 handlePlace(it->second, message);
+                break;
+            }
+            case Net::MessageType::ChopRequest: {
+                Net::ChopRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end()) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleChop(it->second, message);
                 break;
             }
             case Net::MessageType::RemoveRequest: {
@@ -375,6 +417,8 @@ namespace Tomulo {
     }
 
     void Server::step(float deltaTime) {
+        // Trees that fell grow with the real time.
+        terrain.setTreeClock(unixSeconds());
         double time = simulation.getTick() * simulation.getStepSeconds();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
         for (auto& entry : players) {
@@ -404,6 +448,7 @@ namespace Tomulo {
         Terrain::Edit slump;
         if (terrain.slump(SlumpBudget, slump)) {
             broadcastTerrainEdit(slump, 0, 0);
+            fellTrees(slump);
             terrainDirty = true;
             slumpEdits++;
         }
@@ -476,6 +521,7 @@ namespace Tomulo {
         terrainDirty = true;
         world.setInventory(player.name, player.inventory);
         size_t bytes = broadcastTerrainEdit(edit, request.requestId, player.id);
+        fellTrees(edit);
         sendInventory(player);
         std::cout << std::fixed << std::setprecision(0) << "[server] " << player.name << " " << verb << " " << Terrain::unitsToLiters(moved) << " L "
                   << Terrain::carriedName(edit.material) << ": " << edit.changes.size() << " voxels, edit " << bytes << " bytes to each of "
@@ -564,15 +610,69 @@ namespace Tomulo {
             reject(player, request.requestId, Building::Result::RateLimited);
             return;
         }
+        const uint32_t cost = Building::woodCostOf(request.asset);
+        if (player.inventory.wood < cost) {
+            reject(player, request.requestId, Building::Result::NeedWood);
+            return;
+        }
         Building::PlacedObject placed;
         Building::Result result = world.place(scene, request.asset, request.position, request.rotation, player.name, &placed);
         if (result != Building::Result::Ok) {
             reject(player, request.requestId, result);
             return;
         }
+        if (cost > 0) {
+            player.inventory.wood -= cost;
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+        }
         std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
                   << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
         broadcast(Net::encode(objectAddMessage(placed)), Net::ReliableChannel, true);
+    }
+    void Server::handleChop(Player& player, const Net::ChopRequestMessage& request) {
+        if (player.digTokens < 1.0) {
+            reject(player, request.requestId, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        std::vector<Terrain::Trees::Tree> found = Terrain::Trees::inRect(terrain, request.xMm, request.zMm, request.xMm + 1, request.zMm + 1);
+        Tomulo::GameObject* object = scene.findById(player.id);
+        if (found.empty() || object == nullptr) {
+            reject(player, request.requestId, Building::Result::NoTree);
+            return;
+        }
+        const Terrain::Trees::Tree& tree = found.front();
+        // Within reach of the trunk (the nearest point of it to the player's eyes).
+        glm::vec3 eye = object->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        glm::vec3 trunk(static_cast<float>(tree.xMm) * 0.001f, 0.0f, static_cast<float>(tree.zMm) * 0.001f);
+        trunk.y = std::clamp(eye.y, static_cast<float>(tree.baseMm) * 0.001f, static_cast<float>(tree.baseMm + tree.trunkMm) * 0.001f);
+        if (glm::distance(eye, trunk) > Terrain::Reach + 1.0f) {
+            reject(player, request.requestId, Building::Result::OutOfReach);
+            return;
+        }
+        const uint64_t key = Terrain::Trees::keyOf(tree.xMm, tree.zMm);
+        int& hits = chopHits[key];
+        hits++;
+        // The wood of the tree in shares, the last hit gets what is left.
+        const int needed = Terrain::Trees::hitsFor(tree);
+        const uint32_t total = Terrain::Trees::woodFor(tree);
+        const uint32_t share = total / static_cast<uint32_t>(needed);
+        const bool last = hits >= needed;
+        player.inventory.wood += last ? total - share * static_cast<uint32_t>(needed - 1) : share;
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        if (last) {
+            chopHits.erase(key);
+            terrain.fellTree(key);
+            terrainDirty = true;
+            // Away from the one who chopped it.
+            Net::TreeFelledMessage message;
+            message.animate = 1;
+            message.trees.push_back({tree.xMm, tree.zMm, glm::degrees(std::atan2(trunk.z - eye.z, trunk.x - eye.x))});
+            std::cout << "[server] " << player.name << " felled a tree, now " << player.inventory.wood << " wood" << std::endl;
+            broadcast(Net::encode(message), Net::ReliableChannel, true);
+        }
     }
     void Server::handleRemove(Player& player, const Net::RemoveRequestMessage& request) {
         if (!takeBuildToken(player)) {
@@ -586,7 +686,14 @@ namespace Tomulo {
             return;
         }
         std::cout << "[server] " << player.name << " removed " << object->asset << " (object " << object->id << ", placed by " << object->owner << ")" << std::endl;
+        // Taking a piece down gives its wood back.
+        const uint32_t refund = Building::woodCostOf(object->asset);
         world.remove(scene, request.objectId);
+        if (refund > 0) {
+            player.inventory.wood += refund;
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+        }
         Net::ObjectRemoveMessage message;
         message.id = request.objectId;
         broadcast(Net::encode(message), Net::ReliableChannel, true);
@@ -611,6 +718,39 @@ namespace Tomulo {
                 markDirty = false;
             }
             world.setPlayerPosition(player.name, object->transform.position, markDirty);
+        }
+    }
+    void Server::fellTrees(const Terrain::Edit& edit) {
+        std::vector<Terrain::Trees::Fall> falls = Terrain::Trees::fellAfterEdit(terrain, edit);
+        if (falls.empty()) {
+            return;
+        }
+        terrainDirty = true;
+        Net::TreeFelledMessage message;
+        message.animate = 1;
+        for (const Terrain::Trees::Fall& fall : falls) {
+            message.trees.push_back({fall.tree.xMm, fall.tree.zMm, fall.directionDegrees});
+        }
+        std::cout << "[server] " << falls.size() << " tree(s) fell" << std::endl;
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void Server::sendTreesSync(_ENetPeer* peer) {
+        const auto& felled = terrain.getFelledTrees();
+        if (felled.empty()) {
+            return;
+        }
+        std::vector<uint64_t> keys;
+        for (const auto& entry : felled) {
+            keys.push_back(entry.first);
+        }
+        std::sort(keys.begin(), keys.end());
+        for (size_t start = 0; start < keys.size(); start += Net::MaxFelledTrees) {
+            Net::TreeFelledMessage message;
+            message.animate = 0;
+            for (size_t i = start; i < std::min(keys.size(), start + Net::MaxFelledTrees); i++) {
+                message.trees.push_back({Terrain::Trees::keyX(keys[i]), Terrain::Trees::keyZ(keys[i]), 0.0f, static_cast<uint32_t>(std::max(0.0, terrain.treeAge(keys[i])))});
+            }
+            send(peer, Net::encode(message), Net::ReliableChannel, true);
         }
     }
     void Server::saveWorld() {

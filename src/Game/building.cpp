@@ -24,9 +24,9 @@ namespace Tomulo {
 
         const std::vector<Asset>& palette() {
             static const std::vector<Asset> assets = {
-                {"crate", "crate", CubeModel, "textures/crate.png", glm::vec3(1.0f)},
-                {"tomulo_cube", "tomulo cube", CubeModel, "textures/wood_planks.png", glm::vec3(1.0f)},
-                {"pillar", "pillar", CubeModel, "textures/wood_beam.png", glm::vec3(0.5f, 3.0f, 0.5f)},
+                {"crate", "crate", CubeModel, "textures/crate.png", glm::vec3(1.0f), 4},
+                {"tomulo_cube", "tomulo cube", CubeModel, "textures/wood_planks.png", glm::vec3(1.0f), 4},
+                {"pillar", "pillar", CubeModel, "textures/wood_beam.png", glm::vec3(0.5f, 3.0f, 0.5f), 3},
             };
             return assets;
         }
@@ -37,6 +37,10 @@ namespace Tomulo {
                 }
             }
             return nullptr;
+        }
+        uint32_t woodCostOf(const std::string& id) {
+            const Asset* asset = findAsset(id);
+            return asset != nullptr ? asset->woodCost : 0;
         }
         bool validAssetId(const std::string& id) {
             if (id.empty() || id.size() > 48) {
@@ -95,6 +99,8 @@ namespace Tomulo {
                 case Result::WrongTool: return "nothing this tool can dig there";
                 case Result::InventoryFull: return "can't carry more";
                 case Result::NothingToPlace: return "nothing to place (or no room)";
+                case Result::NoTree: return "no tree there";
+                case Result::NeedWood: return "not enough wood (chop trees with the axe)";
             }
             return "unknown";
         }
@@ -236,10 +242,10 @@ namespace Tomulo {
         }
 
         // World file format (text, UTF-8, '#' starts a comment line):
-        //   tomulo-world 4
+        //   tomulo-world 5
         //   next-uid <n>
         //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
-        //   inventory <soil> <clay> <stone> <player name, rest of the line>
+        //   inventory <soil> <clay> <stone> <wood> <player name, rest of the line>  (no wood before version 5)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         // Older versions (1: no inventories, 2: yaw only, 3: no player positions) load too. The terrain is in its own file.
         bool PlacedObjects::load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings) {
@@ -271,8 +277,8 @@ namespace Tomulo {
                 if (!headerSeen) {
                     int version = 0;
                     in >> version;
-                    if (keyword != "tomulo-world" || version < 1 || version > 4) {
-                        error = path + " is not a Tomulo world file (version 1 to 4)";
+                    if (keyword != "tomulo-world" || version < 1 || version > 5) {
+                        error = path + " is not a Tomulo world file (version 1 to 5)";
                         return false;
                     }
                     fileVersion = version;
@@ -307,6 +313,9 @@ namespace Tomulo {
                 } else if (keyword == "inventory") {
                     Tomulo::Terrain::Inventory inventory;
                     in >> inventory.units[Tomulo::Terrain::Soil] >> inventory.units[Tomulo::Terrain::Clay] >> inventory.units[Tomulo::Terrain::Rock];
+                    if (fileVersion >= 5) {
+                        in >> inventory.wood;
+                    }
                     std::string name;
                     std::getline(in, name);
                     size_t start = name.find_first_not_of(" \t");
@@ -354,11 +363,11 @@ namespace Tomulo {
                     sorted.push_back(&entry.second);
                 }
                 std::sort(sorted.begin(), sorted.end(), [](const PlacedObject* a, const PlacedObject* b) { return a->uid < b->uid; });
-                file << "tomulo-world 4\n"
+                file << "tomulo-world 5\n"
                      << "# Objects placed by players. One per line:\n"
                      << "# object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner>\n"
                      << "# Material players carry (units, 255 = 125 liters):\n"
-                     << "# inventory <soil> <clay> <stone> <player name>\n"
+                     << "# inventory <soil> <clay> <stone> <wood> <player name>\n"
                      << "# player <x> <y> <z> <player name>   (where they were last)\n"
                      << "next-uid " << nextUid << "\n";
                 // 9 significant digits round-trip every float exactly.
@@ -369,9 +378,9 @@ namespace Tomulo {
                 }
                 for (const auto& entry : inventories) {
                     const Tomulo::Terrain::Inventory& inventory = entry.second;
-                    if (inventory.total() > 0) {
+                    if (inventory.total() > 0 || inventory.wood > 0) {
                         file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
-                             << inventory.units[Tomulo::Terrain::Rock] << " " << entry.first << "\n";
+                             << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.wood << " " << entry.first << "\n";
                     }
                 }
                 for (const auto& entry : positions) {

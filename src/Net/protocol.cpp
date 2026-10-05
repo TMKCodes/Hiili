@@ -399,11 +399,55 @@ namespace Tomulo {
             }
             return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Sync);
         }
+        std::vector<uint8_t> encode(const ChopRequestMessage& message) {
+            Writer w = begin(MessageType::ChopRequest);
+            w.u32(message.requestId);
+            w.u32(static_cast<uint32_t>(message.xMm));
+            w.u32(static_cast<uint32_t>(message.zMm));
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, ChopRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ChopRequest)) return false;
+            message.requestId = r.u32();
+            message.xMm = static_cast<int32_t>(r.u32());
+            message.zMm = static_cast<int32_t>(r.u32());
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const TreeFelledMessage& message) {
+            Writer w = begin(MessageType::TreeFelled);
+            w.u8(message.animate);
+            uint16_t count = static_cast<uint16_t>(std::min<size_t>(message.trees.size(), MaxFelledTrees));
+            w.u16(count);
+            for (uint16_t i = 0; i < count; i++) {
+                w.u32(static_cast<uint32_t>(message.trees[i].xMm));
+                w.u32(static_cast<uint32_t>(message.trees[i].zMm));
+                w.f32(message.trees[i].direction);
+                w.u32(message.trees[i].age);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, TreeFelledMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::TreeFelled)) return false;
+            message.animate = r.u8();
+            uint16_t count = r.u16();
+            if (!r.ok() || count > MaxFelledTrees) return false;
+            message.trees.resize(count);
+            for (auto& entry : message.trees) {
+                entry.xMm = static_cast<int32_t>(r.u32());
+                entry.zMm = static_cast<int32_t>(r.u32());
+                entry.direction = r.f32();
+                entry.age = r.u32();
+            }
+            return finish(r) && message.animate <= 1;
+        }
         std::vector<uint8_t> encode(const InventoryMessage& message) {
             Writer w = begin(MessageType::Inventory);
             w.u32(message.inventory.units[Tomulo::Terrain::Soil]);
             w.u32(message.inventory.units[Tomulo::Terrain::Clay]);
             w.u32(message.inventory.units[Tomulo::Terrain::Rock]);
+            w.u32(message.inventory.wood);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, InventoryMessage& message) {
@@ -413,6 +457,7 @@ namespace Tomulo {
             message.inventory.units[Tomulo::Terrain::Soil] = r.u32();
             message.inventory.units[Tomulo::Terrain::Clay] = r.u32();
             message.inventory.units[Tomulo::Terrain::Rock] = r.u32();
+            message.inventory.wood = r.u32();
             return finish(r);
         }
 

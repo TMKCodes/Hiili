@@ -1,0 +1,316 @@
+#include "trees.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <set>
+
+namespace Tomulo {
+    namespace Terrain {
+        namespace Trees {
+            namespace {
+                constexpr int32_t CellMm = 8000;
+                constexpr int32_t OriginXMm = static_cast<int32_t>(OriginX * 1000.0f);
+                constexpr int32_t OriginZMm = static_cast<int32_t>(OriginZ * 1000.0f);
+                constexpr int32_t EdgeMm = 8100000;
+
+                int32_t floorDiv(int32_t a, int32_t b) {
+                    int32_t q = a / b;
+                    if ((a % b != 0) && ((a < 0) != (b < 0))) {
+                        q--;
+                    }
+                    return q;
+                }
+                // The generated ground (not counting edits) at a world position.
+                bool ground(const Field& field, int32_t xMm, int32_t zMm, int32_t& surface, int32_t& rock) {
+                    int32_t vx = floorDiv(xMm - OriginXMm, 500);
+                    int32_t vz = floorDiv(zMm - OriginZMm, 500);
+                    return field.columnAt(vx, vz, surface, rock);
+                }
+                // The ground rules for a tree (also for the ones that grow later): inside the world, out of the
+                // spawn area, soil on gentle slopes below the tree line.
+                bool groundOk(const Field& field, int32_t x, int32_t z, int32_t& surface) {
+                    if (std::abs(x) > EdgeMm || std::abs(z) > EdgeMm) {
+                        return false;
+                    }
+                    if (static_cast<int64_t>(x) * x + static_cast<int64_t>(z) * z < 75000LL * 75000LL) {
+                        return false;
+                    }
+                    int32_t rock = 0;
+                    if (!ground(field, x, z, surface, rock)) {
+                        return false;
+                    }
+                    if (surface < -400 || surface > 110000 || surface - rock < 700) {
+                        return false;
+                    }
+                    const int32_t offsets[4][2] = {{2000, 0}, {-2000, 0}, {0, 2000}, {0, -2000}};
+                    for (const auto& offset : offsets) {
+                        int32_t s = 0, r = 0;
+                        if (!ground(field, x + offset[0], z + offset[1], s, r) || std::abs(s - surface) > 1500) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+                // Nobody has dug or filled the ground around (within 1.5 m of the spot, around the surface).
+                bool groundUntouched(const Field& field, int32_t xMm, int32_t zMm, int32_t surfaceMm) {
+                    int vx = floorDiv(xMm - OriginXMm, 500);
+                    int vz = floorDiv(zMm - OriginZMm, 500);
+                    int vy = floorDiv(surfaceMm - static_cast<int32_t>(OriginY * 1000.0f), 500);
+                    for (int dy = -1; dy <= 1; dy++) {
+                        for (int dz = -3; dz <= 3; dz++) {
+                            for (int dx = -3; dx <= 3; dx++) {
+                                if (!Field::inside(vx + dx, vy + dy, vz + dz)) {
+                                    return false;
+                                }
+                                VoxelIndex index = Field::index(vx + dx, vy + dy, vz + dz);
+                                if (field.at(index) != field.base(index)) {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                    return true;
+                }
+                // The tree that grows after the tree with this key fell, the age of that tree known: somewhere
+                // 2 to 6.5 m from it (picked from the key and the seed, the same for everyone).
+                bool replacement(const Field& field, uint64_t parentKey, double parentAge, Tree& tree) {
+                    float scale = scaleForAge(parentAge);
+                    if (scale <= 0.0f) {
+                        return false;
+                    }
+                    const uint32_t seed = field.getSeed();
+                    int32_t px = keyX(parentKey), pz = keyZ(parentKey);
+                    uint32_t h = cellHash(px, pz, seed ^ 0xBEEFu);
+                    uint32_t h2 = cellHash(pz, px, seed ^ 0xF00Du);
+                    float angle = glm::radians(static_cast<float>(h % 360u));
+                    float distance = 2000.0f + static_cast<float>((h >> 9) % 4500u);
+                    int32_t x = px + static_cast<int32_t>(std::lround(std::cos(angle) * distance));
+                    int32_t z = pz + static_cast<int32_t>(std::lround(std::sin(angle) * distance));
+                    int32_t surface = 0;
+                    if (!groundOk(field, x, z, surface) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
+                        return false;
+                    }
+                    uint32_t pick = (h >> 16) % 100u;
+                    tree.kind = surface > 30000 ? Pine : pick < 18 ? Birch : pick < 58 ? Oak : Pine;
+                    int32_t spread = static_cast<int32_t>((h2 >> 8) % 1000u);
+                    int32_t trunk = tree.kind == Oak ? 3200 + spread * 18 / 10 : tree.kind == Birch ? 3800 + spread * 14 / 10 : 5000 + spread * 26 / 10;
+                    tree.scale = scale;
+                    tree.trunkMm = std::max(600, static_cast<int32_t>(static_cast<float>(trunk) * scale));
+                    tree.xMm = x;
+                    tree.zMm = z;
+                    tree.baseMm = surface - 250;
+                    tree.variant = h ^ (h2 * 2654435761u);
+                    return true;
+                }
+                bool candidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
+                    const uint32_t seed = field.getSeed();
+                    uint32_t h = cellHash(ix, iz, seed ^ 0x7EE5u);
+                    int32_t centerX = ix * CellMm + CellMm / 2;
+                    int32_t centerZ = iz * CellMm + CellMm / 2;
+                    // Forests: 3 % of the cells where the forest noise is low, up to 83 % where it is high.
+                    int32_t density = noiseMm(centerX, centerZ, 150000, seed + 909);
+                    int32_t chance = 30 + std::max(0, density - 400) * 4 / 3;
+                    if (static_cast<int32_t>(h % 1000u) >= chance) {
+                        return false;
+                    }
+                    uint32_t h2 = cellHash(ix, iz, seed ^ 0x51DEu);
+                    int32_t x = ix * CellMm + 1500 + static_cast<int32_t>(h2 % static_cast<uint32_t>(CellMm - 3000));
+                    int32_t z = iz * CellMm + 1500 + static_cast<int32_t>((h2 >> 12) % static_cast<uint32_t>(CellMm - 3000));
+                    if (std::abs(x) > EdgeMm || std::abs(z) > EdgeMm) {
+                        return false;
+                    }
+                    if (static_cast<int64_t>(x) * x + static_cast<int64_t>(z) * z < 75000LL * 75000LL) {
+                        return false;
+                    }
+                    int32_t surface = 0, rock = 0;
+                    if (!ground(field, x, z, surface, rock)) {
+                        return false;
+                    }
+                    // Soil to grow in, below the tree line, not into the sea of rock on mountain tops.
+                    if (surface < -400 || surface > 110000 || surface - rock < 700) {
+                        return false;
+                    }
+                    // Not on steep slopes.
+                    const int32_t offsets[4][2] = {{2000, 0}, {-2000, 0}, {0, 2000}, {0, -2000}};
+                    for (const auto& offset : offsets) {
+                        int32_t s = 0, r = 0;
+                        if (!ground(field, x + offset[0], z + offset[1], s, r) || std::abs(s - surface) > 1500) {
+                            return false;
+                        }
+                    }
+                    uint32_t pick = (h >> 6) % 100u;
+                    tree.kind = surface > 30000 ? Pine : pick < 18 ? Birch : pick < 58 ? Oak : Pine;
+                    uint32_t spread = (h2 >> 20) % 1000u;
+                    tree.trunkMm = tree.kind == Oak ? 3200 + static_cast<int32_t>(spread) * 18 / 10
+                                   : tree.kind == Birch ? 3800 + static_cast<int32_t>(spread) * 14 / 10
+                                                        : 5000 + static_cast<int32_t>(spread) * 26 / 10;
+                    tree.xMm = x;
+                    tree.zMm = z;
+                    tree.baseMm = surface - 250;
+                    tree.variant = h ^ (h2 * 2654435761u);
+                    return true;
+                }
+            }
+
+            std::vector<Tree> inRect(const Field& field, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm) {
+                std::vector<Tree> trees;
+                for (int32_t iz = floorDiv(minZMm, CellMm); iz <= floorDiv(maxZMm - 1, CellMm); iz++) {
+                    for (int32_t ix = floorDiv(minXMm, CellMm); ix <= floorDiv(maxXMm - 1, CellMm); ix++) {
+                        Tree tree;
+                        if (candidate(field, ix, iz, tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm)) && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
+                            trees.push_back(tree);
+                        }
+                    }
+                }
+                // The new trees growing near trees that fell (within 6.5 m of them, so their cells are looked at).
+                for (int32_t iz = floorDiv(minZMm - 7000, CellMm); iz <= floorDiv(maxZMm - 1 + 7000, CellMm); iz++) {
+                    for (int32_t ix = floorDiv(minXMm - 7000, CellMm); ix <= floorDiv(maxXMm - 1 + 7000, CellMm); ix++) {
+                        const std::vector<uint64_t>* parents = field.felledInCell(ix, iz);
+                        if (parents == nullptr) {
+                            continue;
+                        }
+                        for (uint64_t parent : *parents) {
+                            Tree tree;
+                            if (replacement(field, parent, field.treeAge(parent), tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm))
+                                && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
+                                trees.push_back(tree);
+                            }
+                        }
+                    }
+                }
+                return trees;
+            }
+
+            bool supported(const Field& field, const Tree& tree) {
+                // Ground 0.3 m below where the trunk meets it, in the middle and at four corners of the trunk.
+                const float x = static_cast<float>(tree.xMm) * 0.001f;
+                const float z = static_cast<float>(tree.zMm) * 0.001f;
+                const float y = static_cast<float>(tree.baseMm + 250 - 300) * 0.001f;
+                const float r = TrunkWidth * 0.5f;
+                const float offsets[5][2] = {{0.0f, 0.0f}, {r, r}, {r, -r}, {-r, r}, {-r, -r}};
+                float sum = 0.0f;
+                for (const auto& offset : offsets) {
+                    sum += field.sample(glm::vec3(x + offset[0], y, z + offset[1]));
+                }
+                return sum / 5.0f >= 0.55f;
+            }
+
+            std::vector<Fall> fellAfterEdit(Field& field, const Edit& edit) {
+                std::vector<Fall> falls;
+                if (edit.changes.empty()) {
+                    return falls;
+                }
+                // How far the edit reached from its center.
+                float radius = 2.0f;
+                for (const VoxelChange& change : edit.changes) {
+                    int x, y, z;
+                    Field::coords(change.index, x, y, z);
+                    radius = std::max(radius, glm::distance(Field::voxelCenter(x, y, z), edit.center) + 1.0f);
+                }
+                radius = std::min(radius, 20.0f);
+                for (const Tree& tree : around(field, edit.center.x, edit.center.z, radius)) {
+                    if (supported(field, tree)) {
+                        continue;
+                    }
+                    Fall fall;
+                    fall.tree = tree;
+                    // Towards the hole: the side with no ground left under it is where it tips.
+                    float dx = edit.center.x - static_cast<float>(tree.xMm) * 0.001f;
+                    float dz = edit.center.z - static_cast<float>(tree.zMm) * 0.001f;
+                    if (dx * dx + dz * dz < 0.01f) {
+                        // Cut right under it: any way, picked by the tree.
+                        float angle = static_cast<float>(tree.variant % 360u);
+                        dx = std::cos(glm::radians(angle));
+                        dz = std::sin(glm::radians(angle));
+                    }
+                    fall.directionDegrees = glm::degrees(std::atan2(dz, dx));
+                    field.fellTree(keyOf(tree.xMm, tree.zMm));
+                    falls.push_back(fall);
+                }
+                return falls;
+            }
+
+            size_t fellInEditedGround(Field& field) {
+                // The 16 x 16 m columns that have edited voxels (and the ones next to a column's edge).
+                std::set<std::pair<int, int>> columns;
+                for (const VoxelChange& change : field.modified()) {
+                    int x, y, z;
+                    Field::coords(change.index, x, y, z);
+                    for (int dz = -2; dz <= 2; dz += 4) {
+                        for (int dx = -2; dx <= 2; dx += 4) {
+                            columns.insert({std::clamp(x + dx, 0, SizeX - 1) / ChunkVoxels, std::clamp(z + dz, 0, SizeZ - 1) / ChunkVoxels});
+                        }
+                    }
+                }
+                size_t count = 0;
+                const int32_t sizeMm = ChunkVoxels * 500;
+                for (const auto& column : columns) {
+                    int32_t minX = OriginXMm + column.first * sizeMm;
+                    int32_t minZ = OriginZMm + column.second * sizeMm;
+                    for (const Tree& tree : inRect(field, minX, minZ, minX + sizeMm, minZ + sizeMm)) {
+                        if (!supported(field, tree)) {
+                            field.fellTree(keyOf(tree.xMm, tree.zMm));
+                            count++;
+                        }
+                    }
+                }
+                return count;
+            }
+
+            uint32_t woodFor(const Tree& tree) {
+                return std::max<uint32_t>(1, static_cast<uint32_t>(tree.trunkMm) / 500u);
+            }
+            float scaleForAge(double ageSeconds) {
+                return ageSeconds < GoneSeconds ? 0.0f : ageSeconds < YoungSeconds ? 0.2f : ageSeconds < AdultSeconds ? 0.5f : ageSeconds < FullGrownSeconds ? 0.75f : 1.0f;
+            }
+            int stageOf(double ageSeconds) {
+                return ageSeconds < GoneSeconds ? 0 : ageSeconds < YoungSeconds ? 1 : ageSeconds < AdultSeconds ? 2 : ageSeconds < FullGrownSeconds ? 3 : 4;
+            }
+            int hitsFor(const Tree& tree) {
+                return std::clamp(static_cast<int>(std::lround(static_cast<float>(ChopHits) * tree.scale)), 1, ChopHits);
+            }
+
+            bool raycast(const Field& field, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tree& tree, float& distance) {
+                glm::vec3 middle = origin + direction * (maxDistance * 0.5f);
+                float best = maxDistance;
+                bool found = false;
+                // A bit wider than the trunk to aim at.
+                const float half = TrunkWidth * 0.5f + 0.1f;
+                for (const Tree& candidate : around(field, middle.x, middle.z, maxDistance * 0.5f + 1.0f)) {
+                    const glm::vec3 low(static_cast<float>(candidate.xMm) * 0.001f - half, static_cast<float>(candidate.baseMm) * 0.001f, static_cast<float>(candidate.zMm) * 0.001f - half);
+                    const glm::vec3 high(low.x + 2.0f * half, low.y + static_cast<float>(candidate.trunkMm) * 0.001f, low.z + 2.0f * half);
+                    float tMin = 0.0f, tMax = best;
+                    bool miss = false;
+                    for (int axis = 0; axis < 3 && !miss; axis++) {
+                        if (std::fabs(direction[axis]) < 1e-8f) {
+                            miss = origin[axis] < low[axis] || origin[axis] > high[axis];
+                            continue;
+                        }
+                        float t1 = (low[axis] - origin[axis]) / direction[axis];
+                        float t2 = (high[axis] - origin[axis]) / direction[axis];
+                        if (t1 > t2) std::swap(t1, t2);
+                        tMin = std::max(tMin, t1);
+                        tMax = std::min(tMax, t2);
+                        miss = tMin > tMax;
+                    }
+                    if (!miss && tMin < best) {
+                        best = tMin;
+                        tree = candidate;
+                        found = true;
+                    }
+                }
+                distance = best;
+                return found;
+            }
+
+            std::vector<Tree> around(const Field& field, float x, float z, float radius) {
+                int32_t minX = static_cast<int32_t>(std::floor((x - radius) * 1000.0f));
+                int32_t maxX = static_cast<int32_t>(std::ceil((x + radius) * 1000.0f));
+                int32_t minZ = static_cast<int32_t>(std::floor((z - radius) * 1000.0f));
+                int32_t maxZ = static_cast<int32_t>(std::ceil((z + radius) * 1000.0f));
+                return inRect(field, minX, minZ, maxX, maxZ);
+            }
+        }
+    }
+}

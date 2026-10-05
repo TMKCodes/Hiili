@@ -15,11 +15,11 @@ namespace Tomulo {
         }
     }
 
-    void DigEffects::burst(const glm::vec3& center, const glm::vec3& normal, uint8_t material, int count, float strength) {
+    void DigEffects::burst(const glm::vec3& center, const glm::vec3& normal, uint8_t material, int count, float strength, const char* textureName) {
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
         std::uniform_real_distribution<float> signedUnit(-1.0f, 1.0f);
         Tomulo::Model* model = assets->loadModel("models/cube.obj");
-        Tomulo::Material* texture = assets->loadMaterial(materialTexture(material));
+        Tomulo::Material* texture = assets->loadMaterial(textureName != nullptr ? textureName : materialTexture(material));
         glm::vec3 up = glm::length(normal) > 0.1f ? glm::normalize(normal) : glm::vec3(0.0f, 1.0f, 0.0f);
         bool rock = material == Tomulo::Terrain::Rock;
         for (int i = 0; i < count; i++) {

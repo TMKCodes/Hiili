@@ -4,6 +4,7 @@
 #include <deque>
 #include <map>
 #include <string>
+#include <unordered_map>
 
 #include "Scene/scene.hpp"
 #include "Simulation/simulation.hpp"
@@ -119,6 +120,12 @@ namespace Tomulo {
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);
             void saveWorld();
+            // An axe hit on a tree: wood for the hit, and the tree falls with the last one.
+            void handleChop(Player& player, const Net::ChopRequestMessage& request);
+            std::unordered_map<uint64_t, int> chopHits;
+            // Trees that lost their ground in an edit fall (sent to everyone, saved with the terrain).
+            void fellTrees(const Terrain::Edit& edit);
+            void sendTreesSync(_ENetPeer* peer);
             // Stores where a player stands in the world (saved with it), so they continue there.
             void rememberPosition(const Player& player, bool markDirty);
             void broadcastSnapshot();

@@ -1,6 +1,6 @@
-# Tomulo
+# TerraForge
 
-Tomulo is Vulkan C++ 3D Engine for Game programming. 
+TerraForge is a sandbox game: a voxel world to dig, build and chop trees in, with multiplayer. It is written in C++ on the Vulkan based Tomulo engine (the `Tomulo` namespace in the code). 
 
 # Background
 
@@ -13,7 +13,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Descriptor sets, depth buffer, textures, OBJ model loading and a fly camera.  
 10.2026 Scene with multiple objects, transforms, shared models and materials and a ground plane.  
 10.2026 Mipmapped textures and a fixed-timestep game loop with render interpolation.  
-10.2026 Client-server multiplayer prototype (ENet): headless TomuloServer, players with bodies, snapshot interpolation.  
+10.2026 Client-server multiplayer prototype (ENet): headless TerraForgeServer, players with bodies, snapshot interpolation.  
 10.2026 Client-side prediction with reconciliation; building as part of normal play with a hotbar (no build mode): place and remove objects, synced by the server and saved to a world file. Server ticks at 20 Hz by default.  
 10.2026 Voxel terrain you can dig: shovel and pickaxe, soil / clay / rock, carried material counted in liters (conserved), loose soil slumps to its angle of repose; synced by the server and saved.
 
@@ -52,7 +52,7 @@ Builds with CMake on Linux and on Windows (MinGW).
     glslc shaders/shader.frag -o build/shaders/frag.spv
     cmake -S . -B build
     cmake --build build -j 8
-    cd build && ./Tomulo
+    cd build && ./TerraForge
     ```
     `tomulo-linux.sh` does the same in one go.
 
@@ -71,24 +71,24 @@ Builds with CMake on Linux and on Windows (MinGW).
     glslc shaders\shader.frag -o build\shaders\frag.spv
     cmake -S . -B build -G "MinGW Makefiles"
     cmake --build build -j 8
-    cd build; .\Tomulo.exe
+    cd build; .\TerraForge.exe
     ```
 
-5. Server only (headless machines): `TOMULO_BUILD_CLIENT=OFF` builds just `TomuloServer`, which needs
+5. Server only (headless machines): `TERRAFORGE_BUILD_CLIENT=OFF` builds just `TerraForgeServer`, which needs
    only a C/C++ compiler, CMake and GLM (no Vulkan SDK, GLFW or shaders).
     ```
     # Linux (Debian/Ubuntu: sudo apt install cmake g++ libglm-dev)
-    cmake -S . -B build-server -DTOMULO_BUILD_CLIENT=OFF
+    cmake -S . -B build-server -DTERRAFORGE_BUILD_CLIENT=OFF
     cmake --build build-server -j 8
-    ./build-server/TomuloServer
+    ./build-server/TerraForgeServer
     ```
     ```
     # Windows (PowerShell, .env.cmake needs MINGW_PATH and GLM_PATH)
-    cmake -S . -B build-server -G "MinGW Makefiles" -DTOMULO_BUILD_CLIENT=OFF
+    cmake -S . -B build-server -G "MinGW Makefiles" -DTERRAFORGE_BUILD_CLIENT=OFF
     cmake --build build-server -j 8
-    .\build-server\TomuloServer.exe
+    .\build-server\TerraForgeServer.exe
     ```
-   The normal build (step 3 or 4) builds both `Tomulo` and `TomuloServer`.
+   The normal build (step 3 or 4) builds both `TerraForge` and `TerraForgeServer`.
 
 Always run the engine from `build/`. Shaders, textures and models are loaded relative to the working
 directory, and the build copies `textures/` and `models/` there. Re-run `cmake` after adding new
@@ -96,7 +96,7 @@ source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation l
 
 Options: `--stats` prints simulation and render rates once per second, `--tick-rate N` sets the
 offline simulation rate in Hz (default 20; online the server's rate is used), e.g.
-`./Tomulo --stats --tick-rate 30`.
+`./TerraForge --stats --tick-rate 30`.
 
 # Controls
 
@@ -233,22 +233,22 @@ input latency.
 
 # Multiplayer
 
-`TomuloServer` is a headless, authoritative server (Linux and Windows, no Vulkan). It runs the same
+`TerraForgeServer` is a headless, authoritative server (Linux and Windows, no Vulkan). It runs the same
 world simulation as the client, applies each player's input, sends snapshots and keeps (and saves)
 the objects players build. Each connected client gets a player: a blocky body in one of four colors
 that turns to where its player looks (the nose shows the direction).
 
 Linux, from `build/` (three terminals):
 ```
-./TomuloServer --bind 127.0.0.1
-./Tomulo --connect 127.0.0.1 --name alice
-./Tomulo --connect 127.0.0.1 --name bob
+./TerraForgeServer --bind 127.0.0.1
+./TerraForge --connect 127.0.0.1 --name alice
+./TerraForge --connect 127.0.0.1 --name bob
 ```
 Windows (PowerShell, from `build\`):
 ```
-Start-Process .\TomuloServer.exe -ArgumentList '--bind','127.0.0.1'
-Start-Process .\Tomulo.exe -ArgumentList '--connect','127.0.0.1:7777','--name','alice'
-Start-Process .\Tomulo.exe -ArgumentList '--connect','127.0.0.1:7777','--name','bob'
+Start-Process .\TerraForgeServer.exe -ArgumentList '--bind','127.0.0.1'
+Start-Process .\TerraForge.exe -ArgumentList '--connect','127.0.0.1:7777','--name','alice'
+Start-Process .\TerraForge.exe -ArgumentList '--connect','127.0.0.1:7777','--name','bob'
 ```
 Without `--connect` the client runs offline as before.
 
@@ -291,7 +291,7 @@ a warning when the server starts.
 
 How it works:
 - `src/Scene`, `src/Simulation`, `src/Game` (world content, player rules, building) and `src/Net` (protocol
-  and client connection) build the `TomuloShared` library without Vulkan or GLFW; `src/Server` is the
+  and client connection) build the `TerraForgeShared` library without Vulkan or GLFW; `src/Server` is the
   server program on top of it.
 - Clients send their input (W/A/S/D as bits plus the camera yaw) every tick on an unreliable channel,
   numbered, and each packet repeats the last 8 inputs so a lost packet costs nothing. The server
