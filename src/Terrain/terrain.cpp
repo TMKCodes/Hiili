@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <fstream>
 #include <limits>
+#include <unordered_map>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -108,6 +109,7 @@ namespace Tomulo {
             // Lowest and highest surface in the tile (mm), for skipping empty and solid chunks.
             int32_t minSurface = 0;
             int32_t maxSurface = 0;
+            uint64_t used = 0;
         };
 
         uint32_t Inventory::total() const {
@@ -177,22 +179,54 @@ namespace Tomulo {
         void Field::generate(uint32_t newSeed) {
             seed = newSeed;
             chunks.clear();
-            chunks.resize(ChunkCount);
+            lastChunkId = -1;
+            lastChunk = nullptr;
             tiles.clear();
-            tiles.resize(static_cast<size_t>(ChunksX) * ChunksZ);
             lastTile = nullptr;
             lastTileX = lastTileZ = -1;
-            columnMarked.assign(SizeX * SizeZ, 0);
+            markedSet.clear();
             markedColumns.clear();
         }
 
-        const Field::Tile& Field::tileAt(int tileX, int tileZ) const {
-            std::unique_ptr<Tile>& slot = tiles[static_cast<size_t>(tileZ) * ChunksX + tileX];
-            if (slot) {
-                return *slot;
+        void Field::evictTiles() const {
+            // Drop the least recently used quarter.
+            std::vector<uint64_t> stamps;
+            stamps.reserve(tiles.size());
+            for (const auto& entry : tiles) {
+                stamps.push_back(entry.second->used);
             }
+            std::nth_element(stamps.begin(), stamps.begin() + static_cast<std::ptrdiff_t>(stamps.size() / 4), stamps.end());
+            const uint64_t cutoff = stamps[stamps.size() / 4];
+            for (auto it = tiles.begin(); it != tiles.end();) {
+                it = it->second->used < cutoff ? tiles.erase(it) : std::next(it);
+            }
+            lastTile = nullptr;
+            lastTileX = lastTileZ = -1;
+        }
+        const Field::Chunk* Field::chunkPtr(int chunk) const {
+            if (chunk != lastChunkId) {
+                auto found = chunks.find(chunk);
+                lastChunk = found != chunks.end() ? found->second.get() : nullptr;
+                lastChunkId = chunk;
+            }
+            return lastChunk;
+        }
+
+        const Field::Tile& Field::tileAt(int tileX, int tileZ) const {
+            const int key = tileZ * ChunksX + tileX;
+            auto found = tiles.find(key);
+            if (found != tiles.end()) {
+                found->second->used = ++tileClock;
+                return *found->second;
+            }
+            // Keep the tiles of about 4096 x 16 m x 16 m (64 MB) at most.
+            if (tiles.size() >= 4096) {
+                evictTiles();
+            }
+            std::unique_ptr<Tile>& slot = tiles[key];
             slot = std::make_unique<Tile>();
             Tile& tile = *slot;
+            tile.used = ++tileClock;
             tile.minSurface = std::numeric_limits<int32_t>::max();
             tile.maxSurface = std::numeric_limits<int32_t>::min();
             for (int lz = 0; lz < ChunkVoxels; lz++) {
@@ -201,13 +235,16 @@ namespace Tomulo {
                     int32_t zMm = OriginZMm + VoxelMm * (tileZ * ChunkVoxels + lz) + VoxelMm / 2;
                     int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
                     // A flat build area around spawn (radius 60 m: room for a football pitch), then
-                    // hills (up to about 14 m) and, further out, mountains (up to about 80 m).
+                    // hills (up to about 14 m) and, further out, uplands and mountains (up to about 150 m).
                     int64_t hillWeight = smoothRamp(radius, 60000, 110000);
                     int64_t hills = (valueNoise(xMm, zMm, 45000, seed) - 350) * 18 + (valueNoise(xMm, zMm, 15000, seed ^ 0x51EDu) - 500) * 5;
-                    hills += smoothRamp(valueNoise(xMm, zMm, 200000, seed + 404), 520, 900) * 80000 / 1024;
+                    // Rolling uplands (cells of 800 m, up to 40 m) and mountain ranges (cells of 3 km,
+                    // up to 90 m more), gentle enough to walk up.
+                    hills += smoothRamp(valueNoise(xMm, zMm, 800000, seed + 404), 520, 900) * 40000 / 1024;
+                    hills += smoothRamp(valueNoise(xMm, zMm, 3000000, seed + 505), 560, 900) * 90000 / 1024;
                     // A rim of higher ground along the edges of the area.
                     int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
-                    int64_t rim = edge > 210000 ? (edge - 210000) * (edge - 210000) / 400000 : 0;
+                    int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
                     int64_t surface = -500 + hills * hillWeight / 1024 + rim;
                     int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
                     int64_t rock = surface - soilDepth;
@@ -275,17 +312,18 @@ namespace Tomulo {
         }
 
         Voxel Field::read(int x, int y, int z) const {
-            const Chunk* chunk = chunks[static_cast<size_t>(chunkOf(x, y, z))].get();
+            const Chunk* chunk = chunkPtr(chunkOf(x, y, z));
             return chunk != nullptr ? chunk->voxels[static_cast<size_t>(localIndex(x, y, z))] : generated(x, y, z);
         }
-        Voxel Field::readIndex(uint32_t voxelIndex) const {
+        Voxel Field::readIndex(VoxelIndex voxelIndex) const {
             int x, y, z;
             coords(voxelIndex, x, y, z);
             return read(x, y, z);
         }
         Field::Chunk& Field::materialize(int chunk) {
-            std::unique_ptr<Chunk>& slot = chunks[static_cast<size_t>(chunk)];
+            std::unique_ptr<Chunk>& slot = chunks[chunk];
             if (!slot) {
+                lastChunkId = -1;
                 slot = std::make_unique<Chunk>();
                 int cx, cy, cz;
                 chunkCoords(chunk, cx, cy, cz);
@@ -300,11 +338,11 @@ namespace Tomulo {
             }
             return *slot;
         }
-        void Field::write(uint32_t voxelIndex, Voxel voxel) {
+        void Field::write(VoxelIndex voxelIndex, Voxel voxel) {
             int x, y, z;
             coords(voxelIndex, x, y, z);
             int chunk = chunkOf(x, y, z);
-            if (!chunks[static_cast<size_t>(chunk)] && voxel == generated(x, y, z)) {
+            if (chunkPtr(chunk) == nullptr && voxel == generated(x, y, z)) {
                 // Same as the generated ground: nothing to store.
                 return;
             }
@@ -321,14 +359,10 @@ namespace Tomulo {
             return glm::vec3(OriginX + (cx + 0.5f) * ChunkVoxels * VoxelSize, OriginY + (cy + 0.5f) * ChunkVoxels * VoxelSize, OriginZ + (cz + 0.5f) * ChunkVoxels * VoxelSize);
         }
         size_t Field::editedChunkCount() const {
-            size_t count = 0;
-            for (const std::unique_ptr<Chunk>& chunk : chunks) {
-                count += chunk ? 1 : 0;
-            }
-            return count;
+            return chunks.size();
         }
         bool Field::chunkHasSurface(int chunk) const {
-            if (chunks[static_cast<size_t>(chunk)]) {
+            if (chunkPtr(chunk) != nullptr) {
                 return true;
             }
             int cx, cy, cz;
@@ -352,13 +386,13 @@ namespace Tomulo {
         bool Field::inside(int x, int y, int z) {
             return x >= 0 && y >= 0 && z >= 0 && x < SizeX && y < SizeY && z < SizeZ;
         }
-        uint32_t Field::index(int x, int y, int z) {
-            return static_cast<uint32_t>(x) + static_cast<uint32_t>(SizeX) * (static_cast<uint32_t>(z) + static_cast<uint32_t>(SizeZ) * static_cast<uint32_t>(y));
+        VoxelIndex Field::index(int x, int y, int z) {
+            return static_cast<VoxelIndex>(x) + static_cast<VoxelIndex>(SizeX) * (static_cast<VoxelIndex>(z) + static_cast<VoxelIndex>(SizeZ) * static_cast<VoxelIndex>(y));
         }
-        void Field::coords(uint32_t voxelIndex, int& x, int& y, int& z) {
+        void Field::coords(VoxelIndex voxelIndex, int& x, int& y, int& z) {
             x = static_cast<int>(voxelIndex % SizeX);
             z = static_cast<int>((voxelIndex / SizeX) % SizeZ);
-            y = static_cast<int>(voxelIndex / (SizeX * SizeZ));
+            y = static_cast<int>(voxelIndex / (static_cast<VoxelIndex>(SizeX) * SizeZ));
         }
         int Field::chunkOf(int x, int y, int z) {
             return ((y / ChunkVoxels) * ChunksZ + (z / ChunkVoxels)) * ChunksX + (x / ChunkVoxels);
@@ -377,15 +411,15 @@ namespace Tomulo {
             z = std::clamp(z, 0, SizeZ - 1);
             return read(x, y, z);
         }
-        Voxel Field::at(uint32_t voxelIndex) const {
+        Voxel Field::at(VoxelIndex voxelIndex) const {
             return voxelIndex < VoxelCount ? readIndex(voxelIndex) : Voxel{};
         }
-        Voxel Field::base(uint32_t voxelIndex) const {
+        Voxel Field::base(VoxelIndex voxelIndex) const {
             int x, y, z;
             coords(voxelIndex, x, y, z);
             return generated(x, y, z);
         }
-        void Field::set(uint32_t voxelIndex, Voxel voxel) {
+        void Field::set(VoxelIndex voxelIndex, Voxel voxel) {
             if (voxelIndex < VoxelCount) {
                 write(voxelIndex, voxel);
             }
@@ -571,7 +605,7 @@ namespace Tomulo {
 
         namespace {
             struct Candidate {
-                uint32_t index;
+                VoxelIndex index;
                 int want;
                 float distance;
             };
@@ -618,7 +652,7 @@ namespace Tomulo {
             }
         }
 
-        void Field::change(uint32_t voxelIndex, Voxel voxel, Edit& edit) {
+        void Field::change(VoxelIndex voxelIndex, Voxel voxel, Edit& edit) {
             Voxel old = readIndex(voxelIndex);
             edit.previous.push_back({voxelIndex, old.fill, old.material});
             if (voxel.fill == 0) {
@@ -699,8 +733,7 @@ namespace Tomulo {
                 return;
             }
             int c = columnIndex(x, z);
-            if (!columnMarked[c]) {
-                columnMarked[c] = 1;
+            if (markedSet.insert(static_cast<uint32_t>(c)).second) {
                 markedColumns.push_back(static_cast<uint32_t>(c));
             }
         }
@@ -727,7 +760,7 @@ namespace Tomulo {
             for (int cy = ChunksY - 1; cy >= 0; cy--) {
                 int low = cy * ChunkVoxels;
                 int high = low + ChunkVoxels - 1;
-                if (!chunks[static_cast<size_t>(chunkOf(x, low, z))]) {
+                if (chunkPtr(chunkOf(x, low, z)) == nullptr) {
                     // Untouched chunk: only the generated top can be in it.
                     high = std::min(high, generatedTop);
                 }
@@ -744,18 +777,18 @@ namespace Tomulo {
             // (and the layer just above them) can have loose material over a gap.
             bool moved = false;
             for (int cy = 0; cy < ChunksY; cy++) {
-                if (!chunks[static_cast<size_t>(chunkOf(x, cy * ChunkVoxels, z))]) {
+                if (chunkPtr(chunkOf(x, cy * ChunkVoxels, z)) == nullptr) {
                     continue;
                 }
                 int low = std::max(1, cy * ChunkVoxels);
                 int high = std::min(SizeY - 1, (cy + 1) * ChunkVoxels);
                 for (int y = low; y <= high; y++) {
-                    uint32_t i = index(x, y, z);
+                    VoxelIndex i = index(x, y, z);
                     Voxel voxel = readIndex(i);
                     if (voxel.fill == 0 || reposeUnits(voxel.material) == 0) {
                         continue;
                     }
-                    uint32_t b = index(x, y - 1, z);
+                    VoxelIndex b = index(x, y - 1, z);
                     Voxel below = readIndex(b);
                     if (below.fill >= FullFill || (below.fill > 0 && below.material != voxel.material)) {
                         continue;
@@ -778,7 +811,7 @@ namespace Tomulo {
             for (size_t n = 0; n < budget && !markedColumns.empty(); n++) {
                 uint32_t c = markedColumns.front();
                 markedColumns.pop_front();
-                columnMarked[c] = 0;
+                markedSet.erase(c);
                 int x = static_cast<int>(c % SizeX);
                 int z = static_cast<int>(c / SizeX);
                 bool moved = settleColumn(x, z, edit);
@@ -786,7 +819,7 @@ namespace Tomulo {
                 int movedToZ = -1;
                 int top = topVoxel(x, z);
                 if (top >= 1) {
-                    uint32_t ti = index(x, top, z);
+                    VoxelIndex ti = index(x, top, z);
                     Voxel voxel = readIndex(ti);
                     int repose = reposeUnits(voxel.material);
                     if (repose > 0) {
@@ -814,7 +847,7 @@ namespace Tomulo {
                             int amount = std::min<int>(voxel.fill, std::max(1, (excess + 1) / 2));
                             int remaining = amount;
                             if (bestTop >= 0) {
-                                uint32_t ni = index(bestX, bestTop, bestZ);
+                                VoxelIndex ni = index(bestX, bestTop, bestZ);
                                 Voxel target = readIndex(ni);
                                 if (target.material == voxel.material && target.fill < FullFill) {
                                     int add = std::min(remaining, FullFill - target.fill);
@@ -823,7 +856,7 @@ namespace Tomulo {
                                 }
                             }
                             if (remaining > 0 && bestTop + 1 < SizeY) {
-                                uint32_t ni = index(bestX, bestTop + 1, bestZ);
+                                VoxelIndex ni = index(bestX, bestTop + 1, bestZ);
                                 Voxel target = readIndex(ni);
                                 change(ni, Voxel{static_cast<uint8_t>(target.fill + remaining), voxel.material}, edit);
                                 remaining = 0;
@@ -866,11 +899,9 @@ namespace Tomulo {
 
         std::vector<VoxelChange> Field::modified() const {
             std::vector<VoxelChange> result;
-            for (int chunk = 0; chunk < ChunkCount; chunk++) {
-                const Chunk* data = chunks[static_cast<size_t>(chunk)].get();
-                if (data == nullptr) {
-                    continue;
-                }
+            for (const auto& entry : chunks) {
+                const int chunk = entry.first;
+                const Chunk* data = entry.second.get();
                 int cx, cy, cz;
                 chunkCoords(chunk, cx, cy, cz);
                 size_t n = 0;
@@ -889,11 +920,24 @@ namespace Tomulo {
         }
 
         namespace {
-            const char FileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '1'};
+            const char FileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '2'};
+            const char OldFileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '1'};
             void put32(std::string& out, uint32_t value) {
                 for (int i = 0; i < 4; i++) {
                     out += static_cast<char>((value >> (8 * i)) & 0xFF);
                 }
+            }
+            void put64(std::string& out, uint64_t value) {
+                for (int i = 0; i < 8; i++) {
+                    out += static_cast<char>((value >> (8 * i)) & 0xFF);
+                }
+            }
+            uint64_t get64(const unsigned char* p) {
+                uint64_t value = 0;
+                for (int i = 0; i < 8; i++) {
+                    value |= static_cast<uint64_t>(p[i]) << (8 * i);
+                }
+                return value;
             }
             uint32_t get32(const unsigned char* p) {
                 return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
@@ -908,7 +952,7 @@ namespace Tomulo {
             put32(data, SizeZ);
             put32(data, static_cast<uint32_t>(changes.size()));
             for (const VoxelChange& change : changes) {
-                put32(data, change.index);
+                put64(data, change.index);
                 data += static_cast<char>(change.fill);
                 data += static_cast<char>(change.material);
             }
@@ -949,13 +993,15 @@ namespace Tomulo {
             }
             std::string data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
             const size_t header = sizeof(FileMagic) + 5 * 4;
-            if (data.size() < header || data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) != 0) {
+            // Files of the first format hold a smaller world: handled below like any other size.
+            const bool oldFormat = data.size() >= header && data.compare(0, sizeof(OldFileMagic), std::string(OldFileMagic, sizeof(OldFileMagic))) == 0;
+            if (data.size() < header || (!oldFormat && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) != 0)) {
                 error = path + " is not a terrain file";
                 return false;
             }
             const unsigned char* p = reinterpret_cast<const unsigned char*>(data.data()) + sizeof(FileMagic);
             uint32_t fileSeed = get32(p);
-            if (get32(p + 4) != static_cast<uint32_t>(SizeX) || get32(p + 8) != static_cast<uint32_t>(SizeY) || get32(p + 12) != static_cast<uint32_t>(SizeZ)) {
+            if (oldFormat || get32(p + 4) != static_cast<uint32_t>(SizeX) || get32(p + 8) != static_cast<uint32_t>(SizeY) || get32(p + 12) != static_cast<uint32_t>(SizeZ)) {
                 // A smaller world from an earlier version: its edits belong to different ground, so
                 // keep the file under another name and start from freshly generated terrain.
                 std::string kept = path + ".old-size";
@@ -969,7 +1015,7 @@ namespace Tomulo {
                 return true;
             }
             uint32_t count = get32(p + 16);
-            if (data.size() != header + static_cast<size_t>(count) * 6) {
+            if (data.size() != header + static_cast<size_t>(count) * 10) {
                 error = path + " is truncated or has extra data";
                 return false;
             }
@@ -978,10 +1024,10 @@ namespace Tomulo {
             }
             p += 20;
             size_t applied = 0;
-            for (uint32_t n = 0; n < count; n++, p += 6) {
-                uint32_t voxelIndex = get32(p);
-                uint8_t fill = p[4];
-                uint8_t material = p[5];
+            for (uint32_t n = 0; n < count; n++, p += 10) {
+                VoxelIndex voxelIndex = get64(p);
+                uint8_t fill = p[8];
+                uint8_t material = p[9];
                 if (voxelIndex >= VoxelCount || material >= MaterialCount || (fill > 0 && material == Air)) {
                     continue;
                 }
@@ -1140,7 +1186,7 @@ namespace Tomulo {
                         uint8_t material = materials[static_cast<size_t>(sample + cornerOffset[surface])];
                         bool grass = false;
                         if (material == Soil && normal.y > 0.6f && Field::inside(fx, fy, fz)) {
-                            uint32_t i = Field::index(fx, fy, fz);
+                            VoxelIndex i = Field::index(fx, fy, fz);
                             grass = field.at(i) == field.base(i);
                         }
                         glm::vec3 color = materialColor(material, grass);
@@ -1227,7 +1273,7 @@ namespace Tomulo {
             }
         }
 
-        void chunksTouching(uint32_t voxelIndex, std::vector<int>& chunks) {
+        void chunksTouching(VoxelIndex voxelIndex, std::vector<int>& chunks) {
             int x, y, z;
             Field::coords(voxelIndex, x, y, z);
             int cxs[3], cys[3], czs[3];

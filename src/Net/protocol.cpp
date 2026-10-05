@@ -39,6 +39,10 @@ namespace Tomulo {
                 bytes.push_back(static_cast<uint8_t>((value >> (8 * i)) & 0xFF));
             }
         }
+        void Writer::u64(uint64_t value) {
+            u32(static_cast<uint32_t>(value & 0xFFFFFFFFu));
+            u32(static_cast<uint32_t>(value >> 32));
+        }
         void Writer::f32(float value) {
             uint32_t bits;
             std::memcpy(&bits, &value, sizeof(bits));
@@ -81,6 +85,11 @@ namespace Tomulo {
             uint16_t value = static_cast<uint16_t>(data[position] | (data[position + 1] << 8));
             position += 2;
             return value;
+        }
+        uint64_t Reader::u64() {
+            uint64_t low = u32();
+            uint64_t high = u32();
+            return low | (high << 32);
         }
         uint32_t Reader::u32() {
             if (!take(4)) return 0;
@@ -362,7 +371,7 @@ namespace Tomulo {
             uint16_t count = static_cast<uint16_t>(std::min<size_t>(message.changes.size(), MaxTerrainChanges));
             w.u16(count);
             for (uint16_t i = 0; i < count; i++) {
-                w.u32(message.changes[i].index);
+                w.u64(message.changes[i].index);
                 w.u8(message.changes[i].fill);
                 w.u8(message.changes[i].material);
             }
@@ -380,7 +389,7 @@ namespace Tomulo {
             if (!r.ok() || count > MaxTerrainChanges) return false;
             message.changes.resize(count);
             for (auto& change : message.changes) {
-                change.index = r.u32();
+                change.index = r.u64();
                 change.fill = r.u8();
                 change.material = r.u8();
                 if (change.index >= Tomulo::Terrain::VoxelCount || change.material >= Tomulo::Terrain::MaterialCount) return false;

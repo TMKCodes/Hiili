@@ -256,7 +256,7 @@ Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20
 least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--bots N`
 (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`,
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
-memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 512),
+memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 4096),
 `--seed N` (terrain seed for a new world; an existing terrain file keeps its own). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
 
@@ -312,12 +312,16 @@ How it works:
   another placed object's spot, object limit, at most 8 requests at once then 4 per second per
   player), gives the object an id and tells every client; it refuses with a reason otherwise. A
   player who joins later gets all placed objects right after Welcome.
-- Terrain (`src/Terrain`, shared): a 128 x 128 x 128 grid of 0.5 m voxels (64 x 64 x 64 m, about 40 m of it below the spawn
-  level, rock under the soil, a bedrock floor), each a
-  fill level 0-255 and a material, generated from a seed with integer-only noise so the server and
-  every client get exactly the same ground (flat around the spawn, hills further out). Everything
-  that changes it works in integer units, so material is conserved exactly. Clients draw it as a
-  smooth surface (surface nets) in 16^3 voxel chunks and remesh only the chunks an edit touches.
+- Terrain (`src/Terrain`, shared): a grid of 0.5 m voxels, 16 x 16 km and 512 m tall (320 m of it below
+  the spawn level, rock under the soil, a bedrock floor), each voxel a fill level 0-255 and a
+  material. It is generated from a seed with integer-only noise so the server and every client get
+  exactly the same ground (a flat 60 m build area around the spawn, then hills, uplands and mountain
+  ranges). It is stored sparsely in chunks of 32^3 voxels (16 m): only a chunk someone changed takes
+  memory (or space in the terrain file), everything else is generated again when read. Everything that
+  changes it works in integer units, so material is conserved exactly. Clients stream the terrain
+  around the camera: they draw it as a smooth surface (surface nets) for the chunks within 160 m
+  (nearest first, a few milliseconds of meshing per frame), unload the ones behind and remesh only
+  the chunks an edit touches.
 - Digging: the client sends a terrain request (dig or place, tool, the aimed point and surface
   normal). The server checks the rate (10 at once, then 8 per second, more than the fastest tool needs), the reach (5.5 m from the
   eyes), that the point is on the surface (it snaps a point that the surface moved away from by a
@@ -335,7 +339,7 @@ are in one block at the top of `src/Terrain/terrain.hpp`, shared by the server a
 Known limitations of the prototype: players walk through objects and each other (no collision) and
 land only on the terrain, not on top of placed objects;
 the hotbar is a fixed loadout on the client (building pieces cost no material yet, and the server
-does not check what a player holds); the terrain is a fixed 64 x 64 m area; no sound yet;
+does not check what a player holds); the terrain is a fixed 16 x 16 km area (no fog yet, so chunks pop in at the 160 m edge; every dig is sent to all players, not only those nearby); no sound yet;
 others don't see the tool in your hand;
 placed objects appear after the server confirms them (one round trip, no optimistic placement);
 anyone can remove anyone's placed objects; the static world is built identically everywhere (the

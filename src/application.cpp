@@ -26,6 +26,7 @@ namespace Tomulo {
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 24;
+    static const size_t HudCoordGlyphs = 24;
 
     // Euler angles (degrees, Transform order: yaw Y, then pitch X, then roll Z) of a rotation matrix.
     static glm::vec3 eulerYXZ(const glm::mat3& m) {
@@ -1051,6 +1052,15 @@ namespace Tomulo {
             bindRenderResources(glyph);
             (i < HudMessageGlyphs ? glyphIds : bagGlyphIds).push_back(glyph.id);
         }
+        for (size_t i = 0; i < HudCoordGlyphs; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("hud:coord", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            coordGlyphIds.push_back(glyph.id);
+        }
     }
 
     void Application::updateHud(double frameSeconds) {
@@ -1158,6 +1168,37 @@ namespace Tomulo {
                 << std::lround(Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity)) << " L";
             layoutLine(bagGlyphIds, bag.str(), bagHeight);
             layoutLine(glyphIds, hudMessage, bagHeight + glyphHeight * 1.25f);
+        }
+        // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
+        {
+            float glyphWidth = slotSize * 0.26f * 0.8f;
+            float glyphHeight = glyphWidth * (32.0f / 24.0f);
+            float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
+            float margin = 2.0f * halfHeight * 0.025f;
+            glm::vec3 position = camera->getPosition();
+            std::ostringstream text;
+            text << "X " << std::lround(std::floor(position.x)) << "  Z " << std::lround(std::floor(position.z));
+            std::string line = text.str();
+            size_t length = std::min(line.size(), coordGlyphIds.size());
+            glm::vec3 topRight = camera->getPosition() + front * distance + up * (halfHeight - margin - glyphHeight * 0.5f) + right * (halfWidth - margin);
+            for (size_t g = 0; g < coordGlyphIds.size(); g++) {
+                Tomulo::GameObject* glyph = scene->findById(coordGlyphIds[g]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = g < length;
+                if (g >= length) {
+                    continue;
+                }
+                size_t cell = HudFontChars.find(line[g]);
+                std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(topRight - right * (glyphWidth * (static_cast<float>(length - g) - 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
+            }
         }
         for (size_t i = 0; i < hudSlots.size(); i++) {
             bool selected = i == hotbar.getSelectedIndex();

@@ -468,7 +468,7 @@ namespace Tomulo {
         message.material = edit.material;
         message.center = edit.center;
         // A voxel can change more than once in an edit (slumping); only its final value counts.
-        std::map<uint32_t, size_t> last;
+        std::map<Terrain::VoxelIndex, size_t> last;
         for (size_t i = 0; i < edit.changes.size(); i++) {
             last[edit.changes[i].index] = i;
         }

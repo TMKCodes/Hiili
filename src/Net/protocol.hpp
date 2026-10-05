@@ -31,7 +31,7 @@ namespace Tomulo {
     //                                                material u8, point vec3, normal vec3
     //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
     //                                                material u8, center vec3, count u16,
-    //                                                count x (voxel index u32, fill u8, material u8)
+    //                                                count x (voxel index u64, fill u8, material u8)
     //   Inventory      server -> client  reliable    soil u32, clay u32, stone u32 (units, 255 = 125 liters)
     //
     // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
@@ -48,7 +48,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 6;
+        constexpr uint16_t ProtocolVersion = 7;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -57,8 +57,8 @@ namespace Tomulo {
         constexpr uint16_t MaxSnapshotEntities = 1024;
         // Inputs repeated in one Input message.
         constexpr uint8_t MaxInputsPerMessage = 8;
-        // Voxel changes in one TerrainEdit message (6 bytes each).
-        constexpr uint16_t MaxTerrainChanges = 8000;
+        // Voxel changes in one TerrainEdit message (10 bytes each).
+        constexpr uint16_t MaxTerrainChanges = 5000;
 
         enum class MessageType : uint8_t {
             Hello = 1,
@@ -178,6 +178,7 @@ namespace Tomulo {
                 void u8(uint8_t value);
                 void u16(uint16_t value);
                 void u32(uint32_t value);
+                void u64(uint64_t value);
                 void f32(float value);
                 void str(const std::string& value);
                 void vec3(const glm::vec3& value);
@@ -195,6 +196,7 @@ namespace Tomulo {
                 uint8_t u8();
                 uint16_t u16();
                 uint32_t u32();
+                uint64_t u64();
                 float f32();
                 std::string str();
                 glm::vec3 vec3();

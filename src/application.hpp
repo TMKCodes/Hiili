@@ -151,6 +151,8 @@ namespace Tomulo {
             double hudMessageUntil = 0.0;
             std::vector<uint32_t> glyphIds;
             std::vector<uint32_t> bagGlyphIds;
+            // Position readout in the top right corner.
+            std::vector<uint32_t> coordGlyphIds;
             // The carried counters blink while the bag is full and we try to dig.
             double counterBlinkUntil = 0.0;
             // Dig feel: camera shake, tool swing, held tool, aim marker, HUD counters.
