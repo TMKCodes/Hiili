@@ -87,13 +87,13 @@ namespace Tomulo {
         // a pool is level to within about a centimetre.
         constexpr int FlowSlack = 2;
         // Water on the level does not spread into a neighbour if that would leave either of the two thinner than this
-        // (about 10 cm): a puddle has an edge, it does not creep across the field as a film.
-        constexpr int FlowMinSpread = 48;
+        // (about 4 cm): a puddle has an edge, it does not creep across the field as a film.
+        constexpr int FlowMinSpread = 20;
         // A neighbour whose ground is lower by this many units (of 255) is downhill. Water runs that way
         // and does not climb. One unit is enough that a shore still drains into the lake.
         constexpr int FlowSlope = 1;
-        // Thinner than this (about 5 cm) is not drawn, and a film that thin soaks into the ground under it.
-        constexpr int WaterMinFill = 24;
+        // Thinner than this (about 1.5 cm) is not drawn, and a film that thin soaks into the ground under it.
+        constexpr int WaterMinFill = 8;
         constexpr double DumpSeconds = 0.3;
         // How far the server slides an aimed point along the normal onto the surface (the surface
         // moves by up to a tool radius per dig while a request is on its way).

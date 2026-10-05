@@ -2291,10 +2291,31 @@ namespace Tomulo {
                         if (lakeTop > -1.0e8f && OriginY + static_cast<float>(y + 1) * VoxelSize <= lakeTop + 0.03f) {
                             continue;
                         }
-                        // The level of the whole pool: one flat sheet. (Where the ground beside it is lower, the wall below
-                        // closes the gap. TerrainView builds the water of the chunks around a change again, so the pool's level
-                        // stays the same in all of them.)
-                        float level = poolLevel(x, y, z) - 0.02f;
+                        // This cell's own water surface, evened out with the neighbours that are within a few centimetres of it
+                        // (a level pool is one flat sheet; water still running down stays on its own water, never above it).
+                        poolLevel(x, y, z);
+                        const int ownUnits = surfaceOf(x, y, z);
+                        long long sumUnits = ownUnits;
+                        int samples = 1;
+                        for (int dz = -1; dz <= 1; dz++) {
+                            for (int dx = -1; dx <= 1; dx++) {
+                                if (dx == 0 && dz == 0) {
+                                    continue;
+                                }
+                                for (int dy = -1; dy <= 1; dy++) {
+                                    if (!isTop(x + dx, y + dy, z + dz)) {
+                                        continue;
+                                    }
+                                    const int other = surfaceOf(x + dx, y + dy, z + dz);
+                                    if (std::abs(other - ownUnits) <= full / 12) {
+                                        sumUnits += other;
+                                        samples++;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        float level = OriginY + static_cast<float>(sumUnits) / static_cast<float>(samples) / FullFill * VoxelSize - 0.02f;
                         // A little under the lake sheet where the two meet (no flicker between them).
                         if (std::fabs(level - field.lakeLevel()) < 0.13f) {
                             level = field.lakeLevel() - 0.13f;
@@ -2320,7 +2341,7 @@ namespace Tomulo {
                             const float ground = field.groundHeight(OriginX + (static_cast<float>(nx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(nz) + 0.5f) * VoxelSize, level + 0.5f);
                             if (ground >= level - 0.01f) {
                                 reach[e] = 0.45f;
-                            } else {
+                            } else if (ground < level - 0.06f) {
                                 wallDown[e] = std::max(ground - 0.05f, level - 0.6f);
                             }
                         }
