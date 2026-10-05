@@ -1,12 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <string>
 
 #include "Scene/scene.hpp"
 #include "Simulation/simulation.hpp"
 #include "Game/world.hpp"
+#include "Game/building.hpp"
 #include "Net/protocol.hpp"
 
 struct _ENetHost;
@@ -26,12 +28,26 @@ namespace Tomulo {
         // Stop after this many seconds, 0 = run until Ctrl+C.
         double duration = 0.0;
         bool printStats = false;
+        // World file with the objects players placed: loaded at start, saved after changes (at most
+        // every SaveIntervalSeconds) and at shutdown. "none" = keep the world in memory only.
+        std::string worldPath = "world.txt";
+        size_t maxObjects = Building::DefaultMaxObjects;
     };
 
-    // Headless authoritative server: runs the shared world simulation, applies player input and
-    // sends snapshots. No Vulkan or window.
+    // Headless authoritative server: runs the shared world simulation, applies player input,
+    // validates world edits and sends snapshots. No Vulkan or window.
     class Server {
         public:
+            static constexpr double SaveIntervalSeconds = 2.0;
+            // Build requests (place or remove) per player: a burst of BuildBurst, then BuildRate per second.
+            static constexpr double BuildBurst = 8.0;
+            static constexpr double BuildRate = 4.0;
+            // Inputs waiting to be applied. More than CatchUpThreshold: apply two per tick until the
+            // queue is short again (e.g. after a network hiccup delivered a burst). Above
+            // MaxQueuedInputs the oldest are dropped.
+            static constexpr size_t CatchUpThreshold = 3;
+            static constexpr size_t MaxQueuedInputs = 30;
+
             Server(const ServerConfig& config);
             ~Server();
             // Runs until stop() is called (e.g. from a signal handler) or the duration has passed.
@@ -45,14 +61,20 @@ namespace Tomulo {
                 int spawnSlot = 0;
                 _ENetPeer* peer = nullptr;
                 bool bot = false;
-                Tomulo::PlayerInput input;
-                uint32_t lastInputSequence = 0;
+                // Received but not yet applied inputs, oldest first, with their sequence numbers.
+                std::deque<std::pair<uint32_t, Tomulo::PlayerInput>> inputQueue;
+                uint32_t lastReceivedSequence = 0;
+                // Sent back in snapshots so the client can reconcile its prediction.
+                uint32_t lastAppliedSequence = 0;
+                double buildTokens = BuildBurst;
             };
             ServerConfig config;
             Tomulo::Scene scene;
             Tomulo::Simulation simulation;
             _ENetHost* host = nullptr;
             std::map<uint32_t, Player> players;
+            Building::PlacedObjects world;
+            double lastSaveTime = 0.0;
             uint64_t lastSnapshotTick = 0;
             uint32_t snapshotsSent = 0;
             void handleConnect(_ENetPeer* peer);
@@ -61,6 +83,12 @@ namespace Tomulo {
             Player& addPlayer(const std::string& name, _ENetPeer* peer, bool bot);
             void removePlayer(uint32_t id);
             void step(float deltaTime);
+            void handlePlace(Player& player, const Net::PlaceRequestMessage& request);
+            void handleRemove(Player& player, const Net::RemoveRequestMessage& request);
+            bool takeBuildToken(Player& player);
+            void reject(Player& player, uint32_t requestId, Building::Result result);
+            Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);
+            void saveWorld();
             void broadcastSnapshot();
             Net::SpawnMessage spawnMessage(const Player& player);
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);

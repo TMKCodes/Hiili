@@ -1,9 +1,20 @@
 #include "cameracontroller.hpp"
 
 namespace Tomulo {
-    CameraController::CameraController(GLFWwindow* window) : window{window} {
+    // GLFW reports the wheel only through a callback; there is one window, so a static is enough.
+    static double scrollSteps = 0.0;
+    static void onScroll(GLFWwindow*, double, double yOffset) {
+        scrollSteps += yOffset;
     }
-    void CameraController::update(Tomulo::Camera& camera, float deltaTime, bool allowMove) {
+
+    CameraController::CameraController(GLFWwindow* window) : window{window} {
+        glfwSetScrollCallback(window, onScroll);
+        // A press and release between two frames still reads as pressed once, so quick taps and
+        // clicks are not lost at low frame rates.
+        glfwSetInputMode(window, GLFW_STICKY_KEYS, GLFW_TRUE);
+        glfwSetInputMode(window, GLFW_STICKY_MOUSE_BUTTONS, GLFW_TRUE);
+    }
+    void CameraController::update(Tomulo::Camera& camera, float deltaTime, bool allowMove, int lookButton) {
         // Esc: release the mouse first, close the window on a second press.
         bool escapeDown = keyDown(GLFW_KEY_ESCAPE);
         if (escapeDown && !escapeWasDown) {
@@ -16,8 +27,8 @@ namespace Tomulo {
         }
         escapeWasDown = escapeDown;
 
-        // Mouse look while the right mouse button is held.
-        bool lookHeld = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+        // Mouse look while the look button is held.
+        bool lookHeld = glfwGetMouseButton(window, lookButton) == GLFW_PRESS;
         if (!lookHeld) {
             waitForLookRelease = false;
         }
@@ -72,6 +83,21 @@ namespace Tomulo {
     }
     bool CameraController::keyDown(int key) {
         return glfwGetKey(window, key) == GLFW_PRESS;
+    }
+    bool CameraController::mousePressed(int button) {
+        bool down = glfwGetMouseButton(window, button) == GLFW_PRESS;
+        bool& wasDown = buttonWasDown[button];
+        bool pressed = down && !wasDown;
+        wasDown = down;
+        return pressed;
+    }
+    double CameraController::takeScroll() {
+        double steps = scrollSteps;
+        scrollSteps = 0.0;
+        return steps;
+    }
+    bool CameraController::isLooking() const {
+        return mouseCaptured;
     }
     bool CameraController::keyPressed(int key) {
         bool down = keyDown(key);

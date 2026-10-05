@@ -31,9 +31,13 @@ namespace Tomulo {
         }
         return false;
     }
-    void Scene::update(float deltaTime) {
+    void Scene::beginStep() {
         for (auto& object : objects) {
             object.previous = object.transform;
+        }
+    }
+    void Scene::update(float deltaTime) {
+        for (auto& object : objects) {
             object.update(deltaTime);
         }
     }

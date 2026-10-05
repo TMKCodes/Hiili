@@ -35,9 +35,20 @@ namespace Tomulo {
         return std::string(ip) + ":" + std::to_string(peer->address.port);
     }
 
-    Server::Server(const ServerConfig& config) : config{config}, simulation{&scene, config.tickRate, 5} {
-        Net::initialize();
+    Server::Server(const ServerConfig& config) : config{config}, simulation{&scene, config.tickRate, 5}, world{config.maxObjects} {
         Tomulo::World::build(scene);
+        if (config.worldPath != "none") {
+            std::string error;
+            std::vector<std::string> warnings;
+            if (!world.load(config.worldPath, scene, error, &warnings)) {
+                throw std::runtime_error("World file: " + error);
+            }
+            for (const std::string& warning : warnings) {
+                std::cout << "[server] " << config.worldPath << ": " << warning << std::endl;
+            }
+            std::cout << "[server] world " << config.worldPath << ": " << world.getObjects().size() << " placed objects loaded" << std::endl;
+        }
+        Net::initialize();
         simulation.setStepCallback([this](float deltaTime) { step(deltaTime); });
 
         ENetAddress address;
@@ -116,10 +127,12 @@ namespace Tomulo {
                     std::cout << std::fixed << std::setprecision(1) << "[server] tick " << simulation.getTick()
                               << ", sim " << (simulation.getTick() - statsTick) / statsSeconds << " Hz"
                               << ", players " << players.size()
+                              << ", objects " << world.getObjects().size()
                               << ", snapshots " << snapshotsSent / statsSeconds << "/s"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
                               << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s" << std::endl;
                     std::cout.unsetf(std::ios::floatfield);
+                    std::cout.precision(6);
                 }
                 statsStart = now;
                 statsTick = simulation.getTick();
@@ -127,12 +140,20 @@ namespace Tomulo {
                 statsOut = host->totalSentData;
                 snapshotsSent = 0;
             }
-            if (config.duration > 0.0 && std::chrono::duration<double>(now - start).count() >= config.duration) {
+            double elapsed = std::chrono::duration<double>(now - start).count();
+            if (world.isDirty() && elapsed - lastSaveTime >= SaveIntervalSeconds) {
+                saveWorld();
+                lastSaveTime = elapsed;
+            }
+            if (config.duration > 0.0 && elapsed >= config.duration) {
                 std::cout << "[server] duration reached" << std::endl;
                 break;
             }
         }
         shutdownClients();
+        if (world.isDirty()) {
+            saveWorld();
+        }
         std::cout << "[server] stopped after " << simulation.getTick() << " ticks" << std::endl;
     }
 
@@ -164,7 +185,12 @@ namespace Tomulo {
                 welcome.tickRate = static_cast<float>(simulation.getTickRate());
                 welcome.snapshotInterval = config.snapshotInterval;
                 send(peer, Net::encode(welcome), Net::ReliableChannel, true);
-                // The newcomer learns about everyone (itself included); addPlayer already told the others.
+                // Then the world as it is now: everything players placed (the static part every
+                // client builds itself) ...
+                for (const auto& entry : world.getObjects()) {
+                    send(peer, Net::encode(objectAddMessage(entry.second)), Net::ReliableChannel, true);
+                }
+                // ... and everyone (the newcomer included); addPlayer already told the others.
                 for (const auto& entry : players) {
                     send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
                 }
@@ -176,11 +202,45 @@ namespace Tomulo {
                 if (it == players.end() || !Net::decode(data, size, message)) {
                     break;
                 }
-                // Sequenced delivery already drops late packets, the check guards against replays.
-                if (message.sequence > it->second.lastInputSequence) {
-                    it->second.lastInputSequence = message.sequence;
-                    it->second.input = message.input;
+                // Each message repeats recent inputs; queue only the ones not seen yet. Sequence gaps
+                // (inputs lost beyond the repeats) are skipped, the client's reconciliation fixes them.
+                Player& player = it->second;
+                for (size_t i = 0; i < message.inputs.size(); i++) {
+                    uint32_t sequence = message.firstSequence + static_cast<uint32_t>(i);
+                    if (sequence > player.lastReceivedSequence) {
+                        player.inputQueue.emplace_back(sequence, message.inputs[i]);
+                        player.lastReceivedSequence = sequence;
+                    }
                 }
+                while (player.inputQueue.size() > MaxQueuedInputs) {
+                    player.inputQueue.pop_front();
+                }
+                break;
+            }
+            case Net::MessageType::PlaceRequest: {
+                Net::PlaceRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end()) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handlePlace(it->second, message);
+                break;
+            }
+            case Net::MessageType::RemoveRequest: {
+                Net::RemoveRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end()) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleRemove(it->second, message);
                 break;
             }
             default:
@@ -260,8 +320,93 @@ namespace Tomulo {
             if (object == nullptr) {
                 continue;
             }
-            Tomulo::PlayerInput input = player.bot ? Tomulo::World::demoInput(time, player.id) : player.input;
-            Tomulo::World::applyInput(*object, input, deltaTime);
+            if (player.bot) {
+                Tomulo::World::applyInput(*object, Tomulo::World::demoInput(time, player.id), deltaTime);
+                continue;
+            }
+            // One input per tick, exactly like the client predicted it. With nothing queued the
+            // player waits (its client is behind or packets are late); a backlog is worked off
+            // two inputs per tick.
+            int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
+            for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
+                Tomulo::World::applyInput(*object, player.inputQueue.front().second, deltaTime);
+                player.lastAppliedSequence = player.inputQueue.front().first;
+                player.inputQueue.pop_front();
+            }
+            // Refill build tokens.
+            player.buildTokens = std::min(BuildBurst, player.buildTokens + BuildRate * deltaTime);
+        }
+    }
+
+    bool Server::takeBuildToken(Player& player) {
+        if (player.buildTokens < 1.0) {
+            return false;
+        }
+        player.buildTokens -= 1.0;
+        return true;
+    }
+    void Server::reject(Player& player, uint32_t requestId, Building::Result result) {
+        std::cout << "[server] rejected request " << requestId << " from " << player.name << ": " << Building::resultText(result) << std::endl;
+        if (player.peer != nullptr) {
+            Net::RejectedMessage message;
+            message.requestId = requestId;
+            message.result = static_cast<uint8_t>(result);
+            send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+        }
+    }
+    void Server::handlePlace(Player& player, const Net::PlaceRequestMessage& request) {
+        if (!takeBuildToken(player)) {
+            reject(player, request.requestId, Building::Result::RateLimited);
+            return;
+        }
+        Building::PlacedObject placed;
+        Building::Result result = world.place(scene, request.asset, request.position, request.yaw, player.name, &placed);
+        if (result != Building::Result::Ok) {
+            reject(player, request.requestId, result);
+            return;
+        }
+        std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
+                  << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), yaw " << placed.yaw << std::endl;
+        broadcast(Net::encode(objectAddMessage(placed)), Net::ReliableChannel, true);
+    }
+    void Server::handleRemove(Player& player, const Net::RemoveRequestMessage& request) {
+        if (!takeBuildToken(player)) {
+            reject(player, request.requestId, Building::Result::RateLimited);
+            return;
+        }
+        // Only placed objects can go; the static world and players can't.
+        const Building::PlacedObject* object = world.find(request.objectId);
+        if (object == nullptr) {
+            reject(player, request.requestId, Building::Result::NotRemovable);
+            return;
+        }
+        std::cout << "[server] " << player.name << " removed " << object->asset << " (object " << object->id << ", placed by " << object->owner << ")" << std::endl;
+        world.remove(scene, request.objectId);
+        Net::ObjectRemoveMessage message;
+        message.id = request.objectId;
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+    Net::ObjectAddMessage Server::objectAddMessage(const Building::PlacedObject& object) {
+        Net::ObjectAddMessage message;
+        message.id = object.id;
+        message.asset = object.asset;
+        message.position = object.position;
+        message.yaw = object.yaw;
+        message.owner = object.owner;
+        return message;
+    }
+    void Server::saveWorld() {
+        if (config.worldPath == "none") {
+            world.clearDirty();
+            return;
+        }
+        std::string error;
+        if (world.save(config.worldPath, error)) {
+            world.clearDirty();
+            std::cout << "[server] saved " << world.getObjects().size() << " objects to " << config.worldPath << std::endl;
+        } else {
+            // Stays dirty, so the next save tries again.
+            std::cout << "[server] saving the world failed: " << error << std::endl;
         }
     }
     void Server::broadcastSnapshot() {
@@ -271,7 +416,7 @@ namespace Tomulo {
         for (const auto& entry : players) {
             Tomulo::GameObject* object = scene.findById(entry.first);
             if (object != nullptr) {
-                snapshot.entities.push_back({entry.first, object->transform});
+                snapshot.entities.push_back({entry.first, entry.second.lastAppliedSequence, object->transform});
             }
         }
         broadcast(Net::encode(snapshot), Net::UnreliableChannel, false);

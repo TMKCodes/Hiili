@@ -8,7 +8,8 @@
 
 // TomuloServer: headless game server.
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz),
-//          --bots N, --duration SECONDS, --stats
+//          --bots N, --duration SECONDS, --stats,
+//          --world PATH (placed objects, default world.txt, "none" = don't save), --max-objects N
 static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ServerConfig config;
     for (int i = 1; i < argc; i++) {
@@ -30,8 +31,15 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             if (config.bots < 0 || config.bots > 8) throw std::invalid_argument("--bots must be 0-8");
         } else if (arg == "--duration" && hasValue) {
             config.duration = std::stod(argv[++i]);
+        } else if (arg == "--world" && hasValue) {
+            config.worldPath = argv[++i];
+            if (config.worldPath.empty()) throw std::invalid_argument("--world needs a path (or none)");
+        } else if (arg == "--max-objects" && hasValue) {
+            int maxObjects = std::stoi(argv[++i]);
+            if (maxObjects < 0 || maxObjects > 100000) throw std::invalid_argument("--max-objects must be 0-100000");
+            config.maxObjects = static_cast<size_t>(maxObjects);
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --bots N, --duration SECONDS, --stats)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N)");
         }
     }
     return config;

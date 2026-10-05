@@ -3,7 +3,9 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <random>
 #include <string>
+#include <vector>
 
 #include "protocol.hpp"
 
@@ -28,6 +30,16 @@ namespace Tomulo {
                 std::deque<std::pair<double, Tomulo::Transform>> history;
             };
 
+            // World edits from the server, in the order they happened.
+            struct WorldEvent {
+                enum class Type { ObjectAdded, ObjectRemoved, Rejected };
+                Type type = Type::ObjectAdded;
+                Net::ObjectAddMessage object;
+                uint32_t objectId = 0;
+                uint32_t requestId = 0;
+                uint8_t result = 0;
+            };
+
             NetClient();
             ~NetClient();
             // Connects and waits for the server's Welcome. Throws std::runtime_error on failure.
@@ -36,7 +48,21 @@ namespace Tomulo {
             void service();
             // Advances the estimated server clock by real elapsed time. Call once per frame.
             void advanceClock(double seconds);
-            void sendInput(const Tomulo::PlayerInput& input);
+            // Sends the input for one tick and returns its sequence number. Each packet repeats the
+            // last Net::MaxInputsPerMessage inputs, so single lost packets don't matter.
+            uint32_t sendInput(const Tomulo::PlayerInput& input);
+            // Build requests, answered with an ObjectAdded/ObjectRemoved event for everyone, or a
+            // Rejected event for us. Return the request id.
+            uint32_t sendPlace(const std::string& asset, const glm::vec3& position, float yaw);
+            uint32_t sendRemove(uint32_t objectId);
+            std::vector<WorldEvent> takeWorldEvents();
+            // Our player's state in the newest snapshot, once per snapshot: the sequence of the last
+            // input the server applied and the resulting transform. False if nothing new arrived.
+            bool takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform);
+            // Testing aid: delays every packet (both ways, half each) by roundTripMs plus up to
+            // jitterMs, and drops lossPercent of the unreliable ones (inputs and snapshots).
+            void simulateNetwork(double roundTripMs, double jitterMs, double lossPercent);
+            double getSimulatedLatencyMs() const;
             // Tells the server we leave and waits briefly for it to acknowledge.
             void disconnect();
             bool isConnected() const;
@@ -60,6 +86,30 @@ namespace Tomulo {
             uint32_t playerId = 0;
             double tickRate = 60.0;
             uint32_t inputSequence = 0;
+            std::deque<Tomulo::PlayerInput> recentInputs;
+            uint32_t requestSequence = 0;
+            std::vector<WorldEvent> worldEvents;
+            bool ownStateFresh = false;
+            uint32_t ownInputAck = 0;
+            Tomulo::Transform ownTransform;
+            struct DelayedPacket {
+                double due = 0.0;
+                std::vector<uint8_t> data;
+                uint8_t channel = 0;
+                bool reliable = false;
+            };
+            double simulatedOneWay = 0.0;
+            double simulatedJitter = 0.0;
+            double simulatedLoss = 0.0;
+            double lastOutgoingDue = 0.0;
+            double lastIncomingDue = 0.0;
+            std::deque<DelayedPacket> outgoing;
+            std::deque<DelayedPacket> incoming;
+            std::mt19937 random{12345};
+            bool simulating() const;
+            double now() const;
+            double delay(double& lastDue);
+            void flushDelayed();
             uint32_t lastSnapshotTick = 0;
             uint32_t snapshotCount = 0;
             double serverTime = 0.0;

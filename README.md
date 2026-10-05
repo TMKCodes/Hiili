@@ -13,7 +13,8 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Descriptor sets, depth buffer, textures, OBJ model loading and a fly camera.  
 10.2026 Scene with multiple objects, transforms, shared models and materials and a ground plane.  
 10.2026 Mipmapped textures and a fixed-timestep game loop with render interpolation.  
-10.2026 Client-server multiplayer prototype (ENet): headless TomuloServer, players with bodies, snapshot interpolation.
+10.2026 Client-server multiplayer prototype (ENet): headless TomuloServer, players with bodies, snapshot interpolation.  
+10.2026 Client-side prediction with reconciliation; build mode: place and remove objects, synced by the server and saved to a world file.
 
 # Building
 
@@ -108,14 +109,36 @@ simulation rate in Hz (default 60), e.g. `./Tomulo --stats --tick-rate 30`.
 
 Online (see Multiplayer) the camera follows your player and W/A/S/D walk it, relative to where the
 camera looks. Hold the right mouse button to look around, V switches between third and first person
-(your own body is hidden in first person) and F toggles the free fly camera (your player stands still).
+(your own body is hidden in first person), F toggles the free fly camera (your player stands still)
+and the mouse wheel zooms the third person camera.
+
+Build mode (online and offline):
+
+| Input | Action |
+| --- | --- |
+| B | Build mode on / off (the window title shows the selected asset and rotation) |
+| 1 / 2 / 3 | Choose crate / tomulo cube / pillar |
+| Mouse | A preview follows the cursor: green = can place, red = not allowed there |
+| Left click | Place |
+| R / Shift+R, mouse wheel | Rotate 45 degrees / back, 15 degrees per wheel step |
+| Right click or Delete | Remove the placed object under the cursor (highlighted orange) |
+| Hold middle mouse button | Look around (the right button removes in build mode) |
+
+Objects go on the ground or on top of other objects, or next to a side you point at, on a
+0.5 unit grid. Only placed objects can be removed, not the built-in world.
 
 # Assets
 
-`textures/tomulo.png`, `textures/ground.png`, `textures/crate.png`, `textures/player_0..3.png` and
-`models/cube.obj` are original test assets made by the scripts in `tools/`
+`textures/tomulo.png`, `textures/ground.png`, `textures/crate.png`, `textures/player_0..3.png`,
+`textures/build_*.png` and `models/cube.obj` are original test assets made by the scripts in `tools/`
 (`python3 tools/generate_test_texture.py`, `python3 tools/generate_scene_textures.py`,
-`python3 tools/generate_player_textures.py`, `python3 tools/generate_cube_model.py`).
+`python3 tools/generate_player_textures.py`, `python3 tools/generate_build_textures.py`,
+`python3 tools/generate_cube_model.py`).
+
+Placeable assets are listed in `Building::palette()` in `src/Game/building.cpp` with an id
+(`crate`, `tomulo_cube`, `pillar`), a model, a material and a size. The network and the world file
+only carry the id, so how an asset looks can change without touching saved worlds; later an id can
+be a content hash of a player's own model (glTF).
 
 # Scene
 
@@ -163,9 +186,9 @@ input latency.
 # Multiplayer
 
 `TomuloServer` is a headless, authoritative server (Linux and Windows, no Vulkan). It runs the same
-world simulation as the client, applies each player's input and sends snapshots. Each connected
-client gets a player: a blocky body in one of four colors that turns to where its player looks
-(the nose shows the direction).
+world simulation as the client, applies each player's input, sends snapshots and keeps (and saves)
+the objects players build. Each connected client gets a player: a blocky body in one of four colors
+that turns to where its player looks (the nose shows the direction).
 
 Linux, from `build/` (three terminals):
 ```
@@ -183,25 +206,54 @@ Without `--connect` the client runs offline as before.
 
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 60), `--bots N`
-(server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`.
-Stop it with Ctrl+C. Playing over a network needs the UDP port open in the firewall.
+(server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`,
+`--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
+memory only), `--max-objects N` (default 512). Stop it with Ctrl+C. Playing over a network needs the
+UDP port open in the firewall.
 
-Client options: `--connect HOST[:PORT]`, `--name NAME`, `--demo-input` (your player walks in a circle
-by itself, for tests), plus `--stats` (adds snapshot rate, round trip time and player positions).
+Client options: `--connect HOST[:PORT]`, `--name NAME`, `--stats` (adds snapshot rate, round trip
+time, player positions, prediction error and placed object count). For tests: `--demo-input` (your
+player walks in a circle by itself), `--demo-build` (places and removes a few objects by script, also
+offline), `--sim-latency MS` (adds that much round trip time to this client's connection),
+`--sim-jitter MS` (up to that much extra random delay), `--sim-loss PERCENT` (drops unreliable
+packets: inputs and snapshots). Offline, `--world PATH` loads and saves what you build.
+
+World file: plain text, written by the server at most every 2 seconds after a change and when it
+stops (to `PATH.tmp` first, then renamed over the old file, so a crash never leaves half a world):
+```
+tomulo-world 1
+next-uid 4
+object 1 crate -5 0 -7 0 alice
+object 3 pillar -1 1 -7 45 bob
+```
+One line per placed object: a stable id, the asset id, the center position, the yaw in degrees and
+the player who placed it. Lines that are invalid (unknown asset, outside the area) are skipped with
+a warning when the server starts.
 
 How it works:
-- `src/Scene`, `src/Simulation`, `src/Game` (world content and player rules) and `src/Net` (protocol
+- `src/Scene`, `src/Simulation`, `src/Game` (world content, player rules, building) and `src/Net` (protocol
   and client connection) build the `TomuloShared` library without Vulkan or GLFW; `src/Server` is the
   server program on top of it.
-- Clients send their input (W/A/S/D as bits plus the camera yaw) every tick on an unreliable channel.
-  The server applies the latest input in each fixed step and sends a snapshot of all players every
-  2 ticks (30 per second). Joins and leaves (Spawn/Despawn) go on a reliable channel.
-- Clients draw players 100 ms in the past, interpolating between the two snapshots around that time,
-  so motion is smooth despite the snapshot rate and small delays.
+- Clients send their input (W/A/S/D as bits plus the camera yaw) every tick on an unreliable channel,
+  numbered, and each packet repeats the last 8 inputs so a lost packet costs nothing. The server
+  applies each input once, in order, one per tick (two per tick to work off a backlog), and sends a
+  snapshot of all players every 2 ticks (30 per second) that tells each player the number of its
+  last applied input. Joins and leaves (Spawn/Despawn) go on a reliable channel.
+- Your own player is predicted: the client applies each input right away with the same code as
+  the server (`World::applyInput`), so it moves without waiting for the round trip. When a snapshot
+  arrives the client takes the server's position, replays the inputs the server hasn't applied yet
+  and compares. Small differences fade out over about 0.1 s, differences over 2 units jump.
+- Other players are drawn 100 ms in the past, interpolating between the two snapshots around that
+  time, so motion is smooth despite the snapshot rate and small delays.
+- Building: the client sends place and remove requests (asset id, position, rotation) on the reliable
+  channel. The server checks them (known asset, inside the area and height limit, not on top of
+  another placed object's spot, object limit, at most 8 requests at once then 4 per second per
+  player), gives the object an id and tells every client; it refuses with a reason otherwise. A
+  player who joins later gets all placed objects right after Welcome.
 - The protocol (message layout in `src/Net/protocol.hpp`) is versioned; the server turns away clients
   with another version.
 
-Known limitations of the prototype: your own player also waits for the server (no client side
-prediction yet), so it reacts about 100 ms plus the round trip late; players walk through objects
-(no collision); only players are networked (the static world is built identically everywhere, the
+Known limitations of the prototype: players walk through objects and each other (no collision);
+placed objects appear after the server confirms them (one round trip, no optimistic placement);
+anyone can remove anyone's placed objects; the static world is built identically everywhere (the
 spinning cube spins locally); no authentication or encryption.

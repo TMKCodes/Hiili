@@ -45,4 +45,7 @@ namespace Tomulo {
         pitch = std::clamp(glm::degrees(std::asin(direction.y)), -89.0f, 89.0f);
         yaw = glm::degrees(std::atan2(direction.z, direction.x));
     }
+    float Camera::getFov() const {
+        return fov;
+    }
 }

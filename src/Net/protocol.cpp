@@ -10,6 +10,7 @@
 
 #include "protocol.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -159,9 +160,15 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const InputMessage& message) {
             Writer w = begin(MessageType::Input);
-            w.u32(message.sequence);
-            w.u8(message.input.buttons);
-            w.f32(message.input.yaw);
+            size_t count = std::min<size_t>(message.inputs.size(), MaxInputsPerMessage);
+            // Keep the newest inputs if there are too many.
+            size_t skip = message.inputs.size() - count;
+            w.u32(message.firstSequence + static_cast<uint32_t>(skip));
+            w.u8(static_cast<uint8_t>(count));
+            for (size_t i = skip; i < message.inputs.size(); i++) {
+                w.u8(message.inputs[i].buttons);
+                w.f32(message.inputs[i].yaw);
+            }
             return w.data();
         }
         std::vector<uint8_t> encode(const SnapshotMessage& message) {
@@ -171,6 +178,7 @@ namespace Tomulo {
             w.u16(static_cast<uint16_t>(count));
             for (size_t i = 0; i < count; i++) {
                 w.u32(message.entities[i].id);
+                w.u32(message.entities[i].inputAck);
                 w.transform(message.entities[i].transform);
             }
             return w.data();
@@ -215,10 +223,17 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, InputMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Input)) return false;
-            message.sequence = r.u32();
-            message.input.buttons = r.u8();
-            message.input.yaw = r.f32();
-            return finish(r);
+            message.firstSequence = r.u32();
+            uint8_t count = r.u8();
+            if (!r.ok() || count == 0 || count > MaxInputsPerMessage) return false;
+            message.inputs.clear();
+            for (uint8_t i = 0; i < count && r.ok(); i++) {
+                Tomulo::PlayerInput input;
+                input.buttons = r.u8();
+                input.yaw = r.f32();
+                message.inputs.push_back(input);
+            }
+            return finish(r) && message.firstSequence > 0;
         }
         bool decode(const uint8_t* data, size_t size, SnapshotMessage& message) {
             Reader r(data, size);
@@ -231,9 +246,84 @@ namespace Tomulo {
             for (uint16_t i = 0; i < count && r.ok(); i++) {
                 EntityState state;
                 state.id = r.u32();
+                state.inputAck = r.u32();
                 state.transform = r.transform();
                 message.entities.push_back(state);
             }
+            return finish(r);
+        }
+
+        std::vector<uint8_t> encode(const ObjectAddMessage& message) {
+            Writer w = begin(MessageType::ObjectAdd);
+            w.u32(message.id);
+            w.str(message.asset);
+            w.vec3(message.position);
+            w.f32(message.yaw);
+            w.str(message.owner);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const ObjectRemoveMessage& message) {
+            Writer w = begin(MessageType::ObjectRemove);
+            w.u32(message.id);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const PlaceRequestMessage& message) {
+            Writer w = begin(MessageType::PlaceRequest);
+            w.u32(message.requestId);
+            w.str(message.asset);
+            w.vec3(message.position);
+            w.f32(message.yaw);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const RemoveRequestMessage& message) {
+            Writer w = begin(MessageType::RemoveRequest);
+            w.u32(message.requestId);
+            w.u32(message.objectId);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const RejectedMessage& message) {
+            Writer w = begin(MessageType::Rejected);
+            w.u32(message.requestId);
+            w.u8(message.result);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, ObjectAddMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ObjectAdd)) return false;
+            message.id = r.u32();
+            message.asset = r.str();
+            message.position = r.vec3();
+            message.yaw = r.f32();
+            message.owner = r.str();
+            return finish(r) && message.id != 0;
+        }
+        bool decode(const uint8_t* data, size_t size, ObjectRemoveMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ObjectRemove)) return false;
+            message.id = r.u32();
+            return finish(r);
+        }
+        bool decode(const uint8_t* data, size_t size, PlaceRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::PlaceRequest)) return false;
+            message.requestId = r.u32();
+            message.asset = r.str();
+            message.position = r.vec3();
+            message.yaw = r.f32();
+            return finish(r);
+        }
+        bool decode(const uint8_t* data, size_t size, RemoveRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::RemoveRequest)) return false;
+            message.requestId = r.u32();
+            message.objectId = r.u32();
+            return finish(r);
+        }
+        bool decode(const uint8_t* data, size_t size, RejectedMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Rejected)) return false;
+            message.requestId = r.u32();
+            message.result = r.u8();
             return finish(r);
         }
 

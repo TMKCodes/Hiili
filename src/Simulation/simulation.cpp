@@ -34,6 +34,8 @@ namespace Tomulo {
         stepCallback = callback;
     }
     void Simulation::step() {
+        // Previous transforms first, so objects moved by the step callback interpolate too.
+        scene->beginStep();
         if (stepCallback) {
             stepCallback(static_cast<float>(stepSeconds));
         }

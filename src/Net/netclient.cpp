@@ -10,6 +10,7 @@
 
 #include "netclient.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -94,19 +95,77 @@ namespace Tomulo {
         if (host == nullptr) {
             return;
         }
+        flushDelayed();
         ENetEvent event;
         while (host != nullptr && enet_host_service(host, &event, 0) > 0) {
             if (event.type == ENET_EVENT_TYPE_RECEIVE) {
-                handlePacket(event.packet->data, event.packet->dataLength);
+                if (simulating()) {
+                    bool reliable = (event.packet->flags & ENET_PACKET_FLAG_RELIABLE) != 0;
+                    std::uniform_real_distribution<double> percent(0.0, 100.0);
+                    if (reliable || percent(random) >= simulatedLoss) {
+                        DelayedPacket packet;
+                        packet.due = delay(lastIncomingDue);
+                        packet.data.assign(event.packet->data, event.packet->data + event.packet->dataLength);
+                        incoming.push_back(std::move(packet));
+                    }
+                } else {
+                    handlePacket(event.packet->data, event.packet->dataLength);
+                }
                 enet_packet_destroy(event.packet);
             } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
                 connected = false;
                 disconnectReason = Net::disconnectReasonText(event.data);
                 std::cout << "Disconnected from server: " << disconnectReason << std::endl;
                 entities.clear();
+                incoming.clear();
+                outgoing.clear();
                 destroyHost();
             }
         }
+        flushDelayed();
+    }
+    bool NetClient::simulating() const {
+        return welcomed && (simulatedOneWay > 0.0 || simulatedJitter > 0.0 || simulatedLoss > 0.0);
+    }
+    double NetClient::now() const {
+        static const auto start = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    }
+    double NetClient::delay(double& lastDue) {
+        // Never earlier than the previous packet in the same direction, so jitter can't reorder.
+        std::uniform_real_distribution<double> jitter(0.0, simulatedJitter);
+        double due = std::max(lastDue, now() + simulatedOneWay + jitter(random));
+        lastDue = due;
+        return due;
+    }
+    void NetClient::flushDelayed() {
+        double time = now();
+        bool sent = false;
+        while (!outgoing.empty() && outgoing.front().due <= time && peer != nullptr) {
+            DelayedPacket& packet = outgoing.front();
+            ENetPacket* enetPacket = enet_packet_create(packet.data.data(), packet.data.size(), packet.reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
+            if (enet_peer_send(peer, packet.channel, enetPacket) != 0) {
+                enet_packet_destroy(enetPacket);
+            }
+            outgoing.pop_front();
+            sent = true;
+        }
+        if (sent && host != nullptr) {
+            enet_host_flush(host);
+        }
+        while (!incoming.empty() && incoming.front().due <= time && host != nullptr) {
+            DelayedPacket packet = std::move(incoming.front());
+            incoming.pop_front();
+            handlePacket(packet.data.data(), packet.data.size());
+        }
+    }
+    void NetClient::simulateNetwork(double roundTripMs, double jitterMs, double lossPercent) {
+        simulatedOneWay = std::max(0.0, roundTripMs) / 2000.0;
+        simulatedJitter = std::max(0.0, jitterMs) / 1000.0;
+        simulatedLoss = std::min(100.0, std::max(0.0, lossPercent));
+    }
+    double NetClient::getSimulatedLatencyMs() const {
+        return simulatedOneWay * 2000.0;
     }
     void NetClient::handlePacket(const uint8_t* data, size_t size) {
         switch (static_cast<Net::MessageType>(Net::peekType(data, size))) {
@@ -159,6 +218,11 @@ namespace Tomulo {
                     serverTime += (time - serverTime) * 0.05;
                 }
                 for (const Net::EntityState& state : message.entities) {
+                    if (state.id == playerId) {
+                        ownStateFresh = true;
+                        ownInputAck = state.inputAck;
+                        ownTransform = state.transform;
+                    }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
                         continue;
@@ -169,6 +233,35 @@ namespace Tomulo {
                     while (history.size() > 2 && history.front().first < time - 1.0) {
                         history.pop_front();
                     }
+                }
+                break;
+            }
+            case Net::MessageType::ObjectAdd: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.object)) {
+                    event.type = WorldEvent::Type::ObjectAdded;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::ObjectRemove: {
+                Net::ObjectRemoveMessage message;
+                if (Net::decode(data, size, message)) {
+                    WorldEvent event;
+                    event.type = WorldEvent::Type::ObjectRemoved;
+                    event.objectId = message.id;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Rejected: {
+                Net::RejectedMessage message;
+                if (Net::decode(data, size, message)) {
+                    WorldEvent event;
+                    event.type = WorldEvent::Type::Rejected;
+                    event.requestId = message.requestId;
+                    event.result = message.result;
+                    worldEvents.push_back(event);
                 }
                 break;
             }
@@ -216,24 +309,81 @@ namespace Tomulo {
         if (peer == nullptr || !connected) {
             return;
         }
+        if (simulating()) {
+            std::uniform_real_distribution<double> percent(0.0, 100.0);
+            if (!reliable && percent(random) < simulatedLoss) {
+                return;
+            }
+            DelayedPacket delayed;
+            delayed.due = delay(lastOutgoingDue);
+            delayed.data = bytes;
+            delayed.channel = channel;
+            delayed.reliable = reliable;
+            outgoing.push_back(std::move(delayed));
+            return;
+        }
         ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
         if (enet_peer_send(peer, channel, packet) != 0) {
             enet_packet_destroy(packet);
         }
     }
-    void NetClient::sendInput(const Tomulo::PlayerInput& input) {
+    uint32_t NetClient::sendInput(const Tomulo::PlayerInput& input) {
+        uint32_t sequence = ++inputSequence;
+        recentInputs.push_back(input);
+        while (recentInputs.size() > Net::MaxInputsPerMessage) {
+            recentInputs.pop_front();
+        }
         Net::InputMessage message;
-        message.sequence = ++inputSequence;
-        message.input = input;
+        message.firstSequence = sequence - static_cast<uint32_t>(recentInputs.size()) + 1;
+        message.inputs.assign(recentInputs.begin(), recentInputs.end());
         send(Net::encode(message), Net::UnreliableChannel, false);
+        flushDelayed();
         if (host != nullptr) {
             enet_host_flush(host);
         }
+        return sequence;
+    }
+    uint32_t NetClient::sendPlace(const std::string& asset, const glm::vec3& position, float yaw) {
+        Net::PlaceRequestMessage message;
+        message.requestId = ++requestSequence;
+        message.asset = asset;
+        message.position = position;
+        message.yaw = yaw;
+        send(Net::encode(message), Net::ReliableChannel, true);
+        return message.requestId;
+    }
+    uint32_t NetClient::sendRemove(uint32_t objectId) {
+        Net::RemoveRequestMessage message;
+        message.requestId = ++requestSequence;
+        message.objectId = objectId;
+        send(Net::encode(message), Net::ReliableChannel, true);
+        return message.requestId;
+    }
+    std::vector<NetClient::WorldEvent> NetClient::takeWorldEvents() {
+        std::vector<WorldEvent> events;
+        events.swap(worldEvents);
+        return events;
+    }
+    bool NetClient::takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform) {
+        if (!ownStateFresh) {
+            return false;
+        }
+        ownStateFresh = false;
+        inputAck = ownInputAck;
+        transform = ownTransform;
+        return true;
     }
     void NetClient::disconnect() {
         if (host == nullptr || peer == nullptr || !connected) {
             return;
         }
+        // Send what is still held back by the simulated latency, then leave.
+        simulatedOneWay = simulatedJitter = simulatedLoss = 0.0;
+        for (DelayedPacket& packet : outgoing) {
+            packet.due = 0.0;
+        }
+        flushDelayed();
+        incoming.clear();
         enet_peer_disconnect(peer, Net::ReasonNone);
         auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
         ENetEvent event;

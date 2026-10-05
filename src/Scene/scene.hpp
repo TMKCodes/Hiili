@@ -19,7 +19,10 @@ namespace Tomulo {
             Tomulo::GameObject* findById(uint32_t id);
             // Returns false if no object has the id.
             bool removeObject(uint32_t id);
-            // One fixed simulation step. Saves each object's previous transform first.
+            // Saves each object's transform as its previous one (for render interpolation). Called at
+            // the start of every simulation step, before anything moves.
+            void beginStep();
+            // One fixed simulation step (e.g. spinning objects).
             void update(float deltaTime);
             std::list<Tomulo::GameObject>& getObjects();
         private:

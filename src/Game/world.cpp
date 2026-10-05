@@ -44,6 +44,10 @@ namespace Tomulo {
         }
 
         void applyInput(Tomulo::GameObject& player, const Tomulo::PlayerInput& input, float deltaTime) {
+            applyInput(player.transform, input, deltaTime);
+        }
+
+        void applyInput(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime) {
             float yaw = glm::radians(input.yaw);
             glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
             glm::vec3 right(-std::sin(yaw), 0.0f, std::cos(yaw));
@@ -53,12 +57,12 @@ namespace Tomulo {
             if (input.buttons & PlayerInput::Right) direction += right;
             if (input.buttons & PlayerInput::Left) direction -= right;
             // The body (which faces local +X) turns to where the player looks, so others can see it.
-            player.transform.rotation.y = -input.yaw;
+            player.rotation.y = -input.yaw;
             if (glm::dot(direction, direction) < 1e-6f) {
                 return;
             }
             direction = glm::normalize(direction);
-            glm::vec3& position = player.transform.position;
+            glm::vec3& position = player.position;
             position += direction * PlayerSpeed * deltaTime;
             position.x = std::clamp(position.x, -PlayerAreaHalfSize, PlayerAreaHalfSize);
             position.z = std::clamp(position.z, -PlayerAreaHalfSize, PlayerAreaHalfSize);

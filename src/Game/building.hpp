@@ -1,0 +1,124 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+#include <glm/glm.hpp>
+
+#include "Scene/scene.hpp"
+
+namespace Tomulo {
+    // Runtime world editing shared by the server (authoritative) and the client (build mode
+    // preview, offline building). No rendering or networking code.
+    namespace Building {
+        // Something players can place. Assets are referred to by id everywhere (network, world
+        // file), never by file path, so the catalog can change how an asset is drawn. Ids are
+        // short names for now; once players import their own models (glTF) an id can be a content
+        // hash of the asset ("sha256:..."), which every client can verify and fetch.
+        struct Asset {
+            std::string id;
+            std::string displayName;
+            std::string model;
+            std::string material;
+            // Size in world units. All current assets are the unit cube model scaled to this size.
+            glm::vec3 size = glm::vec3(1.0f);
+        };
+
+        constexpr float GridSize = 0.5f;
+        constexpr float RotationStep = 15.0f;
+        // Placed objects stay above the ground plane (y = -0.5) and inside the play area.
+        constexpr float GroundHeight = -0.5f;
+        constexpr float AreaHalfSize = 14.5f;
+        constexpr float MaxHeight = 20.0f;
+        constexpr size_t DefaultMaxObjects = 512;
+        constexpr float MaxReach = 40.0f;
+
+        // Placeable assets in palette order (number keys 1, 2, 3 in build mode).
+        const std::vector<Asset>& palette();
+        // Null for an unknown id.
+        const Asset* findAsset(const std::string& id);
+        // Ids: 1-48 characters of a-z, 0-9 and _ - . : (no spaces, so they fit the world file).
+        bool validAssetId(const std::string& id);
+        // Object transform for an asset at a position (its center) and yaw in degrees.
+        Tomulo::Transform transformFor(const Asset& asset, const glm::vec3& position, float yaw);
+        // Yaw rounded to RotationStep and wrapped to [0, 360).
+        float snapYaw(float yaw);
+
+        enum class Result : uint8_t {
+            Ok = 0,
+            UnknownAsset = 1,
+            OutOfBounds = 2,
+            TooManyObjects = 3,
+            Occupied = 4,
+            RateLimited = 5,
+            NotRemovable = 6,
+            BadRequest = 7
+        };
+        const char* resultText(Result result);
+
+        struct PlacedObject {
+            // Network id (on the server also the scene object id).
+            uint32_t id = 0;
+            // Id of the object in the local scene; equals id except in a client mirroring a server.
+            uint32_t sceneId = 0;
+            // Stable id in the world file, survives server restarts.
+            uint64_t uid = 0;
+            std::string asset;
+            glm::vec3 position = glm::vec3(0.0f);
+            float yaw = 0.0f;
+            // Name of the player who placed it (later e.g. a wallet address).
+            std::string owner;
+        };
+
+        // The editable part of the world: objects players placed, on top of the static world from
+        // World::build. Keeps the scene objects in sync and loads/saves the world file.
+        class PlacedObjects {
+            public:
+                PlacedObjects(size_t maxObjects = DefaultMaxObjects);
+                // Checks an asset, position and yaw without changing anything.
+                Result canPlace(const std::string& asset, const glm::vec3& position, float yaw) const;
+                // Validates, then adds the object to the scene. id 0 = use the new scene object's id.
+                Result place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, float yaw, const std::string& owner, PlacedObject* placed = nullptr);
+                // Adds an object as is (already validated elsewhere, e.g. by the server).
+                PlacedObject& add(Tomulo::Scene& scene, const PlacedObject& object);
+                // Removes the placed object with this network id, false if there is none.
+                bool remove(Tomulo::Scene& scene, uint32_t id);
+                // Removes everything (e.g. when a client goes offline).
+                void clear(Tomulo::Scene& scene);
+                const PlacedObject* find(uint32_t id) const;
+                const PlacedObject* findBySceneId(uint32_t sceneId) const;
+                const std::map<uint32_t, PlacedObject>& getObjects() const;
+                size_t getMaxObjects() const;
+
+                // World file: a text file, one object per line (see save()). Load adds the objects
+                // to the scene and skips invalid lines with a warning. Both return false and set
+                // error on failure; a missing file loads as an empty world.
+                bool load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings = nullptr);
+                // Writes to path + ".tmp" first, then replaces the file, so a crash never leaves a
+                // half written world.
+                bool save(const std::string& path, std::string& error) const;
+                bool isDirty() const;
+                void clearDirty();
+            private:
+                size_t maxObjects;
+                uint64_t nextUid = 1;
+                bool dirty = false;
+                std::map<uint32_t, PlacedObject> objects;
+        };
+
+        struct RayHit {
+            // Scene id of the object hit, 0 for the ground.
+            uint32_t sceneId = 0;
+            glm::vec3 point = glm::vec3(0.0f);
+            glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            float distance = 0.0f;
+        };
+        // Casts a ray against the ground and every box shaped object (the cube model), skipping
+        // ignoreSceneId (e.g. the build preview) and invisible objects. direction must be normalized.
+        bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId = 0);
+        // Where an asset goes when placed at a ray hit: on top of what was hit, or next to it for a
+        // side, snapped to the grid. Returns false for surfaces you can't build on (undersides).
+        bool placementFor(const RayHit& hit, const Asset& asset, float yaw, glm::vec3& position);
+    }
+}

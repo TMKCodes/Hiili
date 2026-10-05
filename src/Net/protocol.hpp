@@ -15,23 +15,36 @@ namespace Tomulo {
     // endian, strings are a one-byte length followed by the bytes. Bump ProtocolVersion on any
     // change; the server disconnects clients with another version.
     //
-    //   Hello     client -> server  reliable    version u16, name str
-    //   Welcome   server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8
-    //   Spawn     server -> client  reliable    id u32, colorIndex u8, name str, transform
-    //   Despawn   server -> client  reliable    id u32
-    //   Input     client -> server  unreliable  sequence u32, buttons u8, yaw f32
-    //   Snapshot  server -> client  unreliable  tick u32, count u16, count x (id u32, transform)
+    //   Hello          client -> server  reliable    version u16, name str
+    //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8
+    //   Spawn          server -> client  reliable    id u32, colorIndex u8, name str, transform
+    //   Despawn        server -> client  reliable    id u32
+    //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
+    //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform)
+    //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, yaw f32, owner str
+    //   ObjectRemove   server -> client  reliable    id u32
+    //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, yaw f32
+    //   RemoveRequest  client -> server  reliable    requestId u32, objectId u32
+    //   Rejected       server -> client  reliable    requestId u32, result u8 (Building::Result)
     //
-    // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32.
+    // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
     // Unreliable messages use ENet's sequenced delivery: late packets are dropped, never reordered.
+    //
+    // Inputs are numbered. Each Input message repeats the latest few inputs, so a lost packet costs
+    // nothing; the server applies each input once, in order, one per tick. Snapshots tell every
+    // player the sequence of its last applied input (inputAck), which the client needs to
+    // reconcile its predicted position. Placed objects (ObjectAdd/Remove) are reliable and sent to
+    // newcomers right after Welcome, so every client sees the same world.
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 1;
+        constexpr uint16_t ProtocolVersion = 2;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
         constexpr uint8_t ChannelCount = 2;
         constexpr size_t MaxNameLength = 16;
         constexpr uint16_t MaxSnapshotEntities = 1024;
+        // Inputs repeated in one Input message.
+        constexpr uint8_t MaxInputsPerMessage = 8;
 
         enum class MessageType : uint8_t {
             Hello = 1,
@@ -39,7 +52,12 @@ namespace Tomulo {
             Spawn = 3,
             Despawn = 4,
             Input = 5,
-            Snapshot = 6
+            Snapshot = 6,
+            ObjectAdd = 7,
+            ObjectRemove = 8,
+            PlaceRequest = 9,
+            RemoveRequest = 10,
+            Rejected = 11
         };
 
         // Sent as ENet disconnect data.
@@ -69,17 +87,45 @@ namespace Tomulo {
         struct DespawnMessage {
             uint32_t id = 0;
         };
+        // inputs[i] has sequence firstSequence + i (oldest first, so the newest is last).
         struct InputMessage {
-            uint32_t sequence = 0;
-            Tomulo::PlayerInput input;
+            uint32_t firstSequence = 1;
+            std::vector<Tomulo::PlayerInput> inputs;
         };
         struct EntityState {
             uint32_t id = 0;
+            // Players: sequence of the last input the server applied for this player (0 = none).
+            uint32_t inputAck = 0;
             Tomulo::Transform transform;
         };
         struct SnapshotMessage {
             uint32_t tick = 0;
             std::vector<EntityState> entities;
+        };
+
+        struct ObjectAddMessage {
+            uint32_t id = 0;
+            std::string asset;
+            glm::vec3 position = glm::vec3(0.0f);
+            float yaw = 0.0f;
+            std::string owner;
+        };
+        struct ObjectRemoveMessage {
+            uint32_t id = 0;
+        };
+        struct PlaceRequestMessage {
+            uint32_t requestId = 0;
+            std::string asset;
+            glm::vec3 position = glm::vec3(0.0f);
+            float yaw = 0.0f;
+        };
+        struct RemoveRequestMessage {
+            uint32_t requestId = 0;
+            uint32_t objectId = 0;
+        };
+        struct RejectedMessage {
+            uint32_t requestId = 0;
+            uint8_t result = 0;
         };
 
         class Writer {
@@ -124,6 +170,11 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const DespawnMessage& message);
         std::vector<uint8_t> encode(const InputMessage& message);
         std::vector<uint8_t> encode(const SnapshotMessage& message);
+        std::vector<uint8_t> encode(const ObjectAddMessage& message);
+        std::vector<uint8_t> encode(const ObjectRemoveMessage& message);
+        std::vector<uint8_t> encode(const PlaceRequestMessage& message);
+        std::vector<uint8_t> encode(const RemoveRequestMessage& message);
+        std::vector<uint8_t> encode(const RejectedMessage& message);
 
         // Each decode reads the type byte too and fails on the wrong type, truncated or
         // trailing data, or values that make no sense (e.g. non-finite floats).
@@ -133,6 +184,11 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, DespawnMessage& message);
         bool decode(const uint8_t* data, size_t size, InputMessage& message);
         bool decode(const uint8_t* data, size_t size, SnapshotMessage& message);
+        bool decode(const uint8_t* data, size_t size, ObjectAddMessage& message);
+        bool decode(const uint8_t* data, size_t size, ObjectRemoveMessage& message);
+        bool decode(const uint8_t* data, size_t size, PlaceRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, RemoveRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, RejectedMessage& message);
 
         // Type byte of a packet, or 0 for an empty packet.
         uint8_t peekType(const uint8_t* data, size_t size);

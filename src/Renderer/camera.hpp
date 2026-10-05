@@ -14,6 +14,8 @@ namespace Tomulo {
             glm::vec3 getPosition() const;
             glm::vec3 getFront() const;
             glm::vec3 getRight() const;
+            // Vertical field of view in degrees.
+            float getFov() const;
             void setPosition(glm::vec3 newPosition);
             void move(glm::vec3 offset);
             void rotate(float yawOffset, float pitchOffset);

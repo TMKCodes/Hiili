@@ -35,7 +35,10 @@ namespace Tomulo {
         void build(Tomulo::Scene& scene);
         // Adds a player object (colored body) at the spawn point for the slot.
         Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot);
-        // Moves a player for one step and turns its body to the input's look direction.
+        // Moves a player for one step and turns its body to the input's look direction. The server
+        // runs it for every input it receives and the client runs the very same code to predict its
+        // own player, so both arrive at the same position for the same inputs.
+        void applyInput(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime);
         void applyInput(Tomulo::GameObject& player, const Tomulo::PlayerInput& input, float deltaTime);
         // Generated input that walks in a circle, for bots and the client's --demo-input.
         Tomulo::PlayerInput demoInput(double seconds, uint32_t seed);

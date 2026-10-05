@@ -7,7 +7,10 @@
 
 // Options: --stats (print simulation and render rates once per second), --tick-rate N (simulation Hz),
 //          --connect HOST[:PORT] (join a TomuloServer, default port 7777), --name NAME,
-//          --demo-input (player walks in a circle by itself, for tests).
+//          --demo-input (player walks in a circle by itself, for tests), --demo-build (places and removes
+//          a few objects by script, for tests), --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT
+//          (simulate a slower network on this client's connection), --world PATH (offline: load and
+//          save placed objects).
 static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ApplicationConfig config;
     for (int i = 1; i < argc; i++) {
@@ -28,12 +31,32 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
             config.playerName = Tomulo::Net::sanitizeName(argv[++i]);
         } else if (arg == "--demo-input") {
             config.demoInput = true;
+        } else if (arg == "--demo-build") {
+            config.demoBuild = true;
+        } else if (arg == "--sim-latency" && hasValue) {
+            config.simLatencyMs = std::stod(argv[++i]);
+            if (config.simLatencyMs < 0.0 || config.simLatencyMs > 5000.0) throw std::invalid_argument("--sim-latency must be 0-5000 ms");
+        } else if (arg == "--sim-jitter" && hasValue) {
+            config.simJitterMs = std::stod(argv[++i]);
+            if (config.simJitterMs < 0.0 || config.simJitterMs > 5000.0) throw std::invalid_argument("--sim-jitter must be 0-5000 ms");
+        } else if (arg == "--sim-loss" && hasValue) {
+            config.simLossPercent = std::stod(argv[++i]);
+            if (config.simLossPercent < 0.0 || config.simLossPercent > 100.0) throw std::invalid_argument("--sim-loss must be 0-100 percent");
+        } else if (arg == "--world" && hasValue) {
+            config.worldPath = argv[++i];
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --tick-rate N, --connect HOST[:PORT], --name NAME, --demo-input)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --tick-rate N, --connect HOST[:PORT], --name NAME, --demo-input, --demo-build, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT, --world PATH)");
         }
     }
     if (config.demoInput && config.connectHost.empty()) {
         throw std::invalid_argument("--demo-input needs --connect");
+    }
+    bool simulated = config.simLatencyMs > 0.0 || config.simJitterMs > 0.0 || config.simLossPercent > 0.0;
+    if (simulated && config.connectHost.empty()) {
+        throw std::invalid_argument("--sim-latency, --sim-jitter and --sim-loss need --connect");
+    }
+    if (!config.worldPath.empty() && !config.connectHost.empty()) {
+        throw std::invalid_argument("--world is for offline play; online the server keeps the world (TomuloServer --world)");
     }
     return config;
 }

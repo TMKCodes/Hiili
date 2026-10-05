@@ -5,7 +5,7 @@ textures/player_0.png .. player_3.png  128x128 atlases for the player body, one 
 (red, blue, yellow, purple). The server assigns each connected player a color slot.
 Quadrants (u right, v down): top-left = face (head front), top-right = body color,
 bottom-left = dark trousers, bottom-right = darker accent (nose, shoes). The body mesh
-(Primitives::humanoid) samples the middle of the flat quadrants, so mipmaps stay clean.
+(Primitives::humanoid) samples a small square in the middle of the flat quadrants, so mipmaps stay clean.
 Pure Python, no dependencies. Run: python3 tools/generate_player_textures.py
 """
 import os
