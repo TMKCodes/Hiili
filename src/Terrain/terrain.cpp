@@ -229,7 +229,8 @@ namespace Tomulo {
                 ramp.rz = az;
                 ramp.dx = dx;
                 ramp.dz = dz;
-                ramp.rampFloor = surface;
+                // Its floor ends exactly at the floor of the rooms (and starts at or just under the surface).
+                ramp.rampFloor = floorY + RampLengthMm * 2 / 5;
                 ramp.rampLength = RampLengthMm;
                 const int32_t entryEnd = RampLengthMm;
                 // Two or three levels, each below the other, joined by stairs.
@@ -241,9 +242,15 @@ namespace Tomulo {
                 for (int level = 1; level < levels; level++) {
                     arrival[level] = 1 + static_cast<int>(rnd(80 + 100 * level, 0) % 3);
                 }
+                // The stairs down are 30 m long, so the room they arrive in begins where they end (v = 30 m): then
+                // their floor meets the floor of the room, with no drop.
+                const int32_t stairsLength = LevelHeightMm * 5 / 2;
                 for (int level = 0; level < levels; level++) {
                     const int32_t levelFloor = floorY - level * LevelHeightMm;
                     const int32_t o = 100 * level;
+                    // The room the stairs from above arrive in (row 3), and the room they leave from (row 2).
+                    const int arrive = level > 0 ? arrival[level] : -1;
+                    const int depart = level + 1 < levels ? arrival[level + 1] : -1;
                     bool exists[Rooms][Rooms];
                     int32_t halfU[Rooms][Rooms], halfV[Rooms][Rooms], height[Rooms][Rooms];
                     for (int i = 0; i < Rooms; i++) {
@@ -254,11 +261,13 @@ namespace Tomulo {
                             height[i][j] = 4000 + static_cast<int32_t>(rnd(40 + i + o, 40 + j) % 5) * 1000;
                         }
                     }
-                    if (level > 0) {
-                        // The stairs from above end in this room, just past the middle row.
-                        exists[arrival[level]][3] = true;
-                        halfV[arrival[level]][3] = std::max(halfV[arrival[level]][3], 5000);
+                    if (arrive >= 0) {
+                        // The way on from the arrival room: to the room beside it, which joins the middle row.
+                        exists[arrive][3] = true;
+                        exists[arrive + 1][3] = true;
                     }
+                    // Rooms are centred on their grid point, except the arrival room, which starts at v = 30 m.
+                    auto roomCenterV = [&](int i, int j) { return (i == arrive && j == 3) ? stairsLength + halfV[i][j] : centerV(j); };
                     if (level == 0) {
                         // The way in from the end of the entrance to the first room.
                         box(entryEnd - 1000, centerU(0), -1500, 1500, levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
@@ -268,10 +277,10 @@ namespace Tomulo {
                             if (!exists[i][j]) {
                                 continue;
                             }
-                            const int32_t cu = centerU(i), cv = centerV(j);
+                            const int32_t cu = centerU(i), cv = roomCenterV(i, j);
                             box(cu - halfU[i][j], cu + halfU[i][j], cv - halfV[i][j], cv + halfV[i][j], levelFloor, levelFloor + height[i][j], ShapeAir);
                             // Pillars in the bigger rooms (not where stairs come or go).
-                            const bool stairsHere = (level > 0 && j == 2 && i == arrival[level]) || (level + 1 < levels && j == 2 && i == arrival[level + 1]);
+                            const bool stairsHere = (j == 2 && i == depart) || (j == 3 && i == arrive);
                             if (halfU[i][j] >= 6000 && halfV[i][j] >= 6000 && rnd(50 + i + o, 50 + j) % 2 == 0 && !(level == 0 && i == 0 && j == 2) && !stairsHere) {
                                 for (int sign = 0; sign < 4; sign++) {
                                     int32_t pu = cu + ((sign & 1) ? 1 : -1) * (halfU[i][j] / 2);
@@ -279,13 +288,19 @@ namespace Tomulo {
                                     box(pu - 750, pu + 750, pv - 750, pv + 750, levelFloor, levelFloor + height[i][j], ShapeSolid);
                                 }
                             }
-                            // Corridors on to the next rooms (the row of the entrance always).
-                            if (i + 1 < Rooms && exists[i + 1][j] && (j == 2 || rnd(60 + i + o, 60 + j) % 100 < 70)) {
-                                box(cu, centerU(i + 1), cv - 1500, cv + 1500, levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
+                            // Corridors on to the next rooms (the row of the entrance always). Next to the arrival room they
+                            // keep to its near edge, away from the foot of the stairs.
+                            const bool nextToArrival = j == 3 && (i == arrive || i + 1 == arrive);
+                            const bool forcedAside = arrive >= 0 && j == 3 && i == arrive;
+                            if (i + 1 < Rooms && exists[i + 1][j] && (j == 2 || forcedAside || rnd(60 + i + o, 60 + j) % 100 < 70)) {
+                                const int32_t v0 = nextToArrival ? stairsLength : cv - 1500;
+                                box(cu, centerU(i + 1), v0, v0 + 3000, levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
                             }
-                            const bool arrivalLink = level > 0 && i == arrival[level] && j == 2;
-                            if (j + 1 < Rooms && exists[i][j + 1] && (arrivalLink || rnd(70 + i + o, 70 + j) % 100 < 70)) {
-                                box(cu - 1500, cu + 1500, cv, centerV(j + 1), levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
+                            // Up and down the grid: not through the stairs, which take the place of that corridor.
+                            const bool stairsCorridor = j == 2 && (i == depart || i == arrive);
+                            const bool forcedLink = arrive >= 0 && j == 2 && i == arrive + 1;
+                            if (j + 1 < Rooms && exists[i][j + 1] && !stairsCorridor && (forcedLink || rnd(70 + i + o, 70 + j) % 100 < 70)) {
+                                box(cu - 1500, cu + 1500, cv, roomCenterV(i, j + 1), levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
                             }
                         }
                     }
@@ -294,15 +309,14 @@ namespace Tomulo {
                     if (level + 1 < levels) {
                         const int column = arrival[level + 1];
                         const int32_t cu = centerU(column), cv = centerV(2);
-                        const int32_t length = LevelHeightMm * 5 / 2;
-                        box(cu - 1500, cu + 1500, cv, cv + length, levelFloor - LevelHeightMm, levelFloor + RampHeadroomMm, ShapeRamp);
+                        box(cu - 1500, cu + 1500, cv, cv + stairsLength, levelFloor - LevelHeightMm, levelFloor + RampHeadroomMm, ShapeRamp);
                         Shape& stairs = dungeon->shapes.back();
                         stairs.rx = ax + cu * dx - cv * dz;
                         stairs.rz = az + cu * dz + cv * dx;
                         stairs.dx = -dz;
                         stairs.dz = dx;
                         stairs.rampFloor = levelFloor;
-                        stairs.rampLength = length;
+                        stairs.rampLength = stairsLength;
                     }
                 }
                 return dungeon;
