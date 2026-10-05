@@ -262,7 +262,7 @@ namespace Tomulo {
             w.u32(message.id);
             w.str(message.asset);
             w.vec3(message.position);
-            w.f32(message.yaw);
+            w.vec3(message.rotation);
             w.str(message.owner);
             return w.data();
         }
@@ -276,7 +276,7 @@ namespace Tomulo {
             w.u32(message.requestId);
             w.str(message.asset);
             w.vec3(message.position);
-            w.f32(message.yaw);
+            w.vec3(message.rotation);
             return w.data();
         }
         std::vector<uint8_t> encode(const RemoveRequestMessage& message) {
@@ -297,7 +297,7 @@ namespace Tomulo {
             message.id = r.u32();
             message.asset = r.str();
             message.position = r.vec3();
-            message.yaw = r.f32();
+            message.rotation = r.vec3();
             message.owner = r.str();
             return finish(r) && message.id != 0;
         }
@@ -313,7 +313,7 @@ namespace Tomulo {
             message.requestId = r.u32();
             message.asset = r.str();
             message.position = r.vec3();
-            message.yaw = r.f32();
+            message.rotation = r.vec3();
             return finish(r);
         }
         bool decode(const uint8_t* data, size_t size, RemoveRequestMessage& message) {

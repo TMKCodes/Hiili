@@ -59,7 +59,7 @@ namespace Tomulo {
             uint32_t sendInput(const Tomulo::PlayerInput& input);
             // Build requests, answered with an ObjectAdded/ObjectRemoved event for everyone, or a
             // Rejected event for us. Return the request id.
-            uint32_t sendPlace(const std::string& asset, const glm::vec3& position, float yaw);
+            uint32_t sendPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation);
             uint32_t sendRemove(uint32_t objectId);
             // Dig or place terrain (see Net::TerrainRequestMessage), answered with a TerrainEdit event
             // for everyone (carrying our request id) and an Inventory event for us, or a Rejected

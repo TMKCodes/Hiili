@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "Scene/scene.hpp"
 #include "Terrain/terrain.hpp"
@@ -48,6 +49,17 @@ namespace Tomulo {
         // Adds the static world (crates, cubes; the ground is the terrain). Server and client both call this, so the
         // objects get the same ids everywhere. Add new world objects here.
         void build(Tomulo::Scene& scene);
+        // A box obstacle (a crate, a placed object): center, half size along its own axes, and the
+        // axes themselves (columns of its rotation, local X, Y and Z in world space).
+        struct Box {
+            glm::vec3 center;
+            glm::vec3 half;
+            glm::mat3 axes;
+        };
+        // The boxes players collide with: solid cube objects that don't spin (a spinning object
+        // would differ between a client's prediction and the server). Server and
+        // client build this from their scene, so both see the same obstacles.
+        std::vector<Box> collectColliders(Tomulo::Scene& scene);
         // Adds a player object (colored body) at the spawn point for the slot, on the terrain.
         Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot, const Tomulo::Terrain::Field* terrain);
         // Moves a player for one step on the terrain and turns its body to the input's look
@@ -55,9 +67,10 @@ namespace Tomulo {
         // code to predict its own player, so both arrive at the same position for the same inputs
         // (and the same terrain). verticalSpeed (m/s, up is positive) is the rest of the player's
         // state: it carries jumps and falls from step to step. Without terrain the player moves in
-        // its horizontal plane.
-        void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain);
-        void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain);
+        // its horizontal plane. boxes (collectColliders) are solid like the terrain: the player
+        // walks into them, steps onto low ones, jumps onto higher ones and stands on top.
+        void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr);
+        void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr);
         // Generated input that walks in a circle, for bots and the client's --demo-input.
         Tomulo::PlayerInput demoInput(double seconds, uint32_t seed);
         std::string playerMaterial(int colorIndex);

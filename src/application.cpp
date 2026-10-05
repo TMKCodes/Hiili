@@ -210,7 +210,7 @@ namespace Tomulo {
         for (size_t i = 0; i < hotbar.size(); i++) {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
         }
-        std::cout << "). Left click: place / use, right click: pick up (hand) or knock down (hammer), X/Delete: remove, R / Shift+R: rotate 15 deg." << std::endl;
+        std::cout << "). Left click: place / use, right click: pick up (hand) or knock down (hammer), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation." << std::endl;
         std::cout << "Shovel: hold left button to dig soil and clay, right click (or hold the right button still) puts soil (or clay) back. Pickaxe: hold left button to break rock (or anything), right click sets stone. Hold G to dump big piles of what you carry most of. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
@@ -391,7 +391,7 @@ namespace Tomulo {
                     object.id = event.object.id;
                     object.asset = event.object.asset;
                     object.position = event.object.position;
-                    object.yaw = event.object.yaw;
+                    object.rotation = event.object.rotation;
                     object.owner = event.object.owner;
                     placed.remove(*scene, object.id);
                     Tomulo::Building::PlacedObject& added = placed.add(*scene, object);
@@ -521,7 +521,8 @@ namespace Tomulo {
         }
         // Same code as the server, so this is where the server will have us after this input.
         beginConfirmedTerrain();
-        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain);
+        std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders);
         endConfirmedTerrain();
         correctionOffset *= std::exp(-deltaTime / CorrectionSeconds);
         if (glm::dot(correctionOffset, correctionOffset) < 1e-8f) {
@@ -560,8 +561,9 @@ namespace Tomulo {
         float replayedVerticalSpeed = serverVerticalSpeed;
         float stepSeconds = static_cast<float>(simulation->getStepSeconds());
         beginConfirmedTerrain();
+        std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
         for (const PendingInput& pending : pendingInputs) {
-            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain);
+            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders);
         }
         endConfirmedTerrain();
         glm::vec3 error = predicted.position - replayed.position;
@@ -647,9 +649,17 @@ namespace Tomulo {
                 changed = hotbar.select(i) || changed;
             }
         }
-        if (cameraController->keyPressed(GLFW_KEY_R)) {
-            bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
-            placeYaw = Tomulo::Building::snapYaw(placeYaw + (shift ? -1.0f : 1.0f) * Tomulo::Building::RotationStep);
+        // R turns around the vertical axis, T pitches and Y rolls (like Transform: yaw, then pitch, then roll).
+        bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        const std::pair<int, int> rotationKeys[] = {{GLFW_KEY_T, 0}, {GLFW_KEY_R, 1}, {GLFW_KEY_Y, 2}};
+        for (const auto& key : rotationKeys) {
+            if (cameraController->keyPressed(key.first)) {
+                placeRotation[key.second] = Tomulo::Building::snapYaw(placeRotation[key.second] + (shift ? -1.0f : 1.0f) * Tomulo::Building::RotationStep);
+                changed = true;
+            }
+        }
+        if (cameraController->keyPressed(GLFW_KEY_BACKSPACE)) {
+            placeRotation = glm::vec3(0.0f);
             changed = true;
         }
         if (changed) {
@@ -709,11 +719,11 @@ namespace Tomulo {
 
         const Tomulo::Building::Asset* asset = item.kind == Tomulo::Items::Kind::Placeable ? Tomulo::Building::findAsset(item.asset) : nullptr;
         glm::vec3 position;
-        if (asset == nullptr || !hasHit || !Tomulo::Building::placementFor(hit, *asset, placeYaw, position)) {
+        if (asset == nullptr || !hasHit || !Tomulo::Building::placementFor(hit, *asset, placeRotation, position)) {
             hideGhost();
         } else {
             // The server decides, but checking here too shows a red preview where it would say no.
-            ghostValid = placed.canPlace(asset->id, position, placeYaw) == Tomulo::Building::Result::Ok;
+            ghostValid = placed.canPlace(asset->id, position, placeRotation) == Tomulo::Building::Result::Ok;
             ghostPosition = position;
             Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
             if (ghost == nullptr) {
@@ -725,7 +735,7 @@ namespace Tomulo {
             ghost->modelName = asset->model;
             ghost->model = resolveModel(asset->model);
             ghost->material = assets->loadMaterial(ghostValid ? GhostValidMaterial : GhostInvalidMaterial);
-            ghost->transform = Tomulo::Building::transformFor(*asset, position, placeYaw);
+            ghost->transform = Tomulo::Building::transformFor(*asset, position, placeRotation);
             // A little bigger, so it doesn't flicker against what it touches.
             ghost->transform.scale *= 1.02f;
             ghost->snap();
@@ -845,20 +855,20 @@ namespace Tomulo {
         }
         const Tomulo::Building::Asset* asset = item.kind == Tomulo::Items::Kind::Placeable ? Tomulo::Building::findAsset(item.asset) : nullptr;
         glm::vec3 position;
-        if (!secondary && asset != nullptr && Tomulo::Building::placementFor(hit, *asset, placeYaw, position)) {
-            if (placed.canPlace(asset->id, position, placeYaw) == Tomulo::Building::Result::Ok) {
-                requestPlace(asset->id, position, placeYaw);
+        if (!secondary && asset != nullptr && Tomulo::Building::placementFor(hit, *asset, placeRotation, position)) {
+            if (placed.canPlace(asset->id, position, placeRotation) == Tomulo::Building::Result::Ok) {
+                requestPlace(asset->id, position, placeRotation);
             }
         }
     }
 
-    void Application::requestPlace(const std::string& asset, const glm::vec3& position, float yaw) {
+    void Application::requestPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) {
         if (net) {
-            net->sendPlace(asset, position, yaw);
+            net->sendPlace(asset, position, rotation);
             return;
         }
         Tomulo::Building::PlacedObject object;
-        Tomulo::Building::Result result = placed.place(*scene, asset, position, yaw, config.playerName, &object);
+        Tomulo::Building::Result result = placed.place(*scene, asset, position, rotation, config.playerName, &object);
         if (result != Tomulo::Building::Result::Ok) {
             std::cout << "Can't place " << asset << ": " << Tomulo::Building::resultText(result) << std::endl;
             return;
@@ -953,7 +963,7 @@ namespace Tomulo {
         }
         const Action& action = actions[demoBuildStep++];
         hotbar.select(action.slot);
-        placeYaw = action.yaw;
+        placeRotation = glm::vec3(0.0f, action.yaw, 0.0f);
         updateTitle();
         const Tomulo::Items::Item& item = hotbar.selected();
         std::cout << "Demo build: slot " << (action.slot + 1) << " (" << item.displayName << ") at (" << action.x << ", " << action.z << "), "
@@ -962,7 +972,7 @@ namespace Tomulo {
         if (demoBuildStep == count) {
             // Hold a crate afterwards, so the preview shows where the screen middle aims.
             hotbar.select(1);
-            placeYaw = 0.0f;
+            placeRotation = glm::vec3(0.0f);
             updateTitle();
             std::cout << "Demo build: done" << std::endl;
         }
@@ -1179,7 +1189,7 @@ namespace Tomulo {
         const Tomulo::Items::Item& item = hotbar.selected();
         title << baseTitle << " | " << (hotbar.getSelectedIndex() + 1) << ": " << item.displayName;
         if (item.kind == Tomulo::Items::Kind::Placeable) {
-            title << ", " << static_cast<int>(placeYaw) << " deg";
+            title << ", turn " << static_cast<int>(placeRotation.y) << ", pitch " << static_cast<int>(placeRotation.x) << ", roll " << static_cast<int>(placeRotation.z) << " deg";
         }
         Tomulo::Terrain::Inventory carrying = carried();
         title << " | soil " << std::lround(Tomulo::Terrain::unitsToLiters(carrying.units[Tomulo::Terrain::Soil]))

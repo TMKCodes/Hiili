@@ -43,10 +43,13 @@ namespace Tomulo {
         const Asset* findAsset(const std::string& id);
         // Ids: 1-48 characters of a-z, 0-9 and _ - . : (no spaces, so they fit the world file).
         bool validAssetId(const std::string& id);
-        // Object transform for an asset at a position (its center) and yaw in degrees.
-        Tomulo::Transform transformFor(const Asset& asset, const glm::vec3& position, float yaw);
-        // Yaw rounded to RotationStep and wrapped to [0, 360).
+        // Object transform for an asset at a position (its center) and rotation: Euler angles in
+        // degrees, x = pitch, y = yaw, z = roll, applied in Transform order (yaw, pitch, roll).
+        Tomulo::Transform transformFor(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation);
+        // An angle rounded to RotationStep and wrapped to [0, 360).
         float snapYaw(float yaw);
+        // Each angle of a rotation snapped like that.
+        glm::vec3 snapRotation(const glm::vec3& rotation);
 
         enum class Result : uint8_t {
             Ok = 0,
@@ -75,7 +78,8 @@ namespace Tomulo {
             uint64_t uid = 0;
             std::string asset;
             glm::vec3 position = glm::vec3(0.0f);
-            float yaw = 0.0f;
+            // Euler angles in degrees (pitch, yaw, roll), snapped to RotationStep.
+            glm::vec3 rotation = glm::vec3(0.0f);
             // Name of the player who placed it (later e.g. a wallet address).
             std::string owner;
         };
@@ -88,9 +92,9 @@ namespace Tomulo {
                 // With terrain, objects can't be placed with their center inside the ground.
                 void setTerrain(const Tomulo::Terrain::Field* terrain);
                 // Checks an asset, position and yaw without changing anything.
-                Result canPlace(const std::string& asset, const glm::vec3& position, float yaw) const;
+                Result canPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) const;
                 // Validates, then adds the object to the scene. id 0 = use the new scene object's id.
-                Result place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, float yaw, const std::string& owner, PlacedObject* placed = nullptr);
+                Result place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, const glm::vec3& rotation, const std::string& owner, PlacedObject* placed = nullptr);
                 // Adds an object as is (already validated elsewhere, e.g. by the server).
                 PlacedObject& add(Tomulo::Scene& scene, const PlacedObject& object);
                 // Removes the placed object with this network id, false if there is none.
@@ -138,6 +142,6 @@ namespace Tomulo {
         bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId = 0, const Tomulo::Terrain::Field* terrain = nullptr);
         // Where an asset goes when placed at a ray hit: on top of what was hit, or next to it for a
         // side, snapped to the grid. Returns false for surfaces you can't build on (undersides).
-        bool placementFor(const RayHit& hit, const Asset& asset, float yaw, glm::vec3& position);
+        bool placementFor(const RayHit& hit, const Asset& asset, const glm::vec3& rotation, glm::vec3& position);
     }
 }

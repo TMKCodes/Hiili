@@ -25,8 +25,8 @@ namespace Tomulo {
         const std::vector<Asset>& palette() {
             static const std::vector<Asset> assets = {
                 {"crate", "crate", CubeModel, "textures/crate.png", glm::vec3(1.0f)},
-                {"tomulo_cube", "tomulo cube", CubeModel, "textures/tomulo.png", glm::vec3(1.0f)},
-                {"pillar", "pillar", CubeModel, "textures/tomulo.png", glm::vec3(0.4f, 3.0f, 0.4f)},
+                {"tomulo_cube", "tomulo cube", CubeModel, "textures/wood_planks.png", glm::vec3(1.0f)},
+                {"pillar", "pillar", CubeModel, "textures/wood_beam.png", glm::vec3(0.5f, 3.0f, 0.5f)},
             };
             return assets;
         }
@@ -50,8 +50,20 @@ namespace Tomulo {
             }
             return true;
         }
-        Tomulo::Transform transformFor(const Asset& asset, const glm::vec3& position, float yaw) {
-            return Tomulo::Transform(position, glm::vec3(0.0f, yaw, 0.0f), asset.size);
+        Tomulo::Transform transformFor(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) {
+            return Tomulo::Transform(position, rotation, asset.size);
+        }
+        glm::vec3 snapRotation(const glm::vec3& rotation) {
+            return glm::vec3(snapYaw(rotation.x), snapYaw(rotation.y), snapYaw(rotation.z));
+        }
+        // How far the asset reaches from its center along a direction (a unit vector), turned by rotation.
+        static float extentAlong(const Asset& asset, const glm::vec3& rotation, const glm::vec3& direction) {
+            glm::mat3 axes = glm::mat3_cast(Tomulo::Transform(glm::vec3(0.0f), rotation).orientation());
+            float extent = 0.0f;
+            for (int i = 0; i < 3; i++) {
+                extent += std::fabs(glm::dot(direction, axes[i])) * asset.size[i] * 0.5f;
+            }
+            return extent;
         }
         float snapYaw(float yaw) {
             float snapped = std::round(yaw / RotationStep) * RotationStep;
@@ -93,17 +105,18 @@ namespace Tomulo {
             terrain = field;
         }
 
-        Result PlacedObjects::canPlace(const std::string& assetId, const glm::vec3& rawPosition, float yaw) const {
+        Result PlacedObjects::canPlace(const std::string& assetId, const glm::vec3& rawPosition, const glm::vec3& rotation) const {
             const Asset* asset = findAsset(assetId);
             if (asset == nullptr) {
                 return Result::UnknownAsset;
             }
-            if (!std::isfinite(rawPosition.x) || !std::isfinite(rawPosition.y) || !std::isfinite(rawPosition.z) || !std::isfinite(yaw)) {
+            if (!std::isfinite(rawPosition.x) || !std::isfinite(rawPosition.y) || !std::isfinite(rawPosition.z) || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z)) {
                 return Result::BadRequest;
             }
             glm::vec3 position = snapPosition(rawPosition);
-            float bottom = position.y - asset->size.y * 0.5f;
-            float top = position.y + asset->size.y * 0.5f;
+            float halfHeight = extentAlong(*asset, snapRotation(rotation), glm::vec3(0.0f, 1.0f, 0.0f));
+            float bottom = position.y - halfHeight;
+            float top = position.y + halfHeight;
             float lowest = terrain != nullptr ? Tomulo::Terrain::OriginY + Tomulo::Terrain::VoxelSize : GroundHeight - 0.01f;
             if (std::fabs(position.x) > AreaHalfSize || std::fabs(position.z) > AreaHalfSize || bottom < lowest || top > MaxHeight) {
                 return Result::OutOfBounds;
@@ -122,15 +135,15 @@ namespace Tomulo {
             return Result::Ok;
         }
 
-        Result PlacedObjects::place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, float yaw, const std::string& owner, PlacedObject* placed) {
-            Result result = canPlace(asset, position, yaw);
+        Result PlacedObjects::place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, const glm::vec3& rotation, const std::string& owner, PlacedObject* placed) {
+            Result result = canPlace(asset, position, rotation);
             if (result != Result::Ok) {
                 return result;
             }
             PlacedObject object;
             object.asset = asset;
             object.position = snapPosition(position);
-            object.yaw = snapYaw(yaw);
+            object.rotation = snapRotation(rotation);
             object.owner = owner;
             const PlacedObject& added = add(scene, object);
             if (placed != nullptr) {
@@ -141,7 +154,7 @@ namespace Tomulo {
 
         PlacedObject& PlacedObjects::add(Tomulo::Scene& scene, const PlacedObject& source) {
             const Asset* asset = findAsset(source.asset);
-            Tomulo::Transform transform = asset != nullptr ? transformFor(*asset, source.position, source.yaw) : Tomulo::Transform(source.position);
+            Tomulo::Transform transform = asset != nullptr ? transformFor(*asset, source.position, source.rotation) : Tomulo::Transform(source.position);
             Tomulo::GameObject& sceneObject = scene.addObject("placed:" + source.asset, nullptr, nullptr, transform);
             sceneObject.modelName = asset != nullptr ? asset->model : CubeModel;
             sceneObject.materialName = asset != nullptr ? asset->material : "textures/tomulo.png";
@@ -211,11 +224,11 @@ namespace Tomulo {
         }
 
         // World file format (text, UTF-8, '#' starts a comment line):
-        //   tomulo-world 2
+        //   tomulo-world 3
         //   next-uid <n>
-        //   object <uid> <asset id> <x> <y> <z> <yaw degrees> <owner, rest of the line>
+        //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
         //   inventory <soil> <clay> <stone> <player name, rest of the line>
-        // Version 1 files (no inventories) load too. The terrain is in its own file.
+        // Version 1 files (no inventories) and version 2 files (yaw only) load too. The terrain is in its own file.
         bool PlacedObjects::load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings) {
             std::ifstream file(path);
             if (!file) {
@@ -229,6 +242,7 @@ namespace Tomulo {
             std::string line;
             int lineNumber = 0;
             bool headerSeen = false;
+            int fileVersion = 0;
             while (std::getline(file, line)) {
                 lineNumber++;
                 if (!line.empty() && line.back() == '\r') {
@@ -244,10 +258,11 @@ namespace Tomulo {
                 if (!headerSeen) {
                     int version = 0;
                     in >> version;
-                    if (keyword != "tomulo-world" || (version != 1 && version != 2)) {
-                        error = path + " is not a Tomulo world file (version 1 or 2)";
+                    if (keyword != "tomulo-world" || version < 1 || version > 3) {
+                        error = path + " is not a Tomulo world file (version 1 to 3)";
                         return false;
                     }
+                    fileVersion = version;
                     headerSeen = true;
                 } else if (keyword == "next-uid") {
                     uint64_t uid = 0;
@@ -256,12 +271,17 @@ namespace Tomulo {
                     }
                 } else if (keyword == "object") {
                     PlacedObject object;
-                    in >> object.uid >> object.asset >> object.position.x >> object.position.y >> object.position.z >> object.yaw;
+                    float yaw = 0.0f, pitch = 0.0f, roll = 0.0f;
+                    in >> object.uid >> object.asset >> object.position.x >> object.position.y >> object.position.z >> yaw;
+                    if (fileVersion >= 3) {
+                        in >> pitch >> roll;
+                    }
+                    object.rotation = glm::vec3(pitch, yaw, roll);
                     std::string owner;
                     std::getline(in, owner);
                     size_t start = owner.find_first_not_of(" \t");
                     object.owner = start == std::string::npos ? std::string() : owner.substr(start);
-                    Result result = in.fail() || object.uid == 0 ? Result::BadRequest : canPlace(object.asset, object.position, object.yaw);
+                    Result result = in.fail() || object.uid == 0 ? Result::BadRequest : canPlace(object.asset, object.position, object.rotation);
                     if (result != Result::Ok) {
                         if (warnings != nullptr) {
                             warnings->push_back("line " + std::to_string(lineNumber) + " skipped: " + resultText(result));
@@ -269,7 +289,7 @@ namespace Tomulo {
                         continue;
                     }
                     object.position = snapPosition(object.position);
-                    object.yaw = snapYaw(object.yaw);
+                    object.rotation = snapRotation(object.rotation);
                     add(scene, object);
                 } else if (keyword == "inventory") {
                     Tomulo::Terrain::Inventory inventory;
@@ -307,9 +327,9 @@ namespace Tomulo {
                     sorted.push_back(&entry.second);
                 }
                 std::sort(sorted.begin(), sorted.end(), [](const PlacedObject* a, const PlacedObject* b) { return a->uid < b->uid; });
-                file << "tomulo-world 2\n"
+                file << "tomulo-world 3\n"
                      << "# Objects placed by players. One per line:\n"
-                     << "# object <uid> <asset id> <x> <y> <z> <yaw degrees> <owner>\n"
+                     << "# object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner>\n"
                      << "# Material players carry (units, 255 = 125 liters):\n"
                      << "# inventory <soil> <clay> <stone> <player name>\n"
                      << "next-uid " << nextUid << "\n";
@@ -317,7 +337,7 @@ namespace Tomulo {
                 file << std::setprecision(9);
                 for (const PlacedObject* object : sorted) {
                     file << "object " << object->uid << " " << object->asset << " " << object->position.x << " " << object->position.y << " "
-                         << object->position.z << " " << object->yaw << " " << object->owner << "\n";
+                         << object->position.z << " " << object->rotation.y << " " << object->rotation.x << " " << object->rotation.z << " " << object->owner << "\n";
                 }
                 for (const auto& entry : inventories) {
                     const Tomulo::Terrain::Inventory& inventory = entry.second;
@@ -413,9 +433,11 @@ namespace Tomulo {
             return found;
         }
 
-        bool placementFor(const RayHit& hit, const Asset& asset, float yaw, glm::vec3& position) {
+        bool placementFor(const RayHit& hit, const Asset& asset, const glm::vec3& rotation, glm::vec3& position) {
             float base;
+            // Resting on a surface: the asset's own turned shape decides how far its center sits from it.
             glm::vec3 point = hit.point;
+            float halfHeight = extentAlong(asset, rotation, glm::vec3(0.0f, 1.0f, 0.0f));
             if (hit.normal.y > 0.7f) {
                 // On top of the ground or an object.
                 base = hit.point.y;
@@ -427,17 +449,14 @@ namespace Tomulo {
                 // Next to a side: move out by half the asset's footprint along the normal, snap away
                 // from the surface so it doesn't overlap, and stand on the grid level below the hit.
                 glm::vec2 normal = glm::normalize(glm::vec2(hit.normal.x, hit.normal.z));
-                float radians = glm::radians(yaw);
-                glm::vec2 axisX(std::cos(radians), -std::sin(radians));
-                glm::vec2 axisZ(std::sin(radians), std::cos(radians));
-                float halfExtent = 0.5f * (std::fabs(glm::dot(normal, axisX)) * asset.size.x + std::fabs(glm::dot(normal, axisZ)) * asset.size.z);
+                float halfExtent = extentAlong(asset, rotation, glm::vec3(normal.x, 0.0f, normal.y));
                 point.x += normal.x * halfExtent;
                 point.z += normal.y * halfExtent;
                 point.x = std::fabs(normal.x) > 0.5f ? (normal.x > 0.0f ? std::ceil(point.x / GridSize - 1e-3f) : std::floor(point.x / GridSize + 1e-3f)) * GridSize : snapGrid(point.x);
                 point.z = std::fabs(normal.y) > 0.5f ? (normal.y > 0.0f ? std::ceil(point.z / GridSize - 1e-3f) : std::floor(point.z / GridSize + 1e-3f)) * GridSize : snapGrid(point.z);
                 base = GroundHeight + std::floor(hit.point.y - GroundHeight + 1e-3f);
             }
-            position = glm::vec3(point.x, base + asset.size.y * 0.5f, point.z);
+            position = glm::vec3(point.x, base + halfHeight, point.z);
             return true;
         }
     }

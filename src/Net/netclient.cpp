@@ -368,12 +368,12 @@ namespace Tomulo {
         }
         return sequence;
     }
-    uint32_t NetClient::sendPlace(const std::string& asset, const glm::vec3& position, float yaw) {
+    uint32_t NetClient::sendPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) {
         Net::PlaceRequestMessage message;
         message.requestId = ++requestSequence;
         message.asset = asset;
         message.position = position;
-        message.yaw = yaw;
+        message.rotation = rotation;
         send(Net::encode(message), Net::ReliableChannel, true);
         return message.requestId;
     }

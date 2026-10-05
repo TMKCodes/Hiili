@@ -22,9 +22,9 @@ namespace Tomulo {
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
     //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32)
-    //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, yaw f32, owner str
+    //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
-    //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, yaw f32
+    //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, rotation vec3
     //   RemoveRequest  client -> server  reliable    requestId u32, objectId u32
     //   Rejected       server -> client  reliable    requestId u32, result u8 (Building::Result)
     //   TerrainRequest client -> server  reliable    requestId u32, action u8 (0 dig, 1 place), tool u8,
@@ -48,7 +48,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 5;
+        constexpr uint16_t ProtocolVersion = 6;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -127,7 +127,8 @@ namespace Tomulo {
             uint32_t id = 0;
             std::string asset;
             glm::vec3 position = glm::vec3(0.0f);
-            float yaw = 0.0f;
+            // Euler angles in degrees (pitch X, yaw Y, roll Z), as in Transform.
+            glm::vec3 rotation = glm::vec3(0.0f);
             std::string owner;
         };
         struct ObjectRemoveMessage {
@@ -137,7 +138,7 @@ namespace Tomulo {
             uint32_t requestId = 0;
             std::string asset;
             glm::vec3 position = glm::vec3(0.0f);
-            float yaw = 0.0f;
+            glm::vec3 rotation = glm::vec3(0.0f);
         };
         struct RemoveRequestMessage {
             uint32_t requestId = 0;

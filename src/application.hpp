@@ -185,7 +185,8 @@ namespace Tomulo {
             glm::vec3 demoDigOrigin = glm::vec3(0.0f);
             // Building is part of normal play: the selected hotbar item decides what the mouse does.
             Tomulo::Items::Hotbar hotbar;
-            float placeYaw = 0.0f;
+            // Rotation of what you place, degrees: x = pitch (T), y = yaw (R), z = roll (Y).
+            glm::vec3 placeRotation = glm::vec3(0.0f);
             uint32_t ghostSceneId = 0;
             bool ghostValid = false;
             glm::vec3 ghostPosition = glm::vec3(0.0f);
@@ -238,7 +239,7 @@ namespace Tomulo {
             void updateDemoBuild(double frameSeconds);
             // Uses the selected item on what the ray hits (left = primary, right = secondary use).
             void useItem(const glm::vec3& origin, const glm::vec3& direction, bool secondary);
-            void requestPlace(const std::string& asset, const glm::vec3& position, float yaw);
+            void requestPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation);
             void requestRemove(uint32_t id);
             void setHovered(uint32_t sceneId);
             void hideGhost();

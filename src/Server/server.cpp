@@ -352,6 +352,7 @@ namespace Tomulo {
 
     void Server::step(float deltaTime) {
         double time = simulation.getTick() * simulation.getStepSeconds();
+        std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
         for (auto& entry : players) {
             Player& player = entry.second;
             Tomulo::GameObject* object = scene.findById(player.id);
@@ -359,7 +360,7 @@ namespace Tomulo {
                 continue;
             }
             if (player.bot) {
-                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders);
                 continue;
             }
             // One input per tick, exactly like the client predicted it. With nothing queued the
@@ -367,7 +368,7 @@ namespace Tomulo {
             // two inputs per tick.
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
-                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain, &colliders);
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
@@ -541,13 +542,13 @@ namespace Tomulo {
             return;
         }
         Building::PlacedObject placed;
-        Building::Result result = world.place(scene, request.asset, request.position, request.yaw, player.name, &placed);
+        Building::Result result = world.place(scene, request.asset, request.position, request.rotation, player.name, &placed);
         if (result != Building::Result::Ok) {
             reject(player, request.requestId, result);
             return;
         }
         std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
-                  << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), yaw " << placed.yaw << std::endl;
+                  << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
         broadcast(Net::encode(objectAddMessage(placed)), Net::ReliableChannel, true);
     }
     void Server::handleRemove(Player& player, const Net::RemoveRequestMessage& request) {
@@ -572,7 +573,7 @@ namespace Tomulo {
         message.id = object.id;
         message.asset = object.asset;
         message.position = object.position;
-        message.yaw = object.yaw;
+        message.rotation = object.rotation;
         message.owner = object.owner;
         return message;
     }
