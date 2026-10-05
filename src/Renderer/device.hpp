@@ -20,6 +20,8 @@ namespace Tomulo {
             ~Device();
             VkDevice logical();
             VkPhysicalDevice physical();
+            uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties);
+            bool samplerAnisotropyEnabled();
             struct QueueFamilyIndices {
                 std::optional<uint32_t> graphicsFamily;
                 std::optional<uint32_t> presentFamily;
@@ -37,6 +39,7 @@ namespace Tomulo {
             VkSurfaceKHR surface;
             VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
             VkDevice device;
+            bool anisotropyEnabled = false;
             bool isSuitable(VkPhysicalDevice device);
             const std::vector<const char*> deviceExtensions = {
                 VK_KHR_SWAPCHAIN_EXTENSION_NAME

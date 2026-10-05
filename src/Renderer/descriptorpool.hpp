@@ -2,13 +2,14 @@
 
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#include <vector>
 
 #include "device.hpp"
 
 namespace Tomulo {
     class DescriptorPool {
         public:
-            DescriptorPool(Tomulo::Device* device, VkDescriptorType type, uint32_t count);
+            DescriptorPool(Tomulo::Device* device, const std::vector<VkDescriptorPoolSize>& poolSizes, uint32_t maxSets);
             ~DescriptorPool();
             VkDescriptorPool get();
         private:

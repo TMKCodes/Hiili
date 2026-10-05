@@ -40,7 +40,14 @@ namespace Tomulo {
             queueCreateInfos.push_back(queueCreateInfo);
         }
 
+        // Enable optional features only when the physical device supports them.
+        VkPhysicalDeviceFeatures supportedFeatures;
+        vkGetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
         VkPhysicalDeviceFeatures deviceFeatures{};
+        if (supportedFeatures.samplerAnisotropy) {
+            deviceFeatures.samplerAnisotropy = VK_TRUE;
+            anisotropyEnabled = true;
+        }
 
         VkDeviceCreateInfo createInfo{};
         createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -71,6 +78,19 @@ namespace Tomulo {
     }
     VkPhysicalDevice Device::physical() {
         return physicalDevice;
+    }
+    bool Device::samplerAnisotropyEnabled() {
+        return anisotropyEnabled;
+    }
+    uint32_t Device::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) {
+        VkPhysicalDeviceMemoryProperties memProperties;
+        vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
+        for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
+            if ((typeFilter & (1 << i)) && (memProperties.memoryTypes[i].propertyFlags & properties) == properties) {
+                return i;
+            }
+        }
+        throw std::runtime_error("Failed to find suitable memory type!");
     }
     bool Device::isSuitable(VkPhysicalDevice device) {
         QueueFamilyIndices indices = findQueueFamilies(device);

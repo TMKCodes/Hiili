@@ -16,7 +16,6 @@ namespace Tomulo {
             ~Buffer();
             VkBuffer getBuffer();
             VkDeviceMemory getMemory();
-            uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties);
         private:
             Tomulo::Device* device;
             VkBuffer buffer;

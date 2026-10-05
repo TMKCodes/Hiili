@@ -12,7 +12,7 @@ namespace Tomulo {
         imageViews = new Tomulo::Views(device, swapchain->getSwapchainImages(), swapchain->getSwapchainImageFormat()); 
         depthFormat = Tomulo::DepthResources::findDepthFormat(device);
         renderpass = new Tomulo::Renderpass(device, swapchain->getSwapchainImageFormat(), depthFormat);
-        descriptors = new Tomulo::Descriptors(device, 0, 1);
+        descriptors = new Tomulo::Descriptors(device);
         pipeline = new Tomulo::Pipeline(device, descriptors, renderpass);
         depthresources = new Tomulo::DepthResources(device, swapchain->getSwapchainExtent(), depthFormat);
         framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
@@ -20,8 +20,12 @@ namespace Tomulo {
         vertexbuffer = new Tomulo::VertexBuffer(device, commandpool);
         indexbuffer = new Tomulo::IndexBuffer(device, commandpool);
         uniformbuffers = new Tomulo::UniformBuffers(device);
-        descriptorpool = new Tomulo::DescriptorPool(device, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT));
-        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers);
+        texture = new Tomulo::Texture(device, commandpool, "textures/tomulo.png");
+        descriptorpool = new Tomulo::DescriptorPool(device, {
+            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)},
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)}
+        }, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT));
+        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers, texture);
         commandbuffers = new Tomulo::CommandBuffers(device, swapchain, renderpass, pipeline, framebuffers, commandpool);
         synobjects = new Tomulo::SynObjects(device, static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
     }
@@ -32,6 +36,7 @@ namespace Tomulo {
         delete commandbuffers;
         delete descriptorsets;
         delete descriptorpool;
+        delete texture;
         delete uniformbuffers;
         delete indexbuffer;
         delete vertexbuffer;

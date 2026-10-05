@@ -21,6 +21,7 @@
 #include "vertexbuffer.hpp"
 #include "indexbuffer.hpp"
 #include "uniformbuffers.hpp"
+#include "texture.hpp"
 #include "descriptorpool.hpp"
 #include "descriptorsets.hpp"
 #include "commandbuffer.hpp"
@@ -51,6 +52,7 @@ namespace Tomulo {
             Tomulo::VertexBuffer* vertexbuffer;
             Tomulo::IndexBuffer* indexbuffer;
             Tomulo::UniformBuffers* uniformbuffers;
+            Tomulo::Texture* texture;
             Tomulo::DescriptorPool* descriptorpool;
             Tomulo::DescriptorSets* descriptorsets;
             Tomulo::CommandBuffers* commandbuffers;

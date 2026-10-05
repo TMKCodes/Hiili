@@ -7,6 +7,7 @@
 
 #include "buffer.hpp"
 #include "commandpool.hpp"
+#include "singletimecommands.hpp"
 
 namespace Tomulo {
     
