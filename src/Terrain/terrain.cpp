@@ -2074,6 +2074,10 @@ namespace Tomulo {
                         const float y0 = OriginY + static_cast<float>(y) * VoxelSize;
                         Voxel above = field.getRaw(x, y + 1, z);
                         const bool covered = above.material == Water && above.fill > 0;
+                        // A wet film thinner than about 8 cm is not drawn (it would be dark slabs all over a slope).
+                        if (!covered && voxel.fill < 40) {
+                            continue;
+                        }
                         const float y1 = y0 + (covered ? 1.0f : static_cast<float>(voxel.fill) / FullFill) * VoxelSize;
                         // Counter clockwise seen from outside (see Primitives::plane).
                         if (!covered) {
