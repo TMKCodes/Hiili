@@ -1,33 +1,32 @@
 <#
 .SYNOPSIS
-    Builds TerraForge (client) and TerraForgeServer, then starts a local server and two clients.
+    Builds TerraForge (client) and TerraForgeServer, then starts a local server and one client.
 
 .DESCRIPTION
     Windows / MinGW. Reads MINGW_PATH and VULKAN_SDK_PATH from .env.cmake (see README) so that
     mingw32-make, g++ and glslc are found without changing PATH. Compiles the shaders into
     build\shaders, configures and builds build\ with "MinGW Makefiles", then launches everything
     from build\ (shaders, textures and models are loaded relative to the working directory).
-    The server opens in its own console window; each client opens its own game window.
+    The server opens in its own console window and the client in its own game window, which starts at
+    the login screen with the local server filled in (log in or register there).
 
 .EXAMPLE
     .\run-multiplayer.ps1
     .\run-multiplayer.ps1 -SkipBuild
-    .\run-multiplayer.ps1 -Names alice,bob,carol -ServerArgs '--stats' -ClientArgs '--stats'
+    .\run-multiplayer.ps1 -ServerArgs '--stats' -ClientArgs '--stats'
 #>
 param(
-    # Start the server and clients from the existing build without building.
+    # Start the server and the client from the existing build without building.
     [switch]$SkipBuild,
     # Build only, start nothing.
     [switch]$BuildOnly,
     # Delete build\ first and configure from scratch.
     [switch]$Clean,
     [int]$Port = 7777,
-    # One client is started per name.
-    [string[]]$Names = @('alice', 'bob'),
     [int]$Jobs = [Environment]::ProcessorCount,
     # Extra arguments for TerraForgeServer.exe, e.g. '--stats','--bots','2'.
     [string[]]$ServerArgs = @(),
-    # Extra arguments for every TerraForge.exe, e.g. '--stats' or '--sim-latency','100'.
+    # Extra arguments for TerraForge.exe, e.g. '--stats' or '--sim-latency','100'.
     [string[]]$ClientArgs = @()
 )
 
@@ -107,17 +106,14 @@ Write-Host "== Starting server on 127.0.0.1:$Port" -ForegroundColor Cyan
 $server = Start-Process -FilePath $serverExe -WorkingDirectory $buildDir -PassThru `
     -ArgumentList (@('--bind', '127.0.0.1', '--port', "$Port") + $ServerArgs)
 
-# Give the server a moment to bind its port before the clients connect.
+# Give the server a moment to bind its port before the client connects.
 Start-Sleep -Milliseconds 1000
 if ($server.HasExited) { throw "TerraForgeServer exited right away (exit code $($server.ExitCode))" }
 
-$clients = @()
-foreach ($name in $Names) {
-    Write-Host "== Starting client '$name'" -ForegroundColor Cyan
-    $clients += Start-Process -FilePath $clientExe -WorkingDirectory $buildDir -PassThru `
-        -ArgumentList (@('--connect', "127.0.0.1:$Port", '--name', $name, '--password', "$name-test", '--register') + $ClientArgs)
-}
+Write-Host '== Starting the client (log in or register in its window)' -ForegroundColor Cyan
+$client = Start-Process -FilePath $clientExe -WorkingDirectory $buildDir -PassThru `
+    -ArgumentList (@('--connect', "127.0.0.1:$Port") + $ClientArgs)
 
 Write-Host ''
-Write-Host "Server pid $($server.Id); clients: $(($clients | ForEach-Object { $_.Id }) -join ', ')" -ForegroundColor Green
+Write-Host "Server pid $($server.Id); client pid $($client.Id)" -ForegroundColor Green
 Write-Host 'Close the windows to stop, or run: Stop-Process -Name TerraForge,TerraForgeServer' -ForegroundColor Green

@@ -265,7 +265,7 @@ line frees the name. Names are not case sensitive, a password has 4-64 character
 once at a time, and three wrong passwords in a row make the account wait (1 to 60 seconds). The server
 refuses a wrong login with the reason, which the client prints. `--no-accounts` turns accounts off (anyone
 joins under any name, as before). The passwords are sent over the network unencrypted for now, so do not
-reuse one that matters; `run-multiplayer.ps1` registers its test players with the password `<name>-test`.
+reuse one that matters. `run-multiplayer.ps1` starts the local server and one client at the login screen.
 
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),

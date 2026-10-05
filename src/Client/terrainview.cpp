@@ -135,6 +135,33 @@ namespace Tomulo {
         falling.push_back(falling_);
     }
 
+    void TerrainView::clear() {
+        for (auto it = loaded.begin(); it != loaded.end();) {
+            auto next = std::next(it);
+            unload(it);
+            it = next;
+        }
+        std::vector<int> columns;
+        for (const auto& entry : treeColumns) {
+            columns.push_back(entry.first);
+        }
+        for (int column : columns) {
+            dropTreeColumn(column);
+        }
+        for (FallingTree& tree : falling) {
+            if (tree.model != nullptr) {
+                assets->retireModel(tree.model);
+            }
+            scene->removeObject(tree.objectId);
+        }
+        falling.clear();
+        waiting.clear();
+        treeQueue.clear();
+        columnChunks.clear();
+        centerChunk = -1;
+        rescan = true;
+    }
+
     void TerrainView::update(float deltaTime) {
         const float fallSeconds = 2.4f;
         const float lieSeconds = 30.0f;

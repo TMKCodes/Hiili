@@ -55,6 +55,8 @@ namespace Tomulo {
             void fall(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, float directionDegrees);
             // The static trees around a position are built again (a tree there is gone).
             void refreshTrees(int32_t xMm, int32_t zMm);
+            // Takes everything it drew out of the scene (the terrain is about to be made again).
+            void clear();
             // Moves the falling trees.
             void update(float deltaTime);
             Stats takeSecondStats();

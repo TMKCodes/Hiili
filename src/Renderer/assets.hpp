@@ -16,7 +16,7 @@
 
 namespace Tomulo {
     // Size of the descriptor pool share reserved for materials.
-    const uint32_t MAX_MATERIALS = 32;
+    const uint32_t MAX_MATERIALS = 64;
 
     // Owns and caches GPU resources so several objects can share one model or material.
     // Requesting the same path twice returns the same object.
