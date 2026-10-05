@@ -91,7 +91,8 @@ namespace Tomulo {
                 // Origin at the neck; the head is 0.34 across.
                 box({0.0f, 0.17f, 0.0f}, {0.34f, 0.34f, 0.34f}, skin, &face);
                 box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair);
-                box({-0.14f, 0.18f, 0.0f}, {0.09f, 0.26f, 0.37f}, hair);
+                // Hair at the back, overlapping the hair on top (a gap between them showed the skin as a line).
+                box({-0.14f, 0.19f, 0.0f}, {0.09f, 0.30f, 0.37f}, hair);
                 box({0.0f, 0.15f, 0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin);
                 box({0.0f, 0.15f, -0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin);
                 box({0.19f, 0.15f, 0.0f}, {0.04f, 0.06f, 0.05f}, darkSkin);
@@ -104,8 +105,8 @@ namespace Tomulo {
                 break;
             case PlayerArm:
                 // Origin at the shoulder, hanging down.
-                box({0.0f, -0.14f, 0.0f}, {0.15f, 0.28f, 0.15f}, sleeve);
-                box({0.0f, -0.38f, 0.0f}, {0.12f, 0.20f, 0.12f}, skin);
+                box({0.0f, -0.17f, 0.0f}, {0.15f, 0.34f, 0.15f}, sleeve);
+                box({0.0f, -0.49f, 0.0f}, {0.12f, 0.30f, 0.12f}, skin);
                 break;
             case PlayerLeg:
                 // Origin at the hip, the shoe's sole is 0.76 below.

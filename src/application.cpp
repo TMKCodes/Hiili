@@ -792,9 +792,9 @@ namespace Tomulo {
                 }
                 glm::vec3 world = position + glm::vec3(turn * glm::vec4(pivot, 0.0f));
                 if (index == 3 && own && visible) {
-                    // The right hand: the end of the arm, which hangs 0.45 below the shoulder.
+                    // The right hand: the end of the arm, which hangs 0.62 below the shoulder.
                     float phi = glm::radians(swing);
-                    glm::vec3 handLocal = pivot + glm::vec3(0.45f * std::sin(phi), -0.45f * std::cos(phi), 0.0f);
+                    glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
                     ownHandWorld = position + glm::vec3(turn * glm::vec4(handLocal, 0.0f));
                     ownHandValid = true;
                 }
