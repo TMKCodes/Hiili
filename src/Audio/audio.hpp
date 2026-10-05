@@ -37,6 +37,8 @@ namespace Tomulo {
             static void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& right);
             // Rain is 0..1 (the eased weather). Under water the mix is muffled.
             static void setAmbient(float rain, bool underwater);
+            // How hard we are swimming, 0..1. A quiet wash, not a tick on every kick.
+            static void setSwim(float amount);
             static void setMuted(bool muted);
             static bool muted();
             // volume and pitch are both around 1. A sound past about 45 m is dropped.

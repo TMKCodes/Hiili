@@ -42,6 +42,11 @@ namespace Tomulo {
             float cutoff;
             float partial;
             float delay;
+            // High-pass corner, Hz. With cutoff this is a band.
+            float hip = 0.0f;
+            // 0 a hit (tone and noise, fast decay). 1 grit: many soft grains under a contact.
+            // 2 a swish: noise whose filter falls, loudest in the middle of the gesture.
+            float texture = 0.0f;
         };
 
         struct Voice {
@@ -55,9 +60,15 @@ namespace Tomulo {
             float decay = 0.0f;
             float noise = 0.0f;
             float cutoff = 0.0f;
+            float hip = 0.0f;
             float partial = 0.0f;
+            float texture = 0.0f;
             float phase = 0.0f;
             float lowpass = 0.0f;
+            float highpass = 0.0f;
+            // Grit only: smoothed grain level, and seconds until the next grain.
+            float rough = 0.0f;
+            float grainIn = 0.0f;
             float left = 0.7f;
             float right = 0.7f;
             uint32_t rng = 1;
@@ -95,11 +106,11 @@ namespace Tomulo {
             static const Layer dull[] = {
                 {140.0f, 70.0f, 0.07f, 0.30f, 24.0f, 0.55f, 700.0f, 0.0f, 0.0f},
             };
-            // No tone: a pitched beep reads as a note, and each step was a different one.
-            // A low puff is the weight, a quieter band is the ground.
+            // A shoe in dirt. Grains under a soft contact, not a hit. decay is grains per second.
+            // hip..cutoff is the band. Pitch (the ground) slides it: rock brighter and shorter, clay duller and longer.
             static const Layer footstep[] = {
-                {0.0f, 0.0f, 0.09f, 0.90f, 13.0f, 1.0f, 320.0f, 0.0f, 0.0f},
-                {0.0f, 0.0f, 0.04f, 0.11f, 30.0f, 1.0f, 880.0f, 0.0f, 0.0f},
+                {0.0f, 0.0f, 0.10f, 0.92f, 150.0f, 1.0f, 2600.0f, 0.0f, 0.0f, 420.0f, 1.0f},
+                {0.0f, 0.0f, 0.08f, 0.30f, 80.0f, 1.0f, 1100.0f, 0.0f, 0.010f, 200.0f, 1.0f},
             };
             static const Layer jump[] = {
                 {220.0f, 640.0f, 0.11f, 0.28f, 11.0f, 0.78f, 3200.0f, 0.0f, 0.0f},
@@ -108,13 +119,18 @@ namespace Tomulo {
                 {82.0f, 36.0f, 0.15f, 0.58f, 10.0f, 0.28f, 520.0f, 0.30f, 0.0f},
                 {0.0f, 0.0f, 0.11f, 0.26f, 18.0f, 1.0f, 900.0f, 0.0f, 0.0f},
             };
+            // Water thrown up: a falling swish, a spray of fine grains, then two bubbles.
             static const Layer splash[] = {
-                {0.0f, 0.0f, 0.32f, 0.50f, 5.5f, 1.0f, 1900.0f, 0.0f, 0.0f},
-                {0.0f, 0.0f, 0.14f, 0.26f, 14.0f, 1.0f, 5200.0f, 0.0f, 0.0f},
-                {680.0f, 190.0f, 0.20f, 0.15f, 8.0f, 0.08f, 2000.0f, 0.0f, 0.04f},
+                {340.0f, 0.0f, 0.34f, 0.50f, 0.0f, 1.0f, 1900.0f, 3.2f, 0.0f, 150.0f, 2.0f},
+                {0.0f, 0.0f, 0.11f, 0.22f, 180.0f, 1.0f, 4600.0f, 0.0f, 0.015f, 1100.0f, 1.0f},
+                {480.0f, 760.0f, 0.07f, 0.09f, 12.0f, 0.22f, 2200.0f, 0.0f, 0.06f, 280.0f},
+                {320.0f, 540.0f, 0.09f, 0.07f, 10.0f, 0.30f, 1800.0f, 0.0f, 0.13f, 240.0f},
             };
+            // One arm through the water. The swish is loudest mid-pull. The later layers are bubbles, not a knock.
             static const Layer stroke[] = {
-                {0.0f, 0.0f, 0.07f, 0.24f, 22.0f, 1.0f, 1700.0f, 0.0f, 0.0f},
+                {300.0f, 0.0f, 0.26f, 0.58f, 0.0f, 1.0f, 1500.0f, 4.5f, 0.0f, 170.0f, 2.0f},
+                {380.0f, 640.0f, 0.06f, 0.07f, 14.0f, 0.28f, 2000.0f, 0.0f, 0.05f, 260.0f},
+                {260.0f, 480.0f, 0.08f, 0.06f, 11.0f, 0.35f, 1600.0f, 0.0f, 0.12f, 200.0f},
             };
             static const Layer chop[] = {
                 {210.0f, 130.0f, 0.09f, 0.50f, 16.0f, 0.18f, 2100.0f, 0.75f, 0.0f},
@@ -151,8 +167,8 @@ namespace Tomulo {
                 case Sfx::Footstep: count = 2; return footstep;
                 case Sfx::Jump: count = 1; return jump;
                 case Sfx::Land: count = 2; return land;
-                case Sfx::Splash: count = 3; return splash;
-                case Sfx::Stroke: count = 1; return stroke;
+                case Sfx::Splash: count = 4; return splash;
+                case Sfx::Stroke: count = 3; return stroke;
                 case Sfx::Chop: count = 2; return chop;
                 case Sfx::FallTree: count = 2; return fallTree;
                 case Sfx::Build: count = 2; return build;
@@ -203,6 +219,13 @@ namespace Tomulo {
             float wetMix = 0.0f;
             float rainLow = 0.0f;
             float rainHigh = 0.0f;
+            float swimTarget = 0.0f;
+            float swimGain = 0.0f;
+            float swimLow = 0.0f;
+            float swimHigh = 0.0f;
+            float swimSheen = 0.0f;
+            float swimLap = 0.0f;
+            float swimPop = 0.5f;
             float dropletIn = 0.4f;
             float bubbleIn = 0.8f;
             std::atomic<bool> running{false};
@@ -283,9 +306,24 @@ namespace Tomulo {
                 voice.decay = layer.decay;
                 voice.noise = std::clamp(layer.noise, 0.0f, 1.0f);
                 voice.cutoff = std::max(40.0f, layer.cutoff * cutoffScale);
+                voice.hip = layer.hip > 1.0f ? std::max(20.0f, layer.hip * cutoffScale) : 0.0f;
                 voice.partial = layer.partial;
+                voice.texture = layer.texture;
                 voice.phase = voice.noise > 0.5f ? unit() : 0.0f;
                 voice.lowpass = 0.0f;
+                voice.highpass = 0.0f;
+                voice.rough = 0.0f;
+                voice.grainIn = 0.0f;
+                // A swish sweeps from cutoff down to freq. freq is already scaled by pitch; move the top with it.
+                if (voice.texture >= 1.5f) {
+                    float spread = std::clamp(pitch, 0.5f, 2.0f);
+                    voice.cutoff = std::max(80.0f, voice.cutoff * spread);
+                    voice.freq = std::max(40.0f, voice.freq);
+                } else if (voice.texture >= 0.5f) {
+                    // Faster grains on a brighter step. phase holds the current grain until the clock fires.
+                    voice.decay = std::max(24.0f, layer.decay * std::clamp(pitch, 0.55f, 1.8f));
+                    voice.phase = 0.55f;
+                }
                 voice.rng = rng ^ 0x9E3779B9u;
                 unit();
                 pan = std::clamp(pan, -1.0f, 1.0f);
@@ -298,14 +336,21 @@ namespace Tomulo {
                     return;
                 }
                 pitch = std::clamp(pitch, 0.25f, 4.0f) * vary(sfx);
-                // Footsteps are noise. Pitch stands in for the surface: rock opens the filter, clay closes it.
+                // Pitch is the ground, not a note: rock opens the band and shortens the step, clay does the opposite.
+                float durationScale = 1.0f;
                 if (sfx == Sfx::Footstep) {
-                    cutoffScale *= std::clamp(pitch, 0.7f, 1.5f);
+                    float ground = std::clamp(pitch, 0.6f, 1.8f);
+                    cutoffScale *= ground;
+                    durationScale = 1.0f / ground;
                 }
                 int count = 0;
                 const Layer* layers = recipe(sfx, count);
                 for (int i = 0; i < count; i++) {
-                    spawn(layers[i], gain, pan, pitch, cutoffScale);
+                    Layer layer = layers[i];
+                    if (sfx == Sfx::Footstep && layer.texture >= 0.5f && layer.texture < 1.5f) {
+                        layer.duration *= durationScale;
+                    }
+                    spawn(layer, gain, pan, pitch, cutoffScale);
                 }
             }
 
@@ -358,25 +403,84 @@ namespace Tomulo {
                     voice.on = false;
                     return 0.0f;
                 }
-                float attackTime = std::min(0.004f, voice.duration * 0.25f);
-                float attack = attackTime > 0.0f ? std::min(1.0f, t / attackTime) : 1.0f;
-                float env = std::exp(-voice.decay * t) * (1.0f - t / voice.duration) * attack;
-                float freq = voice.freq + (voice.freqEnd - voice.freq) * (t / voice.duration);
-                voice.phase += freq / static_cast<float>(Rate);
-                voice.phase -= std::floor(voice.phase);
-                float tone = std::sin(voice.phase * TwoPi);
-                if (voice.partial > 0.001f) {
-                    tone += voice.partial * std::sin(voice.phase * TwoPi * 2.02f);
-                    tone /= 1.0f + voice.partial;
-                }
+                float u = voice.duration > 0.0f ? t / voice.duration : 1.0f;
                 uint32_t bits = voice.rng * 1664525u + 1013904223u;
                 voice.rng = bits;
                 float white = (static_cast<int32_t>(bits & 0xFFFFFFu) - 0x800000) * (1.0f / 8388608.0f);
+
+                // Swish: no attack spike. The level rises and falls, and the band falls with it.
+                if (voice.texture >= 1.5f) {
+                    float env = std::sin(Pi * u);
+                    env = std::pow(std::max(env, 0.0f), 1.35f);
+                    if (voice.partial > 0.4f) {
+                        env *= 0.84f + 0.16f * std::sin(TwoPi * voice.partial * t);
+                    }
+                    float ratio = voice.freq / std::max(voice.cutoff, 40.0f);
+                    ratio = std::clamp(ratio, 0.05f, 8.0f);
+                    float cutNow = std::max(40.0f, voice.cutoff * std::pow(ratio, u));
+                    float coef = 1.0f - std::exp(-TwoPi * cutNow / static_cast<float>(Rate));
+                    coef = std::clamp(coef, 0.0f, 1.0f);
+                    voice.lowpass += coef * (white - voice.lowpass);
+                    float band = voice.lowpass;
+                    if (voice.hip > 20.0f) {
+                        float highCoef = 1.0f - std::exp(-TwoPi * voice.hip / static_cast<float>(Rate));
+                        highCoef = std::clamp(highCoef, 0.0f, 1.0f);
+                        voice.highpass += highCoef * (band - voice.highpass);
+                        band -= voice.highpass;
+                    }
+                    return band * env * voice.amplitude * 1.8f;
+                }
+
+                // Grit: a contact envelope full of soft grains. A single decaying burst is a drum.
+                if (voice.texture >= 0.5f) {
+                    float rise = std::min(1.0f, t / 0.016f);
+                    float env = rise * std::pow(1.0f - u, 0.5f);
+                    voice.grainIn -= 1.0f / static_cast<float>(Rate);
+                    if (voice.grainIn <= 0.0f) {
+                        float rateHz = std::max(24.0f, voice.decay);
+                        voice.grainIn = (0.45f + 0.9f * unit()) / rateHz;
+                        voice.phase = 0.12f + 0.88f * unit();
+                    }
+                    // About 2 ms, so a grain is texture and not a click.
+                    float grainFollow = 1.0f - std::exp(-1.0f / (static_cast<float>(Rate) * 0.002f));
+                    voice.rough += grainFollow * (voice.phase - voice.rough);
+                    float crackle = 0.22f + 0.78f * voice.rough;
+                    float coef = 1.0f - std::exp(-TwoPi * voice.cutoff / static_cast<float>(Rate));
+                    coef = std::clamp(coef, 0.0f, 1.0f);
+                    voice.lowpass += coef * (white - voice.lowpass);
+                    float band = voice.lowpass;
+                    if (voice.hip > 20.0f) {
+                        float highCoef = 1.0f - std::exp(-TwoPi * voice.hip / static_cast<float>(Rate));
+                        highCoef = std::clamp(highCoef, 0.0f, 1.0f);
+                        voice.highpass += highCoef * (band - voice.highpass);
+                        band -= voice.highpass;
+                    }
+                    return band * env * crackle * voice.amplitude * 2.2f;
+                }
+
+                float attackTime = std::min(0.004f, voice.duration * 0.25f);
+                float attack = attackTime > 0.0f ? std::min(1.0f, t / attackTime) : 1.0f;
+                float env = std::exp(-voice.decay * t) * (1.0f - t / voice.duration) * attack;
+                float freq = voice.freq + (voice.freqEnd - voice.freq) * u;
+                voice.phase += freq / static_cast<float>(Rate);
+                voice.phase -= std::floor(voice.phase);
+                float tone = std::sin(voice.phase * TwoPi);
+                if (voice.partial > 0.001f && voice.partial < 4.0f) {
+                    tone += voice.partial * std::sin(voice.phase * TwoPi * 2.02f);
+                    tone /= 1.0f + voice.partial;
+                }
                 float src = tone * (1.0f - voice.noise) + white * voice.noise;
                 float coef = 1.0f - std::exp(-TwoPi * voice.cutoff / static_cast<float>(Rate));
                 coef = std::clamp(coef, 0.0f, 1.0f);
                 voice.lowpass += coef * (src - voice.lowpass);
-                return voice.lowpass * env * voice.amplitude;
+                float band = voice.lowpass;
+                if (voice.hip > 20.0f) {
+                    float highCoef = 1.0f - std::exp(-TwoPi * voice.hip / static_cast<float>(Rate));
+                    highCoef = std::clamp(highCoef, 0.0f, 1.0f);
+                    voice.highpass += highCoef * (band - voice.highpass);
+                    band -= voice.highpass;
+                }
+                return band * env * voice.amplitude;
             }
 
             void render(int16_t* destination, int frames) {
@@ -388,6 +492,7 @@ namespace Tomulo {
                 float dt = static_cast<float>(frames) / static_cast<float>(Rate);
                 float follow = 1.0f - std::exp(-dt * 25.0f);
                 rainGain += (rainTarget - rainGain) * follow;
+                swimGain += (swimTarget - swimGain) * follow;
                 float cutTarget = underwater ? 480.0f : 16000.0f;
                 waterCut += (cutTarget - waterCut) * follow;
                 wetMix += ((underwater ? 1.0f : 0.0f) - wetMix) * follow;
@@ -405,11 +510,24 @@ namespace Tomulo {
                     Layer bubble{520.0f, 180.0f, 0.12f, 0.08f, 12.0f, 0.15f, 1600.0f, 0.0f, 0.0f};
                     spawn(bubble, 1.0f, unit() * 0.6f - 0.3f, 0.9f + 0.2f * unit(), 1.0f);
                 }
+                // A bubble now and then while we are moving through the water. Quiet, and high, so it is not a hit.
+                if (swimGain > 0.35f) {
+                    swimPop -= dt;
+                    if (swimPop <= 0.0f) {
+                        swimPop = (0.16f + 0.40f * unit()) / std::max(swimGain, 0.45f);
+                        float start = 280.0f + 180.0f * unit();
+                        Layer bubble{start, start + 220.0f + 160.0f * unit(), 0.07f, 0.045f * swimGain, 13.0f, 0.25f, 1900.0f, 0.0f, 0.0f, 240.0f};
+                        spawn(bubble, 1.0f, unit() * 0.7f - 0.35f, 0.92f + 0.16f * unit(), 1.0f);
+                    }
+                }
 
                 float masterCut = 1.0f - std::exp(-TwoPi * waterCut / static_cast<float>(Rate));
                 masterCut = std::clamp(masterCut, 0.0f, 1.0f);
                 float lowCoef = 1.0f - std::exp(-TwoPi * 420.0f / static_cast<float>(Rate));
                 float highCoef = 1.0f - std::exp(-TwoPi * 2400.0f / static_cast<float>(Rate));
+                float swimBodyCoef = 1.0f - std::exp(-TwoPi * 520.0f / static_cast<float>(Rate));
+                float swimHipCoef = 1.0f - std::exp(-TwoPi * 110.0f / static_cast<float>(Rate));
+                float swimSheenCoef = 1.0f - std::exp(-TwoPi * 1600.0f / static_cast<float>(Rate));
                 float gainTrim = 1.0f - 0.30f * wetMix;
 
                 for (int frame = 0; frame < frames; frame++) {
@@ -430,6 +548,26 @@ namespace Tomulo {
                         float bed = rainGain * (0.11f * rainLow + 0.05f * hiss);
                         left += bed;
                         right += bed * 0.82f + rainGain * 0.04f * hiss;
+                    }
+                    if (swimGain > 0.004f) {
+                        uint32_t bits = rng * 1664525u + 1013904223u;
+                        rng = bits;
+                        float white = (static_cast<int32_t>(bits & 0xFFFFFFu) - 0x800000) * (1.0f / 8388608.0f);
+                        // Two slow laps, so the water around the body is not a steady hiss.
+                        swimLap += TwoPi * 0.85f / static_cast<float>(Rate);
+                        if (swimLap > TwoPi) {
+                            swimLap -= TwoPi;
+                        }
+                        float lap = 0.68f + 0.32f * std::sin(swimLap);
+                        float lap2 = 0.80f + 0.20f * std::sin(swimLap * 2.3f + 0.7f);
+                        swimLow += swimBodyCoef * (white - swimLow);
+                        swimHigh += swimHipCoef * (white - swimHigh);
+                        swimSheen += swimSheenCoef * (white - swimSheen);
+                        float body = swimLow - swimHigh;
+                        float sheen = white - swimSheen;
+                        float wash = swimGain * lap * (0.075f * body + 0.014f * sheen * lap2);
+                        left += wash;
+                        right += wash * 0.9f;
                     }
                     waterLeft += masterCut * (left - waterLeft);
                     waterRight += masterCut * (right - waterRight);
@@ -669,6 +807,12 @@ namespace Tomulo {
         mix.underwater = underwater;
     }
 
+    void Audio::setSwim(float amount) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.swimTarget = std::clamp(amount, 0.0f, 1.0f);
+    }
+
     void Audio::setMuted(bool muted) {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
@@ -678,6 +822,11 @@ namespace Tomulo {
                 voice.on = false;
             }
             mix.rainGain = 0.0f;
+            mix.swimGain = 0.0f;
+            mix.swimTarget = 0.0f;
+            mix.swimLow = 0.0f;
+            mix.swimHigh = 0.0f;
+            mix.swimSheen = 0.0f;
         }
     }
 

@@ -651,6 +651,8 @@ namespace Tomulo {
         }
         const uint32_t ownId = net ? net->getPlayerId() : 0;
         const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+        // Water around our own body. Written once, after the loop, so the wash does not pump.
+        float swimWash = 0.0f;
         for (const auto& entry : netObjects) {
             Tomulo::GameObject* root = scene->findById(entry.second);
             if (root == nullptr) {
@@ -783,7 +785,6 @@ namespace Tomulo {
                     const glm::vec3 spot = glm::vec3(position.x, waterTop, position.z) - ahead * 0.85f + side * (0.11f * kick);
                     const float effort = std::clamp(rig.speed / 1.6f, 0.0f, 1.0f);
                     digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, effort > 0.3f ? 6 : 3, 0.3f + 0.4f * effort);
-                    playSound(Tomulo::Sfx::Stroke, spot, own, 0.18f + 0.35f * effort);
                     rig.splashTimer = effort > 0.3f ? 0.14f : 0.45f;
                 }
             }
@@ -793,23 +794,42 @@ namespace Tomulo {
             if (rig.swimPhase > 2000.0f * pi) {
                 rig.swimPhase = std::fmod(rig.swimPhase, 2.0f * pi);
             }
+            // The ears. Under the surface the underwater filter takes over, so there is no wash on top.
+            const bool earsUnder = waterTop > -1.0e8f && waterTop > position.y + Tomulo::World::PlayerEyeHeight;
+            if (own && swimming01 > 0.25f && !earsUnder) {
+                swimWash = swimming01 * (0.4f + 0.6f * rig.swimMove);
+            }
+            // One swish each time an arm pulls (half a turn of swimPhase). Kicks stay visual:
+            // a sound on every kick was a tick several times a second.
+            if (swimming && !earsUnder && swimming01 > 0.45f && rig.swimMove > 0.2f) {
+                const float spin = dt * 2.0f * pi * (0.3f + 0.45f * rig.swimMove);
+                if (std::floor(rig.swimPhase / pi) != std::floor((rig.swimPhase - spin) / pi)) {
+                    const float volume = 0.28f + 0.40f * rig.swimMove;
+                    const bool leftArm = (static_cast<int>(std::floor(rig.swimPhase / pi)) & 1) == 0;
+                    if (own) {
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, volume, 1.0f, leftArm ? -0.22f : 0.22f);
+                    } else {
+                        playSound(Tomulo::Sfx::Stroke, position, false, volume);
+                    }
+                }
+            }
             // A foot lands at the front of its swing (phase π/2, then 3π/2), not when the legs pass
             // each other. The legs use sin(phase), so the plant is a quarter turn after a zero crossing.
             if (!swimming && air < 0.25f && rig.speed > 0.8f) {
                 const float advanced = dt * rig.speed * (2.0f * pi / 2.4f);
                 const float plant = rig.phase - pi * 0.5f;
                 if (std::floor(plant / pi) != std::floor((plant - advanced) / pi)) {
-                    const float volume = 0.34f + 0.22f * walk;
+                    const float volume = 0.22f + 0.08f * walk;
                     const bool wading = waterTop > -1.0e8f && waterTop - position.y > 0.15f;
                     if (wading) {
-                        playSound(Tomulo::Sfx::Stroke, position, own, volume * 0.65f);
+                        playSound(Tomulo::Sfx::Stroke, position, own, volume * 0.45f);
                     } else {
                         const uint8_t ground = terrain.materialAt(position, glm::vec3(0.0f, 1.0f, 0.0f));
-                        // Opens or closes the filter. A big pitch shift was a different note each step.
-                        float pitch = ground == Tomulo::Terrain::Rock ? 1.28f : ground == Tomulo::Terrain::Clay ? 0.78f : 1.0f;
+                        // The band, not a note. Rock is a short bright crunch, clay a longer dull one.
+                        float pitch = ground == Tomulo::Terrain::Rock ? 1.48f : ground == Tomulo::Terrain::Clay ? 0.70f : 1.0f;
                         const bool leftFoot = (static_cast<int>(std::floor(plant / pi)) & 1) == 0;
                         if (own) {
-                            Tomulo::Audio::playUi(Tomulo::Sfx::Footstep, volume, pitch, leftFoot ? -0.32f : 0.32f);
+                            Tomulo::Audio::playUi(Tomulo::Sfx::Footstep, volume, pitch, leftFoot ? -0.18f : 0.18f);
                         } else {
                             Tomulo::Audio::play(Tomulo::Sfx::Footstep, position, volume * 0.85f, pitch);
                         }
@@ -927,6 +947,7 @@ namespace Tomulo {
                 }
             }
         }
+        Tomulo::Audio::setSwim(swimWash);
     }
 
     void Application::removeNetObjects() {
