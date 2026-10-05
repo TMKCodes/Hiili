@@ -97,6 +97,10 @@ namespace Tomulo {
                 baseTitle = "TerraForge - " + this->config.playerName;
             }
             createScene();
+            if (this->config.hasCameraStart && !net) {
+                camera->setPosition(glm::vec3(this->config.cameraStart[0], this->config.cameraStart[1], this->config.cameraStart[2]));
+                camera->lookAt(camera->getPosition() + glm::vec3(std::cos(glm::radians(this->config.cameraStart[3])), 0.0f, std::sin(glm::radians(this->config.cameraStart[3]))));
+            }
             // Online the client steps at the server's rate: one step = one input = one server tick.
             double tickRate = net ? net->getTickRate() : config.tickRate;
             simulation = new Tomulo::Simulation(scene, tickRate, config.maxStepsPerFrame);

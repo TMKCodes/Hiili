@@ -45,6 +45,9 @@ namespace Tomulo {
         bool offline = false;
         // Fixed hour of the day (--time 0..24), for looking at the day or the night; -1 follows the clock.
         float timeOfDay = -1.0f;
+        // Where the free camera starts offline (--camera X Y Z [YAW]), for looking at a place.
+        bool hasCameraStart = false;
+        float cameraStart[4] = {0.0f, 0.0f, 0.0f, -90.0f};
         // Drive the player with generated input instead of the keyboard (--demo-input), for tests.
         bool demoInput = false;
         // Place and remove a fixed set of objects by script with the hotbar (--demo-build), for

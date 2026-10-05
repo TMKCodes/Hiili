@@ -1,3 +1,4 @@
+#include <cctype>
 #include <iostream>
 #include <stdexcept>
 #include <cstdlib>
@@ -41,6 +42,15 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
             if (config.timeOfDay < 0.0f || config.timeOfDay >= 24.0f) {
                 throw std::invalid_argument("--time expects an hour from 0 to 24");
             }
+        } else if (arg == "--camera" && i + 3 < argc) {
+            config.hasCameraStart = true;
+            for (int k = 0; k < 3; k++) {
+                config.cameraStart[k] = std::stof(argv[++i]);
+            }
+            // An optional yaw in degrees (0 looks along +X, -90 along -Z).
+            if (i + 1 < argc && (std::isdigit(static_cast<unsigned char>(argv[i + 1][0])) || argv[i + 1][0] == '-')) {
+                config.cameraStart[3] = std::stof(argv[++i]);
+            }
         } else if (arg == "--offline") {
             config.offline = true;
         } else if (arg == "--demo-input") {
@@ -61,7 +71,7 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
         } else if (arg == "--world" && hasValue) {
             config.worldPath = argv[++i];
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --tick-rate N, --connect HOST[:PORT], --name NAME, --password PASSWORD, --register, --offline, --time HOUR, --demo-input, --demo-build, --demo-dig, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT, --world PATH)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --tick-rate N, --connect HOST[:PORT], --name NAME, --password PASSWORD, --register, --offline, --time HOUR, --camera X Y Z [YAW], --demo-input, --demo-build, --demo-dig, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT, --world PATH)");
         }
     }
     // The password from the environment if not given (else the login screen asks for it).

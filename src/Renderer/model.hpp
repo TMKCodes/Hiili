@@ -23,6 +23,9 @@ namespace Tomulo {
             uint32_t indexCount();
             // Does it have normals (lit by the sun and casting shadows)? The sky, the HUD and names have none.
             bool isLit() const;
+            // A sphere around all the vertices (in the model's own space), for culling.
+            glm::vec3 boundsCenter() const;
+            float boundsRadius() const;
         private:
             // Vertices, then indices, in one buffer: one device memory allocation per model (drivers
             // allow only about 4096 in all, and the terrain has thousands of meshes).
@@ -31,6 +34,8 @@ namespace Tomulo {
             uint32_t vertices = 0;
             uint32_t indices = 0;
             bool lit = false;
+            glm::vec3 center{0.0f};
+            float radius = 0.0f;
             void upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData);
             static void loadObj(const std::string& filename, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
     };

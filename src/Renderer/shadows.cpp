@@ -22,8 +22,6 @@ namespace Tomulo {
         // How far from the middle (in meters) the light camera sits and how deep it sees.
         constexpr float LightDistance = 250.0f;
         constexpr float LightDepth = 500.0f;
-        // Objects (in the middle of their meshes) up to this far outside the area still reach into it.
-        constexpr float CullMargin = 32.0f;
     }
 
     Shadows::Shadows(Tomulo::Device* device) : device{device} {
@@ -248,7 +246,7 @@ namespace Tomulo {
         scissor.extent = {Size, Size};
         vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-        const float reach = 1.0f + CullMargin / Radius;
+        const float reach = 1.0f;
         Tomulo::Model* bound = nullptr;
         for (auto& object : scene.getObjects()) {
             // The sky, the HUD and names have no normals: they are not lit, so they cast nothing.
@@ -257,8 +255,11 @@ namespace Tomulo {
             }
             ShadowPush push{};
             push.model = Tomulo::Transform::interpolate(object.previous, object.transform, alpha);
-            glm::vec4 clip = lightViewProj * push.model[3];
-            if (std::fabs(clip.x) > reach || std::fabs(clip.y) > reach) {
+            // Does the sphere around the mesh reach into the area?
+            const float scale = std::max(glm::length(glm::vec3(push.model[0])), std::max(glm::length(glm::vec3(push.model[1])), glm::length(glm::vec3(push.model[2]))));
+            const glm::vec4 clip = lightViewProj * (push.model * glm::vec4(object.model->boundsCenter(), 1.0f));
+            const float limit = reach + object.model->boundsRadius() * scale / Radius;
+            if (std::fabs(clip.x) > limit || std::fabs(clip.y) > limit) {
                 continue;
             }
             push.lightViewProj = lightViewProj;
