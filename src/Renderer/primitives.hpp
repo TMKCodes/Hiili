@@ -34,6 +34,9 @@ namespace Tomulo {
             // Unit sphere seen from the inside (the sky): UVs are equirectangular for textures/sky.png
             // (u = azimuth from +X towards +Z, v from the zenith down), no normals so it is unlit.
             static void skyDome(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Two open cylinders (radius 1 and 0.36, from -1 to 1 in height) around the camera, both sides drawn; shader.frag
+            // paints the rain streaks on them (a vertex colour blue above 2.5, 3 + the layer).
+            static void rainCylinders(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Hotbar item models, about 0.36 units tall, centered at the origin. UVs expect the
             // item atlas textures/items.png (see tools/generate_build_textures.py): skin, wood, metal
             // and sleeve quadrants.

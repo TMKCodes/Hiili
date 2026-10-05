@@ -25,7 +25,7 @@ namespace Tomulo {
                 glm::mat4 lightViewProj;
                 // xyz: where the camera is (world space).
                 glm::vec4 camera;
-                // x: time in seconds (the waves), y: 1 when the camera is under water.
+                // x: time in seconds (the waves), y: 1 when the camera is under water, z: how hard it rains (0 to 1).
                 glm::vec4 water;
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);

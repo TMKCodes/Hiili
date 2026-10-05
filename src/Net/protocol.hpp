@@ -32,6 +32,7 @@ namespace Tomulo {
     //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
     //                                                material u8, center vec3, count u16,
     //                                                count x (voxel index u64, fill u8, material u8)
+    //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
     //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned)
     //   Inventory      server -> client  reliable    soil u32, clay u32, stone u32 (units, 255 = 125 liters), wood u32 (pieces)
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
@@ -51,7 +52,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 14;
+        constexpr uint16_t ProtocolVersion = 15;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -82,7 +83,8 @@ namespace Tomulo {
             Inventory = 14,
             TreeFelled = 15,
             ChopRequest = 16,
-            Vitals = 17
+            Vitals = 17,
+            Weather = 18
         };
 
         // Sent as ENet disconnect data.
@@ -215,6 +217,11 @@ namespace Tomulo {
         };
         // How the player is doing: breath and health (0 to 255 = empty to full), sent when they change. event is 1
         // the moment the player drowned (the server has put it at a new place).
+        // The weather: how hard it rains (0 to 255) and the level of the lakes in meters.
+        struct WeatherMessage {
+            uint8_t rain = 0;
+            float lakeLevel = -2.0f;
+        };
         struct VitalsMessage {
             uint8_t breath = 255;
             uint8_t health = 255;
@@ -276,6 +283,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const TreeFelledMessage& message);
         std::vector<uint8_t> encode(const ChopRequestMessage& message);
         std::vector<uint8_t> encode(const VitalsMessage& message);
+        std::vector<uint8_t> encode(const WeatherMessage& message);
 
         // Each decode reads the type byte too and fails on the wrong type, truncated or
         // trailing data, or values that make no sense (e.g. non-finite floats).
@@ -296,6 +304,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, TreeFelledMessage& message);
         bool decode(const uint8_t* data, size_t size, ChopRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, VitalsMessage& message);
+        bool decode(const uint8_t* data, size_t size, WeatherMessage& message);
 
         // Type byte of a packet, or 0 for an empty packet.
         uint8_t peekType(const uint8_t* data, size_t size);

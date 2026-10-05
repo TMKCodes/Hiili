@@ -306,6 +306,7 @@ namespace {
                     send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
                 }
                 sendInventory(player);
+                sendWeather(peer);
                 break;
             }
             case Net::MessageType::Input: {
@@ -509,6 +510,7 @@ namespace {
             terrainDirty = true;
             slumpEdits++;
         }
+        updateWeather(deltaTime);
         // Poured water runs downhill and spreads.
         Terrain::Edit flow;
         if (terrain.flow(Terrain::FlowBudget, flow)) {
@@ -642,6 +644,48 @@ namespace {
             send(peer, encoded, Net::ReliableChannel, true);
         }
         std::cout << "[server] terrain sync to " << peerAddress(peer) << ": " << changes.size() << " modified voxels, " << bytes << " bytes" << std::endl;
+    }
+    // Rain comes and goes (a few minutes of each); the lakes fall by day (the sun is up for half of the 20 minute day) and
+    // rise while it rains. Told to the players when it has changed a little.
+    void Server::updateWeather(float deltaTime) {
+        static std::mt19937 random{std::random_device{}()};
+        weatherTimer -= deltaTime;
+        if (weatherTimer <= 0.0f) {
+            raining = !raining;
+            std::uniform_real_distribution<float> clear(240.0f, 600.0f);
+            std::uniform_real_distribution<float> wet(120.0f, 300.0f);
+            weatherTimer = raining ? wet(random) : clear(random);
+            std::cout << "[server] " << (raining ? "it starts to rain" : "the rain stops") << " (for " << static_cast<int>(weatherTimer) << " s)" << std::endl;
+        }
+        rain += ((raining ? 1.0f : 0.0f) - rain) * std::min(1.0f, deltaTime / 20.0f);
+        const double dayPart = std::fmod(unixSeconds(), 1200.0) / 1200.0;
+        const bool sunUp = dayPart > 0.25 && dayPart < 0.75;
+        float level = terrain.lakeLevel();
+        if (rain > 0.3f) {
+            level += 0.0025f * rain * deltaTime;
+        } else if (sunUp) {
+            level -= 0.0004f * deltaTime;
+        }
+        level = std::clamp(level, -3.2f, -0.9f);
+        terrain.setLakeLevel(level);
+        const int rainByte = static_cast<int>(std::lround(rain * 255.0f));
+        if (std::abs(rainByte - sentRain) >= 6 || (rainByte != sentRain && (rainByte == 0 || rainByte == 255)) || std::abs(terrain.lakeLevel() - sentLake) >= 0.05f) {
+            sendWeather(nullptr);
+        }
+    }
+    // To one player, or (no peer) to everyone.
+    void Server::sendWeather(_ENetPeer* peer) {
+        Net::WeatherMessage message;
+        message.rain = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(rain * 255.0f)), 0, 255));
+        message.lakeLevel = terrain.lakeLevel();
+        std::vector<uint8_t> bytes = Net::encode(message);
+        if (peer != nullptr) {
+            send(peer, bytes, Net::ReliableChannel, true);
+            return;
+        }
+        broadcast(bytes, Net::ReliableChannel, true);
+        sentRain = message.rain;
+        sentLake = message.lakeLevel;
     }
     void Server::sendVitals(const Player& player, uint8_t event) {
         if (player.peer == nullptr) {

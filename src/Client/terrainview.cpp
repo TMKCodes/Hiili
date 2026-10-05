@@ -117,7 +117,7 @@ namespace Tomulo {
         std::vector<uint32_t> waterIndices;
         const glm::vec3 marker(0.0f, 2.0f, 0.0f);
         const glm::vec3 up(0.0f, 1.0f, 0.0f);
-        const float y = Tomulo::Terrain::WaterLevel;
+        const float y = field.lakeLevel();
         for (const glm::vec2& square : squares) {
             uint32_t base = static_cast<uint32_t>(waterVertices.size());
             waterVertices.push_back({{square.x - 1.0f, y, square.y + 1.0f}, marker, {0.0f, 1.0f}, up});
@@ -216,6 +216,21 @@ namespace Tomulo {
             object->transform = Tomulo::Transform(it->base, glm::vec3(0.0f, it->yaw, angle), glm::vec3(scale));
             object->snap();
             ++it;
+        }
+    }
+
+    void TerrainView::refreshLakes(const Tomulo::Terrain::Field& field) {
+        for (auto& entry : treeColumns) {
+            TreeColumn& column = entry.second;
+            if (column.waterModel != nullptr) {
+                assets->retireModel(column.waterModel);
+                column.waterModel = nullptr;
+            }
+            if (column.waterObjectId != 0) {
+                scene->removeObject(column.waterObjectId);
+                column.waterObjectId = 0;
+            }
+            buildWaterColumn(field, entry.first, column);
         }
     }
 

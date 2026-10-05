@@ -9,7 +9,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 sun;
     mat4 lightViewProj;
     vec4 camera;
-    // x: time in seconds, y: 1 when the camera is under water.
+    // x: time in seconds, y: 1 when the camera is under water, z: how hard it rains (0 to 1).
     vec4 water;
 } ubo;
 
@@ -62,19 +62,24 @@ float dayFactor(float sunHeight) {
     return smoothstep(-0.14, 0.22, sunHeight);
 }
 
+// In the rain everything in the sky and the fog goes grey and darker.
+vec3 rainTint(vec3 c) {
+    return mix(c, vec3(dot(c, vec3(0.333))) * 0.62, ubo.water.z * 0.85);
+}
+
 // The sky's colour at the horizon (also the fog) and at the top, without the glow of the sun.
 vec3 horizonColor(float sunHeight) {
     float day = dayFactor(sunHeight);
     vec3 horizon = mix(vec3(0.035, 0.045, 0.10), vec3(0.74, 0.85, 0.96), day);
     // Dusk and dawn: a warm band while the sun is close to the horizon.
     float twilight = 1.0 - smoothstep(0.0, 0.32, abs(sunHeight + 0.02));
-    return mix(horizon, vec3(0.95, 0.52, 0.34), twilight * 0.55);
+    return rainTint(mix(horizon, vec3(0.95, 0.52, 0.34), twilight * 0.55));
 }
 vec3 zenithColor(float sunHeight) {
     float day = dayFactor(sunHeight);
     vec3 zenith = mix(vec3(0.006, 0.010, 0.04), vec3(0.20, 0.42, 0.84), day);
     float twilight = 1.0 - smoothstep(0.0, 0.32, abs(sunHeight + 0.02));
-    return mix(zenith, vec3(0.20, 0.22, 0.45), twilight * 0.4);
+    return rainTint(mix(zenith, vec3(0.20, 0.22, 0.45), twilight * 0.4));
 }
 
 float hash31(vec3 p) {
@@ -95,24 +100,28 @@ vec3 skyColor(vec3 direction, vec3 texel) {
     color = mix(color, horizon * 0.55, smoothstep(0.0, -0.35, direction.y));
 
     float towardsSun = max(dot(direction, sunDir), 0.0);
+    // The sun, the moon and the stars hide behind the rain clouds.
+    float clear = 1.0 - ubo.water.z * 0.92;
     float low = 1.0 - smoothstep(0.0, 0.45, abs(sunHeight));
-    color += vec3(1.0, 0.55, 0.25) * pow(towardsSun, 6.0) * low * 0.75 * (1.0 - smoothstep(0.0, 0.7, up));
-    color += vec3(1.0, 0.9, 0.7) * pow(towardsSun, 48.0) * day * 0.35;
+    color += vec3(1.0, 0.55, 0.25) * pow(towardsSun, 6.0) * low * 0.75 * clear * (1.0 - smoothstep(0.0, 0.7, up));
+    color += vec3(1.0, 0.9, 0.7) * pow(towardsSun, 48.0) * day * 0.35 * clear;
 
     // Sun disc.
-    float sunAmount = smoothstep(0.9992, 0.9997, dot(direction, sunDir)) * smoothstep(-0.08, 0.0, sunHeight);
+    float sunAmount = smoothstep(0.9992, 0.9997, dot(direction, sunDir)) * smoothstep(-0.08, 0.0, sunHeight) * clear;
     color = mix(color, vec3(1.0, 0.95, 0.78) * 1.4, sunAmount);
     // Moon disc opposite to the sun, with a little glow.
     float towardsMoon = dot(direction, -sunDir);
     float night = 1.0 - day;
-    float moonAmount = smoothstep(0.9994, 0.9997, towardsMoon) * night * smoothstep(-0.05, 0.05, -sunHeight);
-    color += vec3(0.55, 0.62, 0.8) * pow(max(towardsMoon, 0.0), 80.0) * night * 0.25;
+    float moonAmount = smoothstep(0.9994, 0.9997, towardsMoon) * night * smoothstep(-0.05, 0.05, -sunHeight) * clear;
+    color += vec3(0.55, 0.62, 0.8) * pow(max(towardsMoon, 0.0), 80.0) * night * 0.25 * clear;
     color = mix(color, vec3(0.88, 0.92, 1.0), moonAmount);
 
     // Clouds: the white patches of textures/sky.png, lit by the sun and dark at night.
     float whiteness = 1.0 - clamp((texel.b - texel.r) * 3.2, 0.0, 1.0);
     float cloud = smoothstep(0.55, 0.9, whiteness) * smoothstep(0.04, 0.28, direction.y);
-    vec3 cloudColor = mix(vec3(0.07, 0.08, 0.13), vec3(1.0), day) * mix(vec3(1.0), vec3(1.0, 0.68, 0.52), low);
+    // In the rain the whole sky is cloud.
+    cloud = max(cloud, ubo.water.z * 0.95 * smoothstep(-0.1, 0.25, direction.y));
+    vec3 cloudColor = rainTint(mix(vec3(0.07, 0.08, 0.13), vec3(1.0), day) * mix(vec3(1.0), vec3(1.0, 0.68, 0.52), low));
     color = mix(color, cloudColor, cloud * 0.92);
 
     // Stars: sparse dots on a grid over the sky, fading in with the night and out at the horizon.
@@ -122,7 +131,7 @@ vec3 skyColor(vec3 direction, vec3 texel) {
     float stars = smoothstep(0.9965, 1.0, star) * twinkle;
     vec3 inside = fract(direction * 130.0) - 0.5;
     stars *= 1.0 - smoothstep(0.1, 0.35, length(inside));
-    color += vec3(0.85, 0.9, 1.0) * stars * night * night * smoothstep(0.0, 0.2, direction.y);
+    color += vec3(0.85, 0.9, 1.0) * stars * night * night * clear * smoothstep(0.0, 0.2, direction.y);
     return color;
 }
 
@@ -154,6 +163,32 @@ void main() {
         outColor = vec4(skyColor(normalize(fragDirection), texture(texSampler, fragTexCoord).rgb) * mix(1.0, 0.004, ubo.sun.w), 1.0);
         return;
     }
+    // The rain: streaks on two cylinders around the camera (vertex colour blue above 2.5). Every thin slice of the
+    // cylinder may have a streak falling in it; more of them the harder it rains.
+    if (fragColor.b > 2.5) {
+        float rain = ubo.water.z;
+        float layer = fragColor.b - 3.0;
+        // A streak is a thin vertical line in a cell of a grid on the ground (the cylinders only show the ones they cross),
+        // so the rain stays where it is when the camera turns or walks.
+        float size = layer < 0.5 ? 0.5 : 0.35;
+        vec2 grid = fragWorld.xz / size;
+        vec2 cellId = floor(grid);
+        vec2 inside = abs(fract(grid) - 0.5);
+        float across = max(inside.x, inside.y) * size;
+        float cell = cellId.x * 131.0 + cellId.y * 17.0;
+        float phase = hash31(vec3(cell, layer, 1.0));
+        float lit = step(hash31(vec3(cell, layer, 2.0)), rain);
+        float speed = 8.0 + 4.0 * hash31(vec3(cell, layer, 3.0));
+        float f = fract(fragWorld.y * 0.35 + ubo.water.x * speed * 0.35 + phase * 50.0);
+        float streak = f < 0.3 ? 1.0 - f / 0.3 : 0.0;
+        float fade = 1.0 - smoothstep(8.0, 13.0, abs(fragWorld.y - ubo.camera.y));
+        float alpha = streak * (1.0 - smoothstep(0.05, 0.1, across)) * lit * fade * 0.5 * (1.0 - ubo.sun.w) * (1.0 - ubo.water.y);
+        if (alpha < 0.02) {
+            discard;
+        }
+        outColor = vec4(vec3(0.75, 0.82, 0.95) * mix(0.12, 1.0, dayFactor(normalize(ubo.sun.xyz).y)), alpha);
+        return;
+    }
     vec3 sunDirection = normalize(ubo.sun.xyz);
     // The water sheet marks itself with a vertex colour green above 1: a tilted, moving surface that shows the
     // sky and the sun, and the dark deep underneath.
@@ -169,7 +204,7 @@ void main() {
         // The glint of the sun (or the moon) on the waves.
         vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
         float glint = pow(max(dot(reflect(-lightDirection, n), toCamera), 0.0), 90.0) * smoothstep(0.0, 0.15, lightDirection.y);
-        water += vec3(1.0, 0.9, 0.7) * glint * (sunDirection.y > -0.03 ? 1.0 : 0.15);
+        water += vec3(1.0, 0.9, 0.7) * glint * (sunDirection.y > -0.03 ? 1.0 : 0.15) * (1.0 - ubo.water.z);
         water = mix(water, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
         float alpha = mix(0.62, 0.96, clamp(fresnel * 1.3, 0.0, 1.0));
         outColor = vec4(water, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
@@ -197,7 +232,8 @@ void main() {
             diffuse *= shadowAmount(fragShadow, 1.0 - roofed);
         }
         // Under a roof the sky gives no ambient light either: caves are dark.
-        ambient *= mix(1.0, 0.12, roofed);
+        ambient *= mix(1.0, 0.12, roofed) * (1.0 - 0.2 * ubo.water.z);
+        light *= 1.0 - 0.6 * ubo.water.z;
         vec3 lighting = ambient + light * diffuse * source;
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);

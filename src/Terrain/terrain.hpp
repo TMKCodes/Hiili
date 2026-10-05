@@ -83,7 +83,7 @@ namespace Tomulo {
         constexpr size_t FlowBudget = 600;
         // Water spreads sideways only to a neighbour at least this many units (of 255 to a voxel) lower: a puddle
         // keeps a film of about that depth instead of spreading forever.
-        constexpr int FlowSlack = 10;
+        constexpr int FlowSlack = 64;
         constexpr double DumpSeconds = 0.3;
         // How far the server slides an aimed point along the normal onto the surface (the surface
         // moves by up to a tool radius per dig while a request is on its way).
@@ -216,6 +216,10 @@ namespace Tomulo {
                 // The height of the water surface over (x, z) in meters, or a very low number (-1e9) where the
                 // generated ground there is above the water level (no lake).
                 float waterLevelAt(float x, float z) const;
+                // The level of the lakes in meters (it falls in the sun and rises in the rain; the server sets it, the
+                // clients follow). Starts at WaterLevel.
+                void setLakeLevel(float meters);
+                float lakeLevel() const;
                 // The 2 m squares (their middles, x and z in meters) of a tile of 16 x 16 m that have water over them
                 // or next to them (the water sheet is drawn there; the ground hides what is above it).
                 void waterSquares(int tileX, int tileZ, std::vector<glm::vec2>& squares) const;
@@ -343,6 +347,7 @@ namespace Tomulo {
                 Chunk& materialize(int chunk);
                 void markColumn(int x, int z);
                 bool waterFlow = false;
+                int32_t lakeLevelMm = WaterLevelMm;
                 std::deque<VoxelIndex> waterQueue;
                 std::unordered_set<VoxelIndex> waterQueued;
                 void wakeWater(VoxelIndex index);

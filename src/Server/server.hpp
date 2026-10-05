@@ -115,6 +115,14 @@ namespace Tomulo {
             Terrain::Field terrain;
             std::string terrainPath;
             bool terrainDirty = false;
+            // The weather: it rains for a while now and then. The lakes fall slowly in the sun by day and rise in the rain.
+            float rain = 0.0f;
+            bool raining = false;
+            float weatherTimer = 60.0f;
+            int sentRain = 0;
+            float sentLake = -2.0f;
+            void updateWeather(float deltaTime);
+            void sendWeather(_ENetPeer* peer);
             // Terrain traffic: edits and bytes broadcast (per player sent to), for --stats.
             uint32_t terrainEdits = 0;
             uint32_t slumpEdits = 0;

@@ -162,6 +162,28 @@ namespace Tomulo {
             }
         }
     }
+    void Primitives::rainCylinders(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        const int slices = 48;
+        const float pi = 3.14159265358979f;
+        vertices.clear();
+        indices.clear();
+        const float radii[2] = {1.0f, 0.36f};
+        for (int layer = 0; layer < 2; layer++) {
+            glm::vec3 marker(0.0f, 0.0f, 3.0f + static_cast<float>(layer));
+            uint32_t base = static_cast<uint32_t>(vertices.size());
+            for (int j = 0; j <= slices; j++) {
+                float theta = 2.0f * pi * static_cast<float>(j) / slices;
+                float x = std::cos(theta) * radii[layer];
+                float z = std::sin(theta) * radii[layer];
+                vertices.push_back({{x, -1.0f, z}, marker, {0.0f, 0.0f}, glm::vec3(0.0f)});
+                vertices.push_back({{x, 1.0f, z}, marker, {0.0f, 1.0f}, glm::vec3(0.0f)});
+            }
+            for (int j = 0; j < slices; j++) {
+                uint32_t a = base + static_cast<uint32_t>(j * 2);
+                indices.insert(indices.end(), {a, a + 1, a + 3, a, a + 3, a + 2, a, a + 3, a + 1, a, a + 2, a + 3});
+            }
+        }
+    }
     // Quadrant middles of textures/items.png (u right, v down).
     static const glm::vec2 SkinUV(0.25f, 0.25f);
     static const glm::vec2 WoodUV(0.75f, 0.25f);

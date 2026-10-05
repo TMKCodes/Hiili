@@ -45,7 +45,7 @@ namespace Tomulo {
             // through holes.
             void setUnderground(float amount);
             // The clock of the waves, and whether the camera is under water (0 or 1).
-            void setWater(float seconds, float underwater);
+            void setWater(float seconds, float underwater, float rain = 0.0f);
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();

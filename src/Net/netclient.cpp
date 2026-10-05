@@ -277,6 +277,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Weather: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.weather)) {
+                    event.type = WorldEvent::Type::Weather;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Vitals: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.vitals)) {

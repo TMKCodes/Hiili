@@ -64,6 +64,8 @@ namespace Tomulo {
             Stats takeSecondStats();
             // Forgets all statistics (after the first full build, so they show the edits only).
             void resetStats();
+            // The lakes rose or fell: their sheets are built again at the new level.
+            void refreshLakes(const Tomulo::Terrain::Field& field);
             const Stats& getTotalStats() const;
         private:
             struct Loaded {

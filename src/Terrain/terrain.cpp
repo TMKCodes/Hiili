@@ -664,16 +664,22 @@ namespace Tomulo {
             int vx = static_cast<int>(std::floor((x - OriginX) / VoxelSize));
             int vz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
             int32_t surfaceMm = 0, rockMm = 0;
-            if (!columnAt(vx, vz, surfaceMm, rockMm) || surfaceMm >= WaterLevelMm) {
+            if (!columnAt(vx, vz, surfaceMm, rockMm) || surfaceMm >= lakeLevelMm) {
                 return -1.0e9f;
             }
-            return WaterLevel;
+            return static_cast<float>(lakeLevelMm) * 0.001f;
+        }
+        void Field::setLakeLevel(float meters) {
+            lakeLevelMm = static_cast<int32_t>(std::lround(std::clamp(meters, -6.0f, 4.0f) * 1000.0f));
+        }
+        float Field::lakeLevel() const {
+            return static_cast<float>(lakeLevelMm) * 0.001f;
         }
         void Field::waterSquares(int tileX, int tileZ, std::vector<glm::vec2>& squares) const {
             squares.clear();
             const Tile& tile = tileAt(tileX, tileZ);
             // Quick out: a tile whose lowest ground is well above the water has none.
-            if (tile.minSurface >= WaterLevelMm + 1500) {
+            if (tile.minSurface >= lakeLevelMm + 1500) {
                 return;
             }
             for (int sz = 0; sz < ChunkVoxels / 4; sz++) {
@@ -684,7 +690,7 @@ namespace Tomulo {
                     for (int dz = 0; dz < 4 && !wet; dz++) {
                         for (int dx = 0; dx < 4 && !wet; dx++) {
                             const Column& column = tile.columns[static_cast<size_t>(sz * 4 + dz) * ChunkVoxels + static_cast<size_t>(sx * 4 + dx)];
-                            wet = column.surface < WaterLevelMm + 300;
+                            wet = column.surface < lakeLevelMm + 300;
                         }
                     }
                     if (wet) {
@@ -1270,7 +1276,7 @@ namespace Tomulo {
             // Aimed at the surface of water: only water is taken, not the ground under it.
             float surfaceTop = waterTopAt(point.x, point.y - 0.05f, point.z);
             const bool waterOnly = tool == Tool::Shovel && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.2f;
-            if (tool == Tool::Shovel && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - WaterLevel) < 0.35f) {
+            if (tool == Tool::Shovel && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - lakeLevel()) < 0.35f) {
                 uint32_t scoop = std::min<uint32_t>(capacityLeft, 3 * FullFill);
                 if (scoop > 0) {
                     edit.units[Water] += static_cast<int32_t>(scoop);
@@ -1306,7 +1312,7 @@ namespace Tomulo {
             }
             glm::vec3 center = point + surfaceNormal * (radius * 0.5f);
             edit.center = center;
-            if (material == Water && waterLevelAt(point.x, point.z) > -1.0e8f && point.y < WaterLevel + 0.5f) {
+            if (material == Water && waterLevelAt(point.x, point.z) > -1.0e8f && point.y < lakeLevel() + 0.5f) {
                 // Water poured into a lake is just more lake.
                 return false;
             }

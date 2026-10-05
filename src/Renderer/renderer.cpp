@@ -141,8 +141,8 @@ namespace Tomulo {
     Tomulo::Assets* Renderer::getAssets() {
         return assets;
     }
-    void Renderer::setWater(float seconds, float underwater) {
-        waterState = glm::vec4(seconds, underwater, 0.0f, 0.0f);
+    void Renderer::setWater(float seconds, float underwater, float rain) {
+        waterState = glm::vec4(seconds, underwater, rain, 0.0f);
     }
     void Renderer::setUnderground(float amount) {
         sun.w = std::clamp(amount, 0.0f, 1.0f);

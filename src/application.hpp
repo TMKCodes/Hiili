@@ -66,6 +66,11 @@ namespace Tomulo {
             float dayFraction() const;
             // Smoothed 0..1: how far under a roof the camera is (for the lighting).
             float undergroundAmount = 0.0f;
+            // How hard it rains now (eased towards what the server says), and the lake level the sheets were built at.
+            float rain = 0.0f;
+            float rainTarget = 0.0f;
+            float builtLakeLevel = -2.0f;
+            uint32_t rainId = 0;
             // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,
             // log in or register. Sets net on success (quitRequested if the window was closed instead).
             void runLogin();

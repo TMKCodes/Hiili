@@ -488,6 +488,20 @@ namespace Tomulo {
             return finish(r) && message.event <= 1;
         }
 
+        std::vector<uint8_t> encode(const WeatherMessage& message) {
+            Writer w = begin(MessageType::Weather);
+            w.u8(message.rain);
+            w.f32(message.lakeLevel);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, WeatherMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Weather)) return false;
+            message.rain = r.u8();
+            message.lakeLevel = r.f32();
+            return finish(r) && message.lakeLevel > -100.0f && message.lakeLevel < 100.0f;
+        }
+
         uint8_t peekType(const uint8_t* data, size_t size) {
             return size > 0 ? data[0] : 0;
         }

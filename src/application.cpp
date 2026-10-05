@@ -23,6 +23,7 @@ namespace Tomulo {
     static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
     static const char* SkyModel = "primitive:sky";
     static const char* SkyMaterial = "textures/sky.png";
+    static const char* RainModel = "primitive:rain";
     // The sky dome follows the camera; its radius stays inside the far plane.
     static const float SkyRadius = 450.0f;
     static const char* DigitsMaterial = "textures/hud_digits.png";
@@ -160,6 +161,14 @@ namespace Tomulo {
             sky.materialName = SkyMaterial;
             sky.solid = false;
             skyId = sky.id;
+            // The rain: streaks painted on cylinders that follow the camera (drawn with the transparent things).
+            Tomulo::GameObject& rainObject = scene->addObject("rain", nullptr, nullptr);
+            rainObject.modelName = RainModel;
+            rainObject.materialName = SkyMaterial;
+            rainObject.solid = false;
+            rainObject.transparent = true;
+            rainObject.visible = false;
+            rainId = rainObject.id;
         }
         bindRenderResources();
         auto start = std::chrono::steady_clock::now();
@@ -216,6 +225,10 @@ namespace Tomulo {
                 Tomulo::Primitives::playerPart(static_cast<Tomulo::Primitives::PlayerPart>(part == 3 ? 3 : part), vertices, indices);
                 return assets->createModel(name, vertices, indices);
             }
+        }
+        if (name == RainModel) {
+            Tomulo::Primitives::rainCylinders(vertices, indices);
+            return assets->createModel(name, vertices, indices);
         }
         if (name == SkyModel) {
             Tomulo::Primitives::skyDome(vertices, indices);
@@ -343,7 +356,13 @@ namespace Tomulo {
                 // The waves move with the clock; under water (the camera below the surface of a lake) everything is murky.
                 const glm::vec3 eye = camera->getPosition();
                 const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
-                renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f);
+                rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
+                renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
+                if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
+                    rainObject->visible = rain > 0.01f;
+                    rainObject->transform = Tomulo::Transform(eye, glm::vec3(0.0f), glm::vec3(14.0f));
+                    rainObject->snap();
+                }
             }
             {
                 // Is there ground over the camera? Then it is dark (the light comes in through holes only).
@@ -484,6 +503,14 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Inventory:
                     inventory = event.inventory;
                     updateTitle();
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Weather:
+                    rainTarget = static_cast<float>(event.weather.rain) / 255.0f;
+                    terrain.setLakeLevel(event.weather.lakeLevel);
+                    if (std::abs(event.weather.lakeLevel - builtLakeLevel) >= 0.08f && terrainView != nullptr) {
+                        builtLakeLevel = event.weather.lakeLevel;
+                        terrainView->refreshLakes(terrain);
+                    }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Vitals:
                     breath = static_cast<float>(event.vitals.breath) / 255.0f;
