@@ -2146,7 +2146,7 @@ namespace Tomulo {
                     angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                 }
             }
-            float scale = bucket ? 2.2f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : item.kind == Tomulo::Items::Kind::Axe ? 2.4f : 1.6f;
+            float scale = bucket ? 1.35f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : item.kind == Tomulo::Items::Kind::Axe ? 2.4f : 1.6f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
             glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : 0.1f, 0.0f);
             float yaw = ownYaw;
