@@ -398,10 +398,13 @@ namespace Tomulo {
             renderer->setTimeOfDay(dayFraction());
             {
                 // Is there ground over the camera? Then it is dark (the light comes in through holes only).
-                glm::vec3 hitPoint, hitNormal;
-                float hitDistance = 0.0f;
+                // Any ground straight up within 40 m (also when the camera itself is in the ground, close to a ceiling:
+                // a raycast from there would see the sky).
                 const glm::vec3 eye = camera->getPosition();
-                const bool roofed = terrain.raycast(eye + glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 40.0f, hitPoint, hitNormal, hitDistance);
+                bool roofed = false;
+                for (float t = 0.0f; t <= 40.0f && !roofed; t += 0.25f) {
+                    roofed = terrain.sample(eye + glm::vec3(0.0f, t, 0.0f)) >= 0.5f;
+                }
                 const float target = roofed ? 1.0f : 0.0f;
                 // Like eyes getting used to the dark (slowly, about 2 s) and to the light (about 1 s).
                 const float step = static_cast<float>(std::min(frameSeconds, 0.1)) * (target > undergroundAmount ? 0.45f : 0.9f);
