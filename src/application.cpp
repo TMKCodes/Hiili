@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
 #include <cctype>
@@ -40,6 +41,25 @@ namespace Tomulo {
     static const size_t HudVitalsGlyphs = 40;
     static const size_t HudCoordGlyphs = 48;
 
+    // ObjectAdded during the first second is the saved world arriving, not someone building.
+    static double buildSoundsAt = 1.0e30;
+
+    // centered: our own body. The third-person camera sits metres back, which would make those faint.
+    static void playSound(Tomulo::Sfx sfx, const glm::vec3& position, bool centered, float volume, float pitch = 1.0f) {
+        if (centered) {
+            Tomulo::Audio::playUi(sfx, volume, pitch);
+        } else {
+            Tomulo::Audio::play(sfx, position, volume, pitch);
+        }
+    }
+
+    static Tomulo::Sfx digSound(uint8_t material) {
+        if (material == Tomulo::Terrain::Clay) return Tomulo::Sfx::DigClay;
+        if (material == Tomulo::Terrain::Rock) return Tomulo::Sfx::DigRock;
+        if (material == Tomulo::Terrain::Water) return Tomulo::Sfx::DigWater;
+        return Tomulo::Sfx::DigSoil;
+    }
+
     // Seconds on the wall clock (the day and night).
     static double unixSeconds() {
         return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -67,6 +87,9 @@ namespace Tomulo {
         try {
             baseTitle = "TerraForge";
             renderer = new Tomulo::Renderer(800, 600, baseTitle, false);
+            if (!Tomulo::Audio::start()) {
+                std::cout << "No audio device: the game will be silent." << std::endl;
+            }
             // Optionally print extensions.
             renderer->printExtensions();
             camera = new Tomulo::Camera(glm::vec3(4.0f, 2.5f, 6.0f));
@@ -110,6 +133,7 @@ namespace Tomulo {
     }
 
     void Application::cleanup() {
+        Tomulo::Audio::stop();
         if (net) {
             net->disconnect();
         }
@@ -287,7 +311,8 @@ namespace Tomulo {
         uint32_t statsFrames = 0;
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
-        std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person." << std::endl;
+        std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: mute." << std::endl;
+        buildSoundsAt = glfwGetTime() + 1.0;
         std::cout << "Hotbar: 1-" << hotbar.size() << " or wheel select (";
         for (size_t i = 0; i < hotbar.size(); i++) {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
@@ -317,6 +342,10 @@ namespace Tomulo {
                 cameraMode = cameraMode == CameraMode::ThirdPerson ? CameraMode::FirstPerson : CameraMode::ThirdPerson;
                 std::cout << (cameraMode == CameraMode::FirstPerson ? "Camera: first person" : "Camera: third person") << std::endl;
             }
+            if (cameraController->keyPressed(GLFW_KEY_M)) {
+                Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
+                showMessage(Tomulo::Audio::muted() ? "Sound off" : "Sound on");
+            }
             handleHotbarKeys();
 
             // The camera is local view state, not part of the shared world, so it updates every frame
@@ -344,6 +373,7 @@ namespace Tomulo {
             glm::vec3 shake = updateFeel(frameSeconds);
             glm::vec3 cameraPosition = camera->getPosition();
             camera->setPosition(cameraPosition + shake);
+            Tomulo::Audio::setListener(camera->getPosition(), camera->getFront(), camera->getRight());
             if (Tomulo::GameObject* sky = scene->findById(skyId)) {
                 // Centered on the camera, so it never gets closer: no parallax, always at the horizon.
                 sky->transform = Tomulo::Transform(camera->getPosition(), glm::vec3(0.0f), glm::vec3(SkyRadius));
@@ -357,6 +387,7 @@ namespace Tomulo {
                 const glm::vec3 eye = camera->getPosition();
                 const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
                 rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
+                Tomulo::Audio::setAmbient(rain, underwater);
                 renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
                 if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
                     rainObject->visible = rain > 0.01f;
@@ -462,6 +493,10 @@ namespace Tomulo {
                     if (sceneObject != nullptr) {
                         bindRenderResources(*sceneObject);
                     }
+                    // Our own place already sounded when we asked. The first second is the saved world arriving.
+                    if (object.owner != config.playerName && glfwGetTime() >= buildSoundsAt) {
+                        Tomulo::Audio::play(Tomulo::Sfx::Build, object.position, 0.8f);
+                    }
                     std::cout << "Object added: " << object.asset << " (object " << object.id << ") by " << object.owner
                               << ", " << placed.getObjects().size() << " placed" << std::endl;
                     break;
@@ -469,6 +504,11 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::ObjectRemoved:
                     if (event.objectId == hoveredId) {
                         setHovered(0);
+                    }
+                    if (const Tomulo::Building::PlacedObject* object = placed.find(event.objectId)) {
+                        if (object->owner != config.playerName && glfwGetTime() >= buildSoundsAt) {
+                            Tomulo::Audio::play(Tomulo::Sfx::Remove, object->position, 0.75f);
+                        }
                     }
                     if (placed.remove(*scene, event.objectId)) {
                         std::cout << "Object removed: " << event.objectId << ", " << placed.getObjects().size() << " placed" << std::endl;
@@ -490,6 +530,7 @@ namespace Tomulo {
                                   << Tomulo::Building::resultText(static_cast<Tomulo::Building::Result>(event.result)) << std::endl;
                     }
                     showMessage(std::string("Server: ") + Tomulo::Building::resultText(static_cast<Tomulo::Building::Result>(event.result)));
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
                     break;
                 }
                 case Tomulo::NetClient::WorldEvent::Type::TerrainEdit:
@@ -515,6 +556,7 @@ namespace Tomulo {
                     health = static_cast<float>(event.vitals.health) / 255.0f;
                     if (event.vitals.event == 1) {
                         showMessage("You drowned! You are back on dry land", 5.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Splash, 0.9f);
                     }
                     break;
             }
@@ -679,10 +721,14 @@ namespace Tomulo {
             if (Tomulo::World::onGround(terrain, &colliders, position)) {
                 if (rig.airTime > 0.15f && rig.fallSpeed > 3.0f) {
                     rig.landTimer = 0.22f * std::min(1.0f, rig.fallSpeed / 12.0f);
+                    playSound(Tomulo::Sfx::Land, position, own, std::clamp(rig.fallSpeed / 11.0f, 0.35f, 1.0f));
                 }
                 rig.airTime = 0.0f;
                 rig.fallSpeed = 0.0f;
             } else {
+                if (rig.airTime == 0.0f && rig.climb > 0.8f) {
+                    playSound(Tomulo::Sfx::Jump, position, own, 0.45f);
+                }
                 rig.airTime += dt;
                 rig.fallSpeed = std::max(rig.fallSpeed, -vertical);
             }
@@ -714,6 +760,7 @@ namespace Tomulo {
                     const glm::vec3 spot(position.x, waterTop, position.z);
                     digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 90, 1.3f + 1.2f * force);
                     digEffects->burst(spot + glm::vec3(0.0f, 0.1f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 40, 2.0f + 1.6f * force);
+                    playSound(Tomulo::Sfx::Splash, spot, own, 0.45f + 0.55f * force);
                 }
                 rig.wasWet = wet;
                 rig.splashTimer -= dt;
@@ -726,6 +773,7 @@ namespace Tomulo {
                     const glm::vec3 spot = glm::vec3(position.x, waterTop, position.z) - ahead * 0.85f + side * (0.11f * kick);
                     const float effort = std::clamp(rig.speed / 1.6f, 0.0f, 1.0f);
                     digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, effort > 0.3f ? 6 : 3, 0.3f + 0.4f * effort);
+                    playSound(Tomulo::Sfx::Stroke, spot, own, 0.18f + 0.35f * effort);
                     rig.splashTimer = effort > 0.3f ? 0.14f : 0.45f;
                 }
             }
@@ -734,6 +782,29 @@ namespace Tomulo {
             rig.swimPhase += dt * 2.0f * pi * (0.3f + 0.45f * rig.swimMove) * (swimming ? 1.0f : 0.0f);
             if (rig.swimPhase > 2000.0f * pi) {
                 rig.swimPhase = std::fmod(rig.swimPhase, 2.0f * pi);
+            }
+            // A foot lands at the front of its swing (phase π/2, then 3π/2), not when the legs pass
+            // each other. The legs use sin(phase), so the plant is a quarter turn after a zero crossing.
+            if (!swimming && air < 0.25f && rig.speed > 0.8f) {
+                const float advanced = dt * rig.speed * (2.0f * pi / 2.4f);
+                const float plant = rig.phase - pi * 0.5f;
+                if (std::floor(plant / pi) != std::floor((plant - advanced) / pi)) {
+                    const float volume = 0.34f + 0.22f * walk;
+                    const bool wading = waterTop > -1.0e8f && waterTop - position.y > 0.15f;
+                    if (wading) {
+                        playSound(Tomulo::Sfx::Stroke, position, own, volume * 0.65f);
+                    } else {
+                        const uint8_t ground = terrain.materialAt(position, glm::vec3(0.0f, 1.0f, 0.0f));
+                        // Opens or closes the filter. A big pitch shift was a different note each step.
+                        float pitch = ground == Tomulo::Terrain::Rock ? 1.28f : ground == Tomulo::Terrain::Clay ? 0.78f : 1.0f;
+                        const bool leftFoot = (static_cast<int>(std::floor(plant / pi)) & 1) == 0;
+                        if (own) {
+                            Tomulo::Audio::playUi(Tomulo::Sfx::Footstep, volume, pitch, leftFoot ? -0.32f : 0.32f);
+                        } else {
+                            Tomulo::Audio::play(Tomulo::Sfx::Footstep, position, volume * 0.85f, pitch);
+                        }
+                    }
+                }
             }
             const float stride = std::sin(rig.phase);
             const float breath = std::sin(rig.time * 2.2f);
@@ -1038,6 +1109,7 @@ namespace Tomulo {
             }
             selectedMaterial = next;
             showMessage(std::string("Putting down: ") + Tomulo::Terrain::carriedName(selectedMaterial));
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
         }
         // Z and C make the G dump pile smaller and larger.
         {
@@ -1062,6 +1134,7 @@ namespace Tomulo {
         }
         if (changed) {
             updateTitle();
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
         }
     }
 
@@ -1287,6 +1360,7 @@ namespace Tomulo {
                 uint32_t cost = Tomulo::Building::woodCostOf(asset->id);
                 if (carried().wood < cost) {
                     showMessage("Need " + std::to_string(cost) + " wood: chop trees with the axe (8)");
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
                     return;
                 }
                 requestPlace(asset->id, position, placeRotation);
@@ -1295,9 +1369,13 @@ namespace Tomulo {
     }
 
     void Application::requestPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) {
+        Tomulo::Audio::play(Tomulo::Sfx::Build, position, 0.8f);
         net->sendPlace(asset, position, rotation);
     }
     void Application::requestRemove(uint32_t id) {
+        if (const Tomulo::Building::PlacedObject* object = placed.find(id)) {
+            Tomulo::Audio::play(Tomulo::Sfx::Remove, object->position, 0.8f);
+        }
         net->sendRemove(id);
     }
 
@@ -1741,6 +1819,7 @@ namespace Tomulo {
         Tomulo::Terrain::Tool tool = item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::Tool::Pickaxe : Tomulo::Terrain::Tool::Shovel;
         if (glm::distance(reachOrigin(), hit.point) > Tomulo::Terrain::Reach) {
             showMessage("Too far away: get closer");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return false;
         }
         Tomulo::Terrain::Inventory carrying = carried();
@@ -1754,6 +1833,7 @@ namespace Tomulo {
                 shakeAge = 0.0;
                 shakeStrength = 0.35f;
                 swingAge = 0.0;
+                Tomulo::Audio::play(Tomulo::Sfx::Dull, hit.point, 0.5f);
                 if (capacityLeft == 0) {
                     counterBlinkUntil = glfwGetTime() + 1.5;
                     showMessage("Bag full (" + std::to_string(std::lround(Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity)))
@@ -1773,10 +1853,12 @@ namespace Tomulo {
             if (available == 0) {
                 showMessage(carrying.total() == 0 ? std::string("Nothing to put down: dig first")
                                                   : std::string("No ") + Tomulo::Terrain::carriedName(material) + " to put down: press Tab to pick another material");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.32f);
                 return false;
             }
             if (!terrain.place(material, dump ? Tomulo::Terrain::dumpRadius(dumpTenths) : Tomulo::Terrain::PlaceRadius, hit.point, hit.normal, available, edit)) {
                 showMessage("No room to put it here");
+                Tomulo::Audio::play(Tomulo::Sfx::Dull, hit.point, 0.45f);
                 return false;
             }
         }
@@ -1797,6 +1879,19 @@ namespace Tomulo {
         // Feel: debris flies, the camera dips, the tool swings.
         bool dig = action == Net::TerrainRequestMessage::Dig;
         digEffects->burst(hit.point, hit.normal, edit.material, dig ? 12 : 7, dig ? 1.0f : 0.6f);
+        {
+            Tomulo::Sfx sfx = dig ? digSound(edit.material) : action == Net::TerrainRequestMessage::Dump ? Tomulo::Sfx::Dump : Tomulo::Sfx::Place;
+            float pitch = 1.0f;
+            float volume = dig ? 1.0f : 0.85f;
+            if (!dig && material == Tomulo::Terrain::Rock) {
+                pitch = 1.28f;
+            } else if (!dig && material == Tomulo::Terrain::Clay) {
+                pitch = 0.86f;
+            } else if (!dig && material == Tomulo::Terrain::Water) {
+                sfx = Tomulo::Sfx::DigWater;
+            }
+            Tomulo::Audio::play(sfx, hit.point, volume, pitch);
+        }
         shakeAge = 0.0;
         shakeStrength = dig ? (edit.material == Tomulo::Terrain::Rock ? 1.4f : 1.0f) : 0.6f;
         swingAge = 0.0;
@@ -1875,6 +1970,14 @@ namespace Tomulo {
         } else if (!ours && (kind == Tomulo::Terrain::EditKind::Dig || kind == Tomulo::Terrain::EditKind::Place) && message.playerId != net->getPlayerId()) {
             // Someone else dug: the same debris, without the camera shake.
             digEffects->burst(message.center, glm::vec3(0.0f, 1.0f, 0.0f), message.material, kind == Tomulo::Terrain::EditKind::Dig ? 10 : 6, 0.8f);
+            Tomulo::Sfx sfx = kind == Tomulo::Terrain::EditKind::Dig ? digSound(message.material) : Tomulo::Sfx::Place;
+            float pitch = 1.0f;
+            if (kind != Tomulo::Terrain::EditKind::Dig && message.material == Tomulo::Terrain::Rock) {
+                pitch = 1.28f;
+            } else if (kind != Tomulo::Terrain::EditKind::Dig && message.material == Tomulo::Terrain::Clay) {
+                pitch = 0.86f;
+            }
+            Tomulo::Audio::play(sfx, message.center, kind == Tomulo::Terrain::EditKind::Dig ? 0.85f : 0.7f, pitch);
         }
     }
 
@@ -1884,21 +1987,25 @@ namespace Tomulo {
         swingAge = 0.0;
         if (!Tomulo::Terrain::Trees::raycast(terrain, origin, direction, Tomulo::Building::MaxReach, tree, distance)) {
             showMessage("No tree there: aim at a trunk");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.28f);
             return;
         }
         // The ground or a placed object in front of the tree is in the way.
         Tomulo::Building::RayHit hit;
         if (Tomulo::Building::raycast(*scene, origin, direction, distance, hit, ghostSceneId, &terrain)) {
             showMessage("No tree there: aim at a trunk");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.28f);
             return;
         }
         glm::vec3 point = origin + direction * distance;
         if (glm::distance(reachOrigin(), point) > Tomulo::Terrain::Reach) {
             showMessage("Too far away: get closer");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return;
         }
         // Wood chips fly and the camera gives a little jolt.
         digEffects->burst(point, -direction, Tomulo::Terrain::Soil, 8, 0.8f, "textures/wood_planks.png");
+        Tomulo::Audio::play(Tomulo::Sfx::Chop, point, 0.85f);
         shakeAge = 0.0;
         shakeStrength = 0.5f;
         net->sendChop(tree.xMm, tree.zMm);
@@ -1911,6 +2018,8 @@ namespace Tomulo {
             terrain.fellTree(Tomulo::Terrain::Trees::keyOf(entry.xMm, entry.zMm), static_cast<double>(entry.age));
             if (!found.empty() && message.animate != 0) {
                 terrainView->fall(terrain, found.front(), entry.direction);
+                const Tomulo::Terrain::Trees::Tree& felled = found.front();
+                Tomulo::Audio::play(Tomulo::Sfx::FallTree, glm::vec3(felled.xMm * 0.001f, felled.baseMm * 0.001f, felled.zMm * 0.001f), 0.9f);
             } else {
                 terrainView->refreshTrees(entry.xMm, entry.zMm);
             }

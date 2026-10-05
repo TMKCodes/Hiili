@@ -166,7 +166,7 @@ if (TERRAFORGE_BUILD_CLIENT)
         ${PROJECT_SOURCE_DIR}/src
         ${TINYOBJ_PATH}
       )
-      target_link_libraries(${PROJECT_NAME} glfw ${Vulkan_LIBRARIES})
+      target_link_libraries(${PROJECT_NAME} glfw ${Vulkan_LIBRARIES} pthread dl)
   endif()
 
   ############## Build SHADERS #######################

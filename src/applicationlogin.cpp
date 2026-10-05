@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "Audio/audio.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -174,10 +175,12 @@ namespace Tomulo {
                 for (int i = 0; i < 3; i++) {
                     if (over(boxes[i])) {
                         field = i;
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
                     }
                 }
                 if (over(checkRow)) {
                     registerAccount = !registerAccount;
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
                 } else if (over(loginButton)) {
                     connectNow = true;
                 }
@@ -295,12 +298,15 @@ namespace Tomulo {
 
             if (connectNow) {
                 connectNow = false;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.35f);
                 if (name.empty()) {
                     status = "Type your name first";
                     field = 1;
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
                 } else if (password.size() < 4) {
                     status = "Password: 4 or more characters";
                     field = 2;
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
                 } else {
                     // Show it, then connect (the window waits for the answer).
                     status = "Connecting...";
@@ -319,6 +325,7 @@ namespace Tomulo {
                     // Just the reason: "Server refused the connection: wrong password" -> "wrong password".
                     size_t colon = error.rfind(": ");
                     status = colon == std::string::npos ? error : error.substr(colon + 2);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.45f);
                     if (!status.empty()) {
                         status[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(status[0])));
                     }

@@ -16,6 +16,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Client-server multiplayer prototype (ENet): headless TerraForgeServer, players with bodies, snapshot interpolation.  
 10.2026 Client-side prediction with reconciliation; building as part of normal play with a hotbar (no build mode): place and remove objects, synced by the server and saved to a world file. Server ticks at 20 Hz by default.  
 10.2026 Voxel terrain you can dig: shovel and pickaxe, soil / clay / rock, carried material counted in liters (conserved), loose soil slumps to its angle of repose; synced by the server and saved.
+10.2026 Sound: procedural effects for digging, footsteps, water and rain (M mutes). No audio files.
 
 # Building
 
@@ -347,7 +348,7 @@ are in one block at the top of `src/Terrain/terrain.hpp`, shared by the server a
 Known limitations of the prototype: players walk through objects and each other (no collision) and
 land only on the terrain, not on top of placed objects;
 the hotbar is a fixed loadout on the client (building pieces cost no material yet, and the server
-does not check what a player holds); the terrain is a fixed 16 x 16 km area (no fog yet, so chunks pop in at the 160 m edge; every dig is sent to all players, not only those nearby); no sound yet;
+does not check what a player holds); the terrain is a fixed 16 x 16 km area (no fog yet, so chunks pop in at the 160 m edge; every dig is sent to all players, not only those nearby);
 others don't see the tool in your hand;
 placed objects appear after the server confirms them (one round trip, no optimistic placement);
 anyone can remove anyone's placed objects; the static world is built identically everywhere (the
