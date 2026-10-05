@@ -13,3 +13,4 @@ world.txt
 world.terrain
 *.terrain
 *.tmp
+*__pycache__
