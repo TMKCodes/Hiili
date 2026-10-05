@@ -128,14 +128,15 @@ at the same time.
 | 3 | Tomulo cube | Place | |
 | 4 | Pillar | Place | |
 | 5 | Hammer | Knock down (remove) the placed object you aim at | Same |
-| 6 | Shovel | Dig soil and clay (hold to keep digging) | Put soil back where you aim (clay when you carry no soil) |
-| 7 | Pickaxe | Break rock (hold to keep breaking) | Set stone where you aim |
+| 6 | Shovel | Dig soil and clay (hold to keep digging) | Put soil back where you aim (clay when you carry no soil); hold G to keep putting |
+| 7 | Pickaxe | Break rock, or anything else in smaller bites (hold to keep breaking) | Set stone where you aim; hold G to keep setting |
 
 | Input | Action |
 | --- | --- |
 | 1-7, mouse wheel | Select a hotbar slot |
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand or hammer highlights the placed object they would remove (orange) |
 | R / Shift+R | Rotate the piece 15 degrees / back |
+| G (hold) | With the shovel or pickaxe: put material down where you aim, one scoop at a time |
 | X or Delete | Remove the placed object you aim at, whatever you hold |
 | Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead |
 
@@ -147,11 +148,18 @@ removed, not the built-in world. Items are defined in `src/Game/items.cpp` (shar
 
 The ground is voxel terrain and changes only by digging and filling, and material is conserved:
 what you dig goes into your bag, what you put back comes out of it. Above the hotbar the HUD shows
-how many liters of soil, clay and stone you carry (also in the window title); you carry at most
-2000 liters in total. Hold the left button with the shovel (slot 6) to dig a scoop every 0.4 s
-(soil and clay, about 250-400 liters each), a short right click puts soil back. Rock needs the
-pickaxe (slot 7, a smaller bite every 0.5 s); try it on the boulder next to the spawn points. The
-small cube where you aim is green when the tool can work there and red otherwise. Digging throws
+how many liters of soil, clay and stone you carry and, above them, the bag line (`BAG 1234 / 50000
+L`; also in the window title). You carry at most 50 m3 (50000 liters) in total, about 60 scoops, so
+dig, put it down somewhere else, dig again. Hold the left button with the shovel (slot 6) to dig a
+scoop every 0.2 s (soil and clay, about 600-900 liters each); hold G (or click the right button) to
+put soil back down just as fast. Rock is too hard for the shovel: it lies 0.7-2.7 m under the
+soil, on the hills, in the boulder next to the spawn points and all the way down. The pickaxe
+(slot 7) breaks rock, and anything else too, in smaller bites every 0.3 s. You can dig about 40 m
+down: look down (hold the right button and drag), keep digging and step into the hole. Clicking
+faster than the tool works just queues the next scoop. The small cube where you aim is green when
+the tool can work there and red otherwise, and a message above the hotbar (also in the window
+title) says why a tool did nothing: bag full (the counters blink), too far away, rock too hard for
+the shovel, nothing to put down, or what the server refused. Digging throws
 some clumps of the material, the tool swings and the camera dips a little. Loose soil and clay that
 stand steeper than their angle of repose (soil about 34 degrees, clay about 50, rock never) slump
 down slowly, and material with nothing under it settles. Players walk on the terrain and climb
@@ -296,20 +304,25 @@ How it works:
   another placed object's spot, object limit, at most 8 requests at once then 4 per second per
   player), gives the object an id and tells every client; it refuses with a reason otherwise. A
   player who joins later gets all placed objects right after Welcome.
-- Terrain (`src/Terrain`, shared): a 128 x 64 x 128 grid of 0.5 m voxels (64 x 32 x 64 m), each a
+- Terrain (`src/Terrain`, shared): a 128 x 128 x 128 grid of 0.5 m voxels (64 x 64 x 64 m, about 40 m of it below the spawn
+  level, rock under the soil, a bedrock floor), each a
   fill level 0-255 and a material, generated from a seed with integer-only noise so the server and
   every client get exactly the same ground (flat around the spawn, hills further out). Everything
   that changes it works in integer units, so material is conserved exactly. Clients draw it as a
   smooth surface (surface nets) in 16^3 voxel chunks and remesh only the chunks an edit touches.
 - Digging: the client sends a terrain request (dig or place, tool, the aimed point and surface
-  normal). The server checks the rate (5 at once, then 4 per second), the reach (5.5 m from the
-  eyes), that the point is on the surface, the tool (shovel: soil and clay, pickaxe: rock and clay)
+  normal). The server checks the rate (10 at once, then 8 per second, more than the fastest tool needs), the reach (5.5 m from the
+  eyes), that the point is on the surface (it snaps a point that the surface moved away from by a
+  few centimeters, e.g. by slumping, back onto it), the tool (shovel: soil and clay, pickaxe: everything)
   and the bag space or what you carry, then applies it and sends every client only the changed
-  voxels (about 30-80 bytes per dig) and you your new bag. The digging client shows its dig
+  voxels (about 70-250 bytes per dig) and you your new bag. The digging client shows its dig
   right away and reconciles with the server's answer. Slumping runs on the server each tick and is
   sent the same way. A player who joins later gets the modified voxels after the placed objects.
-- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 3); the server turns away clients
+- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 4); the server turns away clients
   with another version.
+
+All digging numbers (bag size, reach, tool sizes and pace, the server's rate limit, slumping)
+are in one block at the top of `src/Terrain/terrain.hpp`, shared by the server and the client.
 
 Known limitations of the prototype: players walk through objects and each other (no collision);
 the hotbar is a fixed loadout on the client (building pieces cost no material yet, and the server

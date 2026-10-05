@@ -75,7 +75,7 @@ namespace Tomulo {
                 return t * t * (3 * 1024 - 2 * t) / (1024 * 1024);
             }
             constexpr int32_t OriginXMm = -32000;
-            constexpr int32_t OriginYMm = -16500;
+            constexpr int32_t OriginYMm = static_cast<int32_t>(OriginY * 1000.0f);
             constexpr int32_t OriginZMm = -32000;
             constexpr int32_t VoxelMm = 500;
             constexpr int32_t NoClay = -1000000;
@@ -108,12 +108,13 @@ namespace Tomulo {
         bool toolWorks(Tool tool, uint8_t material) {
             switch (tool) {
                 case Tool::Shovel: return material == Soil || material == Clay;
-                case Tool::Pickaxe: return material == Rock || material == Clay;
+                // The pickaxe breaks anything, only in smaller bites than the shovel.
+                case Tool::Pickaxe: return material == Rock || material == Clay || material == Soil;
             }
             return false;
         }
         float toolRadius(Tool tool) {
-            return tool == Tool::Pickaxe ? 0.29f : 0.39f;
+            return tool == Tool::Pickaxe ? PickaxeRadius : ShovelRadius;
         }
         float unitsToLiters(uint32_t units) {
             return units * LitersPerVoxel / FullFill;
@@ -128,8 +129,8 @@ namespace Tomulo {
         int reposeUnits(uint8_t material) {
             // tan(angle) * 255: neighbors are one voxel apart.
             switch (material) {
-                case Soil: return 172;
-                case Clay: return 304;
+                case Soil: return SoilReposeUnits;
+                case Clay: return ClayReposeUnits;
                 default: return 0;
             }
         }
@@ -344,6 +345,41 @@ namespace Tomulo {
                 above = value;
             }
             return OriginY;
+        }
+
+        bool Field::snapToSurface(const glm::vec3& point, const glm::vec3& normal, float range, glm::vec3& snapped) const {
+            float here = sample(point);
+            if (here >= 0.1f && here <= 0.9f) {
+                snapped = point;
+                return true;
+            }
+            // The nearest crossing of the surface along the normal, looking both ways step by
+            // step (pits are concave: far out along the normal can be inside the opposite wall).
+            const float step = 0.05f;
+            auto solid = [&](float t) { return sample(point + normal * t) >= 0.5f; };
+            for (float reach = step; reach <= range + 0.001f; reach += step) {
+                for (float sign : {1.0f, -1.0f}) {
+                    float closer = sign * (reach - step);
+                    float farther = sign * reach;
+                    if (solid(farther) == solid(closer)) {
+                        continue;
+                    }
+                    // Bisection between the solid and the empty end.
+                    float inside = solid(closer) ? closer : farther;
+                    float outside = solid(closer) ? farther : closer;
+                    for (int i = 0; i < 8; i++) {
+                        float middle = 0.5f * (inside + outside);
+                        if (solid(middle)) {
+                            inside = middle;
+                        } else {
+                            outside = middle;
+                        }
+                    }
+                    snapped = point + normal * (0.5f * (inside + outside));
+                    return true;
+                }
+            }
+            return false;
         }
 
         bool Field::raycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, glm::vec3& point, glm::vec3& hitNormal, float& distance) const {
@@ -778,7 +814,17 @@ namespace Tomulo {
             }
             const unsigned char* p = reinterpret_cast<const unsigned char*>(data.data()) + sizeof(FileMagic);
             uint32_t fileSeed = get32(p);
-            if (get32(p + 4) != static_cast<uint32_t>(SizeX) || get32(p + 8) != static_cast<uint32_t>(SizeY) || get32(p + 12) != static_cast<uint32_t>(SizeZ)) {
+            // Files from the first, 32 m tall grid (64 voxels, bottom at y = -16.5) still load: the
+            // same places are 48 voxels higher up in this grid.
+            int yShift = 0;
+            if (get32(p + 4) != static_cast<uint32_t>(SizeX) || get32(p + 12) != static_cast<uint32_t>(SizeZ)) {
+                error = path + " has a different terrain size";
+                return false;
+            }
+            const uint32_t fileSizeY = get32(p + 8);
+            if (fileSizeY == 64 && SizeY != 64) {
+                yShift = static_cast<int>(std::lround((-16.5f - OriginY) / VoxelSize));
+            } else if (fileSizeY != static_cast<uint32_t>(SizeY)) {
                 error = path + " has a different terrain size";
                 return false;
             }
@@ -796,6 +842,14 @@ namespace Tomulo {
                 uint32_t voxelIndex = get32(p);
                 uint8_t fill = p[4];
                 uint8_t material = p[5];
+                if (yShift != 0) {
+                    uint32_t layer = static_cast<uint32_t>(SizeX) * SizeZ;
+                    uint32_t oldY = voxelIndex / layer;
+                    if (oldY >= fileSizeY) {
+                        continue;
+                    }
+                    voxelIndex += static_cast<uint32_t>(yShift) * layer;
+                }
                 if (voxelIndex >= VoxelCount || material >= MaterialCount || (fill > 0 && material == Air)) {
                     continue;
                 }

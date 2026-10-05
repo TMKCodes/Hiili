@@ -402,16 +402,18 @@ namespace Tomulo {
         if (object == nullptr) {
             return;
         }
-        // Within reach of the player's eyes (a little extra for movement during the round trip),
-        // and at the ground's surface: no digging behind rock or through objects from afar.
-        glm::vec3 eye = object->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
-        if (glm::distance(eye, request.point) > Terrain::Reach + 0.75f) {
-            reject(player, request.requestId, Building::Result::OutOfReach);
+        // At the ground's surface: no digging behind rock or through objects from afar. The surface
+        // may have moved a little since the client aimed (slumping, its own digs on the way), so
+        // the point slides along the normal onto the surface here, up to 0.75 m.
+        glm::vec3 point;
+        if (!terrain.snapToSurface(request.point, normal, 0.75f, point)) {
+            reject(player, request.requestId, Building::Result::BadRequest);
             return;
         }
-        float density = terrain.sample(request.point);
-        if (density < 0.1f || density > 0.9f) {
-            reject(player, request.requestId, Building::Result::BadRequest);
+        // Within reach of the player's eyes (a little extra for movement during the round trip).
+        glm::vec3 eye = object->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        if (glm::distance(eye, point) > Terrain::Reach + 0.75f) {
+            reject(player, request.requestId, Building::Result::OutOfReach);
             return;
         }
         Terrain::Edit edit;
@@ -422,7 +424,7 @@ namespace Tomulo {
                 reject(player, request.requestId, Building::Result::InventoryFull);
                 return;
             }
-            if (!terrain.dig(tool, request.point, normal, capacityLeft, edit)) {
+            if (!terrain.dig(tool, point, normal, capacityLeft, edit)) {
                 reject(player, request.requestId, Building::Result::WrongTool);
                 return;
             }
@@ -435,7 +437,7 @@ namespace Tomulo {
                 return;
             }
             uint32_t available = player.inventory.units[material];
-            if (available == 0 || !terrain.place(material, Terrain::toolRadius(tool), request.point, normal, available, edit)) {
+            if (available == 0 || !terrain.place(material, Terrain::toolRadius(tool), point, normal, available, edit)) {
                 reject(player, request.requestId, Building::Result::NothingToPlace);
                 return;
             }

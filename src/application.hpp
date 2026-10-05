@@ -61,9 +61,6 @@ namespace Tomulo {
             // CorrectionSeconds, unless it is bigger than SnapDistance, then it jumps.
             static constexpr float CorrectionSeconds = 0.1f;
             static constexpr float SnapDistance = 2.0f;
-            // Holding the left button with a shovel or pickaxe digs again after this many seconds.
-            static constexpr double ShovelSeconds = 0.4;
-            static constexpr double PickaxeSeconds = 0.5;
 
             Application(const ApplicationConfig& config = ApplicationConfig());
             ~Application();
@@ -142,8 +139,19 @@ namespace Tomulo {
             Tomulo::Terrain::Inventory inventory;
             bool offlineTerrainDirty = false;
             double offlineTerrainSaveTime = 0.0;
-            // glfwGetTime() when a held shovel or pickaxe digs again.
+            // glfwGetTime() when a held shovel or pickaxe digs again; a click during the wait is
+            // kept and done then.
             double toolReadyTime = 0.0;
+            bool toolQueued = false;
+            bool toolQueuedPut = false;
+            // A short message above the hotbar (and in the window title), e.g. why a tool did
+            // nothing or what the server refused; glfwGetTime() until it shows.
+            std::string hudMessage;
+            double hudMessageUntil = 0.0;
+            std::vector<uint32_t> glyphIds;
+            std::vector<uint32_t> bagGlyphIds;
+            // The carried counters blink while the bag is full and we try to dig.
+            double counterBlinkUntil = 0.0;
             // Dig feel: camera shake, tool swing, held tool, aim marker, HUD counters.
             double shakeAge = 10.0;
             float shakeStrength = 0.0f;
@@ -203,6 +211,7 @@ namespace Tomulo {
             void bindRenderResources();
             void bindRenderResources(Tomulo::GameObject& object);
             // Model for a name: "primitive:player", "primitive:hud_quad", "primitive:digit_N",
+            // "primitive:glyph_N" (HUD font),
             // "primitive:hand", "primitive:hammer", "primitive:shovel", "primitive:pickaxe" or an OBJ
             // file path.
             Tomulo::Model* resolveModel(const std::string& name);
@@ -247,6 +256,12 @@ namespace Tomulo {
             // Server terrain edit: undo our predictions, apply it, redo the ones still pending.
             void applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event);
             void undoPendingTerrain();
+            // Player physics (prediction) runs on the terrain as the server has it: our digs the
+            // server hasn't confirmed yet are only shown, since the server applies them later and
+            // our prediction must follow its timeline. Takes them out of the field and back in,
+            // without remeshing.
+            void beginConfirmedTerrain();
+            void endConfirmedTerrain();
             void redoPendingTerrain();
             // Offline: the slumping the server does online. Runs every simulation step.
             void terrainStep();
@@ -261,6 +276,9 @@ namespace Tomulo {
             static void itemVisual(const Tomulo::Items::Item& item, std::string& model, std::string& material, glm::vec3& fitScale);
             void saveOfflineWorld();
             void updateTitle();
+            // Shows a short message above the hotbar and in the window title (and prints it);
+            // the same message again just stays longer.
+            void showMessage(const std::string& text, double seconds = 2.5);
             void printStats(double seconds, uint32_t frames, uint64_t steps, uint64_t dropped);
     };
 }

@@ -20,17 +20,18 @@ namespace Tomulo {
         // Meshes are built per chunk of 16 x 16 x 16 voxels (8 m), so an edit rebuilds little.
         constexpr int ChunkVoxels = 16;
         constexpr int ChunksX = 8;
-        constexpr int ChunksY = 4;
+        constexpr int ChunksY = 8;
         constexpr int ChunksZ = 8;
         constexpr int SizeX = ChunksX * ChunkVoxels;
         constexpr int SizeY = ChunksY * ChunkVoxels;
         constexpr int SizeZ = ChunksZ * ChunkVoxels;
         constexpr int ChunkCount = ChunksX * ChunksY * ChunksZ;
         constexpr uint32_t VoxelCount = static_cast<uint32_t>(SizeX) * SizeY * SizeZ;
-        // World position of the grid's minimum corner: 64 x 32 x 64 m around the origin, the flat
-        // spawn area at y = -0.5 (a voxel boundary).
+        // World position of the grid's minimum corner: 64 x 64 x 64 m around the origin, the flat
+        // spawn area at y = -0.5 (a voxel boundary), so there are 40 m to dig down (rock under a
+        // few meters of soil, the bottom voxel layer is unbreakable bedrock) and room for hills.
         constexpr float OriginX = -32.0f;
-        constexpr float OriginY = -16.5f;
+        constexpr float OriginY = -40.5f;
         constexpr float OriginZ = -32.0f;
         constexpr int FullFill = 255;
         // One full voxel is 0.125 m3 = 125 liters = 255 units.
@@ -39,10 +40,32 @@ namespace Tomulo {
         // A rock boulder beside the spawn points (in millimeters) for trying the pickaxe.
         constexpr int32_t BoulderXMm = 4500;
         constexpr int32_t BoulderZMm = 1500;
-        // A player carries at most 2000 liters (16 voxels) of material in total.
-        constexpr uint32_t CarryCapacity = 16 * FullFill;
+
+        // ---- Digging tuning: every gameplay number for digging in one place. Shared, so the
+        // server enforces exactly what the client predicts. ----
+        // A player carries at most 50 m3 (50000 liters, 400 voxels) of material in total.
+        constexpr uint32_t CarryCapacity = 400 * FullFill;
         // How far from the eyes a player can dig or place, in meters.
         constexpr float Reach = 5.5f;
+        // Radius of the sphere one dig or place moves (about half of it is in the ground):
+        // the shovel takes about 0.6-0.9 m3 a scoop (a hole you can drop into), the pickaxe
+        // about 0.2-0.3 m3.
+        constexpr float ShovelRadius = 0.7f;
+        constexpr float PickaxeRadius = 0.5f;
+        // Seconds between scoops while the button is held (clicks queue at the same pace).
+        constexpr double ShovelSeconds = 0.2;
+        constexpr double PickaxeSeconds = 0.3;
+        // Server rate limit for dig and place requests per player: a burst, then this many per
+        // second, above the fastest tool so holding the button never runs into it.
+        constexpr double RequestBurst = 10.0;
+        constexpr double RequestsPerSecond = 8.0;
+        // Voxels slumping may move per simulation step (server, or the client offline).
+        constexpr size_t SlumpBudget = 128;
+        // Steepest slope loose material keeps, as tan(angle) * 255 (neighbors are one voxel
+        // apart): soil about 34 degrees, clay about 50; rock never slumps.
+        constexpr int SoilReposeUnits = 172;
+        constexpr int ClayReposeUnits = 304;
+        // ---- end of digging tuning ----
 
         enum Material : uint8_t {
             Air = 0,
@@ -86,7 +109,7 @@ namespace Tomulo {
         // Name of the dug form: rock comes out as stone.
         const char* carriedName(uint8_t material);
         bool toolWorks(Tool tool, uint8_t material);
-        // Radius of the sphere a tool works on: about 0.25 m3 for the shovel, 0.1 m3 for the pickaxe.
+        // Radius of the sphere a tool works on (ShovelRadius or PickaxeRadius above).
         float toolRadius(Tool tool);
         float unitsToLiters(uint32_t units);
         // Terrain file that goes with a world file: world.txt -> world.terrain (other names get
@@ -143,6 +166,9 @@ namespace Tomulo {
                 // start is inside the ground, the surface above it.
                 float groundHeight(float x, float z, float fromY) const;
                 bool raycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, glm::vec3& point, glm::vec3& normal, float& distance) const;
+                // Moves a point along a unit normal (at most range either way) onto the surface, for
+                // requests aimed at a surface that has since changed a little (slumping, latency).
+                bool snapToSurface(const glm::vec3& point, const glm::vec3& normal, float range, glm::vec3& snapped) const;
                 // Material of the voxel just below the surface at a ray hit.
                 uint8_t materialAt(const glm::vec3& point, const glm::vec3& normal) const;
 

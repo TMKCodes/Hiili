@@ -48,11 +48,11 @@ namespace Tomulo {
             // Build requests (place or remove) per player: a burst of BuildBurst, then BuildRate per second.
             static constexpr double BuildBurst = 8.0;
             static constexpr double BuildRate = 4.0;
-            // Terrain requests (dig or place) per player: a burst of DigBurst, then DigRate per second.
-            static constexpr double DigBurst = 5.0;
-            static constexpr double DigRate = 4.0;
+            // Terrain requests (dig or place) per player: see the digging tuning in terrain.hpp.
+            static constexpr double DigBurst = Terrain::RequestBurst;
+            static constexpr double DigRate = Terrain::RequestsPerSecond;
             // Columns checked for slumping per tick.
-            static constexpr size_t SlumpBudget = 96;
+            static constexpr size_t SlumpBudget = Terrain::SlumpBudget;
             // Inputs waiting to be applied. More than CatchUpThreshold: apply two per tick until the
             // queue is short again (e.g. after a network hiccup delivered a burst). Above
             // MaxQueuedInputs the oldest are dropped.
