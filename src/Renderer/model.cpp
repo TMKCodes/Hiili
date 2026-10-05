@@ -11,31 +11,53 @@ namespace Tomulo {
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
         loadObj(filename, vertices, indices);
-        vertexBuffer = new Tomulo::VertexBuffer(device, commandpool, vertices);
-        indexBuffer = new Tomulo::IndexBuffer(device, commandpool, indices);
+        upload(device, commandpool, vertices, indices);
     }
     Model::Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
-        vertexBuffer = new Tomulo::VertexBuffer(device, commandpool, vertices);
-        indexBuffer = new Tomulo::IndexBuffer(device, commandpool, indices);
+        upload(device, commandpool, vertices, indices);
+    }
+    void Model::upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData) {
+        if (vertexData.empty() || indexData.empty()) {
+            throw std::runtime_error("A model needs at least one vertex and one index!");
+        }
+        vertices = static_cast<uint32_t>(vertexData.size());
+        indices = static_cast<uint32_t>(indexData.size());
+        VkDeviceSize vertexBytes = sizeof(vertexData[0]) * vertexData.size();
+        VkDeviceSize indexBytes = sizeof(indexData[0]) * indexData.size();
+        indexOffset = vertexBytes;
+        VkDeviceSize total = vertexBytes + indexBytes;
+
+        Tomulo::Buffer staging(device, total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        void* data;
+        vkMapMemory(device->logical(), staging.getMemory(), 0, total, 0, &data);
+        memcpy(data, vertexData.data(), static_cast<size_t>(vertexBytes));
+        memcpy(static_cast<char*>(data) + vertexBytes, indexData.data(), static_cast<size_t>(indexBytes));
+        vkUnmapMemory(device->logical(), staging.getMemory());
+
+        buffer = new Tomulo::Buffer(device, total, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        SingleTimeCommands commands(device, commandpool);
+        VkBufferCopy copyRegion{};
+        copyRegion.size = total;
+        vkCmdCopyBuffer(commands.get(), staging.getBuffer(), buffer->getBuffer(), 1, &copyRegion);
+        commands.submit();
     }
     Model::~Model() {
-        delete indexBuffer;
-        delete vertexBuffer;
+        delete buffer;
     }
     void Model::bind(VkCommandBuffer commandBuffer) {
-        VkBuffer vertexBuffers[] = {vertexBuffer->get()};
+        VkBuffer vertexBuffers[] = {buffer->getBuffer()};
         VkDeviceSize offsets[] = {0};
         vkCmdBindVertexBuffers(commandBuffer, 0, 1, vertexBuffers, offsets);
-        vkCmdBindIndexBuffer(commandBuffer, indexBuffer->get(), 0, VK_INDEX_TYPE_UINT32);
+        vkCmdBindIndexBuffer(commandBuffer, buffer->getBuffer(), indexOffset, VK_INDEX_TYPE_UINT32);
     }
     void Model::draw(VkCommandBuffer commandBuffer) {
-        vkCmdDrawIndexed(commandBuffer, indexBuffer->count(), 1, 0, 0, 0);
+        vkCmdDrawIndexed(commandBuffer, indices, 1, 0, 0, 0);
     }
     uint32_t Model::vertexCount() {
-        return vertexBuffer->count();
+        return vertices;
     }
     uint32_t Model::indexCount() {
-        return indexBuffer->count();
+        return indices;
     }
     void Model::loadObj(const std::string& filename, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         tinyobj::attrib_t attrib;

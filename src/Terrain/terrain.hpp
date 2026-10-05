@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
@@ -11,28 +12,32 @@ namespace Tomulo {
     // Voxel terrain shared by the server (authoritative), the client (prediction, meshing) and
     // offline play. No rendering or networking code.
     //
-    // The ground is a grid of 0.5 m voxels. Each voxel stores how full it is (0-255) and of what
-    // material. Material only moves, it is never created or destroyed: digging takes fill out of
+    // The ground is a grid of 0.5 m voxels. The world is 512 x 512 m and 512 m tall, but it is stored
+    // sparsely: a chunk (32 x 32 x 32 voxels) only takes memory once someone changes a voxel in it;
+    // every untouched chunk is generated from the seed when it is read. Each voxel stores how full
+    // it is (0-255) and of what material. Material only moves, it is never created or destroyed: digging takes fill out of
     // voxels into the player's bag, placing puts it back, slumping moves it between voxels. All of
     // that is integer arithmetic, so the server and every client get exactly the same result.
     namespace Terrain {
         constexpr float VoxelSize = 0.5f;
-        // Meshes are built per chunk of 16 x 16 x 16 voxels (8 m), so an edit rebuilds little.
-        constexpr int ChunkVoxels = 16;
-        constexpr int ChunksX = 8;
-        constexpr int ChunksY = 8;
-        constexpr int ChunksZ = 8;
+        // Chunks of 32 x 32 x 32 voxels (16 m): the unit of storage, edits, meshing and streaming.
+        constexpr int ChunkVoxels = 32;
+        constexpr int ChunksX = 32;
+        constexpr int ChunksY = 32;
+        constexpr int ChunksZ = 32;
         constexpr int SizeX = ChunksX * ChunkVoxels;
         constexpr int SizeY = ChunksY * ChunkVoxels;
         constexpr int SizeZ = ChunksZ * ChunkVoxels;
         constexpr int ChunkCount = ChunksX * ChunksY * ChunksZ;
         constexpr uint32_t VoxelCount = static_cast<uint32_t>(SizeX) * SizeY * SizeZ;
-        // World position of the grid's minimum corner: 64 x 64 x 64 m around the origin, the flat
-        // spawn area at y = -0.5 (a voxel boundary), so there are 40 m to dig down (rock under a
-        // few meters of soil, the bottom voxel layer is unbreakable bedrock) and room for hills.
-        constexpr float OriginX = -32.0f;
-        constexpr float OriginY = -40.5f;
-        constexpr float OriginZ = -32.0f;
+        // World position of the grid's minimum corner: 512 x 512 m around the origin and 512 m tall.
+        // The flat build area around spawn is at y = -0.5 (a voxel boundary), so there are 320 m to
+        // dig down (rock under a few meters of soil, the bottom voxel layer is unbreakable bedrock)
+        // and 190 m of room for hills and mountains. Voxel indexes are 32 bit, which is why the grid
+        // stops at 1024 voxels (a billion) per axis.
+        constexpr float OriginX = -256.0f;
+        constexpr float OriginY = -320.5f;
+        constexpr float OriginZ = -256.0f;
         constexpr int FullFill = 255;
         // One full voxel is 0.125 m3 = 125 liters = 255 units.
         constexpr float LitersPerVoxel = 125.0f;
@@ -52,10 +57,10 @@ namespace Tomulo {
         // 0.7-1 m3 of rock.
         constexpr float ShovelRadius = 1.0f;
         constexpr float PickaxeRadius = 0.7f;
-        // Putting material down (right click, or hold the right button still): a dome of about
-        // 2 m3. Dumping (G): a big pile of about 8 m3 of what you carry most of.
-        constexpr float PlaceRadius = 1.0f;
-        constexpr float DumpRadius = 1.6f;
+        // Putting material down (right click, or hold the right button still): a small mound,
+        // a 0.2 m radius (a few liters). Dumping (G): a pile of what you carry most of, a 0.4 m radius.
+        constexpr float PlaceRadius = 0.2f;
+        constexpr float DumpRadius = 0.4f;
         // Seconds between scoops while the button is held (clicks queue at the same pace), between
         // puts while the right button is held still, and between dumps while G is held.
         constexpr double ShovelSeconds = 0.2;
@@ -147,8 +152,11 @@ namespace Tomulo {
         class Field {
             public:
                 explicit Field(uint32_t seed = DefaultSeed);
-                // Regenerates the whole terrain from a seed (integer math only: identical on every
-                // platform and compiler).
+                ~Field();
+                Field(const Field&) = delete;
+                Field& operator=(const Field&) = delete;
+                // Starts over from a seed: drops every edit (integer math only: identical on every
+                // platform and compiler). Instant, nothing is generated until it is read.
                 void generate(uint32_t seed);
                 uint32_t getSeed() const;
 
@@ -156,6 +164,15 @@ namespace Tomulo {
                 static uint32_t index(int x, int y, int z);
                 static void coords(uint32_t index, int& x, int& y, int& z);
                 static int chunkOf(int x, int y, int z);
+                static void chunkCoords(int chunk, int& cx, int& cy, int& cz);
+                // World position of a chunk's center.
+                static glm::vec3 chunkCenter(int chunk);
+                // Could the chunk's mesh have any triangles? False for chunks that are all air or all
+                // ground (not counting walls at the world's sides), so streaming can skip them without
+                // meshing. Always true for a chunk with edits.
+                bool chunkHasSurface(int chunk) const;
+                // Chunks that hold edits (and so memory).
+                size_t editedChunkCount() const;
                 // World position of a voxel's center.
                 static glm::vec3 voxelCenter(int x, int y, int z);
                 // Voxel at grid coordinates. Outside: below the grid is rock, above it air, beyond
@@ -202,8 +219,6 @@ namespace Tomulo {
 
                 // Every voxel that differs from the generated terrain.
                 std::vector<VoxelChange> modified() const;
-                // Total fill units of a material in the whole grid (conservation checks).
-                uint64_t totalUnits(uint8_t material) const;
 
                 // Terrain file: binary, the seed plus the modified voxels. Written to path + ".tmp"
                 // first, then replacing the file. A missing file loads nothing and returns true;
@@ -212,15 +227,24 @@ namespace Tomulo {
                 bool load(const std::string& path, std::string& error, size_t* loaded = nullptr);
             private:
                 uint32_t seed = DefaultSeed;
-                std::vector<Voxel> voxels;
-                // Per column: generated surface, rock top and clay band, in millimeters.
-                std::vector<int32_t> surfaceMm;
-                std::vector<int32_t> rockMm;
-                std::vector<int32_t> clayTopMm;
-                std::vector<int32_t> clayBottomMm;
+                struct Chunk;
+                struct Tile;
+                // Voxels of the chunks that were edited; the others are null and read as generated.
+                std::vector<std::unique_ptr<Chunk>> chunks;
+                // Generated surface of every 32 x 32 columns, made when first needed.
+                mutable std::vector<std::unique_ptr<Tile>> tiles;
+                mutable const Tile* lastTile = nullptr;
+                mutable int lastTileX = -1;
+                mutable int lastTileZ = -1;
                 std::vector<uint8_t> columnMarked;
                 std::deque<uint32_t> markedColumns;
+                const Tile& tileAt(int tileX, int tileZ) const;
                 Voxel generated(int x, int y, int z) const;
+                // Voxel by grid coordinates / index, which must be inside the grid.
+                Voxel read(int x, int y, int z) const;
+                Voxel readIndex(uint32_t index) const;
+                void write(uint32_t index, Voxel voxel);
+                Chunk& materialize(int chunk);
                 void markColumn(int x, int z);
                 int topVoxel(int x, int z) const;
                 bool settleColumn(int x, int z, Edit& edit);

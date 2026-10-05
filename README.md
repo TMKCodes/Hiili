@@ -137,7 +137,7 @@ at the same time.
 | 1-7, mouse wheel | Select a hotbar slot |
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand or hammer highlights the placed object they would remove (orange) |
 | R / Shift+R | Rotate the piece 15 degrees / back |
-| G (hold) | With the shovel or pickaxe: dump a big pile (about 8 m3) of what you carry most of where you aim (or 2 m in front of you), again every 0.3 s |
+| G (hold) | With the shovel or pickaxe: dump a small pile (0.4 m radius) of what you carry most of where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
 | X or Delete | Remove the placed object you aim at, whatever you hold |
 | Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead; with the shovel or pickaxe, holding it still puts material down again and again |
@@ -153,9 +153,9 @@ what you dig goes into your bag, what you put back comes out of it. Above the ho
 how many liters of soil, clay and stone you carry and, above them, the bag line (`BAG 1234 / 100000
 L`; also in the window title). You carry at most 100 m3 (100000 liters) in total, about 40 scoops,
 so dig, dump it somewhere else, dig again. Hold the left button with the shovel (slot 6) to dig a
-scoop every 0.2 s (soil and clay, about 2-3 m3 each, a 1 m radius bite). Right click puts about 2 m3
+scoop every 0.2 s (soil and clay, about 2-3 m3 each, a 1 m radius bite). Right click puts a small mound (0.2 m radius)
 of soil back where you aim (hold the right button still to keep putting, every 0.15 s), and holding G
-dumps about 8 m3 at a time of what you carry most of: a 100 m3 bag is empty in about 4 seconds. Rock is too hard for the shovel: it lies 0.7-2.7 m under the
+dumps a small pile (0.4 m radius) at a time of what you carry most of. Rock is too hard for the shovel: it lies 0.7-2.7 m under the
 soil, on the hills, in the boulder next to the spawn points and all the way down. The pickaxe
 (slot 7) breaks rock, and anything else too, in smaller bites (0.7 m radius) every 0.3 s. You can dig about 40 m
 down: look down (hold the right button and drag), keep digging and step into the hole. Clicking

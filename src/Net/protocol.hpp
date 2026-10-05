@@ -151,7 +151,7 @@ namespace Tomulo {
         struct TerrainRequestMessage {
             static constexpr uint8_t Dig = 0;
             static constexpr uint8_t Place = 1;
-            // Puts a big pile (DumpRadius) of any carried material, with either tool.
+            // Puts a pile (DumpRadius) of any carried material, with either tool.
             static constexpr uint8_t Dump = 2;
             uint32_t requestId = 0;
             uint8_t action = Dig;

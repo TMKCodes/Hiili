@@ -132,9 +132,11 @@ namespace Tomulo {
         }
         bindRenderResources();
         auto start = std::chrono::steady_clock::now();
-        terrainView->rebuild(terrain);
+        // The first view around the spawn area is built before the first frame; the rest streams
+        // in as the camera moves.
+        terrainView->rebuild(terrain, glm::vec3(0.0f, terrain.groundHeight(0.0f, 7.0f, 20.0f), 7.0f), -1.0);
         terrainView->resetStats();
-        std::cout << std::fixed << std::setprecision(1) << "Terrain meshed: " << Tomulo::Terrain::ChunkCount << " chunks in "
+        std::cout << std::fixed << std::setprecision(1) << "Terrain meshed: " << terrainView->loadedChunks() << " chunks around spawn in "
                   << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms" << std::endl;
         std::cout.unsetf(std::ios::floatfield);
         std::cout.precision(6);
@@ -272,7 +274,7 @@ namespace Tomulo {
             updateInteraction();
             // Edits from the server, our own digs and slumping all just marked chunks; rebuild them
             // once per frame.
-            terrainView->rebuild(terrain);
+            terrainView->rebuild(terrain, camera->getPosition());
             // The shake moves the camera for this frame only; the HUD is placed after it, so it
             // stays steady on screen.
             glm::vec3 shake = updateFeel(frameSeconds);
@@ -764,7 +766,7 @@ namespace Tomulo {
             marker->visible = true;
         }
         // Shovel and pickaxe work at their own pace: holding the left button digs, a right click or
-        // holding the right button still puts material down, holding G dumps big piles, and a
+        // holding the right button still puts material down, holding G dumps small piles, and a
         // click while the tool is still busy is done as soon as it's ready. Refused tries wait
         // too, so they don't repeat every frame.
         double now = glfwGetTime();

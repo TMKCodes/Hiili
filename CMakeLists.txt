@@ -17,6 +17,11 @@ endif()
 
 project(${NAME} VERSION 0.23.0)
 
+# Optimized unless asked otherwise: terrain meshing and generation are far too slow without it.
+if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 # OFF builds only the headless TomuloServer (plus the shared code and ENet), so a server machine
 # needs neither the Vulkan SDK nor GLFW: cmake -S . -B build-server -DTOMULO_BUILD_CLIENT=OFF
 option(TOMULO_BUILD_CLIENT "Build the Vulkan client (needs the Vulkan SDK and GLFW)" ON)
