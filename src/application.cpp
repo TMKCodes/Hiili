@@ -403,7 +403,8 @@ namespace Tomulo {
                 const glm::vec3 eye = camera->getPosition();
                 const bool roofed = terrain.raycast(eye + glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 40.0f, hitPoint, hitNormal, hitDistance);
                 const float target = roofed ? 1.0f : 0.0f;
-                const float step = static_cast<float>(std::min(frameSeconds, 0.1)) * 2.5f;
+                // Like eyes getting used to the dark (slowly, about 2 s) and to the light (about 1 s).
+                const float step = static_cast<float>(std::min(frameSeconds, 0.1)) * (target > undergroundAmount ? 0.45f : 0.9f);
                 undergroundAmount += std::clamp(target - undergroundAmount, -step, step);
                 renderer->setUnderground(undergroundAmount);
             }
