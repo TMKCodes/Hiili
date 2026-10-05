@@ -764,12 +764,14 @@ namespace Tomulo {
             // water, the arms crawl and the legs kick.
             const float waterTop = terrain.waterTopAt(position.x, position.y + 0.1f, position.z);
             const bool swimming = waterTop - position.y > Tomulo::World::SwimDepth;
-            rig.swim += ((swimming ? 1.0f : 0.0f) - rig.swim) * std::min(1.0f, dt * 6.0f);
+            rig.swim += ((swimming ? 1.0f : 0.0f) - rig.swim) * std::min(1.0f, dt * 3.0f);
             if (rig.swim < 0.001f) {
                 rig.swim = 0.0f;
             }
             const float swimming01 = rig.swim;
-            rig.swimPhase += dt * 2.0f * pi * (0.6f + 0.45f * std::min(rig.speed / 2.0f, 1.5f)) * (swimming ? 1.0f : 0.0f);
+            // How much it swims along (a stroke) as against floating still (paddling), smoothed.
+            rig.swimMove += (std::clamp(rig.speed / 1.4f, 0.0f, 1.0f) - rig.swimMove) * std::min(1.0f, dt * 2.5f);
+            rig.swimPhase += dt * 2.0f * pi * (0.3f + 0.45f * rig.swimMove) * (swimming ? 1.0f : 0.0f);
             if (rig.swimPhase > 2000.0f * pi) {
                 rig.swimPhase = std::fmod(rig.swimPhase, 2.0f * pi);
             }
@@ -796,11 +798,19 @@ namespace Tomulo {
             legR = glm::mix(legR, legRAir, air);
             // Swimming (front crawl): the arms turn over one after the other, the legs flutter behind; standing
             // still in the water they paddle slowly.
-            const float strokeSize = 0.45f + 0.55f * std::min(rig.speed / 1.6f, 1.0f);
             const float swimDegrees = glm::degrees(rig.swimPhase);
-            // Forward and into the water, down, back, then up and over (a stroke turns the arm against the sign of the swing).
-            float armLSwim = -swimDegrees * (0.35f + 0.65f * strokeSize) + 20.0f;
-            float armRSwim = armLSwim + 180.0f;
+            auto wrap = [](float degrees) { return std::fmod(degrees + 540.0f, 360.0f) - 180.0f; };
+            // Along: forward and into the water, down, back, then up and over (the arm turns against the sign of the
+            // swing), the other arm half a turn behind. Floating still: a slow paddle, not a turn. (Angles are wrapped
+            // to -180..180, so blending in and out of the pose never spins the arms through many turns.)
+            float armLStroke = wrap(-swimDegrees + 20.0f);
+            float armRStroke = wrap(-swimDegrees + 200.0f);
+            float armLPaddle = 28.0f * std::sin(rig.swimPhase * 1.6f);
+            float armRPaddle = 28.0f * std::sin(rig.swimPhase * 1.6f + pi);
+            // The full stroke only once the body is in the water pose: no big sweep while it lies down or gets up.
+            const float strokeAmount = rig.swimMove * swimming01 * swimming01;
+            float armLSwim = glm::mix(armLPaddle, armLStroke, strokeAmount);
+            float armRSwim = glm::mix(armRPaddle, armRStroke, strokeAmount);
             float legLSwim = 20.0f * std::sin(rig.swimPhase * 3.0f);
             float legRSwim = -20.0f * std::sin(rig.swimPhase * 3.0f);
             armL = glm::mix(armL, armLSwim, swimming01);
