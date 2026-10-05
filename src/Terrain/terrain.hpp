@@ -79,6 +79,11 @@ namespace Tomulo {
         constexpr double ShovelSeconds = 0.2;
         constexpr double PickaxeSeconds = 0.3;
         constexpr double PlaceSeconds = 0.15;
+        // Water voxels the flow looks at per simulation step.
+        constexpr size_t FlowBudget = 600;
+        // Water spreads sideways only to a neighbour at least this many units (of 255 to a voxel) lower: a puddle
+        // keeps a film of about that depth instead of spreading forever.
+        constexpr int FlowSlack = 10;
         constexpr double DumpSeconds = 0.3;
         // How far the server slides an aimed point along the normal onto the surface (the surface
         // moves by up to a tool radius per dig while a request is on its way).
@@ -99,9 +104,12 @@ namespace Tomulo {
             Air = 0,
             Soil = 1,
             Clay = 2,
-            Rock = 3
+            Rock = 3,
+            // Poured water: it flows (Field::flow), is not solid (Field::get shows it as air) and is carried and
+            // put down like the other materials.
+            Water = 4
         };
-        constexpr int MaterialCount = 4;
+        constexpr int MaterialCount = 5;
         enum class Tool : uint8_t {
             Shovel = 1,
             Pickaxe = 2
@@ -111,7 +119,9 @@ namespace Tomulo {
             Place = 1,
             Slump = 2,
             // Late join: the server sends every voxel that differs from the generated terrain.
-            Sync = 3
+            Sync = 3,
+            // Water running (Field::flow): only water voxels change.
+            Flow = 4
         };
 
         struct Voxel {
@@ -188,6 +198,21 @@ namespace Tomulo {
                 // The generated ground (before edits) of a column of voxels, in millimeters: the surface and the
                 // top of the rock under it. False outside the grid.
                 bool columnAt(int x, int z, int32_t& surfaceMm, int32_t& rockMm) const;
+                // The voxel as it is stored, water included (get() shows water as air: the ground is what is solid).
+                Voxel getRaw(int x, int y, int z) const;
+                // Water running: the server (and an offline game) turn it on. Then water voxels that can move
+                // (down, then sideways to lower neighbours) are kept in a queue that flow() works through.
+                void setWaterFlow(bool on);
+                // Moves water: up to budget voxels from the queue, each down or sideways. Fills edit (kind Flow).
+                bool flow(size_t budget, Edit& edit);
+                // Puts every poured water voxel in the queue (after loading a terrain file).
+                void wakeAllWater();
+                size_t activeWater() const;
+                // Is the chunk one with edits (only those can hold poured water)?
+                bool isEdited(int chunk) const;
+                // The surface of the water at the point (x, y, z) if the point is under water (a lake or poured
+                // water), else a very low number (-1e9).
+                float waterTopAt(float x, float y, float z) const;
                 // The height of the water surface over (x, z) in meters, or a very low number (-1e9) where the
                 // generated ground there is above the water level (no lake).
                 float waterLevelAt(float x, float z) const;
@@ -317,6 +342,12 @@ namespace Tomulo {
                 void write(VoxelIndex index, Voxel voxel);
                 Chunk& materialize(int chunk);
                 void markColumn(int x, int z);
+                bool waterFlow = false;
+                std::deque<VoxelIndex> waterQueue;
+                std::unordered_set<VoxelIndex> waterQueued;
+                void wakeWater(VoxelIndex index);
+                // Puts the water voxels at and around index in the queue (something next to them changed).
+                void wakeAround(VoxelIndex index);
                 int topVoxel(int x, int z) const;
                 bool settleColumn(int x, int z, Edit& edit);
                 void change(VoxelIndex index, Voxel voxel, Edit& edit);
@@ -331,6 +362,9 @@ namespace Tomulo {
             glm::vec3 normal;
         };
         void buildChunkMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
+        // The poured water of one chunk as blocks (a column of water per voxel, as high as its fill; only the faces
+        // that show). Their vertex colour marks them as water for shader.frag. Empty when the chunk has none.
+        void buildWaterMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
         // Chunks whose mesh depends on a voxel (its own and neighbors across a chunk border).
         void chunksTouching(VoxelIndex voxelIndex, std::vector<int>& chunks);
     }

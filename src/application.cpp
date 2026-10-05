@@ -175,6 +175,11 @@ namespace Tomulo {
                 offlineTerrainDirty = true;
             }
         }
+        // Poured water runs here only offline; online the server does it and sends the result.
+        terrain.setWaterFlow(net == nullptr);
+        if (!net) {
+            terrain.wakeAllWater();
+        }
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
@@ -508,6 +513,7 @@ namespace Tomulo {
         // The terrain and what we carried were the server's too.
         pendingTerrain.clear();
         terrain.generate(Tomulo::Terrain::DefaultSeed);
+        terrain.setWaterFlow(true);
         terrainView->markAll();
         inventory = Tomulo::Terrain::Inventory();
         delete net;
@@ -1106,7 +1112,7 @@ namespace Tomulo {
         glm::vec3 origin, direction;
         Tomulo::Building::RayHit hit;
         bool aiming = aimRay(origin, direction);
-        bool hasHit = aiming && Tomulo::Building::raycast(*scene, origin, direction, Tomulo::Building::MaxReach, hit, ghostSceneId, &terrain);
+        bool hasHit = aiming && toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, Tomulo::Items::digs(item));
         // Items that remove highlight what they would remove.
         bool removes = Tomulo::Items::removesWithLeftClick(item) || Tomulo::Items::removesWithRightClick(item);
         setHovered(hasHit && removes ? hit.sceneId : 0);
@@ -1151,7 +1157,7 @@ namespace Tomulo {
         if (digging && hasHit && hit.terrain) {
             Tomulo::Terrain::Tool tool = item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::Tool::Pickaxe : Tomulo::Terrain::Tool::Shovel;
             bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
-            bool works = Tomulo::Terrain::toolWorks(tool, terrain.materialAt(hit.point, hit.normal)) && carried().total() < Tomulo::Terrain::CarryCapacity;
+            bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Shovel : Tomulo::Terrain::toolWorks(tool, terrain.materialAt(hit.point, hit.normal))) && carried().total() < Tomulo::Terrain::CarryCapacity;
             marker->material = renderer->getAssets()->loadMaterial(inReach && works ? GhostValidMaterial : GhostInvalidMaterial);
             marker->transform = Tomulo::Transform(hit.point, glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(inReach ? 0.14f : 0.09f));
             marker->snap();
@@ -1187,7 +1193,7 @@ namespace Tomulo {
                 // Holding the right button still: the view is captured, aim where it went down.
                 glm::vec3 holdOrigin, holdDirection;
                 useHasHit = rayThrough(stillX, stillY, holdOrigin, holdDirection)
-                            && Tomulo::Building::raycast(*scene, holdOrigin, holdDirection, Tomulo::Building::MaxReach, useHit, ghostSceneId, &terrain);
+                            && toolRaycast(holdOrigin, holdDirection, Tomulo::Building::MaxReach, useHit, true);
             }
             uint8_t action = wantDig ? Net::TerrainRequestMessage::Dig : (putHeld || queuedPut) ? Net::TerrainRequestMessage::Place : Net::TerrainRequestMessage::Dump;
             if (action == Net::TerrainRequestMessage::Dump && !(useHasHit && useHit.terrain)) {
@@ -1230,6 +1236,33 @@ namespace Tomulo {
         }
     }
 
+    bool Application::toolRaycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit, bool digging) {
+        bool found = Tomulo::Building::raycast(*scene, origin, direction, maxDistance, hit, ghostSceneId, &terrain);
+        if (!digging || terrain.waterTopAt(origin.x, origin.y, origin.z) > -1.0e8f) {
+            return found;
+        }
+        // March until the ray enters water before it reaches the ground (or an object).
+        const float limit = found ? hit.distance : maxDistance;
+        for (float t = 0.15f; t < limit; t += 0.15f) {
+            glm::vec3 p = origin + direction * t;
+            float top = terrain.waterTopAt(p.x, p.y, p.z);
+            if (top > -1.0e8f && p.y < top) {
+                // The surface where the ray went in (it came from above, or from the side of poured water).
+                glm::vec3 point = p;
+                if (direction.y < -1e-4f) {
+                    float entry = (top - origin.y) / direction.y;
+                    if (entry > 0.0f && entry <= t) {
+                        point = origin + direction * entry;
+                    }
+                }
+                point.y = top;
+                hit = Tomulo::Building::RayHit{0, true, point, glm::vec3(0.0f, 1.0f, 0.0f), glm::distance(origin, point), true};
+                return true;
+            }
+        }
+        return found;
+    }
+
     void Application::useItem(const glm::vec3& origin, const glm::vec3& direction, bool secondary) {
         const Tomulo::Items::Item& item = hotbar.selected();
         if (Tomulo::Items::chops(item)) {
@@ -1239,7 +1272,7 @@ namespace Tomulo {
             return;
         }
         Tomulo::Building::RayHit hit;
-        if (!Tomulo::Building::raycast(*scene, origin, direction, Tomulo::Building::MaxReach, hit, ghostSceneId, &terrain)) {
+        if (!toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, Tomulo::Items::digs(item))) {
             return;
         }
         if (Tomulo::Items::digs(item)) {
@@ -1436,7 +1469,7 @@ namespace Tomulo {
             hudSlots.push_back(slot);
         }
         // Carried material: an icon and up to five digits plus "L" per material.
-        for (uint8_t material : {static_cast<uint8_t>(Tomulo::Terrain::Soil), static_cast<uint8_t>(Tomulo::Terrain::Clay), static_cast<uint8_t>(Tomulo::Terrain::Rock), WoodCounter}) {
+        for (uint8_t material : {static_cast<uint8_t>(Tomulo::Terrain::Soil), static_cast<uint8_t>(Tomulo::Terrain::Clay), static_cast<uint8_t>(Tomulo::Terrain::Rock), static_cast<uint8_t>(Tomulo::Terrain::Water), WoodCounter}) {
             HudCounter counter;
             counter.material = material;
             Tomulo::GameObject& icon = scene->addObject("hud:material", nullptr, nullptr);
@@ -1912,7 +1945,11 @@ namespace Tomulo {
         bool ours = message.requestId != 0 && message.playerId == net->getPlayerId();
         undoPendingTerrain();
         terrain.apply(message.changes);
-        terrainView->markVoxels(message.changes);
+        if (message.kind == static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow)) {
+            terrainView->markWaterVoxels(message.changes);
+        } else {
+            terrainView->markVoxels(message.changes);
+        }
         if (ours) {
             auto found = std::find_if(pendingTerrain.begin(), pendingTerrain.end(), [&](const PendingTerrainEdit& pending) { return pending.requestId == message.requestId; });
             if (found != pendingTerrain.end()) {
@@ -1996,6 +2033,11 @@ namespace Tomulo {
             terrainView->markVoxels(edit.changes);
             offlineTerrainDirty = true;
             fellTreesAfter(edit);
+        }
+        // Poured water runs.
+        if (terrain.flow(Tomulo::Terrain::FlowBudget, edit)) {
+            terrainView->markWaterVoxels(edit.changes);
+            offlineTerrainDirty = true;
         }
     }
 

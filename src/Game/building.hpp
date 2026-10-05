@@ -148,6 +148,8 @@ namespace Tomulo {
             glm::vec3 point = glm::vec3(0.0f);
             glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
             float distance = 0.0f;
+            // The hit is the surface of water (a lake or poured water): terrain is also true, for the digging tools.
+            bool water = false;
         };
         // Casts a ray against the terrain (or without one, a ground plane at GroundHeight) and every
         // box shaped object (the cube model), skipping ignoreSceneId (e.g. the build preview) and

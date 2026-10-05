@@ -315,6 +315,8 @@ namespace Tomulo {
             bool useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t action);
             // Where reach is measured from: our player's eyes, or the camera without a player.
             glm::vec3 reachOrigin();
+            // Building::raycast, but with a digging tool the surface of water is hit too (to scoop and to pour).
+            bool toolRaycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit, bool digging);
             // Server terrain edit: undo our predictions, apply it, redo the ones still pending.
             void applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event);
             void undoPendingTerrain();

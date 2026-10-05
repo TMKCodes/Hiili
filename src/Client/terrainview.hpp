@@ -42,6 +42,8 @@ namespace Tomulo {
             // Rebuilds every loaded chunk and looks again at which ones to load.
             void markAll();
             void markVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes);
+            // Water voxels changed (poured water running): only the water of the chunks around them is built again.
+            void markWaterVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes);
             // Streams chunks around center: rebuilds changed ones, loads missing ones nearest first
             // and unloads the far ones. Stops after budgetMs of meshing (but always builds at
             // least one chunk if there is work); a negative budget builds everything. Returns how
@@ -68,6 +70,10 @@ namespace Tomulo {
                 uint32_t objectId = 0;
                 Tomulo::Model* model = nullptr;
                 bool dirty = true;
+                // The poured water of the chunk (a separate, transparent object), and whether it must be built again.
+                uint32_t waterObjectId = 0;
+                Tomulo::Model* waterModel = nullptr;
+                bool waterDirty = true;
             };
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
@@ -110,5 +116,6 @@ namespace Tomulo {
             void scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz);
             void build(const Tomulo::Terrain::Field& field, int chunk, double& meshMs, double& uploadMs);
             void unload(std::unordered_map<int, Loaded>::iterator it);
+            void buildWater(const Tomulo::Terrain::Field& field, int chunk, Loaded& entry);
     };
 }

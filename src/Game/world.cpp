@@ -253,10 +253,13 @@ namespace Tomulo {
             glm::vec3 target = start;
             // Water: wading (feet in it) is a little slower, swimming (feet deeper than SwimDepth) is half the speed
             // and floats: no ground to jump from, the jump key swims up.
-            const float waterLevel = terrain != nullptr ? terrain->waterLevelAt(start.x, start.z) : -1.0e9f;
+            const float waterLevel = terrain != nullptr ? terrain->waterTopAt(start.x, start.y + 0.1f, start.z) : -1.0e9f;
             const float waterDepth = waterLevel - start.y;
             const bool swimming = waterDepth > SwimDepth;
             const float speed = PlayerSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f);
+            // Out of the water: swimming (or wading) up onto a bank takes a higher step than walking, as high as the
+            // water is deep and a little more.
+            const float stepUp = waterDepth > 0.0f ? std::max(MaxStepUp, std::min(waterDepth + 0.6f, 2.2f)) : MaxStepUp;
             if (glm::dot(direction, direction) >= 1e-6f) {
                 direction = glm::normalize(direction);
                 target += direction * speed * deltaTime;
@@ -314,8 +317,8 @@ namespace Tomulo {
                     }
                     // A step up (only from the ground): the body must fit at the raised spot and
                     // there must be room above the player to rise.
-                    glm::vec3 raised = next + glm::vec3(0.0f, MaxStepUp, 0.0f);
-                    if (grounded && bodyFree(world, raised, 0.0f) && bodyFree(world, start + glm::vec3(0.0f, MaxStepUp, 0.0f), 0.0f)) {
+                    glm::vec3 raised = next + glm::vec3(0.0f, stepUp, 0.0f);
+                    if ((grounded || swimming) && bodyFree(world, raised, 0.0f) && bodyFree(world, start + glm::vec3(0.0f, stepUp, 0.0f), 0.0f)) {
                         moved = raised;
                         stepped = true;
                         break;
@@ -333,7 +336,7 @@ namespace Tomulo {
             }
             if (grounded || stepped) {
                 // On the ground: settle onto it (down a slope or onto the step just climbed).
-                float drop = stepped ? MaxStepUp + MaxStepDown : MaxStepDown;
+                float drop = stepped ? stepUp + MaxStepDown : MaxStepDown;
                 float hit = sweepVertical(world, moved, -drop);
                 if (hit > -drop) {
                     moved.y += hit;

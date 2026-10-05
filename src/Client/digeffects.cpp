@@ -11,6 +11,7 @@ namespace Tomulo {
         switch (material) {
             case Tomulo::Terrain::Clay: return "textures/mat_clay.png";
             case Tomulo::Terrain::Rock: return "textures/mat_rock.png";
+            case Tomulo::Terrain::Water: return "textures/mat_water.png";
             default: return "textures/mat_soil.png";
         }
     }

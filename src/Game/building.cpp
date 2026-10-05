@@ -327,6 +327,21 @@ namespace Tomulo {
                         continue;
                     }
                     inventories[name] = inventory;
+                } else if (keyword == "water") {
+                    // Water a player carries (a line of its own, so older files and programs read the rest).
+                    uint32_t units = 0;
+                    in >> units;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty()) {
+                        continue;
+                    }
+                    Tomulo::Terrain::Inventory& inventory = inventories[name];
+                    if (inventory.total() + units <= Tomulo::Terrain::CarryCapacity) {
+                        inventory.units[Tomulo::Terrain::Water] = units;
+                    }
                 } else if (keyword == "player") {
                     glm::vec3 position;
                     in >> position.x >> position.y >> position.z;
@@ -381,6 +396,9 @@ namespace Tomulo {
                     if (inventory.total() > 0 || inventory.wood > 0) {
                         file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
                              << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.wood << " " << entry.first << "\n";
+                        if (inventory.units[Tomulo::Terrain::Water] > 0) {
+                            file << "water " << inventory.units[Tomulo::Terrain::Water] << " " << entry.first << "\n";
+                        }
                     }
                 }
                 for (const auto& entry : positions) {

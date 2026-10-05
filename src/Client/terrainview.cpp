@@ -268,6 +268,12 @@ namespace Tomulo {
             assets->retireModel(it->second.model);
         }
         scene->removeObject(it->second.objectId);
+        if (it->second.waterModel != nullptr) {
+            assets->retireModel(it->second.waterModel);
+        }
+        if (it->second.waterObjectId != 0) {
+            scene->removeObject(it->second.waterObjectId);
+        }
         {
             int cx, cy, cz;
             Tomulo::Terrain::Field::chunkCoords(it->first, cx, cy, cz);
@@ -369,9 +375,57 @@ namespace Tomulo {
         }
         object->model = entry.model;
         object->visible = entry.model != nullptr;
+        buildWater(field, chunk, entry);
         auto uploaded = Clock::now();
         meshMs += std::chrono::duration<double, std::milli>(meshed - start).count();
         uploadMs += std::chrono::duration<double, std::milli>(uploaded - meshed).count();
+    }
+
+    // The poured water of a chunk: blocks as high as the water, drawn blended (see Terrain::buildWaterMesh).
+    void TerrainView::buildWater(const Tomulo::Terrain::Field& field, int chunk, Loaded& entry) {
+        entry.waterDirty = false;
+        std::vector<Tomulo::Terrain::MeshVertex> source;
+        std::vector<uint32_t> waterIndices;
+        Tomulo::Terrain::buildWaterMesh(field, chunk, source, waterIndices);
+        if (entry.waterModel != nullptr) {
+            assets->retireModel(entry.waterModel);
+            entry.waterModel = nullptr;
+        }
+        Tomulo::GameObject* object = entry.waterObjectId != 0 ? scene->findById(entry.waterObjectId) : nullptr;
+        if (!waterIndices.empty()) {
+            std::vector<Tomulo::Vertex> waterVertices(source.size());
+            for (size_t i = 0; i < source.size(); i++) {
+                waterVertices[i] = Tomulo::Vertex{source[i].position, source[i].color, source[i].uv, source[i].normal};
+            }
+            entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
+            if (object == nullptr) {
+                object = &scene->addObject("water:" + std::to_string(chunk), nullptr, material);
+                object->materialName = Material;
+                object->solid = false;
+                object->transparent = true;
+                entry.waterObjectId = object->id;
+            }
+        }
+        if (object != nullptr) {
+            object->model = entry.waterModel;
+            object->visible = entry.waterModel != nullptr;
+        }
+    }
+
+    void TerrainView::markWaterVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes) {
+        for (const Tomulo::Terrain::VoxelChange& change : changes) {
+            touched.clear();
+            Tomulo::Terrain::chunksTouching(change.index, touched);
+            for (int chunk : touched) {
+                auto found = loaded.find(chunk);
+                if (found != loaded.end()) {
+                    found->second.waterDirty = true;
+                } else {
+                    // Water in a chunk that was not drawn (it had no ground, and now has water): look again.
+                    rescan = true;
+                }
+            }
+        }
     }
 
     int TerrainView::rebuild(const Tomulo::Terrain::Field& field, const glm::vec3& center, double budgetMs) {
@@ -402,6 +456,16 @@ namespace Tomulo {
         for (int chunk : dirty) {
             build(field, chunk, meshMs, uploadMs);
             built++;
+        }
+        // Running water: rebuild the water of changed chunks (cheap: only blocks of water), a few per frame.
+        {
+            int waterBuilt = 0;
+            for (auto& entry : loaded) {
+                if (entry.second.waterDirty && !entry.second.dirty && waterBuilt < 6) {
+                    buildWater(field, entry.first, entry.second);
+                    waterBuilt++;
+                }
+            }
         }
         while (!waiting.empty() && !outOfTime()) {
             int chunk = waiting.back();

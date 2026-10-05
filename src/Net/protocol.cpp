@@ -406,7 +406,7 @@ namespace Tomulo {
                 change.material = r.u8();
                 if (change.index >= Tomulo::Terrain::VoxelCount || change.material >= Tomulo::Terrain::MaterialCount) return false;
             }
-            return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Sync);
+            return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow);
         }
         std::vector<uint8_t> encode(const ChopRequestMessage& message) {
             Writer w = begin(MessageType::ChopRequest);
@@ -456,6 +456,7 @@ namespace Tomulo {
             w.u32(message.inventory.units[Tomulo::Terrain::Soil]);
             w.u32(message.inventory.units[Tomulo::Terrain::Clay]);
             w.u32(message.inventory.units[Tomulo::Terrain::Rock]);
+            w.u32(message.inventory.units[Tomulo::Terrain::Water]);
             w.u32(message.inventory.wood);
             return w.data();
         }
@@ -466,6 +467,7 @@ namespace Tomulo {
             message.inventory.units[Tomulo::Terrain::Soil] = r.u32();
             message.inventory.units[Tomulo::Terrain::Clay] = r.u32();
             message.inventory.units[Tomulo::Terrain::Rock] = r.u32();
+            message.inventory.units[Tomulo::Terrain::Water] = r.u32();
             message.inventory.wood = r.u32();
             return finish(r);
         }

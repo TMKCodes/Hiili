@@ -51,6 +51,7 @@ namespace {
         }
         Tomulo::World::build(scene);
         world.setTerrain(&terrain);
+        terrain.setWaterFlow(true);
         if (this->config.requireAccounts) {
             accounts = Accounts(this->config.accountsPath);
             std::string accountsError;
@@ -87,6 +88,8 @@ namespace {
                 std::cout << "[server] " << terrainPath << " was made with seed " << terrain.getSeed() << ", keeping it (--seed " << config.terrainSeed << " ignored)" << std::endl;
             }
             std::cout << "[server] terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
+            terrain.setWaterFlow(true);
+            terrain.wakeAllWater();
             // Trees whose ground was dug away before they could fall are gone.
             size_t fallen = Terrain::Trees::fellInEditedGround(terrain);
             if (fallen > 0) {
@@ -504,6 +507,12 @@ namespace {
             fellTrees(slump);
             terrainDirty = true;
             slumpEdits++;
+        }
+        // Poured water runs downhill and spreads.
+        Terrain::Edit flow;
+        if (terrain.flow(Terrain::FlowBudget, flow)) {
+            broadcastTerrainEdit(flow, 0, 0);
+            terrainDirty = true;
         }
     }
 

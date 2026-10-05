@@ -418,6 +418,7 @@ namespace Tomulo {
                 case Soil: return "soil";
                 case Clay: return "clay";
                 case Rock: return "rock";
+                case Water: return "water";
             }
             return "unknown";
         }
@@ -426,7 +427,7 @@ namespace Tomulo {
         }
         bool toolWorks(Tool tool, uint8_t material) {
             switch (tool) {
-                case Tool::Shovel: return material == Soil || material == Clay;
+                case Tool::Shovel: return material == Soil || material == Clay || material == Water;
                 // The pickaxe breaks anything, only in smaller bites than the shovel.
                 case Tool::Pickaxe: return material == Rock || material == Clay || material == Soil;
             }
@@ -481,6 +482,8 @@ namespace Tomulo {
             lastTileX = lastTileZ = -1;
             markedSet.clear();
             markedColumns.clear();
+            waterQueue.clear();
+            waterQueued.clear();
             felledTrees.clear();
             felledCells.clear();
             dungeons.clear();
@@ -816,6 +819,11 @@ namespace Tomulo {
             return glm::vec3(OriginX + (x + 0.5f) * VoxelSize, OriginY + (y + 0.5f) * VoxelSize, OriginZ + (z + 0.5f) * VoxelSize);
         }
         Voxel Field::get(int x, int y, int z) const {
+            Voxel voxel = getRaw(x, y, z);
+            // Water is not ground: nothing stops on it, and the mesh of the ground leaves it out.
+            return voxel.material == Water ? Voxel{} : voxel;
+        }
+        Voxel Field::getRaw(int x, int y, int z) const {
             if (y < 0) {
                 return Voxel{FullFill, Rock};
             }
@@ -917,6 +925,14 @@ namespace Tomulo {
         }
 
         bool Field::snapToSurface(const glm::vec3& point, const glm::vec3& normal, float range, glm::vec3& snapped) const {
+            // The surface of water (a lake, or poured water) is a surface to work on too: scooping and pouring.
+            {
+                float top = waterTopAt(point.x, point.y - 0.1f, point.z);
+                if (top > -1.0e8f && std::fabs(top - point.y) < 0.3f && sample(point) < 0.1f) {
+                    snapped = glm::vec3(point.x, top, point.z);
+                    return true;
+                }
+            }
             float here = sample(point);
             if (here >= 0.1f && here <= 0.9f) {
                 snapped = point;
@@ -1080,6 +1096,163 @@ namespace Tomulo {
             }
             write(voxelIndex, voxel);
             edit.changes.push_back({voxelIndex, voxel.fill, voxel.material});
+            if (waterFlow) {
+                wakeAround(voxelIndex);
+            }
+        }
+
+        // ---- Water ----
+        void Field::setWaterFlow(bool on) {
+            waterFlow = on;
+            if (!on) {
+                waterQueue.clear();
+                waterQueued.clear();
+            }
+        }
+        void Field::wakeAllWater() {
+            for (const auto& entry : chunks) {
+                int cx, cy, cz;
+                chunkCoords(entry.first, cx, cy, cz);
+                for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                    for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                        for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                            if (entry.second->voxels[static_cast<size_t>(localIndex(x, y, z))].material == Water) {
+                                wakeWater(index(x, y, z));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        size_t Field::activeWater() const {
+            return waterQueue.size();
+        }
+        bool Field::isEdited(int chunk) const {
+            return chunkPtr(chunk) != nullptr;
+        }
+        void Field::wakeWater(VoxelIndex voxelIndex) {
+            if (waterQueued.insert(voxelIndex).second) {
+                waterQueue.push_back(voxelIndex);
+            }
+        }
+        void Field::wakeAround(VoxelIndex voxelIndex) {
+            int x, y, z;
+            coords(voxelIndex, x, y, z);
+            static const int offsets[7][3] = {{0, 0, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            for (const auto& offset : offsets) {
+                int nx = x + offset[0], ny = y + offset[1], nz = z + offset[2];
+                if (inside(nx, ny, nz) && read(nx, ny, nz).material == Water) {
+                    wakeWater(index(nx, ny, nz));
+                }
+            }
+        }
+        bool Field::flow(size_t budget, Edit& edit) {
+            edit.clear();
+            edit.kind = EditKind::Flow;
+            bool any = false;
+            glm::vec3 sum(0.0f);
+            int count = 0;
+            static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (size_t n = 0; n < budget && !waterQueue.empty(); n++) {
+                VoxelIndex i = waterQueue.front();
+                waterQueue.pop_front();
+                waterQueued.erase(i);
+                int x, y, z;
+                coords(i, x, y, z);
+                Voxel voxel = readIndex(i);
+                if (voxel.material != Water || voxel.fill == 0) {
+                    continue;
+                }
+                int fill = voxel.fill;
+                bool moved = false;
+                // Down first: into air, or onto less than full water.
+                if (y > 0) {
+                    VoxelIndex b = index(x, y - 1, z);
+                    Voxel below = readIndex(b);
+                    if (below.fill == 0 || (below.material == Water && below.fill < FullFill)) {
+                        int move = std::min(fill, FullFill - static_cast<int>(below.fill));
+                        change(b, Voxel{static_cast<uint8_t>(below.fill + move), Water}, edit);
+                        fill -= move;
+                        change(i, Voxel{static_cast<uint8_t>(fill), Water}, edit);
+                        moved = true;
+                    }
+                }
+                // Then sideways, into lower neighbours in the same layer: they share the difference.
+                if (fill > 0) {
+                    int targets[4];
+                    int targetFill[4];
+                    int targetCount = 0;
+                    for (int k = 0; k < 4; k++) {
+                        int nx = x + offsets[k][0], nz = z + offsets[k][1];
+                        if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ) {
+                            continue;
+                        }
+                        Voxel side = read(nx, y, nz);
+                        if ((side.fill == 0 || side.material == Water) && side.fill + FlowSlack < fill) {
+                            targets[targetCount] = k;
+                            targetFill[targetCount] = side.fill;
+                            targetCount++;
+                        }
+                    }
+                    for (int t = 0; t < targetCount && fill > 1; t++) {
+                        int move = std::max(1, (fill - targetFill[t]) / (targetCount + 1));
+                        move = std::min(move, (fill - targetFill[t]) / 2);
+                        if (move <= 0) {
+                            continue;
+                        }
+                        VoxelIndex s = index(x + offsets[targets[t]][0], y, z + offsets[targets[t]][1]);
+                        Voxel side = readIndex(s);
+                        change(s, Voxel{static_cast<uint8_t>(side.fill + move), Water}, edit);
+                        fill -= move;
+                        change(i, Voxel{static_cast<uint8_t>(fill), Water}, edit);
+                        moved = true;
+                    }
+                }
+                if (moved) {
+                    any = true;
+                    sum += voxelCenter(x, y, z);
+                    count++;
+                    if (fill > 0) {
+                        wakeWater(i);
+                    }
+                }
+            }
+            if (count > 0) {
+                edit.center = sum / static_cast<float>(count);
+            }
+            edit.material = Water;
+            return any;
+        }
+        float Field::waterTopAt(float x, float y, float z) const {
+            float top = -1.0e9f;
+            float lake = waterLevelAt(x, z);
+            if (lake > -1.0e8f && y < lake) {
+                top = lake;
+            }
+            int vx = static_cast<int>(std::floor((x - OriginX) / VoxelSize));
+            int vy = static_cast<int>(std::floor((y - OriginY) / VoxelSize));
+            int vz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
+            if (inside(vx, vy, vz) && chunkPtr(chunkOf(vx, vy, vz)) != nullptr) {
+                Voxel voxel = read(vx, vy, vz);
+                if (voxel.material == Water && voxel.fill > 0) {
+                    // Up through the water above, to its surface.
+                    int top_y = vy;
+                    Voxel highest = voxel;
+                    while (top_y + 1 < SizeY) {
+                        Voxel above = read(vx, top_y + 1, vz);
+                        if (above.material != Water || above.fill == 0) {
+                            break;
+                        }
+                        top_y++;
+                        highest = above;
+                    }
+                    float surface = OriginY + (static_cast<float>(top_y) + static_cast<float>(highest.fill) / FullFill) * VoxelSize;
+                    if (y < surface) {
+                        top = std::max(top, surface);
+                    }
+                }
+            }
+            return top;
         }
 
         bool Field::dig(Tool tool, const glm::vec3& point, const glm::vec3& surfaceNormal, uint32_t capacityLeft, Edit& edit) {
@@ -1092,9 +1265,22 @@ namespace Tomulo {
             glm::vec3 center = point - surfaceNormal * (radius * 0.4f);
             edit.center = center;
             uint32_t taken = 0;
+            // A lake never runs dry: the shovel at its surface takes a few voxels of water.
+            bool scooped = false;
+            // Aimed at the surface of water: only water is taken, not the ground under it.
+            float surfaceTop = waterTopAt(point.x, point.y - 0.05f, point.z);
+            const bool waterOnly = tool == Tool::Shovel && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.2f;
+            if (tool == Tool::Shovel && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - WaterLevel) < 0.35f) {
+                uint32_t scoop = std::min<uint32_t>(capacityLeft, 3 * FullFill);
+                if (scoop > 0) {
+                    edit.units[Water] += static_cast<int32_t>(scoop);
+                    taken += scoop;
+                    scooped = true;
+                }
+            }
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
                 Voxel voxel = readIndex(candidate.index);
-                if (voxel.fill == 0 || !toolWorks(tool, voxel.material) || taken >= capacityLeft) {
+                if (voxel.fill == 0 || !toolWorks(tool, voxel.material) || taken >= capacityLeft || (waterOnly && voxel.material != Water)) {
                     continue;
                 }
                 int take = std::min<int>({voxel.fill, candidate.want, static_cast<int>(capacityLeft - taken)});
@@ -1109,7 +1295,7 @@ namespace Tomulo {
             if (!edit.changes.empty()) {
                 markColumns(center, radius + VoxelSize);
             }
-            return !edit.changes.empty();
+            return !edit.changes.empty() || scooped;
         }
 
         bool Field::place(uint8_t material, float radius, const glm::vec3& point, const glm::vec3& surfaceNormal, uint32_t available, Edit& edit) {
@@ -1120,19 +1306,26 @@ namespace Tomulo {
             }
             glm::vec3 center = point + surfaceNormal * (radius * 0.5f);
             edit.center = center;
+            if (material == Water && waterLevelAt(point.x, point.z) > -1.0e8f && point.y < WaterLevel + 0.5f) {
+                // Water poured into a lake is just more lake.
+                return false;
+            }
             uint32_t placed = 0;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
                 Voxel voxel = readIndex(candidate.index);
-                if ((voxel.fill > 0 && voxel.material != material) || placed >= available) {
+                // Soil, clay and stone push water out of the way (the water is lost).
+                int present = (voxel.material == Water && material != Water) ? 0 : voxel.fill;
+                bool sameMaterial = present == 0 || voxel.material == material;
+                if (!sameMaterial || placed >= available) {
                     continue;
                 }
-                int add = std::min<int>({FullFill - voxel.fill, candidate.want, static_cast<int>(available - placed)});
+                int add = std::min<int>({FullFill - present, candidate.want, static_cast<int>(available - placed)});
                 if (add <= 0) {
                     continue;
                 }
                 edit.units[material] -= add;
                 placed += static_cast<uint32_t>(add);
-                change(candidate.index, Voxel{static_cast<uint8_t>(voxel.fill + add), material}, edit);
+                change(candidate.index, Voxel{static_cast<uint8_t>(present + add), material}, edit);
             }
             edit.material = material;
             if (!edit.changes.empty()) {
@@ -1186,7 +1379,9 @@ namespace Tomulo {
                     high = std::min(high, generatedTop);
                 }
                 for (int y = high; y >= low; y--) {
-                    if (read(x, y, z).fill > 0) {
+                    Voxel voxel = read(x, y, z);
+                    // (Water is not ground.)
+                    if (voxel.fill > 0 && voxel.material != Water) {
                         return y;
                     }
                 }
@@ -1720,6 +1915,69 @@ namespace Tomulo {
                                 indices.insert(indices.end(), {a, b, c, a, c, e});
                             } else {
                                 indices.insert(indices.end(), {a, c, b, a, e, c});
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        void buildWaterMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+            vertices.clear();
+            indices.clear();
+            if (!field.isEdited(chunk)) {
+                return;
+            }
+            int cx, cy, cz;
+            Field::chunkCoords(chunk, cx, cy, cz);
+            const glm::vec3 marker(0.0f, 2.0f, 0.0f);
+            auto face = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, const glm::vec3& normal) {
+                uint32_t base = static_cast<uint32_t>(vertices.size());
+                vertices.push_back({a, marker, {0.0f, 1.0f}, normal});
+                vertices.push_back({b, marker, {1.0f, 1.0f}, normal});
+                vertices.push_back({c, marker, {1.0f, 0.0f}, normal});
+                vertices.push_back({d, marker, {0.0f, 0.0f}, normal});
+                // Both sides count: water is seen from above and from under the surface.
+                for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
+                    indices.push_back(base + k);
+                }
+            };
+            for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                    for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                        Voxel voxel = field.getRaw(x, y, z);
+                        if (voxel.material != Water || voxel.fill == 0) {
+                            continue;
+                        }
+                        const float x0 = OriginX + static_cast<float>(x) * VoxelSize, x1 = x0 + VoxelSize;
+                        const float z0 = OriginZ + static_cast<float>(z) * VoxelSize, z1 = z0 + VoxelSize;
+                        const float y0 = OriginY + static_cast<float>(y) * VoxelSize;
+                        Voxel above = field.getRaw(x, y + 1, z);
+                        const bool covered = above.material == Water && above.fill > 0;
+                        const float y1 = y0 + (covered ? 1.0f : static_cast<float>(voxel.fill) / FullFill) * VoxelSize;
+                        // Counter clockwise seen from outside (see Primitives::plane).
+                        if (!covered) {
+                            face({x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}, {0.0f, 1.0f, 0.0f});
+                        }
+                        struct Side { int dx, dz; };
+                        static const Side sides[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                        for (const Side& side : sides) {
+                            Voxel next = field.getRaw(x + side.dx, y, z + side.dz);
+                            // Hidden by water that is as high, or by ground.
+                            if (next.material == Water && (next.fill >= voxel.fill || covered)) {
+                                continue;
+                            }
+                            if (next.material != Water && next.fill >= FullFill / 2) {
+                                continue;
+                            }
+                            if (side.dx == 1) {
+                                face({x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {1.0f, 0.0f, 0.0f});
+                            } else if (side.dx == -1) {
+                                face({x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}, {-1.0f, 0.0f, 0.0f});
+                            } else if (side.dz == 1) {
+                                face({x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}, {0.0f, 0.0f, 1.0f});
+                            } else {
+                                face({x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, {0.0f, 0.0f, -1.0f});
                             }
                         }
                     }
