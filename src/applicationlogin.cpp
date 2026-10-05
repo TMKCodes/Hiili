@@ -110,8 +110,7 @@ namespace Tomulo {
         Shape check{makeQuad("textures/ui_check.png"), -0.55f, -0.36f, 0.075f, 0.075f};
         // The whole row of the checkbox can be clicked.
         Shape checkRow{nullptr, 0.0f, -0.36f, 1.22f, 0.1f};
-        Shape loginButton{makeQuad("textures/ui_button.png"), -0.31f, -0.52f, 0.6f, 0.115f};
-        Shape offlineButton{makeQuad("textures/ui_button2.png"), 0.31f, -0.52f, 0.6f, 0.115f};
+        Shape loginButton{makeQuad("textures/ui_button.png"), 0.0f, -0.52f, 1.22f, 0.115f};
         std::vector<GameObject*> glyphs;
         for (size_t i = 0; i < GlyphPool; i++) {
             GameObject& glyph = scene->addObject("login:glyph", nullptr, nullptr);
@@ -123,7 +122,7 @@ namespace Tomulo {
             glyphs.push_back(&glyph);
         }
         auto cleanup = [&]() {
-            for (GameObject* object : {panel.object, boxes[0].object, boxes[1].object, boxes[2].object, check.object, loginButton.object, offlineButton.object, &sky}) {
+            for (GameObject* object : {panel.object, boxes[0].object, boxes[1].object, boxes[2].object, check.object, loginButton.object, &sky}) {
                 scene->removeObject(object->id);
             }
             for (GameObject* glyph : glyphs) {
@@ -141,10 +140,9 @@ namespace Tomulo {
         cameraController->takeTypedText();
         double backspaceHeld = 0.0;
         double backspaceRepeat = 0.0;
-        bool choseOffline = false;
         bool connectNow = false;
         double lastTime = glfwGetTime();
-        while (!renderer->shouldClose() && !choseOffline) {
+        while (!renderer->shouldClose()) {
             glfwPollEvents();
             renderer->setTimeOfDay(dayFraction());
             const double now = glfwGetTime();
@@ -182,8 +180,6 @@ namespace Tomulo {
                     registerAccount = !registerAccount;
                 } else if (over(loginButton)) {
                     connectNow = true;
-                } else if (over(offlineButton)) {
-                    choseOffline = true;
                 }
             }
             // Typing: into the field that has the focus.
@@ -288,8 +284,6 @@ namespace Tomulo {
             text("CREATE A NEW ACCOUNT", check.x + 0.065f, check.y, 0.05f, false);
             shape(loginButton, over(loginButton) ? "textures/ui_button_hot.png" : "textures/ui_button.png", 1.0f);
             text(registerAccount ? "REGISTER" : "LOG IN", loginButton.x, loginButton.y, 0.065f, true);
-            shape(offlineButton, over(offlineButton) ? "textures/ui_button2_hot.png" : "textures/ui_button2.png", 1.0f);
-            text("PLAY OFFLINE", offlineButton.x, offlineButton.y, 0.055f, true);
             // The message (what went wrong), in lines that fit; the hint makes room for a second line.
             std::vector<std::string> lines = wrap(status, 36);
             for (size_t line = 0; line < lines.size() && line < 2; line++) {
@@ -332,9 +326,8 @@ namespace Tomulo {
             }
             renderer->drawFrame(*camera, *scene, 0.0f);
         }
+        // The window was closed without logging in.
         cleanup();
-        if (!choseOffline) {
-            quitRequested = true;
-        }
+        quitRequested = true;
     }
 }

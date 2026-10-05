@@ -94,26 +94,22 @@ Always run the engine from `build/`. Shaders, textures and models are loaded rel
 directory, and the build copies `textures/` and `models/` there. Re-run `cmake` after adding new
 source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation layers.
 
-Options: `--stats` prints simulation and render rates once per second, `--tick-rate N` sets the
-offline simulation rate in Hz (default 20; online the server's rate is used), e.g.
-`./TerraForge --stats --tick-rate 30`.
+TerraForge is played on a server (see Multiplayer; `run-multiplayer.ps1` starts a local one and a client). Options:
+`--stats` prints simulation and render rates once per second, e.g. `./TerraForge --stats`.
 
 # Controls
 
 | Input | Action |
 | --- | --- |
 | W / A / S / D | Move forward / left / back / right |
-| Space or E | Move up (fly camera) |
-| Left Ctrl or Q | Move down (fly camera) |
-| Left Shift | Move faster |
+| Space | Jump (swim up in water) |
 | Hold right mouse button | Look around |
 | Esc | Release the mouse, press again to quit |
 
 Online (see Multiplayer) the camera follows your player and W/A/S/D walk it, relative to where the
 camera looks; Space jumps (about 1.2 m, when you stand on the ground) and you fall with gravity, e.g.
 into a hole you dug. Hold the right mouse button to look around, V switches between third and first person
-(your own body is hidden in first person) and Ctrl + mouse wheel zooms the third person camera. Offline,
-there is no player and the camera flies freely.
+(your own body is hidden in first person) and Ctrl + mouse wheel zooms the third person camera.
 
 ## Hotbar and building
 
@@ -250,15 +246,14 @@ Start-Process .\TerraForgeServer.exe -ArgumentList '--bind','127.0.0.1'
 Start-Process .\TerraForge.exe -ArgumentList '--connect','127.0.0.1:7777','--name','alice'
 Start-Process .\TerraForge.exe -ArgumentList '--connect','127.0.0.1:7777','--name','bob'
 ```
-Without `--connect` the client runs offline as before.
+Without `--connect` the client opens the login screen.
 
 Accounts: a player is a name and a password. The game starts with a login screen: click a box (or Tab
 between them) and type the server (`127.0.0.1` for a server on this computer, `host:port` otherwise), your
 name and your password (shown as stars). Click the "new account" switch to create the account (the button then
 says REGISTER), and click LOG IN or press Enter. A wrong login shows why under the buttons (wrong password, no
-such account, ...). PLAY OFFLINE starts the single player world. The server and your name are remembered in
-`terraforge-login.txt` next to the game (never the password). The login screen is skipped with `--offline`, a
-`--world` file, a demo option, or `--connect HOST --name NAME --password PASSWORD` (the password can also come from
+such account, ...). The server and your name are remembered in
+`terraforge-login.txt` next to the game (never the password). The login screen is skipped with `--connect HOST --name NAME --password PASSWORD` (the password can also come from
 the environment variable `TERRAFORGE_PASSWORD`; add `--register` to create the account). The server keeps the accounts in `accounts.txt` (`--accounts
 PATH`): only a random salt and a SHA-256 hash that was run 20000 times, never the password, so deleting a
 line frees the name. Names are not case sensitive, a password has 4-64 characters, an account can only play
@@ -280,13 +275,9 @@ UDP port open in the firewall.
 Client options: `--connect HOST[:PORT]`, `--name NAME`, `--stats` (adds snapshot rate, round trip
 time, player positions, prediction error, interpolation holds and placed object count; a prediction
 and interpolation summary is printed at exit). For tests: `--demo-input` (your player walks in a
-circle by itself), `--demo-build` (places and removes a few objects by script with the hotbar,
-aiming a little above the screen middle instead of with the mouse; also offline), `--demo-dig`
-(digs a pit in front of your player, puts some soil on a pile, breaks a piece off the boulder; also
-offline), `--sim-latency MS` (adds that much round trip time to this client's connection),
+circle by itself), `--time HOUR` (a fixed hour of the day, 0 to 24), `--sim-latency MS` (adds that much round trip time to this client's connection),
 `--sim-jitter MS` (up to that much extra random delay), `--sim-loss PERCENT` (drops unreliable
-packets: inputs and snapshots). Offline, `--world PATH` loads and saves what you build and dig
-(terrain in `PATH` with the extension `.terrain`).
+packets: inputs and snapshots).
 
 World file: plain text, written by the server at most every 2 seconds after a change and when it
 stops (to `PATH.tmp` first, then renamed over the old file, so a crash never leaves half a world):

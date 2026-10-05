@@ -39,7 +39,7 @@ namespace Tomulo {
     static const size_t HudVitalsGlyphs = 40;
     static const size_t HudCoordGlyphs = 48;
 
-    // Seconds on the wall clock: offline, trees grow while the game is closed too.
+    // Seconds on the wall clock (the day and night).
     static double unixSeconds() {
         return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     }
@@ -72,42 +72,31 @@ namespace Tomulo {
             camera->lookAt(glm::vec3(0.0f, 0.0f, 0.0f));
             cameraController = new Tomulo::CameraController(renderer->getWindow());
             scene = new Tomulo::Scene();
-            // Who plays: given on the command line (--connect with a password, or for tests), else the login
-            // screen asks; --offline, a world file or a demo skips it.
-            const bool scripted = config.demoInput || config.demoBuild || config.demoDig;
-            const bool skipLogin = this->config.offline || !this->config.worldPath.empty() || scripted;
-            if (!this->config.offline && !this->config.connectHost.empty() && (!this->config.password.empty() || skipLogin)) {
+            // Who plays: given on the command line (--connect with a password, or for tests), else the login screen
+            // asks. The game is always played on a server.
+            if (!this->config.connectHost.empty() && (!this->config.password.empty() || config.demoInput)) {
                 std::string error;
                 std::string server = this->config.connectHost + ":" + std::to_string(this->config.connectPort);
                 if (!connectToServer(server, this->config.playerName, this->config.password, this->config.registerAccount, error)) {
                     throw std::runtime_error(error);
                 }
-            } else if (!skipLogin) {
+            } else {
                 runLogin();
                 if (quitRequested) {
                     return;
                 }
             }
-            if (net) {
-                net->simulateNetwork(config.simLatencyMs, config.simJitterMs, config.simLossPercent);
-                if (config.simLatencyMs > 0.0 || config.simJitterMs > 0.0 || config.simLossPercent > 0.0) {
-                    std::cout << "Simulating network: +" << config.simLatencyMs << " ms round trip, jitter " << config.simJitterMs
-                              << " ms, loss " << config.simLossPercent << "%" << std::endl;
-                }
-                cameraMode = CameraMode::ThirdPerson;
-                baseTitle = "TerraForge - " + this->config.playerName;
+            net->simulateNetwork(config.simLatencyMs, config.simJitterMs, config.simLossPercent);
+            if (config.simLatencyMs > 0.0 || config.simJitterMs > 0.0 || config.simLossPercent > 0.0) {
+                std::cout << "Simulating network: +" << config.simLatencyMs << " ms round trip, jitter " << config.simJitterMs
+                          << " ms, loss " << config.simLossPercent << "%" << std::endl;
             }
+            baseTitle = "TerraForge - " + this->config.playerName;
             createScene();
-            if (this->config.hasCameraStart && !net) {
-                camera->setPosition(glm::vec3(this->config.cameraStart[0], this->config.cameraStart[1], this->config.cameraStart[2]));
-                camera->lookAt(camera->getPosition() + glm::vec3(std::cos(glm::radians(this->config.cameraStart[3])), 0.0f, std::sin(glm::radians(this->config.cameraStart[3]))));
-            }
-            // Online the client steps at the server's rate: one step = one input = one server tick.
-            double tickRate = net ? net->getTickRate() : config.tickRate;
-            simulation = new Tomulo::Simulation(scene, tickRate, config.maxStepsPerFrame);
+            // The client steps at the server's rate: one step = one input = one server tick.
+            simulation = new Tomulo::Simulation(scene, net->getTickRate(), config.maxStepsPerFrame);
             simulation->setStepCallback([this](float deltaTime) {
                 predictStep(deltaTime);
-                terrainStep();
             });
         } catch (...) {
             cleanup();
@@ -145,11 +134,10 @@ namespace Tomulo {
     void Application::createScene() {
         // The world is shared with the server; the client adds models and textures to it.
         Tomulo::World::build(*scene);
-        // The terrain: online generated from the server's seed (its changes arrive as edits),
-        // offline from the default seed plus the terrain file next to the world file.
-        terrain.generate(net ? net->getTerrainSeed() : Tomulo::Terrain::DefaultSeed);
+        // The terrain: generated from the server's seed (its changes arrive as edits).
+        terrain.generate(net->getTerrainSeed());
         placed.setTerrain(&terrain);
-        terrain.setTreeClock(net ? glfwGetTime() : unixSeconds());
+        terrain.setTreeClock(glfwGetTime());
         // New trees do not grow within 8 m of anything players placed.
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
             const float x = static_cast<float>(xMm) * 0.001f;
@@ -163,24 +151,6 @@ namespace Tomulo {
             }
             return false;
         });
-        if (!net && !config.worldPath.empty()) {
-            std::string error;
-            size_t loaded = 0;
-            std::string terrainPath = Tomulo::Terrain::pathForWorld(config.worldPath);
-            if (!terrain.load(terrainPath, error, &loaded)) {
-                throw std::runtime_error("Terrain file: " + error);
-            }
-            std::cout << "Terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
-            // Trees whose ground was dug away before they could fall are gone.
-            if (Tomulo::Terrain::Trees::fellInEditedGround(terrain) > 0) {
-                offlineTerrainDirty = true;
-            }
-        }
-        // Poured water runs here only offline; online the server does it and sends the result.
-        terrain.setWaterFlow(net == nullptr);
-        if (!net) {
-            terrain.wakeAllWater();
-        }
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
@@ -190,19 +160,6 @@ namespace Tomulo {
             sky.materialName = SkyMaterial;
             sky.solid = false;
             skyId = sky.id;
-        }
-        // Online the server sends the placed objects; offline they may come from a world file.
-        if (!net && !config.worldPath.empty()) {
-            std::string error;
-            std::vector<std::string> warnings;
-            if (!placed.load(config.worldPath, *scene, error, &warnings)) {
-                throw std::runtime_error("World file: " + error);
-            }
-            for (const std::string& warning : warnings) {
-                std::cout << config.worldPath << ": " << warning << std::endl;
-            }
-            std::cout << "World " << config.worldPath << ": " << placed.getObjects().size() << " placed objects loaded" << std::endl;
-            inventory = placed.getInventory(config.playerName);
         }
         bindRenderResources();
         auto start = std::chrono::steady_clock::now();
@@ -317,11 +274,7 @@ namespace Tomulo {
         uint32_t statsFrames = 0;
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
-        if (net) {
-            std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person." << std::endl;
-        } else {
-            std::cout << "Fly camera. WASD/Space/Ctrl: move, hold right mouse button: look around." << std::endl;
-        }
+        std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person." << std::endl;
         std::cout << "Hotbar: 1-" << hotbar.size() << " or wheel select (";
         for (size_t i = 0; i < hotbar.size(); i++) {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
@@ -337,49 +290,33 @@ namespace Tomulo {
             double frameSeconds = std::chrono::duration<double>(currentTime - lastTime).count();
             lastTime = currentTime;
 
-            if (net) {
-                net->service();
-                if (!net->isConnected()) {
-                    std::cout << "Lost the connection (" << net->getDisconnectReason() << "), continuing offline." << std::endl;
-                    goOffline();
-                }
+            net->service();
+            if (!net->isConnected()) {
+                // The game is played on the server: without it there is nothing to do.
+                std::cout << "Lost the connection (" << net->getDisconnectReason() << "), closing." << std::endl;
+                break;
             }
-            if (net) {
-                // Before the simulation steps, so they continue from the corrected prediction.
-                processWorldEvents();
-                reconcile();
-            }
-            // V: first/third person. Only with a player, i.e. online (offline there is only the fly camera).
-            bool viewPressed = cameraController->keyPressed(GLFW_KEY_V);
-            if (net && viewPressed && cameraMode != CameraMode::Fly) {
+            // Before the simulation steps, so they continue from the corrected prediction.
+            processWorldEvents();
+            reconcile();
+            // V: first/third person.
+            if (cameraController->keyPressed(GLFW_KEY_V)) {
                 cameraMode = cameraMode == CameraMode::ThirdPerson ? CameraMode::FirstPerson : CameraMode::ThirdPerson;
-                playerCameraMode = cameraMode;
                 std::cout << (cameraMode == CameraMode::FirstPerson ? "Camera: first person" : "Camera: third person") << std::endl;
             }
             handleHotbarKeys();
-            bool following = net && cameraMode != CameraMode::Fly;
 
             // The camera is local view state, not part of the shared world, so it updates every frame
             // with the real frame time: lowest input latency and smooth mouse look at any refresh rate.
             // The cap avoids a big jump after a stall, e.g. while the window is resized.
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), !following);
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
             simulation->advance(frameSeconds);
-            if (net) {
-                updateNetwork(frameSeconds);
-                if (following) {
-                    updatePlayerCamera();
-                }
-            }
-            if (config.demoBuild) {
-                updateDemoBuild(frameSeconds);
-            }
-            if (config.demoDig) {
-                updateDemoDig(frameSeconds);
-            }
+            updateNetwork(frameSeconds);
+            updatePlayerCamera();
             updateInteraction();
             // Edits from the server, our own digs and slumping all just marked chunks; rebuild them
             // once per frame.
@@ -387,7 +324,7 @@ namespace Tomulo {
             bool arriving = terrainView->waitingChunks() > 60 || (terrainView->waitingChunks() > 0 && terrainView->loadedChunks() < 150);
             terrainView->rebuild(terrain, camera->getPosition(), arriving ? 60.0 : Tomulo::TerrainView::FrameBudgetMs);
             terrainView->update(static_cast<float>(std::min(frameSeconds, 0.1)));
-            terrain.setTreeClock(net ? glfwGetTime() : unixSeconds());
+            terrain.setTreeClock(glfwGetTime());
             updateTreeGrowth(static_cast<float>(std::min(frameSeconds, 0.1)));
             // The shake moves the camera for this frame only; the HUD is placed after it, so it
             // stays steady on screen.
@@ -425,21 +362,13 @@ namespace Tomulo {
             }
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
             camera->setPosition(cameraPosition);
-            if (!net && offlineTerrainDirty && !config.worldPath.empty()) {
-                offlineTerrainSaveTime += frameSeconds;
-                if (offlineTerrainSaveTime >= 5.0) {
-                    saveOfflineTerrain();
-                }
-            }
 
             statsFrames++;
             double statsSeconds = std::chrono::duration<double>(currentTime - statsStart).count();
             if (statsSeconds >= 1.0) {
-                if (net) {
-                    net->takeInterpolationStats(interpolationSamplesSecond, interpolationHoldsSecond);
-                    interpolationSamplesTotal += interpolationSamplesSecond;
-                    interpolationHoldsTotal += interpolationHoldsSecond;
-                }
+                net->takeInterpolationStats(interpolationSamplesSecond, interpolationHoldsSecond);
+                interpolationSamplesTotal += interpolationSamplesSecond;
+                interpolationHoldsTotal += interpolationHoldsSecond;
                 if (config.printStats) {
                     printStats(statsSeconds, statsFrames, simulation->getTick() - statsTick, simulation->getDroppedSteps() - statsDropped);
                 }
@@ -493,34 +422,6 @@ namespace Tomulo {
                   << Tomulo::Terrain::unitsToLiters(carrying.units[Tomulo::Terrain::Rock]) << " L" << std::endl;
         std::cout.unsetf(std::ios::floatfield);
         std::cout.precision(6);
-        if (!net && !config.worldPath.empty()) {
-            if (offlineTerrainDirty) {
-                saveOfflineTerrain();
-            }
-            if (placed.isDirty()) {
-                saveOfflineWorld();
-            }
-        }
-    }
-
-    void Application::goOffline() {
-        removeNetObjects();
-        // The placed objects were the server's; offline starts from the static world again.
-        setHovered(0);
-        placed.clear(*scene);
-        placed.clearDirty();
-        predicting = false;
-        pendingInputs.clear();
-        // The terrain and what we carried were the server's too.
-        pendingTerrain.clear();
-        terrain.generate(Tomulo::Terrain::DefaultSeed);
-        terrain.setWaterFlow(true);
-        terrainView->markAll();
-        inventory = Tomulo::Terrain::Inventory();
-        delete net;
-        net = nullptr;
-        cameraMode = CameraMode::Fly;
-        updateTitle();
     }
 
     void Application::updateNetwork(double frameSeconds) {
@@ -655,7 +556,7 @@ namespace Tomulo {
         const float dt = static_cast<float>(std::clamp(frameSeconds, 0.0001, 0.1));
         const float pi = 3.14159265f;
         ownHandValid = false;
-        // Rigs of players that left (or all of them after going offline).
+        // Rigs of players that left.
         for (auto it = rigs.begin(); it != rigs.end();) {
             if (netObjects.count(it->first) == 0) {
                 for (Tomulo::GameObject* part : it->second.parts) {
@@ -708,7 +609,7 @@ namespace Tomulo {
             // interpolated between snapshots, so previous equals the current there).
             glm::vec3 position = glm::mix(root->previous.position, root->transform.position, simulation->interpolationAlpha());
             float yaw = root->transform.rotation.y;
-            if (own && cameraMode != CameraMode::Fly) {
+            if (own) {
                 // Our body follows where we look, every frame: the player object only turns once per
                 // simulation step, which shows as a stutter while turning.
                 glm::vec3 front = camera->getFront();
@@ -777,30 +678,31 @@ namespace Tomulo {
                 rig.swim = 0.0f;
             }
             const float swimming01 = rig.swim;
-            // Splashes: a big one when it goes into the water, small ones with every stroke.
+            // Splashes: a big one when it goes into the water, small ones from the kicking legs while the head is above
+            // the water (nothing splashes under water).
             {
                 const bool wet = waterTop > -1.0e8f && waterTop - position.y > 0.15f;
-                if (wet && !rig.wasWet && digEffects != nullptr) {
-                    digEffects->burst(glm::vec3(position.x, waterTop, position.z), glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 26, 0.7f + 0.5f * std::min(rig.fallSpeed / 8.0f, 1.0f));
+                const bool headUnder = waterTop > -1.0e8f && waterTop > position.y + Tomulo::World::PlayerEyeHeight;
+                if (wet && !rig.wasWet && digEffects != nullptr && !headUnder) {
+                    // The harder it fell, the bigger: a crown of droplets and a second burst higher up.
+                    const float force = std::min(rig.fallSpeed / 8.0f, 1.0f);
+                    const glm::vec3 spot(position.x, waterTop, position.z);
+                    digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 90, 1.3f + 1.2f * force);
+                    digEffects->burst(spot + glm::vec3(0.0f, 0.1f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 40, 2.0f + 1.6f * force);
                 }
                 rig.wasWet = wet;
                 rig.splashTimer -= dt;
-                if (swimming && rig.splashTimer <= 0.0f && digEffects != nullptr) {
-                    // In front of the body, at the surface: more when it swims along than when it paddles.
+                if (swimming && !headUnder && rig.splashTimer <= 0.0f && digEffects != nullptr) {
+                    // Behind the body, where the feet kick at the surface, one leg then the other.
                     const float yawRadians = glm::radians(yaw);
-                    const glm::vec3 ahead(std::cos(-yawRadians), 0.0f, std::sin(-yawRadians));
-                    const float sideways = std::sin(rig.swimPhase * 2.0f) * 0.25f;
-                    const glm::vec3 spot = glm::vec3(position.x, waterTop, position.z) + ahead * 0.55f + glm::vec3(-ahead.z, 0.0f, ahead.x) * sideways;
+                    const glm::vec3 ahead(std::cos(yawRadians), 0.0f, -std::sin(yawRadians));
+                    const glm::vec3 side(-ahead.z, 0.0f, ahead.x);
+                    const float kick = std::sin(rig.swimPhase * 3.0f) >= 0.0f ? 1.0f : -1.0f;
+                    const glm::vec3 spot = glm::vec3(position.x, waterTop, position.z) - ahead * 0.85f + side * (0.11f * kick);
                     const float effort = std::clamp(rig.speed / 1.6f, 0.0f, 1.0f);
-                    digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, effort > 0.3f ? 4 : 2, 0.25f + 0.3f * effort);
-                    rig.splashTimer = effort > 0.3f ? 0.16f : 0.7f;
+                    digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, effort > 0.3f ? 6 : 3, 0.3f + 0.4f * effort);
+                    rig.splashTimer = effort > 0.3f ? 0.14f : 0.45f;
                 }
-            }
-            // How much it swims along (a stroke) as against floating still (paddling), smoothed.
-            rig.swimMove += (std::clamp(rig.speed / 1.4f, 0.0f, 1.0f) - rig.swimMove) * std::min(1.0f, dt * 2.5f);
-            rig.swimPhase += dt * 2.0f * pi * (0.3f + 0.45f * rig.swimMove) * (swimming ? 1.0f : 0.0f);
-            if (rig.swimPhase > 2000.0f * pi) {
-                rig.swimPhase = std::fmod(rig.swimPhase, 2.0f * pi);
             }
             const float stride = std::sin(rig.phase);
             const float breath = std::sin(rig.time * 2.2f);
@@ -1009,9 +911,6 @@ namespace Tomulo {
         if (config.demoInput) {
             return Tomulo::World::demoInput(demoTime, net->getPlayerId());
         }
-        if (cameraMode == CameraMode::Fly) {
-            return input;
-        }
         if (cameraController->keyDown(GLFW_KEY_W)) input.buttons |= Tomulo::PlayerInput::Forward;
         if (cameraController->keyDown(GLFW_KEY_S)) input.buttons |= Tomulo::PlayerInput::Back;
         if (cameraController->keyDown(GLFW_KEY_A)) input.buttons |= Tomulo::PlayerInput::Left;
@@ -1139,11 +1038,7 @@ namespace Tomulo {
         int width = 0, height = 0;
         glfwGetWindowSize(renderer->getWindow(), &width, &height);
         double x = width * 0.5, y = height * 0.5;
-        if (config.demoBuild || config.demoDig) {
-            // The demo script never uses the mouse, so tests don't depend on where it happens to
-            // be: it aims a little above the middle, past its own player in third person.
-            y = height * 0.4;
-        } else if (!cameraController->isLooking()) {
+        if (!cameraController->isLooking()) {
             // While looking around the cursor is hidden: aim with the middle of the screen.
             glfwGetCursorPos(renderer->getWindow(), &x, &y);
         }
@@ -1236,10 +1131,10 @@ namespace Tomulo {
         // click while the tool is still busy is done as soon as it's ready. Refused tries wait
         // too, so they don't repeat every frame.
         double now = glfwGetTime();
-        bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !config.demoDig;
-        bool dumpHeld = digging && cameraController->keyDown(GLFW_KEY_G) && !config.demoDig;
+        bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT);
+        bool dumpHeld = digging && cameraController->keyDown(GLFW_KEY_G);
         double stillX = 0.0, stillY = 0.0;
-        bool putHeld = digging && !config.demoDig && cameraController->lookHeldStill(stillX, stillY);
+        bool putHeld = digging && cameraController->lookHeldStill(stillX, stillY);
         if (!digging) {
             toolQueued = false;
             toolQueuedPut = false;
@@ -1292,7 +1187,7 @@ namespace Tomulo {
         }
         if (rightClicked) {
             glm::vec3 clickOrigin, clickDirection;
-            if ((config.demoBuild || config.demoDig) ? aimRay(clickOrigin, clickDirection) : rayThrough(clickX, clickY, clickOrigin, clickDirection)) {
+            if (rayThrough(clickX, clickY, clickOrigin, clickDirection)) {
                 useItem(clickOrigin, clickDirection, true);
             }
         }
@@ -1369,58 +1264,10 @@ namespace Tomulo {
     }
 
     void Application::requestPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) {
-        if (net) {
-            net->sendPlace(asset, position, rotation);
-            return;
-        }
-        Tomulo::Building::PlacedObject object;
-        Tomulo::Building::Result result = placed.place(*scene, asset, position, rotation, config.playerName, &object);
-        if (result != Tomulo::Building::Result::Ok) {
-            std::cout << "Can't place " << asset << ": " << Tomulo::Building::resultText(result) << std::endl;
-            return;
-        }
-        Tomulo::GameObject* sceneObject = scene->findById(object.sceneId);
-        if (sceneObject != nullptr) {
-            bindRenderResources(*sceneObject);
-        }
-        {
-            // Offline, wood is spent here (online the server does it).
-            uint32_t cost = Tomulo::Building::woodCostOf(asset);
-            inventory.wood = inventory.wood > cost ? inventory.wood - cost : 0;
-            placed.setInventory(config.playerName, inventory);
-        }
-        std::cout << "Placed " << asset << " (object " << object.id << "), " << placed.getObjects().size() << " placed" << std::endl;
-        saveOfflineWorld();
+        net->sendPlace(asset, position, rotation);
     }
-
     void Application::requestRemove(uint32_t id) {
-        if (net) {
-            net->sendRemove(id);
-            return;
-        }
-        if (id == hoveredId) {
-            setHovered(0);
-        }
-        const Tomulo::Building::PlacedObject* removing = placed.find(id);
-        uint32_t refund = removing != nullptr ? Tomulo::Building::woodCostOf(removing->asset) : 0;
-        if (placed.remove(*scene, id)) {
-            inventory.wood += refund;
-            placed.setInventory(config.playerName, inventory);
-            std::cout << "Removed object " << id << ", " << placed.getObjects().size() << " placed" << std::endl;
-            saveOfflineWorld();
-        }
-    }
-
-    void Application::saveOfflineWorld() {
-        if (net || config.worldPath.empty()) {
-            return;
-        }
-        std::string error;
-        if (placed.save(config.worldPath, error)) {
-            placed.clearDirty();
-        } else {
-            std::cout << "Saving the world failed: " << error << std::endl;
-        }
+        net->sendRemove(id);
     }
 
     void Application::setHovered(uint32_t sceneId) {
@@ -1447,51 +1294,6 @@ namespace Tomulo {
             ghost->visible = false;
         }
         ghostValid = false;
-    }
-
-    void Application::updateDemoBuild(double frameSeconds) {
-        // A fixed script for tests that plays like a player: select a hotbar slot, set the rotation,
-        // then use the item on what a ray straight down at (x, z) hits (placing on top of it, or
-        // knocking it down with the hammer). Movement and camera keep working meanwhile.
-        struct Action {
-            size_t slot;
-            float x, z;
-            float yaw;
-        };
-        // Hotbar: 1 hand, 2 crate, 3 tomulo cube, 4 pillar, 5 hammer. A row between the spawn
-        // points and the built-in objects: a stack of three, a cube, a pillar, a crate that the
-        // hammer knocks down again and a turned crate.
-        static const Action actions[] = {
-            {1, -6.0f, 0.5f, 0.0f},
-            {1, -6.0f, 0.5f, 15.0f},
-            {2, -4.5f, 0.5f, 45.0f},
-            {3, -1.5f, 0.5f, 0.0f},
-            {1, 1.5f, 0.5f, 0.0f},
-            {4, 1.5f, 0.5f, 0.0f},
-            {1, 3.5f, 0.5f, 30.0f},
-            {2, -6.0f, 0.5f, 0.0f},
-        };
-        const size_t count = sizeof(actions) / sizeof(actions[0]);
-        demoBuildTime += frameSeconds;
-        // Start after a moment and leave time between actions for the server's answer.
-        if (demoBuildStep >= count || demoBuildTime < 1.5 + 0.75 * static_cast<double>(demoBuildStep)) {
-            return;
-        }
-        const Action& action = actions[demoBuildStep++];
-        hotbar.select(action.slot);
-        placeRotation = glm::vec3(0.0f, action.yaw, 0.0f);
-        updateTitle();
-        const Tomulo::Items::Item& item = hotbar.selected();
-        std::cout << "Demo build: slot " << (action.slot + 1) << " (" << item.displayName << ") at (" << action.x << ", " << action.z << "), "
-                  << action.yaw << " deg" << std::endl;
-        useItem(glm::vec3(action.x, 30.0f, action.z), glm::vec3(0.0f, -1.0f, 0.0f), false);
-        if (demoBuildStep == count) {
-            // Hold a crate afterwards, so the preview shows where the screen middle aims.
-            hotbar.select(1);
-            placeRotation = glm::vec3(0.0f);
-            updateTitle();
-            std::cout << "Demo build: done" << std::endl;
-        }
     }
 
     void Application::itemVisual(const Tomulo::Items::Item& item, std::string& model, std::string& material, glm::vec3& fitScale) {
@@ -1948,27 +1750,18 @@ namespace Tomulo {
             }
         }
         terrainView->markVoxels(edit.changes);
-        if (net) {
-            // Shown right away; the server's answer replaces it (applyTerrainEdit) or takes it back.
-            PendingTerrainEdit pending;
-            pending.requestId = net->sendTerrain(action, tool, material, hit.point, hit.normal, dumpTenths);
-            pending.action = action;
-            pending.tool = tool;
-            pending.material = material;
-            pending.dumpTenths = dumpTenths;
-            pending.point = hit.point;
-            pending.normal = hit.normal;
-            pending.edit = edit;
-            pending.sentAt = glfwGetTime();
-            pendingTerrain.push_back(pending);
-        } else {
-            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-                inventory.units[m] = static_cast<uint32_t>(static_cast<int64_t>(inventory.units[m]) + edit.units[m]);
-            }
-            placed.setInventory(config.playerName, inventory);
-            offlineTerrainDirty = true;
-            fellTreesAfter(edit);
-        }
+        // Shown right away; the server's answer replaces it (applyTerrainEdit) or takes it back.
+        PendingTerrainEdit pending;
+        pending.requestId = net->sendTerrain(action, tool, material, hit.point, hit.normal, dumpTenths);
+        pending.action = action;
+        pending.tool = tool;
+        pending.material = material;
+        pending.dumpTenths = dumpTenths;
+        pending.point = hit.point;
+        pending.normal = hit.normal;
+        pending.edit = edit;
+        pending.sentAt = glfwGetTime();
+        pendingTerrain.push_back(pending);
         terrainSecond.localEdits++;
         // Feel: debris flies, the camera dips, the tool swings.
         bool dig = action == Net::TerrainRequestMessage::Dig;
@@ -2077,45 +1870,7 @@ namespace Tomulo {
         digEffects->burst(point, -direction, Tomulo::Terrain::Soil, 8, 0.8f, "textures/wood_planks.png");
         shakeAge = 0.0;
         shakeStrength = 0.5f;
-        if (net) {
-            net->sendChop(tree.xMm, tree.zMm);
-            return;
-        }
-        // Offline: the same rules as the server.
-        const uint64_t key = Tomulo::Terrain::Trees::keyOf(tree.xMm, tree.zMm);
-        int& hits = offlineChopHits[key];
-        hits++;
-        const int needed = Tomulo::Terrain::Trees::hitsFor(tree);
-        const uint32_t total = Tomulo::Terrain::Trees::woodFor(tree);
-        const uint32_t share = total / static_cast<uint32_t>(needed);
-        const bool last = hits >= needed;
-        inventory.wood += last ? total - share * static_cast<uint32_t>(needed - 1) : share;
-        placed.setInventory(config.playerName, inventory);
-        saveOfflineWorld();
-        if (last) {
-            offlineChopHits.erase(key);
-            terrain.fellTree(key);
-            terrainView->fall(terrain, tree, glm::degrees(std::atan2(direction.z, direction.x)));
-            offlineTerrainDirty = true;
-        }
-    }
-
-    void Application::terrainStep() {
-        if (net) {
-            // Online the server slumps and sends the result.
-            return;
-        }
-        Tomulo::Terrain::Edit edit;
-        if (terrain.slump(Tomulo::Terrain::SlumpBudget, edit)) {
-            terrainView->markVoxels(edit.changes);
-            offlineTerrainDirty = true;
-            fellTreesAfter(edit);
-        }
-        // Poured water runs.
-        if (terrain.flow(Tomulo::Terrain::FlowBudget, edit)) {
-            terrainView->markWaterVoxels(edit.changes);
-            offlineTerrainDirty = true;
-        }
+        net->sendChop(tree.xMm, tree.zMm);
     }
 
     void Application::applyFelledTrees(const Net::TreeFelledMessage& message) {
@@ -2159,26 +1914,6 @@ namespace Tomulo {
                     }
                 }
             }
-        }
-    }
-
-    void Application::fellTreesAfter(const Tomulo::Terrain::Edit& edit) {
-        for (const Tomulo::Terrain::Trees::Fall& fall : Tomulo::Terrain::Trees::fellAfterEdit(terrain, edit)) {
-            terrainView->fall(terrain, fall.tree, fall.directionDegrees);
-            offlineTerrainDirty = true;
-        }
-    }
-
-    void Application::saveOfflineTerrain() {
-        offlineTerrainSaveTime = 0.0;
-        if (net || config.worldPath.empty()) {
-            return;
-        }
-        std::string error;
-        if (terrain.save(Tomulo::Terrain::pathForWorld(config.worldPath), error)) {
-            offlineTerrainDirty = false;
-        } else {
-            std::cout << "Saving the terrain failed: " << error << std::endl;
         }
     }
 
@@ -2242,60 +1977,5 @@ namespace Tomulo {
         float dip = -0.07f * shakeStrength * std::sin(3.14159265f * t);
         float jolt = 0.025f * shakeStrength * std::sin(t * 31.0f) * (1.0f - t);
         return up * dip + right * jolt;
-    }
-
-    void Application::updateDemoDig(double frameSeconds) {
-        // A fixed script for tests that digs like a player: the shovel digs a pit in front of our
-        // player, puts some soil on a pile beside it, then the pickaxe breaks a piece off the boulder.
-        struct Action {
-            size_t slot;
-            float dx, dz;
-            bool secondary;
-        };
-        // Hotbar: 6 shovel, 7 pickaxe.
-        static const Action actions[] = {
-            {5, 1.5f, -2.0f, false}, {5, 1.5f, -2.0f, false}, {5, 1.5f, -2.0f, false},
-            {5, 1.5f, -2.0f, false}, {5, 1.5f, -2.0f, false}, {5, 1.5f, -2.0f, false},
-            {5, 1.0f, -3.3f, false}, {5, 2.0f, -3.3f, false},
-            {5, -0.3f, -2.4f, true}, {5, -0.3f, -2.4f, true}, {5, -0.3f, -2.4f, true},
-            {6, 0.0f, 0.0f, false},
-        };
-        const size_t count = sizeof(actions) / sizeof(actions[0]);
-        demoDigTime += frameSeconds;
-        if (demoDigStep >= count || demoDigTime < 2.0 + 0.6 * static_cast<double>(demoDigStep)) {
-            return;
-        }
-        if (demoDigStep == 0) {
-            // Everything relative to where our player (or offline the camera) is at the start.
-            Tomulo::GameObject* player = ownPlayerObject();
-            demoDigOrigin = player != nullptr ? player->transform.position : camera->getPosition();
-        }
-        const Action& action = actions[demoDigStep++];
-        hotbar.select(action.slot);
-        updateTitle();
-        glm::vec3 target = demoDigOrigin + glm::vec3(action.dx, 0.0f, action.dz);
-        if (action.slot == 6) {
-            // The pickaxe goes for the side of the boulder next to the spawn points that faces us.
-            glm::vec3 boulder(Tomulo::Terrain::BoulderXMm / 1000.0f, 0.0f, Tomulo::Terrain::BoulderZMm / 1000.0f);
-            glm::vec3 away = glm::vec3(demoDigOrigin.x, 0.0f, demoDigOrigin.z) - boulder;
-            target = boulder + (glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f)) * 1.2f;
-        }
-        Tomulo::Building::RayHit hit;
-        bool done = false;
-        if (Tomulo::Building::raycast(*scene, glm::vec3(target.x, 20.0f, target.z), glm::vec3(0.0f, -1.0f, 0.0f), 40.0f, hit, ghostSceneId, &terrain)) {
-            done = useTerrainTool(hit, action.secondary ? Net::TerrainRequestMessage::Place : Net::TerrainRequestMessage::Dig);
-        }
-        Tomulo::Terrain::Inventory carrying = carried();
-        std::cout << std::fixed << std::setprecision(0) << "Demo dig: " << hotbar.selected().displayName << (action.secondary ? " place" : " dig") << " at ("
-                  << target.x << ", " << target.z << ")" << (done ? "" : " did nothing") << ", carrying soil "
-                  << Tomulo::Terrain::unitsToLiters(carrying.units[Tomulo::Terrain::Soil]) << " L, clay " << Tomulo::Terrain::unitsToLiters(carrying.units[Tomulo::Terrain::Clay])
-                  << " L, stone " << Tomulo::Terrain::unitsToLiters(carrying.units[Tomulo::Terrain::Rock]) << " L" << std::endl;
-        std::cout.unsetf(std::ios::floatfield);
-        std::cout.precision(6);
-        if (demoDigStep == count) {
-            hotbar.select(5);
-            updateTitle();
-            std::cout << "Demo dig: done" << std::endl;
-        }
     }
 }

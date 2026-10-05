@@ -26,13 +26,11 @@
 
 namespace Tomulo {
     struct ApplicationConfig {
-        // Simulation steps per second (--tick-rate N). Online the server's rate is used.
-        double tickRate = 20.0;
         // Most simulation steps run in one frame before excess time is dropped.
         int maxStepsPerFrame = 5;
         // Print simulation and render rates once per second (--stats).
         bool printStats = false;
-        // Server to join (--connect host:port). Empty = offline.
+        // Server to join (--connect host:port). Empty: the login screen asks.
         std::string connectHost;
         uint16_t connectPort = Net::DefaultPort;
         // Player name shown to others (--name NAME).
@@ -41,29 +39,15 @@ namespace Tomulo {
         // the server has none for this name (--register). Online only.
         std::string password;
         bool registerAccount = false;
-        // Play offline without the login screen (--offline).
-        bool offline = false;
         // Fixed hour of the day (--time 0..24), for looking at the day or the night; -1 follows the clock.
         float timeOfDay = -1.0f;
-        // Where the free camera starts offline (--camera X Y Z [YAW]), for looking at a place.
-        bool hasCameraStart = false;
-        float cameraStart[4] = {0.0f, 0.0f, 0.0f, -90.0f};
         // Drive the player with generated input instead of the keyboard (--demo-input), for tests.
         bool demoInput = false;
-        // Place and remove a fixed set of objects by script with the hotbar (--demo-build), for
-        // tests. It also aims a little above the screen middle instead of with the mouse cursor.
-        bool demoBuild = false;
-        // Dig a pit and pile soil by script with the shovel next to our player (--demo-dig), for
-        // tests. Aims like --demo-build.
-        bool demoDig = false;
         // Testing aids (--sim-latency MS, --sim-jitter MS, --sim-loss PERCENT): extra round trip
         // time, random extra delay and dropped unreliable packets on this client's connection.
         double simLatencyMs = 0.0;
         double simJitterMs = 0.0;
         double simLossPercent = 0.0;
-        // Offline only: world file to load and save placed objects and carried material
-        // (--world PATH); the terrain goes next to it (world.txt -> world.terrain).
-        std::string worldPath;
     };
 
     class Application {
@@ -83,15 +67,14 @@ namespace Tomulo {
             // Smoothed 0..1: how far under a roof the camera is (for the lighting).
             float undergroundAmount = 0.0f;
             // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,
-            // log in or register, or play offline. Sets net on success.
+            // log in or register. Sets net on success (quitRequested if the window was closed instead).
             void runLogin();
             // Connects as an account; false and an error text if the server says no.
             bool connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, std::string& error);
             bool quitRequested = false;
         private:
             // ThirdPerson: orbit behind our player. FirstPerson: from our player's eyes (own body hidden).
-            // Fly: free camera, only used without a player (offline).
-            enum class CameraMode { Fly, ThirdPerson, FirstPerson };
+            enum class CameraMode { ThirdPerson, FirstPerson };
 
             struct PendingInput {
                 uint32_t sequence = 0;
@@ -114,9 +97,7 @@ namespace Tomulo {
             Tomulo::CameraController* cameraController = nullptr;
             Tomulo::Scene* scene = nullptr;
             Tomulo::Simulation* simulation = nullptr;
-            CameraMode cameraMode = CameraMode::Fly;
-            // Mode to return to when leaving the fly camera.
-            CameraMode playerCameraMode = CameraMode::ThirdPerson;
+            CameraMode cameraMode = CameraMode::ThirdPerson;
             bool followCameraPlaced = false;
             float followDistance = 7.0f;
             std::string baseTitle;
@@ -139,10 +120,10 @@ namespace Tomulo {
             uint64_t interpolationSamplesTotal = 0;
             uint64_t interpolationHoldsTotal = 0;
 
-            // Objects placed at runtime: authoritative offline, a mirror of the server online.
+            // Objects placed at runtime: a mirror of the server's.
             Tomulo::Building::PlacedObjects placed;
-            // The terrain: authoritative offline; online the server's, plus our own digs shown
-            // right away (predicted) until the server confirms or rejects them.
+            // The terrain: the server's, plus our own digs shown right away (predicted) until the server confirms
+            // or rejects them.
             Tomulo::Terrain::Field terrain;
             Tomulo::TerrainView* terrainView = nullptr;
             Tomulo::DigEffects* digEffects = nullptr;
@@ -158,11 +139,8 @@ namespace Tomulo {
                 double sentAt = 0.0;
             };
             std::deque<PendingTerrainEdit> pendingTerrain;
-            // Material we carry: the server's numbers online (pending digs are added on top for the
-            // display), our own offline.
+            // Material we carry: the server's numbers (pending digs are added on top for the display).
             Tomulo::Terrain::Inventory inventory;
-            bool offlineTerrainDirty = false;
-            double offlineTerrainSaveTime = 0.0;
             // glfwGetTime() when a held shovel or pickaxe digs again; a click during the wait is
             // kept and done then.
             double toolReadyTime = 0.0;
@@ -250,9 +228,6 @@ namespace Tomulo {
             };
             TerrainStats terrainSecond;
             TerrainStats terrainTotal;
-            double demoDigTime = 0.0;
-            size_t demoDigStep = 0;
-            glm::vec3 demoDigOrigin = glm::vec3(0.0f);
             // Building is part of normal play: the selected hotbar item decides what the mouse does.
             Tomulo::Items::Hotbar hotbar;
             // Rotation of what you place, degrees: x = pitch (T), y = yaw (R), z = roll (Y).
@@ -264,8 +239,6 @@ namespace Tomulo {
             uint32_t hoveredId = 0;
             uint32_t hoveredSceneId = 0;
             Tomulo::Material* hoveredMaterial = nullptr;
-            double demoBuildTime = 0.0;
-            size_t demoBuildStep = 0;
             // Hotbar drawn as small item models in front of the camera, one per slot.
             struct HudSlot {
                 uint32_t frameId = 0;
@@ -288,7 +261,6 @@ namespace Tomulo {
             // file path.
             Tomulo::Model* resolveModel(const std::string& name);
             void cleanup();
-            void goOffline();
             // Network part of a frame: world edits, reconciliation, remote players.
             void updateNetwork(double frameSeconds);
             void processWorldEvents();
@@ -306,7 +278,6 @@ namespace Tomulo {
             void handleHotbarKeys();
             // Preview, place and remove with the selected item, every frame alongside everything else.
             void updateInteraction();
-            void updateDemoBuild(double frameSeconds);
             // Uses the selected item on what the ray hits (left = primary, right = secondary use).
             void useItem(const glm::vec3& origin, const glm::vec3& direction, bool secondary);
             void requestPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation);
@@ -338,28 +309,21 @@ namespace Tomulo {
             void beginConfirmedTerrain();
             void endConfirmedTerrain();
             void redoPendingTerrain();
-            // Offline: the slumping the server does online. Runs every simulation step.
-            void terrainStep();
             // New trees grow back near trees that fell: the stage they are in shows in the meshes.
             void updateTreeGrowth(float deltaTime);
             float treeGrowthTimer = 0.0f;
             std::unordered_map<uint64_t, int> treeStages;
-            // Axe: chops the tree aimed at (a request online, the same rules offline).
+            // Axe: chops the tree aimed at (a request to the server).
             void chopTree(const glm::vec3& origin, const glm::vec3& direction);
-            std::unordered_map<uint64_t, int> offlineChopHits;
-            // Trees that fell (from the server, or after an offline edit): out of the static trees, falling over.
+            // Trees that fell (the server says so): out of the static trees, falling over.
             void applyFelledTrees(const Net::TreeFelledMessage& message);
-            void fellTreesAfter(const Tomulo::Terrain::Edit& edit);
-            void saveOfflineTerrain();
             // Particles, held tool, camera shake. Returns the camera offset for this frame.
             glm::vec3 updateFeel(double frameSeconds);
-            void updateDemoDig(double frameSeconds);
             // Places the hotbar icons in front of the camera; call after the camera moved.
             void updateHud(double frameSeconds);
             // Model and material names showing an item (its hotbar icon and preview).
             // fitScale: model scale that fits its longest side into 1 unit.
             static void itemVisual(const Tomulo::Items::Item& item, std::string& model, std::string& material, glm::vec3& fitScale);
-            void saveOfflineWorld();
             void updateTitle();
             // Shows a short message above the hotbar and in the window title (and prints it);
             // the same message again just stays longer.
