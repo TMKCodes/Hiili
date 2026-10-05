@@ -92,6 +92,20 @@ namespace {
             terrain.wakeAllWater();
             // The holes dug before are filled by the lake as well.
             terrain.seedLake();
+            // Let all the water come to rest before anyone joins (it may have been left half way, or by older rules).
+            {
+                auto settleStart = std::chrono::steady_clock::now();
+                size_t steps = 0;
+                while (terrain.activeWater() > 0 && steps < 50000
+                       && std::chrono::steady_clock::now() - settleStart < std::chrono::seconds(20)) {
+                    Terrain::Edit settle;
+                    if (terrain.flow(Terrain::FlowBudget, settle)) {
+                        terrainDirty = true;
+                    }
+                    steps++;
+                }
+                std::cout << "[server] water settled in " << steps << " steps (" << terrain.activeWater() << " still moving)" << std::endl;
+            }
             // Trees whose ground was dug away before they could fall are gone.
             size_t fallen = Terrain::Trees::fellInEditedGround(terrain);
             if (fallen > 0) {

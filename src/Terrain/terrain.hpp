@@ -82,7 +82,7 @@ namespace Tomulo {
         // Water voxels the flow looks at per simulation step.
         constexpr size_t FlowBudget = 6000;
         // Seconds between steps. A step carries a voxel one cell downhill.
-        constexpr float FlowInterval = 0.4f;
+        constexpr float FlowInterval = 0.15f;
         // On flat ground, water stays once its surface is within this many units (of 255) of a neighbour:
         // a pool is level to within about a centimetre.
         constexpr int FlowSlack = 2;
