@@ -633,15 +633,17 @@ namespace Tomulo {
             size_t asset;
             float yaw;
         };
+        // A row between the spawn points and the built-in objects: a stack of three, a cube, a pillar,
+        // a crate that gets removed again and a turned crate.
         static const Action actions[] = {
-            {false, -5.0f, -7.0f, 0, 0.0f},
-            {false, -5.0f, -7.0f, 0, 15.0f},
-            {false, -3.0f, -7.0f, 1, 45.0f},
-            {false, -1.0f, -7.0f, 2, 0.0f},
-            {false, 1.0f, -7.0f, 0, 0.0f},
-            {true, 1.0f, -7.0f, 0, 0.0f},
-            {false, 3.0f, -7.0f, 0, 30.0f},
-            {false, -5.0f, -7.0f, 1, 0.0f},
+            {false, -6.0f, 0.5f, 0, 0.0f},
+            {false, -6.0f, 0.5f, 0, 15.0f},
+            {false, -4.5f, 0.5f, 1, 45.0f},
+            {false, -1.5f, 0.5f, 2, 0.0f},
+            {false, 1.5f, 0.5f, 0, 0.0f},
+            {true, 1.5f, 0.5f, 0, 0.0f},
+            {false, 3.5f, 0.5f, 0, 30.0f},
+            {false, -6.0f, 0.5f, 1, 0.0f},
         };
         const size_t count = sizeof(actions) / sizeof(actions[0]);
         demoBuildTime += frameSeconds;

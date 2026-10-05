@@ -25,7 +25,8 @@ namespace Tomulo {
             glm::vec3 size = glm::vec3(1.0f);
         };
 
-        constexpr float GridSize = 0.5f;
+        // Building parts snap to a 0.25 m grid and rotate in 15 degree steps (docs/TERRAFORGE_DESIGN.md).
+        constexpr float GridSize = 0.25f;
         constexpr float RotationStep = 15.0f;
         // Placed objects stay above the ground plane (y = -0.5) and inside the play area.
         constexpr float GroundHeight = -0.5f;

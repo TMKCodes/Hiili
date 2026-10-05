@@ -89,7 +89,8 @@ namespace Tomulo {
             connected = false;
             throw std::runtime_error("Could not connect to " + hostName + ":" + std::to_string(port) + " (timed out)");
         }
-        std::cout << "Connected, player id " << playerId << ", server tick rate " << tickRate << " Hz" << std::endl;
+        std::cout << "Connected, player id " << playerId << ", server tick rate " << tickRate << " Hz, others drawn "
+                  << static_cast<int>(interpolationDelay * 1000.0 + 0.5) << " ms behind" << std::endl;
     }
     void NetClient::service() {
         if (host == nullptr) {
@@ -174,6 +175,7 @@ namespace Tomulo {
                 if (Net::decode(data, size, message)) {
                     playerId = message.playerId;
                     tickRate = message.tickRate;
+                    interpolationDelay = std::max(MinInterpolationDelay, 2.0 * message.snapshotInterval / tickRate);
                     welcomed = true;
                 }
                 break;
@@ -229,7 +231,7 @@ namespace Tomulo {
                     }
                     auto& history = it->second.history;
                     history.emplace_back(time, state.transform);
-                    // Keep about a second, which is plenty for InterpolationDelay.
+                    // Keep about a second, which is plenty for the interpolation delay.
                     while (history.size() > 2 && history.front().first < time - 1.0) {
                         history.pop_front();
                     }
@@ -284,7 +286,7 @@ namespace Tomulo {
             out = it->second.spawnTransform;
             return true;
         }
-        double renderTime = serverTime - InterpolationDelay;
+        double renderTime = serverTime - interpolationDelay;
         if (renderTime <= history.front().first) {
             out = history.front().second;
             return true;
@@ -414,6 +416,9 @@ namespace Tomulo {
     }
     double NetClient::getTickRate() const {
         return tickRate;
+    }
+    double NetClient::getInterpolationDelay() const {
+        return interpolationDelay;
     }
     const std::map<uint32_t, NetClient::RemoteEntity>& NetClient::getEntities() const {
         return entities;

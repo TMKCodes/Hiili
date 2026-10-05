@@ -15,11 +15,13 @@ struct _ENetPeer;
 namespace Tomulo {
     // Client side of the network protocol. No rendering code: it keeps the entities the server
     // told about and a short history of their snapshots, and gives back their transforms
-    // interpolated InterpolationDelay seconds behind the server so motion stays smooth even
+    // interpolated a little behind the server (getInterpolationDelay) so motion stays smooth even
     // though snapshots arrive only every few ticks.
     class NetClient {
         public:
-            static constexpr double InterpolationDelay = 0.1;
+            // Others are drawn this far in the past, or two snapshot intervals if that is longer
+            // (e.g. 0.2 s for a 20 Hz server sending every second tick).
+            static constexpr double MinInterpolationDelay = 0.1;
 
             struct RemoteEntity {
                 uint32_t id = 0;
@@ -71,6 +73,7 @@ namespace Tomulo {
             // Entity id of our own player.
             uint32_t getPlayerId() const;
             double getTickRate() const;
+            double getInterpolationDelay() const;
             const std::map<uint32_t, RemoteEntity>& getEntities() const;
             // Interpolated transform of an entity at the current render time.
             bool sample(uint32_t id, Tomulo::Transform& out) const;
@@ -85,6 +88,7 @@ namespace Tomulo {
             std::string disconnectReason;
             uint32_t playerId = 0;
             double tickRate = 60.0;
+            double interpolationDelay = MinInterpolationDelay;
             uint32_t inputSequence = 0;
             std::deque<Tomulo::PlayerInput> recentInputs;
             uint32_t requestSequence = 0;

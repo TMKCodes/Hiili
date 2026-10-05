@@ -125,7 +125,7 @@ Build mode (online and offline):
 | Hold middle mouse button | Look around (the right button removes in build mode) |
 
 Objects go on the ground or on top of other objects, or next to a side you point at, on a
-0.5 unit grid. Only placed objects can be removed, not the built-in world.
+0.25 m grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). Only placed objects can be removed, not the built-in world.
 
 # Assets
 
@@ -243,8 +243,9 @@ How it works:
   the server (`World::applyInput`), so it moves without waiting for the round trip. When a snapshot
   arrives the client takes the server's position, replays the inputs the server hasn't applied yet
   and compares. Small differences fade out over about 0.1 s, differences over 2 units jump.
-- Other players are drawn 100 ms in the past, interpolating between the two snapshots around that
-  time, so motion is smooth despite the snapshot rate and small delays.
+- Other players are drawn 100 ms in the past (or two snapshot intervals, if longer: 200 ms at
+  `--tick-rate 20`), interpolating between the two snapshots around that time, so motion is smooth
+  despite the snapshot rate and small delays. Clients always step at the server's tick rate.
 - Building: the client sends place and remove requests (asset id, position, rotation) on the reliable
   channel. The server checks them (known asset, inside the area and height limit, not on top of
   another placed object's spot, object limit, at most 8 requests at once then 4 per second per
