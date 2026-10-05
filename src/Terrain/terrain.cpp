@@ -1320,7 +1320,33 @@ namespace Tomulo {
                     Voxel under = y > 0 ? read(x, y - 1, z) : Voxel{FullFill, Rock};
                     const bool onGround = !isWater(under);
                     int surface = stackTop(x, y, z);
-                    struct Target { int k; int surface; bool drop; bool dry; int floor; int ty; };
+                    struct Target { int k; int surface; bool drop; bool dry; int floor; int ty; bool leadsDown; };
+                    // The top of the ground in a column around layer ly (in 1/255 voxels): in that voxel, or the one under it,
+                    // or (nothing there) lower than both.
+                    auto groundNear = [&](int gx, int gz, int ly) {
+                        Voxel v = read(gx, ly, gz);
+                        if (v.fill > 0 && v.material != Water) {
+                            return ly * full + static_cast<int>(v.fill);
+                        }
+                        Voxel below = ly > 0 ? read(gx, ly - 1, gz) : Voxel{FullFill, Rock};
+                        if (below.fill > 0 && below.material != Water) {
+                            return (ly - 1) * full + static_cast<int>(below.fill);
+                        }
+                        return (ly - 1) * full;
+                    };
+                    // Does the ground fall away beyond (nx, nz), away from this cell?
+                    auto leadsDownFrom = [&](int nx, int nz, int floor) {
+                        for (int m = 0; m < 4; m++) {
+                            const int mx = nx + offsets[m][0], mz = nz + offsets[m][1];
+                            if ((mx == x && mz == z) || mx < 0 || mz < 0 || mx >= SizeX || mz >= SizeZ) {
+                                continue;
+                            }
+                            if (groundNear(mx, mz, y) + FlowSlack < floor) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
                     Target targets[4];
                     int targetCount = 0;
                     for (int k = 0; k < 4; k++) {
@@ -1330,10 +1356,18 @@ namespace Tomulo {
                         }
                         Voxel side = read(nx, y, nz);
                         if (side.fill > 0 && side.material != Water) {
+                            // Ground that only partly fills that voxel: the water can go on top of it (into the voxel above).
+                            if (side.fill < FullFill && y + 1 < SizeY && read(nx, y + 1, nz).fill == 0) {
+                                Target t{k, y * full + static_cast<int>(side.fill), false, true, y * full + static_cast<int>(side.fill), y + 1, false};
+                                t.leadsDown = leadsDownFrom(nx, nz, t.floor);
+                                if (t.surface + FlowSlack < surface) {
+                                    targets[targetCount++] = t;
+                                }
+                            }
                             continue;
                         }
                         // floor: the ground under that cell when it is the bottom of its water (else very low: not used).
-                        Target t{k, y * full, false, false, -1 << 30, y};
+                        Target t{k, y * full, false, false, -1 << 30, y, false};
                         if (side.fill > 0) {
                             if (side.fill >= FullFill) {
                                 // Full there, but its surface can still be lower (it may stand on ground that is low in the
@@ -1373,6 +1407,9 @@ namespace Tomulo {
                                 t.surface = (y - 1) * full + static_cast<int>(sideBelow.fill);
                                 t.dry = true;
                                 t.floor = t.surface;
+                                // Does the ground fall away beyond that cell? Then water there runs on down, and the pool
+                                // is not held back by the rule against films.
+                                t.leadsDown = leadsDownFrom(nx, nz, t.floor);
                             }
                         }
                         if (t.surface + FlowSlack < surface) {
@@ -1401,10 +1438,10 @@ namespace Tomulo {
                             continue;
                         }
                         // On the level no film: wetting dry ground or leaving a thin film behind needs enough water.
-                        if (!target.drop && !downhill && target.dry && move < FlowMinSpread) {
+                        if (!target.drop && !downhill && !target.leadsDown && target.dry && move < FlowMinSpread) {
                             continue;
                         }
-                        if (!target.drop && !downhill && onGround && fill - move > 0 && fill - move < FlowMinSpread) {
+                        if (!target.drop && !downhill && !target.leadsDown && onGround && fill - move > 0 && fill - move < FlowMinSpread) {
                             continue;
                         }
                         if (inLake(nx, target.ty, nz)) {
