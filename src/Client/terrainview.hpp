@@ -104,6 +104,8 @@ namespace Tomulo {
                 glm::vec3 base = glm::vec3(0.0f);
                 float yaw = 0.0f;
                 float age = 0.0f;
+                // How far it tips (degrees from upright): until its trunk lies on the ground.
+                float endAngle = 90.0f;
             };
             std::vector<FallingTree> falling;
             std::unordered_map<int, Loaded> loaded;

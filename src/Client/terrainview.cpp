@@ -147,8 +147,45 @@ namespace Tomulo {
         }
     }
 
+    namespace {
+        // How far a tree falling from its foot (base) in the direction tips (degrees from upright) before its trunk
+        // lies on the ground drawn there.
+        float restAngle(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& base, float directionDegrees) {
+            const float radians = glm::radians(directionDegrees);
+            const glm::vec2 along(std::cos(radians), std::sin(radians));
+            const float length = std::max(1.0f, static_cast<float>(tree.trunkMm) * 0.001f - 0.3f);
+            const float halfWidth = Tomulo::Terrain::Trees::TrunkWidth * 0.5f * tree.scale;
+            // The ground along the way, every 10 cm.
+            const float step = 0.1f;
+            std::vector<float> ground;
+            for (float r = 0.0f; r <= length + step; r += step) {
+                ground.push_back(field.drawnGround(base.x + along.x * r, base.z + along.y * r));
+            }
+            auto groundAt = [&](float r) {
+                const float at = std::clamp(r / step, 0.0f, static_cast<float>(ground.size() - 1));
+                const size_t i = std::min(static_cast<size_t>(at), ground.size() - 2);
+                return glm::mix(ground[i], ground[i + 1], at - static_cast<float>(i));
+            };
+            // Down from nearly upright to the first slant where the trunk would be in the ground: it rests just above.
+            for (float slant = 75.0f; slant >= -25.0f; slant -= 0.5f) {
+                const float c = std::cos(glm::radians(slant));
+                const float sn = std::sin(glm::radians(slant));
+                bool clear = true;
+                // The underside of the trunk: its centre line, half its width down across it.
+                for (float s = 0.5f; s <= length && clear; s += 0.1f) {
+                    const float r = s * c + halfWidth * sn;
+                    const float y = base.y + s * sn - halfWidth * c;
+                    clear = y >= groundAt(r);
+                }
+                if (!clear) {
+                    return std::max(15.0f, 90.0f - (slant + 0.5f));
+                }
+            }
+            return 115.0f;
+        }
+    }
+
     void TerrainView::fall(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, float directionDegrees) {
-        (void)field;
         refreshTrees(tree.xMm, tree.zMm);
         // The whole tree as its own object, around its foot, so it can tip over.
         FallingTree falling_;
@@ -166,6 +203,9 @@ namespace Tomulo {
         falling_.base = base;
         // Tipping around the local Z axis leans the top towards -X; turn that to the fall direction.
         falling_.yaw = 180.0f - directionDegrees;
+        // It comes to rest where its trunk meets the ground in the way (uphill it stops early, downhill it can go up to
+        // 25 degrees past level).
+        falling_.endAngle = restAngle(field, tree, base, directionDegrees);
         falling.push_back(falling_);
     }
 
@@ -213,7 +253,7 @@ namespace Tomulo {
             }
             // Slowly at first, then faster as it tips over: a heavy tree.
             float t = std::min(it->age / fallSeconds, 1.0f);
-            float angle = 90.0f * std::pow(t, 2.2f);
+            float angle = it->endAngle * std::pow(t, 2.2f);
             float scale = 1.0f - std::clamp((it->age - fallSeconds - lieSeconds) / shrinkSeconds, 0.0f, 1.0f);
             object->transform = Tomulo::Transform(it->base, glm::vec3(0.0f, it->yaw, angle), glm::vec3(scale));
             object->snap();
