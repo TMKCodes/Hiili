@@ -173,6 +173,8 @@ namespace Tomulo {
             enum : uint8_t { ShapeAir = 0, ShapeSolid = 1, ShapeRamp = 2 };
             constexpr int32_t DungeonCellMm = 256000;
             constexpr int32_t RampLengthMm = 40000;
+            // Levels are this far apart (floor to floor); stairs between them fall 2 mm per 5 mm along.
+            constexpr int32_t LevelHeightMm = 12000;
             constexpr int32_t RampHeadroomMm = 3500;
             constexpr int32_t CorridorHeightMm = 3500;
             constexpr int Rooms = 5;
@@ -183,7 +185,7 @@ namespace Tomulo {
             uint8_t kind;
             // A ramp starts at (rx, rz), runs along (dx, dz) and is 3 m wide; its floor starts at rampFloor and
             // falls 2 mm for every 5 mm along.
-            int32_t rx = 0, rz = 0, dx = 0, dz = 0, rampFloor = 0;
+            int32_t rx = 0, rz = 0, dx = 0, dz = 0, rampFloor = 0, rampLength = 0;
         };
         struct Dungeon {
             std::vector<Shape> shapes;
@@ -228,43 +230,79 @@ namespace Tomulo {
                 ramp.dx = dx;
                 ramp.dz = dz;
                 ramp.rampFloor = surface;
+                ramp.rampLength = RampLengthMm;
                 const int32_t entryEnd = RampLengthMm;
+                // Two or three levels, each below the other, joined by stairs.
+                const int levels = 2 + (rnd(5, 0) % 3 == 0 ? 1 : 0);
                 auto centerU = [&](int i) { return entryEnd + 10000 + i * 30000; };
                 auto centerV = [&](int j) { return (j - 2) * 30000; };
-                bool exists[Rooms][Rooms];
-                int32_t halfU[Rooms][Rooms], halfV[Rooms][Rooms], height[Rooms][Rooms];
-                for (int i = 0; i < Rooms; i++) {
-                    for (int j = 0; j < Rooms; j++) {
-                        exists[i][j] = j == 2 || rnd(10 + i, 10 + j) % 100 < 75;
-                        halfU[i][j] = 4000 + static_cast<int32_t>(rnd(20 + i, 20 + j) % 8) * 1000;
-                        halfV[i][j] = 4000 + static_cast<int32_t>(rnd(30 + i, 30 + j) % 8) * 1000;
-                        height[i][j] = 4000 + static_cast<int32_t>(rnd(40 + i, 40 + j) % 5) * 1000;
-                    }
+                // The column (1 to 3) of the room that the stairs down to a level arrive in.
+                int arrival[4] = {0, 0, 0, 0};
+                for (int level = 1; level < levels; level++) {
+                    arrival[level] = 1 + static_cast<int>(rnd(80 + 100 * level, 0) % 3);
                 }
-                // The way in from the end of the entrance to the first room.
-                box(entryEnd - 1000, centerU(0), -1500, 1500, floorY, floorY + CorridorHeightMm, ShapeAir);
-                for (int i = 0; i < Rooms; i++) {
-                    for (int j = 0; j < Rooms; j++) {
-                        if (!exists[i][j]) {
-                            continue;
+                for (int level = 0; level < levels; level++) {
+                    const int32_t levelFloor = floorY - level * LevelHeightMm;
+                    const int32_t o = 100 * level;
+                    bool exists[Rooms][Rooms];
+                    int32_t halfU[Rooms][Rooms], halfV[Rooms][Rooms], height[Rooms][Rooms];
+                    for (int i = 0; i < Rooms; i++) {
+                        for (int j = 0; j < Rooms; j++) {
+                            exists[i][j] = j == 2 || rnd(10 + i + o, 10 + j) % 100 < (level == 0 ? 75u : 65u);
+                            halfU[i][j] = 4000 + static_cast<int32_t>(rnd(20 + i + o, 20 + j) % 8) * 1000;
+                            halfV[i][j] = 4000 + static_cast<int32_t>(rnd(30 + i + o, 30 + j) % 8) * 1000;
+                            height[i][j] = 4000 + static_cast<int32_t>(rnd(40 + i + o, 40 + j) % 5) * 1000;
                         }
-                        const int32_t cu = centerU(i), cv = centerV(j);
-                        box(cu - halfU[i][j], cu + halfU[i][j], cv - halfV[i][j], cv + halfV[i][j], floorY, floorY + height[i][j], ShapeAir);
-                        // Pillars in the bigger rooms.
-                        if (halfU[i][j] >= 6000 && halfV[i][j] >= 6000 && rnd(50 + i, 50 + j) % 2 == 0 && !(i == 0 && j == 2)) {
-                            for (int sign = 0; sign < 4; sign++) {
-                                int32_t pu = cu + ((sign & 1) ? 1 : -1) * (halfU[i][j] / 2);
-                                int32_t pv = cv + ((sign & 2) ? 1 : -1) * (halfV[i][j] / 2);
-                                box(pu - 750, pu + 750, pv - 750, pv + 750, floorY, floorY + height[i][j], ShapeSolid);
+                    }
+                    if (level > 0) {
+                        // The stairs from above end in this room, just past the middle row.
+                        exists[arrival[level]][3] = true;
+                        halfV[arrival[level]][3] = std::max(halfV[arrival[level]][3], 5000);
+                    }
+                    if (level == 0) {
+                        // The way in from the end of the entrance to the first room.
+                        box(entryEnd - 1000, centerU(0), -1500, 1500, levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
+                    }
+                    for (int i = 0; i < Rooms; i++) {
+                        for (int j = 0; j < Rooms; j++) {
+                            if (!exists[i][j]) {
+                                continue;
+                            }
+                            const int32_t cu = centerU(i), cv = centerV(j);
+                            box(cu - halfU[i][j], cu + halfU[i][j], cv - halfV[i][j], cv + halfV[i][j], levelFloor, levelFloor + height[i][j], ShapeAir);
+                            // Pillars in the bigger rooms (not where stairs come or go).
+                            const bool stairsHere = (level > 0 && j == 2 && i == arrival[level]) || (level + 1 < levels && j == 2 && i == arrival[level + 1]);
+                            if (halfU[i][j] >= 6000 && halfV[i][j] >= 6000 && rnd(50 + i + o, 50 + j) % 2 == 0 && !(level == 0 && i == 0 && j == 2) && !stairsHere) {
+                                for (int sign = 0; sign < 4; sign++) {
+                                    int32_t pu = cu + ((sign & 1) ? 1 : -1) * (halfU[i][j] / 2);
+                                    int32_t pv = cv + ((sign & 2) ? 1 : -1) * (halfV[i][j] / 2);
+                                    box(pu - 750, pu + 750, pv - 750, pv + 750, levelFloor, levelFloor + height[i][j], ShapeSolid);
+                                }
+                            }
+                            // Corridors on to the next rooms (the row of the entrance always).
+                            if (i + 1 < Rooms && exists[i + 1][j] && (j == 2 || rnd(60 + i + o, 60 + j) % 100 < 70)) {
+                                box(cu, centerU(i + 1), cv - 1500, cv + 1500, levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
+                            }
+                            const bool arrivalLink = level > 0 && i == arrival[level] && j == 2;
+                            if (j + 1 < Rooms && exists[i][j + 1] && (arrivalLink || rnd(70 + i + o, 70 + j) % 100 < 70)) {
+                                box(cu - 1500, cu + 1500, cv, centerV(j + 1), levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
                             }
                         }
-                        // Corridors on to the next rooms (the row of the entrance always).
-                        if (i + 1 < Rooms && exists[i + 1][j] && (j == 2 || rnd(60 + i, 60 + j) % 100 < 70)) {
-                            box(cu, centerU(i + 1), cv - 1500, cv + 1500, floorY, floorY + CorridorHeightMm, ShapeAir);
-                        }
-                        if (j + 1 < Rooms && exists[i][j + 1] && rnd(70 + i, 70 + j) % 100 < 70) {
-                            box(cu - 1500, cu + 1500, cv, centerV(j + 1), floorY, floorY + CorridorHeightMm, ShapeAir);
-                        }
+                    }
+                    // Stairs down to the next level: from the middle of a room of the middle row, towards +v, falling to
+                    // the floor of the room below.
+                    if (level + 1 < levels) {
+                        const int column = arrival[level + 1];
+                        const int32_t cu = centerU(column), cv = centerV(2);
+                        const int32_t length = LevelHeightMm * 5 / 2;
+                        box(cu - 1500, cu + 1500, cv, cv + length, levelFloor - LevelHeightMm, levelFloor + RampHeadroomMm, ShapeRamp);
+                        Shape& stairs = dungeon->shapes.back();
+                        stairs.rx = ax + cu * dx - cv * dz;
+                        stairs.rz = az + cu * dz + cv * dx;
+                        stairs.dx = -dz;
+                        stairs.dz = dx;
+                        stairs.rampFloor = levelFloor;
+                        stairs.rampLength = length;
                     }
                 }
                 return dungeon;
@@ -284,7 +322,7 @@ namespace Tomulo {
                         int64_t along = static_cast<int64_t>(x - shape.rx) * shape.dx + static_cast<int64_t>(z - shape.rz) * shape.dz;
                         int64_t side = -static_cast<int64_t>(x - shape.rx) * shape.dz + static_cast<int64_t>(z - shape.rz) * shape.dx;
                         int64_t floorHere = shape.rampFloor - along * 2 / 5;
-                        if (along >= 0 && along < RampLengthMm && side >= -1500 && side <= 1500 && y >= floorHere && y < floorHere + RampHeadroomMm) {
+                        if (along >= 0 && along < shape.rampLength && side >= -1500 && side <= 1500 && y >= floorHere && y < floorHere + RampHeadroomMm) {
                             air = true;
                         }
                     } else {
