@@ -93,11 +93,204 @@ namespace Tomulo {
                 int32_t clayBottom;
             };
 
+            // The generated ground of one place, in millimeters.
+            Column makeColumn(int32_t xMm, int32_t zMm, uint32_t seed) {
+                int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
+                // A flat build area around spawn (radius 60 m: room for a football pitch), then
+                // hills (up to about 14 m) and, further out, uplands and mountains (up to about 150 m).
+                int64_t hillWeight = smoothRamp(radius, 60000, 110000);
+                int64_t hills = (valueNoise(xMm, zMm, 45000, seed) - 350) * 18 + (valueNoise(xMm, zMm, 15000, seed ^ 0x51EDu) - 500) * 5;
+                // Rolling uplands (cells of 800 m, up to 40 m) and mountain ranges (cells of 3 km,
+                // up to 90 m more), gentle enough to walk up.
+                hills += smoothRamp(valueNoise(xMm, zMm, 800000, seed + 404), 520, 900) * 40000 / 1024;
+                hills += smoothRamp(valueNoise(xMm, zMm, 3000000, seed + 505), 560, 900) * 90000 / 1024;
+                // A rim of higher ground along the edges of the area.
+                int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
+                int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
+                int64_t surface = -500 + hills * hillWeight / 1024 + rim;
+                int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
+                int64_t rock = surface - soilDepth;
+                // Rock outcrops on the hills.
+                int64_t bump = valueNoise(xMm, zMm, 12000, seed + 202);
+                if (bump > 680) {
+                    rock += (bump - 680) * 10 * hillWeight / 1024;
+                }
+                // A boulder near spawn to try the pickaxe on.
+                int64_t dx = xMm - BoulderXMm;
+                int64_t dz = zMm - BoulderZMm;
+                int64_t d2 = dx * dx + dz * dz;
+                if (d2 < 1600LL * 1600LL) {
+                    rock = std::max<int64_t>(rock, -500 + 1300 - d2 / 1970);
+                }
+                Column column;
+                column.surface = static_cast<int32_t>(std::min(std::max(surface, rock), MaxSurfaceMm));
+                column.rock = static_cast<int32_t>(std::min(rock, MaxSurfaceMm));
+                column.clayTop = NoClay;
+                column.clayBottom = NoClay;
+                // Clay beds 0.4 m under the soil in about half of the area.
+                int32_t clay = valueNoise(xMm, zMm, 20000, seed + 303);
+                if (clay > 380) {
+                    column.clayTop = static_cast<int32_t>(surface - 400);
+                    column.clayBottom = static_cast<int32_t>(surface - 400 - 300 - (clay - 380) * 3);
+                }
+                return column;
+            }
+
+            // The ground of one voxel from its column, before dungeons.
+            Voxel groundVoxel(const Column& column, int y) {
+                int32_t y0 = OriginYMm + VoxelMm * y;
+                int32_t surface = column.surface;
+                if (surface <= y0) {
+                    return Voxel{};
+                }
+                int32_t filled = std::min(VoxelMm, surface - y0);
+                int32_t fill = filled * FullFill / VoxelMm;
+                if (fill <= 0) {
+                    return Voxel{};
+                }
+                int32_t middle = y0 + filled / 2;
+                uint8_t material = Soil;
+                if (middle < column.rock) {
+                    material = Rock;
+                } else if (middle <= column.clayTop && middle >= column.clayBottom) {
+                    material = Clay;
+                }
+                return Voxel{static_cast<uint8_t>(fill), material};
+            }
+
             int columnIndex(int x, int z) {
                 return z * SizeX + x;
             }
             int localIndex(int x, int y, int z) {
                 return ((y % ChunkVoxels) * ChunkVoxels + (z % ChunkVoxels)) * ChunkVoxels + (x % ChunkVoxels);
+            }
+        }
+
+        // --- Dungeons: a sloping entrance tunnel, then up to 3 x 3 rooms joined by corridors, 16 m under the
+        // ground. Every cell of 256 m has one with a chance of 35 %. Everything is boxes (and one ramp) in
+        // millimeters, so it is cheap to test a voxel against them. ---
+        namespace {
+            enum : uint8_t { ShapeAir = 0, ShapeSolid = 1, ShapeRamp = 2 };
+            constexpr int32_t DungeonCellMm = 256000;
+            constexpr int32_t RampLengthMm = 40000;
+            constexpr int32_t RampHeadroomMm = 3500;
+            constexpr int32_t CorridorHeightMm = 3500;
+        }
+        struct Shape {
+            // The box, half open, in millimeters.
+            int32_t x0, x1, z0, z1, y0, y1;
+            uint8_t kind;
+            // A ramp starts at (rx, rz), runs along (dx, dz) and is 3 m wide; its floor starts at rampFloor and
+            // falls 2 mm for every 5 mm along.
+            int32_t rx = 0, rz = 0, dx = 0, dz = 0, rampFloor = 0;
+        };
+        struct Dungeon {
+            std::vector<Shape> shapes;
+        };
+        namespace {
+            std::unique_ptr<Dungeon> buildDungeon(int32_t cellX, int32_t cellZ, uint32_t seed) {
+                auto rnd = [&](int32_t a, int32_t b) { return hash(cellX * 97 + a, cellZ * 89 + b, seed ^ 0xD0D0D0D0u); };
+                if (rnd(0, 0) % 100 >= 35) {
+                    return nullptr;
+                }
+                const int32_t ax = cellX * DungeonCellMm + 40000 + static_cast<int32_t>(rnd(1, 0) % 176) * 1000;
+                const int32_t az = cellZ * DungeonCellMm + 40000 + static_cast<int32_t>(rnd(2, 0) % 176) * 1000;
+                // Not near spawn, and well inside the world.
+                if (static_cast<int64_t>(ax) * ax + static_cast<int64_t>(az) * az < 150000LL * 150000LL || std::abs(ax) > 7800000 || std::abs(az) > 7800000) {
+                    return nullptr;
+                }
+                static const int32_t directions[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+                const int32_t dx = directions[rnd(3, 0) % 4][0];
+                const int32_t dz = directions[rnd(3, 0) % 4][1];
+                const int32_t surface = makeColumn(ax, az, seed).surface;
+                const int32_t floorY = floorDiv(surface - 16000, 500) * 500;
+                auto dungeon = std::make_unique<Dungeon>();
+                // A box in the dungeon's own axes: u runs along the entrance, v to its side.
+                auto box = [&](int32_t u0, int32_t u1, int32_t v0, int32_t v1, int32_t y0, int32_t y1, uint8_t kind) {
+                    int32_t xa = ax + u0 * dx - v0 * dz, xb = ax + u1 * dx - v1 * dz;
+                    int32_t za = az + u0 * dz + v0 * dx, zb = az + u1 * dz + v1 * dx;
+                    Shape shape;
+                    shape.x0 = std::min(xa, xb);
+                    shape.x1 = std::max(xa, xb);
+                    shape.z0 = std::min(za, zb);
+                    shape.z1 = std::max(za, zb);
+                    shape.y0 = y0;
+                    shape.y1 = y1;
+                    shape.kind = kind;
+                    dungeon->shapes.push_back(shape);
+                };
+                // The entrance: from the surface down to the floor of the rooms.
+                box(0, RampLengthMm, -1500, 1500, floorY, surface + RampHeadroomMm, ShapeRamp);
+                Shape& ramp = dungeon->shapes.back();
+                ramp.rx = ax;
+                ramp.rz = az;
+                ramp.dx = dx;
+                ramp.dz = dz;
+                ramp.rampFloor = surface;
+                const int32_t entryEnd = RampLengthMm;
+                auto centerU = [&](int i) { return entryEnd + 8000 + i * 22000; };
+                auto centerV = [&](int j) { return (j - 1) * 22000; };
+                bool exists[3][3];
+                int32_t halfU[3][3], halfV[3][3], height[3][3];
+                for (int i = 0; i < 3; i++) {
+                    for (int j = 0; j < 3; j++) {
+                        exists[i][j] = (j == 1 && i < 2) || rnd(10 + i, 10 + j) % 100 < 75;
+                        halfU[i][j] = 4000 + static_cast<int32_t>(rnd(20 + i, 20 + j) % 5) * 1000;
+                        halfV[i][j] = 4000 + static_cast<int32_t>(rnd(30 + i, 30 + j) % 5) * 1000;
+                        height[i][j] = 4000 + static_cast<int32_t>(rnd(40 + i, 40 + j) % 4) * 1000;
+                    }
+                }
+                // The way in from the end of the entrance to the first room.
+                box(entryEnd - 1000, centerU(0), -1500, 1500, floorY, floorY + CorridorHeightMm, ShapeAir);
+                for (int i = 0; i < 3; i++) {
+                    for (int j = 0; j < 3; j++) {
+                        if (!exists[i][j]) {
+                            continue;
+                        }
+                        const int32_t cu = centerU(i), cv = centerV(j);
+                        box(cu - halfU[i][j], cu + halfU[i][j], cv - halfV[i][j], cv + halfV[i][j], floorY, floorY + height[i][j], ShapeAir);
+                        // Pillars in the bigger rooms.
+                        if (halfU[i][j] >= 6000 && halfV[i][j] >= 6000 && rnd(50 + i, 50 + j) % 2 == 0 && !(i == 0 && j == 1)) {
+                            for (int sign = 0; sign < 4; sign++) {
+                                int32_t pu = cu + ((sign & 1) ? 1 : -1) * (halfU[i][j] / 2);
+                                int32_t pv = cv + ((sign & 2) ? 1 : -1) * (halfV[i][j] / 2);
+                                box(pu - 750, pu + 750, pv - 750, pv + 750, floorY, floorY + height[i][j], ShapeSolid);
+                            }
+                        }
+                        // Corridors on to the next rooms (the row of the entrance always).
+                        if (i + 1 < 3 && exists[i + 1][j] && (j == 1 || rnd(60 + i, 60 + j) % 100 < 70)) {
+                            box(cu, centerU(i + 1), cv - 1500, cv + 1500, floorY, floorY + CorridorHeightMm, ShapeAir);
+                        }
+                        if (j + 1 < 3 && exists[i][j + 1] && rnd(70 + i, 70 + j) % 100 < 70) {
+                            box(cu - 1500, cu + 1500, cv, centerV(j + 1), floorY, floorY + CorridorHeightMm, ShapeAir);
+                        }
+                    }
+                }
+                return dungeon;
+            }
+
+            // 0: not in a dungeon, 1: carved out (air), 2: solid again (a pillar).
+            int dungeonAt(const std::vector<Shape>& shapes, int32_t x, int32_t y, int32_t z) {
+                bool air = false;
+                for (const Shape& shape : shapes) {
+                    if (x < shape.x0 || x >= shape.x1 || z < shape.z0 || z >= shape.z1 || y < shape.y0 || y >= shape.y1) {
+                        continue;
+                    }
+                    if (shape.kind == ShapeSolid) {
+                        return 2;
+                    }
+                    if (shape.kind == ShapeRamp) {
+                        int64_t along = static_cast<int64_t>(x - shape.rx) * shape.dx + static_cast<int64_t>(z - shape.rz) * shape.dz;
+                        int64_t side = -static_cast<int64_t>(x - shape.rx) * shape.dz + static_cast<int64_t>(z - shape.rz) * shape.dx;
+                        int64_t floorHere = shape.rampFloor - along * 2 / 5;
+                        if (along >= 0 && along < RampLengthMm && side >= -1500 && side <= 1500 && y >= floorHere && y < floorHere + RampHeadroomMm) {
+                            air = true;
+                        }
+                    } else {
+                        air = true;
+                    }
+                }
+                return air ? 1 : 0;
             }
         }
 
@@ -110,6 +303,10 @@ namespace Tomulo {
             int32_t minSurface = 0;
             int32_t maxSurface = 0;
             uint64_t used = 0;
+            // The dungeon parts over this tile (mm) and the height range they cover.
+            std::vector<Shape> shapes;
+            int32_t shapeMinY = 0;
+            int32_t shapeMaxY = 0;
         };
 
         uint32_t cellHash(int32_t x, int32_t z, uint32_t seed) {
@@ -198,6 +395,7 @@ namespace Tomulo {
             markedColumns.clear();
             felledTrees.clear();
             felledCells.clear();
+            dungeons.clear();
         }
         void Field::setTreeClock(double seconds) {
             treeClock = seconds;
@@ -289,46 +487,41 @@ namespace Tomulo {
                 for (int lx = 0; lx < ChunkVoxels; lx++) {
                     int32_t xMm = OriginXMm + VoxelMm * (tileX * ChunkVoxels + lx) + VoxelMm / 2;
                     int32_t zMm = OriginZMm + VoxelMm * (tileZ * ChunkVoxels + lz) + VoxelMm / 2;
-                    int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
-                    // A flat build area around spawn (radius 60 m: room for a football pitch), then
-                    // hills (up to about 14 m) and, further out, uplands and mountains (up to about 150 m).
-                    int64_t hillWeight = smoothRamp(radius, 60000, 110000);
-                    int64_t hills = (valueNoise(xMm, zMm, 45000, seed) - 350) * 18 + (valueNoise(xMm, zMm, 15000, seed ^ 0x51EDu) - 500) * 5;
-                    // Rolling uplands (cells of 800 m, up to 40 m) and mountain ranges (cells of 3 km,
-                    // up to 90 m more), gentle enough to walk up.
-                    hills += smoothRamp(valueNoise(xMm, zMm, 800000, seed + 404), 520, 900) * 40000 / 1024;
-                    hills += smoothRamp(valueNoise(xMm, zMm, 3000000, seed + 505), 560, 900) * 90000 / 1024;
-                    // A rim of higher ground along the edges of the area.
-                    int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
-                    int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
-                    int64_t surface = -500 + hills * hillWeight / 1024 + rim;
-                    int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
-                    int64_t rock = surface - soilDepth;
-                    // Rock outcrops on the hills.
-                    int64_t bump = valueNoise(xMm, zMm, 12000, seed + 202);
-                    if (bump > 680) {
-                        rock += (bump - 680) * 10 * hillWeight / 1024;
-                    }
-                    // A boulder near spawn to try the pickaxe on.
-                    int64_t dx = xMm - BoulderXMm;
-                    int64_t dz = zMm - BoulderZMm;
-                    int64_t d2 = dx * dx + dz * dz;
-                    if (d2 < 1600LL * 1600LL) {
-                        rock = std::max<int64_t>(rock, -500 + 1300 - d2 / 1970);
-                    }
                     Column& column = tile.columns[static_cast<size_t>(lz) * ChunkVoxels + lx];
-                    column.surface = static_cast<int32_t>(std::min(std::max(surface, rock), MaxSurfaceMm));
-                    column.rock = static_cast<int32_t>(std::min(rock, MaxSurfaceMm));
-                    column.clayTop = NoClay;
-                    column.clayBottom = NoClay;
-                    // Clay beds 0.4 m under the soil in about half of the area.
-                    int32_t clay = valueNoise(xMm, zMm, 20000, seed + 303);
-                    if (clay > 380) {
-                        column.clayTop = static_cast<int32_t>(surface - 400);
-                        column.clayBottom = static_cast<int32_t>(surface - 400 - 300 - (clay - 380) * 3);
-                    }
+                    column = makeColumn(xMm, zMm, seed);
                     tile.minSurface = std::min(tile.minSurface, column.surface);
                     tile.maxSurface = std::max(tile.maxSurface, column.surface);
+                }
+            }
+            // The dungeons whose boxes reach over this tile: from the 3 x 3 cells around it.
+            const int32_t tileX0 = OriginXMm + tileX * ChunkVoxels * VoxelMm;
+            const int32_t tileZ0 = OriginZMm + tileZ * ChunkVoxels * VoxelMm;
+            const int32_t tileX1 = tileX0 + ChunkVoxels * VoxelMm;
+            const int32_t tileZ1 = tileZ0 + ChunkVoxels * VoxelMm;
+            const int32_t cellX = floorDiv(tileX0, DungeonCellMm);
+            const int32_t cellZ = floorDiv(tileZ0, DungeonCellMm);
+            for (int32_t cz = cellZ - 1; cz <= cellZ + 1; cz++) {
+                for (int32_t cx = cellX - 1; cx <= cellX + 1; cx++) {
+                    const uint64_t dungeonKey = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+                    auto found = dungeons.find(dungeonKey);
+                    if (found == dungeons.end()) {
+                        found = dungeons.emplace(dungeonKey, buildDungeon(cx, cz, seed)).first;
+                    }
+                    if (!found->second) {
+                        continue;
+                    }
+                    for (const Shape& shape : found->second->shapes) {
+                        if (shape.x1 <= tileX0 || shape.x0 >= tileX1 || shape.z1 <= tileZ0 || shape.z0 >= tileZ1) {
+                            continue;
+                        }
+                        if (tile.shapes.empty()) {
+                            tile.shapeMinY = shape.y0;
+                            tile.shapeMaxY = shape.y1;
+                        }
+                        tile.shapeMinY = std::min(tile.shapeMinY, shape.y0);
+                        tile.shapeMaxY = std::max(tile.shapeMaxY, shape.y1);
+                        tile.shapes.push_back(shape);
+                    }
                 }
             }
             return tile;
@@ -358,24 +551,20 @@ namespace Tomulo {
                 lastTileZ = tileZ;
             }
             const Column& column = lastTile->columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
-            int32_t y0 = OriginYMm + VoxelMm * y;
-            int32_t surface = column.surface;
-            if (surface <= y0) {
-                return Voxel{};
+            const Voxel ground = groundVoxel(column, y);
+            if (!lastTile->shapes.empty()) {
+                const int32_t xMm = OriginXMm + VoxelMm * x + VoxelMm / 2;
+                const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
+                const int32_t zMm = OriginZMm + VoxelMm * z + VoxelMm / 2;
+                if (yMm >= lastTile->shapeMinY && yMm < lastTile->shapeMaxY) {
+                    switch (dungeonAt(lastTile->shapes, xMm, yMm, zMm)) {
+                        case 1: return Voxel{};
+                        case 2: return Voxel{FullFill, Rock};
+                        default: break;
+                    }
+                }
             }
-            int32_t filled = std::min(VoxelMm, surface - y0);
-            int32_t fill = filled * FullFill / VoxelMm;
-            if (fill <= 0) {
-                return Voxel{};
-            }
-            int32_t middle = y0 + filled / 2;
-            uint8_t material = Soil;
-            if (middle < column.rock) {
-                material = Rock;
-            } else if (middle <= column.clayTop && middle >= column.clayBottom) {
-                material = Clay;
-            }
-            return Voxel{static_cast<uint8_t>(fill), material};
+            return ground;
         }
 
         Voxel Field::read(int x, int y, int z) const {
@@ -444,6 +633,10 @@ namespace Tomulo {
                 return false;
             }
             if (allGround) {
+                // A dungeon in it has surfaces of its own.
+                if (!tile.shapes.empty() && top > tile.shapeMinY && bottom < tile.shapeMaxY) {
+                    return true;
+                }
                 // Still has the wall that closes off the world at its sides.
                 return cx == 0 || cz == 0 || cx == ChunksX - 1 || cz == ChunksZ - 1;
             }
@@ -826,14 +1019,15 @@ namespace Tomulo {
         int Field::topVoxel(int x, int z) const {
             const int tileX = x / ChunkVoxels;
             const int tileZ = z / ChunkVoxels;
-            const Column& column = tileAt(tileX, tileZ).columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
+            const Tile& tile = tileAt(tileX, tileZ);
+            const Column& column = tile.columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
             // Where the generated ground ends (a voxel or two lower or higher is found by the scan).
             int generatedTop = std::clamp((column.surface - OriginYMm) / VoxelMm, 0, SizeY - 1);
             for (int cy = ChunksY - 1; cy >= 0; cy--) {
                 int low = cy * ChunkVoxels;
                 int high = low + ChunkVoxels - 1;
-                if (chunkPtr(chunkOf(x, low, z)) == nullptr) {
-                    // Untouched chunk: only the generated top can be in it.
+                if (chunkPtr(chunkOf(x, low, z)) == nullptr && tile.shapes.empty()) {
+                    // Untouched chunk: only the generated top can be in it (dungeons make holes below it).
                     high = std::min(high, generatedTop);
                 }
                 for (int y = high; y >= low; y--) {

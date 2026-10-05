@@ -166,6 +166,9 @@ namespace Tomulo {
             void clear();
         };
 
+        // Rooms and corridors under the ground, generated from the seed (terrain.cpp).
+        struct Dungeon;
+
         class Field {
             public:
                 explicit Field(uint32_t seed = DefaultSeed);
@@ -270,6 +273,8 @@ namespace Tomulo {
                 uint32_t seed = DefaultSeed;
                 struct Chunk;
                 struct Tile;
+                // Dungeons of the 256 m cells (null where a cell has none), made when first needed.
+                mutable std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
                 // Voxels of the chunks that were edited; the others are null and read as generated.
                 std::unordered_map<int, std::unique_ptr<Chunk>> chunks;
                 mutable int lastChunkId = -1;
