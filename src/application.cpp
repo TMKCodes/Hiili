@@ -36,6 +36,7 @@ namespace Tomulo {
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 40;
+    static const size_t HudVitalsGlyphs = 40;
     static const size_t HudCoordGlyphs = 48;
 
     // Seconds on the wall clock: offline, trees grow while the game is closed too.
@@ -583,6 +584,13 @@ namespace Tomulo {
                     inventory = event.inventory;
                     updateTitle();
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Vitals:
+                    breath = static_cast<float>(event.vitals.breath) / 255.0f;
+                    health = static_cast<float>(event.vitals.health) / 255.0f;
+                    if (event.vitals.event == 1) {
+                        showMessage("You drowned! You are back on dry land", 5.0);
+                    }
+                    break;
             }
         }
         placed.clearDirty();
@@ -769,6 +777,25 @@ namespace Tomulo {
                 rig.swim = 0.0f;
             }
             const float swimming01 = rig.swim;
+            // Splashes: a big one when it goes into the water, small ones with every stroke.
+            {
+                const bool wet = waterTop > -1.0e8f && waterTop - position.y > 0.15f;
+                if (wet && !rig.wasWet && digEffects != nullptr) {
+                    digEffects->burst(glm::vec3(position.x, waterTop, position.z), glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 26, 0.7f + 0.5f * std::min(rig.fallSpeed / 8.0f, 1.0f));
+                }
+                rig.wasWet = wet;
+                rig.splashTimer -= dt;
+                if (swimming && rig.splashTimer <= 0.0f && digEffects != nullptr) {
+                    // In front of the body, at the surface: more when it swims along than when it paddles.
+                    const float yawRadians = glm::radians(yaw);
+                    const glm::vec3 ahead(std::cos(-yawRadians), 0.0f, std::sin(-yawRadians));
+                    const float sideways = std::sin(rig.swimPhase * 2.0f) * 0.25f;
+                    const glm::vec3 spot = glm::vec3(position.x, waterTop, position.z) + ahead * 0.55f + glm::vec3(-ahead.z, 0.0f, ahead.x) * sideways;
+                    const float effort = std::clamp(rig.speed / 1.6f, 0.0f, 1.0f);
+                    digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, effort > 0.3f ? 4 : 2, 0.25f + 0.3f * effort);
+                    rig.splashTimer = effort > 0.3f ? 0.16f : 0.7f;
+                }
+            }
             // How much it swims along (a stroke) as against floating still (paddling), smoothed.
             rig.swimMove += (std::clamp(rig.speed / 1.4f, 0.0f, 1.0f) - rig.swimMove) * std::min(1.0f, dt * 2.5f);
             rig.swimPhase += dt * 2.0f * pi * (0.3f + 0.45f * rig.swimMove) * (swimming ? 1.0f : 0.0f);
@@ -1539,14 +1566,14 @@ namespace Tomulo {
             counterFrameId = frame.id;
         }
         // Text lines (how full the bag is, messages): one quad per character, hidden when unused.
-        for (size_t i = 0; i < HudMessageGlyphs + HudBagGlyphs; i++) {
+        for (size_t i = 0; i < HudMessageGlyphs + HudBagGlyphs + HudVitalsGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:glyph", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
             glyph.materialName = FontMaterial;
             glyph.solid = false;
             glyph.visible = false;
             bindRenderResources(glyph);
-            (i < HudMessageGlyphs ? glyphIds : bagGlyphIds).push_back(glyph.id);
+            (i < HudMessageGlyphs ? glyphIds : i < HudMessageGlyphs + HudBagGlyphs ? bagGlyphIds : vitalsGlyphIds).push_back(glyph.id);
         }
         for (size_t i = 0; i < HudCoordGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:coord", nullptr, nullptr);
@@ -1685,6 +1712,15 @@ namespace Tomulo {
                 << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M";
             layoutLine(bagGlyphIds, bag.str(), bagHeight);
             layoutLine(glyphIds, hudMessage, bagHeight + glyphHeight * 1.25f);
+            // Breath (bubbles) and health, only when not full.
+            std::string vitals;
+            if (net && breath < 0.995f) {
+                vitals += "AIR " + std::string(static_cast<size_t>(std::ceil(breath * 10.0f)), '*');
+            }
+            if (net && health < 0.995f) {
+                vitals += std::string(vitals.empty() ? "" : "   ") + "HEALTH " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%";
+            }
+            layoutLine(vitalsGlyphIds, vitals, bagHeight + glyphHeight * 2.6f);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
         {

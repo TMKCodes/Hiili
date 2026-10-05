@@ -472,6 +472,22 @@ namespace Tomulo {
             return finish(r);
         }
 
+        std::vector<uint8_t> encode(const VitalsMessage& message) {
+            Writer w = begin(MessageType::Vitals);
+            w.u8(message.breath);
+            w.u8(message.health);
+            w.u8(message.event);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, VitalsMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Vitals)) return false;
+            message.breath = r.u8();
+            message.health = r.u8();
+            message.event = r.u8();
+            return finish(r) && message.event <= 1;
+        }
+
         uint8_t peekType(const uint8_t* data, size_t size) {
             return size > 0 ? data[0] : 0;
         }

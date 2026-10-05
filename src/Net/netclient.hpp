@@ -34,11 +34,12 @@ namespace Tomulo {
 
             // World edits from the server, in the order they happened.
             struct WorldEvent {
-                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled };
+                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
                 Net::TreeFelledMessage trees;
+                Net::VitalsMessage vitals;
                 Tomulo::Terrain::Inventory inventory;
                 // Size of the TerrainEdit packet.
                 size_t bytes = 0;

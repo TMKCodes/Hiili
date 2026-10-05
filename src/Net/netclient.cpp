@@ -277,6 +277,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Vitals: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.vitals)) {
+                    event.type = WorldEvent::Type::Vitals;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Inventory: {
                 Net::InventoryMessage message;
                 if (Net::decode(data, size, message)) {

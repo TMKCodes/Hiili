@@ -496,6 +496,7 @@ namespace {
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
+            updateVitals(player, *object, deltaTime);
             // Refill build and dig tokens.
             player.buildTokens = std::min(BuildBurst, player.buildTokens + BuildRate * deltaTime);
             player.digTokens = std::min(DigBurst, player.digTokens + DigRate * deltaTime);
@@ -642,6 +643,58 @@ namespace {
         }
         std::cout << "[server] terrain sync to " << peerAddress(peer) << ": " << changes.size() << " modified voxels, " << bytes << " bytes" << std::endl;
     }
+    void Server::sendVitals(const Player& player, uint8_t event) {
+        if (player.peer == nullptr) {
+            return;
+        }
+        Net::VitalsMessage message;
+        message.breath = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255));
+        message.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255));
+        message.event = event;
+        send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+    }
+    // Breath goes down while the head is under water and comes back in the air; with no breath left the health runs
+    // out and the player drowns: it comes up at a new place, with what it carries.
+    void Server::updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime) {
+        const glm::vec3 head = object.transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        const bool underwater = terrain.waterTopAt(head.x, head.y, head.z) > -1.0e8f;
+        if (underwater) {
+            player.breath = std::max(0.0f, player.breath - deltaTime / BreathSeconds);
+        } else {
+            player.breath = std::min(1.0f, player.breath + deltaTime * 0.5f);
+        }
+        if (underwater && player.breath <= 0.0f) {
+            player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
+        } else if (!underwater) {
+            // Slowly better in the air.
+            player.health = std::min(1.0f, player.health + deltaTime * 0.1f);
+        }
+        uint8_t event = 0;
+        if (player.health <= 0.0f) {
+            glm::vec3 start;
+            if (!randomStart(start)) {
+                start = glm::vec3(4.0f, terrain.groundHeight(4.0f, 6.0f, 30.0f), 6.0f);
+            }
+            object.transform.position = start;
+            object.snap();
+            player.verticalSpeed = 0.0f;
+            player.inputQueue.clear();
+            player.breath = 1.0f;
+            player.health = 1.0f;
+            event = 1;
+            std::cout << "[server] " << player.name << " drowned and starts again at (" << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
+        }
+        const int breathByte = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
+        const int healthByte = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+        // Told when it changes by a few percent (and always when it gets back to full).
+        if (event != 0 || std::abs(breathByte - player.sentBreath) >= 8 || std::abs(healthByte - player.sentHealth) >= 8
+            || ((breathByte == 255 || healthByte == 255) && (breathByte != player.sentBreath || healthByte != player.sentHealth))) {
+            sendVitals(player, event);
+            player.sentBreath = breathByte;
+            player.sentHealth = healthByte;
+        }
+    }
+
     void Server::sendInventory(const Player& player) {
         if (player.peer == nullptr) {
             return;

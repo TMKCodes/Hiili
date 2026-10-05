@@ -93,7 +93,18 @@ namespace Tomulo {
                 Terrain::Inventory inventory;
                 // Movement state besides the position (World::applyInput).
                 float verticalSpeed = 0.0f;
+                // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
+                float breath = 1.0f;
+                float health = 1.0f;
+                // What the client was last told (0 to 255).
+                int sentBreath = 255;
+                int sentHealth = 255;
             };
+            // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
+            static constexpr float BreathSeconds = 30.0f;
+            static constexpr float DrownSeconds = 6.0f;
+            void updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime);
+            void sendVitals(const Player& player, uint8_t event);
             ServerConfig config;
             Tomulo::Scene scene;
             Tomulo::Simulation simulation;

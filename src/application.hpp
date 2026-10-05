@@ -174,6 +174,10 @@ namespace Tomulo {
             double hudMessageUntil = 0.0;
             std::vector<uint32_t> glyphIds;
             std::vector<uint32_t> bagGlyphIds;
+            // The breath and health line (only shown when something is missing).
+            std::vector<uint32_t> vitalsGlyphIds;
+            float breath = 1.0f;
+            float health = 1.0f;
             // Position readout in the top right corner.
             std::vector<uint32_t> coordGlyphIds;
             // The material right click and G put down (Tab changes it): soil, clay or rock.
@@ -204,6 +208,9 @@ namespace Tomulo {
                 float swim = 0.0f;
                 float swimPhase = 0.0f;
                 float swimMove = 0.0f;
+                // Wet (in water to the knees) last frame, and the time to the next splash while swimming.
+                bool wasWet = false;
+                float splashTimer = 0.0f;
             };
             std::unordered_map<uint32_t, PlayerRig> rigs;
             // Where our right hand is this frame (third person only), for the tool it holds.
