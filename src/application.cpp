@@ -760,6 +760,19 @@ namespace Tomulo {
             const float up = std::clamp((rig.climb - 0.6f) / 2.0f, 0.0f, 1.0f) * walk * (1.0f - air);
             const float down = std::clamp((-rig.climb - 0.6f) / 2.0f, 0.0f, 1.0f) * walk * (1.0f - air);
 
+            // Swimming: deep enough that the player floats (the same rule as World::applyInput). It lies down in the
+            // water, the arms crawl and the legs kick.
+            const float waterTop = terrain.waterTopAt(position.x, position.y + 0.1f, position.z);
+            const bool swimming = waterTop - position.y > Tomulo::World::SwimDepth;
+            rig.swim += ((swimming ? 1.0f : 0.0f) - rig.swim) * std::min(1.0f, dt * 6.0f);
+            if (rig.swim < 0.001f) {
+                rig.swim = 0.0f;
+            }
+            const float swimming01 = rig.swim;
+            rig.swimPhase += dt * 2.0f * pi * (0.6f + 0.45f * std::min(rig.speed / 2.0f, 1.5f)) * (swimming ? 1.0f : 0.0f);
+            if (rig.swimPhase > 2000.0f * pi) {
+                rig.swimPhase = std::fmod(rig.swimPhase, 2.0f * pi);
+            }
             const float stride = std::sin(rig.phase);
             const float breath = std::sin(rig.time * 2.2f);
             const float idle = 1.0f - walk;
@@ -781,15 +794,32 @@ namespace Tomulo {
             armR = glm::mix(armR, armRAir, air);
             legL = glm::mix(legL, legLAir, air);
             legR = glm::mix(legR, legRAir, air);
+            // Swimming (front crawl): the arms turn over one after the other, the legs flutter behind; standing
+            // still in the water they paddle slowly.
+            const float strokeSize = 0.45f + 0.55f * std::min(rig.speed / 1.6f, 1.0f);
+            const float swimDegrees = glm::degrees(rig.swimPhase);
+            // Forward and into the water, down, back, then up and over (a stroke turns the arm against the sign of the swing).
+            float armLSwim = -swimDegrees * (0.35f + 0.65f * strokeSize) + 20.0f;
+            float armRSwim = armLSwim + 180.0f;
+            float legLSwim = 20.0f * std::sin(rig.swimPhase * 3.0f);
+            float legRSwim = -20.0f * std::sin(rig.swimPhase * 3.0f);
+            armL = glm::mix(armL, armLSwim, swimming01);
+            armR = glm::mix(armR, armRSwim, swimming01);
+            legL = glm::mix(legL, legLSwim, swimming01);
+            legR = glm::mix(legR, legRSwim, swimming01);
             // Using a tool: the right arm swings over.
-            if (own && swingAge < 0.35) {
+            if (own && swingAge < 0.35 && swimming01 < 0.5f) {
                 float t = static_cast<float>(swingAge / 0.35);
                 armR = 115.0f * std::sin(pi * t);
             }
             // The upper body leans into a climb, back on the way down, and forward into a landing; it
             // bobs with each step, breathes at rest and sinks when landing hard.
-            const float lean = -(7.0f * walk + 10.0f * up - 6.0f * down + 14.0f * crouch + 10.0f * air * (rising ? 0.0f : 0.5f));
-            const float bob = std::fabs(stride) * 0.03f * walk * (1.0f - air) - 0.09f * crouch;
+            // In the water the whole body lies almost flat, face down, and the hips ride a little higher so the back is at the
+            // surface.
+            const float swimTilt = -78.0f * swimming01;
+            const float lean = glm::mix(-(7.0f * walk + 10.0f * up - 6.0f * down + 14.0f * crouch + 10.0f * air * (rising ? 0.0f : 0.5f)), swimTilt, swimming01);
+            const float bob = glm::mix(std::fabs(stride) * 0.03f * walk * (1.0f - air) - 0.09f * crouch, 0.03f * std::sin(rig.time * 2.0f), swimming01);
+            const float lift = 0.45f * swimming01;
             const float chest = 1.0f + 0.012f * breath * idle;
 
             const bool visible = !(own && cameraMode == CameraMode::FirstPerson);
@@ -805,12 +835,12 @@ namespace Tomulo {
                     pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
                     swing += lean;
                 }
-                glm::vec3 world = position + glm::vec3(turn * glm::vec4(pivot, 0.0f));
+                glm::vec3 world = position + glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f);
                 if (index == 3 && own && visible) {
                     // The right hand: the end of the arm, which hangs 0.62 below the shoulder.
                     float phi = glm::radians(swing);
                     glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
-                    ownHandWorld = position + glm::vec3(turn * glm::vec4(handLocal, 0.0f));
+                    ownHandWorld = position + glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f);
                     ownHandValid = true;
                 }
                 part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), scale);
@@ -818,12 +848,13 @@ namespace Tomulo {
                 part->snap();
             };
             const glm::vec3 one(1.0f);
-            place(0, glm::vec3(0.0f, 1.40f + 0.012f * breath * idle, 0.0f), 0.0f, one, true);
+            // (The head looks up from the water.)
+            place(0, glm::vec3(0.0f, 1.40f + 0.012f * breath * idle, 0.0f), 52.0f * swimming01, one, true);
             place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, chest, 1.0f), true);
             place(2, glm::vec3(0.0f, 1.30f, -0.30f), armL, one, true);
             place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
-            place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL, one, false);
-            place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR, one, false);
+            place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL + swimTilt, one, false);
+            place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR + swimTilt, one, false);
 
             // The name floats above the head, facing the camera, at a fixed size in the world.
             if (!rig.nameGlyphs.empty()) {
@@ -831,7 +862,7 @@ namespace Tomulo {
                 glm::vec3 right = camera->getRight();
                 glm::vec3 up = glm::normalize(glm::cross(right, front));
                 glm::mat3 facing(right, up, -front);
-                glm::vec3 anchor = position + glm::vec3(0.0f, 2.3f + bob, 0.0f);
+                glm::vec3 anchor = position + glm::vec3(0.0f, glm::mix(2.3f, 1.75f, swimming01) + bob, 0.0f);
                 float distance = glm::distance(camera->getPosition(), anchor);
                 float size = 0.2f;
                 float width = size * 0.75f;

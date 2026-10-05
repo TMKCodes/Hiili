@@ -45,6 +45,8 @@ namespace Tomulo {
         // origin between the feet, facing local +X.
         constexpr const char* PlayerModel = "primitive:player";
         constexpr float PlayerEyeHeight = 1.65f;
+        // Feet this deep in water (m): the player swims (floats, slower, jump key swims up) instead of walking.
+        constexpr float SwimDepth = 0.9f;
 
         // Adds the static world (crates, cubes; the ground is the terrain). Server and client both call this, so the
         // objects get the same ids everywhere. Add new world objects here.

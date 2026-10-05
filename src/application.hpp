@@ -200,6 +200,9 @@ namespace Tomulo {
                 // Smoothed vertical speed.
                 float climb = 0.0f;
                 float time = 0.0f;
+                // Swimming: how far into the swimming pose (0 standing, 1 lying in the water) and the stroke.
+                float swim = 0.0f;
+                float swimPhase = 0.0f;
             };
             std::unordered_map<uint32_t, PlayerRig> rigs;
             // Where our right hand is this frame (third person only), for the tool it holds.

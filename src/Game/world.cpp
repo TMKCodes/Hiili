@@ -93,8 +93,6 @@ namespace Tomulo {
             constexpr float GroundProbe = 0.03f;
             constexpr float BodyRows = 6.0f;
             constexpr float BoxEpsilon = 1e-5f;
-            // Feet this deep in water (m): swimming.
-            constexpr float SwimDepth = 0.9f;
 
             // What the body collides with in one step: the terrain and the boxes near the player.
             struct Obstacles {
