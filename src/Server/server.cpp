@@ -17,6 +17,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <random>
 #include <set>
 #include <stdexcept>
 
@@ -362,7 +363,14 @@ namespace {
         // A player who has been here before starts where they were (or on the ground there, if it
         // was dug away or built over meanwhile), everyone else at a spawn point.
         glm::vec3 saved;
-        if (!bot && world.getPlayerPosition(name, saved)) {
+        if (!bot && !world.getPlayerPosition(name, saved) && config.randomSpawn) {
+            // A first visit: somewhere in the world, on gentle ground without a tree in the way.
+            glm::vec3 start;
+            if (randomStart(start)) {
+                object.transform.position = start;
+                std::cout << "[server] " << name << " starts at (" << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
+            }
+        } else if (!bot && world.getPlayerPosition(name, saved)) {
             const float limit = Tomulo::World::PlayerAreaHalfSize;
             saved.x = std::clamp(saved.x, -limit, limit);
             saved.z = std::clamp(saved.z, -limit, limit);
@@ -706,6 +714,47 @@ namespace {
         message.rotation = object.rotation;
         message.owner = object.owner;
         return message;
+    }
+    bool Server::randomStart(glm::vec3& start) {
+        static std::mt19937 random{std::random_device{}()};
+        // Away from the edge of the world, the surface found from high up.
+        const float limit = Tomulo::World::PlayerAreaHalfSize - 300.0f;
+        std::uniform_real_distribution<float> range(-limit, limit);
+        for (int attempt = 0; attempt < 200; attempt++) {
+            float x = range(random);
+            float z = range(random);
+            float y = terrain.groundHeight(x, z, 150.0f);
+            // Gentle ground (not a cliff, not the very top of a mountain), no tree trunk near, no
+            // placed object close.
+            if (y < -1.0f || y > 90.0f) {
+                continue;
+            }
+            bool steep = false;
+            for (const glm::vec2& offset : {glm::vec2(3.0f, 0.0f), glm::vec2(-3.0f, 0.0f), glm::vec2(0.0f, 3.0f), glm::vec2(0.0f, -3.0f)}) {
+                if (std::fabs(terrain.groundHeight(x + offset.x, z + offset.y, y + 6.0f) - y) > 1.2f) {
+                    steep = true;
+                    break;
+                }
+            }
+            if (steep || !Terrain::Trees::around(terrain, x, z, 3.0f).empty()) {
+                continue;
+            }
+            bool built = false;
+            for (const auto& entry : world.getObjects()) {
+                float dx = entry.second.position.x - x;
+                float dz = entry.second.position.z - z;
+                if (dx * dx + dz * dz < 25.0f) {
+                    built = true;
+                    break;
+                }
+            }
+            if (built) {
+                continue;
+            }
+            start = glm::vec3(x, y, z);
+            return true;
+        }
+        return false;
     }
     void Server::rememberPosition(const Player& player, bool markDirty) {
         if (player.bot) {

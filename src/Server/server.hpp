@@ -39,6 +39,9 @@ namespace Tomulo {
         // Seed for the terrain of a new world, 0 = Terrain::DefaultSeed. An existing terrain file
         // keeps its own seed.
         uint32_t terrainSeed = 0;
+        // A player who has not been here before starts at a random place in the world; false: at the
+        // spawn points in the flat area (--fixed-spawn).
+        bool randomSpawn = true;
     };
 
     // Headless authoritative server: runs the shared world simulation, applies player input,
@@ -120,6 +123,8 @@ namespace Tomulo {
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);
             void saveWorld();
+            // A random place on gentle ground for a new player; false if none was found (then the spawn points are used).
+            bool randomStart(glm::vec3& start);
             // An axe hit on a tree: wood for the hit, and the tree falls with the last one.
             void handleChop(Player& player, const Net::ChopRequestMessage& request);
             std::unordered_map<uint64_t, int> chopHits;

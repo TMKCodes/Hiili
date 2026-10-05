@@ -258,7 +258,7 @@ Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20
 least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--bots N`
 (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`,
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
-memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 4096),
+memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 4096), `--fixed-spawn` (new players start at the spawn points in the flat area instead of a random place in the world),
 `--seed N` (terrain seed for a new world; an existing terrain file keeps its own). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
 

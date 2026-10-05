@@ -325,7 +325,7 @@ namespace Tomulo {
             // Edits from the server, our own digs and slumping all just marked chunks; rebuild them
             // once per frame.
             // Until the ground around you is there (just started, or teleported) meshing gets more time.
-            bool arriving = terrainView->waitingChunks() > 0 && terrainView->loadedChunks() < 150;
+            bool arriving = terrainView->waitingChunks() > 60 || (terrainView->waitingChunks() > 0 && terrainView->loadedChunks() < 150);
             terrainView->rebuild(terrain, camera->getPosition(), arriving ? 60.0 : Tomulo::TerrainView::FrameBudgetMs);
             terrainView->update(static_cast<float>(std::min(frameSeconds, 0.1)));
             terrain.setTreeClock(net ? glfwGetTime() : unixSeconds());
