@@ -18,12 +18,13 @@ namespace Tomulo {
         framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
         commandpool = new Tomulo::CommandPool(device);
         uniformbuffers = new Tomulo::UniformBuffers(device);
-        // Frame sets (one uniform buffer each) plus one texture set per material.
+        shadows = new Tomulo::Shadows(device);
+        // Frame sets (one uniform buffer and the shadow map each) plus one texture set per material.
         descriptorpool = new Tomulo::DescriptorPool(device, {
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)},
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_MATERIALS}
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_MATERIALS + static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)}
         }, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) + MAX_MATERIALS);
-        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers);
+        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers, shadows->getView(), shadows->getSampler());
         assets = new Tomulo::Assets(device, commandpool, descriptors, descriptorpool);
         commandbuffers = new Tomulo::CommandBuffers(device, swapchain, renderpass, pipeline, framebuffers, commandpool);
         synobjects = new Tomulo::SynObjects(device, static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
@@ -36,6 +37,7 @@ namespace Tomulo {
         delete assets;
         delete descriptorsets;
         delete descriptorpool;
+        delete shadows;
         delete uniformbuffers;
         delete commandpool;
         delete framebuffers;
@@ -139,6 +141,12 @@ namespace Tomulo {
     Tomulo::Assets* Renderer::getAssets() {
         return assets;
     }
+    void Renderer::setTimeOfDay(float dayFraction) {
+        // The sun climbs in the east (+X), is highest at noon and sets in the west, leaning a little to the south.
+        const float angle = 6.28318530718f * (dayFraction - 0.25f);
+        glm::vec3 direction = glm::normalize(glm::vec3(std::cos(angle), std::sin(angle), 0.35f));
+        sun = glm::vec4(direction, 0.0f);
+    }
     void Renderer::drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene, float alpha) {
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
         // Meshes replaced at runtime are freed once no submitted frame can use them anymore.
@@ -155,11 +163,18 @@ namespace Tomulo {
         Tomulo::UniformBuffers::UniformBufferObject ubo{};
         ubo.view = camera.getView();
         ubo.proj = camera.getProjection(extent.width / static_cast<float>(extent.height));
+        ubo.sun = sun;
+        // The shadow map covers the area around the point 30 m in front of the camera, lit by the sun by day and
+        // by the moon (opposite to it) by night.
+        glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));
+        glm::vec3 lightDirection = sunDirection.y > -0.03f ? sunDirection : -sunDirection;
+        glm::mat4 lightViewProj = shadows->fit(lightDirection, camera.getPosition() + camera.getFront() * 30.0f);
+        ubo.lightViewProj = lightViewProj;
         uniformbuffers->UpdateUniformBuffer(ubo, currentFrame);
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
         commandbuffers->reset(currentFrame);
-        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), scene, alpha, descriptorsets, imageIndex, currentFrame);
+        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), scene, alpha, descriptorsets, imageIndex, currentFrame, shadows, lightViewProj);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

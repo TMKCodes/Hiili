@@ -4,6 +4,10 @@
 layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
     mat4 proj;
+    // xyz: the direction to the sun in world space (used by shader.frag).
+    vec4 sun;
+    // World space to the clip space of the light (the shadow map).
+    mat4 lightViewProj;
 } ubo;
 
 // Per-object matrices.
@@ -21,14 +25,22 @@ layout(location = 0) out vec3 fragColor;
 layout(location = 1) out vec2 fragTexCoord;
 layout(location = 2) out vec3 fragNormal;
 layout(location = 3) out float fragDistance;
+layout(location = 4) out vec3 fragDirection;
+layout(location = 5) out vec4 fragShadow;
 
 
 void main() {
-    vec4 viewPosition = ubo.view * push.model * vec4(inPosition, 1.0);
+    vec4 worldPosition = push.model * vec4(inPosition, 1.0);
+    vec4 viewPosition = ubo.view * worldPosition;
     gl_Position = ubo.proj * viewPosition;
     fragDistance = length(viewPosition.xyz);
+    // The sky dome is a unit sphere: its position is the direction of the sky there.
+    fragDirection = inPosition;
     fragColor = inColor;
     fragTexCoord = inTexCoord;
     // World space normal, correct also for non-uniformly scaled objects.
     fragNormal = mat3(push.normalMatrix) * inNormal;
+    // Where the point is in the shadow map, moved a little out along its normal against self shadowing.
+    vec3 offset = dot(fragNormal, fragNormal) > 0.0001 ? normalize(fragNormal) * 0.12 : vec3(0.0);
+    fragShadow = ubo.lightViewProj * vec4(worldPosition.xyz + offset, 1.0);
 }

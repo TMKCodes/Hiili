@@ -137,7 +137,8 @@ namespace Tomulo {
         const int slices = 48;
         const int stacks = 24;
         const float pi = 3.14159265358979f;
-        glm::vec3 white(1.0f);
+        // A vertex colour above 1 tells shader.frag to paint the sky from the time of day.
+        glm::vec3 white(2.0f);
         glm::vec3 noNormal(0.0f);
         vertices.clear();
         indices.clear();

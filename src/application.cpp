@@ -43,6 +43,15 @@ namespace Tomulo {
         return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
+    static constexpr double DayLengthSeconds = 1200.0;
+
+    float Application::dayFraction() const {
+        if (config.timeOfDay >= 0.0f) {
+            return config.timeOfDay / 24.0f;
+        }
+        return static_cast<float>(std::fmod(unixSeconds(), DayLengthSeconds) / DayLengthSeconds);
+    }
+
     // Euler angles (degrees, Transform order: yaw Y, then pitch X, then roll Z) of a rotation matrix.
     static glm::vec3 eulerYXZ(const glm::mat3& m) {
         // m = Ry(yaw) * Rx(pitch) * Rz(roll); glm indexes [column][row].
@@ -382,6 +391,7 @@ namespace Tomulo {
             }
             updateRigs(frameSeconds);
             updateHud(frameSeconds);
+            renderer->setTimeOfDay(dayFraction());
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
             camera->setPosition(cameraPosition);
             if (!net && offlineTerrainDirty && !config.worldPath.empty()) {

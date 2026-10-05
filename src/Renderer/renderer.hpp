@@ -26,6 +26,7 @@
 #include "descriptorsets.hpp"
 #include "commandbuffer.hpp"
 #include "synobjects.hpp"
+#include "shadows.hpp"
 
 
 namespace Tomulo {
@@ -37,6 +38,9 @@ namespace Tomulo {
             bool shouldClose();
             // alpha: interpolation between the previous and current simulation step, see Simulation.
             void drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene, float alpha);
+            // The time of day as a fraction of a day: 0 is midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset.
+            // Moves the sun, which lights the world and paints the sky.
+            void setTimeOfDay(float dayFraction);
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();
@@ -53,6 +57,8 @@ namespace Tomulo {
             Tomulo::Framebuffers* framebuffers;
             Tomulo::CommandPool* commandpool;
             Tomulo::UniformBuffers* uniformbuffers;
+            Tomulo::Shadows* shadows;
+            glm::vec4 sun{0.3f, 0.9f, 0.3f, 0.0f};
             Tomulo::Assets* assets;
             Tomulo::DescriptorPool* descriptorpool;
             Tomulo::DescriptorSets* descriptorsets;

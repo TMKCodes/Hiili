@@ -21,6 +21,8 @@ namespace Tomulo {
             void draw(VkCommandBuffer commandBuffer);
             uint32_t vertexCount();
             uint32_t indexCount();
+            // Does it have normals (lit by the sun and casting shadows)? The sky, the HUD and names have none.
+            bool isLit() const;
         private:
             // Vertices, then indices, in one buffer: one device memory allocation per model (drivers
             // allow only about 4096 in all, and the terrain has thousands of meshes).
@@ -28,6 +30,7 @@ namespace Tomulo {
             VkDeviceSize indexOffset = 0;
             uint32_t vertices = 0;
             uint32_t indices = 0;
+            bool lit = false;
             void upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData);
             static void loadObj(const std::string& filename, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
     };

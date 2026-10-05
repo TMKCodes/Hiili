@@ -36,6 +36,11 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
             config.password = argv[++i];
         } else if (arg == "--register") {
             config.registerAccount = true;
+        } else if (arg == "--time" && hasValue) {
+            config.timeOfDay = std::stof(argv[++i]);
+            if (config.timeOfDay < 0.0f || config.timeOfDay >= 24.0f) {
+                throw std::invalid_argument("--time expects an hour from 0 to 24");
+            }
         } else if (arg == "--offline") {
             config.offline = true;
         } else if (arg == "--demo-input") {
@@ -56,7 +61,7 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
         } else if (arg == "--world" && hasValue) {
             config.worldPath = argv[++i];
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --tick-rate N, --connect HOST[:PORT], --name NAME, --password PASSWORD, --register, --offline, --demo-input, --demo-build, --demo-dig, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT, --world PATH)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --tick-rate N, --connect HOST[:PORT], --name NAME, --password PASSWORD, --register, --offline, --time HOUR, --demo-input, --demo-build, --demo-dig, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT, --world PATH)");
         }
     }
     // The password from the environment if not given (else the login screen asks for it).

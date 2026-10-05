@@ -87,6 +87,7 @@ if (-not $SkipBuild) {
     New-Item -ItemType Directory -Force (Join-Path $buildDir 'shaders') | Out-Null
     Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.vert'), '-o', (Join-Path $buildDir 'shaders\vert.spv'))
     Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.frag'), '-o', (Join-Path $buildDir 'shaders\frag.spv'))
+    Invoke-Checked $glslc @((Join-Path $root 'shaders\shadow.vert'), '-o', (Join-Path $buildDir 'shaders\shadow.vert.spv'))
 
     Write-Host '== Configuring' -ForegroundColor Cyan
     Invoke-Checked 'cmake' @('-S', $root, '-B', $buildDir, '-G', 'MinGW Makefiles')

@@ -9,7 +9,8 @@
 
 namespace Tomulo {
     // Descriptor set layouts used by the pipeline:
-    //   set 0 (frame):    binding 0 = uniform buffer with view and projection, one set per frame in flight
+    //   set 0 (frame):    binding 0 = uniform buffer with view, projection and light, one set per frame in flight
+    //                     binding 1 = the shadow map
     //   set 1 (material): binding 0 = combined image sampler, one set per material
     class Descriptors {
         public:

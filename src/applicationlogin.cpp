@@ -146,6 +146,7 @@ namespace Tomulo {
         double lastTime = glfwGetTime();
         while (!renderer->shouldClose() && !choseOffline) {
             glfwPollEvents();
+            renderer->setTimeOfDay(dayFraction());
             const double now = glfwGetTime();
             const float deltaTime = static_cast<float>(std::min(now - lastTime, 0.1));
             lastTime = now;

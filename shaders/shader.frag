@@ -1,5 +1,17 @@
 #version 450
 
+// Set 0: per-frame data, the same block as in shader.vert.
+layout(set = 0, binding = 0) uniform UniformBufferObject {
+    mat4 view;
+    mat4 proj;
+    // xyz: the direction to the sun in world space (it is night when y is below 0).
+    vec4 sun;
+    mat4 lightViewProj;
+} ubo;
+
+// The shadow map of the sun or the moon, looked up with a depth to compare to.
+layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
+
 // Set 1: per-material texture.
 layout(set = 1, binding = 0) uniform sampler2D texSampler;
 
@@ -7,16 +19,106 @@ layout(location = 0) in vec3 fragColor;
 layout(location = 1) in vec2 fragTexCoord;
 layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in float fragDistance;
+layout(location = 4) in vec3 fragDirection;
+layout(location = 5) in vec4 fragShadow;
 
 layout(location = 0) out vec4 outColor;
 
-const vec3 lightDirection = normalize(vec3(0.4, 1.0, 0.6));
-const float ambient = 0.35;
-// Distance fog for lit things (the world), in the horizon color of textures/sky.png: it hides the terrain
-// streaming in at the edge of the view (160 m). The sky and the HUD have no normals, so no fog.
-const vec3 fogColor = vec3(0.74, 0.85, 0.96);
+// Distance fog for lit things (the world), in the horizon color of the sky: it hides the terrain
+// streaming in at the edge of the view (160 m). The HUD has no normals, so no fog.
 const float fogStart = 60.0;
 const float fogEnd = 165.0;
+
+// How much light reaches this point: 1 in the light, 0 in a shadow. 3 x 3 compared lookups, each already
+// filtered by the hardware, make a soft edge. Outside the map and near its edge it fades to 1.
+float shadowAmount(vec4 clip) {
+    vec3 p = clip.xyz / clip.w;
+    if (p.z >= 1.0 || p.z <= 0.0) {
+        return 1.0;
+    }
+    float edge = 1.0 - smoothstep(0.82, 1.0, max(abs(p.x), abs(p.y)));
+    if (edge <= 0.0) {
+        return 1.0;
+    }
+    vec2 uv = p.xy * 0.5 + 0.5;
+    float texel = 1.0 / 2048.0;
+    float lit = 0.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            lit += texture(shadowMap, vec3(uv + vec2(float(x), float(y)) * texel, p.z - 0.0001));
+        }
+    }
+    return mix(1.0, lit / 9.0, edge);
+}
+
+// How much of the day it is: 0 in the night, 1 in the daylight, a quick change around the horizon.
+float dayFactor(float sunHeight) {
+    return smoothstep(-0.14, 0.22, sunHeight);
+}
+
+// The sky's colour at the horizon (also the fog) and at the top, without the glow of the sun.
+vec3 horizonColor(float sunHeight) {
+    float day = dayFactor(sunHeight);
+    vec3 horizon = mix(vec3(0.035, 0.045, 0.10), vec3(0.74, 0.85, 0.96), day);
+    // Dusk and dawn: a warm band while the sun is close to the horizon.
+    float twilight = 1.0 - smoothstep(0.0, 0.32, abs(sunHeight + 0.02));
+    return mix(horizon, vec3(0.95, 0.52, 0.34), twilight * 0.55);
+}
+vec3 zenithColor(float sunHeight) {
+    float day = dayFactor(sunHeight);
+    vec3 zenith = mix(vec3(0.006, 0.010, 0.04), vec3(0.20, 0.42, 0.84), day);
+    float twilight = 1.0 - smoothstep(0.0, 0.32, abs(sunHeight + 0.02));
+    return mix(zenith, vec3(0.20, 0.22, 0.45), twilight * 0.4);
+}
+
+float hash31(vec3 p) {
+    p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+// The whole sky in one direction: the gradient, the glow around the sun, the sun and the moon, the stars.
+vec3 skyColor(vec3 direction, vec3 texel) {
+    vec3 sunDir = normalize(ubo.sun.xyz);
+    float sunHeight = sunDir.y;
+    float day = dayFactor(sunHeight);
+    float up = clamp(direction.y, 0.0, 1.0);
+    vec3 horizon = horizonColor(sunHeight);
+    vec3 color = mix(horizon, zenithColor(sunHeight), pow(up, 0.55));
+    // Below the horizon: the horizon colour, darkening.
+    color = mix(color, horizon * 0.55, smoothstep(0.0, -0.35, direction.y));
+
+    float towardsSun = max(dot(direction, sunDir), 0.0);
+    float low = 1.0 - smoothstep(0.0, 0.45, abs(sunHeight));
+    color += vec3(1.0, 0.55, 0.25) * pow(towardsSun, 6.0) * low * 0.75 * (1.0 - smoothstep(0.0, 0.7, up));
+    color += vec3(1.0, 0.9, 0.7) * pow(towardsSun, 48.0) * day * 0.35;
+
+    // Sun disc.
+    float sunAmount = smoothstep(0.9992, 0.9997, dot(direction, sunDir)) * smoothstep(-0.08, 0.0, sunHeight);
+    color = mix(color, vec3(1.0, 0.95, 0.78) * 1.4, sunAmount);
+    // Moon disc opposite to the sun, with a little glow.
+    float towardsMoon = dot(direction, -sunDir);
+    float night = 1.0 - day;
+    float moonAmount = smoothstep(0.9994, 0.9997, towardsMoon) * night * smoothstep(-0.05, 0.05, -sunHeight);
+    color += vec3(0.55, 0.62, 0.8) * pow(max(towardsMoon, 0.0), 80.0) * night * 0.25;
+    color = mix(color, vec3(0.88, 0.92, 1.0), moonAmount);
+
+    // Clouds: the white patches of textures/sky.png, lit by the sun and dark at night.
+    float whiteness = 1.0 - clamp((texel.b - texel.r) * 3.2, 0.0, 1.0);
+    float cloud = smoothstep(0.55, 0.9, whiteness) * smoothstep(0.04, 0.28, direction.y);
+    vec3 cloudColor = mix(vec3(0.07, 0.08, 0.13), vec3(1.0), day) * mix(vec3(1.0), vec3(1.0, 0.68, 0.52), low);
+    color = mix(color, cloudColor, cloud * 0.92);
+
+    // Stars: sparse dots on a grid over the sky, fading in with the night and out at the horizon.
+    vec3 cell = floor(direction * 130.0);
+    float star = hash31(cell);
+    float twinkle = 0.6 + 0.4 * hash31(cell + 7.0);
+    float stars = smoothstep(0.9965, 1.0, star) * twinkle;
+    vec3 inside = fract(direction * 130.0) - 0.5;
+    stars *= 1.0 - smoothstep(0.1, 0.35, length(inside));
+    color += vec3(0.85, 0.9, 1.0) * stars * night * night * smoothstep(0.0, 0.2, direction.y);
+    return color;
+}
 
 void main() {
     vec4 albedo = texture(texSampler, fragTexCoord) * vec4(fragColor, 1.0);
@@ -24,11 +126,32 @@ void main() {
     if (albedo.a < 0.1) {
         discard;
     }
-    // Simple directional light. Models without normals are drawn unlit.
-    float lighting = 1.0;
+    // The sky dome marks itself with a vertex colour above 1: it is painted from the time of day.
+    if (fragColor.r > 1.5) {
+        outColor = vec4(skyColor(normalize(fragDirection), texture(texSampler, fragTexCoord).rgb), 1.0);
+        return;
+    }
     vec3 color;
     if (dot(fragNormal, fragNormal) > 0.0001) {
-        lighting = ambient + (1.0 - ambient) * max(dot(normalize(fragNormal), lightDirection), 0.0);
+        // The sun by day and the moon by night light the world from above; around dusk neither does much.
+        vec3 sunDir = normalize(ubo.sun.xyz);
+        float sunHeight = sunDir.y;
+        float day = dayFactor(sunHeight);
+        vec3 lightDirection = sunHeight > -0.03 ? sunDir : -sunDir;
+        vec3 sunLight = mix(vec3(1.0, 0.62, 0.38), vec3(1.0, 0.99, 0.95), smoothstep(0.0, 0.45, sunHeight));
+        vec3 moonLight = vec3(0.30, 0.38, 0.62);
+        vec3 ambient = mix(vec3(0.10, 0.12, 0.21), vec3(0.35), day);
+        vec3 light = mix(moonLight * 0.45, sunLight * 0.65, day);
+        // Moonlight is dimmer than the sun and goes out when the moon is under the horizon too.
+        float source = sunHeight > -0.03 ? 1.0 : smoothstep(0.03, 0.2, -sunHeight);
+        float diffuse = max(dot(normalize(fragNormal), lightDirection), 0.0);
+        // Shadows from things in the light's way; they fade out when the light is low (they would be streaks).
+        float shadowStrength = smoothstep(0.03, 0.2, lightDirection.y);
+        if (diffuse > 0.0 && shadowStrength > 0.0) {
+            diffuse *= mix(1.0, shadowAmount(fragShadow), shadowStrength);
+        }
+        vec3 lighting = ambient + light * diffuse * source;
+        vec3 fogColor = horizonColor(sunHeight);
         color = mix(albedo.rgb * lighting, fogColor, smoothstep(fogStart, fogEnd, fragDistance));
     } else {
         color = albedo.rgb;

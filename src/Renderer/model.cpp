@@ -21,6 +21,13 @@ namespace Tomulo {
             throw std::runtime_error("A model needs at least one vertex and one index!");
         }
         vertices = static_cast<uint32_t>(vertexData.size());
+        lit = false;
+        for (const Vertex& vertex : vertexData) {
+            if (vertex.normal != glm::vec3(0.0f)) {
+                lit = true;
+                break;
+            }
+        }
         indices = static_cast<uint32_t>(indexData.size());
         VkDeviceSize vertexBytes = sizeof(vertexData[0]) * vertexData.size();
         VkDeviceSize indexBytes = sizeof(indexData[0]) * indexData.size();
@@ -55,6 +62,9 @@ namespace Tomulo {
     }
     uint32_t Model::vertexCount() {
         return vertices;
+    }
+    bool Model::isLit() const {
+        return lit;
     }
     uint32_t Model::indexCount() {
         return indices;

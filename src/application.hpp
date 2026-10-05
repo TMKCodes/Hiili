@@ -43,6 +43,8 @@ namespace Tomulo {
         bool registerAccount = false;
         // Play offline without the login screen (--offline).
         bool offline = false;
+        // Fixed hour of the day (--time 0..24), for looking at the day or the night; -1 follows the clock.
+        float timeOfDay = -1.0f;
         // Drive the player with generated input instead of the keyboard (--demo-input), for tests.
         bool demoInput = false;
         // Place and remove a fixed set of objects by script with the hotbar (--demo-build), for
@@ -72,6 +74,9 @@ namespace Tomulo {
             ~Application();
 
             void run();
+            // The time of day as a fraction of a day (0 midnight, 0.5 noon). The day is 20 minutes of the wall
+            // clock, the same for every player.
+            float dayFraction() const;
             // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,
             // log in or register, or play offline. Sets net on success.
             void runLogin();

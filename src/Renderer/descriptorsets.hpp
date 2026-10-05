@@ -12,7 +12,7 @@
 namespace Tomulo {
     class DescriptorSets {
         public:
-            DescriptorSets(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool, Tomulo::UniformBuffers* uniformbuffers);
+            DescriptorSets(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool, Tomulo::UniformBuffers* uniformbuffers, VkImageView shadowView, VkSampler shadowSampler);
             ~DescriptorSets();
             VkDescriptorSet get(uint32_t currentFrame);
         private:

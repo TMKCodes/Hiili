@@ -19,6 +19,10 @@ namespace Tomulo {
             struct UniformBufferObject {
                 glm::mat4 view;
                 glm::mat4 proj;
+                // xyz: direction to the sun (world space); below the horizon (y < 0) it is night.
+                glm::vec4 sun;
+                // World space to the clip space of the light (the shadow map).
+                glm::mat4 lightViewProj;
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);

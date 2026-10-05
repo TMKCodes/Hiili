@@ -1,8 +1,26 @@
 #include "descriptors.hpp"
 
+#include <stdexcept>
+
 namespace Tomulo {
     Descriptors::Descriptors(Tomulo::Device* device) : device{device} {
-        frameLayout = createLayout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT);
+        // Frame set: the uniform buffer (binding 0) and the shadow map (binding 1).
+        std::array<VkDescriptorSetLayoutBinding, 2> frameBindings{};
+        frameBindings[0].binding = 0;
+        frameBindings[0].descriptorCount = 1;
+        frameBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        frameBindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        frameBindings[1].binding = 1;
+        frameBindings[1].descriptorCount = 1;
+        frameBindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        frameBindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutCreateInfo frameInfo{};
+        frameInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        frameInfo.bindingCount = static_cast<uint32_t>(frameBindings.size());
+        frameInfo.pBindings = frameBindings.data();
+        if (vkCreateDescriptorSetLayout(device->logical(), &frameInfo, nullptr, &frameLayout) != VK_SUCCESS) {
+            throw std::runtime_error("Failed to create descriptor set layout!");
+        }
         materialLayout = createLayout(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT);
     }
     Descriptors::~Descriptors() {
