@@ -115,7 +115,7 @@ $clients = @()
 foreach ($name in $Names) {
     Write-Host "== Starting client '$name'" -ForegroundColor Cyan
     $clients += Start-Process -FilePath $clientExe -WorkingDirectory $buildDir -PassThru `
-        -ArgumentList (@('--connect', "127.0.0.1:$Port", '--name', $name) + $ClientArgs)
+        -ArgumentList (@('--connect', "127.0.0.1:$Port", '--name', $name, '--password', "$name-test", '--register') + $ClientArgs)
 }
 
 Write-Host ''

@@ -16,7 +16,7 @@ namespace Tomulo {
     // endian, strings are a one-byte length followed by the bytes. Bump ProtocolVersion on any
     // change; the server disconnects clients with another version.
     //
-    //   Hello          client -> server  reliable    version u16, name str
+    //   Hello          client -> server  reliable    version u16, name str, password str, register u8
     //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32
     //   Spawn          server -> client  reliable    id u32, colorIndex u8, name str, transform
     //   Despawn        server -> client  reliable    id u32
@@ -50,7 +50,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 11;
+        constexpr uint16_t ProtocolVersion = 12;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -88,13 +88,24 @@ namespace Tomulo {
             ReasonNone = 0,
             ReasonVersionMismatch = 1,
             ReasonServerShutdown = 2,
-            ReasonBadMessage = 3
+            ReasonBadMessage = 3,
+            // Accounts: no such account, wrong password, name or password not allowed, too many wrong
+            // passwords lately, and the account is already playing.
+            ReasonUnknownAccount = 4,
+            ReasonBadPassword = 5,
+            ReasonBadAccount = 6,
+            ReasonLocked = 7,
+            ReasonAlreadyOnline = 8
         };
         const char* disconnectReasonText(uint32_t reason);
 
         struct HelloMessage {
             uint16_t version = ProtocolVersion;
             std::string name;
+            // The account's password (4-64 characters, sent as it is), and whether an account that does not
+            // exist yet should be created with it.
+            std::string password;
+            bool registerAccount = false;
         };
         struct WelcomeMessage {
             uint32_t playerId = 0;

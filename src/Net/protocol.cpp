@@ -23,6 +23,11 @@ namespace Tomulo {
                 case ReasonVersionMismatch: return "protocol version mismatch";
                 case ReasonServerShutdown: return "server shut down";
                 case ReasonBadMessage: return "malformed message";
+                case ReasonUnknownAccount: return "no such account (register it with --register)";
+                case ReasonBadPassword: return "wrong password";
+                case ReasonBadAccount: return "name or password not allowed (the password needs 4-64 characters)";
+                case ReasonLocked: return "too many wrong passwords, wait a little";
+                case ReasonAlreadyOnline: return "this account is already playing";
                 default: return "unknown reason";
             }
         }
@@ -145,6 +150,8 @@ namespace Tomulo {
             Writer w = begin(MessageType::Hello);
             w.u16(message.version);
             w.str(message.name);
+            w.str(message.password);
+            w.u8(message.registerAccount ? 1 : 0);
             return w.data();
         }
         std::vector<uint8_t> encode(const WelcomeMessage& message) {
@@ -206,6 +213,8 @@ namespace Tomulo {
             if (!expect(r, MessageType::Hello)) return false;
             message.version = r.u16();
             message.name = r.str();
+            message.password = r.str();
+            message.registerAccount = r.u8() != 0;
             return finish(r);
         }
         bool decode(const uint8_t* data, size_t size, WelcomeMessage& message) {

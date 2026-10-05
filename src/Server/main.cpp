@@ -43,6 +43,10 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             int maxObjects = std::stoi(argv[++i]);
             if (maxObjects < 0 || maxObjects > 100000) throw std::invalid_argument("--max-objects must be 0-100000");
             config.maxObjects = static_cast<size_t>(maxObjects);
+        } else if (arg == "--accounts" && hasValue) {
+            config.accountsPath = argv[++i];
+        } else if (arg == "--no-accounts") {
+            config.requireAccounts = false;
         } else if (arg == "--fixed-spawn") {
             config.randomSpawn = false;
         } else if (arg == "--seed" && hasValue) {
@@ -50,7 +54,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             if (seed < 1 || seed > 4294967295LL) throw std::invalid_argument("--seed must be 1-4294967295");
             config.terrainSeed = static_cast<uint32_t>(seed);
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts)");
         }
     }
     return config;

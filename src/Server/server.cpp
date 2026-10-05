@@ -51,6 +51,16 @@ namespace {
         }
         Tomulo::World::build(scene);
         world.setTerrain(&terrain);
+        if (this->config.requireAccounts) {
+            accounts = Accounts(this->config.accountsPath);
+            std::string accountsError;
+            if (!accounts.load(accountsError)) {
+                throw std::runtime_error("Accounts file: " + accountsError);
+            }
+            std::cout << "[server] accounts: " << accounts.count() << " in " << this->config.accountsPath << " (clients log in, or register with --register)" << std::endl;
+        } else {
+            std::cout << "[server] accounts are off: anyone can join under any name" << std::endl;
+        }
         terrain.setTreeClock(unixSeconds());
         // New trees do not grow within 8 m of anything players placed: build without trees coming up.
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
@@ -238,7 +248,42 @@ namespace {
                     enet_peer_disconnect_later(peer, Net::ReasonVersionMismatch);
                     break;
                 }
-                Player& player = addPlayer(Net::sanitizeName(hello.name), peer, false);
+                std::string playerName = Net::sanitizeName(hello.name);
+                if (config.requireAccounts) {
+                    // Who is this? A known account with its password, or a new one when asked to register.
+                    std::string canonical, accountError;
+                    Accounts::Result login = accounts.login(playerName, hello.password, hello.registerAccount, canonical, accountError);
+                    if (login != Accounts::Result::Ok && login != Accounts::Result::Registered) {
+                        std::cout << "[server] " << peerAddress(peer) << " could not log in as " << playerName << ": " << Accounts::resultText(login) << std::endl;
+                        uint32_t reason = login == Accounts::Result::UnknownAccount ? Net::ReasonUnknownAccount
+                                          : login == Accounts::Result::BadPassword ? Net::ReasonBadPassword
+                                          : login == Accounts::Result::Locked ? Net::ReasonLocked
+                                                                              : Net::ReasonBadAccount;
+                        enet_peer_disconnect_later(peer, reason);
+                        break;
+                    }
+                    if (login == Accounts::Result::Registered) {
+                        std::cout << "[server] new account " << canonical << " from " << peerAddress(peer) << " (" << accounts.count() << " accounts)" << std::endl;
+                        if (!accountError.empty()) {
+                            std::cout << "[server] saving the accounts failed: " << accountError << std::endl;
+                        }
+                    }
+                    playerName = canonical;
+                    // One login per account at a time.
+                    bool playing = false;
+                    for (const auto& entry : players) {
+                        std::string a = entry.second.name, b = playerName;
+                        std::transform(a.begin(), a.end(), a.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        std::transform(b.begin(), b.end(), b.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        playing = playing || (!entry.second.bot && a == b);
+                    }
+                    if (playing) {
+                        std::cout << "[server] " << playerName << " is already playing" << std::endl;
+                        enet_peer_disconnect_later(peer, Net::ReasonAlreadyOnline);
+                        break;
+                    }
+                }
+                Player& player = addPlayer(playerName, peer, false);
                 setPeerPlayer(peer, player.id);
                 Net::WelcomeMessage welcome;
                 welcome.playerId = player.id;

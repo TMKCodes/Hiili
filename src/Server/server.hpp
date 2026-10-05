@@ -10,6 +10,7 @@
 #include "Simulation/simulation.hpp"
 #include "Game/world.hpp"
 #include "Game/building.hpp"
+#include "accounts.hpp"
 #include "Net/protocol.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -42,6 +43,10 @@ namespace Tomulo {
         // A player who has not been here before starts at a random place in the world; false: at the
         // spawn points in the flat area (--fixed-spawn).
         bool randomSpawn = true;
+        // Players need an account (name and password, see Accounts). Accounts live in this file;
+        // --no-accounts lets anyone join under any name (for tests and a trusted network).
+        bool requireAccounts = true;
+        std::string accountsPath = "accounts.txt";
     };
 
     // Headless authoritative server: runs the shared world simulation, applies player input,
@@ -95,6 +100,7 @@ namespace Tomulo {
             _ENetHost* host = nullptr;
             std::map<uint32_t, Player> players;
             Building::PlacedObjects world;
+            Accounts accounts;
             Terrain::Field terrain;
             std::string terrainPath;
             bool terrainDirty = false;

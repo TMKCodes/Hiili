@@ -37,6 +37,10 @@ namespace Tomulo {
         uint16_t connectPort = Net::DefaultPort;
         // Player name shown to others (--name NAME).
         std::string playerName = "player";
+        // The account's password (--password, or typed when asked) and whether to create the account if
+        // the server has none for this name (--register). Online only.
+        std::string password;
+        bool registerAccount = false;
         // Drive the player with generated input instead of the keyboard (--demo-input), for tests.
         bool demoInput = false;
         // Place and remove a fixed set of objects by script with the hotbar (--demo-build), for

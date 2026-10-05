@@ -50,7 +50,8 @@ namespace Tomulo {
             NetClient();
             ~NetClient();
             // Connects and waits for the server's Welcome. Throws std::runtime_error on failure.
-            void connect(const std::string& host, uint16_t port, const std::string& name, double timeoutSeconds = 5.0);
+            // password: the account's; registerAccount creates the account if the name has none yet.
+            void connect(const std::string& host, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, double timeoutSeconds = 5.0);
             // Handles everything received since the last call. Call once per frame.
             void service();
             // Advances the estimated server clock by real elapsed time. Call once per frame.

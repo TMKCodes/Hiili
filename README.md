@@ -252,6 +252,18 @@ Start-Process .\TerraForge.exe -ArgumentList '--connect','127.0.0.1:7777','--nam
 ```
 Without `--connect` the client runs offline as before.
 
+Accounts: a player is a name and a password. The first time, join with `--register` to create the account
+(`./TerraForge --connect 127.0.0.1 --name alice --register`); the client asks for the password on the
+console (nothing is shown while typing), or takes it from `--password PASSWORD` or the environment
+variable `TERRAFORGE_PASSWORD`. Later the same name needs the same password, without `--register`
+(with it, an existing account just logs in). The server keeps the accounts in `accounts.txt` (`--accounts
+PATH`): only a random salt and a SHA-256 hash that was run 20000 times, never the password, so deleting a
+line frees the name. Names are not case sensitive, a password has 4-64 characters, an account can only play
+once at a time, and three wrong passwords in a row make the account wait (1 to 60 seconds). The server
+refuses a wrong login with the reason, which the client prints. `--no-accounts` turns accounts off (anyone
+joins under any name, as before). The passwords are sent over the network unencrypted for now, so do not
+reuse one that matters; `run-multiplayer.ps1` registers its test players with the password `<name>-test`.
+
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),
 `--snapshot-interval N` (ticks between snapshots, default automatic: tick rate / 30 rounded, at

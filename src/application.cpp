@@ -57,7 +57,7 @@ namespace Tomulo {
             // Connect first, so a missing server fails fast without opening a window.
             if (!config.connectHost.empty()) {
                 net = new Tomulo::NetClient();
-                net->connect(config.connectHost, config.connectPort, config.playerName);
+                net->connect(config.connectHost, config.connectPort, config.playerName, config.password, config.registerAccount);
                 net->simulateNetwork(config.simLatencyMs, config.simJitterMs, config.simLossPercent);
                 if (config.simLatencyMs > 0.0 || config.simJitterMs > 0.0 || config.simLossPercent > 0.0) {
                     std::cout << "Simulating network: +" << config.simLatencyMs << " ms round trip, jitter " << config.simJitterMs

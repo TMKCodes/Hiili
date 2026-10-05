@@ -32,7 +32,7 @@ namespace Tomulo {
             peer = nullptr;
         }
     }
-    void NetClient::connect(const std::string& hostName, uint16_t port, const std::string& name, double timeoutSeconds) {
+    void NetClient::connect(const std::string& hostName, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, double timeoutSeconds) {
         ENetAddress serverAddress;
         if (enet_address_set_host(&serverAddress, hostName.c_str()) != 0) {
             throw std::runtime_error("Unknown server host: " + hostName);
@@ -71,6 +71,8 @@ namespace Tomulo {
                 connected = true;
                 Net::HelloMessage hello;
                 hello.name = name;
+                hello.password = password;
+                hello.registerAccount = registerAccount;
                 send(Net::encode(hello), Net::ReliableChannel, true);
                 helloSent = true;
             } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
