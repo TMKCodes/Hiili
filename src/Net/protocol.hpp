@@ -21,7 +21,7 @@ namespace Tomulo {
     //   Spawn          server -> client  reliable    id u32, colorIndex u8, name str, transform
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
-    //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform)
+    //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32)
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, yaw f32, owner str
     //   ObjectRemove   server -> client  reliable    id u32
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, yaw f32
@@ -48,7 +48,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 4;
+        constexpr uint16_t ProtocolVersion = 5;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -115,6 +115,8 @@ namespace Tomulo {
             // Players: sequence of the last input the server applied for this player (0 = none).
             uint32_t inputAck = 0;
             Tomulo::Transform transform;
+            // Players: vertical speed (jumping, falling), the rest of the movement state.
+            float verticalSpeed = 0.0f;
         };
         struct SnapshotMessage {
             uint32_t tick = 0;
@@ -148,6 +150,8 @@ namespace Tomulo {
         struct TerrainRequestMessage {
             static constexpr uint8_t Dig = 0;
             static constexpr uint8_t Place = 1;
+            // Puts a big pile (DumpRadius) of any carried material, with either tool.
+            static constexpr uint8_t Dump = 2;
             uint32_t requestId = 0;
             uint8_t action = Dig;
             uint8_t tool = static_cast<uint8_t>(Tomulo::Terrain::Tool::Shovel);

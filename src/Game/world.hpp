@@ -13,6 +13,8 @@ namespace Tomulo {
         static constexpr uint8_t Back = 1 << 1;
         static constexpr uint8_t Left = 1 << 2;
         static constexpr uint8_t Right = 1 << 3;
+        // Jump (Space): only works standing on the ground.
+        static constexpr uint8_t Jump = 1 << 4;
         uint8_t buttons = 0;
         // Direction the player's camera looks, in degrees around world Y. Same convention as
         // Tomulo::Camera: 0 = +X, -90 = -Z. Movement is relative to it.
@@ -26,9 +28,18 @@ namespace Tomulo {
         constexpr float PlayerSpeed = 4.0f;
         // Players stay inside the terrain area (64 x 64 m), 1 m from its edges.
         constexpr float PlayerAreaHalfSize = 31.0f;
-        // Highest step a player walks up in one simulation step, and the falling speed.
-        constexpr float MaxStepUp = 0.75f;
-        constexpr float FallSpeed = 9.0f;
+        // The player collides with the terrain as a box: PlayerRadius to each side, PlayerHeight
+        // tall. It walks up steps of at most MaxStepUp and follows the ground down at most
+        // MaxStepDown while walking (more than that: it falls).
+        constexpr float PlayerRadius = 0.3f;
+        constexpr float PlayerHeight = 1.8f;
+        constexpr float MaxStepUp = 0.5f;
+        constexpr float MaxStepDown = 0.5f;
+        // Jumping and falling: gravity in m/s2, the take-off speed (about 1.2 m high, enough to
+        // climb out of a 1 m hole) and the fastest fall.
+        constexpr float Gravity = 20.0f;
+        constexpr float JumpSpeed = 7.5f;
+        constexpr float MaxFallSpeed = 30.0f;
         // Players are a generated blocky body (Primitives::humanoid on the client), 1.86 tall,
         // origin between the feet, facing local +X.
         constexpr const char* PlayerModel = "primitive:player";
@@ -42,9 +53,11 @@ namespace Tomulo {
         // Moves a player for one step on the terrain and turns its body to the input's look
         // direction. The server runs it for every input it receives and the client runs the very same
         // code to predict its own player, so both arrive at the same position for the same inputs
-        // (and the same terrain). Without terrain the player moves in its horizontal plane.
-        void applyInput(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain);
-        void applyInput(Tomulo::GameObject& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain);
+        // (and the same terrain). verticalSpeed (m/s, up is positive) is the rest of the player's
+        // state: it carries jumps and falls from step to step. Without terrain the player moves in
+        // its horizontal plane.
+        void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain);
+        void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain);
         // Generated input that walks in a circle, for bots and the client's --demo-input.
         Tomulo::PlayerInput demoInput(double seconds, uint32_t seed);
         std::string playerMaterial(int colorIndex);

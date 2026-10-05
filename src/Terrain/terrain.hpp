@@ -43,18 +43,28 @@ namespace Tomulo {
 
         // ---- Digging tuning: every gameplay number for digging in one place. Shared, so the
         // server enforces exactly what the client predicts. ----
-        // A player carries at most 50 m3 (50000 liters, 400 voxels) of material in total.
-        constexpr uint32_t CarryCapacity = 400 * FullFill;
+        // A player carries at most 100 m3 (100000 liters, 800 voxels) of material in total.
+        constexpr uint32_t CarryCapacity = 800 * FullFill;
         // How far from the eyes a player can dig or place, in meters.
         constexpr float Reach = 5.5f;
         // Radius of the sphere one dig or place moves (about half of it is in the ground):
-        // the shovel takes about 0.6-0.9 m3 a scoop (a hole you can drop into), the pickaxe
-        // about 0.2-0.3 m3.
-        constexpr float ShovelRadius = 0.7f;
-        constexpr float PickaxeRadius = 0.5f;
-        // Seconds between scoops while the button is held (clicks queue at the same pace).
+        // the shovel takes about 2-3 m3 a scoop (a hole you can drop into), the pickaxe about
+        // 0.7-1 m3 of rock.
+        constexpr float ShovelRadius = 1.0f;
+        constexpr float PickaxeRadius = 0.7f;
+        // Putting material down (right click, or hold the right button still): a dome of about
+        // 2 m3. Dumping (G): a big pile of about 8 m3 of what you carry most of.
+        constexpr float PlaceRadius = 1.0f;
+        constexpr float DumpRadius = 1.6f;
+        // Seconds between scoops while the button is held (clicks queue at the same pace), between
+        // puts while the right button is held still, and between dumps while G is held.
         constexpr double ShovelSeconds = 0.2;
         constexpr double PickaxeSeconds = 0.3;
+        constexpr double PlaceSeconds = 0.15;
+        constexpr double DumpSeconds = 0.3;
+        // How far the server slides an aimed point along the normal onto the surface (the surface
+        // moves by up to a tool radius per dig while a request is on its way).
+        constexpr float SnapRange = 1.25f;
         // Server rate limit for dig and place requests per player: a burst, then this many per
         // second, above the fastest tool so holding the button never runs into it.
         constexpr double RequestBurst = 10.0;

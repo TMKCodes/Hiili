@@ -80,6 +80,8 @@ namespace Tomulo {
                 double buildTokens = BuildBurst;
                 double digTokens = DigBurst;
                 Terrain::Inventory inventory;
+                // Movement state besides the position (World::applyInput).
+                float verticalSpeed = 0.0f;
             };
             ServerConfig config;
             Tomulo::Scene scene;

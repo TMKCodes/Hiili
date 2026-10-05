@@ -33,6 +33,9 @@ namespace Tomulo {
             // True once after a short click of the look button: released within ClickSeconds without
             // turning the view more than ClickPixels. x, y = cursor position when it went down.
             bool takeLookClick(double& x, double& y);
+            // True while the look button is held longer than a click without turning the view
+            // (holding it still). x, y = cursor position when it went down.
+            bool lookHeldStill(double& x, double& y) const;
             static constexpr double ClickSeconds = 0.3;
             static constexpr double ClickPixels = 6.0;
         private:

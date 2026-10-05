@@ -359,7 +359,7 @@ namespace Tomulo {
                 continue;
             }
             if (player.bot) {
-                Tomulo::World::applyInput(*object, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain);
                 continue;
             }
             // One input per tick, exactly like the client predicted it. With nothing queued the
@@ -367,7 +367,7 @@ namespace Tomulo {
             // two inputs per tick.
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
-                Tomulo::World::applyInput(*object, player.inputQueue.front().second, deltaTime, &terrain);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain);
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
@@ -404,9 +404,9 @@ namespace Tomulo {
         }
         // At the ground's surface: no digging behind rock or through objects from afar. The surface
         // may have moved a little since the client aimed (slumping, its own digs on the way), so
-        // the point slides along the normal onto the surface here, up to 0.75 m.
+        // the point slides along the normal onto the surface here, up to SnapRange.
         glm::vec3 point;
-        if (!terrain.snapToSurface(request.point, normal, 0.75f, point)) {
+        if (!terrain.snapToSurface(request.point, normal, Terrain::SnapRange, point)) {
             reject(player, request.requestId, Building::Result::BadRequest);
             return;
         }
@@ -429,19 +429,20 @@ namespace Tomulo {
                 return;
             }
         } else {
-            // The shovel places soil or clay, the pickaxe sets stone.
+            // The shovel places soil or clay, the pickaxe sets stone; a dump puts down anything.
             uint8_t material = request.material;
-            bool matches = tool == Terrain::Tool::Pickaxe ? material == Terrain::Rock : (material == Terrain::Soil || material == Terrain::Clay);
+            bool dump = request.action == Net::TerrainRequestMessage::Dump;
+            bool matches = material != Terrain::Air && (dump || (tool == Terrain::Tool::Pickaxe ? material == Terrain::Rock : (material == Terrain::Soil || material == Terrain::Clay)));
             if (!matches) {
                 reject(player, request.requestId, Building::Result::WrongTool);
                 return;
             }
             uint32_t available = player.inventory.units[material];
-            if (available == 0 || !terrain.place(material, Terrain::toolRadius(tool), point, normal, available, edit)) {
+            if (available == 0 || !terrain.place(material, dump ? Terrain::DumpRadius : Terrain::PlaceRadius, point, normal, available, edit)) {
                 reject(player, request.requestId, Building::Result::NothingToPlace);
                 return;
             }
-            verb = "placed";
+            verb = dump ? "dumped" : "placed";
         }
         uint32_t moved = 0;
         for (int m = 1; m < Terrain::MaterialCount; m++) {
@@ -608,7 +609,7 @@ namespace Tomulo {
         for (const auto& entry : players) {
             Tomulo::GameObject* object = scene.findById(entry.first);
             if (object != nullptr) {
-                snapshot.entities.push_back({entry.first, entry.second.lastAppliedSequence, object->transform});
+                snapshot.entities.push_back({entry.first, entry.second.lastAppliedSequence, object->transform, entry.second.verticalSpeed});
             }
         }
         broadcast(Net::encode(snapshot), Net::UnreliableChannel, false);

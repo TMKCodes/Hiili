@@ -117,6 +117,14 @@ namespace Tomulo {
     bool CameraController::isLooking() const {
         return mouseCaptured;
     }
+    bool CameraController::lookHeldStill(double& x, double& y) const {
+        if (!lookWasHeld || waitForLookRelease || glfwGetTime() - lookPressTime < ClickSeconds || lookMotion >= ClickPixels) {
+            return false;
+        }
+        x = lookPressX;
+        y = lookPressY;
+        return true;
+    }
     bool CameraController::takeLookClick(double& x, double& y) {
         if (!lookClicked) {
             return false;

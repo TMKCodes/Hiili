@@ -181,6 +181,7 @@ namespace Tomulo {
                 w.u32(message.entities[i].id);
                 w.u32(message.entities[i].inputAck);
                 w.transform(message.entities[i].transform);
+                w.f32(message.entities[i].verticalSpeed);
             }
             return w.data();
         }
@@ -250,6 +251,7 @@ namespace Tomulo {
                 state.id = r.u32();
                 state.inputAck = r.u32();
                 state.transform = r.transform();
+                state.verticalSpeed = r.f32();
                 message.entities.push_back(state);
             }
             return finish(r);
@@ -348,7 +350,7 @@ namespace Tomulo {
             message.material = r.u8();
             message.point = r.vec3();
             message.normal = r.vec3();
-            return finish(r) && message.action <= TerrainRequestMessage::Place && message.material < Tomulo::Terrain::MaterialCount;
+            return finish(r) && message.action <= TerrainRequestMessage::Dump && message.material < Tomulo::Terrain::MaterialCount;
         }
         std::vector<uint8_t> encode(const TerrainEditMessage& message) {
             Writer w = begin(MessageType::TerrainEdit);

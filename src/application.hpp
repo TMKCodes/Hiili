@@ -106,6 +106,7 @@ namespace Tomulo {
             // yet, the predicted transform (pure simulation state) and the visual correction offset.
             bool predicting = false;
             Tomulo::Transform predicted;
+            float predictedVerticalSpeed = 0.0f;
             glm::vec3 correctionOffset = glm::vec3(0.0f);
             std::deque<PendingInput> pendingInputs;
             PredictionStats predictionSecond;
@@ -250,7 +251,8 @@ namespace Tomulo {
             Tomulo::Terrain::Inventory carried() const;
             // Digs (primary) or places (secondary) terrain with the selected shovel or pickaxe at a
             // ray hit. Returns true if something changed.
-            bool useTerrainTool(const Tomulo::Building::RayHit& hit, bool secondary);
+            // action: Net::TerrainRequestMessage::Dig, Place or Dump.
+            bool useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t action);
             // Where reach is measured from: our player's eyes, or the camera without a player.
             glm::vec3 reachOrigin();
             // Server terrain edit: undo our predictions, apply it, redo the ones still pending.

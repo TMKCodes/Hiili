@@ -225,6 +225,7 @@ namespace Tomulo {
                         ownStateFresh = true;
                         ownInputAck = state.inputAck;
                         ownTransform = state.transform;
+                        ownVerticalSpeed = state.verticalSpeed;
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
@@ -399,13 +400,14 @@ namespace Tomulo {
         events.swap(worldEvents);
         return events;
     }
-    bool NetClient::takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform) {
+    bool NetClient::takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform, float& verticalSpeed) {
         if (!ownStateFresh) {
             return false;
         }
         ownStateFresh = false;
         inputAck = ownInputAck;
         transform = ownTransform;
+        verticalSpeed = ownVerticalSpeed;
         return true;
     }
     void NetClient::disconnect() {

@@ -68,7 +68,7 @@ namespace Tomulo {
             std::vector<WorldEvent> takeWorldEvents();
             // Our player's state in the newest snapshot, once per snapshot: the sequence of the last
             // input the server applied and the resulting transform. False if nothing new arrived.
-            bool takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform);
+            bool takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform, float& verticalSpeed);
             // Testing aid: delays every packet (both ways, half each) by roundTripMs plus up to
             // jitterMs, and drops lossPercent of the unreliable ones (inputs and snapshots).
             void simulateNetwork(double roundTripMs, double jitterMs, double lossPercent);
@@ -109,6 +109,7 @@ namespace Tomulo {
             uint32_t terrainSeed = Tomulo::Terrain::DefaultSeed;
             bool ownStateFresh = false;
             uint32_t ownInputAck = 0;
+            float ownVerticalSpeed = 0.0f;
             Tomulo::Transform ownTransform;
             struct DelayedPacket {
                 double due = 0.0;
