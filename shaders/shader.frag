@@ -31,15 +31,16 @@ const float fogStart = 60.0;
 const float fogEnd = 165.0;
 
 // How much light reaches this point: 1 in the light, 0 in a shadow. 3 x 3 compared lookups, each already
-// filtered by the hardware, make a soft edge. Outside the map and near its edge it fades to 1.
-float shadowAmount(vec4 clip) {
+// filtered by the hardware, make a soft edge. Outside the map and near its edge it fades to the value outside
+// (1 in the open, 0 under a roof: far parts of a dungeon are out of the map, and they are dark).
+float shadowAmount(vec4 clip, float outside) {
     vec3 p = clip.xyz / clip.w;
     if (p.z >= 1.0 || p.z <= 0.0) {
-        return 1.0;
+        return outside;
     }
     float edge = 1.0 - smoothstep(0.82, 1.0, max(abs(p.x), abs(p.y)));
     if (edge <= 0.0) {
-        return 1.0;
+        return outside;
     }
     vec2 uv = p.xy * 0.5 + 0.5;
     float texel = 1.0 / 2048.0;
@@ -49,7 +50,7 @@ float shadowAmount(vec4 clip) {
             lit += texture(shadowMap, vec3(uv + vec2(float(x), float(y)) * texel, p.z - 0.0001));
         }
     }
-    return mix(1.0, lit / 9.0, edge);
+    return mix(outside, lit / 9.0, edge);
 }
 
 // How much of the day it is: 0 in the night, 1 in the daylight, a quick change around the horizon.
@@ -149,11 +150,11 @@ void main() {
         // Shadows from things in the light's way: the ground over a dungeon keeps the sun out, a hole lets it in.
         // The light goes out before it grazes the horizon (its shadows would be streaks).
         diffuse *= smoothstep(0.0, 0.1, lightDirection.y);
+        float roofed = ubo.sun.w;
         if (diffuse > 0.0) {
-            diffuse *= shadowAmount(fragShadow);
+            diffuse *= shadowAmount(fragShadow, 1.0 - roofed);
         }
         // Under a roof the sky gives no ambient light either: caves are dark.
-        float roofed = ubo.sun.w;
         ambient *= mix(1.0, 0.12, roofed);
         vec3 lighting = ambient + light * diffuse * source;
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.08, roofed);
