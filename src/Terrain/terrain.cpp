@@ -2433,6 +2433,10 @@ namespace Tomulo {
                             }
                             corners[k] = std::clamp(h, own.top - 0.35f, own.top + 0.35f);
                         }
+                        // Flat: pools are level now, and a tilted quad at the shore mirrors the sky as a white shard.
+                        for (int k = 0; k < 4; k++) {
+                            corners[k] = own.top;
+                        }
                         const glm::vec3 up(0.0f, 1.0f, 0.0f);
                         face({x0, corners[0], z1}, {x1, corners[1], z1}, {x1, corners[2], z0}, {x0, corners[3], z0}, up, topColor);
                         // A side only where this water is a real step down: another pool far below, or a bank the
