@@ -130,7 +130,9 @@ void main() {
     }
     // The sky dome marks itself with a vertex colour above 1: it is painted from the time of day.
     if (fragColor.r > 1.5) {
-        outColor = vec4(skyColor(normalize(fragDirection), texture(texSampler, fragTexCoord).rgb), 1.0);
+        // Under a roof the sky seen through the far end of a tunnel (past the distance the world is drawn to) is as
+        // dark as the fog there, so the end of a long corridor doesn't glow.
+        outColor = vec4(skyColor(normalize(fragDirection), texture(texSampler, fragTexCoord).rgb) * mix(1.0, 0.004, ubo.sun.w), 1.0);
         return;
     }
     vec3 color;
@@ -157,7 +159,8 @@ void main() {
         // Under a roof the sky gives no ambient light either: caves are dark.
         ambient *= mix(1.0, 0.12, roofed);
         vec3 lighting = ambient + light * diffuse * source;
-        vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.08, roofed);
+        // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
+        vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
         color = mix(albedo.rgb * lighting, fogColor, smoothstep(fogStart, fogEnd, fragDistance));
     } else {
         color = albedo.rgb;
