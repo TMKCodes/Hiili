@@ -1,10 +1,16 @@
 #version 450
 
-layout(binding = 0) uniform UniformBufferObject {
-    mat4 model;
+// Set 0: per-frame camera data.
+layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
     mat4 proj;
 } ubo;
+
+// Per-object matrices.
+layout(push_constant) uniform PushConstants {
+    mat4 model;
+    mat4 normalMatrix;
+} push;
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
@@ -17,9 +23,9 @@ layout(location = 2) out vec3 fragNormal;
 
 
 void main() {
-    gl_Position = ubo.proj * ubo.view * ubo.model * vec4(inPosition, 1.0);
+    gl_Position = ubo.proj * ubo.view * push.model * vec4(inPosition, 1.0);
     fragColor = inColor;
     fragTexCoord = inTexCoord;
-    // World space normal. mat3(model) is enough while the model has no non-uniform scale.
-    fragNormal = mat3(ubo.model) * inNormal;
+    // World space normal, correct also for non-uniformly scaled objects.
+    fragNormal = mat3(push.normalMatrix) * inNormal;
 }

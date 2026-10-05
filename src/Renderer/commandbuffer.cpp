@@ -21,7 +21,7 @@ namespace Tomulo {
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
-    void CommandBuffers::record(std::vector<VkFramebuffer> swapchainFrameBuffers, VkExtent2D swapchainExtent, Tomulo::Model* model, Tomulo::DescriptorSets* descriptorSets, uint32_t imageIndex, uint32_t currentFrame) {
+    void CommandBuffers::record(std::vector<VkFramebuffer> swapchainFrameBuffers, VkExtent2D swapchainExtent, Tomulo::Scene& scene, Tomulo::DescriptorSets* descriptorSets, uint32_t imageIndex, uint32_t currentFrame) {
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 
@@ -60,11 +60,29 @@ namespace Tomulo {
             scissor.extent = swapchainExtent;
             vkCmdSetScissor(commandBuffers[currentFrame], 0, 1, &scissor);            
 
-            VkDescriptorSet descriptorSet = descriptorSets->get(currentFrame);
-            vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 0, 1, &descriptorSet, 0, nullptr);
+            // Set 0: this frame's camera uniform buffer.
+            VkDescriptorSet frameSet = descriptorSets->get(currentFrame);
+            vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 0, 1, &frameSet, 0, nullptr);
 
-            model->bind(commandBuffers[currentFrame]);
-            model->draw(commandBuffers[currentFrame]);
+            // Per object: material (set 1) and mesh only when they change, matrices as push constants.
+            Tomulo::Material* boundMaterial = nullptr;
+            Tomulo::Model* boundModel = nullptr;
+            for (auto& object : scene.getObjects()) {
+                if (object.material != boundMaterial) {
+                    VkDescriptorSet materialSet = object.material->getDescriptorSet();
+                    vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 1, 1, &materialSet, 0, nullptr);
+                    boundMaterial = object.material;
+                }
+                if (object.model != boundModel) {
+                    object.model->bind(commandBuffers[currentFrame]);
+                    boundModel = object.model;
+                }
+                Tomulo::Pipeline::PushConstants push{};
+                push.model = object.transform.matrix();
+                push.normalMatrix = object.transform.normalMatrix();
+                vkCmdPushConstants(commandBuffers[currentFrame], pipeline->getLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
+                object.model->draw(commandBuffers[currentFrame]);
+            }
         vkCmdEndRenderPass(commandBuffers[currentFrame]);
 
         if (vkEndCommandBuffer(commandBuffers[currentFrame]) != VK_SUCCESS) {

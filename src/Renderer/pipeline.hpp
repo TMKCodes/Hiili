@@ -22,6 +22,10 @@ namespace Tomulo {
             ~Pipeline();
             VkPipeline get();
             VkPipelineLayout getLayout();
+            struct PushConstants {
+                glm::mat4 model;
+                glm::mat4 normalMatrix;
+            };
         private:
             Tomulo::Device* device;
             Tomulo::Renderpass* renderpass;

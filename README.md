@@ -10,7 +10,8 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 # Current status
 
 8.8.2022 Working on the basic functionality.  
-10.2026 Descriptor sets, depth buffer, textures, OBJ model loading and a fly camera.
+10.2026 Descriptor sets, depth buffer, textures, OBJ model loading and a fly camera.  
+10.2026 Scene with multiple objects, transforms, shared models and materials and a ground plane.
 
 # Building
 
@@ -85,5 +86,30 @@ source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation l
 
 # Assets
 
-`textures/tomulo.png` and `models/cube.obj` are original test assets made by the scripts in `tools/`
-(`python3 tools/generate_test_texture.py`, `python3 tools/generate_cube_model.py`).
+`textures/tomulo.png`, `textures/ground.png`, `textures/crate.png` and `models/cube.obj` are original
+test assets made by the scripts in `tools/` (`python3 tools/generate_test_texture.py`,
+`python3 tools/generate_scene_textures.py`, `python3 tools/generate_cube_model.py`).
+
+# Scene
+
+The demo scene is built in `Application::createScene()` in `src/application.cpp`. Models and
+materials (a material is currently one texture) come from `renderer->getAssets()`. Each one is loaded
+once and can be shared by any number of objects. To add an object:
+
+```cpp
+Tomulo::Model* cube = assets->loadModel("models/cube.obj");
+Tomulo::Material* crate = assets->loadMaterial("textures/crate.png");
+// Transform(position, rotation in degrees (applied Y, X, Z), scale)
+Tomulo::GameObject& box = scene->addObject("box", cube, crate,
+    Tomulo::Transform(glm::vec3(0.0f, 0.0f, -4.0f), glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(1.5f)));
+box.spin = glm::vec3(0.0f, 20.0f, 0.0f); // optional, degrees per second
+```
+
+Generated meshes go through `assets->createModel(name, vertices, indices)`, for example the ground
+from `Tomulo::Primitives::plane(size, uvRepeat, ...)`. Objects can be moved at runtime through
+`scene->find("box")->transform`. Up to `MAX_MATERIALS` (32, in `src/Renderer/assets.hpp`)
+materials are supported. Re-run `cmake` after adding new asset files so they get copied to `build/`.
+
+Per frame the camera's view and projection go in a uniform buffer (descriptor set 0). Each object's
+model and normal matrix are sent as push constants and its material's texture is bound as
+descriptor set 1.

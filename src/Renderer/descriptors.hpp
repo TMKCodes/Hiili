@@ -8,13 +8,19 @@
 #include "device.hpp"
 
 namespace Tomulo {
+    // Descriptor set layouts used by the pipeline:
+    //   set 0 (frame):    binding 0 = uniform buffer with view and projection, one set per frame in flight
+    //   set 1 (material): binding 0 = combined image sampler, one set per material
     class Descriptors {
         public:
             Descriptors(Tomulo::Device* device);
             ~Descriptors();
-            VkDescriptorSetLayout get();
+            VkDescriptorSetLayout getFrameLayout();
+            VkDescriptorSetLayout getMaterialLayout();
         private:
             Tomulo::Device* device;
-            VkDescriptorSetLayout descriptorSetLayout;
+            VkDescriptorSetLayout frameLayout;
+            VkDescriptorSetLayout materialLayout;
+            VkDescriptorSetLayout createLayout(VkDescriptorType type, VkShaderStageFlags stages);
     };
 }

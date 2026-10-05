@@ -17,14 +17,14 @@ namespace Tomulo {
         depthresources = new Tomulo::DepthResources(device, swapchain->getSwapchainExtent(), depthFormat);
         framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
         commandpool = new Tomulo::CommandPool(device);
-        model = new Tomulo::Model(device, commandpool, "models/cube.obj");
         uniformbuffers = new Tomulo::UniformBuffers(device);
-        texture = new Tomulo::Texture(device, commandpool, "textures/tomulo.png");
+        // Frame sets (one uniform buffer each) plus one texture set per material.
         descriptorpool = new Tomulo::DescriptorPool(device, {
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)},
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)}
-        }, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT));
-        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers, texture);
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_MATERIALS}
+        }, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) + MAX_MATERIALS);
+        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers);
+        assets = new Tomulo::Assets(device, commandpool, descriptors, descriptorpool);
         commandbuffers = new Tomulo::CommandBuffers(device, swapchain, renderpass, pipeline, framebuffers, commandpool);
         synobjects = new Tomulo::SynObjects(device, static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
     }
@@ -33,11 +33,10 @@ namespace Tomulo {
         vkDeviceWaitIdle(device->logical());
         delete synobjects;
         delete commandbuffers;
+        delete assets;
         delete descriptorsets;
         delete descriptorpool;
-        delete texture;
         delete uniformbuffers;
-        delete model;
         delete commandpool;
         delete framebuffers;
         delete depthresources;
@@ -137,7 +136,10 @@ namespace Tomulo {
     GLFWwindow* Renderer::getWindow() {
         return window->get();
     }
-    void Renderer::drawFrame(Tomulo::Camera& camera, const glm::mat4& modelMatrix) {
+    Tomulo::Assets* Renderer::getAssets() {
+        return assets;
+    }
+    void Renderer::drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene) {
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
         uint32_t imageIndex;
         VkResult result = vkAcquireNextImageKHR(device->logical(), swapchain->get(), UINT64_MAX, synobjects->imageAvailableSemaphores[currentFrame], VK_NULL_HANDLE, &imageIndex);
@@ -149,14 +151,13 @@ namespace Tomulo {
         }
         VkExtent2D extent = swapchain->getSwapchainExtent();
         Tomulo::UniformBuffers::UniformBufferObject ubo{};
-        ubo.model = modelMatrix;
         ubo.view = camera.getView();
         ubo.proj = camera.getProjection(extent.width / static_cast<float>(extent.height));
         uniformbuffers->UpdateUniformBuffer(ubo, currentFrame);
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
         commandbuffers->reset(currentFrame);
-        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), model, descriptorsets, imageIndex, currentFrame);
+        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), scene, descriptorsets, imageIndex, currentFrame);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

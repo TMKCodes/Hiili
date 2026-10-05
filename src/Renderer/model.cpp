@@ -14,6 +14,10 @@ namespace Tomulo {
         vertexBuffer = new Tomulo::VertexBuffer(device, commandpool, vertices);
         indexBuffer = new Tomulo::IndexBuffer(device, commandpool, indices);
     }
+    Model::Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
+        vertexBuffer = new Tomulo::VertexBuffer(device, commandpool, vertices);
+        indexBuffer = new Tomulo::IndexBuffer(device, commandpool, indices);
+    }
     Model::~Model() {
         delete indexBuffer;
         delete vertexBuffer;

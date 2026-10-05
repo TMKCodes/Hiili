@@ -18,10 +18,10 @@
 #include "pipeline.hpp"
 #include "framebuffers.hpp"
 #include "commandpool.hpp"
-#include "model.hpp"
+#include "assets.hpp"
 #include "camera.hpp"
+#include "Scene/scene.hpp"
 #include "uniformbuffers.hpp"
-#include "texture.hpp"
 #include "descriptorpool.hpp"
 #include "descriptorsets.hpp"
 #include "commandbuffer.hpp"
@@ -35,8 +35,9 @@ namespace Tomulo {
             ~Renderer();
             void printExtensions();
             bool shouldClose();
-            void drawFrame(Tomulo::Camera& camera, const glm::mat4& modelMatrix);
+            void drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene);
             GLFWwindow* getWindow();
+            Tomulo::Assets* getAssets();
             void recreateSwapchain();
         private:
             Tomulo::Window* window;
@@ -50,9 +51,8 @@ namespace Tomulo {
             Tomulo::Pipeline* pipeline;
             Tomulo::Framebuffers* framebuffers;
             Tomulo::CommandPool* commandpool;
-            Tomulo::Model* model;
             Tomulo::UniformBuffers* uniformbuffers;
-            Tomulo::Texture* texture;
+            Tomulo::Assets* assets;
             Tomulo::DescriptorPool* descriptorpool;
             Tomulo::DescriptorSets* descriptorsets;
             Tomulo::CommandBuffers* commandbuffers;

@@ -8,13 +8,11 @@
 #include "descriptors.hpp"
 #include "descriptorpool.hpp"
 #include "uniformbuffers.hpp"
-#include "texture.hpp"
-#include <array>
 
 namespace Tomulo {
     class DescriptorSets {
         public:
-            DescriptorSets(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool, Tomulo::UniformBuffers* uniformbuffers, Tomulo::Texture* texture);
+            DescriptorSets(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool, Tomulo::UniformBuffers* uniformbuffers);
             ~DescriptorSets();
             VkDescriptorSet get(uint32_t currentFrame);
         private:
@@ -22,7 +20,6 @@ namespace Tomulo {
             Tomulo::Descriptors* descriptors;
             Tomulo::DescriptorPool* descriptorpool;
             Tomulo::UniformBuffers* uniformbuffers;
-            Tomulo::Texture* texture;
             std::vector<VkDescriptorSet> descriptorSets;
     };
 }

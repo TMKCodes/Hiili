@@ -15,8 +15,8 @@ namespace Tomulo {
         public:
             UniformBuffers(Tomulo::Device* device);
             ~UniformBuffers();
+            // Per-frame camera data. Per-object matrices go in push constants.
             struct UniformBufferObject {
-                glm::mat4 model;
                 glm::mat4 view;
                 glm::mat4 proj;
             };

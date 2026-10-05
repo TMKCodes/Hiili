@@ -10,7 +10,7 @@
 #include "renderpass.hpp"
 #include "pipeline.hpp"
 #include "framebuffers.hpp"
-#include "model.hpp"
+#include "Scene/scene.hpp"
 #include "descriptorsets.hpp"
 
 namespace Tomulo {
@@ -20,7 +20,7 @@ namespace Tomulo {
             ~CommandBuffers();
             VkCommandBuffer get(uint32_t currentFrame);
             void reset(uint32_t currentFrame);
-            void record(std::vector<VkFramebuffer> swapchainFrameBuffers, VkExtent2D swapchainExtent, Tomulo::Model* model, Tomulo::DescriptorSets* descriptorSets, uint32_t imageIndex, uint32_t currentFrame);
+            void record(std::vector<VkFramebuffer> swapchainFrameBuffers, VkExtent2D swapchainExtent, Tomulo::Scene& scene, Tomulo::DescriptorSets* descriptorSets, uint32_t imageIndex, uint32_t currentFrame);
         private:
             Tomulo::Device* device;
             Tomulo::SwapChain* swapchain;

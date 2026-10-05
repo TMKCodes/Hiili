@@ -11,10 +11,11 @@
 #include "indexbuffer.hpp"
 
 namespace Tomulo {
-    // Mesh loaded from a Wavefront OBJ file into GPU vertex and index buffers.
+    // Mesh in GPU vertex and index buffers, loaded from a Wavefront OBJ file or from generated data.
     class Model {
         public:
             Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::string& filename);
+            Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
             ~Model();
             void bind(VkCommandBuffer commandBuffer);
             void draw(VkCommandBuffer commandBuffer);

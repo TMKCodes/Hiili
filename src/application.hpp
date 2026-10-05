@@ -10,6 +10,7 @@
 #include "Renderer/renderer.hpp"
 #include "Renderer/camera.hpp"
 #include "Input/cameracontroller.hpp"
+#include "Scene/scene.hpp"
 
 namespace Tomulo {
     class Application {
@@ -22,5 +23,8 @@ namespace Tomulo {
             Tomulo::Renderer* renderer;
             Tomulo::Camera* camera;
             Tomulo::CameraController* cameraController;
+            Tomulo::Scene* scene;
+            // Builds the demo scene. Add new objects here.
+            void createScene();
     };
 }
