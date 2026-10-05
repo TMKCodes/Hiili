@@ -704,6 +704,12 @@ namespace Tomulo {
                     rig.splashTimer = effort > 0.3f ? 0.14f : 0.45f;
                 }
             }
+            // The stroke: how much it swims along (as against floating still, smoothed) and the turn of the stroke.
+            rig.swimMove += (std::clamp(rig.speed / 1.4f, 0.0f, 1.0f) - rig.swimMove) * std::min(1.0f, dt * 2.5f);
+            rig.swimPhase += dt * 2.0f * pi * (0.3f + 0.45f * rig.swimMove) * (swimming ? 1.0f : 0.0f);
+            if (rig.swimPhase > 2000.0f * pi) {
+                rig.swimPhase = std::fmod(rig.swimPhase, 2.0f * pi);
+            }
             const float stride = std::sin(rig.phase);
             const float breath = std::sin(rig.time * 2.2f);
             const float idle = 1.0f - walk;
