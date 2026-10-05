@@ -2,3 +2,14 @@ build/*
 loc.sh
 shaders/*.spv
 .env.cmake
+
+# Build output and binaries
+build-server/
+*.exe
+*.a
+*.o
+# World saves (server and offline client)
+world.txt
+world.terrain
+*.terrain
+*.tmp
