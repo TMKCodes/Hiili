@@ -3,7 +3,7 @@ message(STATUS "Local .env.cmake: ${LOCAL_ENV}")
 
 cmake_minimum_required(VERSION 3.11.0)
 
-set(NAME Tomulo)
+set(NAME TerraForge)
 
 message(STATUS "using ${CMAKE_GENERATOR}")
 if (CMAKE_GENERATOR STREQUAL "MinGW Makefiles")
@@ -22,12 +22,12 @@ if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# OFF builds only the headless TomuloServer (plus the shared code and ENet), so a server machine
-# needs neither the Vulkan SDK nor GLFW: cmake -S . -B build-server -DTOMULO_BUILD_CLIENT=OFF
-option(TOMULO_BUILD_CLIENT "Build the Vulkan client (needs the Vulkan SDK and GLFW)" ON)
-message(STATUS "Build client: ${TOMULO_BUILD_CLIENT}")
+# OFF builds only the headless TerraForgeServer (plus the shared code and ENet), so a server machine
+# needs neither the Vulkan SDK nor GLFW: cmake -S . -B build-server -DTERRAFORGE_BUILD_CLIENT=OFF
+option(TERRAFORGE_BUILD_CLIENT "Build the Vulkan client (needs the Vulkan SDK and GLFW)" ON)
+message(STATUS "Build client: ${TERRAFORGE_BUILD_CLIENT}")
 
-if (TOMULO_BUILD_CLIENT)
+if (TERRAFORGE_BUILD_CLIENT)
   # 1. Set VULKAN_SDK_PATH in .env.cmake to target specific vulkan version
   if (DEFINED VULKAN_SDK_PATH)
     set(Vulkan_INCLUDE_DIRS "${VULKAN_SDK_PATH}/Include") # 1.1 Make sure this include path is correct
@@ -99,20 +99,20 @@ file(GLOB_RECURSE SHARED_SOURCES
   ${PROJECT_SOURCE_DIR}/src/Game/*.cpp
   ${PROJECT_SOURCE_DIR}/src/Terrain/*.cpp
   ${PROJECT_SOURCE_DIR}/src/Net/*.cpp)
-add_library(TomuloShared STATIC ${SHARED_SOURCES})
-target_compile_features(TomuloShared PUBLIC cxx_std_17)
-target_include_directories(TomuloShared PUBLIC ${PROJECT_SOURCE_DIR}/src)
+add_library(TerraForgeShared STATIC ${SHARED_SOURCES})
+target_compile_features(TerraForgeShared PUBLIC cxx_std_17)
+target_include_directories(TerraForgeShared PUBLIC ${PROJECT_SOURCE_DIR}/src)
 if (DEFINED GLM_PATH)
-  target_include_directories(TomuloShared PUBLIC ${GLM_PATH})
+  target_include_directories(TerraForgeShared PUBLIC ${GLM_PATH})
 endif()
-target_link_libraries(TomuloShared PUBLIC enet)
+target_link_libraries(TerraForgeShared PUBLIC enet)
 
 # Headless server.
 file(GLOB SERVER_SOURCES ${PROJECT_SOURCE_DIR}/src/Server/*.cpp)
-add_executable(TomuloServer ${SERVER_SOURCES})
-target_link_libraries(TomuloServer TomuloShared)
+add_executable(TerraForgeServer ${SERVER_SOURCES})
+target_link_libraries(TerraForgeServer TerraForgeShared)
 
-if (TOMULO_BUILD_CLIENT)
+if (TERRAFORGE_BUILD_CLIENT)
   # Client: everything else under src/ except the server.
   file(GLOB_RECURSE SOURCES ${PROJECT_SOURCE_DIR}/src/*.cpp)
   list(FILTER SOURCES EXCLUDE REGEX "/src/(Scene|Simulation|Game|Terrain|Net|Server)/")
@@ -120,7 +120,7 @@ if (TOMULO_BUILD_CLIENT)
   add_executable(${PROJECT_NAME} ${SOURCES})
 
   target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
-  target_link_libraries(${PROJECT_NAME} TomuloShared)
+  target_link_libraries(${PROJECT_NAME} TerraForgeShared)
 
   # Copy texture and model assets next to the executable so it can be run from the build directory.
   # Only asset files are copied. Re-run cmake after adding new asset files.

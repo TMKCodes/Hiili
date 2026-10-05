@@ -6,7 +6,7 @@
 #include "application.hpp"
 
 // Options: --stats (print simulation and render rates once per second), --tick-rate N (simulation Hz),
-//          --connect HOST[:PORT] (join a TomuloServer, default port 7777), --name NAME,
+//          --connect HOST[:PORT] (join a TerraForgeServer, default port 7777), --name NAME,
 //          --demo-input (player walks in a circle by itself, for tests), --demo-build (places and removes
 //          a few objects by script, for tests), --demo-dig (digs a pit and piles soil by script, for
 //          tests), --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT (simulate a slower network
@@ -59,7 +59,7 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
         throw std::invalid_argument("--sim-latency, --sim-jitter and --sim-loss need --connect");
     }
     if (!config.worldPath.empty() && !config.connectHost.empty()) {
-        throw std::invalid_argument("--world is for offline play; online the server keeps the world (TomuloServer --world)");
+        throw std::invalid_argument("--world is for offline play; online the server keeps the world (TerraForgeServer --world)");
     }
     return config;
 }

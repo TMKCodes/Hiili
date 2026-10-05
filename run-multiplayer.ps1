@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds Tomulo (client) and TomuloServer, then starts a local server and two clients.
+    Builds TerraForge (client) and TerraForgeServer, then starts a local server and two clients.
 
 .DESCRIPTION
     Windows / MinGW. Reads MINGW_PATH and VULKAN_SDK_PATH from .env.cmake (see README) so that
@@ -25,17 +25,17 @@ param(
     # One client is started per name.
     [string[]]$Names = @('alice', 'bob'),
     [int]$Jobs = [Environment]::ProcessorCount,
-    # Extra arguments for TomuloServer.exe, e.g. '--stats','--bots','2'.
+    # Extra arguments for TerraForgeServer.exe, e.g. '--stats','--bots','2'.
     [string[]]$ServerArgs = @(),
-    # Extra arguments for every Tomulo.exe, e.g. '--stats' or '--sim-latency','100'.
+    # Extra arguments for every TerraForge.exe, e.g. '--stats' or '--sim-latency','100'.
     [string[]]$ClientArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $buildDir = Join-Path $root 'build'
-$clientExe = Join-Path $buildDir 'Tomulo.exe'
-$serverExe = Join-Path $buildDir 'TomuloServer.exe'
+$clientExe = Join-Path $buildDir 'TerraForge.exe'
+$serverExe = Join-Path $buildDir 'TerraForgeServer.exe'
 
 function Read-EnvCmake([string]$name) {
     $envFile = Join-Path $root '.env.cmake'
@@ -53,7 +53,7 @@ function Invoke-Checked([string]$exe, [string[]]$arguments) {
 
 # A running client or server locks its .exe, so the linker could not replace it.
 function Stop-RunningBuilds {
-    $running = Get-Process -Name 'Tomulo', 'TomuloServer' -ErrorAction SilentlyContinue |
+    $running = Get-Process -Name 'TerraForge', 'TerraForgeServer' -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($buildDir, [StringComparison]::OrdinalIgnoreCase) }
     foreach ($p in $running) {
         Write-Host "Stopping running $($p.ProcessName) (pid $($p.Id))" -ForegroundColor Yellow
@@ -92,7 +92,7 @@ if (-not $SkipBuild) {
     Write-Host '== Configuring' -ForegroundColor Cyan
     Invoke-Checked 'cmake' @('-S', $root, '-B', $buildDir, '-G', 'MinGW Makefiles')
 
-    Write-Host '== Building Tomulo and TomuloServer' -ForegroundColor Cyan
+    Write-Host '== Building TerraForge and TerraForgeServer' -ForegroundColor Cyan
     Invoke-Checked 'cmake' @('--build', $buildDir, '-j', "$Jobs")
 }
 
@@ -109,7 +109,7 @@ $server = Start-Process -FilePath $serverExe -WorkingDirectory $buildDir -PassTh
 
 # Give the server a moment to bind its port before the clients connect.
 Start-Sleep -Milliseconds 1000
-if ($server.HasExited) { throw "TomuloServer exited right away (exit code $($server.ExitCode))" }
+if ($server.HasExited) { throw "TerraForgeServer exited right away (exit code $($server.ExitCode))" }
 
 $clients = @()
 foreach ($name in $Names) {
@@ -120,4 +120,4 @@ foreach ($name in $Names) {
 
 Write-Host ''
 Write-Host "Server pid $($server.Id); clients: $(($clients | ForEach-Object { $_.Id }) -join ', ')" -ForegroundColor Green
-Write-Host 'Close the windows to stop, or run: Stop-Process -Name Tomulo,TomuloServer' -ForegroundColor Green
+Write-Host 'Close the windows to stop, or run: Stop-Process -Name TerraForge,TerraForgeServer' -ForegroundColor Green
