@@ -1,0 +1,44 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "Scene/scene.hpp"
+
+namespace Tomulo {
+    // Player input for one simulation step. Sent by clients, applied by the server.
+    struct PlayerInput {
+        static constexpr uint8_t Forward = 1 << 0;
+        static constexpr uint8_t Back = 1 << 1;
+        static constexpr uint8_t Left = 1 << 2;
+        static constexpr uint8_t Right = 1 << 3;
+        uint8_t buttons = 0;
+        // Direction the player's camera looks, in degrees around world Y. Same convention as
+        // Tomulo::Camera: 0 = +X, -90 = -Z. Movement is relative to it.
+        float yaw = -90.0f;
+    };
+
+    // Game rules and world content shared by the client and the server. No rendering or
+    // networking code here, only scene objects referring to models and materials by name.
+    namespace World {
+        constexpr int PlayerColors = 4;
+        constexpr float PlayerSpeed = 4.0f;
+        // Players stay inside the ground plane.
+        constexpr float PlayerAreaHalfSize = 14.0f;
+        // Players are a generated blocky body (Primitives::humanoid on the client), 1.86 tall,
+        // origin between the feet, facing local +X.
+        constexpr const char* PlayerModel = "primitive:player";
+        constexpr float PlayerEyeHeight = 1.65f;
+
+        // Adds the static world (ground, crates, cubes). Server and client both call this, so the
+        // objects get the same ids everywhere. Add new world objects here.
+        void build(Tomulo::Scene& scene);
+        // Adds a player object (colored body) at the spawn point for the slot.
+        Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot);
+        // Moves a player for one step and turns its body to the input's look direction.
+        void applyInput(Tomulo::GameObject& player, const Tomulo::PlayerInput& input, float deltaTime);
+        // Generated input that walks in a circle, for bots and the client's --demo-input.
+        Tomulo::PlayerInput demoInput(double seconds, uint32_t seed);
+        std::string playerMaterial(int colorIndex);
+    }
+}

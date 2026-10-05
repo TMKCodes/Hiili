@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <glm/glm.hpp>
 
@@ -22,12 +23,21 @@ namespace Tomulo {
             // Makes the renderer jump straight to the current transform instead of interpolating
             // from the previous step. Use after teleporting an object.
             void snap();
+            // Unique within its scene, assigned by Scene::addObject. Also the entity id on the network.
+            uint32_t id = 0;
             std::string name;
             Tomulo::Transform transform;
             // Transform at the start of the latest simulation step, for render interpolation.
             Tomulo::Transform previous;
             Tomulo::Model* model;
             Tomulo::Material* material;
+            // Names of the model and material, e.g. "models/cube.obj" and "textures/crate.png".
+            // Shared world code (also used by the server) sets only these, the client then looks up
+            // the GPU resources (see Application::bindRenderResources).
+            std::string modelName;
+            std::string materialName;
+            // Hidden objects are simulated but not drawn (e.g. your own body in first person).
+            bool visible = true;
             // Constant rotation speed in degrees per second around each axis.
             glm::vec3 spin = glm::vec3(0.0f);
     };

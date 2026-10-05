@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 #include "Scene/scene.hpp"
 
@@ -17,6 +18,9 @@ namespace Tomulo {
             int advance(double elapsedSeconds);
             // Runs exactly one fixed step.
             void step();
+            // Game logic run at the start of every step, before the scene updates, with the step
+            // length in seconds. E.g. the server applies player input here.
+            void setStepCallback(std::function<void(float)> callback);
             // How far real time is between the last two steps, 0..1. Renderers draw
             // previous + (current - previous) * alpha for smooth motion at any frame rate.
             float interpolationAlpha() const;
@@ -27,6 +31,7 @@ namespace Tomulo {
             uint64_t getDroppedSteps() const;
         private:
             Tomulo::Scene* scene;
+            std::function<void(float)> stepCallback;
             double stepSeconds;
             int maxStepsPerFrame;
             double accumulator = 0.0;

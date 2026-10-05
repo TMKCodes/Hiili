@@ -3,7 +3,7 @@
 namespace Tomulo {
     CameraController::CameraController(GLFWwindow* window) : window{window} {
     }
-    void CameraController::update(Tomulo::Camera& camera, float deltaTime) {
+    void CameraController::update(Tomulo::Camera& camera, float deltaTime, bool allowMove) {
         // Esc: release the mouse first, close the window on a second press.
         bool escapeDown = keyDown(GLFW_KEY_ESCAPE);
         if (escapeDown && !escapeWasDown) {
@@ -36,6 +36,9 @@ namespace Tomulo {
             camera.rotate(offsetX * lookSensitivity, offsetY * lookSensitivity);
         }
 
+        if (!allowMove) {
+            return;
+        }
         // Movement relative to where the camera looks, up/down along world Y.
         glm::vec3 direction(0.0f);
         glm::vec3 front = camera.getFront();
@@ -69,5 +72,12 @@ namespace Tomulo {
     }
     bool CameraController::keyDown(int key) {
         return glfwGetKey(window, key) == GLFW_PRESS;
+    }
+    bool CameraController::keyPressed(int key) {
+        bool down = keyDown(key);
+        bool& wasDown = keyWasDown[key];
+        bool pressed = down && !wasDown;
+        wasDown = down;
+        return pressed;
     }
 }

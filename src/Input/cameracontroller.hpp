@@ -3,6 +3,8 @@
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 
+#include <unordered_map>
+
 #include "Renderer/camera.hpp"
 
 namespace Tomulo {
@@ -13,7 +15,11 @@ namespace Tomulo {
     class CameraController {
         public:
             CameraController(GLFWwindow* window);
-            void update(Tomulo::Camera& camera, float deltaTime);
+            // allowMove false: only Esc handling and mouse look, e.g. while the camera follows a player.
+            void update(Tomulo::Camera& camera, float deltaTime, bool allowMove = true);
+            bool keyDown(int key);
+            // True once per press: on the first call after the key went down.
+            bool keyPressed(int key);
         private:
             GLFWwindow* window;
             float moveSpeed = 2.5f;
@@ -24,7 +30,7 @@ namespace Tomulo {
             bool escapeWasDown = false;
             double lastCursorX = 0.0;
             double lastCursorY = 0.0;
+            std::unordered_map<int, bool> keyWasDown;
             void setMouseCaptured(bool captured);
-            bool keyDown(int key);
     };
 }

@@ -30,7 +30,13 @@ namespace Tomulo {
         }
         return steps;
     }
+    void Simulation::setStepCallback(std::function<void(float)> callback) {
+        stepCallback = callback;
+    }
     void Simulation::step() {
+        if (stepCallback) {
+            stepCallback(static_cast<float>(stepSeconds));
+        }
         scene->update(static_cast<float>(stepSeconds));
         tick++;
     }

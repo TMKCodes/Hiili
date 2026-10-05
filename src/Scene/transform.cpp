@@ -1,6 +1,7 @@
 #include "transform.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <cmath>
 
 namespace Tomulo {
     Transform::Transform(glm::vec3 position, glm::vec3 rotation, glm::vec3 scale) : position{position}, rotation{rotation}, scale{scale} {
@@ -25,5 +26,17 @@ namespace Tomulo {
         return compose(glm::mix(from.position, to.position, alpha),
                        glm::slerp(from.orientation(), to.orientation(), alpha),
                        glm::mix(from.scale, to.scale, alpha));
+    }
+    static float lerpAngle(float from, float to, float alpha) {
+        float delta = std::fmod(to - from, 360.0f);
+        if (delta > 180.0f) delta -= 360.0f;
+        if (delta < -180.0f) delta += 360.0f;
+        return from + delta * alpha;
+    }
+    Transform Transform::lerp(const Transform& from, const Transform& to, float alpha) {
+        glm::vec3 rotation(lerpAngle(from.rotation.x, to.rotation.x, alpha),
+                           lerpAngle(from.rotation.y, to.rotation.y, alpha),
+                           lerpAngle(from.rotation.z, to.rotation.z, alpha));
+        return Transform(glm::mix(from.position, to.position, alpha), rotation, glm::mix(from.scale, to.scale, alpha));
     }
 }

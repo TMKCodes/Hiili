@@ -1,22 +1,29 @@
 #pragma once
 
-#include <deque>
+#include <cstdint>
+#include <list>
 #include <string>
 
 #include "gameobject.hpp"
 
 namespace Tomulo {
-    // Owns the objects in the world. Objects live in a deque so references returned by
-    // addObject stay valid when more objects are added. No rendering code here: the renderer
-    // reads the objects, Tomulo::Simulation calls update with a fixed time step.
+    // Owns the objects in the world. Objects live in a list, so references and pointers to an
+    // object stay valid until that object is removed. No rendering code here: the renderer reads
+    // the objects, Tomulo::Simulation calls update with a fixed time step.
     class Scene {
         public:
+            // Model and material may be null, e.g. on a server or before the client has bound
+            // render resources; such objects are simulated but not drawn.
             Tomulo::GameObject& addObject(const std::string& name, Tomulo::Model* model, Tomulo::Material* material, Tomulo::Transform transform = Tomulo::Transform());
             Tomulo::GameObject* find(const std::string& name);
+            Tomulo::GameObject* findById(uint32_t id);
+            // Returns false if no object has the id.
+            bool removeObject(uint32_t id);
             // One fixed simulation step. Saves each object's previous transform first.
             void update(float deltaTime);
-            std::deque<Tomulo::GameObject>& getObjects();
+            std::list<Tomulo::GameObject>& getObjects();
         private:
-            std::deque<Tomulo::GameObject> objects;
+            std::list<Tomulo::GameObject> objects;
+            uint32_t nextId = 1;
     };
 }

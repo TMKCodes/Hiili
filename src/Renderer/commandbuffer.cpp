@@ -68,7 +68,7 @@ namespace Tomulo {
             Tomulo::Material* boundMaterial = nullptr;
             Tomulo::Model* boundModel = nullptr;
             for (auto& object : scene.getObjects()) {
-                if (object.model == nullptr || object.material == nullptr) {
+                if (!object.visible || object.model == nullptr || object.material == nullptr) {
                     continue;
                 }
                 if (object.material != boundMaterial) {

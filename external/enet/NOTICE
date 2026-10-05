@@ -1,0 +1,7 @@
+# ENet 1.3.18
+
+Reliable UDP networking library by Lee Salzman, http://enet.bespin.org/ (MIT license, see LICENSE).
+
+Vendored unmodified from enet-1.3.18.tar.gz (sources identical to the v1.3.18 tag of
+https://github.com/lsalzman/enet). Only the C sources, the public headers and the license are included.
+Built as a static library by Tomulo's CMakeLists.txt.

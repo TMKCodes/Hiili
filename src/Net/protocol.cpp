@@ -1,0 +1,285 @@
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#endif
+#include <enet/enet.h>
+
+#include "protocol.hpp"
+
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+
+namespace Tomulo {
+    namespace Net {
+        const char* disconnectReasonText(uint32_t reason) {
+            switch (reason) {
+                case ReasonNone: return "disconnected";
+                case ReasonVersionMismatch: return "protocol version mismatch";
+                case ReasonServerShutdown: return "server shut down";
+                case ReasonBadMessage: return "malformed message";
+                default: return "unknown reason";
+            }
+        }
+
+        void Writer::u8(uint8_t value) {
+            bytes.push_back(value);
+        }
+        void Writer::u16(uint16_t value) {
+            bytes.push_back(static_cast<uint8_t>(value & 0xFF));
+            bytes.push_back(static_cast<uint8_t>(value >> 8));
+        }
+        void Writer::u32(uint32_t value) {
+            for (int i = 0; i < 4; i++) {
+                bytes.push_back(static_cast<uint8_t>((value >> (8 * i)) & 0xFF));
+            }
+        }
+        void Writer::f32(float value) {
+            uint32_t bits;
+            std::memcpy(&bits, &value, sizeof(bits));
+            u32(bits);
+        }
+        void Writer::str(const std::string& value) {
+            size_t length = value.size() > 255 ? 255 : value.size();
+            u8(static_cast<uint8_t>(length));
+            bytes.insert(bytes.end(), value.begin(), value.begin() + static_cast<std::ptrdiff_t>(length));
+        }
+        void Writer::vec3(const glm::vec3& value) {
+            f32(value.x);
+            f32(value.y);
+            f32(value.z);
+        }
+        void Writer::transform(const Tomulo::Transform& value) {
+            vec3(value.position);
+            vec3(value.rotation);
+            vec3(value.scale);
+        }
+        const std::vector<uint8_t>& Writer::data() const {
+            return bytes;
+        }
+
+        Reader::Reader(const uint8_t* data, size_t size) : data{data}, size{size} {
+        }
+        bool Reader::take(size_t count) {
+            if (failed || size - position < count) {
+                failed = true;
+                return false;
+            }
+            return true;
+        }
+        uint8_t Reader::u8() {
+            if (!take(1)) return 0;
+            return data[position++];
+        }
+        uint16_t Reader::u16() {
+            if (!take(2)) return 0;
+            uint16_t value = static_cast<uint16_t>(data[position] | (data[position + 1] << 8));
+            position += 2;
+            return value;
+        }
+        uint32_t Reader::u32() {
+            if (!take(4)) return 0;
+            uint32_t value = 0;
+            for (int i = 0; i < 4; i++) {
+                value |= static_cast<uint32_t>(data[position + i]) << (8 * i);
+            }
+            position += 4;
+            return value;
+        }
+        float Reader::f32() {
+            uint32_t bits = u32();
+            float value;
+            std::memcpy(&value, &bits, sizeof(value));
+            if (!std::isfinite(value)) {
+                failed = true;
+                return 0.0f;
+            }
+            return value;
+        }
+        std::string Reader::str() {
+            uint8_t length = u8();
+            if (!take(length)) return std::string();
+            std::string value(reinterpret_cast<const char*>(data + position), length);
+            position += length;
+            return value;
+        }
+        glm::vec3 Reader::vec3() {
+            float x = f32();
+            float y = f32();
+            float z = f32();
+            return glm::vec3(x, y, z);
+        }
+        Tomulo::Transform Reader::transform() {
+            glm::vec3 position = vec3();
+            glm::vec3 rotation = vec3();
+            glm::vec3 scale = vec3();
+            return Tomulo::Transform(position, rotation, scale);
+        }
+        bool Reader::ok() const {
+            return !failed;
+        }
+        bool Reader::atEnd() const {
+            return position == size;
+        }
+
+        static Writer begin(MessageType type) {
+            Writer writer;
+            writer.u8(static_cast<uint8_t>(type));
+            return writer;
+        }
+        std::vector<uint8_t> encode(const HelloMessage& message) {
+            Writer w = begin(MessageType::Hello);
+            w.u16(message.version);
+            w.str(message.name);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const WelcomeMessage& message) {
+            Writer w = begin(MessageType::Welcome);
+            w.u32(message.playerId);
+            w.f32(message.tickRate);
+            w.u8(message.snapshotInterval);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const SpawnMessage& message) {
+            Writer w = begin(MessageType::Spawn);
+            w.u32(message.id);
+            w.u8(message.colorIndex);
+            w.str(message.name);
+            w.transform(message.transform);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const DespawnMessage& message) {
+            Writer w = begin(MessageType::Despawn);
+            w.u32(message.id);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const InputMessage& message) {
+            Writer w = begin(MessageType::Input);
+            w.u32(message.sequence);
+            w.u8(message.input.buttons);
+            w.f32(message.input.yaw);
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const SnapshotMessage& message) {
+            Writer w = begin(MessageType::Snapshot);
+            w.u32(message.tick);
+            size_t count = message.entities.size() > MaxSnapshotEntities ? MaxSnapshotEntities : message.entities.size();
+            w.u16(static_cast<uint16_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                w.u32(message.entities[i].id);
+                w.transform(message.entities[i].transform);
+            }
+            return w.data();
+        }
+
+        static bool expect(Reader& r, MessageType type) {
+            return r.u8() == static_cast<uint8_t>(type);
+        }
+        static bool finish(const Reader& r) {
+            return r.ok() && r.atEnd();
+        }
+        bool decode(const uint8_t* data, size_t size, HelloMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Hello)) return false;
+            message.version = r.u16();
+            message.name = r.str();
+            return finish(r);
+        }
+        bool decode(const uint8_t* data, size_t size, WelcomeMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Welcome)) return false;
+            message.playerId = r.u32();
+            message.tickRate = r.f32();
+            message.snapshotInterval = r.u8();
+            return finish(r) && message.tickRate > 0.0f && message.snapshotInterval > 0;
+        }
+        bool decode(const uint8_t* data, size_t size, SpawnMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Spawn)) return false;
+            message.id = r.u32();
+            message.colorIndex = r.u8();
+            message.name = r.str();
+            message.transform = r.transform();
+            return finish(r);
+        }
+        bool decode(const uint8_t* data, size_t size, DespawnMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Despawn)) return false;
+            message.id = r.u32();
+            return finish(r);
+        }
+        bool decode(const uint8_t* data, size_t size, InputMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Input)) return false;
+            message.sequence = r.u32();
+            message.input.buttons = r.u8();
+            message.input.yaw = r.f32();
+            return finish(r);
+        }
+        bool decode(const uint8_t* data, size_t size, SnapshotMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Snapshot)) return false;
+            message.tick = r.u32();
+            uint16_t count = r.u16();
+            if (!r.ok() || count > MaxSnapshotEntities) return false;
+            message.entities.clear();
+            message.entities.reserve(count);
+            for (uint16_t i = 0; i < count && r.ok(); i++) {
+                EntityState state;
+                state.id = r.u32();
+                state.transform = r.transform();
+                message.entities.push_back(state);
+            }
+            return finish(r);
+        }
+
+        uint8_t peekType(const uint8_t* data, size_t size) {
+            return size > 0 ? data[0] : 0;
+        }
+        std::string sanitizeName(const std::string& name) {
+            std::string clean;
+            for (char c : name) {
+                if (c >= 0x21 && c <= 0x7E && clean.size() < MaxNameLength) {
+                    clean += c;
+                }
+            }
+            return clean.empty() ? std::string("player") : clean;
+        }
+        bool parseHostPort(const std::string& text, std::string& host, uint16_t& port) {
+            size_t colon = text.rfind(':');
+            if (colon == std::string::npos) {
+                host = text;
+                port = DefaultPort;
+                return !host.empty();
+            }
+            host = text.substr(0, colon);
+            std::string portText = text.substr(colon + 1);
+            if (host.empty() || portText.empty() || portText.size() > 5) return false;
+            unsigned long value = 0;
+            for (char c : portText) {
+                if (c < '0' || c > '9') return false;
+                value = value * 10 + static_cast<unsigned long>(c - '0');
+            }
+            if (value == 0 || value > 65535) return false;
+            port = static_cast<uint16_t>(value);
+            return true;
+        }
+
+        static int initCount = 0;
+        void initialize() {
+            if (initCount == 0 && enet_initialize() != 0) {
+                throw std::runtime_error("Failed to initialize ENet!");
+            }
+            initCount++;
+        }
+        void shutdown() {
+            if (initCount > 0 && --initCount == 0) {
+                enet_deinitialize();
+            }
+        }
+    }
+}

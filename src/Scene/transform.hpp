@@ -16,6 +16,9 @@ namespace Tomulo {
             // Model matrix between two transforms, alpha 0 = from, 1 = to. Rotation uses the shortest
             // path (slerp), so wrapping angles like 359 -> 1 degrees interpolate correctly.
             static glm::mat4 interpolate(const Transform& from, const Transform& to, float alpha);
+            // Transform between two transforms, with each Euler angle taking the shorter way round.
+            // Used to interpolate network snapshots.
+            static Transform lerp(const Transform& from, const Transform& to, float alpha);
             glm::vec3 position;
             glm::vec3 rotation;
             glm::vec3 scale;

@@ -14,4 +14,61 @@ namespace Tomulo {
         };
         indices = {0, 1, 2, 0, 2, 3};
     }
+    // Adds an axis-aligned box. Each face is counter clockwise seen from outside. faceUV is the
+    // (u0, v0, u1, v1) rectangle for the +X face (v down); all other faces use a small area around uv.
+    static void addBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr) {
+        struct Face { glm::vec3 normal, right, up; };
+        // right x up = normal, so the corners below wind counter clockwise seen from outside.
+        const Face faces[6] = {
+            {{ 1, 0, 0}, { 0, 0, -1}, {0, 1, 0}},
+            {{-1, 0, 0}, { 0, 0,  1}, {0, 1, 0}},
+            {{ 0, 0, 1}, { 1, 0,  0}, {0, 1, 0}},
+            {{ 0, 0,-1}, {-1, 0,  0}, {0, 1, 0}},
+            {{ 0, 1, 0}, { 1, 0,  0}, {0, 0, -1}},
+            {{ 0,-1, 0}, { 1, 0,  0}, {0, 0,  1}},
+        };
+        glm::vec3 half = size * 0.5f;
+        glm::vec3 white(1.0f);
+        for (int f = 0; f < 6; f++) {
+            const Face& face = faces[f];
+            glm::vec3 n = face.normal * glm::dot(glm::abs(face.normal), half);
+            glm::vec3 r = face.right * glm::dot(glm::abs(face.right), half);
+            glm::vec3 u = face.up * glm::dot(glm::abs(face.up), half);
+            // Flat faces sample a small square around uv rather than a single point: zero texture
+            // coordinate derivatives break anisotropic filtering on some drivers.
+            const float e = 0.1f;
+            glm::vec2 bl = uv + glm::vec2(-e, e), br = uv + glm::vec2(e, e), tr = uv + glm::vec2(e, -e), tl = uv + glm::vec2(-e, -e);
+            if (f == 0 && faceUV != nullptr) {
+                bl = {faceUV->x, faceUV->w};
+                br = {faceUV->z, faceUV->w};
+                tr = {faceUV->z, faceUV->y};
+                tl = {faceUV->x, faceUV->y};
+            }
+            uint32_t base = static_cast<uint32_t>(vertices.size());
+            vertices.push_back({center + n - r - u, white, bl, face.normal});
+            vertices.push_back({center + n + r - u, white, br, face.normal});
+            vertices.push_back({center + n + r + u, white, tr, face.normal});
+            vertices.push_back({center + n - r + u, white, tl, face.normal});
+            for (uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u}) {
+                indices.push_back(base + index);
+            }
+        }
+    }
+    void Primitives::humanoid(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // Middles of the atlas quadrants (u right, v down).
+        const glm::vec2 body(0.75f, 0.25f);
+        const glm::vec2 trousers(0.25f, 0.75f);
+        const glm::vec2 accent(0.75f, 0.75f);
+        const glm::vec4 face(0.0f, 0.0f, 0.5f, 0.5f);
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {0.0f, 0.375f, 0.13f * side}, {0.2f, 0.75f, 0.2f}, trousers);
+            addBox(vertices, indices, {0.04f, 0.05f, 0.13f * side}, {0.3f, 0.1f, 0.22f}, accent);
+            addBox(vertices, indices, {0.0f, 1.08f, 0.36f * side}, {0.16f, 0.6f, 0.14f}, body);
+        }
+        addBox(vertices, indices, {0.0f, 1.075f, 0.0f}, {0.3f, 0.65f, 0.56f}, body);
+        addBox(vertices, indices, {0.0f, 1.65f, 0.0f}, {0.42f, 0.42f, 0.42f}, body, &face);
+        addBox(vertices, indices, {0.26f, 1.62f, 0.0f}, {0.1f, 0.08f, 0.08f}, accent);
+    }
 }
