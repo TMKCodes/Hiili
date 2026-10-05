@@ -60,6 +60,9 @@ namespace Tomulo {
         // would differ between a client's prediction and the server). Server and
         // client build this from their scene, so both see the same obstacles.
         std::vector<Box> collectColliders(Tomulo::Scene& scene);
+        // Is there ground (terrain or a box) within reach below the feet? For animation: whether a
+        // body stands or is in the air.
+        bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::vec3& feet, float reach = 0.12f);
         // Adds a player object (colored body) at the spawn point for the slot, on the terrain.
         Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot, const Tomulo::Terrain::Field* terrain);
         // Moves a player for one step on the terrain and turns its body to the input's look

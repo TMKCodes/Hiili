@@ -16,7 +16,7 @@ namespace Tomulo {
     }
     // Adds an axis-aligned box. Each face is counter clockwise seen from outside. faceUV is the
     // (u0, v0, u1, v1) rectangle for the +X face (v down); all other faces use a small area around uv.
-    static void addBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr) {
+    static void addBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr, float spread = 0.1f) {
         struct Face { glm::vec3 normal, right, up; };
         // right x up = normal, so the corners below wind counter clockwise seen from outside.
         const Face faces[6] = {
@@ -36,7 +36,7 @@ namespace Tomulo {
             glm::vec3 u = face.up * glm::dot(glm::abs(face.up), half);
             // Flat faces sample a small square around uv rather than a single point: zero texture
             // coordinate derivatives break anisotropic filtering on some drivers.
-            const float e = 0.1f;
+            const float e = spread;
             glm::vec2 bl = uv + glm::vec2(-e, e), br = uv + glm::vec2(e, e), tr = uv + glm::vec2(e, -e), tl = uv + glm::vec2(-e, -e);
             if (f == 0 && faceUV != nullptr) {
                 bl = {faceUV->x, faceUV->w};
@@ -70,6 +70,46 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 1.075f, 0.0f}, {0.3f, 0.65f, 0.56f}, body);
         addBox(vertices, indices, {0.0f, 1.65f, 0.0f}, {0.42f, 0.42f, 0.42f}, body, &face);
         addBox(vertices, indices, {0.26f, 1.62f, 0.0f}, {0.1f, 0.08f, 0.08f}, accent);
+    }
+    void Primitives::playerPart(PlayerPart part, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // Cell centers of the 4 x 4 atlas (u right, v down), see tools/generate_player_textures.py.
+        auto cell = [](int column, int row) { return glm::vec2((static_cast<float>(column) + 0.5f) / 4.0f, (static_cast<float>(row) + 0.5f) / 4.0f); };
+        const glm::vec2 skin = cell(1, 0), hair = cell(2, 0), shirt = cell(3, 0);
+        const glm::vec2 sleeve = cell(0, 1), trousers = cell(1, 1), shoes = cell(2, 1), belt = cell(3, 1), darkSkin = cell(0, 2);
+        const glm::vec4 face(0.01f, 0.01f, 0.24f, 0.24f);
+        const float spread = 0.06f;
+        auto box = [&](glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr) {
+            addBox(vertices, indices, center, size, uv, faceUV, spread);
+        };
+        switch (part) {
+            case PlayerHead:
+                // Origin at the neck; the head is 0.34 across.
+                box({0.0f, 0.17f, 0.0f}, {0.34f, 0.34f, 0.34f}, skin, &face);
+                box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair);
+                box({-0.14f, 0.18f, 0.0f}, {0.09f, 0.26f, 0.37f}, hair);
+                box({0.0f, 0.15f, 0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin);
+                box({0.0f, 0.15f, -0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin);
+                box({0.19f, 0.15f, 0.0f}, {0.04f, 0.06f, 0.05f}, darkSkin);
+                break;
+            case PlayerTorso:
+                // Origin at the hips.
+                box({0.0f, 0.33f, 0.0f}, {0.26f, 0.58f, 0.44f}, shirt);
+                box({0.0f, 0.03f, 0.0f}, {0.28f, 0.07f, 0.46f}, belt);
+                box({0.0f, 0.63f, 0.0f}, {0.12f, 0.07f, 0.14f}, skin);
+                break;
+            case PlayerArm:
+                // Origin at the shoulder, hanging down.
+                box({0.0f, -0.14f, 0.0f}, {0.15f, 0.28f, 0.15f}, sleeve);
+                box({0.0f, -0.38f, 0.0f}, {0.12f, 0.20f, 0.12f}, skin);
+                break;
+            case PlayerLeg:
+                // Origin at the hip, the shoe's sole is 0.76 below.
+                box({0.0f, -0.30f, 0.0f}, {0.17f, 0.60f, 0.17f}, trousers);
+                box({0.04f, -0.68f, 0.0f}, {0.28f, 0.16f, 0.19f}, shoes);
+                break;
+        }
     }
     void Primitives::flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         glm::vec3 white(1.0f);

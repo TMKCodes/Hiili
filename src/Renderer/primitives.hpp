@@ -22,6 +22,12 @@ namespace Tomulo {
             static void flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Same, showing one cell of a texture split into `cells` equal columns (HUD digits).
             static void flatQuadCell(int cell, int cells, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // The parts of the animated player body, each with its origin at the joint it turns around
+            // (neck, hip, shoulder, hip) so a part is turned by rotating the object. Same size and
+            // facing (+X) as humanoid(). UVs expect the 4 x 4 cell atlas of
+            // tools/generate_player_textures.py.
+            enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3 };
+            static void playerPart(PlayerPart part, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Unit sphere seen from the inside (the sky): UVs are equirectangular for textures/sky.png
             // (u = azimuth from +X towards +Z, v from the zenith down), no normals so it is unlit.
             static void skyDome(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

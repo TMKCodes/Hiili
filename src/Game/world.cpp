@@ -176,6 +176,19 @@ namespace Tomulo {
             }
         }
 
+        bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::vec3& feet, float reach) {
+            Obstacles world{terrain, {}};
+            if (boxes != nullptr) {
+                for (const Box& box : *boxes) {
+                    float near = glm::length(glm::vec2(box.half.x, box.half.z)) + PlayerRadius + 0.5f;
+                    if (std::fabs(box.center.x - feet.x) <= near && std::fabs(box.center.z - feet.z) <= near) {
+                        world.boxes.push_back(box);
+                    }
+                }
+            }
+            return !feetFree(world, feet - glm::vec3(0.0f, reach, 0.0f));
+        }
+
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes) {
             applyInput(player.transform, verticalSpeed, input, deltaTime, terrain, boxes);
         }

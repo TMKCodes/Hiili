@@ -17,6 +17,7 @@ namespace Tomulo {
     static const char* HammerModel = "primitive:hammer";
     static const char* ShovelModel = "primitive:shovel";
     static const char* PickaxeModel = "primitive:pickaxe";
+    static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
     static const char* SkyModel = "primitive:sky";
     static const char* SkyMaterial = "textures/sky.png";
     // The sky dome follows the camera; its radius stays inside the far plane.
@@ -190,6 +191,14 @@ namespace Tomulo {
             Tomulo::Primitives::humanoid(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
+        for (int part = 0; part < 4; part++) {
+            // One mesh per kind of part, shared by the arms and by the legs.
+            const std::string partName = PlayerPartModels[part == 3 ? 4 : part];
+            if (name == partName) {
+                Tomulo::Primitives::playerPart(static_cast<Tomulo::Primitives::PlayerPart>(part == 3 ? 3 : part), vertices, indices);
+                return assets->createModel(name, vertices, indices);
+            }
+        }
         if (name == SkyModel) {
             Tomulo::Primitives::skyDome(vertices, indices);
             return assets->createModel(name, vertices, indices);
@@ -303,6 +312,7 @@ namespace Tomulo {
                 sky->transform = Tomulo::Transform(camera->getPosition(), glm::vec3(0.0f), glm::vec3(SkyRadius));
                 sky->snap();
             }
+            updateRigs(frameSeconds);
             updateHud(frameSeconds);
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
             camera->setPosition(cameraPosition);
@@ -516,8 +526,175 @@ namespace Tomulo {
                 object->transform = transform;
                 object->previous = transform;
             }
-            // Our own body would fill the view in first person.
-            object->visible = !(own && cameraMode == CameraMode::FirstPerson);
+            // The body is drawn by its rig (updateRigs); this object only carries the position.
+            object->visible = false;
+        }
+    }
+
+    void Application::updateRigs(double frameSeconds) {
+        const float dt = static_cast<float>(std::clamp(frameSeconds, 0.0001, 0.1));
+        const float pi = 3.14159265f;
+        ownHandValid = false;
+        // Rigs of players that left (or all of them after going offline).
+        for (auto it = rigs.begin(); it != rigs.end();) {
+            if (netObjects.count(it->first) == 0) {
+                for (Tomulo::GameObject* part : it->second.parts) {
+                    if (part != nullptr) {
+                        scene->removeObject(part->id);
+                    }
+                }
+                it = rigs.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        const uint32_t ownId = net ? net->getPlayerId() : 0;
+        const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+        for (const auto& entry : netObjects) {
+            Tomulo::GameObject* root = scene->findById(entry.second);
+            if (root == nullptr) {
+                continue;
+            }
+            PlayerRig& rig = rigs[entry.first];
+            if (rig.parts[0] == nullptr) {
+                for (int i = 0; i < 6; i++) {
+                    Tomulo::GameObject& part = scene->addObject("rig", nullptr, nullptr);
+                    part.modelName = PlayerPartModels[i];
+                    part.materialName = root->materialName;
+                    part.solid = false;
+                    bindRenderResources(part);
+                    rig.parts[i] = &part;
+                }
+            }
+            const bool own = entry.first == ownId;
+            // Where the body is drawn: interpolated between simulation steps (others are already
+            // interpolated between snapshots, so previous equals the current there).
+            glm::vec3 position = glm::mix(root->previous.position, root->transform.position, simulation->interpolationAlpha());
+            float yaw = root->transform.rotation.y;
+            if (own && cameraMode != CameraMode::Fly) {
+                // Our body follows where we look, every frame: the player object only turns once per
+                // simulation step, which shows as a stutter while turning.
+                glm::vec3 front = camera->getFront();
+                yaw = -glm::degrees(std::atan2(front.z, front.x));
+            } else {
+                // Others (and us when flying) turn smoothly between the last two steps, the short way round.
+                float from = root->previous.rotation.y;
+                float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
+                yaw = from + diff * simulation->interpolationAlpha();
+            }
+            if (own) {
+                ownYaw = yaw;
+            }
+
+            // How it moves, from how far it got since the last frame.
+            float vertical = 0.0f;
+            if (rig.hasLast) {
+                glm::vec3 delta = position - rig.lastPosition;
+                if (glm::length(delta) > 3.0f) {
+                    // Teleported: don't run there.
+                    rig.speed = 0.0f;
+                } else {
+                    float horizontal = glm::length(glm::vec2(delta.x, delta.z)) / dt;
+                    vertical = delta.y / dt;
+                    rig.speed += (horizontal - rig.speed) * std::min(1.0f, dt * 10.0f);
+                    // Steps up and down are single jumps in height: smoothed, they read as climbing.
+                    rig.climb += (vertical - rig.climb) * std::min(1.0f, dt * 6.0f);
+                }
+            }
+            rig.lastPosition = position;
+            rig.hasLast = true;
+            rig.time += dt;
+            // One stride (both legs) every 2.4 m.
+            rig.phase += dt * rig.speed * (2.0f * pi / 2.4f);
+            if (rig.phase > 2000.0f * pi) {
+                rig.phase = std::fmod(rig.phase, 2.0f * pi);
+            }
+            const float walk = std::clamp(rig.speed / 3.5f, 0.0f, 1.0f);
+
+            // In the air only when there is no ground below (not when stepping up a ledge), for a
+            // moment, so a step down doesn't flicker into a fall. Hard landings crouch.
+            if (Tomulo::World::onGround(terrain, &colliders, position)) {
+                if (rig.airTime > 0.15f && rig.fallSpeed > 3.0f) {
+                    rig.landTimer = 0.22f * std::min(1.0f, rig.fallSpeed / 12.0f);
+                }
+                rig.airTime = 0.0f;
+                rig.fallSpeed = 0.0f;
+            } else {
+                rig.airTime += dt;
+                rig.fallSpeed = std::max(rig.fallSpeed, -vertical);
+            }
+            rig.landTimer = std::max(0.0f, rig.landTimer - dt);
+            const float air = std::clamp((rig.airTime - 0.07f) / 0.06f, 0.0f, 1.0f);
+            const bool rising = rig.climb > 0.3f;
+            const float crouch = std::clamp(rig.landTimer / 0.12f, 0.0f, 1.0f);
+            // Walking up or down a slope or steps (on the ground, moving).
+            const float up = std::clamp((rig.climb - 0.6f) / 2.0f, 0.0f, 1.0f) * walk * (1.0f - air);
+            const float down = std::clamp((-rig.climb - 0.6f) / 2.0f, 0.0f, 1.0f) * walk * (1.0f - air);
+
+            const float stride = std::sin(rig.phase);
+            const float breath = std::sin(rig.time * 2.2f);
+            const float idle = 1.0f - walk;
+            // Swing angles (degrees, positive = forward) of left arm, right arm, left leg, right leg.
+            // Climbing lifts the knees higher; going down takes shorter steps.
+            const float legReach = 42.0f * (1.0f + 0.5f * up - 0.25f * down);
+            float legL = legReach * walk * stride + 14.0f * up * walk;
+            float legR = -legReach * walk * stride + 14.0f * up * walk;
+            float armL = -34.0f * walk * stride + 3.0f * idle * std::sin(rig.time * 1.3f);
+            float armR = 34.0f * walk * stride + 3.0f * idle * std::sin(rig.time * 1.3f + 1.7f);
+            // Air: a jump (rising) throws the arms up and tucks a leg; a fall flails the arms and
+            // pedals the legs.
+            const float flail = std::sin(rig.time * 16.0f);
+            float armLAir = rising ? 105.0f : 62.0f + 24.0f * flail;
+            float armRAir = rising ? 100.0f : 62.0f - 24.0f * flail;
+            float legLAir = rising ? 34.0f : 22.0f + 16.0f * std::sin(rig.time * 14.0f);
+            float legRAir = rising ? -12.0f : -22.0f - 16.0f * std::sin(rig.time * 14.0f);
+            armL = glm::mix(armL, armLAir, air);
+            armR = glm::mix(armR, armRAir, air);
+            legL = glm::mix(legL, legLAir, air);
+            legR = glm::mix(legR, legRAir, air);
+            // Using a tool: the right arm swings over.
+            if (own && swingAge < 0.35) {
+                float t = static_cast<float>(swingAge / 0.35);
+                armR = 115.0f * std::sin(pi * t);
+            }
+            // The upper body leans into a climb, back on the way down, and forward into a landing; it
+            // bobs with each step, breathes at rest and sinks when landing hard.
+            const float lean = -(7.0f * walk + 10.0f * up - 6.0f * down + 14.0f * crouch + 10.0f * air * (rising ? 0.0f : 0.5f));
+            const float bob = std::fabs(stride) * 0.03f * walk * (1.0f - air) - 0.09f * crouch;
+            const float chest = 1.0f + 0.012f * breath * idle;
+
+            const bool visible = !(own && cameraMode == CameraMode::FirstPerson);
+            const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+            // Upper parts hang off the hips, which the lean turns around.
+            const glm::vec3 hips(0.0f, 0.76f + bob, 0.0f);
+            const float leanRadians = glm::radians(lean);
+            const float cosLean = std::cos(leanRadians), sinLean = std::sin(leanRadians);
+            auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper) {
+                Tomulo::GameObject* part = rig.parts[index];
+                if (upper) {
+                    glm::vec3 relative = pivot - glm::vec3(0.0f, 0.76f, 0.0f);
+                    pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
+                    swing += lean;
+                }
+                glm::vec3 world = position + glm::vec3(turn * glm::vec4(pivot, 0.0f));
+                if (index == 3 && own && visible) {
+                    // The right hand: the end of the arm, which hangs 0.45 below the shoulder.
+                    float phi = glm::radians(swing);
+                    glm::vec3 handLocal = pivot + glm::vec3(0.45f * std::sin(phi), -0.45f * std::cos(phi), 0.0f);
+                    ownHandWorld = position + glm::vec3(turn * glm::vec4(handLocal, 0.0f));
+                    ownHandValid = true;
+                }
+                part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), scale);
+                part->visible = visible;
+                part->snap();
+            };
+            const glm::vec3 one(1.0f);
+            place(0, glm::vec3(0.0f, 1.40f + 0.012f * breath * idle, 0.0f), 0.0f, one, true);
+            place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, chest, 1.0f), true);
+            place(2, glm::vec3(0.0f, 1.30f, -0.30f), armL, one, true);
+            place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
+            place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL, one, false);
+            place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR, one, false);
         }
     }
 
@@ -1613,7 +1790,7 @@ namespace Tomulo {
             heldToolId = held->id;
         }
         held->visible = false;
-        if (holds && player != nullptr && player->visible) {
+        if (holds && player != nullptr && ownHandValid) {
             std::string model = item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : HammerModel;
             if (held->modelName != model) {
                 held->modelName = model;
@@ -1633,16 +1810,13 @@ namespace Tomulo {
                 }
             }
             float scale = item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 1.6f;
-            // Where the hand grips the model (model units) and where the hand is (body units).
+            // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
             glm::vec3 grip(0.0f, pickaxe ? -0.12f : 0.1f, 0.0f);
-            glm::vec3 hand(0.18f, 0.88f, 0.42f);
-            float alpha = simulation->interpolationAlpha();
-            glm::vec3 position = glm::mix(player->previous.position, player->transform.position, alpha);
-            float yaw = player->transform.rotation.y;
+            float yaw = ownYaw;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
-            glm::vec3 offset = glm::vec3(body * glm::vec4(hand + glm::vec3(tool * glm::vec4(-grip * scale, 0.0f)), 0.0f));
-            held->transform = Tomulo::Transform(position + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
+            glm::vec3 offset = glm::vec3(body * glm::vec4(glm::vec3(tool * glm::vec4(-grip * scale, 0.0f)), 0.0f));
+            held->transform = Tomulo::Transform(ownHandWorld + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
             held->snap();
             held->visible = true;
         }

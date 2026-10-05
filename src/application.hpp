@@ -160,6 +160,30 @@ namespace Tomulo {
             uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
             // Frame behind the selected carried-material counter.
             uint32_t counterFrameId = 0;
+            // The animated body of a player (parts follow the player object, see updateRigs).
+            struct PlayerRig {
+                // Head, torso, left arm, right arm, left leg, right leg.
+                Tomulo::GameObject* parts[6] = {};
+                glm::vec3 lastPosition = glm::vec3(0.0f);
+                bool hasLast = false;
+                float phase = 0.0f;
+                float speed = 0.0f;
+                // Seconds in the air (0 on the ground), the fastest fall of this jump, and a timer
+                // for the crouch after landing hard.
+                float airTime = 0.0f;
+                float fallSpeed = 0.0f;
+                float landTimer = 0.0f;
+                // Smoothed vertical speed.
+                float climb = 0.0f;
+                float time = 0.0f;
+            };
+            std::unordered_map<uint32_t, PlayerRig> rigs;
+            // Where our right hand is this frame (third person only), for the tool it holds.
+            glm::vec3 ownHandWorld = glm::vec3(0.0f);
+            bool ownHandValid = false;
+            // Which way our body faces this frame (degrees around Y).
+            float ownYaw = 0.0f;
+            void updateRigs(double frameSeconds);
             // The sky dome around the camera.
             uint32_t skyId = 0;
             // The carried counters blink while the bag is full and we try to dig.
