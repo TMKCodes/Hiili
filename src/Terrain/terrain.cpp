@@ -1441,7 +1441,7 @@ namespace Tomulo {
                         if (!target.drop && !downhill && !target.leadsDown && target.dry && move < FlowMinSpread) {
                             continue;
                         }
-                        if (!target.drop && !downhill && !target.leadsDown && onGround && fill - move > 0 && fill - move < FlowMinSpread) {
+                        if (!target.drop && !downhill && !target.leadsDown && target.dry && onGround && fill - move > 0 && fill - move < FlowMinSpread) {
                             continue;
                         }
                         if (inLake(nx, target.ty, nz)) {
@@ -2216,7 +2216,7 @@ namespace Tomulo {
                 return bottom * full - gap + total;
             };
             // The level of the pool a top cell belongs to: the average surface of all the top cells joined to it (side by
-            // side, a layer up or down, within 30 cm of each other). Every chunk finds the same level for the same pool, so
+            // side, a layer up or down, within 3 cm of each other). Every chunk finds the same level for the same pool, so
             // a pool is one flat sheet everywhere, also while it is still levelling out.
             std::unordered_map<VoxelIndex, float> levels;
             std::unordered_map<VoxelIndex, int> sizes;
@@ -2251,7 +2251,7 @@ namespace Tomulo {
                                 break;
                             }
                             const int surface = surfaceOf(nx, ny, nz);
-                            if (std::abs(surface - cell[3]) > full * 6 / 10) {
+                            if (std::abs(surface - cell[3]) > full * 6 / 100) {
                                 break;
                             }
                             seen.insert(next);
@@ -2291,31 +2291,9 @@ namespace Tomulo {
                         if (lakeTop > -1.0e8f && OriginY + static_cast<float>(y + 1) * VoxelSize <= lakeTop + 0.03f) {
                             continue;
                         }
-                        // This cell's own water surface, evened out with the neighbours that are within a few centimetres of it
-                        // (a level pool is one flat sheet; water still running down stays on its own water, never above it).
-                        poolLevel(x, y, z);
-                        const int ownUnits = surfaceOf(x, y, z);
-                        long long sumUnits = ownUnits;
-                        int samples = 1;
-                        for (int dz = -1; dz <= 1; dz++) {
-                            for (int dx = -1; dx <= 1; dx++) {
-                                if (dx == 0 && dz == 0) {
-                                    continue;
-                                }
-                                for (int dy = -1; dy <= 1; dy++) {
-                                    if (!isTop(x + dx, y + dy, z + dz)) {
-                                        continue;
-                                    }
-                                    const int other = surfaceOf(x + dx, y + dy, z + dz);
-                                    if (std::abs(other - ownUnits) <= full / 12) {
-                                        sumUnits += other;
-                                        samples++;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                        float level = OriginY + static_cast<float>(sumUnits) / static_cast<float>(samples) / FullFill * VoxelSize - 0.02f;
+                        // The level of the pool: all the water joined to this cell that is level with it to within 3 cm from cell to
+                        // cell, so a pool is one flat sheet while water running down a slope (bigger steps) stays on its own water.
+                        float level = poolLevel(x, y, z) - 0.02f;
                         // A little under the lake sheet where the two meet (no flicker between them).
                         if (std::fabs(level - field.lakeLevel()) < 0.13f) {
                             level = field.lakeLevel() - 0.13f;
@@ -2347,16 +2325,58 @@ namespace Tomulo {
                         }
                         const float ex0 = x0 - reach[1], ex1 = x1 + reach[0];
                         const float ez0 = z0 - reach[3], ez1 = z1 + reach[2];
-                        uint32_t base = static_cast<uint32_t>(vertices.size());
-                        vertices.push_back({{ex0, level, ez1}, marker, {0.0f, 1.0f}, up});
-                        vertices.push_back({{ex1, level, ez1}, marker, {1.0f, 1.0f}, up});
-                        vertices.push_back({{ex1, level, ez0}, marker, {1.0f, 0.0f}, up});
-                        vertices.push_back({{ex0, level, ez0}, marker, {0.0f, 0.0f}, up});
-                        // Both sides count: water is seen from above and from under the surface.
-                        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
-                            indices.push_back(base + k);
+                        // A corner with only water around it is at the pool's level. A corner at the shore is never above the
+                        // ground there: the water meets the ground and nowhere hangs over it.
+                        auto hasWater = [&](float px, float pz) {
+                            const int gx = static_cast<int>(std::floor((px - OriginX) / VoxelSize));
+                            const int gz = static_cast<int>(std::floor((pz - OriginZ) / VoxelSize));
+                            return isTop(gx, y, gz) || isTop(gx, y - 1, gz) || isTop(gx, y + 1, gz);
+                        };
+                        auto cornerY = [&](float px, float pz) {
+                            const float d = 0.01f;
+                            if (hasWater(px - d, pz - d) && hasWater(px + d, pz - d) && hasWater(px - d, pz + d) && hasWater(px + d, pz + d)) {
+                                return level;
+                            }
+                            return std::min(level, field.groundHeight(px, pz, level + 0.5f) - 0.01f);
+                        };
+                        // In the middle of a pool one flat square; at the shore a finer grid (every point on or under the ground),
+                        // so the edge of the water follows the ground.
+                        const bool shore = reach[0] > 0.0f || reach[1] > 0.0f || reach[2] > 0.0f || reach[3] > 0.0f
+                                           || cornerY(x0, z0) < level || cornerY(x1, z0) < level || cornerY(x0, z1) < level || cornerY(x1, z1) < level;
+                        // The lines of the grid: split at the edges of the cell (water inside, ground outside), the cell in four,
+                        // the part under the bank in two.
+                        auto lines = [&](float extLow, float low, float high, float extHigh, std::vector<float>& out) {
+                            out.clear();
+                            if (extLow < low) {
+                                out.push_back(extLow);
+                                out.push_back((extLow + low) * 0.5f);
+                            }
+                            const int parts = shore ? 4 : 1;
+                            for (int i = 0; i <= parts; i++) {
+                                out.push_back(low + (high - low) * static_cast<float>(i) / parts);
+                            }
+                            if (extHigh > high) {
+                                out.push_back((high + extHigh) * 0.5f);
+                                out.push_back(extHigh);
+                            }
+                        };
+                        std::vector<float> xs, zs;
+                        lines(ex0, x0, x1, ex1, xs);
+                        lines(ez0, z0, z1, ez1, zs);
+                        for (size_t iz = 0; iz + 1 < zs.size(); iz++) {
+                            for (size_t ix = 0; ix + 1 < xs.size(); ix++) {
+                                const float sx0 = xs[ix], sx1 = xs[ix + 1], sz0 = zs[iz], sz1 = zs[iz + 1];
+                                uint32_t base = static_cast<uint32_t>(vertices.size());
+                                vertices.push_back({{sx0, cornerY(sx0, sz1), sz1}, marker, {0.0f, 1.0f}, up});
+                                vertices.push_back({{sx1, cornerY(sx1, sz1), sz1}, marker, {1.0f, 1.0f}, up});
+                                vertices.push_back({{sx1, cornerY(sx1, sz0), sz0}, marker, {1.0f, 0.0f}, up});
+                                vertices.push_back({{sx0, cornerY(sx0, sz0), sz0}, marker, {0.0f, 0.0f}, up});
+                                // Both sides count: water is seen from above and from under the surface.
+                                for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
+                                    indices.push_back(base + k);
+                                }
+                            }
                         }
-                        // (No walls: on water running down a slope they made a dark staircase.)
                         for (int e = 0; e < 4; e++) {
                             if (true || wallDown[e] == 0.0f) {
                                 continue;
