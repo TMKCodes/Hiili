@@ -35,6 +35,35 @@ layout(location = 6) out vec3 fragWorld;
 
 
 void main() {
+    if (inColor.b > 2.5) {
+        // A drop of rain: its place is fixed in the world (it only falls) inside a box that wraps around the camera, so
+        // walking and turning do not move the rain. The quad is a thin streak that faces the camera.
+        vec3 box = vec3(32.0, 24.0, 32.0);
+        float speed = 11.0 + 4.0 * inColor.g;
+        vec3 seed = inPosition * box;
+        seed.y -= ubo.water.x * speed;
+        vec3 cam = ubo.camera.xyz;
+        vec3 base = mod(seed - cam, box) - box * 0.5 + cam;
+        vec3 toCamera = cam - base;
+        vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCamera) + vec3(1e-4, 0.0, 0.0));
+        float drops = inColor.r;
+        float dropLength = 0.35 + 0.25 * inColor.g;
+        vec3 world = base + right * (inTexCoord.x - 0.5) * 0.03 + vec3(0.0, inTexCoord.y * dropLength, 0.0);
+        // Only as many drops as it rains hard.
+        if (drops > ubo.water.z) {
+            world = vec3(0.0, -1.0e5, 0.0);
+        }
+        fragWorld = world;
+        vec4 viewPosition = ubo.view * vec4(world, 1.0);
+        gl_Position = ubo.proj * viewPosition;
+        fragDistance = length(viewPosition.xyz);
+        fragDirection = vec3(0.0);
+        fragColor = inColor;
+        fragTexCoord = inTexCoord;
+        fragNormal = vec3(0.0);
+        fragShadow = vec4(0.0);
+        return;
+    }
     vec4 worldPosition = push.model * vec4(inPosition, 1.0);
     fragWorld = worldPosition.xyz;
     vec4 viewPosition = ubo.view * worldPosition;

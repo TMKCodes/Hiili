@@ -81,6 +81,8 @@ namespace Tomulo {
         constexpr double PlaceSeconds = 0.15;
         // Water voxels the flow looks at per simulation step.
         constexpr size_t FlowBudget = 600;
+        // Seconds between two steps of the flow.
+        constexpr float FlowInterval = 0.3f;
         // Water spreads sideways only to a neighbour at least this many units (of 255 to a voxel) lower: a puddle
         // keeps a film of about that depth instead of spreading forever.
         constexpr int FlowSlack = 64;

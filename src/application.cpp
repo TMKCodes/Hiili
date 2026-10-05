@@ -161,7 +161,7 @@ namespace Tomulo {
             sky.materialName = SkyMaterial;
             sky.solid = false;
             skyId = sky.id;
-            // The rain: streaks painted on cylinders that follow the camera (drawn with the transparent things).
+            // The rain: drops placed by the vertex shader around the camera (drawn with the transparent things).
             Tomulo::GameObject& rainObject = scene->addObject("rain", nullptr, nullptr);
             rainObject.modelName = RainModel;
             rainObject.materialName = SkyMaterial;
@@ -227,7 +227,7 @@ namespace Tomulo {
             }
         }
         if (name == RainModel) {
-            Tomulo::Primitives::rainCylinders(vertices, indices);
+            Tomulo::Primitives::rainDrops(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
         if (name == SkyModel) {
@@ -360,8 +360,6 @@ namespace Tomulo {
                 renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
                 if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
                     rainObject->visible = rain > 0.01f;
-                    rainObject->transform = Tomulo::Transform(eye, glm::vec3(0.0f), glm::vec3(14.0f));
-                    rainObject->snap();
                 }
             }
             {

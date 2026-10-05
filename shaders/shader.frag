@@ -163,26 +163,14 @@ void main() {
         outColor = vec4(skyColor(normalize(fragDirection), texture(texSampler, fragTexCoord).rgb) * mix(1.0, 0.004, ubo.sun.w), 1.0);
         return;
     }
-    // The rain: streaks on two cylinders around the camera (vertex colour blue above 2.5). Every thin slice of the
-    // cylinder may have a streak falling in it; more of them the harder it rains.
+    // A drop of rain (vertex colour blue above 2.5, see shader.vert): a thin soft streak, bright at the bottom, that fades
+    // out near the camera and at the edges of the box of rain.
     if (fragColor.b > 2.5) {
-        float rain = ubo.water.z;
-        float layer = fragColor.b - 3.0;
-        // A streak is a thin vertical line in a cell of a grid on the ground (the cylinders only show the ones they cross),
-        // so the rain stays where it is when the camera turns or walks.
-        float size = layer < 0.5 ? 0.5 : 0.35;
-        vec2 grid = fragWorld.xz / size;
-        vec2 cellId = floor(grid);
-        vec2 inside = abs(fract(grid) - 0.5);
-        float across = max(inside.x, inside.y) * size;
-        float cell = cellId.x * 131.0 + cellId.y * 17.0;
-        float phase = hash31(vec3(cell, layer, 1.0));
-        float lit = step(hash31(vec3(cell, layer, 2.0)), rain);
-        float speed = 8.0 + 4.0 * hash31(vec3(cell, layer, 3.0));
-        float f = fract(fragWorld.y * 0.35 + ubo.water.x * speed * 0.35 + phase * 50.0);
-        float streak = f < 0.3 ? 1.0 - f / 0.3 : 0.0;
-        float fade = 1.0 - smoothstep(8.0, 13.0, abs(fragWorld.y - ubo.camera.y));
-        float alpha = streak * (1.0 - smoothstep(0.05, 0.1, across)) * lit * fade * 0.5 * (1.0 - ubo.sun.w) * (1.0 - ubo.water.y);
+        float edge = 1.0 - smoothstep(0.15, 1.0, abs(fragTexCoord.x * 2.0 - 1.0));
+        float fade = (1.0 - smoothstep(7.0, 11.0, abs(fragWorld.y - ubo.camera.y)))
+                   * smoothstep(1.5, 3.5, fragDistance)
+                   * (1.0 - smoothstep(10.0, 15.0, length(fragWorld.xz - ubo.camera.xz)));
+        float alpha = edge * (1.0 - 0.7 * fragTexCoord.y) * fade * 0.6 * (1.0 - ubo.sun.w) * (1.0 - ubo.water.y);
         if (alpha < 0.02) {
             discard;
         }

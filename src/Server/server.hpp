@@ -118,7 +118,9 @@ namespace Tomulo {
             // The weather: it rains for a while now and then. The lakes fall slowly in the sun by day and rise in the rain.
             float rain = 0.0f;
             bool raining = false;
-            float weatherTimer = 60.0f;
+            float weatherTimer = 900.0f;
+            // The water flow takes a step a few times a second only.
+            float flowClock = 0.0f;
             int sentRain = 0;
             float sentLake = -2.0f;
             void updateWeather(float deltaTime);

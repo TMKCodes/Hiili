@@ -512,10 +512,15 @@ namespace {
         }
         updateWeather(deltaTime);
         // Poured water runs downhill and spreads.
-        Terrain::Edit flow;
-        if (terrain.flow(Terrain::FlowBudget, flow)) {
-            broadcastTerrainEdit(flow, 0, 0);
-            terrainDirty = true;
+        // (A few steps a second: water spreads at a walking pace, not instantly.)
+        flowClock += deltaTime;
+        if (flowClock >= Terrain::FlowInterval) {
+            flowClock = 0.0f;
+            Terrain::Edit flow;
+            if (terrain.flow(Terrain::FlowBudget, flow)) {
+                broadcastTerrainEdit(flow, 0, 0);
+                terrainDirty = true;
+            }
         }
     }
 
@@ -652,8 +657,8 @@ namespace {
         weatherTimer -= deltaTime;
         if (weatherTimer <= 0.0f) {
             raining = !raining;
-            std::uniform_real_distribution<float> clear(240.0f, 600.0f);
-            std::uniform_real_distribution<float> wet(120.0f, 300.0f);
+            std::uniform_real_distribution<float> clear(1200.0f, 2700.0f);
+            std::uniform_real_distribution<float> wet(120.0f, 240.0f);
             weatherTimer = raining ? wet(random) : clear(random);
             std::cout << "[server] " << (raining ? "it starts to rain" : "the rain stops") << " (for " << static_cast<int>(weatherTimer) << " s)" << std::endl;
         }
