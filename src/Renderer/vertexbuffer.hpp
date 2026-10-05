@@ -3,6 +3,13 @@
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
+#ifndef GLM_ENABLE_EXPERIMENTAL
+#define GLM_ENABLE_EXPERIMENTAL
+#endif
+#include <glm/gtx/hash.hpp>
+#include <array>
+#include <vector>
+#include <functional>
 
 #include "buffer.hpp"
 #include "commandpool.hpp"
@@ -13,6 +20,10 @@ namespace Tomulo {
         glm::vec3 pos;
         glm::vec3 color;
         glm::vec2 texCoord;
+        glm::vec3 normal;
+        bool operator==(const Vertex& other) const {
+            return pos == other.pos && color == other.color && texCoord == other.texCoord && normal == other.normal;
+        }
         static VkVertexInputBindingDescription getBindingDescription() {
             VkVertexInputBindingDescription bindingDescription{};
             bindingDescription.binding = 0;
@@ -21,8 +32,8 @@ namespace Tomulo {
 
             return bindingDescription;
         }
-        static std::array<VkVertexInputAttributeDescription, 3> getAttributeDescriptions() {
-            std::array<VkVertexInputAttributeDescription, 3> attributeDescriptions{};
+        static std::array<VkVertexInputAttributeDescription, 4> getAttributeDescriptions() {
+            std::array<VkVertexInputAttributeDescription, 4> attributeDescriptions{};
 
             attributeDescriptions[0].binding = 0;
             attributeDescriptions[0].location = 0;
@@ -39,33 +50,40 @@ namespace Tomulo {
             attributeDescriptions[2].format = VK_FORMAT_R32G32_SFLOAT;
             attributeDescriptions[2].offset = offsetof(Vertex, texCoord);
 
+            attributeDescriptions[3].binding = 0;
+            attributeDescriptions[3].location = 3;
+            attributeDescriptions[3].format = VK_FORMAT_R32G32B32_SFLOAT;
+            attributeDescriptions[3].offset = offsetof(Vertex, normal);
+
             return attributeDescriptions;
         }
     };
     class VertexBuffer {
         public:
-            VertexBuffer(Tomulo::Device* device, Tomulo::CommandPool* commandpool);
+            VertexBuffer(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertices);
             ~VertexBuffer();
             VkBuffer get();
-            // Two quads at different heights to show depth testing. Position, color, texture coordinate.
-            // U follows +X and V follows -Y (image rows go down) so the texture is not mirrored when seen from +Z.
-            std::vector<Vertex> vertices = {
-                {{-0.5f, -0.5f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
-                {{0.5f, -0.5f, 0.0f}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
-                {{0.5f, 0.5f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
-                {{-0.5f, 0.5f, 0.0f}, {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}},
-
-                {{-0.5f, -0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
-                {{0.5f, -0.5f, -0.5f}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
-                {{0.5f, 0.5f, -0.5f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
-                {{-0.5f, 0.5f, -0.5f}, {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f}}
-            };
+            uint32_t count();
         private:
             Tomulo::CommandPool* commandpool;
             Tomulo::Device* device;
             Tomulo::Buffer* vertexBuffer;
             Tomulo::Buffer* stagingBuffer;
             VkDeviceSize bufferSize;
+            uint32_t vertexCount;
             void copyBuffer();
+    };
+}
+
+namespace std {
+    // Lets Vertex be used as an unordered_map key when de-duplicating model vertices.
+    template<> struct hash<Tomulo::Vertex> {
+        size_t operator()(Tomulo::Vertex const& vertex) const {
+            size_t seed = hash<glm::vec3>()(vertex.pos);
+            seed ^= hash<glm::vec3>()(vertex.color) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+            seed ^= hash<glm::vec2>()(vertex.texCoord) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+            seed ^= hash<glm::vec3>()(vertex.normal) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+            return seed;
+        }
     };
 }

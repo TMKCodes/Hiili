@@ -3,7 +3,7 @@
 
 512x512 checkerboard with a "TOMULO" label and colored corner markers so texture
 orientation (U to the right, V down) is easy to see. Pure Python, no dependencies.
-Run: python3 textures/generate_test_texture.py
+Run: python3 tools/generate_test_texture.py
 """
 import os
 import struct
@@ -84,6 +84,6 @@ def write_png(path, px):
 
 
 if __name__ == "__main__":
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tomulo.png")
+    out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "textures", "tomulo.png")
     write_png(out, build_pixels())
     print("wrote", out)

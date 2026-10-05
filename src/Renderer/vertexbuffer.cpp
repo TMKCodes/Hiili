@@ -1,7 +1,11 @@
 #include "vertexbuffer.hpp"
 
 namespace Tomulo {
-    VertexBuffer::VertexBuffer(Tomulo::Device* device, Tomulo::CommandPool* commandpool) : device{device}, commandpool{commandpool} {
+    VertexBuffer::VertexBuffer(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertices) : commandpool{commandpool}, device{device} {
+        if (vertices.empty()) {
+            throw std::runtime_error("Vertex buffer needs at least one vertex!");
+        }
+        vertexCount = static_cast<uint32_t>(vertices.size());
         bufferSize = sizeof(vertices[0]) * vertices.size();
         
         stagingBuffer = new Tomulo::Buffer(device, bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -23,6 +27,9 @@ namespace Tomulo {
     }
     VkBuffer VertexBuffer::get() {
         return vertexBuffer->getBuffer();
+    }
+    uint32_t VertexBuffer::count() {
+        return vertexCount;
     }
     void VertexBuffer::copyBuffer() {
         SingleTimeCommands commands(device, commandpool);

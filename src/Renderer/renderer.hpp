@@ -18,8 +18,8 @@
 #include "pipeline.hpp"
 #include "framebuffers.hpp"
 #include "commandpool.hpp"
-#include "vertexbuffer.hpp"
-#include "indexbuffer.hpp"
+#include "model.hpp"
+#include "camera.hpp"
 #include "uniformbuffers.hpp"
 #include "texture.hpp"
 #include "descriptorpool.hpp"
@@ -35,7 +35,8 @@ namespace Tomulo {
             ~Renderer();
             void printExtensions();
             bool shouldClose();
-            void drawFrame();
+            void drawFrame(Tomulo::Camera& camera, const glm::mat4& modelMatrix);
+            GLFWwindow* getWindow();
             void recreateSwapchain();
         private:
             Tomulo::Window* window;
@@ -49,8 +50,7 @@ namespace Tomulo {
             Tomulo::Pipeline* pipeline;
             Tomulo::Framebuffers* framebuffers;
             Tomulo::CommandPool* commandpool;
-            Tomulo::VertexBuffer* vertexbuffer;
-            Tomulo::IndexBuffer* indexbuffer;
+            Tomulo::Model* model;
             Tomulo::UniformBuffers* uniformbuffers;
             Tomulo::Texture* texture;
             Tomulo::DescriptorPool* descriptorpool;

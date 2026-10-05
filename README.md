@@ -10,48 +10,80 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 # Current status
 
 8.8.2022 Working on the basic functionality.  
+10.2026 Descriptor sets, depth buffer, textures, OBJ model loading and a fly camera.
 
 # Building
 
-Currently supporting building only from Linux with cmake. 
+Builds with CMake on Linux and on Windows (MinGW).
 
-1. Dependancies:
-    The engine and building it depends on the following projects.
-    * Vulkan -- Graphics pipeline
-    * GLFW -- For window creation
+1. Dependencies:
+    * Vulkan SDK or loader, headers and `glslc` -- Graphics API and shader compiler
+    * GLFW 3.3+ -- Window creation and input
     * GLM -- 3D mathematics
-    * CMAKE -- Building
+    * CMake -- Building
 
-    Which you can install in Arch based Wayland distributions with the following command:
-    ```
-    pamac install vulkan-tools vulkan-validation-layers glfw-wayland glm cmake
-    ```
+    Bundled under `external/`: stb_image (images) and tinyobjloader (OBJ models), with their licenses.
 
+    Arch based Wayland distributions:
+    ```
+    pamac install vulkan-tools vulkan-validation-layers shaderc glfw-wayland glm cmake
+    ```
+    Debian/Ubuntu:
+    ```
+    sudo apt install cmake g++ libvulkan-dev vulkan-validationlayers glslc libglfw3-dev libglm-dev
+    ```
 
 2. Clone the repository:
     ```
-    git clone https://github.com/TMKCodes/Tomulo.git
+    git clone https://github.com/TMKCodes/tomulo.git
+    cd tomulo
     ```
 
-3. Build and run the project with Linux distribution of your choice:
+3. Linux: compile the shaders, then build and run from `build/`:
+    ```
+    mkdir -p build/shaders
+    glslc shaders/shader.vert -o build/shaders/vert.spv
+    glslc shaders/shader.frag -o build/shaders/frag.spv
+    cmake -S . -B build
+    cmake --build build -j 8
+    cd build && ./Tomulo
+    ```
+    `tomulo-linux.sh` does the same in one go.
 
-    First you need to compile the shaders:
+4. Windows (MinGW, e.g. TDM-GCC): install the Vulkan SDK and CMake, download the GLFW 64-bit
+   Windows binaries and GLM, then create `.env.cmake` in the repository root (it is gitignored):
     ```
-    glslc shaders/shader.vert -o shaders/vert.spv
-    glslc shaders/shader.frag -o shaders/frag.spv
+    set(MINGW_PATH "C:/TDM-GCC-64")
+    set(VULKAN_SDK_PATH "C:/VulkanSDK/<version>")
+    set(GLFW_PATH "C:/libs/glfw")
+    set(GLM_PATH "C:/libs/glm")
+    ```
+    Then in PowerShell:
+    ```
+    mkdir build\shaders -Force
+    glslc shaders\shader.vert -o build\shaders\vert.spv
+    glslc shaders\shader.frag -o build\shaders\frag.spv
+    cmake -S . -B build -G "MinGW Makefiles"
+    cmake --build build -j 8
+    cd build; .\Tomulo.exe
     ```
 
-    Then build with cmake:
-    ```
-    cmake -S . -B .
-    ```
+Always run the engine from `build/`. Shaders, textures and models are loaded relative to the working
+directory, and the build copies `textures/` and `models/` there. Re-run `cmake` after adding new
+source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation layers.
 
-    Then build with make:
-    ```
-    make
-    ```
+# Controls
 
-    Then run:
-    ```
-    ./Tomulo
-    ```
+| Input | Action |
+| --- | --- |
+| W / A / S / D | Move forward / left / back / right |
+| Space or E | Move up |
+| Left Ctrl or Q | Move down |
+| Left Shift | Move faster |
+| Hold right mouse button | Look around |
+| Esc | Release the mouse, press again to quit |
+
+# Assets
+
+`textures/tomulo.png` and `models/cube.obj` are original test assets made by the scripts in `tools/`
+(`python3 tools/generate_test_texture.py`, `python3 tools/generate_cube_model.py`).

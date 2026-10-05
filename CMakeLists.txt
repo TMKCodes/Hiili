@@ -68,10 +68,15 @@ add_executable(${PROJECT_NAME} ${SOURCES})
 
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 
-# Copy textures next to the executable so it can be run from the build directory.
+# Copy texture and model assets next to the executable so it can be run from the build directory.
+# Only asset files are copied. Re-run cmake after adding new asset files.
+file(GLOB TEXTURE_ASSETS "${PROJECT_SOURCE_DIR}/textures/*.png" "${PROJECT_SOURCE_DIR}/textures/*.jpg")
+file(GLOB MODEL_ASSETS "${PROJECT_SOURCE_DIR}/models/*.obj" "${PROJECT_SOURCE_DIR}/models/*.mtl")
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/textures" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/textures"
-  COMMENT "Copying textures to the build directory")
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/textures" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/models"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TEXTURE_ASSETS} "$<TARGET_FILE_DIR:${PROJECT_NAME}>/textures"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MODEL_ASSETS} "$<TARGET_FILE_DIR:${PROJECT_NAME}>/models"
+  COMMENT "Copying textures and models to the build directory")
 
 set_property(TARGET ${PROJECT_NAME} PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/build")
 

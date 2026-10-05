@@ -1,7 +1,11 @@
 #include "indexbuffer.hpp"
 
 namespace Tomulo {
-    IndexBuffer::IndexBuffer(Tomulo::Device* device, Tomulo::CommandPool* commandpool) : device{device}, commandpool{commandpool} {
+    IndexBuffer::IndexBuffer(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<uint32_t>& indices) : commandpool{commandpool}, device{device} {
+        if (indices.empty()) {
+            throw std::runtime_error("Index buffer needs at least one index!");
+        }
+        indexCount = static_cast<uint32_t>(indices.size());
         bufferSize = sizeof(indices[0]) * indices.size();
 
         stagingBuffer = new Tomulo::Buffer(device, bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -23,6 +27,9 @@ namespace Tomulo {
     }
     VkBuffer IndexBuffer::get() {
         return indexBuffer->getBuffer();
+    }
+    uint32_t IndexBuffer::count() {
+        return indexCount;
     }
     void IndexBuffer::copyBuffer() {
         SingleTimeCommands commands(device, commandpool);

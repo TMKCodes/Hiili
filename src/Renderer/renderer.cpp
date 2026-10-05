@@ -17,8 +17,7 @@ namespace Tomulo {
         depthresources = new Tomulo::DepthResources(device, swapchain->getSwapchainExtent(), depthFormat);
         framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
         commandpool = new Tomulo::CommandPool(device);
-        vertexbuffer = new Tomulo::VertexBuffer(device, commandpool);
-        indexbuffer = new Tomulo::IndexBuffer(device, commandpool);
+        model = new Tomulo::Model(device, commandpool, "models/cube.obj");
         uniformbuffers = new Tomulo::UniformBuffers(device);
         texture = new Tomulo::Texture(device, commandpool, "textures/tomulo.png");
         descriptorpool = new Tomulo::DescriptorPool(device, {
@@ -38,8 +37,7 @@ namespace Tomulo {
         delete descriptorpool;
         delete texture;
         delete uniformbuffers;
-        delete indexbuffer;
-        delete vertexbuffer;
+        delete model;
         delete commandpool;
         delete framebuffers;
         delete depthresources;
@@ -136,7 +134,10 @@ namespace Tomulo {
         // The image count can change with the new swapchain.
         synobjects->recreateRenderFinishedSemaphores(static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
     }
-    void Renderer::drawFrame() {
+    GLFWwindow* Renderer::getWindow() {
+        return window->get();
+    }
+    void Renderer::drawFrame(Tomulo::Camera& camera, const glm::mat4& modelMatrix) {
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
         uint32_t imageIndex;
         VkResult result = vkAcquireNextImageKHR(device->logical(), swapchain->get(), UINT64_MAX, synobjects->imageAvailableSemaphores[currentFrame], VK_NULL_HANDLE, &imageIndex);
@@ -146,11 +147,16 @@ namespace Tomulo {
         } else if(result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
             throw std::runtime_error("Failed to acquire swap chain image!");
         }
-        uniformbuffers->UpdateUniformBuffer(swapchain->getSwapchainExtent(), currentFrame);
+        VkExtent2D extent = swapchain->getSwapchainExtent();
+        Tomulo::UniformBuffers::UniformBufferObject ubo{};
+        ubo.model = modelMatrix;
+        ubo.view = camera.getView();
+        ubo.proj = camera.getProjection(extent.width / static_cast<float>(extent.height));
+        uniformbuffers->UpdateUniformBuffer(ubo, currentFrame);
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
         commandbuffers->reset(currentFrame);
-        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), vertexbuffer, indexbuffer, descriptorsets, imageIndex, currentFrame);
+        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), model, descriptorsets, imageIndex, currentFrame);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

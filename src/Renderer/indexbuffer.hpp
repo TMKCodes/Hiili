@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <iostream>
+#include <vector>
 
 #include "buffer.hpp"
 #include "commandpool.hpp"
@@ -13,19 +14,17 @@ namespace Tomulo {
     
     class IndexBuffer {
         public:
-            IndexBuffer(Tomulo::Device* device, Tomulo::CommandPool* commandpool);
+            IndexBuffer(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<uint32_t>& indices);
             ~IndexBuffer();
             VkBuffer get();
-            std::vector<uint16_t> indices = {
-                0, 1, 2, 2, 3, 0,
-                4, 5, 6, 6, 7, 4
-            };
+            uint32_t count();
         private:
             Tomulo::CommandPool* commandpool;
             Tomulo::Device* device;
             Tomulo::Buffer* indexBuffer;
             Tomulo::Buffer* stagingBuffer;
             VkDeviceSize bufferSize;
+            uint32_t indexCount;
             void copyBuffer();
             
     };
