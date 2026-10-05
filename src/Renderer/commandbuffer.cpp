@@ -71,8 +71,10 @@ namespace Tomulo {
             // Per object: material (set 1) and mesh only when they change, matrices as push constants.
             Tomulo::Material* boundMaterial = nullptr;
             Tomulo::Model* boundModel = nullptr;
+            // Transparent things (water) last, so they blend over everything behind them.
+            for (int pass = 0; pass < 2; pass++)
             for (auto& object : scene.getObjects()) {
-                if (!object.visible || object.model == nullptr || object.material == nullptr) {
+                if (!object.visible || object.model == nullptr || object.material == nullptr || object.transparent != (pass == 1)) {
                     continue;
                 }
                 if (object.material != boundMaterial) {

@@ -47,6 +47,11 @@ namespace Tomulo {
         constexpr float LitersPerVoxel = 125.0f;
         constexpr uint32_t DefaultSeed = 20261005;
         // A rock boulder beside the spawn points (in millimeters) for trying the pickaxe.
+        // Water: lakes fill the low places of the generated ground up to this level (meters, and millimeters).
+        // The water follows the generated ground only: it is a sheet at one level over the columns whose ground
+        // is lower, and digging doesn't make it flow.
+        constexpr float WaterLevel = -2.0f;
+        constexpr int32_t WaterLevelMm = -2000;
         constexpr int32_t BoulderXMm = 4500;
         constexpr int32_t BoulderZMm = 1500;
 
@@ -183,6 +188,12 @@ namespace Tomulo {
                 // The generated ground (before edits) of a column of voxels, in millimeters: the surface and the
                 // top of the rock under it. False outside the grid.
                 bool columnAt(int x, int z, int32_t& surfaceMm, int32_t& rockMm) const;
+                // The height of the water surface over (x, z) in meters, or a very low number (-1e9) where the
+                // generated ground there is above the water level (no lake).
+                float waterLevelAt(float x, float z) const;
+                // The 2 m squares (their middles, x and z in meters) of a tile of 16 x 16 m that have water over them
+                // or next to them (the water sheet is drawn there; the ground hides what is above it).
+                void waterSquares(int tileX, int tileZ, std::vector<glm::vec2>& squares) const;
                 // The entrance of the dungeon nearest to (x, z), in meters; false if none is within about 800 m.
                 bool nearestDungeon(float x, float z, float& entranceX, float& entranceZ) const;
 

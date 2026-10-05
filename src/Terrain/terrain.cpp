@@ -108,6 +108,9 @@ namespace Tomulo {
                 int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
                 int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
                 int64_t surface = -500 + hills * hillWeight / 1024 + rim;
+                // Lakes: round basins (cells of 400 m) up to 9 m deep, none near spawn.
+                int64_t basin = smoothRamp(valueNoise(xMm, zMm, 400000, seed + 606), 700, 860) * smoothRamp(radius, 150000, 260000) / 1024;
+                surface -= basin * 9000 / 1024;
                 int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
                 int64_t rock = surface - soilDepth;
                 // Rock outcrops on the hills.
@@ -206,6 +209,10 @@ namespace Tomulo {
                 const int32_t dx = directions[rnd(3, 0) % 4][0];
                 const int32_t dz = directions[rnd(3, 0) % 4][1];
                 const int32_t surface = makeColumn(ax, az, seed).surface;
+                if (surface < WaterLevelMm + 1500) {
+                    // The entrance would be in a lake.
+                    return nullptr;
+                }
                 // Deep enough that the ground stays over every room (3 m of rock over the tallest room), however the
                 // hills lie over the dungeon: a room under a dip would open to the sky. The entrance falls 2 mm per 5 mm
                 // along, so a deeper dungeon has a longer entrance (which moves the rooms further out).
@@ -648,6 +655,42 @@ namespace Tomulo {
                 }
             }
             return any;
+        }
+
+        float Field::waterLevelAt(float x, float z) const {
+            int vx = static_cast<int>(std::floor((x - OriginX) / VoxelSize));
+            int vz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
+            int32_t surfaceMm = 0, rockMm = 0;
+            if (!columnAt(vx, vz, surfaceMm, rockMm) || surfaceMm >= WaterLevelMm) {
+                return -1.0e9f;
+            }
+            return WaterLevel;
+        }
+        void Field::waterSquares(int tileX, int tileZ, std::vector<glm::vec2>& squares) const {
+            squares.clear();
+            const Tile& tile = tileAt(tileX, tileZ);
+            // Quick out: a tile whose lowest ground is well above the water has none.
+            if (tile.minSurface >= WaterLevelMm + 1500) {
+                return;
+            }
+            for (int sz = 0; sz < ChunkVoxels / 4; sz++) {
+                for (int sx = 0; sx < ChunkVoxels / 4; sx++) {
+                    // 4 x 4 voxels (2 m) per square: water if any column of it is under the level (the ground
+                    // hides the part over land).
+                    bool wet = false;
+                    for (int dz = 0; dz < 4 && !wet; dz++) {
+                        for (int dx = 0; dx < 4 && !wet; dx++) {
+                            const Column& column = tile.columns[static_cast<size_t>(sz * 4 + dz) * ChunkVoxels + static_cast<size_t>(sx * 4 + dx)];
+                            wet = column.surface < WaterLevelMm + 300;
+                        }
+                    }
+                    if (wet) {
+                        float x = OriginX + (static_cast<float>(tileX * ChunkVoxels + sx * 4) + 2.0f) * VoxelSize;
+                        float z = OriginZ + (static_cast<float>(tileZ * ChunkVoxels + sz * 4) + 2.0f) * VoxelSize;
+                        squares.emplace_back(x, z);
+                    }
+                }
+            }
         }
 
         Voxel Field::generated(int x, int y, int z) const {

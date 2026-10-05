@@ -44,6 +44,8 @@ namespace Tomulo {
             // How far under a roof the camera is (0 in the open, 1 in a cave): no sky light there, only the sun
             // through holes.
             void setUnderground(float amount);
+            // The clock of the waves, and whether the camera is under water (0 or 1).
+            void setWater(float seconds, float underwater);
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();
@@ -62,6 +64,7 @@ namespace Tomulo {
             Tomulo::UniformBuffers* uniformbuffers;
             Tomulo::Shadows* shadows;
             glm::vec4 sun{0.3f, 0.9f, 0.3f, 0.0f};
+            glm::vec4 waterState{0.0f};
             Tomulo::Assets* assets;
             Tomulo::DescriptorPool* descriptorpool;
             Tomulo::DescriptorSets* descriptorsets;

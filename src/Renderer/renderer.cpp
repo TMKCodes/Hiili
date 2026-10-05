@@ -141,6 +141,9 @@ namespace Tomulo {
     Tomulo::Assets* Renderer::getAssets() {
         return assets;
     }
+    void Renderer::setWater(float seconds, float underwater) {
+        waterState = glm::vec4(seconds, underwater, 0.0f, 0.0f);
+    }
     void Renderer::setUnderground(float amount) {
         sun.w = std::clamp(amount, 0.0f, 1.0f);
     }
@@ -167,6 +170,8 @@ namespace Tomulo {
         ubo.view = camera.getView();
         ubo.proj = camera.getProjection(extent.width / static_cast<float>(extent.height));
         ubo.sun = sun;
+        ubo.camera = glm::vec4(camera.getPosition(), 0.0f);
+        ubo.water = waterState;
         // The shadow map covers the area around the point 30 m in front of the camera, lit by the sun by day and
         // by the moon (opposite to it) by night.
         glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));

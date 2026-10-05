@@ -8,6 +8,9 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     // w: how far under a roof the camera is, 0 in the open, 1 in a cave or dungeon.
     vec4 sun;
     mat4 lightViewProj;
+    vec4 camera;
+    // x: time in seconds, y: 1 when the camera is under water.
+    vec4 water;
 } ubo;
 
 // The shadow map of the sun or the moon, looked up with a depth to compare to.
@@ -22,6 +25,7 @@ layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in float fragDistance;
 layout(location = 4) in vec3 fragDirection;
 layout(location = 5) in vec4 fragShadow;
+layout(location = 6) in vec3 fragWorld;
 
 layout(location = 0) out vec4 outColor;
 
@@ -122,6 +126,21 @@ vec3 skyColor(vec3 direction, vec3 texel) {
     return color;
 }
 
+// The colour of the water around the camera when it is under: murky green blue, dark at night.
+vec3 underwaterColor(float sunHeight) {
+    return vec3(0.015, 0.11, 0.17) * (0.12 + 0.88 * dayFactor(sunHeight));
+}
+
+// Wave slope: a few sine waves crossing each other (the height is never needed, only the tilt of the surface).
+vec2 waveSlope(vec2 p, float t) {
+    vec2 slope = vec2(0.0);
+    slope += vec2(0.55, 0.20) * cos(dot(p, vec2(0.55, 0.20)) * 1.7 + t * 1.3) * 0.06;
+    slope += vec2(-0.30, 0.60) * cos(dot(p, vec2(-0.30, 0.60)) * 2.3 + t * 1.7) * 0.05;
+    slope += vec2(0.85, -0.45) * cos(dot(p, vec2(0.85, -0.45)) * 3.1 + t * 2.1) * 0.035;
+    slope += vec2(-0.20, -0.95) * cos(dot(p, vec2(-0.20, -0.95)) * 5.3 + t * 2.9) * 0.02;
+    return slope;
+}
+
 void main() {
     vec4 albedo = texture(texSampler, fragTexCoord) * vec4(fragColor, 1.0);
     // Fully transparent texels (the background of names in the world) draw nothing, not even depth.
@@ -133,6 +152,27 @@ void main() {
         // Under a roof the sky seen through the far end of a tunnel (past the distance the world is drawn to) is as
         // dark as the fog there, so the end of a long corridor doesn't glow.
         outColor = vec4(skyColor(normalize(fragDirection), texture(texSampler, fragTexCoord).rgb) * mix(1.0, 0.004, ubo.sun.w), 1.0);
+        return;
+    }
+    vec3 sunDirection = normalize(ubo.sun.xyz);
+    // The water sheet marks itself with a vertex colour green above 1: a tilted, moving surface that shows the
+    // sky and the sun, and the dark deep underneath.
+    if (fragColor.g > 1.5) {
+        vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
+        vec2 slope = waveSlope(fragWorld.xz, ubo.water.x);
+        vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+        float day = dayFactor(sunDirection.y);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, toCamera), 0.0), 4.0);
+        vec3 reflected = skyColor(reflect(-toCamera, n), vec3(0.2, 0.4, 0.9));
+        vec3 deep = mix(vec3(0.004, 0.015, 0.03), vec3(0.03, 0.17, 0.23), day);
+        vec3 water = mix(deep, reflected, clamp(fresnel * 1.2, 0.0, 1.0));
+        // The glint of the sun (or the moon) on the waves.
+        vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
+        float glint = pow(max(dot(reflect(-lightDirection, n), toCamera), 0.0), 90.0) * smoothstep(0.0, 0.15, lightDirection.y);
+        water += vec3(1.0, 0.9, 0.7) * glint * (sunDirection.y > -0.03 ? 1.0 : 0.15);
+        water = mix(water, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
+        float alpha = mix(0.62, 0.96, clamp(fresnel * 1.3, 0.0, 1.0));
+        outColor = vec4(water, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
         return;
     }
     vec3 color;
@@ -162,6 +202,8 @@ void main() {
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
         color = mix(albedo.rgb * lighting, fogColor, smoothstep(fogStart, fogEnd, fragDistance));
+        // Under water everything fades into the murk quickly.
+        color = mix(color, underwaterColor(sunHeight), ubo.water.y * (1.0 - exp(-fragDistance * 0.10)));
     } else {
         color = albedo.rgb;
     }

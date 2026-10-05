@@ -78,11 +78,15 @@ namespace Tomulo {
             struct TreeColumn {
                 uint32_t objectId = 0;
                 Tomulo::Model* model = nullptr;
+                // The sheet of water over the lakes in the column (a mesh of 2 m squares), if there is any.
+                uint32_t waterObjectId = 0;
+                Tomulo::Model* waterModel = nullptr;
             };
             std::unordered_map<int, TreeColumn> treeColumns;
             std::unordered_map<int, int> columnChunks;
             std::vector<int> treeQueue;
             void buildTreeColumn(const Tomulo::Terrain::Field& field, int column);
+            void buildWaterColumn(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry);
             void dropTreeColumn(int column);
             struct FallingTree {
                 uint32_t objectId = 0;

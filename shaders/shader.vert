@@ -8,6 +8,10 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 sun;
     // World space to the clip space of the light (the shadow map).
     mat4 lightViewProj;
+    // xyz: the camera in world space (shader.frag).
+    vec4 camera;
+    // x: time, y: under water (shader.frag).
+    vec4 water;
 } ubo;
 
 // Per-object matrices.
@@ -27,10 +31,12 @@ layout(location = 2) out vec3 fragNormal;
 layout(location = 3) out float fragDistance;
 layout(location = 4) out vec3 fragDirection;
 layout(location = 5) out vec4 fragShadow;
+layout(location = 6) out vec3 fragWorld;
 
 
 void main() {
     vec4 worldPosition = push.model * vec4(inPosition, 1.0);
+    fragWorld = worldPosition.xyz;
     vec4 viewPosition = ubo.view * worldPosition;
     gl_Position = ubo.proj * viewPosition;
     fragDistance = length(viewPosition.xyz);

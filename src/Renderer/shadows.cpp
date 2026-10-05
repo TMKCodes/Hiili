@@ -250,7 +250,7 @@ namespace Tomulo {
         Tomulo::Model* bound = nullptr;
         for (auto& object : scene.getObjects()) {
             // The sky, the HUD and names have no normals: they are not lit, so they cast nothing.
-            if (!object.visible || object.model == nullptr || !object.model->isLit()) {
+            if (!object.visible || object.transparent || object.model == nullptr || !object.model->isLit()) {
                 continue;
             }
             ShadowPush push{};

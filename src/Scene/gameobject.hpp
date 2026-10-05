@@ -40,6 +40,8 @@ namespace Tomulo {
             bool visible = true;
             // Non-solid objects are ignored by raycasts (aiming), e.g. placement previews and hotbar icons.
             bool solid = true;
+            // Drawn after everything else, blended over it (water). Casts no shadow.
+            bool transparent = false;
             // Constant rotation speed in degrees per second around each axis.
             glm::vec3 spin = glm::vec3(0.0f);
     };

@@ -23,6 +23,10 @@ namespace Tomulo {
                 glm::vec4 sun;
                 // World space to the clip space of the light (the shadow map).
                 glm::mat4 lightViewProj;
+                // xyz: where the camera is (world space).
+                glm::vec4 camera;
+                // x: time in seconds (the waves), y: 1 when the camera is under water.
+                glm::vec4 water;
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);

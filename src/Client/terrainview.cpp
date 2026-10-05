@@ -89,6 +89,7 @@ namespace Tomulo {
         const int32_t minZ = static_cast<int32_t>(Tomulo::Terrain::OriginZ * 1000.0f) + columnZ * sizeMm;
         std::vector<Tomulo::Terrain::Trees::Tree> trees = Tomulo::Terrain::Trees::inRect(field, minX, minZ, minX + sizeMm, minZ + sizeMm);
         TreeColumn& entry = treeColumns[column];
+        buildWaterColumn(field, column, entry);
         if (trees.empty()) {
             return;
         }
@@ -102,6 +103,37 @@ namespace Tomulo {
         object.materialName = TreeMaterial;
         object.solid = false;
         entry.objectId = object.id;
+    }
+
+    // The water of one column: a flat sheet at the water level over the 2 m squares that have lake under them. The
+    // ground hides it where it is higher. Its vertex colour (green above 1) tells shader.frag to draw water.
+    void TerrainView::buildWaterColumn(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry) {
+        std::vector<glm::vec2> squares;
+        field.waterSquares(column % Tomulo::Terrain::ChunksX, column / Tomulo::Terrain::ChunksX, squares);
+        if (squares.empty()) {
+            return;
+        }
+        std::vector<Tomulo::Vertex> waterVertices;
+        std::vector<uint32_t> waterIndices;
+        const glm::vec3 marker(0.0f, 2.0f, 0.0f);
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        const float y = Tomulo::Terrain::WaterLevel;
+        for (const glm::vec2& square : squares) {
+            uint32_t base = static_cast<uint32_t>(waterVertices.size());
+            waterVertices.push_back({{square.x - 1.0f, y, square.y + 1.0f}, marker, {0.0f, 1.0f}, up});
+            waterVertices.push_back({{square.x + 1.0f, y, square.y + 1.0f}, marker, {1.0f, 1.0f}, up});
+            waterVertices.push_back({{square.x + 1.0f, y, square.y - 1.0f}, marker, {1.0f, 0.0f}, up});
+            waterVertices.push_back({{square.x - 1.0f, y, square.y - 1.0f}, marker, {0.0f, 0.0f}, up});
+            for (uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u}) {
+                waterIndices.push_back(base + index);
+            }
+        }
+        entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
+        Tomulo::GameObject& object = scene->addObject("water:" + std::to_string(column), entry.waterModel, material);
+        object.materialName = Material;
+        object.solid = false;
+        object.transparent = true;
+        entry.waterObjectId = object.id;
     }
 
     void TerrainView::refreshTrees(int32_t xMm, int32_t zMm) {
@@ -197,6 +229,12 @@ namespace Tomulo {
         }
         if (found->second.objectId != 0) {
             scene->removeObject(found->second.objectId);
+        }
+        if (found->second.waterModel != nullptr) {
+            assets->retireModel(found->second.waterModel);
+        }
+        if (found->second.waterObjectId != 0) {
+            scene->removeObject(found->second.waterObjectId);
         }
         treeColumns.erase(found);
     }

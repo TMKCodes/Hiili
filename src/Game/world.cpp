@@ -93,6 +93,8 @@ namespace Tomulo {
             constexpr float GroundProbe = 0.03f;
             constexpr float BodyRows = 6.0f;
             constexpr float BoxEpsilon = 1e-5f;
+            // Feet this deep in water (m): swimming.
+            constexpr float SwimDepth = 0.9f;
 
             // What the body collides with in one step: the terrain and the boxes near the player.
             struct Obstacles {
@@ -249,9 +251,15 @@ namespace Tomulo {
             glm::vec3& position = player.position;
             glm::vec3 start = position;
             glm::vec3 target = start;
+            // Water: wading (feet in it) is a little slower, swimming (feet deeper than SwimDepth) is half the speed
+            // and floats: no ground to jump from, the jump key swims up.
+            const float waterLevel = terrain != nullptr ? terrain->waterLevelAt(start.x, start.z) : -1.0e9f;
+            const float waterDepth = waterLevel - start.y;
+            const bool swimming = waterDepth > SwimDepth;
+            const float speed = PlayerSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f);
             if (glm::dot(direction, direction) >= 1e-6f) {
                 direction = glm::normalize(direction);
-                target += direction * PlayerSpeed * deltaTime;
+                target += direction * speed * deltaTime;
                 target.x = std::clamp(target.x, -PlayerAreaHalfSize, PlayerAreaHalfSize);
                 target.z = std::clamp(target.z, -PlayerAreaHalfSize, PlayerAreaHalfSize);
             }
@@ -291,7 +299,7 @@ namespace Tomulo {
                 start += shift;
                 target += shift;
             }
-            bool grounded = verticalSpeed <= 0.0f && !feetFree(world, start - glm::vec3(0.0f, GroundProbe, 0.0f));
+            bool grounded = !swimming && verticalSpeed <= 0.0f && !feetFree(world, start - glm::vec3(0.0f, GroundProbe, 0.0f));
             bool stepped = false;
             glm::vec3 moved = start;
             if (target.x != start.x || target.z != start.z) {
@@ -335,7 +343,14 @@ namespace Tomulo {
                 }
                 // Nothing below within reach: walked off an edge, start falling.
             }
-            verticalSpeed = std::max(verticalSpeed - Gravity * deltaTime, -MaxFallSpeed);
+            if (swimming) {
+                // Up to the surface with the jump key (the head just above it), else sinking slowly.
+                const float floatY = waterLevel - 1.3f;
+                const float desired = (input.buttons & PlayerInput::Jump) ? (start.y < floatY ? 2.5f : 0.0f) : -1.0f;
+                verticalSpeed += (desired - verticalSpeed) * std::min(1.0f, 6.0f * deltaTime);
+            } else {
+                verticalSpeed = std::max(verticalSpeed - Gravity * deltaTime, -MaxFallSpeed);
+            }
             float wanted = verticalSpeed * deltaTime;
             float done = sweepVertical(world, moved, wanted);
             moved.y += done;

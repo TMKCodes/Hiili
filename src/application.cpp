@@ -397,6 +397,12 @@ namespace Tomulo {
             updateHud(frameSeconds);
             renderer->setTimeOfDay(dayFraction());
             {
+                // The waves move with the clock; under water (the camera below the surface of a lake) everything is murky.
+                const glm::vec3 eye = camera->getPosition();
+                const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
+                renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f);
+            }
+            {
                 // Is there ground over the camera? Then it is dark (the light comes in through holes only).
                 // Any ground straight up within 40 m (also when the camera itself is in the ground, close to a ceiling:
                 // a raycast from there would see the sky).
