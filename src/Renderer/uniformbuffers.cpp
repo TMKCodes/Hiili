@@ -14,6 +14,9 @@ namespace Tomulo {
             vkFreeMemory(device->logical(), uniformBuffers[i]->getMemory(), nullptr);
         }
     }
+    VkBuffer UniformBuffers::get(uint32_t currentFrame) {
+        return uniformBuffers[currentFrame]->getBuffer();
+    }
     void UniformBuffers::UpdateUniformBuffer(VkExtent2D swapchainExtent, uint32_t currentFrame) {
         static auto startTime = std::chrono::high_resolution_clock::now();
 

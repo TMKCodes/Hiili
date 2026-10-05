@@ -21,6 +21,7 @@ namespace Tomulo {
             Pipeline(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::Renderpass* renderpass);
             ~Pipeline();
             VkPipeline get();
+            VkPipelineLayout getLayout();
         private:
             Tomulo::Device* device;
             Tomulo::Renderpass* renderpass;

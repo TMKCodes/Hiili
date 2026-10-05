@@ -18,18 +18,25 @@ namespace Tomulo {
         vertexbuffer = new Tomulo::VertexBuffer(device, commandpool);
         indexbuffer = new Tomulo::IndexBuffer(device, commandpool);
         uniformbuffers = new Tomulo::UniformBuffers(device);
+        descriptorpool = new Tomulo::DescriptorPool(device, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT));
+        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers);
         commandbuffers = new Tomulo::CommandBuffers(device, swapchain, renderpass, pipeline, framebuffers, commandpool);
         synobjects = new Tomulo::SynObjects(device);
     }
     Renderer::~Renderer() {
+        // Wait for the GPU to finish the frames in flight before destroying anything they use.
+        vkDeviceWaitIdle(device->logical());
         delete synobjects;
         delete commandbuffers;
+        delete descriptorsets;
+        delete descriptorpool;
         delete uniformbuffers;
         delete indexbuffer;
         delete vertexbuffer;
         delete commandpool;
         delete framebuffers;
         delete pipeline;
+        delete descriptors;
         delete renderpass;
         delete imageViews;
         delete swapchain;
@@ -131,7 +138,7 @@ namespace Tomulo {
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
         commandbuffers->reset(currentFrame);
-        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), vertexbuffer, indexbuffer, imageIndex, currentFrame);
+        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), vertexbuffer, indexbuffer, descriptorsets, imageIndex, currentFrame);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

@@ -20,6 +20,8 @@
 #include "vertexbuffer.hpp"
 #include "indexbuffer.hpp"
 #include "uniformbuffers.hpp"
+#include "descriptorpool.hpp"
+#include "descriptorsets.hpp"
 #include "commandbuffer.hpp"
 #include "synobjects.hpp"
 
@@ -47,6 +49,8 @@ namespace Tomulo {
             Tomulo::VertexBuffer* vertexbuffer;
             Tomulo::IndexBuffer* indexbuffer;
             Tomulo::UniformBuffers* uniformbuffers;
+            Tomulo::DescriptorPool* descriptorpool;
+            Tomulo::DescriptorSets* descriptorsets;
             Tomulo::CommandBuffers* commandbuffers;
             Tomulo::SynObjects* synobjects;
             VkInstance instance;

@@ -16,6 +16,7 @@ namespace Tomulo {
             UniformBuffers(Tomulo::Device* device);
             ~UniformBuffers();
             void UpdateUniformBuffer(VkExtent2D swapchainExtent, uint32_t currentFrame);
+            VkBuffer get(uint32_t currentFrame);
             struct UniformBufferObject {
                 glm::mat4 model;
                 glm::mat4 view;
