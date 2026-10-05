@@ -36,6 +36,9 @@ namespace Tomulo {
     }
 
     Server::Server(const ServerConfig& config) : config{config}, simulation{&scene, config.tickRate, 5}, world{config.maxObjects} {
+        if (this->config.snapshotInterval == 0) {
+            this->config.snapshotInterval = static_cast<uint8_t>(std::clamp(std::lround(config.tickRate / 30.0), 1L, 255L));
+        }
         Tomulo::World::build(scene);
         if (config.worldPath != "none") {
             std::string error;
@@ -67,7 +70,8 @@ namespace Tomulo {
             addPlayer("bot" + std::to_string(i + 1), nullptr, true);
         }
         std::cout << "[server] listening on " << (config.bindAddress.empty() ? "all interfaces" : config.bindAddress) << " port " << config.port
-                  << ", " << config.tickRate << " Hz, snapshot every " << int(config.snapshotInterval) << " ticks"
+                  << ", " << config.tickRate << " Hz, snapshot every " << int(this->config.snapshotInterval)
+                  << (this->config.snapshotInterval == 1 ? " tick (" : " ticks (") << config.tickRate / this->config.snapshotInterval << "/s)"
                   << (config.bots > 0 ? ", bots " + std::to_string(config.bots) : std::string()) << std::endl;
     }
     Server::~Server() {

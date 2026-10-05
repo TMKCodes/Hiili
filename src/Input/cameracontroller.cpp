@@ -1,5 +1,7 @@
 #include "cameracontroller.hpp"
 
+#include <cmath>
+
 namespace Tomulo {
     // GLFW reports the wheel only through a callback; there is one window, so a static is enough.
     static double scrollSteps = 0.0;
@@ -29,6 +31,12 @@ namespace Tomulo {
 
         // Mouse look while the look button is held.
         bool lookHeld = glfwGetMouseButton(window, lookButton) == GLFW_PRESS;
+        if (lookHeld && !lookWasHeld) {
+            // Before the cursor is captured: where the player clicked.
+            lookPressTime = glfwGetTime();
+            glfwGetCursorPos(window, &lookPressX, &lookPressY);
+            lookMotion = 0.0;
+        }
         if (!lookHeld) {
             waitForLookRelease = false;
         }
@@ -44,8 +52,15 @@ namespace Tomulo {
             float offsetY = static_cast<float>(lastCursorY - cursorY);
             lastCursorX = cursorX;
             lastCursorY = cursorY;
+            lookMotion += std::fabs(offsetX) + std::fabs(offsetY);
             camera.rotate(offsetX * lookSensitivity, offsetY * lookSensitivity);
         }
+        if (!lookHeld && lookWasHeld && glfwGetTime() - lookPressTime < ClickSeconds && lookMotion < ClickPixels) {
+            lookClicked = true;
+            lookClickX = lookPressX;
+            lookClickY = lookPressY;
+        }
+        lookWasHeld = lookHeld;
 
         if (!allowMove) {
             return;
@@ -98,6 +113,15 @@ namespace Tomulo {
     }
     bool CameraController::isLooking() const {
         return mouseCaptured;
+    }
+    bool CameraController::takeLookClick(double& x, double& y) {
+        if (!lookClicked) {
+            return false;
+        }
+        lookClicked = false;
+        x = lookClickX;
+        y = lookClickY;
+        return true;
     }
     bool CameraController::keyPressed(int key) {
         bool down = keyDown(key);

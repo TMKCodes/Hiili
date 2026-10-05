@@ -80,6 +80,9 @@ namespace Tomulo {
             uint32_t getRoundTripMs() const;
             // Snapshots received since the last call.
             uint32_t takeSnapshotCount();
+            // Smoothness check: sample() calls for other entities since the last call, and how many of
+            // them found no snapshot newer than the render time and had to hold the last state.
+            void takeInterpolationStats(uint32_t& samples, uint32_t& holds);
         private:
             _ENetHost* host = nullptr;
             _ENetPeer* peer = nullptr;
@@ -87,7 +90,7 @@ namespace Tomulo {
             bool welcomed = false;
             std::string disconnectReason;
             uint32_t playerId = 0;
-            double tickRate = 60.0;
+            double tickRate = 20.0;
             double interpolationDelay = MinInterpolationDelay;
             uint32_t inputSequence = 0;
             std::deque<Tomulo::PlayerInput> recentInputs;
@@ -116,6 +119,8 @@ namespace Tomulo {
             void flushDelayed();
             uint32_t lastSnapshotTick = 0;
             uint32_t snapshotCount = 0;
+            mutable uint32_t interpolationSamples = 0;
+            mutable uint32_t interpolationHolds = 0;
             double serverTime = 0.0;
             bool clockValid = false;
             std::map<uint32_t, RemoteEntity> entities;

@@ -14,7 +14,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Scene with multiple objects, transforms, shared models and materials and a ground plane.  
 10.2026 Mipmapped textures and a fixed-timestep game loop with render interpolation.  
 10.2026 Client-server multiplayer prototype (ENet): headless TomuloServer, players with bodies, snapshot interpolation.  
-10.2026 Client-side prediction with reconciliation; build mode: place and remove objects, synced by the server and saved to a world file.
+10.2026 Client-side prediction with reconciliation; building as part of normal play with a hotbar (no build mode): place and remove objects, synced by the server and saved to a world file. Server ticks at 20 Hz by default.
 
 # Building
 
@@ -94,7 +94,8 @@ directory, and the build copies `textures/` and `models/` there. Re-run `cmake` 
 source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation layers.
 
 Options: `--stats` prints simulation and render rates once per second, `--tick-rate N` sets the
-simulation rate in Hz (default 60), e.g. `./Tomulo --stats --tick-rate 30`.
+offline simulation rate in Hz (default 20; online the server's rate is used), e.g.
+`./Tomulo --stats --tick-rate 30`.
 
 # Controls
 
@@ -110,27 +111,41 @@ simulation rate in Hz (default 60), e.g. `./Tomulo --stats --tick-rate 30`.
 Online (see Multiplayer) the camera follows your player and W/A/S/D walk it, relative to where the
 camera looks. Hold the right mouse button to look around, V switches between third and first person
 (your own body is hidden in first person), F toggles the free fly camera (your player stands still)
-and the mouse wheel zooms the third person camera.
+and Ctrl + mouse wheel zooms the third person camera.
 
-Build mode (online and offline):
+## Hotbar and building
+
+There is no separate build mode: building is part of normal play. You always have a hotbar (shown
+at the bottom of the screen, the selected slot framed in yellow; the window title names it), and
+what you hold decides what the mouse does. Walking, looking around and everything else keep working
+at the same time.
+
+| Slot | Item | Left click | Short right click |
+| --- | --- | --- | --- |
+| 1 | Empty hand | (nothing yet) | Pick up (remove) the placed object you aim at |
+| 2 | Crate | Place | |
+| 3 | Tomulo cube | Place | |
+| 4 | Pillar | Place | |
+| 5 | Hammer | Knock down (remove) the placed object you aim at | Same |
 
 | Input | Action |
 | --- | --- |
-| B | Build mode on / off (the window title shows the selected asset and rotation) |
-| 1 / 2 / 3 | Choose crate / tomulo cube / pillar |
-| Mouse | A preview follows the cursor: green = can place, red = not allowed there |
-| Left click | Place |
-| R / Shift+R, mouse wheel | Rotate 45 degrees / back, 15 degrees per wheel step |
-| Right click or Delete | Remove the placed object under the cursor (highlighted orange) |
-| Hold middle mouse button | Look around (the right button removes in build mode) |
+| 1-5, mouse wheel | Select a hotbar slot |
+| Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand or hammer highlights the placed object they would remove (orange) |
+| R / Shift+R | Rotate the piece 15 degrees / back |
+| X or Delete | Remove the placed object you aim at, whatever you hold |
+| Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead |
 
-Objects go on the ground or on top of other objects, or next to a side you point at, on a
-0.25 m grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). Only placed objects can be removed, not the built-in world.
+Pieces go on the ground or on top of other objects, or next to a side you point at, on a 0.25 m
+grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). Only placed objects can be
+removed, not the built-in world. Items are defined in `src/Game/items.cpp` (shared with the server);
+later items such as a shovel slot in the same way.
 
 # Assets
 
 `textures/tomulo.png`, `textures/ground.png`, `textures/crate.png`, `textures/player_0..3.png`,
-`textures/build_*.png` and `models/cube.obj` are original test assets made by the scripts in `tools/`
+`textures/build_*.png`, `textures/hud_*.png`, `textures/items.png` and `models/cube.obj` are
+original test assets made by the scripts in `tools/`
 (`python3 tools/generate_test_texture.py`, `python3 tools/generate_scene_textures.py`,
 `python3 tools/generate_player_textures.py`, `python3 tools/generate_build_textures.py`,
 `python3 tools/generate_cube_model.py`).
@@ -171,7 +186,7 @@ anisotropic, when supported) filtering.
 
 # Game loop
 
-The world is simulated in fixed steps (`Tomulo::Simulation`, 60 Hz by default) and rendered as
+The world is simulated in fixed steps (`Tomulo::Simulation`, 20 Hz by default, like the server) and rendered as
 often as possible. Each frame the elapsed time goes into an accumulator and `Scene::update` runs
 once per whole step (at most 5 steps per frame; if the simulation falls further behind, the extra
 time is dropped instead of piling up). The renderer draws every object interpolated between its
@@ -205,16 +220,19 @@ Start-Process .\Tomulo.exe -ArgumentList '--connect','127.0.0.1:7777','--name','
 Without `--connect` the client runs offline as before.
 
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
-Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 60), `--bots N`
+Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),
+`--snapshot-interval N` (ticks between snapshots, default automatic: tick rate / 30 rounded, at
+least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--bots N`
 (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`,
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
 memory only), `--max-objects N` (default 512). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
 
 Client options: `--connect HOST[:PORT]`, `--name NAME`, `--stats` (adds snapshot rate, round trip
-time, player positions, prediction error and placed object count). For tests: `--demo-input` (your
-player walks in a circle by itself), `--demo-build` (places and removes a few objects by script, also
-offline), `--sim-latency MS` (adds that much round trip time to this client's connection),
+time, player positions, prediction error, interpolation holds and placed object count; a prediction
+and interpolation summary is printed at exit). For tests: `--demo-input` (your player walks in a
+circle by itself), `--demo-build` (places and removes a few objects by script with the hotbar,
+aiming a little above the screen middle instead of with the mouse; also offline), `--sim-latency MS` (adds that much round trip time to this client's connection),
 `--sim-jitter MS` (up to that much extra random delay), `--sim-loss PERCENT` (drops unreliable
 packets: inputs and snapshots). Offline, `--world PATH` loads and saves what you build.
 
@@ -237,15 +255,16 @@ How it works:
 - Clients send their input (W/A/S/D as bits plus the camera yaw) every tick on an unreliable channel,
   numbered, and each packet repeats the last 8 inputs so a lost packet costs nothing. The server
   applies each input once, in order, one per tick (two per tick to work off a backlog), and sends a
-  snapshot of all players every 2 ticks (30 per second) that tells each player the number of its
-  last applied input. Joins and leaves (Spawn/Despawn) go on a reliable channel.
+  snapshot of all players (every tick at 20 Hz) that tells each player the number of its last
+  applied input. Joins and leaves (Spawn/Despawn) go on a reliable channel.
 - Your own player is predicted: the client applies each input right away with the same code as
   the server (`World::applyInput`), so it moves without waiting for the round trip. When a snapshot
   arrives the client takes the server's position, replays the inputs the server hasn't applied yet
   and compares. Small differences fade out over about 0.1 s, differences over 2 units jump.
-- Other players are drawn 100 ms in the past (or two snapshot intervals, if longer: 200 ms at
-  `--tick-rate 20`), interpolating between the two snapshots around that time, so motion is smooth
-  despite the snapshot rate and small delays. Clients always step at the server's tick rate.
+- Other players are drawn 100 ms in the past (or two snapshot intervals, if longer), interpolating
+  between the two snapshots around that time, so motion is smooth despite the snapshot rate and
+  small delays. Clients always step at the server's tick rate, and the renderer interpolates between
+  steps, so a 20 Hz simulation still moves smoothly at any frame rate.
 - Building: the client sends place and remove requests (asset id, position, rotation) on the reliable
   channel. The server checks them (known asset, inside the area and height limit, not on top of
   another placed object's spot, object limit, at most 8 requests at once then 4 per second per
@@ -255,6 +274,8 @@ How it works:
   with another version.
 
 Known limitations of the prototype: players walk through objects and each other (no collision);
+the hotbar is a fixed loadout on the client (no inventory or material costs yet, and the server
+does not check what a player holds);
 placed objects appear after the server confirms them (one round trip, no optimistic placement);
 anyone can remove anyone's placed objects; the static world is built identically everywhere (the
 spinning cube spins locally); no authentication or encryption.

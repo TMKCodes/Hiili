@@ -1,0 +1,91 @@
+#include "items.hpp"
+
+namespace Tomulo {
+    namespace Items {
+        const std::vector<Item>& catalog() {
+            static const std::vector<Item> items = {
+                {"hand", "Empty hand", Kind::Hand, ""},
+                {"crate", "Crate", Kind::Placeable, "crate"},
+                {"tomulo_cube", "Tomulo cube", Kind::Placeable, "tomulo_cube"},
+                {"pillar", "Pillar", Kind::Placeable, "pillar"},
+                {"hammer", "Hammer", Kind::Hammer, ""},
+            };
+            return items;
+        }
+
+        const Item* find(const std::string& id) {
+            for (const Item& item : catalog()) {
+                if (item.id == id) {
+                    return &item;
+                }
+            }
+            return nullptr;
+        }
+
+        bool removesWithLeftClick(const Item& item) {
+            return item.kind == Kind::Hammer;
+        }
+
+        bool removesWithRightClick(const Item& item) {
+            return item.kind == Kind::Hand || item.kind == Kind::Hammer;
+        }
+
+        Hotbar::Hotbar() {
+            setSlots(defaultLoadout());
+        }
+
+        std::vector<std::string> Hotbar::defaultLoadout() {
+            return {"hand", "crate", "tomulo_cube", "pillar", "hammer"};
+        }
+
+        void Hotbar::setSlots(const std::vector<std::string>& itemIds) {
+            slots.clear();
+            for (const std::string& id : itemIds) {
+                if (slots.size() == MaxSlots) {
+                    break;
+                }
+                const Item* item = find(id);
+                slots.push_back(item != nullptr ? item : find("hand"));
+            }
+            if (slots.empty()) {
+                slots.push_back(find("hand"));
+            }
+            if (selectedIndex >= slots.size()) {
+                selectedIndex = 0;
+            }
+        }
+
+        size_t Hotbar::size() const {
+            return slots.size();
+        }
+
+        const Item& Hotbar::slot(size_t index) const {
+            return *slots.at(index);
+        }
+
+        size_t Hotbar::getSelectedIndex() const {
+            return selectedIndex;
+        }
+
+        const Item& Hotbar::selected() const {
+            return *slots[selectedIndex];
+        }
+
+        bool Hotbar::select(size_t index) {
+            if (index >= slots.size() || index == selectedIndex) {
+                return false;
+            }
+            selectedIndex = index;
+            return true;
+        }
+
+        bool Hotbar::cycle(int steps) {
+            long count = static_cast<long>(slots.size());
+            long index = (static_cast<long>(selectedIndex) + steps) % count;
+            if (index < 0) {
+                index += count;
+            }
+            return select(static_cast<size_t>(index));
+        }
+    }
+}

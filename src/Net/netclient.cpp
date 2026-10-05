@@ -287,12 +287,14 @@ namespace Tomulo {
             return true;
         }
         double renderTime = serverTime - interpolationDelay;
+        interpolationSamples++;
         if (renderTime <= history.front().first) {
             out = history.front().second;
             return true;
         }
         if (renderTime >= history.back().first) {
             // No newer data: hold the last known state rather than guessing.
+            interpolationHolds++;
             out = history.back().second;
             return true;
         }
@@ -425,6 +427,12 @@ namespace Tomulo {
     }
     uint32_t NetClient::getRoundTripMs() const {
         return peer != nullptr ? peer->roundTripTime : 0;
+    }
+    void NetClient::takeInterpolationStats(uint32_t& samples, uint32_t& holds) {
+        samples = interpolationSamples;
+        holds = interpolationHolds;
+        interpolationSamples = 0;
+        interpolationHolds = 0;
     }
     uint32_t NetClient::takeSnapshotCount() {
         uint32_t count = snapshotCount;

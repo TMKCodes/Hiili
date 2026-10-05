@@ -75,7 +75,7 @@ namespace Tomulo {
         };
         struct WelcomeMessage {
             uint32_t playerId = 0;
-            float tickRate = 60.0f;
+            float tickRate = 20.0f;
             uint8_t snapshotInterval = 2;
         };
         struct SpawnMessage {

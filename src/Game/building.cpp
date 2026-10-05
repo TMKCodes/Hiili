@@ -321,7 +321,7 @@ namespace Tomulo {
             // Boxes: intersect the unit cube in the object's local space (slab test), which
             // handles any position, rotation and scale.
             for (auto& object : scene.getObjects()) {
-                if (!object.visible || object.id == ignoreSceneId || !isBox(object)) {
+                if (!object.visible || !object.solid || object.id == ignoreSceneId || !isBox(object)) {
                     continue;
                 }
                 glm::mat4 inverse = glm::inverse(object.transform.matrix());

@@ -7,8 +7,8 @@
 #include "server.hpp"
 
 // TomuloServer: headless game server.
-// Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz),
-//          --bots N, --duration SECONDS, --stats,
+// Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
+//          --snapshot-interval N (ticks, default automatic), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects, default world.txt, "none" = don't save), --max-objects N
 static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ServerConfig config;
@@ -26,6 +26,10 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
         } else if (arg == "--tick-rate" && hasValue) {
             config.tickRate = std::stod(argv[++i]);
             if (config.tickRate <= 0.0 || config.tickRate > 1000.0) throw std::invalid_argument("--tick-rate must be between 0 and 1000");
+        } else if (arg == "--snapshot-interval" && hasValue) {
+            int interval = std::stoi(argv[++i]);
+            if (interval < 0 || interval > 255) throw std::invalid_argument("--snapshot-interval must be 0-255 (0 = automatic)");
+            config.snapshotInterval = static_cast<uint8_t>(interval);
         } else if (arg == "--bots" && hasValue) {
             config.bots = std::stoi(argv[++i]);
             if (config.bots < 0 || config.bots > 8) throw std::invalid_argument("--bots must be 0-8");
@@ -39,7 +43,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             if (maxObjects < 0 || maxObjects > 100000) throw std::invalid_argument("--max-objects must be 0-100000");
             config.maxObjects = static_cast<size_t>(maxObjects);
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N)");
         }
     }
     return config;

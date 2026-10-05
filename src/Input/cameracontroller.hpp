@@ -10,13 +10,14 @@
 namespace Tomulo {
     // Fly camera controls:
     //   W/A/S/D move, Space/E up, Left Ctrl/Q down, Left Shift faster,
-    //   hold the right mouse button (or another lookButton) to look around,
+    //   hold the right mouse button (or another lookButton) to look around; a short click of it
+    //   (takeLookClick) is left to the game, e.g. to remove what you aim at,
     //   Esc releases the mouse, or closes the window when the mouse is free.
     class CameraController {
         public:
             CameraController(GLFWwindow* window);
             // allowMove false: only Esc handling and mouse look, e.g. while the camera follows a player.
-            // lookButton: mouse button held to look around (build mode frees the right button).
+            // lookButton: mouse button held to look around.
             void update(Tomulo::Camera& camera, float deltaTime, bool allowMove = true, int lookButton = GLFW_MOUSE_BUTTON_RIGHT);
             bool keyDown(int key);
             // True once per press: on the first call after the key went down.
@@ -27,6 +28,11 @@ namespace Tomulo {
             double takeScroll();
             // True while the mouse is captured for looking around.
             bool isLooking() const;
+            // True once after a short click of the look button: released within ClickSeconds without
+            // turning the view more than ClickPixels. x, y = cursor position when it went down.
+            bool takeLookClick(double& x, double& y);
+            static constexpr double ClickSeconds = 0.3;
+            static constexpr double ClickPixels = 6.0;
         private:
             GLFWwindow* window;
             float moveSpeed = 2.5f;
@@ -37,6 +43,14 @@ namespace Tomulo {
             bool escapeWasDown = false;
             double lastCursorX = 0.0;
             double lastCursorY = 0.0;
+            bool lookWasHeld = false;
+            double lookPressTime = 0.0;
+            double lookPressX = 0.0;
+            double lookPressY = 0.0;
+            double lookMotion = 0.0;
+            bool lookClicked = false;
+            double lookClickX = 0.0;
+            double lookClickY = 0.0;
             std::unordered_map<int, bool> keyWasDown;
             std::unordered_map<int, bool> buttonWasDown;
             void setMouseCaptured(bool captured);

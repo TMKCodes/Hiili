@@ -71,4 +71,43 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 1.65f, 0.0f}, {0.42f, 0.42f, 0.42f}, body, &face);
         addBox(vertices, indices, {0.26f, 1.62f, 0.0f}, {0.1f, 0.08f, 0.08f}, accent);
     }
+    void Primitives::flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        glm::vec3 white(1.0f);
+        glm::vec3 noNormal(0.0f);
+        vertices = {
+            {{-0.5f, -0.5f, 0.0f}, white, {0.0f, 1.0f}, noNormal},
+            {{ 0.5f, -0.5f, 0.0f}, white, {1.0f, 1.0f}, noNormal},
+            {{ 0.5f,  0.5f, 0.0f}, white, {1.0f, 0.0f}, noNormal},
+            {{-0.5f,  0.5f, 0.0f}, white, {0.0f, 0.0f}, noNormal}
+        };
+        indices = {0, 1, 2, 0, 2, 3};
+    }
+    // Quadrant middles of textures/items.png (u right, v down).
+    static const glm::vec2 SkinUV(0.25f, 0.25f);
+    static const glm::vec2 WoodUV(0.75f, 0.25f);
+    static const glm::vec2 MetalUV(0.25f, 0.75f);
+    static const glm::vec2 SleeveUV(0.75f, 0.75f);
+    void Primitives::hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // Open hand, palm towards +Z: sleeve, palm, four fingers and a thumb.
+        addBox(vertices, indices, {0.0f, -0.13f, 0.0f}, {0.14f, 0.1f, 0.08f}, SleeveUV);
+        addBox(vertices, indices, {0.0f, -0.02f, 0.0f}, {0.13f, 0.13f, 0.055f}, SkinUV);
+        const float lengths[4] = {0.085f, 0.11f, 0.12f, 0.1f};
+        for (int i = 0; i < 4; i++) {
+            float x = -0.048f + 0.032f * static_cast<float>(i);
+            addBox(vertices, indices, {x, 0.045f + lengths[i] * 0.5f, 0.0f}, {0.027f, lengths[i], 0.045f}, SkinUV);
+        }
+        addBox(vertices, indices, {0.085f, -0.005f, 0.008f}, {0.06f, 0.032f, 0.04f}, SkinUV);
+    }
+    void Primitives::hammer(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // Wooden handle with a grip, metal head with a face and a claw side.
+        addBox(vertices, indices, {0.0f, -0.02f, 0.0f}, {0.035f, 0.32f, 0.035f}, WoodUV);
+        addBox(vertices, indices, {0.0f, -0.14f, 0.0f}, {0.045f, 0.08f, 0.045f}, SleeveUV);
+        addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.16f, 0.06f, 0.06f}, MetalUV);
+        addBox(vertices, indices, {0.095f, 0.15f, 0.0f}, {0.03f, 0.075f, 0.075f}, MetalUV);
+        addBox(vertices, indices, {-0.1f, 0.135f, 0.0f}, {0.05f, 0.03f, 0.045f}, MetalUV);
+    }
 }

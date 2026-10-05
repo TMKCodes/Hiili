@@ -8,6 +8,21 @@ namespace Tomulo {
     static const char* GhostValidMaterial = "textures/build_valid.png";
     static const char* GhostInvalidMaterial = "textures/build_invalid.png";
     static const char* TargetMaterial = "textures/build_target.png";
+    static const char* HudSlotMaterial = "textures/hud_slot.png";
+    static const char* HudSelectedMaterial = "textures/hud_selected.png";
+    static const char* ItemsMaterial = "textures/items.png";
+    static const char* HudQuadModel = "primitive:hud_quad";
+    static const char* HandModel = "primitive:hand";
+    static const char* HammerModel = "primitive:hammer";
+
+    // Euler angles (degrees, Transform order: yaw Y, then pitch X, then roll Z) of a rotation matrix.
+    static glm::vec3 eulerYXZ(const glm::mat3& m) {
+        // m = Ry(yaw) * Rx(pitch) * Rz(roll); glm indexes [column][row].
+        float pitch = std::asin(std::clamp(-m[2][1], -1.0f, 1.0f));
+        float yaw = std::atan2(m[2][0], m[2][2]);
+        float roll = std::atan2(m[0][1], m[1][1]);
+        return glm::degrees(glm::vec3(pitch, yaw, roll));
+    }
 
     Application::Application(const ApplicationConfig& config) : config{config} {
         try {
@@ -80,6 +95,7 @@ namespace Tomulo {
             std::cout << "World " << config.worldPath << ": " << placed.getObjects().size() << " placed objects loaded" << std::endl;
         }
         bindRenderResources();
+        createHud();
     }
 
     void Application::bindRenderResources() {
@@ -109,6 +125,17 @@ namespace Tomulo {
             Tomulo::Primitives::humanoid(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
+        if (name == HudQuadModel || name == HandModel || name == HammerModel) {
+            // Generated meshes are cached by name, so this builds each one once.
+            if (name == HudQuadModel) {
+                Tomulo::Primitives::flatQuad(vertices, indices);
+            } else if (name == HandModel) {
+                Tomulo::Primitives::hand(vertices, indices);
+            } else {
+                Tomulo::Primitives::hammer(vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         return assets->loadModel(name);
     }
 
@@ -120,10 +147,16 @@ namespace Tomulo {
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
         if (net) {
-            std::cout << "Third person camera. WASD: move, hold right mouse button: look around, wheel: zoom, V: first/third person, F: fly camera, B: build mode." << std::endl;
+            std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, F: fly camera." << std::endl;
         } else {
-            std::cout << "Fly camera. WASD/Space/Ctrl: move, hold right mouse button: look around, B: build mode." << std::endl;
+            std::cout << "Fly camera. WASD/Space/Ctrl: move, hold right mouse button: look around." << std::endl;
         }
+        std::cout << "Hotbar: 1-" << hotbar.size() << " or wheel select (";
+        for (size_t i = 0; i < hotbar.size(); i++) {
+            std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
+        }
+        std::cout << "). Left click: place / use, right click: pick up (hand) or knock down (hammer), X/Delete: remove, R / Shift+R: rotate 15 deg." << std::endl;
+        updateTitle();
         while(!renderer->shouldClose()) {
             glfwPollEvents();
 
@@ -155,15 +188,14 @@ namespace Tomulo {
                 playerCameraMode = cameraMode;
                 std::cout << (cameraMode == CameraMode::FirstPerson ? "Camera: first person" : "Camera: third person") << std::endl;
             }
-            handleBuildKeys();
+            handleHotbarKeys();
             bool following = net && cameraMode != CameraMode::Fly;
 
             // The camera is local view state, not part of the shared world, so it updates every frame
             // with the real frame time: lowest input latency and smooth mouse look at any refresh rate.
             // The cap avoids a big jump after a stall, e.g. while the window is resized.
-            // In build mode the right button removes objects, so the middle button looks around.
-            int lookButton = buildMode ? GLFW_MOUSE_BUTTON_MIDDLE : GLFW_MOUSE_BUTTON_RIGHT;
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), !following, lookButton);
+            // Holding the right button looks around; a short right click is an item action (updateInteraction).
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), !following);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -177,12 +209,18 @@ namespace Tomulo {
             if (config.demoBuild) {
                 updateDemoBuild(frameSeconds);
             }
-            updateBuildMode();
+            updateInteraction();
+            updateHud(frameSeconds);
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
 
             statsFrames++;
             double statsSeconds = std::chrono::duration<double>(currentTime - statsStart).count();
             if (statsSeconds >= 1.0) {
+                if (net) {
+                    net->takeInterpolationStats(interpolationSamplesSecond, interpolationHoldsSecond);
+                    interpolationSamplesTotal += interpolationSamplesSecond;
+                    interpolationHoldsTotal += interpolationHoldsSecond;
+                }
                 if (config.printStats) {
                     printStats(statsSeconds, statsFrames, simulation->getTick() - statsTick, simulation->getDroppedSteps() - statsDropped);
                 }
@@ -200,6 +238,10 @@ namespace Tomulo {
                       << " mm, snaps " << predictionTotal.snaps << std::endl;
             std::cout.unsetf(std::ios::floatfield);
             std::cout.precision(6);
+        }
+        if (interpolationSamplesTotal > 0) {
+            std::cout << "Interpolation summary: " << interpolationSamplesTotal << " samples of other players, " << interpolationHoldsTotal
+                      << " held for lack of a newer snapshot" << std::endl;
         }
         if (!net && !config.worldPath.empty() && placed.isDirty()) {
             saveOfflineWorld();
@@ -433,62 +475,52 @@ namespace Tomulo {
         camera->setPosition(target - camera->getFront() * followDistance);
     }
 
-    void Application::handleBuildKeys() {
+    void Application::handleHotbarKeys() {
         double scroll = cameraController->takeScroll();
-        if (cameraController->keyPressed(GLFW_KEY_B)) {
-            buildMode = !buildMode;
-            if (buildMode) {
-                std::cout << "Build mode: left click places, right click or Delete removes, R / wheel rotates, 1-"
-                          << Tomulo::Building::palette().size() << " choose, middle mouse button looks around, B leaves." << std::endl;
-            } else {
-                hideGhost();
-                setHovered(0);
-                std::cout << "Build mode off" << std::endl;
-            }
-            updateTitle();
-        }
-        if (!buildMode) {
-            // The wheel zooms the third person camera.
-            followDistance = std::clamp(followDistance - static_cast<float>(scroll) * 0.75f, 2.5f, 15.0f);
-            return;
-        }
-        const auto& palette = Tomulo::Building::palette();
+        bool control = cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL);
         bool changed = false;
-        for (size_t i = 0; i < palette.size() && i < 9; i++) {
-            if (cameraController->keyPressed(GLFW_KEY_1 + static_cast<int>(i)) && paletteIndex != i) {
-                paletteIndex = i;
-                changed = true;
+        if (control) {
+            // Ctrl + wheel zooms the third person camera.
+            followDistance = std::clamp(followDistance - static_cast<float>(scroll) * 0.75f, 2.5f, 15.0f);
+        } else if (std::round(scroll) != 0.0) {
+            // Wheel up selects the previous slot, down the next one.
+            changed = hotbar.cycle(-static_cast<int>(std::round(scroll))) || changed;
+        }
+        for (size_t i = 0; i < hotbar.size() && i < Tomulo::Items::Hotbar::MaxSlots; i++) {
+            if (cameraController->keyPressed(GLFW_KEY_1 + static_cast<int>(i))) {
+                changed = hotbar.select(i) || changed;
             }
         }
         if (cameraController->keyPressed(GLFW_KEY_R)) {
             bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
-            buildYaw += shift ? -45.0f : 45.0f;
-            changed = true;
-        }
-        if (scroll != 0.0) {
-            buildYaw += static_cast<float>(std::round(scroll)) * Tomulo::Building::RotationStep;
+            placeYaw = Tomulo::Building::snapYaw(placeYaw + (shift ? -1.0f : 1.0f) * Tomulo::Building::RotationStep);
             changed = true;
         }
         if (changed) {
-            buildYaw = Tomulo::Building::snapYaw(buildYaw);
             updateTitle();
         }
     }
 
-    bool Application::cursorRay(glm::vec3& origin, glm::vec3& direction) {
-        GLFWwindow* window = renderer->getWindow();
+    bool Application::aimRay(glm::vec3& origin, glm::vec3& direction) {
         int width = 0, height = 0;
-        glfwGetWindowSize(window, &width, &height);
-        if (width <= 0 || height <= 0) {
-            return false;
-        }
+        glfwGetWindowSize(renderer->getWindow(), &width, &height);
         double x = width * 0.5, y = height * 0.5;
-        // While looking around the cursor is hidden: aim with the middle of the screen.
-        if (!cameraController->isLooking()) {
-            glfwGetCursorPos(window, &x, &y);
-            if (x < 0.0 || y < 0.0 || x >= width || y >= height) {
-                return false;
-            }
+        if (config.demoBuild) {
+            // The demo script never uses the mouse, so tests don't depend on where it happens to
+            // be: it aims a little above the middle, past its own player in third person.
+            y = height * 0.4;
+        } else if (!cameraController->isLooking()) {
+            // While looking around the cursor is hidden: aim with the middle of the screen.
+            glfwGetCursorPos(renderer->getWindow(), &x, &y);
+        }
+        return rayThrough(x, y, origin, direction);
+    }
+
+    bool Application::rayThrough(double x, double y, glm::vec3& origin, glm::vec3& direction) {
+        int width = 0, height = 0;
+        glfwGetWindowSize(renderer->getWindow(), &width, &height);
+        if (width <= 0 || height <= 0 || x < 0.0 || y < 0.0 || x >= width || y >= height) {
+            return false;
         }
         float ndcX = static_cast<float>(2.0 * x / width - 1.0);
         float ndcY = static_cast<float>(1.0 - 2.0 * y / height);
@@ -502,54 +534,84 @@ namespace Tomulo {
         return true;
     }
 
-    void Application::updateBuildMode() {
-        // Read the buttons every frame, so a click from before build mode doesn't count later.
-        bool placePressed = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
-        bool removePressed = cameraController->mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
-        removePressed = cameraController->keyPressed(GLFW_KEY_DELETE) || removePressed;
-        if (!buildMode) {
-            return;
-        }
-        const Tomulo::Building::Asset& asset = Tomulo::Building::palette()[paletteIndex];
+    void Application::updateInteraction() {
+        // Read the inputs every frame, so nothing pressed earlier counts later.
+        bool leftPressed = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+        double clickX = 0.0, clickY = 0.0;
+        bool rightClicked = cameraController->takeLookClick(clickX, clickY);
+        bool removeKey = cameraController->keyPressed(GLFW_KEY_X);
+        removeKey = cameraController->keyPressed(GLFW_KEY_DELETE) || removeKey;
+        const Tomulo::Items::Item& item = hotbar.selected();
+
         glm::vec3 origin, direction;
         Tomulo::Building::RayHit hit;
-        bool hasHit = cursorRay(origin, direction) && Tomulo::Building::raycast(*scene, origin, direction, Tomulo::Building::MaxReach, hit, ghostSceneId);
-        setHovered(hasHit ? hit.sceneId : 0);
+        bool aiming = aimRay(origin, direction);
+        bool hasHit = aiming && Tomulo::Building::raycast(*scene, origin, direction, Tomulo::Building::MaxReach, hit, ghostSceneId);
+        // Items that remove highlight what they would remove.
+        bool removes = Tomulo::Items::removesWithLeftClick(item) || Tomulo::Items::removesWithRightClick(item);
+        setHovered(hasHit && removes ? hit.sceneId : 0);
 
+        const Tomulo::Building::Asset* asset = item.kind == Tomulo::Items::Kind::Placeable ? Tomulo::Building::findAsset(item.asset) : nullptr;
         glm::vec3 position;
-        if (!hasHit || !Tomulo::Building::placementFor(hit, asset, buildYaw, position)) {
+        if (asset == nullptr || !hasHit || !Tomulo::Building::placementFor(hit, *asset, placeYaw, position)) {
             hideGhost();
         } else {
             // The server decides, but checking here too shows a red preview where it would say no.
-            ghostValid = placed.canPlace(asset.id, position, buildYaw) == Tomulo::Building::Result::Ok;
+            ghostValid = placed.canPlace(asset->id, position, placeYaw) == Tomulo::Building::Result::Ok;
             ghostPosition = position;
             Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
             if (ghost == nullptr) {
-                ghost = &scene->addObject("build:preview", nullptr, nullptr);
+                ghost = &scene->addObject("preview", nullptr, nullptr);
+                ghost->solid = false;
                 ghostSceneId = ghost->id;
             }
             Tomulo::Assets* assets = renderer->getAssets();
-            ghost->modelName = asset.model;
-            ghost->model = resolveModel(asset.model);
+            ghost->modelName = asset->model;
+            ghost->model = resolveModel(asset->model);
             ghost->material = assets->loadMaterial(ghostValid ? GhostValidMaterial : GhostInvalidMaterial);
-            ghost->transform = Tomulo::Building::transformFor(asset, position, buildYaw);
+            ghost->transform = Tomulo::Building::transformFor(*asset, position, placeYaw);
             // A little bigger, so it doesn't flicker against what it touches.
             ghost->transform.scale *= 1.02f;
             ghost->snap();
             ghost->visible = true;
         }
 
-        if (cameraController->isLooking()) {
-            return;
+        if (leftPressed && aiming && !cameraController->isLooking()) {
+            useItem(origin, direction, false);
         }
-        if (placePressed && ghostSceneId != 0 && ghostValid) {
-            Tomulo::GameObject* ghost = scene->findById(ghostSceneId);
-            if (ghost != nullptr && ghost->visible) {
-                requestPlace(asset.id, ghostPosition, buildYaw);
+        if (rightClicked) {
+            glm::vec3 clickOrigin, clickDirection;
+            if (config.demoBuild ? aimRay(clickOrigin, clickDirection) : rayThrough(clickX, clickY, clickOrigin, clickDirection)) {
+                useItem(clickOrigin, clickDirection, true);
             }
         }
-        if (removePressed && hoveredId != 0) {
-            requestRemove(hoveredId);
+        if (removeKey && hasHit) {
+            // Removes with any item in hand.
+            if (const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId)) {
+                requestRemove(object->id);
+            }
+        }
+    }
+
+    void Application::useItem(const glm::vec3& origin, const glm::vec3& direction, bool secondary) {
+        const Tomulo::Items::Item& item = hotbar.selected();
+        Tomulo::Building::RayHit hit;
+        if (!Tomulo::Building::raycast(*scene, origin, direction, Tomulo::Building::MaxReach, hit, ghostSceneId)) {
+            return;
+        }
+        bool removes = secondary ? Tomulo::Items::removesWithRightClick(item) : Tomulo::Items::removesWithLeftClick(item);
+        if (removes) {
+            if (const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId)) {
+                requestRemove(object->id);
+            }
+            return;
+        }
+        const Tomulo::Building::Asset* asset = item.kind == Tomulo::Items::Kind::Placeable ? Tomulo::Building::findAsset(item.asset) : nullptr;
+        glm::vec3 position;
+        if (!secondary && asset != nullptr && Tomulo::Building::placementFor(hit, *asset, placeYaw, position)) {
+            if (placed.canPlace(asset->id, position, placeYaw) == Tomulo::Building::Result::Ok) {
+                requestPlace(asset->id, position, placeYaw);
+            }
         }
     }
 
@@ -625,25 +687,26 @@ namespace Tomulo {
     }
 
     void Application::updateDemoBuild(double frameSeconds) {
-        // A fixed script for tests: each action casts a ray straight down at (x, z) and places the
-        // asset there (on top of whatever is hit) or removes the placed object hit.
+        // A fixed script for tests that plays like a player: select a hotbar slot, set the rotation,
+        // then use the item on what a ray straight down at (x, z) hits (placing on top of it, or
+        // knocking it down with the hammer). Movement and camera keep working meanwhile.
         struct Action {
-            bool remove;
+            size_t slot;
             float x, z;
-            size_t asset;
             float yaw;
         };
-        // A row between the spawn points and the built-in objects: a stack of three, a cube, a pillar,
-        // a crate that gets removed again and a turned crate.
+        // Hotbar: 1 hand, 2 crate, 3 tomulo cube, 4 pillar, 5 hammer. A row between the spawn
+        // points and the built-in objects: a stack of three, a cube, a pillar, a crate that the
+        // hammer knocks down again and a turned crate.
         static const Action actions[] = {
-            {false, -6.0f, 0.5f, 0, 0.0f},
-            {false, -6.0f, 0.5f, 0, 15.0f},
-            {false, -4.5f, 0.5f, 1, 45.0f},
-            {false, -1.5f, 0.5f, 2, 0.0f},
-            {false, 1.5f, 0.5f, 0, 0.0f},
-            {true, 1.5f, 0.5f, 0, 0.0f},
-            {false, 3.5f, 0.5f, 0, 30.0f},
-            {false, -6.0f, 0.5f, 1, 0.0f},
+            {1, -6.0f, 0.5f, 0.0f},
+            {1, -6.0f, 0.5f, 15.0f},
+            {2, -4.5f, 0.5f, 45.0f},
+            {3, -1.5f, 0.5f, 0.0f},
+            {1, 1.5f, 0.5f, 0.0f},
+            {4, 1.5f, 0.5f, 0.0f},
+            {1, 3.5f, 0.5f, 30.0f},
+            {2, -6.0f, 0.5f, 0.0f},
         };
         const size_t count = sizeof(actions) / sizeof(actions[0]);
         demoBuildTime += frameSeconds;
@@ -652,42 +715,113 @@ namespace Tomulo {
             return;
         }
         const Action& action = actions[demoBuildStep++];
-        Tomulo::Building::RayHit hit;
-        if (!Tomulo::Building::raycast(*scene, glm::vec3(action.x, 30.0f, action.z), glm::vec3(0.0f, -1.0f, 0.0f), 60.0f, hit, ghostSceneId)) {
-            return;
-        }
-        if (action.remove) {
-            const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId);
-            if (object != nullptr) {
-                std::cout << "Demo build: removing object " << object->id << std::endl;
-                requestRemove(object->id);
-            }
-        } else {
-            const Tomulo::Building::Asset& asset = Tomulo::Building::palette()[action.asset];
-            glm::vec3 position;
-            if (Tomulo::Building::placementFor(hit, asset, action.yaw, position)) {
-                std::cout << "Demo build: placing " << asset.id << " at (" << position.x << ", " << position.y << ", " << position.z << ")" << std::endl;
-                requestPlace(asset.id, position, action.yaw);
-            }
-        }
+        hotbar.select(action.slot);
+        placeYaw = action.yaw;
+        updateTitle();
+        const Tomulo::Items::Item& item = hotbar.selected();
+        std::cout << "Demo build: slot " << (action.slot + 1) << " (" << item.displayName << ") at (" << action.x << ", " << action.z << "), "
+                  << action.yaw << " deg" << std::endl;
+        useItem(glm::vec3(action.x, 30.0f, action.z), glm::vec3(0.0f, -1.0f, 0.0f), false);
         if (demoBuildStep == count) {
+            // Hold a crate afterwards, so the preview shows where the screen middle aims.
+            hotbar.select(1);
+            placeYaw = 0.0f;
+            updateTitle();
             std::cout << "Demo build: done" << std::endl;
         }
     }
 
-    void Application::updateTitle() {
-        std::string title = baseTitle;
-        if (buildMode) {
-            const auto& palette = Tomulo::Building::palette();
-            std::ostringstream text;
-            text << baseTitle << " | BUILD: " << palette[paletteIndex].displayName << ", " << static_cast<int>(buildYaw) << " deg |";
-            for (size_t i = 0; i < palette.size(); i++) {
-                text << " " << (i + 1) << " " << palette[i].displayName;
+    void Application::itemVisual(const Tomulo::Items::Item& item, std::string& model, std::string& material, glm::vec3& fitScale) {
+        if (item.kind == Tomulo::Items::Kind::Placeable) {
+            if (const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(item.asset)) {
+                // The unit cube model scaled to the asset's size, the longest side fitted to 1 and a
+                // little smaller, since a turned box is wider than its side.
+                model = asset->model;
+                material = asset->material;
+                fitScale = 0.72f * asset->size / std::max({asset->size.x, asset->size.y, asset->size.z});
+                return;
             }
-            text << " | LMB place, RMB/Del remove, R/wheel rotate";
-            title = text.str();
         }
-        glfwSetWindowTitle(renderer->getWindow(), title.c_str());
+        // The hand and hammer models are about 0.36 units tall.
+        model = item.kind == Tomulo::Items::Kind::Hammer ? HammerModel : HandModel;
+        material = ItemsMaterial;
+        fitScale = glm::vec3(1.0f / 0.36f);
+    }
+
+    void Application::createHud() {
+        for (size_t i = 0; i < hotbar.size(); i++) {
+            HudSlot slot;
+            Tomulo::GameObject& frame = scene->addObject("hud:slot", nullptr, nullptr);
+            frame.modelName = HudQuadModel;
+            frame.materialName = HudSlotMaterial;
+            frame.solid = false;
+            bindRenderResources(frame);
+            slot.frameId = frame.id;
+            std::string model, material;
+            itemVisual(hotbar.slot(i), model, material, slot.iconScale);
+            Tomulo::GameObject& icon = scene->addObject("hud:" + hotbar.slot(i).id, nullptr, nullptr);
+            icon.modelName = model;
+            icon.materialName = material;
+            icon.solid = false;
+            bindRenderResources(icon);
+            slot.iconId = icon.id;
+            hudSlots.push_back(slot);
+        }
+    }
+
+    void Application::updateHud(double frameSeconds) {
+        hudTime += frameSeconds;
+        int width = 0, height = 0;
+        glfwGetWindowSize(renderer->getWindow(), &width, &height);
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        // A row of slots along the bottom of the screen, a little in front of the camera (just past
+        // the near plane, so world objects rarely get in between).
+        const float distance = 0.2f;
+        float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+        float slotSize = 2.0f * halfHeight * 0.085f;
+        float gap = slotSize * 0.12f;
+        float total = static_cast<float>(hudSlots.size()) * (slotSize + gap) - gap;
+        glm::vec3 front = camera->getFront();
+        glm::vec3 right = camera->getRight();
+        glm::vec3 up = glm::normalize(glm::cross(right, front));
+        // Local +Z of the HUD objects points back at the camera.
+        glm::mat3 facing(right, up, -front);
+        glm::vec3 center = camera->getPosition() + front * distance + up * (-halfHeight + slotSize * 0.5f + 2.0f * halfHeight * 0.03f);
+        for (size_t i = 0; i < hudSlots.size(); i++) {
+            bool selected = i == hotbar.getSelectedIndex();
+            glm::vec3 slotCenter = center + right * (-total * 0.5f + slotSize * 0.5f + static_cast<float>(i) * (slotSize + gap));
+            if (Tomulo::GameObject* frame = scene->findById(hudSlots[i].frameId)) {
+                frame->transform = Tomulo::Transform(slotCenter, eulerYXZ(facing), glm::vec3(slotSize, slotSize, 1.0f));
+                frame->material = renderer->getAssets()->loadMaterial(selected ? HudSelectedMaterial : HudSlotMaterial);
+                frame->snap();
+            }
+            if (Tomulo::GameObject* icon = scene->findById(hudSlots[i].iconId)) {
+                // Seen from a little above and turned; the selected item is bigger and turns slowly.
+                float spin = selected ? static_cast<float>(std::fmod(hudTime * 60.0, 360.0)) : 0.0f;
+                glm::mat3 tilt = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(20.0f), glm::vec3(1.0f, 0.0f, 0.0f)));
+                glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(35.0f + spin), glm::vec3(0.0f, 1.0f, 0.0f)));
+                float fit = slotSize * (selected ? 0.8f : 0.66f);
+                // In front of the frame: slid towards the camera along the line of sight, and
+                // shrunk to match, so it stays centered on its slot on screen.
+                float closer = (distance - slotSize * 0.7f) / distance;
+                glm::vec3 eye = camera->getPosition();
+                icon->transform = Tomulo::Transform(eye + (slotCenter - eye) * closer, eulerYXZ(facing * tilt * turn), hudSlots[i].iconScale * fit * closer);
+                icon->snap();
+            }
+        }
+    }
+
+    void Application::updateTitle() {
+        // No text rendering yet, so the window title names the selected item.
+        std::ostringstream title;
+        const Tomulo::Items::Item& item = hotbar.selected();
+        title << baseTitle << " | " << (hotbar.getSelectedIndex() + 1) << ": " << item.displayName;
+        if (item.kind == Tomulo::Items::Kind::Placeable) {
+            title << ", " << static_cast<int>(placeYaw) << " deg";
+        }
+        glfwSetWindowTitle(renderer->getWindow(), title.str().c_str());
     }
 
     void Application::printStats(double seconds, uint32_t frames, uint64_t steps, uint64_t dropped) {
@@ -720,6 +854,7 @@ namespace Tomulo {
                      << ", error avg " << (predictionSecond.reconciles > 0 ? 1000.0 * predictionSecond.errorSum / predictionSecond.reconciles : 0.0)
                      << " max " << 1000.0 * predictionSecond.errorMax << " mm, corrections " << predictionSecond.corrections;
             }
+            line << ", interpolation holds " << interpolationHoldsSecond << "/" << interpolationSamplesSecond;
         }
         line << ", placed objects " << placed.getObjects().size();
         std::cout << line.str() << std::endl;

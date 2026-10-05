@@ -17,5 +17,13 @@ namespace Tomulo {
             // UVs expect a player atlas texture (see tools/generate_player_textures.py): the face
             // quadrant on the head's front, flat color quadrants everywhere else.
             static void humanoid(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Unit square on the XY plane facing +Z, UVs 0-1, without normals so it is drawn unlit
+            // (hotbar slot backgrounds).
+            static void flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Hotbar item models, about 0.36 units tall, centered at the origin. UVs expect the
+            // item atlas textures/items.png (see tools/generate_build_textures.py): skin, wood, metal
+            // and sleeve quadrants.
+            static void hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void hammer(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
     };
 }

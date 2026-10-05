@@ -19,9 +19,11 @@ namespace Tomulo {
         // Address to listen on, empty = all interfaces. Use 127.0.0.1 for local tests.
         std::string bindAddress;
         uint16_t port = Net::DefaultPort;
-        double tickRate = 60.0;
-        // A snapshot goes out every this many ticks (2 at 60 Hz = 30 snapshots per second).
-        uint8_t snapshotInterval = 2;
+        // Simulation rate. 20 Hz is the design target (docs/TERRAFORGE_DESIGN.md); --tick-rate changes it.
+        double tickRate = 20.0;
+        // A snapshot goes out every this many ticks. 0 = automatic: about 30 snapshots per second at
+        // most, at least one per tick (every tick at 20 Hz, every second tick at 60 Hz).
+        uint8_t snapshotInterval = 0;
         size_t maxClients = 16;
         // Server controlled players walking in circles, for testing.
         int bots = 0;

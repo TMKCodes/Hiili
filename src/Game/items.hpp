@@ -1,0 +1,61 @@
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace Tomulo {
+    // Things a player holds. There is no separate build mode: the player always has a hotbar,
+    // and what the selected slot holds decides what the mouse buttons do. No rendering code, so
+    // the server can use the same definitions (e.g. to check held items once inventories exist).
+    namespace Items {
+        enum class Kind {
+            // Empty hand: right click picks a placed object back up (removes it).
+            Hand,
+            // A building piece: shows a preview where you aim, left click places it.
+            Placeable,
+            // Hammer: left or right click knocks down (removes) a placed object.
+            Hammer,
+            // Later: Shovel (digs terrain), Pickaxe, scripted tools.
+        };
+
+        struct Item {
+            std::string id;
+            std::string displayName;
+            Kind kind = Kind::Hand;
+            // Placeable only: id of the building asset it places (see Building::palette).
+            std::string asset;
+        };
+
+        // Every item that exists, in a fixed order.
+        const std::vector<Item>& catalog();
+        // Null if no item has the id.
+        const Item* find(const std::string& id);
+        // Whether the item removes the placed object you aim at with this mouse button.
+        bool removesWithLeftClick(const Item& item);
+        bool removesWithRightClick(const Item& item);
+
+        // Number keys 1-9 select a slot, the mouse wheel steps through them.
+        class Hotbar {
+            public:
+                static constexpr size_t MaxSlots = 9;
+                // Starts with the default loadout (defaultLoadout).
+                Hotbar();
+                // Empty hand, crate, tomulo cube, pillar, hammer.
+                static std::vector<std::string> defaultLoadout();
+                // Replaces the slots with these item ids; unknown ids become empty hands. At most MaxSlots.
+                void setSlots(const std::vector<std::string>& itemIds);
+                size_t size() const;
+                const Item& slot(size_t index) const;
+                size_t getSelectedIndex() const;
+                const Item& selected() const;
+                // Ignored when out of range. Returns true if the selection changed.
+                bool select(size_t index);
+                // Moves the selection by steps, wrapping around. Returns true if it changed.
+                bool cycle(int steps);
+            private:
+                std::vector<const Item*> slots;
+                size_t selectedIndex = 0;
+        };
+    }
+}

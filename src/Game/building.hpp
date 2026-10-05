@@ -9,7 +9,7 @@
 #include "Scene/scene.hpp"
 
 namespace Tomulo {
-    // Runtime world editing shared by the server (authoritative) and the client (build mode
+    // Runtime world editing shared by the server (authoritative) and the client (placement
     // preview, offline building). No rendering or networking code.
     namespace Building {
         // Something players can place. Assets are referred to by id everywhere (network, world
@@ -35,7 +35,7 @@ namespace Tomulo {
         constexpr size_t DefaultMaxObjects = 512;
         constexpr float MaxReach = 40.0f;
 
-        // Placeable assets in palette order (number keys 1, 2, 3 in build mode).
+        // Placeable assets. Players place them with hotbar items (see Items::catalog in items.hpp).
         const std::vector<Asset>& palette();
         // Null for an unknown id.
         const Asset* findAsset(const std::string& id);
