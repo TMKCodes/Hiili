@@ -2291,9 +2291,32 @@ namespace Tomulo {
                         if (lakeTop > -1.0e8f && OriginY + static_cast<float>(y + 1) * VoxelSize <= lakeTop + 0.03f) {
                             continue;
                         }
-                        // The level of the pool: all the water joined to this cell that is level with it to within 3 cm from cell to
-                        // cell, so a pool is one flat sheet while water running down a slope (bigger steps) stays on its own water.
-                        float level = poolLevel(x, y, z) - 0.02f;
+                        // This cell's own water surface, evened out with the neighbours level with it to within 3 cm. The flow keeps
+                        // a pool level to a few millimetres, so a pool is one flat sheet; water running down a slope (bigger steps)
+                        // stays on its own water. (Only the cells around: nothing that goes stale when another chunk changes.)
+                        poolLevel(x, y, z);
+                        const int ownUnits = surfaceOf(x, y, z);
+                        long long sumUnits = ownUnits;
+                        int samples = 1;
+                        for (int dz = -1; dz <= 1; dz++) {
+                            for (int dx = -1; dx <= 1; dx++) {
+                                if (dx == 0 && dz == 0) {
+                                    continue;
+                                }
+                                for (int dy = -1; dy <= 1; dy++) {
+                                    if (!isTop(x + dx, y + dy, z + dz)) {
+                                        continue;
+                                    }
+                                    const int other = surfaceOf(x + dx, y + dy, z + dz);
+                                    if (std::abs(other - ownUnits) <= full * 6 / 100) {
+                                        sumUnits += other;
+                                        samples++;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        float level = OriginY + static_cast<float>(sumUnits) / static_cast<float>(samples) / FullFill * VoxelSize - 0.02f;
                         // A little under the lake sheet where the two meet (no flicker between them).
                         if (std::fabs(level - field.lakeLevel()) < 0.13f) {
                             level = field.lakeLevel() - 0.13f;
@@ -2309,6 +2332,26 @@ namespace Tomulo {
                         // ground there is lower, a short wall of water down to it (no gap to look under).
                         static const int edgeX[4] = {1, -1, 0, 0};
                         static const int edgeZ[4] = {0, 0, 1, -1};
+                        // A dry cell with water on two sides or more whose ground is about at the water's level (the voxels put it
+                        // just above, the drawn ground can be a little lower) is part of the pool's sheet, not a shore: no crack
+                        // down to its ground.
+                        auto inPool = [&](int gx, int gz) {
+                            if (isTop(gx, y, gz) || isTop(gx, y - 1, gz) || isTop(gx, y + 1, gz)) {
+                                return true;
+                            }
+                            int wetSides = 0;
+                            for (int m = 0; m < 4; m++) {
+                                const int mx = gx + edgeX[m], mz = gz + edgeZ[m];
+                                if (isTop(mx, y, mz) || isTop(mx, y - 1, mz) || isTop(mx, y + 1, mz)) {
+                                    wetSides++;
+                                }
+                            }
+                            if (wetSides < 2) {
+                                return false;
+                            }
+                            const float ground = field.groundHeight(OriginX + (static_cast<float>(gx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(gz) + 0.5f) * VoxelSize, level + 0.5f);
+                            return std::fabs(ground - level) < 0.03f;
+                        };
                         float reach[4] = {0.0f, 0.0f, 0.0f, 0.0f};
                         float wallDown[4] = {0.0f, 0.0f, 0.0f, 0.0f};
                         for (int e = 0; e < 4; e++) {
@@ -2317,7 +2360,7 @@ namespace Tomulo {
                                 continue;
                             }
                             const float ground = field.groundHeight(OriginX + (static_cast<float>(nx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(nz) + 0.5f) * VoxelSize, level + 0.5f);
-                            if (ground >= level - 0.01f) {
+                            if (ground >= level - 0.01f || inPool(nx, nz)) {
                                 reach[e] = 0.45f;
                             } else if (ground < level - 0.06f) {
                                 wallDown[e] = std::max(ground - 0.05f, level - 0.6f);
@@ -2327,17 +2370,24 @@ namespace Tomulo {
                         const float ez0 = z0 - reach[3], ez1 = z1 + reach[2];
                         // A corner with only water around it is at the pool's level. A corner at the shore is never above the
                         // ground there: the water meets the ground and nowhere hangs over it.
+                        // 2: water there, 1: a dry cell that is part of the pool, 0: dry.
                         auto hasWater = [&](float px, float pz) {
                             const int gx = static_cast<int>(std::floor((px - OriginX) / VoxelSize));
                             const int gz = static_cast<int>(std::floor((pz - OriginZ) / VoxelSize));
-                            return isTop(gx, y, gz) || isTop(gx, y - 1, gz) || isTop(gx, y + 1, gz);
+                            if (isTop(gx, y, gz) || isTop(gx, y - 1, gz) || isTop(gx, y + 1, gz)) {
+                                return 2;
+                            }
+                            return inPool(gx, gz) ? 1 : 0;
                         };
                         auto cornerY = [&](float px, float pz) {
                             const float d = 0.01f;
-                            if (hasWater(px - d, pz - d) && hasWater(px + d, pz - d) && hasWater(px - d, pz + d) && hasWater(px + d, pz + d)) {
+                            const int around = std::min({hasWater(px - d, pz - d), hasWater(px + d, pz - d), hasWater(px - d, pz + d), hasWater(px + d, pz + d)});
+                            if (around == 2) {
                                 return level;
                             }
-                            return std::min(level, field.groundHeight(px, pz, level + 0.5f) - 0.01f);
+                            const float ground = field.groundHeight(px, pz, level + 0.5f);
+                            // Beside a dry cell of the pool at most 3 cm over its ground; at the shore on or under the ground.
+                            return std::min(level, around == 1 ? ground + 0.03f : ground - 0.01f);
                         };
                         // In the middle of a pool one flat square; at the shore a finer grid (every point on or under the ground),
                         // so the edge of the water follows the ground.
