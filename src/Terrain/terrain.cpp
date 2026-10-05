@@ -319,6 +319,13 @@ namespace Tomulo {
                         stairs.rampLength = stairsLength;
                     }
                 }
+                // A dungeon that would reach past the edge of the world (the grid ends there, and its rooms would open
+                // to the outside) is left out.
+                for (const Shape& shape : dungeon->shapes) {
+                    if (shape.x0 < -8100000 || shape.x1 > 8100000 || shape.z0 < -8100000 || shape.z1 > 8100000) {
+                        return nullptr;
+                    }
+                }
                 return dungeon;
             }
 
