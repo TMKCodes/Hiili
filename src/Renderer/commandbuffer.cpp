@@ -21,7 +21,7 @@ namespace Tomulo {
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
-    void CommandBuffers::record(std::vector<VkFramebuffer> swapchainFrameBuffers, VkExtent2D swapchainExtent, Tomulo::Scene& scene, Tomulo::DescriptorSets* descriptorSets, uint32_t imageIndex, uint32_t currentFrame) {
+    void CommandBuffers::record(std::vector<VkFramebuffer> swapchainFrameBuffers, VkExtent2D swapchainExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t imageIndex, uint32_t currentFrame) {
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 
@@ -68,6 +68,9 @@ namespace Tomulo {
             Tomulo::Material* boundMaterial = nullptr;
             Tomulo::Model* boundModel = nullptr;
             for (auto& object : scene.getObjects()) {
+                if (object.model == nullptr || object.material == nullptr) {
+                    continue;
+                }
                 if (object.material != boundMaterial) {
                     VkDescriptorSet materialSet = object.material->getDescriptorSet();
                     vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 1, 1, &materialSet, 0, nullptr);
@@ -77,9 +80,10 @@ namespace Tomulo {
                     object.model->bind(commandBuffers[currentFrame]);
                     boundModel = object.model;
                 }
+                // Draw between the last two simulation steps so motion is smooth at any frame rate.
                 Tomulo::Pipeline::PushConstants push{};
-                push.model = object.transform.matrix();
-                push.normalMatrix = object.transform.normalMatrix();
+                push.model = Tomulo::Transform::interpolate(object.previous, object.transform, alpha);
+                push.normalMatrix = glm::transpose(glm::inverse(push.model));
                 vkCmdPushConstants(commandBuffers[currentFrame], pipeline->getLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
                 object.model->draw(commandBuffers[currentFrame]);
             }

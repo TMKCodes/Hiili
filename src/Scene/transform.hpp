@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace Tomulo {
     // Position, rotation (Euler angles in degrees) and scale of an object in the world.
@@ -11,8 +12,14 @@ namespace Tomulo {
             glm::mat4 matrix() const;
             // Transforms normals correctly also with non-uniform scale.
             glm::mat4 normalMatrix() const;
+            glm::quat orientation() const;
+            // Model matrix between two transforms, alpha 0 = from, 1 = to. Rotation uses the shortest
+            // path (slerp), so wrapping angles like 359 -> 1 degrees interpolate correctly.
+            static glm::mat4 interpolate(const Transform& from, const Transform& to, float alpha);
             glm::vec3 position;
             glm::vec3 rotation;
             glm::vec3 scale;
+        private:
+            static glm::mat4 compose(const glm::vec3& position, const glm::quat& orientation, const glm::vec3& scale);
     };
 }

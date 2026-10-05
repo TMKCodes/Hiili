@@ -139,7 +139,7 @@ namespace Tomulo {
     Tomulo::Assets* Renderer::getAssets() {
         return assets;
     }
-    void Renderer::drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene) {
+    void Renderer::drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene, float alpha) {
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
         uint32_t imageIndex;
         VkResult result = vkAcquireNextImageKHR(device->logical(), swapchain->get(), UINT64_MAX, synobjects->imageAvailableSemaphores[currentFrame], VK_NULL_HANDLE, &imageIndex);
@@ -157,7 +157,7 @@ namespace Tomulo {
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
         commandbuffers->reset(currentFrame);
-        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), scene, descriptorsets, imageIndex, currentFrame);
+        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), scene, alpha, descriptorsets, imageIndex, currentFrame);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

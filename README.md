@@ -11,7 +11,8 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 
 8.8.2022 Working on the basic functionality.  
 10.2026 Descriptor sets, depth buffer, textures, OBJ model loading and a fly camera.  
-10.2026 Scene with multiple objects, transforms, shared models and materials and a ground plane.
+10.2026 Scene with multiple objects, transforms, shared models and materials and a ground plane.  
+10.2026 Mipmapped textures and a fixed-timestep game loop with render interpolation.
 
 # Building
 
@@ -73,6 +74,9 @@ Always run the engine from `build/`. Shaders, textures and models are loaded rel
 directory, and the build copies `textures/` and `models/` there. Re-run `cmake` after adding new
 source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation layers.
 
+Options: `--stats` prints simulation and render rates once per second, `--tick-rate N` sets the
+simulation rate in Hz (default 60), e.g. `./Tomulo --stats --tick-rate 30`.
+
 # Controls
 
 | Input | Action |
@@ -112,4 +116,19 @@ materials are supported. Re-run `cmake` after adding new asset files so they get
 
 Per frame the camera's view and projection go in a uniform buffer (descriptor set 0). Each object's
 model and normal matrix are sent as push constants and its material's texture is bound as
-descriptor set 1.
+descriptor set 1. Textures get a full mip chain generated on the GPU and trilinear (plus
+anisotropic, when supported) filtering.
+
+# Game loop
+
+The world is simulated in fixed steps (`Tomulo::Simulation`, 60 Hz by default) and rendered as
+often as possible. Each frame the elapsed time goes into an accumulator and `Scene::update` runs
+once per whole step (at most 5 steps per frame; if the simulation falls further behind, the extra
+time is dropped instead of piling up). The renderer draws every object interpolated between its
+transform at the previous and the current step, so motion is smooth at any frame rate. After
+teleporting an object, call `object.snap()` so it doesn't visibly slide to the new place.
+
+Gameplay logic belongs in the simulation step (`GameObject::update`/`Scene::update`), never in
+rendering. `src/Scene` and `src/Simulation` don't use Vulkan or GLFW, so a headless server can
+run the same simulation. The camera is local view state and updates every frame for the lowest
+input latency.

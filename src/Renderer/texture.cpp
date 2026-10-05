@@ -1,6 +1,7 @@
 #include "texture.hpp"
 
 #include <cstring>
+#include <iostream>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb/stb_image.h"
@@ -21,10 +22,29 @@ namespace Tomulo {
         vkUnmapMemory(device->logical(), stagingBuffer->getMemory());
         stbi_image_free(pixels);
 
-        image = new Tomulo::Image(device, static_cast<uint32_t>(texWidth), static_cast<uint32_t>(texHeight), VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        // Full mip chain generated on the GPU with linear blits. Without linear blit support for the
+        // format the texture falls back to a single level (still filtered, but distant surfaces shimmer).
+        const VkFormat format = VK_FORMAT_R8G8B8A8_SRGB;
+        uint32_t width = static_cast<uint32_t>(texWidth);
+        uint32_t height = static_cast<uint32_t>(texHeight);
+        uint32_t mipLevels = 1;
+        if (Tomulo::Image::supportsLinearBlit(device, format)) {
+            mipLevels = Tomulo::Image::fullMipChainLength(width, height);
+        } else {
+            std::cerr << "Texture " << filename << ": linear blits not supported for the format, using no mipmaps." << std::endl;
+        }
+        VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (mipLevels > 1) {
+            usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        }
+        image = new Tomulo::Image(device, width, height, format, VK_IMAGE_TILING_OPTIMAL, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_COLOR_BIT, mipLevels);
         image->transitionLayout(commandpool, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         image->copyFromBuffer(commandpool, stagingBuffer->getBuffer());
-        image->transitionLayout(commandpool, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (mipLevels > 1) {
+            image->generateMipmaps(commandpool);
+        } else {
+            image->transitionLayout(commandpool, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
 
         delete stagingBuffer;
         createSampler();
@@ -61,10 +81,11 @@ namespace Tomulo {
         samplerInfo.unnormalizedCoordinates = VK_FALSE;
         samplerInfo.compareEnable = VK_FALSE;
         samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
+        // Trilinear: linear within a level and linear between the two nearest levels.
         samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
         samplerInfo.mipLodBias = 0.0f;
         samplerInfo.minLod = 0.0f;
-        samplerInfo.maxLod = 0.0f;
+        samplerInfo.maxLod = static_cast<float>(image->getMipLevels());
 
         if (vkCreateSampler(device->logical(), &samplerInfo, nullptr, &sampler) != VK_SUCCESS) {
             throw std::runtime_error("Failed to create texture sampler!");

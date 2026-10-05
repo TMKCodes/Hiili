@@ -1,0 +1,36 @@
+#pragma once
+
+#include <cstdint>
+
+#include "Scene/scene.hpp"
+
+namespace Tomulo {
+    // Advances the world in fixed time steps, independent of the frame rate and of rendering.
+    // Depends only on the scene (no Vulkan or window), so a headless server can run the same
+    // simulation: call advance() with elapsed real time, or step() once per network tick.
+    class Simulation {
+        public:
+            // tickRate: steps per second. maxStepsPerFrame: limit for one advance() call so a slow
+            // frame can't snowball into ever more steps (spiral of death); excess time is dropped.
+            Simulation(Tomulo::Scene* scene, double tickRate = 60.0, int maxStepsPerFrame = 5);
+            // Adds elapsed real time and runs every step that is due. Returns the number of steps run.
+            int advance(double elapsedSeconds);
+            // Runs exactly one fixed step.
+            void step();
+            // How far real time is between the last two steps, 0..1. Renderers draw
+            // previous + (current - previous) * alpha for smooth motion at any frame rate.
+            float interpolationAlpha() const;
+            double getStepSeconds() const;
+            double getTickRate() const;
+            uint64_t getTick() const;
+            // Steps skipped by the maxStepsPerFrame guard since the start.
+            uint64_t getDroppedSteps() const;
+        private:
+            Tomulo::Scene* scene;
+            double stepSeconds;
+            int maxStepsPerFrame;
+            double accumulator = 0.0;
+            uint64_t tick = 0;
+            uint64_t droppedSteps = 0;
+    };
+}

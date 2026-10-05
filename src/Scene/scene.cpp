@@ -1,12 +1,7 @@
 #include "scene.hpp"
 
-#include <stdexcept>
-
 namespace Tomulo {
     Tomulo::GameObject& Scene::addObject(const std::string& name, Tomulo::Model* model, Tomulo::Material* material, Tomulo::Transform transform) {
-        if (model == nullptr || material == nullptr) {
-            throw std::invalid_argument("Scene object " + name + " needs a model and a material!");
-        }
         objects.emplace_back(name, model, material, transform);
         return objects.back();
     }
@@ -20,6 +15,7 @@ namespace Tomulo {
     }
     void Scene::update(float deltaTime) {
         for (auto& object : objects) {
+            object.previous = object.transform;
             object.update(deltaTime);
         }
     }

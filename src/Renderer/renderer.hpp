@@ -35,7 +35,8 @@ namespace Tomulo {
             ~Renderer();
             void printExtensions();
             bool shouldClose();
-            void drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene);
+            // alpha: interpolation between the previous and current simulation step, see Simulation.
+            void drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene, float alpha);
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();
