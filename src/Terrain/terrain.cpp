@@ -166,7 +166,7 @@ namespace Tomulo {
             }
         }
 
-        // --- Dungeons: a sloping entrance tunnel, then up to 3 x 3 rooms joined by corridors, 16 m under the
+        // --- Dungeons: a sloping entrance tunnel, then up to 5 x 5 rooms joined by corridors, 16 m under the
         // ground. Every cell of 256 m has one with a chance of 35 %. Everything is boxes (and one ramp) in
         // millimeters, so it is cheap to test a voxel against them. ---
         namespace {
@@ -175,6 +175,7 @@ namespace Tomulo {
             constexpr int32_t RampLengthMm = 40000;
             constexpr int32_t RampHeadroomMm = 3500;
             constexpr int32_t CorridorHeightMm = 3500;
+            constexpr int Rooms = 5;
         }
         struct Shape {
             // The box, half open, in millimeters.
@@ -228,29 +229,29 @@ namespace Tomulo {
                 ramp.dz = dz;
                 ramp.rampFloor = surface;
                 const int32_t entryEnd = RampLengthMm;
-                auto centerU = [&](int i) { return entryEnd + 8000 + i * 22000; };
-                auto centerV = [&](int j) { return (j - 1) * 22000; };
-                bool exists[3][3];
-                int32_t halfU[3][3], halfV[3][3], height[3][3];
-                for (int i = 0; i < 3; i++) {
-                    for (int j = 0; j < 3; j++) {
-                        exists[i][j] = (j == 1 && i < 2) || rnd(10 + i, 10 + j) % 100 < 75;
-                        halfU[i][j] = 4000 + static_cast<int32_t>(rnd(20 + i, 20 + j) % 5) * 1000;
-                        halfV[i][j] = 4000 + static_cast<int32_t>(rnd(30 + i, 30 + j) % 5) * 1000;
-                        height[i][j] = 4000 + static_cast<int32_t>(rnd(40 + i, 40 + j) % 4) * 1000;
+                auto centerU = [&](int i) { return entryEnd + 10000 + i * 30000; };
+                auto centerV = [&](int j) { return (j - 2) * 30000; };
+                bool exists[Rooms][Rooms];
+                int32_t halfU[Rooms][Rooms], halfV[Rooms][Rooms], height[Rooms][Rooms];
+                for (int i = 0; i < Rooms; i++) {
+                    for (int j = 0; j < Rooms; j++) {
+                        exists[i][j] = j == 2 || rnd(10 + i, 10 + j) % 100 < 75;
+                        halfU[i][j] = 4000 + static_cast<int32_t>(rnd(20 + i, 20 + j) % 8) * 1000;
+                        halfV[i][j] = 4000 + static_cast<int32_t>(rnd(30 + i, 30 + j) % 8) * 1000;
+                        height[i][j] = 4000 + static_cast<int32_t>(rnd(40 + i, 40 + j) % 5) * 1000;
                     }
                 }
                 // The way in from the end of the entrance to the first room.
                 box(entryEnd - 1000, centerU(0), -1500, 1500, floorY, floorY + CorridorHeightMm, ShapeAir);
-                for (int i = 0; i < 3; i++) {
-                    for (int j = 0; j < 3; j++) {
+                for (int i = 0; i < Rooms; i++) {
+                    for (int j = 0; j < Rooms; j++) {
                         if (!exists[i][j]) {
                             continue;
                         }
                         const int32_t cu = centerU(i), cv = centerV(j);
                         box(cu - halfU[i][j], cu + halfU[i][j], cv - halfV[i][j], cv + halfV[i][j], floorY, floorY + height[i][j], ShapeAir);
                         // Pillars in the bigger rooms.
-                        if (halfU[i][j] >= 6000 && halfV[i][j] >= 6000 && rnd(50 + i, 50 + j) % 2 == 0 && !(i == 0 && j == 1)) {
+                        if (halfU[i][j] >= 6000 && halfV[i][j] >= 6000 && rnd(50 + i, 50 + j) % 2 == 0 && !(i == 0 && j == 2)) {
                             for (int sign = 0; sign < 4; sign++) {
                                 int32_t pu = cu + ((sign & 1) ? 1 : -1) * (halfU[i][j] / 2);
                                 int32_t pv = cv + ((sign & 2) ? 1 : -1) * (halfV[i][j] / 2);
@@ -258,10 +259,10 @@ namespace Tomulo {
                             }
                         }
                         // Corridors on to the next rooms (the row of the entrance always).
-                        if (i + 1 < 3 && exists[i + 1][j] && (j == 1 || rnd(60 + i, 60 + j) % 100 < 70)) {
+                        if (i + 1 < Rooms && exists[i + 1][j] && (j == 2 || rnd(60 + i, 60 + j) % 100 < 70)) {
                             box(cu, centerU(i + 1), cv - 1500, cv + 1500, floorY, floorY + CorridorHeightMm, ShapeAir);
                         }
-                        if (j + 1 < 3 && exists[i][j + 1] && rnd(70 + i, 70 + j) % 100 < 70) {
+                        if (j + 1 < Rooms && exists[i][j + 1] && rnd(70 + i, 70 + j) % 100 < 70) {
                             box(cu - 1500, cu + 1500, cv, centerV(j + 1), floorY, floorY + CorridorHeightMm, ShapeAir);
                         }
                     }
