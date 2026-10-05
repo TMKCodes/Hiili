@@ -1583,7 +1583,11 @@ namespace Tomulo {
             float glyphHeight = glyphWidth * (32.0f / 24.0f);
             float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
             float margin = 2.0f * halfHeight * 0.025f;
+            // The player's own position (the camera orbits around it in third person).
             glm::vec3 position = camera->getPosition();
+            if (const Tomulo::GameObject* player = ownPlayerObject()) {
+                position = player->transform.position;
+            }
             std::ostringstream text;
             text << "X " << std::lround(std::floor(position.x)) << "  Z " << std::lround(std::floor(position.z));
             // The way to the nearest dungeon entrance (X is east, Z south).
