@@ -20,6 +20,10 @@ const float fogEnd = 165.0;
 
 void main() {
     vec4 albedo = texture(texSampler, fragTexCoord) * vec4(fragColor, 1.0);
+    // Fully transparent texels (the background of names in the world) draw nothing, not even depth.
+    if (albedo.a < 0.1) {
+        discard;
+    }
     // Simple directional light. Models without normals are drawn unlit.
     float lighting = 1.0;
     vec3 color;

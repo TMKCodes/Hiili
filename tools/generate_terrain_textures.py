@@ -179,6 +179,55 @@ FONT = {
 }
 
 
+def write_png_rgba(path, px):
+    height, width = len(px), len(px[0])
+    raw = b"".join(b"\x00" + bytes(c for p in row for c in p) for row in px)
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(raw, 9)))
+        f.write(chunk(b"IEND", b""))
+
+
+def name_font_strip():
+    """The same font for names floating in the world: light letters with a dark outline on a transparent background."""
+    cell_w, cell_h, scale, ox0, oy0 = 24, 32, 4, 2, 2
+    clear = (0, 0, 0, 0)
+    outline = (20, 22, 28, 255)
+    on = (250, 244, 214, 255)
+    width = cell_w * len(FONT_CHARS)
+    mask = [[False] * width for _ in range(cell_h)]
+    for i, ch in enumerate(FONT_CHARS):
+        rows = FONT.get(ch)
+        if rows is None:
+            continue
+        for gy, row in enumerate(rows):
+            for gx, bit in enumerate(row):
+                if bit != "#":
+                    continue
+                for y in range(scale):
+                    for x in range(scale):
+                        mask[oy0 + gy * scale + y][i * cell_w + ox0 + gx * scale + x] = True
+    px = [[clear] * width for _ in range(cell_h)]
+    for y in range(cell_h):
+        for x in range(width):
+            if mask[y][x]:
+                px[y][x] = on
+                continue
+            # Within 2 pixels of a letter pixel (inside the same cell): outline.
+            for dy in range(-1, 2):
+                for dx in range(-1, 2):
+                    yy, xx = y + dy, x + dx
+                    if 0 <= yy < cell_h and 0 <= xx < width and mask[yy][xx] and xx // cell_w == x // cell_w:
+                        px[y][x] = outline
+    return px
+
+
 def font_strip():
     cell_w, cell_h, scale, ox0, oy0 = 24, 32, 4, 2, 2
     background = (20, 22, 28)
@@ -207,7 +256,8 @@ def main():
     write_png(os.path.join(out, "mat_rock.png"), swatch(rng, (140, 140, 146), 60))
     write_png(os.path.join(out, "hud_digits.png"), digits())
     write_png(os.path.join(out, "hud_font.png"), font_strip())
-    print("Wrote terrain.png, mat_soil.png, mat_clay.png, mat_rock.png, hud_digits.png, hud_font.png to", out)
+    write_png_rgba(os.path.join(out, "hud_font_name.png"), name_font_strip())
+    print("Wrote terrain.png, mat_soil.png, mat_clay.png, mat_rock.png, hud_digits.png, hud_font.png, hud_font_name.png to", out)
 
 
 if __name__ == "__main__":
