@@ -2088,7 +2088,14 @@ namespace Tomulo {
                     if (!full && v.fill < 40) {
                         continue;
                     }
-                    top = OriginY + (static_cast<float>(y + dy) + (full ? 1.0f : static_cast<float>(v.fill) / FullFill)) * VoxelSize;
+                    // Water on ground that only partly fills the voxel under it lies on that ground, not up in the air at the
+                    // bottom of its own voxel.
+                    float base = OriginY + static_cast<float>(y + dy) * VoxelSize;
+                    Voxel under = field.getRaw(x, y + dy - 1, z);
+                    if (under.material != Water && under.fill > 0 && under.fill < FullFill) {
+                        base -= (1.0f - static_cast<float>(under.fill) / FullFill) * VoxelSize;
+                    }
+                    top = base + (full ? 1.0f : static_cast<float>(v.fill) / FullFill) * VoxelSize;
                     return true;
                 }
                 return false;
