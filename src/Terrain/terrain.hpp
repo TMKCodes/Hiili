@@ -183,6 +183,8 @@ namespace Tomulo {
                 // The generated ground (before edits) of a column of voxels, in millimeters: the surface and the
                 // top of the rock under it. False outside the grid.
                 bool columnAt(int x, int z, int32_t& surfaceMm, int32_t& rockMm) const;
+                // The entrance of the dungeon nearest to (x, z), in meters; false if none is within about 800 m.
+                bool nearestDungeon(float x, float z, float& entranceX, float& entranceZ) const;
 
                 // Trees that fell (see Terrain/trees.hpp), by Trees::keyOf. Part of the terrain's state: saved
                 // with it, dropped by generate().

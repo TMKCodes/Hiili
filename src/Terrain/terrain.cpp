@@ -538,6 +538,35 @@ namespace Tomulo {
             return true;
         }
 
+        bool Field::nearestDungeon(float x, float z, float& entranceX, float& entranceZ) const {
+            const int32_t cellX = floorDiv(static_cast<int32_t>(std::floor(x * 1000.0f)), DungeonCellMm);
+            const int32_t cellZ = floorDiv(static_cast<int32_t>(std::floor(z * 1000.0f)), DungeonCellMm);
+            bool any = false;
+            float best = 0.0f;
+            for (int32_t cz = cellZ - 3; cz <= cellZ + 3; cz++) {
+                for (int32_t cx = cellX - 3; cx <= cellX + 3; cx++) {
+                    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+                    auto found = dungeons.find(key);
+                    if (found == dungeons.end()) {
+                        found = dungeons.emplace(key, buildDungeon(cx, cz, seed)).first;
+                    }
+                    if (!found->second) {
+                        continue;
+                    }
+                    const Shape& ramp = found->second->shapes.front();
+                    const float ex = static_cast<float>(ramp.rx) * 0.001f, ez = static_cast<float>(ramp.rz) * 0.001f;
+                    const float distance = (ex - x) * (ex - x) + (ez - z) * (ez - z);
+                    if (!any || distance < best) {
+                        any = true;
+                        best = distance;
+                        entranceX = ex;
+                        entranceZ = ez;
+                    }
+                }
+            }
+            return any;
+        }
+
         Voxel Field::generated(int x, int y, int z) const {
             if (y == 0) {
                 // Bedrock, can't be dug.

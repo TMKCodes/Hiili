@@ -36,7 +36,7 @@ namespace Tomulo {
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 40;
-    static const size_t HudCoordGlyphs = 24;
+    static const size_t HudCoordGlyphs = 40;
 
     // Seconds on the wall clock: offline, trees grow while the game is closed too.
     static double unixSeconds() {
@@ -1586,6 +1586,14 @@ namespace Tomulo {
             glm::vec3 position = camera->getPosition();
             std::ostringstream text;
             text << "X " << std::lround(std::floor(position.x)) << "  Z " << std::lround(std::floor(position.z));
+            // The way to the nearest dungeon entrance (X is east, Z south).
+            float entranceX = 0.0f, entranceZ = 0.0f;
+            if (terrain.nearestDungeon(position.x, position.z, entranceX, entranceZ)) {
+                float east = entranceX - position.x, south = entranceZ - position.z;
+                static const char* const names[8] = {"E", "SE", "S", "SW", "W", "NW", "N", "NE"};
+                int sector = static_cast<int>(std::lround(std::atan2(south, east) / (3.14159265f / 4.0f))) & 7;
+                text << "  DUNGEON " << std::lround(std::sqrt(east * east + south * south)) << " M " << names[sector];
+            }
             std::string line = text.str();
             size_t length = std::min(line.size(), coordGlyphIds.size());
             glm::vec3 topRight = camera->getPosition() + front * distance + up * (halfHeight - margin - glyphHeight * 0.5f) + right * (halfWidth - margin);
