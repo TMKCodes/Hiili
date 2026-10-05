@@ -91,6 +91,15 @@ Builds with CMake on Linux and on Windows (MinGW).
     ```
    The normal build (step 3 or 4) builds both `TerraForge` and `TerraForgeServer`.
 
+6. Scripts:
+    - `terraforge-server-linux.sh`: builds the server alone (as in step 5) and runs it, with the world and the
+      accounts kept in `server-data/` (`--data DIR` to choose). Other options go to the server, e.g.
+      `./terraforge-server-linux.sh --port 7800`; `--skip-build` runs the last build. Ctrl+C stops and saves.
+    - `package-windows-client.ps1`: builds the Windows client in `build-dist\` (a game running from `build\` is
+      left alone) and zips it with its shaders, textures and models to `dist\TerraForge-<version>-windows.zip`
+      to give to players (it needs only a Vulkan capable graphics driver). `-Server host:port` fills in the
+      server on the login screen.
+
 Always run the engine from `build/`. Shaders, textures and models are loaded relative to the working
 directory, and the build copies `textures/` and `models/` there. Re-run `cmake` after adding new
 source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation layers.
