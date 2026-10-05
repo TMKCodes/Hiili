@@ -571,7 +571,9 @@ namespace Tomulo {
                         continue;
                     }
                     for (const Shape& shape : found->second->shapes) {
-                        if (shape.x1 <= tileX0 || shape.x0 >= tileX1 || shape.z1 <= tileZ0 || shape.z0 >= tileZ1) {
+                        // One voxel around the tile too: the mesh of a chunk reads the voxels next to it, so a dungeon wall
+                        // just outside the tile still gives the chunk a surface.
+                        if (shape.x1 <= tileX0 - VoxelMm || shape.x0 >= tileX1 + VoxelMm || shape.z1 <= tileZ0 - VoxelMm || shape.z0 >= tileZ1 + VoxelMm) {
                             continue;
                         }
                         if (tile.shapes.empty()) {
