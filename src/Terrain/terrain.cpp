@@ -1109,6 +1109,19 @@ namespace Tomulo {
                 }
             }
         }
+        void Field::seedLake() {
+            const float level = lakeLevel();
+            for (const VoxelChange& change : modified()) {
+                if (change.fill != 0) {
+                    continue;
+                }
+                int x, y, z;
+                coords(change.index, x, y, z);
+                if (OriginY + static_cast<float>(y) * VoxelSize < level) {
+                    lakeSeeds.push_back(change.index);
+                }
+            }
+        }
         // The lake runs into the holes dug next to it (and into holes next to those): a dug out voxel below the level of the
         // lake with the lake or water beside it becomes water, and so do its neighbours in turn.
         bool Field::lakeFeed(size_t budget, Edit& edit) {
@@ -2069,6 +2082,11 @@ namespace Tomulo {
                         if (voxel.material != Water || voxel.fill == 0) {
                             continue;
                         }
+                        const float lakeTop = field.waterLevelAt(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize);
+                        // In a lake column the lake is there already: no second layer of water.
+                        if (lakeTop > -1.0e8f && OriginY + static_cast<float>(y + 1) * VoxelSize <= lakeTop + 0.03f) {
+                            continue;
+                        }
                         const float x0 = OriginX + static_cast<float>(x) * VoxelSize, x1 = x0 + VoxelSize;
                         const float z0 = OriginZ + static_cast<float>(z) * VoxelSize, z1 = z0 + VoxelSize;
                         const float y0 = OriginY + static_cast<float>(y) * VoxelSize;
@@ -2078,7 +2096,11 @@ namespace Tomulo {
                         if (!covered && voxel.fill < 40) {
                             continue;
                         }
-                        const float y1 = y0 + (covered ? 1.0f : static_cast<float>(voxel.fill) / FullFill) * VoxelSize;
+                        float y1 = y0 + (covered ? 1.0f : static_cast<float>(voxel.fill) / FullFill) * VoxelSize;
+                        // A little under the sheet of the lake where they meet (no flicker between the two).
+                        if (!covered && std::fabs(y1 - field.lakeLevel()) < 0.03f) {
+                            y1 = field.lakeLevel() - 0.03f;
+                        }
                         // Counter clockwise seen from outside (see Primitives::plane).
                         if (!covered) {
                             face({x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}, {0.0f, 1.0f, 0.0f});

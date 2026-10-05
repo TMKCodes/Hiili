@@ -354,6 +354,11 @@ namespace Tomulo {
                 // Voxels that were dug out below the lake level: the lake runs into them when they are connected to it.
                 std::deque<VoxelIndex> lakeSeeds;
                 bool lakeFeed(size_t budget, Edit& edit);
+            public:
+                // Every hole dug out below the level of the lake is looked at again by the lake (after loading a terrain file, and
+                // when the lake has risen).
+                void seedLake();
+            private:
                 std::unordered_set<VoxelIndex> waterQueued;
                 void wakeWater(VoxelIndex index);
                 // Puts the water voxels at and around index in the queue (something next to them changed).

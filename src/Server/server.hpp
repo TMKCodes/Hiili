@@ -121,6 +121,7 @@ namespace Tomulo {
             float weatherTimer = 900.0f;
             // The water flow takes a step a few times a second only.
             float flowClock = 0.0f;
+            float seededLake = -2.0f;
             int sentRain = 0;
             float sentLake = -2.0f;
             void updateWeather(float deltaTime);

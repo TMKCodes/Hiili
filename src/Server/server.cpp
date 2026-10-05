@@ -90,6 +90,8 @@ namespace {
             std::cout << "[server] terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
             terrain.setWaterFlow(true);
             terrain.wakeAllWater();
+            // The holes dug before are filled by the lake as well.
+            terrain.seedLake();
             // Trees whose ground was dug away before they could fall are gone.
             size_t fallen = Terrain::Trees::fellInEditedGround(terrain);
             if (fallen > 0) {
@@ -673,6 +675,11 @@ namespace {
         }
         level = std::clamp(level, -3.2f, -0.9f);
         terrain.setLakeLevel(level);
+        // When the lake has come up 10 cm, the holes it reaches now fill.
+        if (level > seededLake + 0.1f) {
+            seededLake = level;
+            terrain.seedLake();
+        }
         const int rainByte = static_cast<int>(std::lround(rain * 255.0f));
         if (std::abs(rainByte - sentRain) >= 6 || (rainByte != sentRain && (rainByte == 0 || rainByte == 255)) || std::abs(terrain.lakeLevel() - sentLake) >= 0.05f) {
             sendWeather(nullptr);

@@ -150,6 +150,29 @@ vec2 waveSlope(vec2 p, float t) {
     return slope;
 }
 
+// Raindrops landing on the water: rings that spread from random points and die away. Returns the slope they add (xy) and
+// how bright their crests are (z). Only where it rains, as many as it rains hard.
+vec3 rainRipples(vec2 p, float t, float rain) {
+    vec3 result = vec3(0.0);
+    if (rain <= 0.01) {
+        return result;
+    }
+    for (int k = 0; k < 3; k++) {
+        vec2 q = p * (0.8 + 0.45 * float(k)) + vec2(17.3 * float(k), 5.1 * float(k));
+        vec2 id = floor(q);
+        vec2 f = fract(q) - 0.5;
+        float h = hash31(vec3(id, float(k)));
+        float on = step(hash31(vec3(id, float(k) + 9.0)), rain * 0.9);
+        float age = fract(t * (0.7 + 0.5 * h) + h * 7.0);
+        float r = length(f);
+        float radius = age * 0.48;
+        float ring = exp(-pow((r - radius) * 16.0, 2.0)) * (1.0 - age) * on;
+        result.xy += normalize(f + vec2(1e-4)) * ring * 0.6;
+        result.z += ring;
+    }
+    return result;
+}
+
 void main() {
     vec4 albedo = texture(texSampler, fragTexCoord) * vec4(fragColor, 1.0);
     // Fully transparent texels (the background of names in the world) draw nothing, not even depth.
@@ -182,7 +205,9 @@ void main() {
     // sky and the sun, and the dark deep underneath.
     if (fragColor.g > 1.5) {
         vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
-        vec2 slope = waveSlope(fragWorld.xz, ubo.water.x);
+        // The storm makes the waves choppier, and every drop makes a ring.
+        vec3 ripples = rainRipples(fragWorld.xz, ubo.water.x, ubo.water.z);
+        vec2 slope = waveSlope(fragWorld.xz, ubo.water.x) * (1.0 + 1.3 * ubo.water.z) + ripples.xy;
         vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
         float day = dayFactor(sunDirection.y);
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, toCamera), 0.0), 4.0);
@@ -193,6 +218,7 @@ void main() {
         vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
         float glint = pow(max(dot(reflect(-lightDirection, n), toCamera), 0.0), 90.0) * smoothstep(0.0, 0.15, lightDirection.y);
         water += vec3(1.0, 0.9, 0.7) * glint * (sunDirection.y > -0.03 ? 1.0 : 0.15) * (1.0 - ubo.water.z);
+        water += vec3(0.55, 0.62, 0.7) * clamp(ripples.z, 0.0, 1.0) * 0.5 * mix(0.15, 1.0, day);
         water = mix(water, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
         float alpha = mix(0.62, 0.96, clamp(fresnel * 1.3, 0.0, 1.0));
         outColor = vec4(water, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
