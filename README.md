@@ -112,8 +112,8 @@ offline simulation rate in Hz (default 20; online the server's rate is used), e.
 Online (see Multiplayer) the camera follows your player and W/A/S/D walk it, relative to where the
 camera looks; Space jumps (about 1.2 m, when you stand on the ground) and you fall with gravity, e.g.
 into a hole you dug. Hold the right mouse button to look around, V switches between third and first person
-(your own body is hidden in first person), F toggles the free fly camera (your player stands still)
-and Ctrl + mouse wheel zooms the third person camera.
+(your own body is hidden in first person) and Ctrl + mouse wheel zooms the third person camera. Offline,
+there is no player and the camera flies freely.
 
 ## Hotbar and building
 

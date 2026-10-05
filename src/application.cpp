@@ -229,7 +229,7 @@ namespace Tomulo {
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
         if (net) {
-            std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, F: fly camera." << std::endl;
+            std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person." << std::endl;
         } else {
             std::cout << "Fly camera. WASD/Space/Ctrl: move, hold right mouse button: look around." << std::endl;
         }
@@ -260,13 +260,8 @@ namespace Tomulo {
                 processWorldEvents();
                 reconcile();
             }
-            // F: fly camera on/off. V: first/third person. Only with a player, i.e. online.
-            bool flyPressed = cameraController->keyPressed(GLFW_KEY_F);
+            // V: first/third person. Only with a player, i.e. online (offline there is only the fly camera).
             bool viewPressed = cameraController->keyPressed(GLFW_KEY_V);
-            if (net && flyPressed) {
-                cameraMode = cameraMode == CameraMode::Fly ? playerCameraMode : CameraMode::Fly;
-                std::cout << (cameraMode == CameraMode::Fly ? "Camera: fly (player stands still)" : "Camera: back to the player") << std::endl;
-            }
             if (net && viewPressed && cameraMode != CameraMode::Fly) {
                 cameraMode = cameraMode == CameraMode::ThirdPerson ? CameraMode::FirstPerson : CameraMode::ThirdPerson;
                 playerCameraMode = cameraMode;

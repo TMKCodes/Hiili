@@ -68,7 +68,7 @@ namespace Tomulo {
             void run();
         private:
             // ThirdPerson: orbit behind our player. FirstPerson: from our player's eyes (own body hidden).
-            // Fly: free camera, the player stands still.
+            // Fly: free camera, only used without a player (offline).
             enum class CameraMode { Fly, ThirdPerson, FirstPerson };
 
             struct PendingInput {
