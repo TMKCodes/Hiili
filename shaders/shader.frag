@@ -201,18 +201,46 @@ void main() {
         return;
     }
     vec3 sunDirection = normalize(ubo.sun.xyz);
-    // The water sheet marks itself with a vertex colour green above 1: a tilted, moving surface that shows the
-    // sky and the sun, and the dark deep underneath.
+    // The water marks itself with a vertex colour green above 1. The top is a moving surface that shows the
+    // sky and the sun. A side (blue above 0) is the body of the column, lit by its real normal.
     if (fragColor.g > 1.5) {
+        float day = dayFactor(sunDirection.y);
+        vec3 deep = mix(vec3(0.004, 0.015, 0.03), vec3(0.03, 0.17, 0.23), day);
+        // A fall (blue above 1.5): a soft strand with the light on its real face, not a mirror and not a hard square.
+        // A lone strand (blue near 2) fades out at the edges. A tall bank (blue near 1.7) stays opaque enough
+        // that the cells of one sheet still meet.
+        if (fragColor.b > 1.5 && fragColor.b < 2.5) {
+            float across = smoothstep(0.0, 0.28, fragTexCoord.x) * smoothstep(0.0, 0.28, 1.0 - fragTexCoord.x);
+            float alpha = mix(fragColor.b > 1.85 ? 0.0 : 0.5, 0.75, across);
+            float streak = 0.84 + 0.16 * sin(fragWorld.y * 20.0 - ubo.water.x * 7.0);
+            vec3 n = dot(fragNormal, fragNormal) > 0.0001 ? normalize(fragNormal) : vec3(0.0, 0.0, 1.0);
+            vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
+            float light = 0.55 + 0.45 * abs(dot(n, lightDirection));
+            vec3 body = deep * light * 1.9 * streak;
+            body = mix(body, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
+            if (alpha < 0.03) {
+                discard;
+            }
+            outColor = vec4(body, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
+            return;
+        }
+        if (fragColor.b > 0.5 && dot(fragNormal, fragNormal) > 0.0001) {
+            vec3 n = normalize(fragNormal);
+            vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
+            float light = 0.5 + 0.5 * max(dot(n, lightDirection), 0.0);
+            vec3 body = deep * light * 1.6;
+            body = mix(body, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
+            float alpha = 0.8;
+            outColor = vec4(body, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
+            return;
+        }
         vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
         // The storm makes the waves choppier, and every drop makes a ring.
         vec3 ripples = rainRipples(fragWorld.xz, ubo.water.x, ubo.water.z);
         vec2 slope = waveSlope(fragWorld.xz, ubo.water.x) * (1.0 + 1.3 * ubo.water.z) + ripples.xy;
         vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
-        float day = dayFactor(sunDirection.y);
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, toCamera), 0.0), 4.0);
         vec3 reflected = skyColor(reflect(-toCamera, n), vec3(0.2, 0.4, 0.9));
-        vec3 deep = mix(vec3(0.004, 0.015, 0.03), vec3(0.03, 0.17, 0.23), day);
         vec3 water = mix(deep, reflected, clamp(fresnel * 1.2, 0.0, 1.0));
         // The glint of the sun (or the moon) on the waves.
         vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;

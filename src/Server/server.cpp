@@ -513,8 +513,7 @@ namespace {
             slumpEdits++;
         }
         updateWeather(deltaTime);
-        // Poured water runs downhill and spreads.
-        // (A few steps a second: water spreads at a walking pace, not instantly.)
+        // Poured water runs downhill, one cell per step.
         flowClock += deltaTime;
         if (flowClock >= Terrain::FlowInterval) {
             flowClock = 0.0f;

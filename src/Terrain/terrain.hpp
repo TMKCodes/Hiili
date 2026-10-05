@@ -80,12 +80,20 @@ namespace Tomulo {
         constexpr double PickaxeSeconds = 0.3;
         constexpr double PlaceSeconds = 0.15;
         // Water voxels the flow looks at per simulation step.
-        constexpr size_t FlowBudget = 600;
-        // Seconds between two steps of the flow.
-        constexpr float FlowInterval = 0.3f;
-        // Water spreads sideways only to a neighbour at least this many units (of 255 to a voxel) lower: a puddle
-        // keeps a film of about that depth instead of spreading forever.
-        constexpr int FlowSlack = 64;
+        constexpr size_t FlowBudget = 6000;
+        // Seconds between steps. A step carries a voxel one cell downhill.
+        constexpr float FlowInterval = 0.4f;
+        // On flat ground, water stays once its surface is within this many units (of 255) of a neighbour:
+        // a pool is level to within about a centimetre.
+        constexpr int FlowSlack = 2;
+        // Water on the level does not spread into a neighbour if that would leave either of the two thinner than this
+        // (about 10 cm): a puddle has an edge, it does not creep across the field as a film.
+        constexpr int FlowMinSpread = 48;
+        // A neighbour whose ground is lower by this many units (of 255) is downhill. Water runs that way
+        // and does not climb. One unit is enough that a shore still drains into the lake.
+        constexpr int FlowSlope = 1;
+        // Thinner than this (about 5 cm) is not drawn, and a film that thin soaks into the ground under it.
+        constexpr int WaterMinFill = 24;
         constexpr double DumpSeconds = 0.3;
         // How far the server slides an aimed point along the normal onto the surface (the surface
         // moves by up to a tool radius per dig while a request is on its way).
