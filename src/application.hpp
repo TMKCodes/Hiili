@@ -77,6 +77,8 @@ namespace Tomulo {
             // The time of day as a fraction of a day (0 midnight, 0.5 noon). The day is 20 minutes of the wall
             // clock, the same for every player.
             float dayFraction() const;
+            // Smoothed 0..1: how far under a roof the camera is (for the lighting).
+            float undergroundAmount = 0.0f;
             // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,
             // log in or register, or play offline. Sets net on success.
             void runLogin();

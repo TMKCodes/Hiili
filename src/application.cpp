@@ -392,6 +392,17 @@ namespace Tomulo {
             updateRigs(frameSeconds);
             updateHud(frameSeconds);
             renderer->setTimeOfDay(dayFraction());
+            {
+                // Is there ground over the camera? Then it is dark (the light comes in through holes only).
+                glm::vec3 hitPoint, hitNormal;
+                float hitDistance = 0.0f;
+                const glm::vec3 eye = camera->getPosition();
+                const bool roofed = terrain.raycast(eye + glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 40.0f, hitPoint, hitNormal, hitDistance);
+                const float target = roofed ? 1.0f : 0.0f;
+                const float step = static_cast<float>(std::min(frameSeconds, 0.1)) * 2.5f;
+                undergroundAmount += std::clamp(target - undergroundAmount, -step, step);
+                renderer->setUnderground(undergroundAmount);
+            }
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
             camera->setPosition(cameraPosition);
             if (!net && offlineTerrainDirty && !config.worldPath.empty()) {

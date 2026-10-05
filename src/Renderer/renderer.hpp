@@ -41,6 +41,9 @@ namespace Tomulo {
             // The time of day as a fraction of a day: 0 is midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset.
             // Moves the sun, which lights the world and paints the sky.
             void setTimeOfDay(float dayFraction);
+            // How far under a roof the camera is (0 in the open, 1 in a cave): no sky light there, only the sun
+            // through holes.
+            void setUnderground(float amount);
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();

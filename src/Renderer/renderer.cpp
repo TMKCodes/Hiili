@@ -141,11 +141,14 @@ namespace Tomulo {
     Tomulo::Assets* Renderer::getAssets() {
         return assets;
     }
+    void Renderer::setUnderground(float amount) {
+        sun.w = std::clamp(amount, 0.0f, 1.0f);
+    }
     void Renderer::setTimeOfDay(float dayFraction) {
         // The sun climbs in the east (+X), is highest at noon and sets in the west, leaning a little to the south.
         const float angle = 6.28318530718f * (dayFraction - 0.25f);
         glm::vec3 direction = glm::normalize(glm::vec3(std::cos(angle), std::sin(angle), 0.35f));
-        sun = glm::vec4(direction, 0.0f);
+        sun = glm::vec4(direction, sun.w);
     }
     void Renderer::drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene, float alpha) {
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);

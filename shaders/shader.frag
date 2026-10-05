@@ -5,6 +5,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
     mat4 proj;
     // xyz: the direction to the sun in world space (it is night when y is below 0).
+    // w: how far under a roof the camera is, 0 in the open, 1 in a cave or dungeon.
     vec4 sun;
     mat4 lightViewProj;
 } ubo;
@@ -145,13 +146,17 @@ void main() {
         // Moonlight is dimmer than the sun and goes out when the moon is under the horizon too.
         float source = sunHeight > -0.03 ? 1.0 : smoothstep(0.03, 0.2, -sunHeight);
         float diffuse = max(dot(normalize(fragNormal), lightDirection), 0.0);
-        // Shadows from things in the light's way; they fade out when the light is low (they would be streaks).
-        float shadowStrength = smoothstep(0.03, 0.2, lightDirection.y);
-        if (diffuse > 0.0 && shadowStrength > 0.0) {
-            diffuse *= mix(1.0, shadowAmount(fragShadow), shadowStrength);
+        // Shadows from things in the light's way: the ground over a dungeon keeps the sun out, a hole lets it in.
+        // The light goes out before it grazes the horizon (its shadows would be streaks).
+        diffuse *= smoothstep(0.0, 0.1, lightDirection.y);
+        if (diffuse > 0.0) {
+            diffuse *= shadowAmount(fragShadow);
         }
+        // Under a roof the sky gives no ambient light either: caves are dark.
+        float roofed = ubo.sun.w;
+        ambient *= mix(1.0, 0.12, roofed);
         vec3 lighting = ambient + light * diffuse * source;
-        vec3 fogColor = horizonColor(sunHeight);
+        vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.08, roofed);
         color = mix(albedo.rgb * lighting, fogColor, smoothstep(fogStart, fogEnd, fragDistance));
     } else {
         color = albedo.rgb;
