@@ -46,5 +46,8 @@ namespace Tomulo {
             static void pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Wooden handle, a metal head with the blade pointing to +X.
             static void axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17); with water in
+            // it when full.
+            static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool full);
     };
 }

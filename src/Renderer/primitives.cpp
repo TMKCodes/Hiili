@@ -225,6 +225,65 @@ namespace Tomulo {
             addBox(vertices, indices, {0.057f * side, -0.165f, -0.004f}, {0.012f, 0.08f, 0.02f}, MetalUV);
         }
     }
+    void Primitives::bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool full) {
+        vertices.clear();
+        indices.clear();
+        // Twelve staves around, a little wider at the top, standing on a bottom; two metal bands; a handle that arches
+        // from the two ears over the middle.
+        const float pi = 3.14159265f;
+        const int staves = 12;
+        const float bottom = -0.19f;
+        const float top = 0.0f;
+        for (int i = 0; i < staves; i++) {
+            const float angle = 2.0f * pi * (static_cast<float>(i) + 0.5f) / static_cast<float>(staves);
+            for (int part = 0; part < 2; part++) {
+                // Two pieces per stave, the upper one further out: the bucket widens towards the top.
+                const float y0 = part == 0 ? bottom : (bottom + top) * 0.5f;
+                const float y1 = part == 0 ? (bottom + top) * 0.5f : top;
+                const float radius = part == 0 ? 0.085f : 0.095f;
+                const glm::vec3 center(std::cos(angle) * radius, (y0 + y1) * 0.5f, std::sin(angle) * radius);
+                const size_t first = vertices.size();
+                addBox(vertices, indices, center, {0.014f, y1 - y0, 0.047f}, WoodUV, nullptr, 0.1f, glm::vec3(i % 2 == 0 ? 1.0f : 0.86f));
+                // Turn the stave to face out.
+                const float c = std::cos(angle), s = std::sin(angle);
+                for (size_t v = first; v < vertices.size(); v++) {
+                    glm::vec3 p = vertices[v].pos - center;
+                    vertices[v].pos = center + glm::vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+                    glm::vec3 n = vertices[v].normal;
+                    vertices[v].normal = glm::vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
+                }
+            }
+        }
+        addBox(vertices, indices, {0.0f, bottom + 0.008f, 0.0f}, {0.15f, 0.016f, 0.15f}, WoodUV, nullptr, 0.1f, glm::vec3(0.8f));
+        for (float y : {bottom + 0.035f, top - 0.03f}) {
+            const float radius = y < (bottom + top) * 0.5f ? 0.093f : 0.103f;
+            for (int i = 0; i < staves; i++) {
+                const float angle = 2.0f * pi * (static_cast<float>(i) + 0.5f) / static_cast<float>(staves);
+                const glm::vec3 center(std::cos(angle) * radius, y, std::sin(angle) * radius);
+                const size_t first = vertices.size();
+                addBox(vertices, indices, center, {0.006f, 0.018f, 0.056f}, MetalUV);
+                const float c = std::cos(angle), s = std::sin(angle);
+                for (size_t v = first; v < vertices.size(); v++) {
+                    glm::vec3 p = vertices[v].pos - center;
+                    vertices[v].pos = center + glm::vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+                    glm::vec3 n = vertices[v].normal;
+                    vertices[v].normal = glm::vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
+                }
+            }
+        }
+        // Ears and the handle: up from each side, then across the top.
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {0.104f * side, top - 0.02f, 0.0f}, {0.012f, 0.03f, 0.02f}, MetalUV);
+            addBox(vertices, indices, {0.1f * side, top + 0.06f, 0.0f}, {0.008f, 0.13f, 0.008f}, MetalUV);
+            addBox(vertices, indices, {0.07f * side, top + 0.14f, 0.0f}, {0.06f, 0.008f, 0.008f}, MetalUV);
+            addBox(vertices, indices, {0.085f * side, top + 0.127f, 0.0f}, {0.012f, 0.03f, 0.008f}, MetalUV);
+        }
+        addBox(vertices, indices, {0.0f, top + 0.15f, 0.0f}, {0.09f, 0.022f, 0.022f}, WoodUV);
+        if (full) {
+            // The water a little under the rim (the items texture's metal, tinted blue).
+            addBox(vertices, indices, {0.0f, top - 0.035f, 0.0f}, {0.17f, 0.01f, 0.17f}, MetalUV, nullptr, 0.1f, glm::vec3(0.25f, 0.5f, 0.95f));
+        }
+    }
     void Primitives::axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

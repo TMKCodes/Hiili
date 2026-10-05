@@ -19,6 +19,8 @@ namespace Tomulo {
     static const char* ShovelModel = "primitive:shovel";
     static const char* PickaxeModel = "primitive:pickaxe";
     static const char* AxeModel = "primitive:axe";
+    static const char* BucketModel = "primitive:bucket";
+    static const char* FullBucketModel = "primitive:bucket_full";
     // The carried-wood counter on the HUD (the others show Terrain::Material numbers).
     static const uint8_t WoodCounter = 200;
     static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
@@ -53,6 +55,11 @@ namespace Tomulo {
         }
     }
 
+    // The terrain tool an item works with (shovel for anything else).
+    static Tomulo::Terrain::Tool terrainTool(const Tomulo::Items::Item& item) {
+        return item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::Tool::Pickaxe
+             : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::Tool::Shovel;
+    }
     static Tomulo::Sfx digSound(uint8_t material) {
         if (material == Tomulo::Terrain::Clay) return Tomulo::Sfx::DigClay;
         if (material == Tomulo::Terrain::Rock) return Tomulo::Sfx::DigRock;
@@ -258,7 +265,8 @@ namespace Tomulo {
             Tomulo::Primitives::skyDome(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        if (name == HudQuadModel || name == HandModel || name == HammerModel || name == ShovelModel || name == PickaxeModel || name == AxeModel) {
+        if (name == HudQuadModel || name == HandModel || name == HammerModel || name == ShovelModel || name == PickaxeModel || name == AxeModel
+            || name == BucketModel || name == FullBucketModel) {
             // Generated meshes are cached by name, so this builds each one once.
             if (name == HudQuadModel) {
                 Tomulo::Primitives::flatQuad(vertices, indices);
@@ -270,6 +278,8 @@ namespace Tomulo {
                 Tomulo::Primitives::axe(vertices, indices);
             } else if (name == ShovelModel) {
                 Tomulo::Primitives::shovel(vertices, indices);
+            } else if (name == BucketModel || name == FullBucketModel) {
+                Tomulo::Primitives::bucket(vertices, indices, name == FullBucketModel);
             } else {
                 Tomulo::Primitives::pickaxe(vertices, indices);
             }
@@ -318,7 +328,7 @@ namespace Tomulo {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
         }
         std::cout << "). Left click: place / use, right click: pick up (hand) or knock down (hammer), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation." << std::endl;
-        std::cout << "Shovel: hold left button to dig soil and clay, right click (or hold the right button still) puts the chosen material back. Pickaxe: hold left button to break rock (or anything). Tab picks which carried material right click and G put down (with either tool), Z / C make the G pile smaller / larger. You carry up to "
+        std::cout << "Shovel: hold left button to dig soil and clay, right click (or hold the right button still) puts the chosen material back. Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water, right click (or G) pours it. Tab picks which carried material right click and G put down (with the shovel or the pickaxe), Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
         while(!renderer->shouldClose()) {
@@ -1179,7 +1189,7 @@ namespace Tomulo {
         glm::vec3 origin, direction;
         Tomulo::Building::RayHit hit;
         bool aiming = aimRay(origin, direction);
-        bool hasHit = aiming && toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, Tomulo::Items::digs(item));
+        bool hasHit = aiming && toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, item.kind == Tomulo::Items::Kind::Bucket);
         // Items that remove highlight what they would remove.
         bool removes = Tomulo::Items::removesWithLeftClick(item) || Tomulo::Items::removesWithRightClick(item);
         setHovered(hasHit && removes ? hit.sceneId : 0);
@@ -1222,9 +1232,13 @@ namespace Tomulo {
         }
         marker->visible = false;
         if (digging && hasHit && hit.terrain) {
-            Tomulo::Terrain::Tool tool = item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::Tool::Pickaxe : Tomulo::Terrain::Tool::Shovel;
+            Tomulo::Terrain::Tool tool = terrainTool(item);
             bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
-            bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Shovel : Tomulo::Terrain::toolWorks(tool, terrain.materialAt(hit.point, hit.normal))) && carried().total() < Tomulo::Terrain::CarryCapacity;
+            bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::toolWorks(tool, terrain.materialAt(hit.point, hit.normal))) && carried().total() < Tomulo::Terrain::CarryCapacity;
+            if (tool == Tomulo::Terrain::Tool::Bucket && !hit.water) {
+                // Over dry ground the bucket can pour (if it has water), not scoop.
+                works = carried().units[Tomulo::Terrain::Water] > 0;
+            }
             marker->material = renderer->getAssets()->loadMaterial(inReach && works ? GhostValidMaterial : GhostInvalidMaterial);
             marker->transform = Tomulo::Transform(hit.point, glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(inReach ? 0.14f : 0.09f));
             marker->snap();
@@ -1260,7 +1274,7 @@ namespace Tomulo {
                 // Holding the right button still: the view is captured, aim where it went down.
                 glm::vec3 holdOrigin, holdDirection;
                 useHasHit = rayThrough(stillX, stillY, holdOrigin, holdDirection)
-                            && toolRaycast(holdOrigin, holdDirection, Tomulo::Building::MaxReach, useHit, true);
+                            && toolRaycast(holdOrigin, holdDirection, Tomulo::Building::MaxReach, useHit, item.kind == Tomulo::Items::Kind::Bucket);
             }
             uint8_t action = wantDig ? Net::TerrainRequestMessage::Dig : (putHeld || queuedPut) ? Net::TerrainRequestMessage::Place : Net::TerrainRequestMessage::Dump;
             if (action == Net::TerrainRequestMessage::Dump && !(useHasHit && useHit.terrain)) {
@@ -1283,7 +1297,7 @@ namespace Tomulo {
                 } else {
                     showMessage(wantDig ? "Aim at the ground to dig" : "Aim at the ground to put it down");
                 }
-                toolReadyTime = now + (action == Net::TerrainRequestMessage::Dig ? (item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::PickaxeSeconds : Tomulo::Terrain::ShovelSeconds)
+                toolReadyTime = now + (action == Net::TerrainRequestMessage::Dig ? (item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::PickaxeSeconds : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::BucketSeconds : Tomulo::Terrain::ShovelSeconds)
                                        : action == Net::TerrainRequestMessage::Place ? Tomulo::Terrain::PlaceSeconds : Tomulo::Terrain::DumpSeconds);
             }
         } else if (!digging && leftPressed && aiming && !cameraController->isLooking()) {
@@ -1339,7 +1353,7 @@ namespace Tomulo {
             return;
         }
         Tomulo::Building::RayHit hit;
-        if (!toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, Tomulo::Items::digs(item))) {
+        if (!toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, item.kind == Tomulo::Items::Kind::Bucket)) {
             return;
         }
         if (Tomulo::Items::digs(item)) {
@@ -1422,6 +1436,7 @@ namespace Tomulo {
             case Tomulo::Items::Kind::Shovel: model = ShovelModel; break;
             case Tomulo::Items::Kind::Pickaxe: model = PickaxeModel; break;
             case Tomulo::Items::Kind::Axe: model = AxeModel; break;
+            case Tomulo::Items::Kind::Bucket: model = BucketModel; break;
             default: model = HandModel; break;
         }
         material = ItemsMaterial;
@@ -1816,7 +1831,7 @@ namespace Tomulo {
         if (!hit.terrain || !Tomulo::Items::digs(item)) {
             return false;
         }
-        Tomulo::Terrain::Tool tool = item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::Tool::Pickaxe : Tomulo::Terrain::Tool::Shovel;
+        Tomulo::Terrain::Tool tool = terrainTool(item);
         if (glm::distance(reachOrigin(), hit.point) > Tomulo::Terrain::Reach) {
             showMessage("Too far away: get closer");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -1840,6 +1855,8 @@ namespace Tomulo {
                                 + " L): hold G or right click to put some down (Tab picks what)");
                 } else if (tool == Tomulo::Terrain::Tool::Shovel && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Rock) {
                     showMessage("Rock is too hard for the shovel: use the pickaxe (7)");
+                } else if (tool == Tomulo::Terrain::Tool::Bucket) {
+                    showMessage("No water here to scoop: aim at a lake or a pool");
                 } else {
                     showMessage("Nothing to dig here");
                 }
@@ -1847,8 +1864,13 @@ namespace Tomulo {
             }
         } else {
             bool dump = action == Net::TerrainRequestMessage::Dump;
-            // Both put down the material chosen with Tab, with either tool.
-            material = selectedMaterial;
+            // The bucket pours water; the shovel and the pickaxe put down the material chosen with Tab (not water).
+            material = tool == Tomulo::Terrain::Tool::Bucket ? static_cast<uint8_t>(Tomulo::Terrain::Water) : selectedMaterial;
+            if (material == Tomulo::Terrain::Water && tool != Tomulo::Terrain::Tool::Bucket) {
+                showMessage("Pour water with the bucket (9)");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.32f);
+                return false;
+            }
             uint32_t available = carrying.units[material];
             if (available == 0) {
                 showMessage(carrying.total() == 0 ? std::string("Nothing to put down: dig first")
@@ -2091,7 +2113,8 @@ namespace Tomulo {
         // The tool in our player's right hand (third person), swinging when used.
         const Tomulo::Items::Item& item = hotbar.selected();
         Tomulo::GameObject* player = ownPlayerObject();
-        bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Hammer || item.kind == Tomulo::Items::Kind::Axe;
+        bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Hammer || item.kind == Tomulo::Items::Kind::Axe
+                     || item.kind == Tomulo::Items::Kind::Bucket;
         Tomulo::GameObject* held = heldToolId != 0 ? scene->findById(heldToolId) : nullptr;
         if (held == nullptr) {
             held = &scene->addObject("held tool", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
@@ -2100,27 +2123,32 @@ namespace Tomulo {
         }
         held->visible = false;
         if (holds && player != nullptr && ownHandValid) {
-            std::string model = item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : item.kind == Tomulo::Items::Kind::Axe ? AxeModel : HammerModel;
+            const bool bucket = item.kind == Tomulo::Items::Kind::Bucket;
+            std::string model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
+                              : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : item.kind == Tomulo::Items::Kind::Axe ? AxeModel : HammerModel;
             if (held->modelName != model) {
                 held->modelName = model;
                 held->model = resolveModel(model);
             }
             // Angle around the body's side axis (local Z): positive tips the top backwards.
             // Shovel: blade forward and down, a stab then a scoop. Pickaxe: raised, then a strike.
-            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel;
-            float rest = pickaxe ? -55.0f : 30.0f;
+            // Bucket: hangs from the hand, tips forward to scoop or pour and swings back.
+            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket;
+            float rest = bucket ? 0.0f : pickaxe ? -55.0f : 30.0f;
             float angle = rest;
             if (swingAge < 0.35) {
                 float t = static_cast<float>(swingAge / 0.35);
-                if (pickaxe) {
+                if (bucket) {
+                    angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
+                } else if (pickaxe) {
                     angle = t < 0.3f ? glm::mix(rest, 5.0f, t / 0.3f) : t < 0.55f ? glm::mix(5.0f, -125.0f, (t - 0.3f) / 0.25f) : glm::mix(-125.0f, rest, (t - 0.55f) / 0.45f);
                 } else {
                     angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                 }
             }
-            float scale = item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : item.kind == Tomulo::Items::Kind::Axe ? 2.4f : 1.6f;
+            float scale = bucket ? 2.2f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : item.kind == Tomulo::Items::Kind::Axe ? 2.4f : 1.6f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
-            glm::vec3 grip(0.0f, pickaxe ? -0.12f : 0.1f, 0.0f);
+            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : 0.1f, 0.0f);
             float yaw = ownYaw;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));

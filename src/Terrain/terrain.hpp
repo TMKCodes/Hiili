@@ -78,6 +78,7 @@ namespace Tomulo {
         // puts while the right button is held still, and between dumps while G is held.
         constexpr double ShovelSeconds = 0.2;
         constexpr double PickaxeSeconds = 0.3;
+        constexpr double BucketSeconds = 0.3;
         constexpr double PlaceSeconds = 0.15;
         // ---- Poured water: a depth per column of 0.5 x 0.5 m lying on the ground as it is drawn (Field::waterDepth).
         // Depths are in fine units: WaterFine of them per unit of the bag, so 255 * WaterFine over a column are one voxel
@@ -129,7 +130,9 @@ namespace Tomulo {
         constexpr int MaterialCount = 5;
         enum class Tool : uint8_t {
             Shovel = 1,
-            Pickaxe = 2
+            Pickaxe = 2,
+            // Scoops water (from a lake or poured water) and pours it; it doesn't dig.
+            Bucket = 3
         };
         enum class EditKind : uint8_t {
             Dig = 0,

@@ -430,7 +430,8 @@ namespace Tomulo {
         }
         bool toolWorks(Tool tool, uint8_t material) {
             switch (tool) {
-                case Tool::Shovel: return material == Soil || material == Clay || material == Water;
+                case Tool::Shovel: return material == Soil || material == Clay;
+                case Tool::Bucket: return material == Water;
                 // The pickaxe breaks anything, only in smaller bites than the shovel.
                 case Tool::Pickaxe: return material == Rock || material == Clay || material == Soil;
             }
@@ -1724,12 +1725,12 @@ namespace Tomulo {
             glm::vec3 center = point - surfaceNormal * (radius * 0.4f);
             edit.center = center;
             uint32_t taken = 0;
-            // A lake never runs dry: the shovel at its surface takes a few voxels of water.
+            // A lake never runs dry: the bucket at its surface takes a few voxels of water.
             bool scooped = false;
-            // Aimed at the surface of water: only water is taken, not the ground under it.
-            float surfaceTop = waterTopAt(point.x, point.y - 0.05f, point.z);
-            const bool waterOnly = tool == Tool::Shovel && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.2f;
-            if (tool == Tool::Shovel && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - lakeLevel()) < 0.35f) {
+            // The bucket takes only water (at the surface it is aimed at), never the ground.
+            const float surfaceTop = waterTopAt(point.x, point.y - 0.05f, point.z);
+            const bool waterOnly = tool == Tool::Bucket;
+            if (waterOnly && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - lakeLevel()) < 0.35f) {
                 uint32_t scoop = std::min<uint32_t>(capacityLeft, 3 * FullFill);
                 if (scoop > 0) {
                     edit.units[Water] += static_cast<int32_t>(scoop);
@@ -1737,7 +1738,7 @@ namespace Tomulo {
                     scooped = true;
                 }
             }
-            if (waterOnly && !scooped && taken < capacityLeft) {
+            if (waterOnly && !scooped && taken < capacityLeft && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.3f) {
                 const uint32_t got = takeWater(point, radius, capacityLeft - taken, edit);
                 edit.units[Water] += static_cast<int32_t>(got);
                 taken += got;

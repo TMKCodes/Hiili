@@ -545,7 +545,7 @@ namespace {
         }
         player.digTokens -= 1.0;
         Terrain::Tool tool = static_cast<Terrain::Tool>(request.tool);
-        bool validTool = tool == Terrain::Tool::Shovel || tool == Terrain::Tool::Pickaxe;
+        bool validTool = tool == Terrain::Tool::Shovel || tool == Terrain::Tool::Pickaxe || tool == Terrain::Tool::Bucket;
         float normalLength = glm::length(request.normal);
         if (!validTool || !(normalLength > 0.5f && normalLength < 1.5f)) {
             reject(player, request.requestId, Building::Result::BadRequest);
@@ -586,7 +586,8 @@ namespace {
             // Either tool puts down any carried material: the player chooses which.
             uint8_t material = request.material;
             bool dump = request.action == Net::TerrainRequestMessage::Dump;
-            if (material == Terrain::Air || material >= Terrain::MaterialCount) {
+            // Water is poured with the bucket, and the bucket pours only water.
+            if (material == Terrain::Air || material >= Terrain::MaterialCount || (material == Terrain::Water) != (tool == Terrain::Tool::Bucket)) {
                 reject(player, request.requestId, Building::Result::WrongTool);
                 return;
             }

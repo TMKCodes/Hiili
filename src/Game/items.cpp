@@ -12,6 +12,7 @@ namespace Tomulo {
                 {"shovel", "Shovel", Kind::Shovel, ""},
                 {"pickaxe", "Pickaxe", Kind::Pickaxe, ""},
                 {"axe", "Axe", Kind::Axe, ""},
+                {"bucket", "Bucket", Kind::Bucket, ""},
             };
             return items;
         }
@@ -34,7 +35,7 @@ namespace Tomulo {
         }
 
         bool digs(const Item& item) {
-            return item.kind == Kind::Shovel || item.kind == Kind::Pickaxe;
+            return item.kind == Kind::Shovel || item.kind == Kind::Pickaxe || item.kind == Kind::Bucket;
         }
 
         bool chops(const Item& item) {
@@ -46,7 +47,7 @@ namespace Tomulo {
         }
 
         std::vector<std::string> Hotbar::defaultLoadout() {
-            return {"hand", "crate", "tomulo_cube", "pillar", "hammer", "shovel", "pickaxe", "axe"};
+            return {"hand", "crate", "tomulo_cube", "pillar", "hammer", "shovel", "pickaxe", "axe", "bucket"};
         }
 
         void Hotbar::setSlots(const std::vector<std::string>& itemIds) {
