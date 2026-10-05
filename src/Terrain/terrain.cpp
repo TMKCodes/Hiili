@@ -2075,6 +2075,24 @@ namespace Tomulo {
                     indices.push_back(base + k);
                 }
             };
+            // The height of the top of the water in the column (x, z) around layer y (a layer up or down), if it has any that is
+            // deep enough to draw (a film thinner than about 8 cm is not drawn).
+            auto columnTop = [&](int x, int y, int z, float& top) {
+                for (int dy = 1; dy >= -1; dy--) {
+                    Voxel v = field.getRaw(x, y + dy, z);
+                    if (v.material != Water || v.fill == 0) {
+                        continue;
+                    }
+                    Voxel over = field.getRaw(x, y + dy + 1, z);
+                    const bool full = over.material == Water && over.fill > 0;
+                    if (!full && v.fill < 40) {
+                        continue;
+                    }
+                    top = OriginY + (static_cast<float>(y + dy) + (full ? 1.0f : static_cast<float>(v.fill) / FullFill)) * VoxelSize;
+                    return true;
+                }
+                return false;
+            };
             for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
                 for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
                     for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
@@ -2089,43 +2107,40 @@ namespace Tomulo {
                         }
                         const float x0 = OriginX + static_cast<float>(x) * VoxelSize, x1 = x0 + VoxelSize;
                         const float z0 = OriginZ + static_cast<float>(z) * VoxelSize, z1 = z0 + VoxelSize;
-                        const float y0 = OriginY + static_cast<float>(y) * VoxelSize;
                         Voxel above = field.getRaw(x, y + 1, z);
-                        const bool covered = above.material == Water && above.fill > 0;
-                        // A wet film thinner than about 8 cm is not drawn (it would be dark slabs all over a slope).
-                        if (!covered && voxel.fill < 40) {
+                        // Only the surface is drawn: a smooth sheet, its corners at the average height of the water around
+                        // them, so a pool is not a heap of blocks.
+                        if (above.material == Water && above.fill > 0) {
                             continue;
                         }
-                        float y1 = y0 + (covered ? 1.0f : static_cast<float>(voxel.fill) / FullFill) * VoxelSize;
-                        // A little under the sheet of the lake where they meet (no flicker between the two).
-                        if (!covered && std::fabs(y1 - field.lakeLevel()) < 0.03f) {
-                            y1 = field.lakeLevel() - 0.03f;
+                        float own;
+                        if (!columnTop(x, y, z, own)) {
+                            continue;
                         }
-                        // Counter clockwise seen from outside (see Primitives::plane).
-                        if (!covered) {
-                            face({x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}, {0.0f, 1.0f, 0.0f});
-                        }
-                        struct Side { int dx, dz; };
-                        static const Side sides[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-                        for (const Side& side : sides) {
-                            Voxel next = field.getRaw(x + side.dx, y, z + side.dz);
-                            // Hidden by water that is as high, or by ground.
-                            if (next.material == Water && (next.fill >= voxel.fill || covered)) {
-                                continue;
+                        // Height at each corner: (-1, -1), (1, -1), (1, 1), (-1, 1) of this cell, with the cells that share it.
+                        float corners[4];
+                        static const int cornerX[4] = {-1, 1, 1, -1};
+                        static const int cornerZ[4] = {1, 1, -1, -1};
+                        for (int k = 0; k < 4; k++) {
+                            float sum = own;
+                            int count = 1;
+                            const int sx = cornerX[k], sz = cornerZ[k];
+                            const int offsets[3][2] = {{sx, 0}, {0, sz}, {sx, sz}};
+                            for (const auto& offset : offsets) {
+                                float other;
+                                if (columnTop(x + offset[0], y, z + offset[1], other)) {
+                                    sum += other;
+                                    count++;
+                                }
                             }
-                            if (next.material != Water && next.fill >= FullFill / 2) {
-                                continue;
-                            }
-                            if (side.dx == 1) {
-                                face({x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {1.0f, 0.0f, 0.0f});
-                            } else if (side.dx == -1) {
-                                face({x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}, {-1.0f, 0.0f, 0.0f});
-                            } else if (side.dz == 1) {
-                                face({x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}, {0.0f, 0.0f, 1.0f});
-                            } else {
-                                face({x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, {0.0f, 0.0f, -1.0f});
+                            corners[k] = sum / static_cast<float>(count);
+                            // A little under the sheet of the lake where they meet (no flicker between the two).
+                            if (std::fabs(corners[k] - field.lakeLevel()) < 0.03f) {
+                                corners[k] = field.lakeLevel() - 0.03f;
                             }
                         }
+                        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+                        face({x0, corners[0], z1}, {x1, corners[1], z1}, {x1, corners[2], z0}, {x0, corners[3], z0}, up);
                     }
                 }
             }
