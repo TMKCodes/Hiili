@@ -931,14 +931,27 @@ namespace Tomulo {
         }
         // Orbit at a fixed distance; the mouse (right button held) turns the camera around the player.
         glm::vec3 eye = target - camera->getFront() * followDistance;
-        // Keep it out of hills, walls and tunnel ceilings: in front of the terrain between the
-        // player's head and the camera.
+        // Keep it out of hills, walls, tunnel ceilings and placed items: in front of whatever is
+        // between the player's head and the camera.
         glm::vec3 toEye = eye - target;
         float wanted = glm::length(toEye);
-        glm::vec3 hitPoint, hitNormal;
-        float hitDistance = 0.0f;
-        if (wanted > 0.01f && terrain.raycast(target, toEye / wanted, wanted + 0.4f, hitPoint, hitNormal, hitDistance)) {
-            eye = target + toEye / wanted * std::max(0.2f, std::min(wanted, hitDistance - 0.4f));
+        if (wanted > 0.01f) {
+            glm::vec3 direction = toEye / wanted;
+            glm::vec3 hitPoint, hitNormal;
+            float hitDistance = 0.0f;
+            float nearest = wanted;
+            bool blocked = false;
+            if (terrain.raycast(target, direction, wanted + 0.4f, hitPoint, hitNormal, hitDistance)) {
+                nearest = std::min(nearest, hitDistance - 0.4f);
+                blocked = true;
+            }
+            if (Tomulo::World::raycastBoxes(Tomulo::World::collectColliders(*scene), target, direction, wanted + 0.4f, hitDistance)) {
+                nearest = std::min(nearest, hitDistance - 0.4f);
+                blocked = true;
+            }
+            if (blocked) {
+                eye = target + direction * std::max(0.2f, nearest);
+            }
         }
         camera->setPosition(eye);
     }

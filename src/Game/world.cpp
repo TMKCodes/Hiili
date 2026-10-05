@@ -48,6 +48,46 @@ namespace Tomulo {
             return boxes;
         }
 
+        bool raycastBoxes(const std::vector<Box>& boxes, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, float& distance) {
+            bool hit = false;
+            float best = maxDistance;
+            for (const Box& box : boxes) {
+                // Slab test in the box's own axes.
+                const glm::vec3 offset = box.center - origin;
+                float near = 0.0f, far = best;
+                bool miss = false;
+                bool inside = true;
+                for (int i = 0; i < 3 && !miss; i++) {
+                    float along = glm::dot(box.axes[i], offset);
+                    float speed = glm::dot(box.axes[i], direction);
+                    if (std::fabs(speed) < 1e-6f) {
+                        miss = std::fabs(along) > box.half[i];
+                        continue;
+                    }
+                    float t1 = (along - box.half[i]) / speed;
+                    float t2 = (along + box.half[i]) / speed;
+                    if (t1 > t2) {
+                        std::swap(t1, t2);
+                    }
+                    if (t1 > 0.0f) {
+                        inside = false;
+                    }
+                    near = std::max(near, t1);
+                    far = std::min(far, t2);
+                    miss = near > far;
+                }
+                if (miss || inside) {
+                    continue;
+                }
+                if (near < best) {
+                    best = near;
+                    hit = true;
+                }
+            }
+            distance = best;
+            return hit;
+        }
+
         namespace {
             // A little below the feet: is there ground to stand on?
             constexpr float GroundProbe = 0.03f;

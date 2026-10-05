@@ -60,6 +60,9 @@ namespace Tomulo {
         // would differ between a client's prediction and the server). Server and
         // client build this from their scene, so both see the same obstacles.
         std::vector<Box> collectColliders(Tomulo::Scene& scene);
+        // Distance along the ray (unit direction) to the nearest box within maxDistance; false if none is hit.
+        // A ray that starts inside a box ignores that box. For keeping the camera out of objects.
+        bool raycastBoxes(const std::vector<Box>& boxes, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, float& distance);
         // Is there ground (terrain or a box) within reach below the feet? For animation: whether a
         // body stands or is in the air.
         bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::vec3& feet, float reach = 0.12f);
