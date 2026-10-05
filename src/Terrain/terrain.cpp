@@ -2095,7 +2095,9 @@ namespace Tomulo {
                     if (under.material != Water && under.fill > 0 && under.fill < FullFill) {
                         base -= (1.0f - static_cast<float>(under.fill) / FullFill) * VoxelSize;
                     }
-                    top = base + (full ? 1.0f : static_cast<float>(v.fill) / FullFill) * VoxelSize;
+                    // (A little lower than the voxels say: the ground is drawn smoother than the voxels, and a sheet that is
+                    // too high hangs in the air at its edges while one a bit low just goes into the ground.)
+                    top = base + (full ? 1.0f : static_cast<float>(v.fill) / FullFill) * VoxelSize - 0.1f;
                     return true;
                 }
                 return false;
@@ -2142,8 +2144,8 @@ namespace Tomulo {
                             }
                             corners[k] = sum / static_cast<float>(count);
                             // A little under the sheet of the lake where they meet (no flicker between the two).
-                            if (std::fabs(corners[k] - field.lakeLevel()) < 0.03f) {
-                                corners[k] = field.lakeLevel() - 0.03f;
+                            if (std::fabs(corners[k] - field.lakeLevel()) < 0.13f) {
+                                corners[k] = field.lakeLevel() - 0.13f;
                             }
                         }
                         const glm::vec3 up(0.0f, 1.0f, 0.0f);
