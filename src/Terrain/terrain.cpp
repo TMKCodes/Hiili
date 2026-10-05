@@ -2356,8 +2356,9 @@ namespace Tomulo {
                         for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
                             indices.push_back(base + k);
                         }
+                        // (No walls: on water running down a slope they made a dark staircase.)
                         for (int e = 0; e < 4; e++) {
-                            if (wallDown[e] == 0.0f) {
+                            if (true || wallDown[e] == 0.0f) {
                                 continue;
                             }
                             const float low = wallDown[e];
