@@ -1,3 +1,4 @@
 build/*
 loc.sh
 shaders/*.spv
+.env.cmake

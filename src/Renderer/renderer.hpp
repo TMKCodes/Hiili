@@ -13,6 +13,7 @@
 #include "swapchain.hpp"
 #include "views.hpp"
 #include "renderpass.hpp"
+#include "depthresources.hpp"
 #include "descriptors.hpp"
 #include "pipeline.hpp"
 #include "framebuffers.hpp"
@@ -42,6 +43,7 @@ namespace Tomulo {
             Tomulo::SwapChain* swapchain;
             Tomulo::Views* imageViews;
             Tomulo::Renderpass* renderpass;
+            Tomulo::DepthResources* depthresources;
             Tomulo::Descriptors* descriptors;
             Tomulo::Pipeline* pipeline;
             Tomulo::Framebuffers* framebuffers;
@@ -55,6 +57,7 @@ namespace Tomulo {
             Tomulo::SynObjects* synobjects;
             VkInstance instance;
             VkSurfaceKHR surface;
+            VkFormat depthFormat;
             uint32_t currentFrame = 0;
 
             void createSurface();

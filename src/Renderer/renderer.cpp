@@ -10,10 +10,12 @@ namespace Tomulo {
         device = new Tomulo::Device(instance, surface);
         swapchain = new Tomulo::SwapChain(window, device, surface);
         imageViews = new Tomulo::Views(device, swapchain->getSwapchainImages(), swapchain->getSwapchainImageFormat()); 
-        renderpass = new Tomulo::Renderpass(device, swapchain->getSwapchainImageFormat());
+        depthFormat = Tomulo::DepthResources::findDepthFormat(device);
+        renderpass = new Tomulo::Renderpass(device, swapchain->getSwapchainImageFormat(), depthFormat);
         descriptors = new Tomulo::Descriptors(device, 0, 1);
         pipeline = new Tomulo::Pipeline(device, descriptors, renderpass);
-        framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews);
+        depthresources = new Tomulo::DepthResources(device, swapchain->getSwapchainExtent(), depthFormat);
+        framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
         commandpool = new Tomulo::CommandPool(device);
         vertexbuffer = new Tomulo::VertexBuffer(device, commandpool);
         indexbuffer = new Tomulo::IndexBuffer(device, commandpool);
@@ -21,7 +23,7 @@ namespace Tomulo {
         descriptorpool = new Tomulo::DescriptorPool(device, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT));
         descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers);
         commandbuffers = new Tomulo::CommandBuffers(device, swapchain, renderpass, pipeline, framebuffers, commandpool);
-        synobjects = new Tomulo::SynObjects(device);
+        synobjects = new Tomulo::SynObjects(device, static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
     }
     Renderer::~Renderer() {
         // Wait for the GPU to finish the frames in flight before destroying anything they use.
@@ -35,6 +37,7 @@ namespace Tomulo {
         delete vertexbuffer;
         delete commandpool;
         delete framebuffers;
+        delete depthresources;
         delete pipeline;
         delete descriptors;
         delete renderpass;
@@ -118,11 +121,15 @@ namespace Tomulo {
         }
         vkDeviceWaitIdle(device->logical());
         delete framebuffers;
+        delete depthresources;
         delete imageViews;
         delete swapchain;
         swapchain = new Tomulo::SwapChain(window, device, surface);
         imageViews = new Tomulo::Views(device, swapchain->getSwapchainImages(), swapchain->getSwapchainImageFormat());
-        framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews);
+        depthresources = new Tomulo::DepthResources(device, swapchain->getSwapchainExtent(), depthFormat);
+        framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
+        // The image count can change with the new swapchain.
+        synobjects->recreateRenderFinishedSemaphores(static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
     }
     void Renderer::drawFrame() {
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
@@ -152,7 +159,7 @@ namespace Tomulo {
         VkCommandBuffer commandBuffer = commandbuffers->get(currentFrame);
         submitInfo.pCommandBuffers = &commandBuffer;
 
-        VkSemaphore signalSemaphores[] = {synobjects->renderFinishedSemaphores[currentFrame]};
+        VkSemaphore signalSemaphores[] = {synobjects->renderFinishedSemaphores[imageIndex]};
         submitInfo.signalSemaphoreCount = 1;
         submitInfo.pSignalSemaphores = signalSemaphores;
 
