@@ -90,6 +90,33 @@ namespace Tomulo {
             vertex.texCoord.x = vertex.texCoord.x < 0.5f ? u0 : u1;
         }
     }
+    void Primitives::skyDome(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        const int slices = 48;
+        const int stacks = 24;
+        const float pi = 3.14159265358979f;
+        glm::vec3 white(1.0f);
+        glm::vec3 noNormal(0.0f);
+        vertices.clear();
+        indices.clear();
+        for (int i = 0; i <= stacks; i++) {
+            float v = static_cast<float>(i) / stacks;
+            float phi = pi * 0.5f - pi * v;
+            for (int j = 0; j <= slices; j++) {
+                float u = static_cast<float>(j) / slices;
+                float theta = 2.0f * pi * u;
+                glm::vec3 position(std::cos(phi) * std::cos(theta), std::sin(phi), std::cos(phi) * std::sin(theta));
+                vertices.push_back({position, white, {u, v}, noNormal});
+            }
+        }
+        // Wound to face inwards.
+        for (int i = 0; i < stacks; i++) {
+            for (int j = 0; j < slices; j++) {
+                uint32_t a = static_cast<uint32_t>(i * (slices + 1) + j);
+                uint32_t b = a + static_cast<uint32_t>(slices + 1);
+                indices.insert(indices.end(), {a, b, b + 1, a, b + 1, a + 1});
+            }
+        }
+    }
     // Quadrant middles of textures/items.png (u right, v down).
     static const glm::vec2 SkinUV(0.25f, 0.25f);
     static const glm::vec2 WoodUV(0.75f, 0.25f);

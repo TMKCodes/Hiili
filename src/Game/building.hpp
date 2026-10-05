@@ -116,6 +116,11 @@ namespace Tomulo {
                 // Material each player carries, by player name (saved in the world file).
                 Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);
+                // Where each player was last (by name, saved in the world file): they come back there.
+                // Not marked dirty by default, so moving around does not rewrite the file; it is saved
+                // with the next save anyway.
+                bool getPlayerPosition(const std::string& name, glm::vec3& position) const;
+                void setPlayerPosition(const std::string& name, const glm::vec3& position, bool markDirty = false);
                 bool isDirty() const;
                 void clearDirty();
             private:
@@ -125,6 +130,7 @@ namespace Tomulo {
                 const Tomulo::Terrain::Field* terrain = nullptr;
                 std::map<uint32_t, PlacedObject> objects;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
+                std::map<std::string, glm::vec3> positions;
         };
 
         struct RayHit {

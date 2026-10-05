@@ -216,6 +216,18 @@ namespace Tomulo {
             inventories[name] = inventory;
             dirty = true;
         }
+        bool PlacedObjects::getPlayerPosition(const std::string& name, glm::vec3& position) const {
+            auto found = positions.find(name);
+            if (found == positions.end()) {
+                return false;
+            }
+            position = found->second;
+            return true;
+        }
+        void PlacedObjects::setPlayerPosition(const std::string& name, const glm::vec3& position, bool markDirty) {
+            positions[name] = position;
+            dirty = dirty || markDirty;
+        }
         bool PlacedObjects::isDirty() const {
             return dirty;
         }
@@ -224,11 +236,12 @@ namespace Tomulo {
         }
 
         // World file format (text, UTF-8, '#' starts a comment line):
-        //   tomulo-world 3
+        //   tomulo-world 4
         //   next-uid <n>
         //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
         //   inventory <soil> <clay> <stone> <player name, rest of the line>
-        // Version 1 files (no inventories) and version 2 files (yaw only) load too. The terrain is in its own file.
+        //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
+        // Older versions (1: no inventories, 2: yaw only, 3: no player positions) load too. The terrain is in its own file.
         bool PlacedObjects::load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings) {
             std::ifstream file(path);
             if (!file) {
@@ -258,8 +271,8 @@ namespace Tomulo {
                 if (!headerSeen) {
                     int version = 0;
                     in >> version;
-                    if (keyword != "tomulo-world" || version < 1 || version > 3) {
-                        error = path + " is not a Tomulo world file (version 1 to 3)";
+                    if (keyword != "tomulo-world" || version < 1 || version > 4) {
+                        error = path + " is not a Tomulo world file (version 1 to 4)";
                         return false;
                     }
                     fileVersion = version;
@@ -305,6 +318,20 @@ namespace Tomulo {
                         continue;
                     }
                     inventories[name] = inventory;
+                } else if (keyword == "player") {
+                    glm::vec3 position;
+                    in >> position.x >> position.y >> position.z;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad player position");
+                        }
+                        continue;
+                    }
+                    positions[name] = position;
                 } else if (warnings != nullptr) {
                     warnings->push_back("line " + std::to_string(lineNumber) + " skipped: unknown keyword " + keyword);
                 }
@@ -327,11 +354,12 @@ namespace Tomulo {
                     sorted.push_back(&entry.second);
                 }
                 std::sort(sorted.begin(), sorted.end(), [](const PlacedObject* a, const PlacedObject* b) { return a->uid < b->uid; });
-                file << "tomulo-world 3\n"
+                file << "tomulo-world 4\n"
                      << "# Objects placed by players. One per line:\n"
                      << "# object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner>\n"
                      << "# Material players carry (units, 255 = 125 liters):\n"
                      << "# inventory <soil> <clay> <stone> <player name>\n"
+                     << "# player <x> <y> <z> <player name>   (where they were last)\n"
                      << "next-uid " << nextUid << "\n";
                 // 9 significant digits round-trip every float exactly.
                 file << std::setprecision(9);
@@ -345,6 +373,9 @@ namespace Tomulo {
                         file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
                              << inventory.units[Tomulo::Terrain::Rock] << " " << entry.first << "\n";
                     }
+                }
+                for (const auto& entry : positions) {
+                    file << "player " << entry.second.x << " " << entry.second.y << " " << entry.second.z << " " << entry.first << "\n";
                 }
                 file.flush();
                 if (!file) {

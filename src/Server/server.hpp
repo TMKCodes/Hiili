@@ -45,6 +45,8 @@ namespace Tomulo {
     class Server {
         public:
             static constexpr double SaveIntervalSeconds = 2.0;
+            // How often the positions of players who moved are stored for saving.
+            static constexpr double PositionIntervalSeconds = 5.0;
             // Build requests (place or remove) per player: a burst of BuildBurst, then BuildRate per second.
             static constexpr double BuildBurst = 8.0;
             static constexpr double BuildRate = 4.0;
@@ -97,6 +99,7 @@ namespace Tomulo {
             uint32_t slumpEdits = 0;
             uint64_t terrainBytes = 0;
             double lastSaveTime = 0.0;
+            double lastPositionTime = 0.0;
             uint64_t lastSnapshotTick = 0;
             uint32_t snapshotsSent = 0;
             void handleConnect(_ENetPeer* peer);
@@ -116,6 +119,8 @@ namespace Tomulo {
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);
             void saveWorld();
+            // Stores where a player stands in the world (saved with it), so they continue there.
+            void rememberPosition(const Player& player, bool markDirty);
             void broadcastSnapshot();
             Net::SpawnMessage spawnMessage(const Player& player);
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);

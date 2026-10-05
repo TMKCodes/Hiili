@@ -160,6 +160,8 @@ namespace Tomulo {
             uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
             // Frame behind the selected carried-material counter.
             uint32_t counterFrameId = 0;
+            // The sky dome around the camera.
+            uint32_t skyId = 0;
             // The carried counters blink while the bag is full and we try to dig.
             double counterBlinkUntil = 0.0;
             // Dig feel: camera shake, tool swing, held tool, aim marker, HUD counters.

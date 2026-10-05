@@ -153,9 +153,9 @@ removed, not the built-in world. Items are defined in `src/Game/items.cpp` (shar
 The ground is voxel terrain and changes only by digging and filling, and material is conserved:
 what you dig goes into your bag, what you put back comes out of it. Above the hotbar the HUD shows
 how many liters of soil, clay and stone you carry and, above them, the bag line (`BAG 1234 / 100000
-L`; also in the window title). You carry at most 100 m3 (100000 liters) in total, about 40 scoops,
+L`; also in the window title). You carry at most 100 m3 (100000 liters) in total, about 250 scoops,
 so dig, dump it somewhere else, dig again. Hold the left button with the shovel (slot 6) to dig a
-scoop every 0.2 s (soil and clay, about 2-3 m3 each, a 1 m radius bite). Right click puts a small mound (0.2 m radius)
+scoop every 0.2 s (soil and clay, about 400 liters each: the real volume of ground in a 0.5 m radius ball where you aim; a pickaxe hit takes about 200 liters from a 0.4 m ball). Right click puts a small mound (0.2 m radius)
 of the chosen material (Tab) back where you aim (hold the right button still to keep putting, every 0.15 s), and holding G
 dumps a small pile (0.4 m radius) at a time of what you carry most of. Rock is too hard for the shovel: it lies 0.7-2.7 m under the
 soil, on the hills, in the boulder next to the spawn points and all the way down. The pickaxe

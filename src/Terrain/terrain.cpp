@@ -612,8 +612,8 @@ namespace Tomulo {
                 int want;
                 float distance;
             };
-            // Voxels whose centers lie in a sphere, with how much of each the sphere covers
-            // (a soft edge one voxel wide), nearest first.
+            // Voxels the sphere touches, with how much of each it covers (sampled on a 4 x 4 x 4 grid, so
+            // the total is the sphere's real volume), nearest first.
             std::vector<Candidate> sphereVoxels(const glm::vec3& center, float radius) {
                 std::vector<Candidate> candidates;
                 int x0 = static_cast<int>(std::floor((center.x - radius - OriginX) / VoxelSize));
@@ -626,8 +626,13 @@ namespace Tomulo {
                     for (int z = std::max(z0, 0); z <= std::min(z1, SizeZ - 1); z++) {
                         for (int x = std::max(x0, 0); x <= std::min(x1, SizeX - 1); x++) {
                             float d = glm::distance(Field::voxelCenter(x, y, z), center);
-                            float weight = std::clamp((radius - d) / VoxelSize + 0.5f, 0.0f, 1.0f);
-                            int want = static_cast<int>(weight * FullFill + 0.5f);
+                            const glm::vec3 corner(OriginX + x * VoxelSize, OriginY + y * VoxelSize, OriginZ + z * VoxelSize);
+                            int inside = 0;
+                            for (int k = 0; k < 64; k++) {
+                                glm::vec3 sample = corner + glm::vec3(static_cast<float>(k & 3) + 0.5f, static_cast<float>((k >> 2) & 3) + 0.5f, static_cast<float>(k >> 4) + 0.5f) * (VoxelSize / 4.0f);
+                                inside += glm::dot(sample - center, sample - center) <= radius * radius ? 1 : 0;
+                            }
+                            int want = (inside * FullFill + 32) / 64;
                             if (want > 0) {
                                 candidates.push_back({Field::index(x, y, z), want, d});
                             }

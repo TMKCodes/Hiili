@@ -162,6 +162,12 @@ namespace Tomulo {
                 terrainBytes = 0;
             }
             double elapsed = std::chrono::duration<double>(now - start).count();
+            if (elapsed - lastPositionTime >= PositionIntervalSeconds) {
+                lastPositionTime = elapsed;
+                for (const auto& entry : players) {
+                    rememberPosition(entry.second, true);
+                }
+            }
             if ((world.isDirty() || terrainDirty) && elapsed - lastSaveTime >= SaveIntervalSeconds) {
                 saveWorld();
                 lastSaveTime = elapsed;
@@ -170,6 +176,10 @@ namespace Tomulo {
                 std::cout << "[server] duration reached" << std::endl;
                 break;
             }
+        }
+        // Players still connected are remembered where they stand.
+        for (const auto& entry : players) {
+            rememberPosition(entry.second, true);
         }
         shutdownClients();
         if (world.isDirty() || terrainDirty) {
@@ -307,6 +317,17 @@ namespace Tomulo {
         if (color == Tomulo::World::PlayerColors) color = slot % Tomulo::World::PlayerColors;
 
         Tomulo::GameObject& object = Tomulo::World::spawnPlayer(scene, name, color, slot, &terrain);
+        // A player who has been here before starts where they were (or on the ground there, if it
+        // was dug away or built over meanwhile), everyone else at a spawn point.
+        glm::vec3 saved;
+        if (!bot && world.getPlayerPosition(name, saved)) {
+            const float limit = Tomulo::World::PlayerAreaHalfSize;
+            saved.x = std::clamp(saved.x, -limit, limit);
+            saved.z = std::clamp(saved.z, -limit, limit);
+            saved.y = std::max(saved.y, terrain.groundHeight(saved.x, saved.z, saved.y + 2.0f));
+            object.transform.position = saved;
+            std::cout << "[server] " << name << " continues at (" << saved.x << ", " << saved.y << ", " << saved.z << ")" << std::endl;
+        }
         object.snap();
         Player& player = players[object.id];
         player.id = object.id;
@@ -332,7 +353,10 @@ namespace Tomulo {
             return;
         }
         std::cout << "[server] " << it->second.name << " left" << std::endl;
+        rememberPosition(it->second, true);
         players.erase(it);
+        // Written at once: the server may be closed right after the last player leaves.
+        saveWorld();
         scene.removeObject(id);
         Net::DespawnMessage despawn;
         despawn.id = id;
@@ -576,7 +600,24 @@ namespace Tomulo {
         message.owner = object.owner;
         return message;
     }
+    void Server::rememberPosition(const Player& player, bool markDirty) {
+        if (player.bot) {
+            return;
+        }
+        if (const Tomulo::GameObject* object = scene.findById(player.id)) {
+            // Only worth a write to disk if they went somewhere (a meter or more).
+            glm::vec3 stored;
+            if (markDirty && world.getPlayerPosition(player.name, stored) && glm::distance(stored, object->transform.position) < 1.0f) {
+                markDirty = false;
+            }
+            world.setPlayerPosition(player.name, object->transform.position, markDirty);
+        }
+    }
     void Server::saveWorld() {
+        // Everyone online is saved where they stand now.
+        for (const auto& entry : players) {
+            rememberPosition(entry.second, false);
+        }
         if (config.worldPath == "none") {
             world.clearDirty();
             terrainDirty = false;

@@ -17,6 +17,10 @@ namespace Tomulo {
     static const char* HammerModel = "primitive:hammer";
     static const char* ShovelModel = "primitive:shovel";
     static const char* PickaxeModel = "primitive:pickaxe";
+    static const char* SkyModel = "primitive:sky";
+    static const char* SkyMaterial = "textures/sky.png";
+    // The sky dome follows the camera; its radius stays inside the far plane.
+    static const float SkyRadius = 450.0f;
     static const char* DigitsMaterial = "textures/hud_digits.png";
     // Cells of textures/hud_digits.png: 0-9, then "L", then blank.
     static const int DigitCells = 12;
@@ -118,6 +122,13 @@ namespace Tomulo {
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
+        {
+            Tomulo::GameObject& sky = scene->addObject("sky", nullptr, nullptr);
+            sky.modelName = SkyModel;
+            sky.materialName = SkyMaterial;
+            sky.solid = false;
+            skyId = sky.id;
+        }
         // Online the server sends the placed objects; offline they may come from a world file.
         if (!net && !config.worldPath.empty()) {
             std::string error;
@@ -177,6 +188,10 @@ namespace Tomulo {
         }
         if (name == Tomulo::World::PlayerModel) {
             Tomulo::Primitives::humanoid(vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name == SkyModel) {
+            Tomulo::Primitives::skyDome(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
         if (name == HudQuadModel || name == HandModel || name == HammerModel || name == ShovelModel || name == PickaxeModel) {
@@ -275,12 +290,19 @@ namespace Tomulo {
             updateInteraction();
             // Edits from the server, our own digs and slumping all just marked chunks; rebuild them
             // once per frame.
-            terrainView->rebuild(terrain, camera->getPosition());
+            // Until the ground around you is there (just started, or teleported) meshing gets more time.
+            bool arriving = terrainView->waitingChunks() > 0 && terrainView->loadedChunks() < 150;
+            terrainView->rebuild(terrain, camera->getPosition(), arriving ? 60.0 : Tomulo::TerrainView::FrameBudgetMs);
             // The shake moves the camera for this frame only; the HUD is placed after it, so it
             // stays steady on screen.
             glm::vec3 shake = updateFeel(frameSeconds);
             glm::vec3 cameraPosition = camera->getPosition();
             camera->setPosition(cameraPosition + shake);
+            if (Tomulo::GameObject* sky = scene->findById(skyId)) {
+                // Centered on the camera, so it never gets closer: no parallax, always at the horizon.
+                sky->transform = Tomulo::Transform(camera->getPosition(), glm::vec3(0.0f), glm::vec3(SkyRadius));
+                sky->snap();
+            }
             updateHud(frameSeconds);
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
             camera->setPosition(cameraPosition);

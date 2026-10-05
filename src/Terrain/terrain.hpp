@@ -55,11 +55,11 @@ namespace Tomulo {
         constexpr uint32_t CarryCapacity = 800 * FullFill;
         // How far from the eyes a player can dig or place, in meters.
         constexpr float Reach = 5.5f;
-        // Radius of the sphere one dig or place moves (about half of it is in the ground):
-        // the shovel takes about 2-3 m3 a scoop (a hole you can drop into), the pickaxe about
-        // 0.7-1 m3 of rock.
-        constexpr float ShovelRadius = 1.0f;
-        constexpr float PickaxeRadius = 0.7f;
+        // Radius of the sphere one dig or place works in (a bit over half of it is in the ground). What
+        // moves is the real volume of the sphere that is ground (dig) or free space (place), so the
+        // liters follow from the size: a shovel scoop is about 400 liters, a pickaxe hit about 200.
+        constexpr float ShovelRadius = 0.4f;
+        constexpr float PickaxeRadius = 0.8f;
         // Putting material down (right click, or hold the right button still): a small mound,
         // a 0.2 m radius (a few liters). Dumping (G): a pile of the selected material whose radius the
         // player chooses (Z and C), in tenths of a meter so it fits in one byte.
