@@ -1457,13 +1457,19 @@ namespace Tomulo {
                 }
                 if (!moved && fill > 0 && fill < FullFill / 2 && y > 0) {
                     // A lone spot on the ground (no water beside it, under a quarter metre) soaks in: leftovers of a run
-                    // are not left lying about as little squares. One that touches other water is part of a pool.
-                    bool beside = false;
-                    for (int k = 0; k < 4 && !beside; k++) {
-                        beside = isWater(read(x + offsets[k][0], y, z + offsets[k][1]));
+                    // are not left lying about as little squares. So does the thin end of a trickle (water on one side only,
+                    // under 6 cm): the next cell is then the end, and the trickle soaks away from its ends. A pool's cells
+                    // have water on two sides or more.
+                    int besideCount = 0;
+                    for (int k = 0; k < 4; k++) {
+                        const int bx = x + offsets[k][0], bz = z + offsets[k][1];
+                        if (isWater(read(bx, y, bz)) || isWater(read(bx, y - 1, bz)) || isWater(read(bx, y + 1, bz))) {
+                            besideCount++;
+                        }
                     }
                     Voxel under = read(x, y - 1, z);
-                    if (!beside && under.fill > 0 && under.material != Water) {
+                    const bool loose = besideCount == 0 || (besideCount == 1 && fill < FullFill / 4);
+                    if (loose && under.fill > 0 && under.material != Water) {
                         change(i, Voxel{0, Air}, edit);
                         moved = true;
                     }
@@ -2387,7 +2393,9 @@ namespace Tomulo {
                             }
                             const float ground = field.groundHeight(px, pz, level + 0.5f);
                             // Beside a dry cell of the pool at most 3 cm over its ground; at the shore on or under the ground.
-                            return std::min(level, around == 1 ? ground + 0.03f : ground - 0.01f);
+                            // (Never more than 8 cm down: where the ground falls away steeply a corner pulled all the way down
+                            // stood the square on edge, a thin sliver of water.)
+                            return std::max(level - 0.08f, std::min(level, around == 1 ? ground + 0.03f : ground - 0.01f));
                         };
                         // In the middle of a pool one flat square; at the shore a finer grid (every point on or under the ground),
                         // so the edge of the water follows the ground.
