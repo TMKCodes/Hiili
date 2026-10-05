@@ -33,7 +33,7 @@ namespace Tomulo {
     static const char* FontMaterial = "textures/hud_font.png";
     // The same font with a transparent background and an outline, for names above players.
     static const char* NameFontMaterial = "textures/hud_font_name.png";
-    static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?";
+    static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 40;
     static const size_t HudCoordGlyphs = 24;
@@ -54,18 +54,7 @@ namespace Tomulo {
 
     Application::Application(const ApplicationConfig& config) : config{config} {
         try {
-            // Connect first, so a missing server fails fast without opening a window.
-            if (!config.connectHost.empty()) {
-                net = new Tomulo::NetClient();
-                net->connect(config.connectHost, config.connectPort, config.playerName, config.password, config.registerAccount);
-                net->simulateNetwork(config.simLatencyMs, config.simJitterMs, config.simLossPercent);
-                if (config.simLatencyMs > 0.0 || config.simJitterMs > 0.0 || config.simLossPercent > 0.0) {
-                    std::cout << "Simulating network: +" << config.simLatencyMs << " ms round trip, jitter " << config.simJitterMs
-                              << " ms, loss " << config.simLossPercent << "%" << std::endl;
-                }
-                cameraMode = CameraMode::ThirdPerson;
-            }
-            baseTitle = net ? "TerraForge - " + config.playerName : "TerraForge";
+            baseTitle = "TerraForge";
             renderer = new Tomulo::Renderer(800, 600, baseTitle, false);
             // Optionally print extensions.
             renderer->printExtensions();
@@ -73,6 +62,31 @@ namespace Tomulo {
             camera->lookAt(glm::vec3(0.0f, 0.0f, 0.0f));
             cameraController = new Tomulo::CameraController(renderer->getWindow());
             scene = new Tomulo::Scene();
+            // Who plays: given on the command line (--connect with a password, or for tests), else the login
+            // screen asks; --offline, a world file or a demo skips it.
+            const bool scripted = config.demoInput || config.demoBuild || config.demoDig;
+            const bool skipLogin = this->config.offline || !this->config.worldPath.empty() || scripted;
+            if (!this->config.offline && !this->config.connectHost.empty() && (!this->config.password.empty() || skipLogin)) {
+                std::string error;
+                std::string server = this->config.connectHost + ":" + std::to_string(this->config.connectPort);
+                if (!connectToServer(server, this->config.playerName, this->config.password, this->config.registerAccount, error)) {
+                    throw std::runtime_error(error);
+                }
+            } else if (!skipLogin) {
+                runLogin();
+                if (quitRequested) {
+                    return;
+                }
+            }
+            if (net) {
+                net->simulateNetwork(config.simLatencyMs, config.simJitterMs, config.simLossPercent);
+                if (config.simLatencyMs > 0.0 || config.simJitterMs > 0.0 || config.simLossPercent > 0.0) {
+                    std::cout << "Simulating network: +" << config.simLatencyMs << " ms round trip, jitter " << config.simJitterMs
+                              << " ms, loss " << config.simLossPercent << "%" << std::endl;
+                }
+                cameraMode = CameraMode::ThirdPerson;
+                baseTitle = "TerraForge - " + this->config.playerName;
+            }
             createScene();
             // Online the client steps at the server's rate: one step = one input = one server tick.
             double tickRate = net ? net->getTickRate() : config.tickRate;
@@ -251,7 +265,33 @@ namespace Tomulo {
         return assets->loadModel(name);
     }
 
+    bool Application::connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, std::string& error) {
+        std::string host;
+        uint16_t port = Tomulo::Net::DefaultPort;
+        if (!Tomulo::Net::parseHostPort(server, host, port) || host.empty()) {
+            error = "Bad server address";
+            return false;
+        }
+        std::string playerName = Tomulo::Net::sanitizeName(name);
+        Tomulo::NetClient* client = new Tomulo::NetClient();
+        try {
+            client->connect(host, port, playerName, password, registerAccount);
+        } catch (const std::exception& e) {
+            delete client;
+            error = e.what();
+            return false;
+        }
+        net = client;
+        config.connectHost = host;
+        config.connectPort = port;
+        config.playerName = playerName;
+        return true;
+    }
+
     void Application::run() {
+        if (quitRequested) {
+            return;
+        }
         using Clock = std::chrono::steady_clock;
         auto lastTime = Clock::now();
         auto statsStart = lastTime;

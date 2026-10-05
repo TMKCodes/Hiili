@@ -9,8 +9,22 @@ namespace Tomulo {
         scrollSteps += yOffset;
     }
 
+    // Typed characters come through a callback too (they respect the keyboard layout).
+    static std::string typedText;
+    static void onChar(GLFWwindow*, unsigned int codepoint) {
+        if (codepoint >= 0x20 && codepoint <= 0x7E) {
+            typedText += static_cast<char>(codepoint);
+        }
+    }
+    std::string CameraController::takeTypedText() {
+        std::string text;
+        text.swap(typedText);
+        return text;
+    }
+
     CameraController::CameraController(GLFWwindow* window) : window{window} {
         glfwSetScrollCallback(window, onScroll);
+        glfwSetCharCallback(window, onChar);
         // A press and release between two frames still reads as pressed once, so quick taps and
         // clicks are not lost at low frame rates.
         glfwSetInputMode(window, GLFW_STICKY_KEYS, GLFW_TRUE);

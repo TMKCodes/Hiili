@@ -252,11 +252,14 @@ Start-Process .\TerraForge.exe -ArgumentList '--connect','127.0.0.1:7777','--nam
 ```
 Without `--connect` the client runs offline as before.
 
-Accounts: a player is a name and a password. The first time, join with `--register` to create the account
-(`./TerraForge --connect 127.0.0.1 --name alice --register`); the client asks for the password on the
-console (nothing is shown while typing), or takes it from `--password PASSWORD` or the environment
-variable `TERRAFORGE_PASSWORD`. Later the same name needs the same password, without `--register`
-(with it, an existing account just logs in). The server keeps the accounts in `accounts.txt` (`--accounts
+Accounts: a player is a name and a password. The game starts with a login screen: click a box (or Tab
+between them) and type the server (`127.0.0.1` for a server on this computer, `host:port` otherwise), your
+name and your password (shown as stars). Click the "new account" switch to create the account (the button then
+says REGISTER), and click LOG IN or press Enter. A wrong login shows why under the buttons (wrong password, no
+such account, ...). PLAY OFFLINE starts the single player world. The server and your name are remembered in
+`terraforge-login.txt` next to the game (never the password). The login screen is skipped with `--offline`, a
+`--world` file, a demo option, or `--connect HOST --name NAME --password PASSWORD` (the password can also come from
+the environment variable `TERRAFORGE_PASSWORD`; add `--register` to create the account). The server keeps the accounts in `accounts.txt` (`--accounts
 PATH`): only a random salt and a SHA-256 hash that was run 20000 times, never the password, so deleting a
 line frees the name. Names are not case sensitive, a password has 4-64 characters, an account can only play
 once at a time, and three wrong passwords in a row make the account wait (1 to 60 seconds). The server

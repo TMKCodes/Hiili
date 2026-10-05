@@ -3,6 +3,7 @@
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 
+#include <string>
 #include <unordered_map>
 
 #include "Renderer/camera.hpp"
@@ -26,6 +27,8 @@ namespace Tomulo {
             bool mousePressed(int button);
             // True while the mouse button is held.
             bool mouseDown(int button);
+            // The printable ASCII characters typed since the last call (for text fields).
+            std::string takeTypedText();
             // Mouse wheel steps since the last call (positive = away from you).
             double takeScroll();
             // True while the mouse is captured for looking around.

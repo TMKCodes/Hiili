@@ -41,6 +41,8 @@ namespace Tomulo {
         // the server has none for this name (--register). Online only.
         std::string password;
         bool registerAccount = false;
+        // Play offline without the login screen (--offline).
+        bool offline = false;
         // Drive the player with generated input instead of the keyboard (--demo-input), for tests.
         bool demoInput = false;
         // Place and remove a fixed set of objects by script with the hotbar (--demo-build), for
@@ -70,6 +72,12 @@ namespace Tomulo {
             ~Application();
 
             void run();
+            // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,
+            // log in or register, or play offline. Sets net on success.
+            void runLogin();
+            // Connects as an account; false and an error text if the server says no.
+            bool connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, std::string& error);
+            bool quitRequested = false;
         private:
             // ThirdPerson: orbit behind our player. FirstPerson: from our player's eyes (own body hidden).
             // Fly: free camera, only used without a player (offline).
