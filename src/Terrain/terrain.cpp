@@ -1418,8 +1418,9 @@ namespace Tomulo {
                         moved = true;
                     }
                 }
-                if (!moved && fill > 0 && fill < WaterMinFill && y > 0) {
-                    // A thin spot alone on the ground soaks in (one that touches other water is part of a pool).
+                if (!moved && fill > 0 && fill < FullFill / 2 && y > 0) {
+                    // A lone spot on the ground (no water beside it, under a quarter metre) soaks in: leftovers of a run
+                    // are not left lying about as little squares. One that touches other water is part of a pool.
                     bool beside = false;
                     for (int k = 0; k < 4 && !beside; k++) {
                         beside = isWater(read(x + offsets[k][0], y, z + offsets[k][1]));
@@ -2181,6 +2182,7 @@ namespace Tomulo {
             // side, a layer up or down, within 30 cm of each other). Every chunk finds the same level for the same pool, so
             // a pool is one flat sheet everywhere, also while it is still levelling out.
             std::unordered_map<VoxelIndex, float> levels;
+            std::unordered_map<VoxelIndex, int> sizes;
             auto poolLevel = [&](int x, int y, int z) {
                 const VoxelIndex start = Field::index(x, y, z);
                 auto known = levels.find(start);
@@ -2224,6 +2226,7 @@ namespace Tomulo {
                 const float level = OriginY + static_cast<float>(total) / static_cast<float>(members.size()) / FullFill * VoxelSize;
                 for (VoxelIndex member : members) {
                     levels[member] = level;
+                    sizes[member] = static_cast<int>(members.size());
                 }
                 return level;
             };
@@ -2259,21 +2262,19 @@ namespace Tomulo {
                         if (std::fabs(level - field.lakeLevel()) < 0.13f) {
                             level = field.lakeLevel() - 0.13f;
                         }
+                        // A puddle of one or two squares is not drawn (it reads as litter on the grass).
+                        if (sizes[Field::index(x, y, z)] < 3) {
+                            continue;
+                        }
                         const float x0 = OriginX + static_cast<float>(x) * VoxelSize, x1 = x0 + VoxelSize;
                         const float z0 = OriginZ + static_cast<float>(z) * VoxelSize, z1 = z0 + VoxelSize;
-                        uint32_t base = static_cast<uint32_t>(vertices.size());
-                        vertices.push_back({{x0, level, z1}, marker, {0.0f, 1.0f}, up});
-                        vertices.push_back({{x1, level, z1}, marker, {1.0f, 1.0f}, up});
-                        vertices.push_back({{x1, level, z0}, marker, {1.0f, 0.0f}, up});
-                        vertices.push_back({{x0, level, z0}, marker, {0.0f, 0.0f}, up});
-                        // Both sides count: water is seen from above and from under the surface.
-                        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
-                            indices.push_back(base + k);
-                        }
-                        // The edge of the pool: where there is no water beside it and the ground there is lower than the
-                        // surface, a short wall of water from the surface down to that ground (no gap to look under).
+                        // The sides with no water beside them: where the ground there rises above the surface the sheet
+                        // goes on under it, so the shore is where ground and water meet, not the edge of a square. Where the
+                        // ground there is lower, a short wall of water down to it (no gap to look under).
                         static const int edgeX[4] = {1, -1, 0, 0};
                         static const int edgeZ[4] = {0, 0, 1, -1};
+                        float reach[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                        float wallDown[4] = {0.0f, 0.0f, 0.0f, 0.0f};
                         for (int e = 0; e < 4; e++) {
                             const int nx = x + edgeX[e], nz = z + edgeZ[e];
                             if (isTop(nx, y, nz) || isTop(nx, y - 1, nz) || isTop(nx, y + 1, nz)) {
@@ -2281,9 +2282,27 @@ namespace Tomulo {
                             }
                             const float ground = field.groundHeight(OriginX + (static_cast<float>(nx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(nz) + 0.5f) * VoxelSize, level + 0.5f);
                             if (ground >= level - 0.01f) {
+                                reach[e] = 0.45f;
+                            } else {
+                                wallDown[e] = std::max(ground - 0.05f, level - 0.6f);
+                            }
+                        }
+                        const float ex0 = x0 - reach[1], ex1 = x1 + reach[0];
+                        const float ez0 = z0 - reach[3], ez1 = z1 + reach[2];
+                        uint32_t base = static_cast<uint32_t>(vertices.size());
+                        vertices.push_back({{ex0, level, ez1}, marker, {0.0f, 1.0f}, up});
+                        vertices.push_back({{ex1, level, ez1}, marker, {1.0f, 1.0f}, up});
+                        vertices.push_back({{ex1, level, ez0}, marker, {1.0f, 0.0f}, up});
+                        vertices.push_back({{ex0, level, ez0}, marker, {0.0f, 0.0f}, up});
+                        // Both sides count: water is seen from above and from under the surface.
+                        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
+                            indices.push_back(base + k);
+                        }
+                        for (int e = 0; e < 4; e++) {
+                            if (wallDown[e] == 0.0f) {
                                 continue;
                             }
-                            const float low = std::max(ground - 0.05f, level - 0.6f);
+                            const float low = wallDown[e];
                             const glm::vec3 side(0.0f, 2.0f, 1.0f);
                             const glm::vec3 normal(static_cast<float>(edgeX[e]), 0.0f, static_cast<float>(edgeZ[e]));
                             glm::vec3 a, b2;
