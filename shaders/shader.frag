@@ -150,6 +150,18 @@ vec2 waveSlope(vec2 p, float t) {
     return slope;
 }
 
+// Smooth value noise in 0..1 (for the streaks of running water).
+float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash31(vec3(i, 3.1));
+    float b = hash31(vec3(i + vec2(1.0, 0.0), 3.1));
+    float c = hash31(vec3(i + vec2(0.0, 1.0), 3.1));
+    float d = hash31(vec3(i + vec2(1.0, 1.0), 3.1));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 // Raindrops landing on the water: rings that spread from random points and die away. Returns the slope they add (xy) and
 // how bright their crests are (z). Only where it rains, as many as it rains hard.
 vec3 rainRipples(vec2 p, float t, float rain) {
@@ -235,9 +247,25 @@ void main() {
             return;
         }
         vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
+        // Poured water (red above 0.2, see Terrain::buildWaterMesh): how deep it is over the ground (red - 0.3 meters) and
+        // which way it runs (the normal's x and z). The lake's sheet has neither.
+        bool poured = fragColor.r > 0.2;
+        float depth = poured ? fragColor.r - 0.3 : 10.0;
+        vec2 flow = poured && fragNormal.y > 0.001 ? fragNormal.xz / fragNormal.y : vec2(0.0);
+        float speed = length(flow);
+        float running = smoothstep(0.03, 0.35, speed);
+        // Running water: streaks drawn out along the flow that move with it, foam on their crests.
+        vec2 along = speed > 1e-4 ? flow / speed : vec2(1.0, 0.0);
+        vec2 across = vec2(-along.y, along.x);
+        vec2 q = vec2(dot(fragWorld.xz, across), dot(fragWorld.xz, along));
+        float rate = 1.5 + 4.0 * min(speed, 1.0);
+        float streaks = noise2(vec2(q.x * 5.0, q.y * 1.3 - ubo.water.x * rate)) * 0.6
+                      + noise2(vec2(q.x * 12.0, q.y * 2.8 - ubo.water.x * rate * 1.7)) * 0.4;
+        float foam = smoothstep(0.58, 0.86, streaks) * running;
         // The storm makes the waves choppier, and every drop makes a ring.
         vec3 ripples = rainRipples(fragWorld.xz, ubo.water.x, ubo.water.z);
-        vec2 slope = waveSlope(fragWorld.xz, ubo.water.x) * (1.0 + 1.3 * ubo.water.z) + ripples.xy;
+        vec2 slope = waveSlope(fragWorld.xz, ubo.water.x) * (1.0 + 1.3 * ubo.water.z) * (1.0 - 0.6 * running) + ripples.xy;
+        slope += across * (streaks - 0.5) * 0.45 * running;
         vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, toCamera), 0.0), 4.0);
         vec3 reflected = skyColor(reflect(-toCamera, n), vec3(0.2, 0.4, 0.9));
@@ -247,8 +275,17 @@ void main() {
         float glint = pow(max(dot(reflect(-lightDirection, n), toCamera), 0.0), 90.0) * smoothstep(0.0, 0.15, lightDirection.y);
         water += vec3(1.0, 0.9, 0.7) * glint * (sunDirection.y > -0.03 ? 1.0 : 0.15) * (1.0 - ubo.water.z);
         water += vec3(0.55, 0.62, 0.7) * clamp(ripples.z, 0.0, 1.0) * 0.5 * mix(0.15, 1.0, day);
+        // Running water is stirred up (lighter) and white where it foams.
+        water = mix(water, vec3(0.16, 0.22, 0.22) * mix(0.15, 1.0, day), running * 0.3);
+        water = mix(water, vec3(0.86, 0.91, 0.93) * mix(0.12, 1.0, day), foam * 0.75);
         water = mix(water, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
         float alpha = mix(0.62, 0.96, clamp(fresnel * 1.3, 0.0, 1.0));
+        // Shallow water shows the ground through it and has no hard edge: it fades out where it thins to nothing.
+        float shallow = smoothstep(0.0, 0.07, depth);
+        alpha = mix(alpha * shallow, max(alpha * shallow, 0.85), foam * smoothstep(-0.01, 0.015, depth));
+        if (alpha < 0.01) {
+            discard;
+        }
         outColor = vec4(water, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
         return;
     }

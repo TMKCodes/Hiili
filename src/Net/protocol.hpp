@@ -31,7 +31,8 @@ namespace Tomulo {
     //                                                material u8, point vec3, normal vec3, dumpTenths u8
     //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
     //                                                material u8, center vec3, count u16,
-    //                                                count x (voxel index u64, fill u8, material u8)
+    //                                                count x (voxel index u64, fill u8, material u8),
+    //                                                water count u16, water count x (column u32, depth u32)
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
     //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned)
     //   Inventory      server -> client  reliable    soil u32, clay u32, stone u32 (units, 255 = 125 liters), wood u32 (pieces)
@@ -52,7 +53,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 15;
+        constexpr uint16_t ProtocolVersion = 16;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -63,6 +64,8 @@ namespace Tomulo {
         constexpr uint8_t MaxInputsPerMessage = 8;
         // Voxel changes in one TerrainEdit message (10 bytes each).
         constexpr uint16_t MaxTerrainChanges = 5000;
+        // Water columns in one TerrainEdit message (8 bytes each).
+        constexpr uint16_t MaxWaterChanges = 8000;
         // Trees in one TreeFelled message (16 bytes each).
         constexpr uint16_t MaxFelledTrees = 3000;
 
@@ -205,6 +208,8 @@ namespace Tomulo {
             uint8_t material = 0;
             glm::vec3 center = glm::vec3(0.0f);
             std::vector<Tomulo::Terrain::VoxelChange> changes;
+            // Poured water: new depths of columns (running water sends only these).
+            std::vector<Tomulo::Terrain::WaterChange> water;
         };
         // Chop at the tree that stands at this position (what the client aimed at).
         struct ChopRequestMessage {

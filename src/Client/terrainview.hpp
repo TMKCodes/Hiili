@@ -43,7 +43,9 @@ namespace Tomulo {
             void markAll();
             void markVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes);
             // Water voxels changed (poured water running): only the water of the chunks around them is built again.
-            void markWaterVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes);
+            // Water columns changed: the water of the chunks that draw them (and their neighbours, whose corners meet
+            // them) is built again.
+            void markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes);
             // Streams chunks around center: rebuilds changed ones, loads missing ones nearest first
             // and unloads the far ones. Stops after budgetMs of meshing (but always builds at
             // least one chunk if there is work); a negative budget builds everything. Returns how

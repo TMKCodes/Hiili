@@ -429,23 +429,22 @@ namespace Tomulo {
         }
     }
 
-    void TerrainView::markWaterVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes) {
-        // A pool is drawn at one level worked out from all of it, so a change rebuilds the water of the chunks around it
-        // too (a pool reaches over a few chunks at most), not only the ones it touches.
+    void TerrainView::markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes) {
+        using namespace Tomulo::Terrain;
+        // A column is drawn by the chunk its ground is in; its corners are shared with the columns around it.
         std::unordered_set<int> around;
-        for (const Tomulo::Terrain::VoxelChange& change : changes) {
-            int vx, vy, vz, cx, cy, cz;
-            Tomulo::Terrain::Field::coords(change.index, vx, vy, vz);
-            Tomulo::Terrain::Field::chunkCoords(Tomulo::Terrain::Field::chunkOf(vx, vy, vz), cx, cy, cz);
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    for (int dx = -1; dx <= 1; dx++) {
-                        const int nx = cx + dx, ny = cy + dy, nz = cz + dz;
-                        if (nx < 0 || ny < 0 || nz < 0 || nx >= Tomulo::Terrain::ChunksX || ny >= Tomulo::Terrain::ChunksY || nz >= Tomulo::Terrain::ChunksZ) {
-                            continue;
-                        }
-                        around.insert((ny * Tomulo::Terrain::ChunksZ + nz) * Tomulo::Terrain::ChunksX + nx);
+        for (const WaterChange& change : changes) {
+            const int x = static_cast<int>(change.column % SizeX);
+            const int z = static_cast<int>(change.column / SizeX);
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ) {
+                        continue;
                     }
+                    const float ground = field.columnGround(nx, nz);
+                    const int y = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
+                    around.insert(Field::chunkOf(nx, y, nz));
                 }
             }
         }
@@ -453,19 +452,6 @@ namespace Tomulo {
             auto found = loaded.find(chunk);
             if (found != loaded.end()) {
                 found->second.waterDirty = true;
-            }
-        }
-        for (const Tomulo::Terrain::VoxelChange& change : changes) {
-            touched.clear();
-            Tomulo::Terrain::chunksTouching(change.index, touched);
-            for (int chunk : touched) {
-                auto found = loaded.find(chunk);
-                if (found != loaded.end()) {
-                    found->second.waterDirty = true;
-                } else {
-                    // Water in a chunk that was not drawn (it had no ground, and now has water): look again.
-                    rescan = true;
-                }
             }
         }
     }
@@ -503,7 +489,7 @@ namespace Tomulo {
         {
             int waterBuilt = 0;
             for (auto& entry : loaded) {
-                if (entry.second.waterDirty && !entry.second.dirty && waterBuilt < 6) {
+                if (entry.second.waterDirty && !entry.second.dirty && waterBuilt < 16) {
                     buildWater(field, entry.first, entry.second);
                     waterBuilt++;
                 }

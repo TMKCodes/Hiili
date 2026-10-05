@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <unordered_map>
 
 #ifdef _WIN32
@@ -462,6 +463,8 @@ namespace Tomulo {
         void Edit::clear() {
             changes.clear();
             previous.clear();
+            water.clear();
+            waterPrevious.clear();
             units.fill(0);
             material = Air;
         }
@@ -486,6 +489,11 @@ namespace Tomulo {
             markedColumns.clear();
             waterQueue.clear();
             waterQueued.clear();
+            water.clear();
+            waterTiles.clear();
+            dugColumns.clear();
+            groundCache.clear();
+            lakeNearCache.clear();
             felledTrees.clear();
             felledCells.clear();
             dungeons.clear();
@@ -764,6 +772,7 @@ namespace Tomulo {
             int x, y, z;
             coords(voxelIndex, x, y, z);
             int chunk = chunkOf(x, y, z);
+            groundChanged(x, y, z);
             if (chunkPtr(chunk) == nullptr && voxel == generated(x, y, z)) {
                 // Same as the generated ground: nothing to store.
                 return;
@@ -1104,96 +1113,30 @@ namespace Tomulo {
             }
             write(voxelIndex, voxel);
             edit.changes.push_back({voxelIndex, voxel.fill, voxel.material});
-            if (waterFlow) {
-                wakeAround(voxelIndex);
-                if (voxel.fill == 0 && old.fill > 0 && old.material != Water) {
-                    lakeSeeds.push_back(voxelIndex);
-                }
-            }
-        }
-        void Field::seedLake() {
-            const float level = lakeLevel();
-            for (const VoxelChange& change : modified()) {
-                if (change.fill != 0) {
-                    continue;
-                }
-                int x, y, z;
-                coords(change.index, x, y, z);
-                if (OriginY + static_cast<float>(y) * VoxelSize < level) {
-                    lakeSeeds.push_back(change.index);
-                }
-            }
-        }
-        // The lake runs into the holes dug next to it (and into holes next to those): a dug out voxel below the level of the
-        // lake with the lake or water beside it becomes water, and so do its neighbours in turn.
-        bool Field::lakeFeed(size_t budget, Edit& edit) {
-            bool any = false;
-            static const int offsets[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}};
-            const float level = lakeLevel();
-            for (size_t n = 0; n < budget && !lakeSeeds.empty(); n++) {
-                VoxelIndex i = lakeSeeds.front();
-                lakeSeeds.pop_front();
-                int x, y, z;
-                coords(i, x, y, z);
-                if (readIndex(i).fill != 0) {
-                    continue;
-                }
-                const float bottom = OriginY + static_cast<float>(y) * VoxelSize;
-                if (bottom >= level || waterLevelAt(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize) > -1.0e8f) {
-                    // Above the lake, or in a lake column (that is water already).
-                    continue;
-                }
-                bool fed = false;
-                for (const auto& offset : offsets) {
-                    int nx = x + offset[0], ny = y + offset[1], nz = z + offset[2];
-                    if (!inside(nx, ny, nz)) {
-                        continue;
-                    }
-                    Voxel next = read(nx, ny, nz);
-                    if (next.material == Water && next.fill > 0) {
-                        fed = true;
-                    } else if (next.fill < FullFill && OriginY + static_cast<float>(ny) * VoxelSize < level
-                               && waterLevelAt(OriginX + (static_cast<float>(nx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(nz) + 0.5f) * VoxelSize) > -1.0e8f) {
-                        // Next to a lake column: open (air, which is lake water down there) or the shore's bed voxel
-                        // that is partly lake (the ground in it is lower than its top).
-                        int32_t surfaceMm = 0, rockMm = 0;
-                        columnAt(nx, nz, surfaceMm, rockMm);
-                        const float top = OriginY + static_cast<float>(ny + 1) * VoxelSize;
-                        fed = next.fill == 0 || top * 1000.0f > static_cast<float>(surfaceMm);
-                    }
-                    if (fed) {
-                        break;
-                    }
-                }
-                if (!fed) {
-                    // Ground water: a hole below the level of the lake close to it (within 20 m) fills from the ground.
-                    const float px = OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize;
-                    const float pz = OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize;
-                    static const float directions[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}};
-                    for (int d = 0; d < 8 && !fed; d++) {
-                        for (float distance = 1.0f; distance <= 20.0f && !fed; distance += distance < 6.0f ? 1.0f : 2.5f) {
-                            fed = waterLevelAt(px + directions[d][0] * distance, pz + directions[d][1] * distance) > -1.0e8f;
-                        }
-                    }
-                }
-                if (!fed) {
-                    continue;
-                }
-                edit.center = voxelCenter(x, y, z);
-                const int fill = std::clamp(static_cast<int>(std::ceil((level - bottom) / VoxelSize * FullFill)), 1, static_cast<int>(FullFill));
-                change(i, Voxel{static_cast<uint8_t>(fill), Water}, edit);
-                any = true;
-                for (const auto& offset : offsets) {
-                    int nx = x + offset[0], ny = y + offset[1], nz = z + offset[2];
-                    if (inside(nx, ny, nz) && read(nx, ny, nz).fill == 0) {
-                        lakeSeeds.push_back(index(nx, ny, nz));
-                    }
-                }
-            }
-            return any;
         }
 
         // ---- Water ----
+        namespace {
+            // The level where the ground's surface is drawn (see buildChunkMesh).
+            constexpr float SurfaceIso = 127.5f;
+            const int CellEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+            // Heights in fine water units (255 * WaterFine per voxel) above the bottom of the grid.
+            constexpr float FinePerVoxel = static_cast<float>(FullFill * WaterFine);
+            constexpr int MaxDepth = 1 << 28;
+            int heightUnits(float meters) {
+                return static_cast<int>(std::lround((meters - OriginY) / VoxelSize * FinePerVoxel));
+            }
+            float depthMeters(int units) {
+                return static_cast<float>(units) / FinePerVoxel * VoxelSize;
+            }
+            constexpr uint32_t ColumnCount = static_cast<uint32_t>(SizeX) * static_cast<uint32_t>(SizeZ);
+            uint32_t columnOf(int x, int z) {
+                return static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
+            }
+            bool columnInside(int x, int z) {
+                return x >= 0 && z >= 0 && x < SizeX && z < SizeZ;
+            }
+        }
         void Field::setWaterFlow(bool on) {
             waterFlow = on;
             if (!on) {
@@ -1201,289 +1144,454 @@ namespace Tomulo {
                 waterQueued.clear();
             }
         }
+        void Field::wakeColumn(int x, int z) {
+            if (!waterFlow || !columnInside(x, z)) {
+                return;
+            }
+            const uint32_t column = columnOf(x, z);
+            if (waterQueued.insert(column).second) {
+                waterQueue.push_back(column);
+            }
+        }
         void Field::wakeAllWater() {
-            for (const auto& entry : chunks) {
-                int cx, cy, cz;
-                chunkCoords(entry.first, cx, cy, cz);
-                for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
-                    for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
-                        for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
-                            if (entry.second->voxels[static_cast<size_t>(localIndex(x, y, z))].material == Water) {
-                                wakeWater(index(x, y, z));
-                            }
-                        }
-                    }
-                }
+            for (const auto& entry : water) {
+                wakeColumn(static_cast<int>(entry.first % SizeX), static_cast<int>(entry.first / SizeX));
+            }
+            seedLake();
+        }
+        void Field::seedLake() {
+            std::vector<uint32_t> dug(dugColumns.begin(), dugColumns.end());
+            std::sort(dug.begin(), dug.end());
+            for (uint32_t column : dug) {
+                wakeColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX));
             }
         }
         size_t Field::activeWater() const {
-            return waterQueue.size() + lakeSeeds.size();
+            return waterQueue.size();
         }
         bool Field::isEdited(int chunk) const {
             return chunkPtr(chunk) != nullptr;
         }
-        void Field::wakeWater(VoxelIndex voxelIndex) {
-            if (waterQueued.insert(voxelIndex).second) {
-                waterQueue.push_back(voxelIndex);
+        uint32_t Field::waterDepth(int x, int z) const {
+            if (!columnInside(x, z)) {
+                return 0;
             }
+            auto found = water.find(columnOf(x, z));
+            return found != water.end() ? found->second : 0u;
         }
-        void Field::wakeAround(VoxelIndex voxelIndex) {
-            int x, y, z;
-            coords(voxelIndex, x, y, z);
-            static const int offsets[7][3] = {{0, 0, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-            for (const auto& offset : offsets) {
-                int nx = x + offset[0], ny = y + offset[1], nz = z + offset[2];
-                if (inside(nx, ny, nz) && read(nx, ny, nz).material == Water) {
-                    wakeWater(index(nx, ny, nz));
+        bool Field::tileHasWater(int tileX, int tileZ) const {
+            return waterTiles.count(tileZ * ChunksX + tileX) != 0;
+        }
+        std::vector<WaterChange> Field::allWater() const {
+            std::vector<WaterChange> result;
+            result.reserve(water.size());
+            for (const auto& entry : water) {
+                result.push_back({entry.first, entry.second});
+            }
+            std::sort(result.begin(), result.end(), [](const WaterChange& a, const WaterChange& b) { return a.column < b.column; });
+            return result;
+        }
+        void Field::applyWater(const std::vector<WaterChange>& changes) {
+            for (const WaterChange& change : changes) {
+                if (change.column < ColumnCount) {
+                    setDepth(change.column, static_cast<int>(std::min<uint32_t>(change.depth, MaxDepth)), nullptr);
                 }
             }
         }
+        void Field::setDepth(uint32_t column, int depth, Edit* edit) {
+            depth = std::clamp(depth, 0, MaxDepth);
+            auto found = water.find(column);
+            const int old = found != water.end() ? static_cast<int>(found->second) : 0;
+            if (depth == old) {
+                return;
+            }
+            const int x = static_cast<int>(column % SizeX);
+            const int z = static_cast<int>(column / SizeX);
+            const int tile = (z / ChunkVoxels) * ChunksX + x / ChunkVoxels;
+            if (depth == 0) {
+                water.erase(found);
+                if (--waterTiles[tile] <= 0) {
+                    waterTiles.erase(tile);
+                }
+            } else if (old == 0) {
+                water.emplace(column, static_cast<uint32_t>(depth));
+                waterTiles[tile]++;
+            } else {
+                found->second = static_cast<uint32_t>(depth);
+            }
+            if (edit != nullptr) {
+                edit->waterPrevious.push_back({column, static_cast<uint32_t>(old)});
+                edit->water.push_back({column, static_cast<uint32_t>(depth)});
+            }
+            if (waterFlow) {
+                wakeColumn(x, z);
+                wakeColumn(x + 1, z);
+                wakeColumn(x - 1, z);
+                wakeColumn(x, z + 1);
+                wakeColumn(x, z - 1);
+            }
+        }
+        void Field::groundChanged(int x, int y, int z) {
+            (void)y;
+            // The cells x - 1 and x of the surface nets read this voxel; their vertices lie within a column and a half of
+            // it and the triangles between them reach one more: the ground is drawn anew over the columns x - 2..x + 2.
+            for (int j = 4 * (z - 2); j <= 4 * (z + 3); j++) {
+                for (int i = 4 * (x - 2); i <= 4 * (x + 3); i++) {
+                    if (i >= 0 && j >= 0) {
+                        groundCache.erase(static_cast<uint64_t>(j) * static_cast<uint64_t>(4 * SizeX + 1) + static_cast<uint64_t>(i));
+                    }
+                }
+            }
+            dugColumns.insert(columnOf(x, z));
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dx = -2; dx <= 2; dx++) {
+                    wakeColumn(x + dx, z + dz);
+                }
+            }
+        }
+        float Field::drawnGround(float x, float z) const {
+            // The mesh of the ground (buildChunkMesh) near the point, made again from the same numbers: the cells whose
+            // quads can reach over it, through the heights of the top surfaces around. The highest triangle over the
+            // point is the ground there.
+            const float u = (x - OriginX) / VoxelSize;
+            const float w = (z - OriginZ) / VoxelSize;
+            const int ux = static_cast<int>(std::floor(u));
+            const int wz = static_cast<int>(std::floor(w));
+            int low = SizeY;
+            int high = 0;
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dx = -2; dx <= 2; dx++) {
+                    const int top = topVoxel(std::clamp(ux + dx, 0, SizeX - 1), std::clamp(wz + dz, 0, SizeZ - 1));
+                    low = std::min(low, top);
+                    high = std::max(high, top);
+                }
+            }
+            low = std::max(1, low - 2);
+            high = std::min(SizeY - 2, high + 2);
+            auto fillAt = [&](int vx, int vy, int vz) { return static_cast<float>(get(vx, vy, vz).fill); };
+            // Vertex of the cell whose minimum voxel is (cx, cy, cz), or false if the surface does not go through it.
+            std::unordered_map<uint64_t, glm::vec3> vertices;
+            auto vertex = [&](int cx, int cy, int cz, glm::vec3& out) {
+                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cy)) << 42) ^ (static_cast<uint64_t>(static_cast<uint32_t>(cz + 4)) << 21) ^ static_cast<uint64_t>(static_cast<uint32_t>(cx + 4));
+                auto known = vertices.find(key);
+                if (known != vertices.end()) {
+                    out = known->second;
+                    return out.y > -1.0e8f;
+                }
+                float value[8];
+                int mask = 0;
+                for (int c = 0; c < 8; c++) {
+                    value[c] = fillAt(cx + (c & 1), cy + ((c >> 1) & 1), cz + ((c >> 2) & 1));
+                    if (value[c] > SurfaceIso) {
+                        mask |= 1 << c;
+                    }
+                }
+                if (mask == 0 || mask == 255) {
+                    vertices.emplace(key, glm::vec3(0.0f, -1.0e9f, 0.0f));
+                    return false;
+                }
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                int crossings = 0;
+                for (const auto& edge : CellEdges) {
+                    const int a = edge[0];
+                    const int b = edge[1];
+                    if (((mask >> a) & 1) == ((mask >> b) & 1)) {
+                        continue;
+                    }
+                    const float t = (SurfaceIso - value[a]) / (value[b] - value[a]);
+                    const float ax = static_cast<float>(a & 1), ay = static_cast<float>((a >> 1) & 1), az = static_cast<float>((a >> 2) & 1);
+                    const float bx = static_cast<float>(b & 1), by = static_cast<float>((b >> 1) & 1), bz = static_cast<float>((b >> 2) & 1);
+                    ox += ax + (bx - ax) * t;
+                    oy += ay + (by - ay) * t;
+                    oz += az + (bz - az) * t;
+                    crossings++;
+                }
+                const float inverse = 1.0f / static_cast<float>(crossings);
+                out = glm::vec3(OriginX + (static_cast<float>(cx) + 0.5f + ox * inverse) * VoxelSize,
+                                OriginY + (static_cast<float>(cy) + 0.5f + oy * inverse) * VoxelSize,
+                                OriginZ + (static_cast<float>(cz) + 0.5f + oz * inverse) * VoxelSize);
+                vertices.emplace(key, out);
+                return true;
+            };
+            float best = -1.0e9f;
+            auto hit = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c) {
+                const float d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+                if (std::fabs(d) < 1.0e-9f) {
+                    return;
+                }
+                const float l1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d;
+                const float l2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d;
+                const float l3 = 1.0f - l1 - l2;
+                if (l1 < -1.0e-4f || l2 < -1.0e-4f || l3 < -1.0e-4f) {
+                    return;
+                }
+                best = std::max(best, l1 * a.y + l2 * b.y + l3 * c.y);
+            };
+            static const int du[4] = {-1, 0, 0, -1};
+            static const int dv[4] = {-1, -1, 0, 0};
+            for (int py = low; py <= high; py++) {
+                for (int pz = wz - 2; pz <= wz + 2; pz++) {
+                    for (int px = ux - 2; px <= ux + 2; px++) {
+                        const bool solidHere = fillAt(px, py, pz) > SurfaceIso;
+                        for (int d = 0; d < 3; d++) {
+                            const int p[3] = {px, py, pz};
+                            int q[3] = {px, py, pz};
+                            q[d]++;
+                            if ((fillAt(q[0], q[1], q[2]) > SurfaceIso) == solidHere) {
+                                continue;
+                            }
+                            const int au = (d + 1) % 3;
+                            const int av = (d + 2) % 3;
+                            glm::vec3 corners[4];
+                            bool complete = true;
+                            for (int k = 0; k < 4 && complete; k++) {
+                                int c[3] = {p[0], p[1], p[2]};
+                                c[au] += du[k];
+                                c[av] += dv[k];
+                                complete = vertex(c[0], c[1], c[2], corners[k]);
+                            }
+                            if (complete) {
+                                hit(corners[0], corners[1], corners[2]);
+                                hit(corners[0], corners[2], corners[3]);
+                            }
+                        }
+                    }
+                }
+            }
+            return best > -1.0e8f ? best : groundHeight(x, z, OriginY + static_cast<float>(high) * VoxelSize);
+        }
+        float Field::latticeGround(int i, int j) const {
+            i = std::clamp(i, 4, 4 * SizeX - 4);
+            j = std::clamp(j, 4, 4 * SizeZ - 4);
+            const uint64_t key = static_cast<uint64_t>(j) * static_cast<uint64_t>(4 * SizeX + 1) + static_cast<uint64_t>(i);
+            auto found = groundCache.find(key);
+            if (found != groundCache.end()) {
+                return found->second;
+            }
+            if (groundCache.size() > 4000000) {
+                groundCache.clear();
+            }
+            const float result = drawnGround(OriginX + static_cast<float>(i) * (VoxelSize / 4.0f), OriginZ + static_cast<float>(j) * (VoxelSize / 4.0f));
+            groundCache.emplace(key, result);
+            return result;
+        }
+        float Field::cornerGround(int i, int j) const {
+            return latticeGround(4 * i, 4 * j);
+        }
+        float Field::columnGround(int x, int z) const {
+            // The lowest of the ground drawn at the corners, the middles of the sides and the middle.
+            float lowest = 1.0e9f;
+            for (int b = 0; b <= 4; b += 2) {
+                for (int a = 0; a <= 4; a += 2) {
+                    lowest = std::min(lowest, latticeGround(4 * x + a, 4 * z + b));
+                }
+            }
+            return lowest;
+        }
+        float Field::columnSurface(int x, int z) const {
+            const uint32_t depth = waterDepth(x, z);
+            if (depth == 0) {
+                return -1.0e9f;
+            }
+            return columnGround(x, z) + depthMeters(static_cast<int>(depth));
+        }
+        bool Field::isLakeColumn(int x, int z) const {
+            int32_t surfaceMm = 0, rockMm = 0;
+            return columnAt(x, z, surfaceMm, rockMm) && surfaceMm < lakeLevelMm;
+        }
+        bool Field::lakeSheetOver(int x, int z) const {
+            if (!columnInside(x, z)) {
+                return false;
+            }
+            // The same 2 m squares as waterSquares.
+            const Tile& tile = tileAt(x / ChunkVoxels, z / ChunkVoxels);
+            const int sx = (x % ChunkVoxels) / 4 * 4;
+            const int sz = (z % ChunkVoxels) / 4 * 4;
+            for (int dz = 0; dz < 4; dz++) {
+                for (int dx = 0; dx < 4; dx++) {
+                    if (tile.columns[static_cast<size_t>(sz + dz) * ChunkVoxels + static_cast<size_t>(sx + dx)].surface < lakeLevelMm + 300) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        bool Field::nearLake(int x, int z) const {
+            const uint32_t key = columnOf(x, z);
+            auto found = lakeNearCache.find(key);
+            int32_t lowest = 0;
+            if (found != lakeNearCache.end()) {
+                lowest = found->second;
+            } else {
+                // The lowest generated ground along eight directions out to GroundWaterReach.
+                lowest = std::numeric_limits<int32_t>::max();
+                static const float directions[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}};
+                for (const auto& direction : directions) {
+                    for (float distance = 0.5f; distance <= GroundWaterReach; distance += distance < 6.0f ? 0.5f : 1.5f) {
+                        const int nx = x + static_cast<int>(std::lround(direction[0] * distance / VoxelSize));
+                        const int nz = z + static_cast<int>(std::lround(direction[1] * distance / VoxelSize));
+                        int32_t surfaceMm = 0, rockMm = 0;
+                        if (columnAt(nx, nz, surfaceMm, rockMm)) {
+                            lowest = std::min(lowest, surfaceMm);
+                        }
+                    }
+                }
+                if (lakeNearCache.size() > 2000000) {
+                    lakeNearCache.clear();
+                }
+                lakeNearCache.emplace(key, lowest);
+            }
+            return lowest < lakeLevelMm;
+        }
+
+        // One step of running water. Each column in the queue gives water to the neighbours whose surface is lower: to
+        // each a share of the difference (never so much that it ends up lower than them), so a pool comes out level. Onto
+        // dry ground downhill it runs as a lump (at least FlowMinSpread, or all of it); on the level it spreads onto dry
+        // ground only while both keep FlowMinSpread, so a puddle keeps an edge. A thin film that nothing runs into soaks
+        // away. Water that reaches a lake is the lake's; a hole below the lake's level near a lake fills from the ground.
         bool Field::flow(size_t budget, Edit& edit) {
             edit.clear();
             edit.kind = EditKind::Flow;
-            bool any = lakeFeed(budget / 2, edit);
+            edit.material = Water;
+            bool any = false;
             glm::vec3 sum(0.0f);
             int count = 0;
-            const int full = static_cast<int>(FullFill);
+            const int lakeUnits = heightUnits(lakeLevel());
             static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            // Is (x, y, z) in a lake, under its level? The lake is the water there already.
-            auto inLake = [&](int gx, int gy, int gz) {
-                const float lake = waterLevelAt(OriginX + (static_cast<float>(gx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(gz) + 0.5f) * VoxelSize);
-                return lake > -1.0e8f && OriginY + static_cast<float>(gy) * VoxelSize < lake;
+            struct Neighbour {
+                uint32_t column;
+                int surface;
+                int ground;
+                int depth;
+                bool lake;
             };
-            auto isWater = [](Voxel v) { return v.material == Water && v.fill > 0; };
-            // The surface of the water in a column, in 1/255 voxels, from a water voxel in it. The water lies on the ground:
-            // when the voxel under the stack is only partly solid, the water starts at that ground, not at the bottom of its
-            // own voxel (that is where the slope of a hill is, inside the partly filled voxels).
-            // (The floor of the stack plus all the water in it: water put anywhere in the stack raises it by as much.)
-            auto stackTop = [&](int gx, int gy, int gz) {
-                int by = gy;
-                while (by > 0 && isWater(read(gx, by - 1, gz))) {
-                    by--;
-                }
-                int gap = 0;
-                if (by > 0) {
-                    Voxel floor = read(gx, by - 1, gz);
-                    if (floor.fill > 0 && floor.fill < FullFill && floor.material != Water) {
-                        gap = full - static_cast<int>(floor.fill);
-                    }
-                }
-                int total = 0;
-                for (int ty = by; ty < SizeY; ty++) {
-                    Voxel v = read(gx, ty, gz);
-                    if (!isWater(v)) {
-                        break;
-                    }
-                    total += static_cast<int>(v.fill);
-                }
-                return by * full - gap + total;
-            };
-            // Only the cells already waiting move this step; what they push waits for the next one (the pace of the flow).
-            const size_t pending = std::min(budget, waterQueue.size());
-            for (size_t n = 0; n < pending && !waterQueue.empty(); n++) {
-                VoxelIndex i = waterQueue.front();
+            const size_t steps = std::min(budget, waterQueue.size());
+            for (size_t n = 0; n < steps; n++) {
+                const uint32_t column = waterQueue.front();
                 waterQueue.pop_front();
-                waterQueued.erase(i);
-                int x, y, z;
-                coords(i, x, y, z);
-                Voxel voxel = readIndex(i);
-                if (!isWater(voxel)) {
+                waterQueued.erase(column);
+                const int x = static_cast<int>(column % SizeX);
+                const int z = static_cast<int>(column / SizeX);
+                int depth = static_cast<int>(waterDepth(x, z));
+                if (isLakeColumn(x, z)) {
+                    if (depth > 0) {
+                        waterToLake += static_cast<uint64_t>(depth);
+                        setDepth(column, 0, &edit);
+                        any = true;
+                    }
                     continue;
                 }
-                int fill = voxel.fill;
-                bool moved = false;
-                if (inLake(x, y, z)) {
-                    // Poured water that reached the lake is part of it.
-                    change(i, Voxel{0, Air}, edit);
-                    moved = true;
-                    fill = 0;
+                const bool groundWater = nearLake(x, z);
+                if (depth == 0 && !groundWater) {
+                    continue;
                 }
-                // Down: into air, or onto water that is not full.
-                if (fill > 0 && y > 0) {
-                    VoxelIndex b = index(x, y - 1, z);
-                    Voxel below = readIndex(b);
-                    if (below.fill == 0 || (below.material == Water && below.fill < FullFill)) {
-                        int move = std::min(fill, full - static_cast<int>(below.fill));
-                        if (inLake(x, y - 1, z)) {
-                            change(b, below, edit);
-                        } else {
-                            change(b, Voxel{static_cast<uint8_t>(below.fill + move), Water}, edit);
-                        }
-                        fill -= move;
-                        change(i, Voxel{static_cast<uint8_t>(fill), Water}, edit);
-                        moved = true;
+                const int ground = heightUnits(columnGround(x, z));
+                const bool held = groundWater && ground < lakeUnits;
+                if (held) {
+                    // Up to the lake's level from the ground (a little per step), and back down to it slowly when the lake
+                    // has fallen.
+                    const int target = lakeUnits - ground;
+                    int next = depth;
+                    if (depth < target - FlowSlack) {
+                        next = std::min(target, depth + 6 * WaterFine);
+                    } else if (depth > target + FlowSlack) {
+                        next = std::max(target, depth - WaterFine);
+                    }
+                    if (next != depth) {
+                        setDepth(column, next, &edit);
+                        depth = next;
+                        any = true;
                     }
                 }
-                // Sideways, to the neighbours in this layer whose water (or the floor of an empty cell) is lower. Each
-                // gets at most half of the difference, so every move makes the water more level and the flow settles.
-                if (fill > 0) {
-                    Voxel under = y > 0 ? read(x, y - 1, z) : Voxel{FullFill, Rock};
-                    const bool onGround = !isWater(under);
-                    int surface = stackTop(x, y, z);
-                    struct Target { int k; int surface; bool drop; bool dry; int floor; int ty; bool leadsDown; };
-                    // The top of the ground in a column around layer ly (in 1/255 voxels): in that voxel, or the one under it,
-                    // or (nothing there) lower than both.
-                    auto groundNear = [&](int gx, int gz, int ly) {
-                        Voxel v = read(gx, ly, gz);
-                        if (v.fill > 0 && v.material != Water) {
-                            return ly * full + static_cast<int>(v.fill);
-                        }
-                        Voxel below = ly > 0 ? read(gx, ly - 1, gz) : Voxel{FullFill, Rock};
-                        if (below.fill > 0 && below.material != Water) {
-                            return (ly - 1) * full + static_cast<int>(below.fill);
-                        }
-                        return (ly - 1) * full;
-                    };
-                    // Does the ground fall away beyond (nx, nz), away from this cell?
-                    auto leadsDownFrom = [&](int nx, int nz, int floor) {
-                        for (int m = 0; m < 4; m++) {
-                            const int mx = nx + offsets[m][0], mz = nz + offsets[m][1];
-                            if ((mx == x && mz == z) || mx < 0 || mz < 0 || mx >= SizeX || mz >= SizeZ) {
+                if (depth == 0) {
+                    continue;
+                }
+                const int surface = ground + depth;
+                Neighbour lower[4];
+                int k = 0;
+                // Is it part of more water (a neighbour at its level or higher), or alone?
+                bool joined = false;
+                bool alone = true;
+                // Is there a way down (a neighbour whose ground is lower)? Then the water goes that way and does not spread
+                // over the dry ground to its sides or uphill: running water keeps to its course.
+                bool downhill = false;
+                for (const auto& offset : offsets) {
+                    const int nx = x + offset[0];
+                    const int nz = z + offset[1];
+                    if (!columnInside(nx, nz)) {
+                        continue;
+                    }
+                    Neighbour next{columnOf(nx, nz), lakeUnits, lakeUnits, 0, true};
+                    if (!isLakeColumn(nx, nz)) {
+                        next.lake = false;
+                        next.ground = heightUnits(columnGround(nx, nz));
+                        next.depth = static_cast<int>(waterDepth(nx, nz));
+                        next.surface = next.ground + next.depth;
+                    }
+                    if ((next.lake || next.depth > 0) && next.surface >= surface - FlowSlack) {
+                        joined = true;
+                    }
+                    if (next.lake || next.depth > 0) {
+                        alone = false;
+                    }
+                    if (next.surface < surface - FlowSlack && (next.lake || next.ground + FlowDownhill <= ground)) {
+                        downhill = true;
+                    }
+                    if (next.surface < surface - FlowSlack) {
+                        lower[k++] = next;
+                    }
+                }
+                std::sort(lower, lower + k, [](const Neighbour& a, const Neighbour& b) { return a.surface < b.surface || (a.surface == b.surface && a.column < b.column); });
+                // The lowest neighbour first, each time up to halfway between the two surfaces as they are by then: the water
+                // runs the steepest way down, and only spreads sideways once it has come down to the level there.
+                int left = depth;
+                bool lumped = false;
+                for (int i = 0; i < k && left > 0; i++) {
+                    const Neighbour& next = lower[i];
+                    const int now = ground + left;
+                    if (next.surface >= now - FlowSlack) {
+                        continue;
+                    }
+                    int share = std::max(1, (now - next.surface) / 2);
+                    if (!next.lake && next.depth == 0) {
+                        if (next.ground + FlowDownhill <= ground) {
+                            // Downhill onto dry ground: as a lump, one way only (a stream, not a fan), and the last of it
+                            // goes along unless more is running in.
+                            if (lumped) {
                                 continue;
                             }
-                            if (groundNear(mx, mz, y) + FlowSlack < floor) {
-                                return true;
+                            lumped = true;
+                            share = std::max(share, std::min(left, FlowMinSpread));
+                            if (left - share < FlowMinSpread && !joined) {
+                                share = left;
                             }
-                        }
-                        return false;
-                    };
-                    Target targets[4];
-                    int targetCount = 0;
-                    for (int k = 0; k < 4; k++) {
-                        int nx = x + offsets[k][0], nz = z + offsets[k][1];
-                        if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ) {
+                        } else if (downhill || share < FlowMinSpread || left - share < FlowMinSpread) {
                             continue;
-                        }
-                        Voxel side = read(nx, y, nz);
-                        if (side.fill > 0 && side.material != Water) {
-                            // Ground that only partly fills that voxel: the water can go on top of it (into the voxel above).
-                            if (side.fill < FullFill && y + 1 < SizeY && read(nx, y + 1, nz).fill == 0) {
-                                Target t{k, y * full + static_cast<int>(side.fill), false, true, y * full + static_cast<int>(side.fill), y + 1, false};
-                                t.leadsDown = leadsDownFrom(nx, nz, t.floor);
-                                if (t.surface + FlowSlack < surface) {
-                                    targets[targetCount++] = t;
-                                }
-                            }
-                            continue;
-                        }
-                        // floor: the ground under that cell when it is the bottom of its water (else very low: not used).
-                        Target t{k, y * full, false, false, -1 << 30, y, false};
-                        if (side.fill > 0) {
-                            if (side.fill >= FullFill) {
-                                // Full there, but its surface can still be lower (it may stand on ground that is low in the
-                                // voxel under it): the water goes on top of that column.
-                                int ty = y;
-                                while (ty + 1 < SizeY && isWater(read(nx, ty, nz)) && read(nx, ty, nz).fill >= FullFill) {
-                                    ty++;
-                                }
-                                Voxel topCell = read(nx, ty, nz);
-                                if ((topCell.fill > 0 && topCell.material != Water) || topCell.fill >= FullFill) {
-                                    continue;
-                                }
-                                t.ty = ty;
-                                t.surface = stackTop(nx, y, nz);
-                                if (t.surface + FlowSlack < surface) {
-                                    targets[targetCount++] = t;
-                                }
-                                continue;
-                            }
-                            t.surface = stackTop(nx, y, nz);
-                            Voxel sideBelow = y > 0 ? read(nx, y - 1, nz) : Voxel{FullFill, Rock};
-                            if (sideBelow.fill > 0 && sideBelow.material != Water) {
-                                t.floor = (y - 1) * full + static_cast<int>(sideBelow.fill);
-                            }
-                        } else if (y > 0) {
-                            Voxel sideBelow = read(nx, y - 1, nz);
-                            if (sideBelow.fill == 0) {
-                                // Nothing under it: water put there falls on (over an edge, down a slope).
-                                t.surface = (y - 1) * full;
-                                t.drop = true;
-                            } else if (sideBelow.material == Water) {
-                                // Water under it: that water's surface (water put here joins it).
-                                // (Levelling with that water: half the difference, or the two would hand it back and forth.)
-                                t.surface = stackTop(nx, y - 1, nz);
-                            } else {
-                                // Dry ground: its real height, inside the voxel under the cell.
-                                t.surface = (y - 1) * full + static_cast<int>(sideBelow.fill);
-                                t.dry = true;
-                                t.floor = t.surface;
-                                // Does the ground fall away beyond that cell? Then water there runs on down, and the pool
-                                // is not held back by the rule against films.
-                                t.leadsDown = leadsDownFrom(nx, nz, t.floor);
-                            }
-                        }
-                        if (t.surface + FlowSlack < surface) {
-                            targets[targetCount++] = t;
                         }
                     }
-                    // Lowest first.
-                    std::sort(targets, targets + targetCount, [](const Target& p, const Target& q) { return p.surface < q.surface; });
-                    for (int t = 0; t < targetCount && fill > 0; t++) {
-                        const Target& target = targets[t];
-                        int nx = x + offsets[target.k][0], nz = z + offsets[target.k][1];
-                        VoxelIndex s = index(nx, target.ty, nz);
-                        Voxel side = readIndex(s);
-                        // Down a slope (dry ground there lower than the ground here) the water goes on as one packet. Any move
-                        // smaller than the difference leaves the two more level than before, so this still settles.
-                        const bool downhill = onGround && target.floor + FlowSlack < surface - fill;
-                        int move = (surface - target.surface) / 2;
-                        if (target.drop) {
-                            // Over an edge it all goes (what falls there does not raise that cell).
-                            move = surface - target.surface;
-                        } else if (downhill) {
-                            move = surface - target.surface - 1;
-                        }
-                        move = std::min({move, fill, full - static_cast<int>(side.fill)});
-                        if (move <= 0) {
-                            continue;
-                        }
-                        // On the level no film: wetting dry ground or leaving a thin film behind needs enough water.
-                        if (!target.drop && !downhill && !target.leadsDown && target.dry && move < FlowMinSpread) {
-                            continue;
-                        }
-                        if (!target.drop && !downhill && !target.leadsDown && target.dry && onGround && fill - move > 0 && fill - move < FlowMinSpread) {
-                            continue;
-                        }
-                        if (inLake(nx, target.ty, nz)) {
-                            change(s, side, edit);
-                        } else {
-                            change(s, Voxel{static_cast<uint8_t>(side.fill + move), Water}, edit);
-                        }
-                        fill -= move;
-                        surface -= move;
-                        change(i, Voxel{static_cast<uint8_t>(fill), Water}, edit);
-                        moved = true;
+                    share = std::min(share, left);
+                    left -= share;
+                    if (!next.lake) {
+                        setDepth(next.column, next.depth + share, &edit);
+                    } else {
+                        waterToLake += static_cast<uint64_t>(share);
                     }
                 }
-                if (!moved && fill > 0 && fill < FullFill / 2 && y > 0) {
-                    // A lone spot on the ground (no water beside it, under a quarter metre) soaks in: leftovers of a run
-                    // are not left lying about as little squares. So does the thin end of a trickle (water on one side only,
-                    // under 6 cm): the next cell is then the end, and the trickle soaks away from its ends. A pool's cells
-                    // have water on two sides or more.
-                    int besideCount = 0;
-                    for (int k = 0; k < 4; k++) {
-                        const int bx = x + offsets[k][0], bz = z + offsets[k][1];
-                        if (isWater(read(bx, y, bz)) || isWater(read(bx, y - 1, bz)) || isWater(read(bx, y + 1, bz))) {
-                            besideCount++;
-                        }
-                    }
-                    Voxel under = read(x, y - 1, z);
-                    const bool loose = besideCount == 0 || (besideCount == 1 && fill < FullFill / 4);
-                    if (loose && under.fill > 0 && under.material != Water) {
-                        change(i, Voxel{0, Air}, edit);
-                        moved = true;
-                    }
+                if (left == depth && !held && ((!joined && depth < WaterMinFill) || (alone && depth < WaterSoakPuddle))) {
+                    // A thin film on its own, or a small puddle alone in a dip, soaks into the ground.
+                    left = std::max(0, depth - WaterFine);
+                    waterSoaked += static_cast<uint64_t>(depth - left);
                 }
-                if (moved) {
+                if (left != depth) {
+                    setDepth(column, left, &edit);
                     any = true;
-                    sum += voxelCenter(x, y, z);
+                    sum += glm::vec3(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginY + depthMeters(surface), OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize);
                     count++;
                 }
             }
             if (count > 0) {
                 edit.center = sum / static_cast<float>(count);
             }
-            edit.material = Water;
             return any;
         }
         float Field::waterTopAt(float x, float y, float z) const {
@@ -1492,30 +1600,118 @@ namespace Tomulo {
             if (lake > -1.0e8f && y < lake) {
                 top = lake;
             }
-            int vx = static_cast<int>(std::floor((x - OriginX) / VoxelSize));
-            int vy = static_cast<int>(std::floor((y - OriginY) / VoxelSize));
-            int vz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
-            if (inside(vx, vy, vz) && chunkPtr(chunkOf(vx, vy, vz)) != nullptr) {
-                Voxel voxel = read(vx, vy, vz);
-                if (voxel.material == Water && voxel.fill > 0) {
-                    // Up through the water above, to its surface.
-                    int top_y = vy;
-                    Voxel highest = voxel;
-                    while (top_y + 1 < SizeY) {
-                        Voxel above = read(vx, top_y + 1, vz);
-                        if (above.material != Water || above.fill == 0) {
-                            break;
-                        }
-                        top_y++;
-                        highest = above;
-                    }
-                    float surface = OriginY + (static_cast<float>(top_y) + static_cast<float>(highest.fill) / FullFill) * VoxelSize;
-                    if (y < surface) {
-                        top = std::max(top, surface);
-                    }
+            const int vx = static_cast<int>(std::floor((x - OriginX) / VoxelSize));
+            const int vz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
+            const uint32_t depth = waterDepth(vx, vz);
+            if (depth > 0) {
+                const float ground = columnGround(vx, vz);
+                const float surface = ground + depthMeters(static_cast<int>(depth));
+                // (Not in a cave under it.)
+                if (y < surface && y > ground - 1.0f) {
+                    top = std::max(top, surface);
                 }
             }
             return top;
+        }
+        // Water poured at a ray hit: onto the columns within the radius around the point (at least the one under it), as
+        // much as a ball of that radius holds, the same share each. The column is found a little out from the surface, so
+        // water poured at the wall of a pit goes into the pit.
+        bool Field::pourWater(const glm::vec3& point, const glm::vec3& surfaceNormal, float radius, uint32_t available, Edit& edit) {
+            const glm::vec3 at = point + surfaceNormal * 0.25f;
+            const int cx = static_cast<int>(std::floor((at.x - OriginX) / VoxelSize));
+            const int cz = static_cast<int>(std::floor((at.z - OriginZ) / VoxelSize));
+            if (!columnInside(cx, cz) || available == 0) {
+                return false;
+            }
+            if (isLakeColumn(cx, cz)) {
+                // Water poured into a lake is just more lake.
+                return false;
+            }
+            const float ground = columnGround(cx, cz);
+            if (ground > point.y + 0.6f || ground < point.y - 3.0f) {
+                // Not the ground at the point (an overhang, or a cave under the surface).
+                return false;
+            }
+            const float liters = 4.0f / 3.0f * 3.14159265f * radius * radius * radius * 1000.0f;
+            const int units = std::max(1, static_cast<int>(liters / LitersPerVoxel * FullFill));
+            const int amount = std::min<int>(units, static_cast<int>(std::min<uint32_t>(available, 1u << 20)));
+            std::vector<uint32_t> columns{columnOf(cx, cz)};
+            // It lands about a meter deep where it is aimed (not spread over the whole of a big dump), then runs.
+            const float volume = static_cast<float>(amount) / FullFill * LitersPerVoxel * 0.001f;
+            radius = std::min(radius, std::max(0.5f, std::sqrt(volume / 3.14159265f)));
+            const int reach = static_cast<int>(std::ceil(radius / VoxelSize));
+            for (int z = cz - reach; z <= cz + reach; z++) {
+                for (int x = cx - reach; x <= cx + reach; x++) {
+                    if ((x == cx && z == cz) || !columnInside(x, z) || isLakeColumn(x, z)) {
+                        continue;
+                    }
+                    const float dx = OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize - at.x;
+                    const float dz = OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize - at.z;
+                    if (dx * dx + dz * dz <= radius * radius && std::fabs(columnGround(x, z) - ground) < 1.0f) {
+                        columns.push_back(columnOf(x, z));
+                    }
+                }
+            }
+            const int fine = amount * WaterFine;
+            const int share = fine / static_cast<int>(columns.size());
+            int rest = fine - share * static_cast<int>(columns.size());
+            for (uint32_t column : columns) {
+                const int x = static_cast<int>(column % SizeX);
+                const int z = static_cast<int>(column / SizeX);
+                setDepth(column, static_cast<int>(waterDepth(x, z)) + share + rest, &edit);
+                rest = 0;
+            }
+            edit.units[Water] -= amount;
+            edit.material = Water;
+            edit.center = glm::vec3(at.x, ground + depthMeters(static_cast<int>(waterDepth(cx, cz))), at.z);
+            return true;
+        }
+        // The shovel at the surface of poured water: water from the columns around the point, nearest first, at most as
+        // much as the shovel holds. Returns the units taken.
+        uint32_t Field::takeWater(const glm::vec3& point, float radius, uint32_t capacity, Edit& edit) {
+            const int cx = static_cast<int>(std::floor((point.x - OriginX) / VoxelSize));
+            const int cz = static_cast<int>(std::floor((point.z - OriginZ) / VoxelSize));
+            const float liters = 4.0f / 3.0f * 3.14159265f * radius * radius * radius * 1000.0f * 0.5f;
+            uint32_t want = std::min<uint32_t>(capacity, static_cast<uint32_t>(liters / LitersPerVoxel * FullFill));
+            struct Near {
+                float distance;
+                uint32_t column;
+            };
+            std::vector<Near> nearby;
+            const int reach = static_cast<int>(std::ceil(radius / VoxelSize)) + 1;
+            for (int z = cz - reach; z <= cz + reach; z++) {
+                for (int x = cx - reach; x <= cx + reach; x++) {
+                    if (waterDepth(x, z) == 0) {
+                        continue;
+                    }
+                    const float surface = columnSurface(x, z);
+                    if (std::fabs(surface - point.y) > 0.6f) {
+                        continue;
+                    }
+                    const float dx = OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize - point.x;
+                    const float dz = OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize - point.z;
+                    nearby.push_back({dx * dx + dz * dz, columnOf(x, z)});
+                }
+            }
+            std::sort(nearby.begin(), nearby.end(), [](const Near& a, const Near& b) { return a.distance < b.distance || (a.distance == b.distance && a.column < b.column); });
+            // In fine units; what does not make a whole unit of the bag goes back where it was taken first.
+            const int wantFine = static_cast<int>(want) * WaterFine;
+            int taken = 0;
+            for (const Near& entry : nearby) {
+                if (taken >= wantFine) {
+                    break;
+                }
+                const int depth = static_cast<int>(waterDepth(static_cast<int>(entry.column % SizeX), static_cast<int>(entry.column / SizeX)));
+                const int take = std::min(depth, wantFine - taken);
+                setDepth(entry.column, depth - take, &edit);
+                taken += take;
+            }
+            const int remainder = taken % WaterFine;
+            if (remainder > 0) {
+                const uint32_t first = nearby.front().column;
+                setDepth(first, static_cast<int>(waterDepth(static_cast<int>(first % SizeX), static_cast<int>(first / SizeX))) + remainder, &edit);
+            }
+            return static_cast<uint32_t>(taken / WaterFine);
         }
 
         bool Field::dig(Tool tool, const glm::vec3& point, const glm::vec3& surfaceNormal, uint32_t capacityLeft, Edit& edit) {
@@ -1541,9 +1737,14 @@ namespace Tomulo {
                     scooped = true;
                 }
             }
+            if (waterOnly && !scooped && taken < capacityLeft) {
+                const uint32_t got = takeWater(point, radius, capacityLeft - taken, edit);
+                edit.units[Water] += static_cast<int32_t>(got);
+                taken += got;
+            }
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
                 Voxel voxel = readIndex(candidate.index);
-                if (voxel.fill == 0 || !toolWorks(tool, voxel.material) || taken >= capacityLeft || (waterOnly && voxel.material != Water)) {
+                if (waterOnly || voxel.fill == 0 || !toolWorks(tool, voxel.material) || taken >= capacityLeft) {
                     continue;
                 }
                 int take = std::min<int>({voxel.fill, candidate.want, static_cast<int>(capacityLeft - taken)});
@@ -1558,7 +1759,7 @@ namespace Tomulo {
             if (!edit.changes.empty()) {
                 markColumns(center, radius + VoxelSize);
             }
-            return !edit.changes.empty() || scooped;
+            return !edit.changes.empty() || !edit.water.empty() || scooped;
         }
 
         bool Field::place(uint8_t material, float radius, const glm::vec3& point, const glm::vec3& surfaceNormal, uint32_t available, Edit& edit) {
@@ -1569,9 +1770,12 @@ namespace Tomulo {
             }
             glm::vec3 center = point + surfaceNormal * (radius * 0.5f);
             edit.center = center;
-            if (material == Water && waterLevelAt(point.x, point.z) > -1.0e8f && point.y < lakeLevel() + 0.5f) {
-                // Water poured into a lake is just more lake.
-                return false;
+            if (material == Water) {
+                if (waterLevelAt(point.x, point.z) > -1.0e8f && point.y < lakeLevel() + 0.5f) {
+                    // Water poured into a lake is just more lake.
+                    return false;
+                }
+                return pourWater(point, surfaceNormal, radius, available, edit);
             }
             uint32_t placed = 0;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
@@ -1601,6 +1805,9 @@ namespace Tomulo {
             for (size_t i = edit.previous.size(); i-- > 0;) {
                 const VoxelChange& old = edit.previous[i];
                 write(old.index, Voxel{old.fill, old.material});
+            }
+            for (size_t i = edit.waterPrevious.size(); i-- > 0;) {
+                setDepth(edit.waterPrevious[i].column, edit.waterPrevious[i].depth, nullptr);
             }
         }
 
@@ -1799,7 +2006,9 @@ namespace Tomulo {
         }
 
         namespace {
-            const char FileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '4'};
+            const char FileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '5'};
+            // The fourth format has no poured water at the end (water was voxels of the material Water).
+            const char V4Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '4'};
             // The third format lists felled trees without the time they fell.
             const char V3Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '3'};
             // The second format has no list of felled trees at the end.
@@ -1846,6 +2055,12 @@ namespace Tomulo {
                 put64(data, entry.first);
                 put64(data, static_cast<uint64_t>(std::max(0.0, entry.second)));
             }
+            const std::vector<WaterChange> poured = allWater();
+            put32(data, static_cast<uint32_t>(poured.size()));
+            for (const WaterChange& entry : poured) {
+                put32(data, entry.column);
+                put32(data, entry.depth);
+            }
             std::string temporary = path + ".tmp";
             {
                 std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
@@ -1886,7 +2101,8 @@ namespace Tomulo {
             // Files of the first format hold a smaller world: handled below like any other size.
             const bool oldFormat = data.size() >= header && data.compare(0, sizeof(OldFileMagic), std::string(OldFileMagic, sizeof(OldFileMagic))) == 0;
             const bool secondFormat = data.size() >= header && data.compare(0, sizeof(V2Magic), std::string(V2Magic, sizeof(V2Magic))) == 0;
-            const bool fourth = data.size() >= header && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) == 0;
+            const bool fifth = data.size() >= header && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) == 0;
+            const bool fourth = fifth || (data.size() >= header && data.compare(0, sizeof(V4Magic), std::string(V4Magic, sizeof(V4Magic))) == 0);
             const bool third = data.size() >= header && data.compare(0, sizeof(V3Magic), std::string(V3Magic, sizeof(V3Magic))) == 0;
             const bool hasTrees = fourth || third;
             const size_t treeEntrySize = fourth ? 16 : 8;
@@ -1919,7 +2135,18 @@ namespace Tomulo {
                 }
                 felledCount = get32(reinterpret_cast<const unsigned char*>(data.data()) + voxelsEnd);
             }
-            if (data.size() != voxelsEnd + (hasTrees ? 4 + static_cast<size_t>(felledCount) * treeEntrySize : 0)) {
+            const size_t treesEnd = voxelsEnd + (hasTrees ? 4 + static_cast<size_t>(felledCount) * treeEntrySize : 0);
+            uint32_t waterCount = 0;
+            if (fifth) {
+                if (data.size() < treesEnd + 4) {
+                    error = path + " is truncated";
+                    return false;
+                }
+                waterCount = get32(reinterpret_cast<const unsigned char*>(data.data()) + treesEnd);
+            }
+            // (A test build wrote the water as 6 bytes each: column u32, depth u16 in units of the bag.)
+            const bool shortWater = fifth && data.size() == treesEnd + 4 + static_cast<size_t>(waterCount) * 6;
+            if (!shortWater && data.size() != treesEnd + (fifth ? 4 + static_cast<size_t>(waterCount) * 8 : 0)) {
                 error = path + " is truncated or has extra data";
                 return false;
             }
@@ -1928,6 +2155,8 @@ namespace Tomulo {
             }
             p += 20;
             size_t applied = 0;
+            // Water of the older formats (voxels of the material Water): poured onto its column.
+            std::map<uint32_t, int> oldWater;
             for (uint32_t n = 0; n < count; n++, p += 10) {
                 VoxelIndex voxelIndex = get64(p);
                 uint8_t fill = p[8];
@@ -1935,8 +2164,27 @@ namespace Tomulo {
                 if (voxelIndex >= VoxelCount || material >= MaterialCount || (fill > 0 && material == Air)) {
                     continue;
                 }
+                if (material == Water) {
+                    int x, y, z;
+                    coords(voxelIndex, x, y, z);
+                    oldWater[static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x)] += fill * WaterFine;
+                    fill = 0;
+                }
                 set(voxelIndex, Voxel{fill, fill == 0 ? static_cast<uint8_t>(Air) : material});
                 applied++;
+            }
+            for (const auto& entry : oldWater) {
+                setDepth(entry.first, entry.second, nullptr);
+            }
+            if (fifth) {
+                const unsigned char* poured = reinterpret_cast<const unsigned char*>(data.data()) + treesEnd + 4;
+                for (uint32_t n = 0; n < waterCount; n++, poured += shortWater ? 6 : 8) {
+                    const uint32_t column = get32(poured);
+                    const uint32_t depth = shortWater ? static_cast<uint32_t>(poured[4] | (poured[5] << 8)) * WaterFine : get32(poured + 4);
+                    if (column < static_cast<uint32_t>(SizeX) * static_cast<uint32_t>(SizeZ)) {
+                        setDepth(column, static_cast<int>(std::min<uint32_t>(depth, MaxDepth)), nullptr);
+                    }
+                }
             }
             if (hasTrees) {
                 const unsigned char* trees = reinterpret_cast<const unsigned char*>(data.data()) + voxelsEnd + 4;
@@ -2188,272 +2436,163 @@ namespace Tomulo {
         void buildWaterMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
             vertices.clear();
             indices.clear();
-            if (!field.isEdited(chunk)) {
-                return;
-            }
             int cx, cy, cz;
             Field::chunkCoords(chunk, cx, cy, cz);
+            if (!field.tileHasWater(cx, cz)) {
+                return;
+            }
             const glm::vec3 marker(0.0f, 2.0f, 0.0f);
-            const glm::vec3 up(0.0f, 1.0f, 0.0f);
-            const int full = static_cast<int>(FullFill);
-            auto isWater = [](Voxel v) { return v.material == Water && v.fill > 0; };
-            // A top cell: water with no water over it.
-            auto isTop = [&](int x, int y, int z) {
-                return y >= 0 && y < SizeY && isWater(field.getRaw(x, y, z)) && !isWater(field.getRaw(x, y + 1, z));
-            };
-            // The surface of the water in the column of a top cell, as Field::flow levels it (in 1/255 voxels): the top of
-            // the stack, lowered by the part of the voxel under the stack that is not solid (the water lies on that ground).
-            auto surfaceOf = [&](int x, int y, int z) {
-                int bottom = y;
-                while (bottom > 0 && isWater(field.getRaw(x, bottom - 1, z))) {
-                    bottom--;
-                }
-                int gap = 0;
-                if (bottom > 0) {
-                    Voxel floor = field.getRaw(x, bottom - 1, z);
-                    if (floor.fill > 0 && floor.fill < FullFill && floor.material != Water) {
-                        gap = full - static_cast<int>(floor.fill);
+            const float lake = field.lakeLevel();
+            // The water surface of the columns of the tile and one around it: the lake's level in a lake column, the
+            // poured water's surface in a wet column, none (-1e9) in a dry one.
+            constexpr int Span = ChunkVoxels + 2;
+            std::array<float, Span * Span> levels;
+            const int x0 = cx * ChunkVoxels - 1;
+            const int z0 = cz * ChunkVoxels - 1;
+            for (int z = 0; z < Span; z++) {
+                for (int x = 0; x < Span; x++) {
+                    float level = -1.0e9f;
+                    if (field.isLakeColumn(x0 + x, z0 + z)) {
+                        level = lake;
+                    } else if (field.waterDepth(x0 + x, z0 + z) > 0) {
+                        level = field.columnSurface(x0 + x, z0 + z);
                     }
+                    levels[static_cast<size_t>(z * Span + x)] = level;
                 }
-                int total = 0;
-                for (int ty = bottom; ty <= y; ty++) {
-                    total += static_cast<int>(field.getRaw(x, ty, z).fill);
-                }
-                return bottom * full - gap + total;
-            };
-            // The level of the pool a top cell belongs to: the average surface of all the top cells joined to it (side by
-            // side, a layer up or down, within 3 cm of each other). Every chunk finds the same level for the same pool, so
-            // a pool is one flat sheet everywhere, also while it is still levelling out.
-            std::unordered_map<VoxelIndex, float> levels;
-            std::unordered_map<VoxelIndex, int> sizes;
-            auto poolLevel = [&](int x, int y, int z) {
-                const VoxelIndex start = Field::index(x, y, z);
-                auto known = levels.find(start);
-                if (known != levels.end()) {
-                    return known->second;
-                }
-                std::vector<VoxelIndex> members;
-                std::unordered_set<VoxelIndex> seen{start};
-                std::vector<std::array<int, 4>> stack{{x, y, z, surfaceOf(x, y, z)}};
-                long long total = 0;
-                static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-                while (!stack.empty() && members.size() < 20000) {
-                    std::array<int, 4> cell = stack.back();
-                    stack.pop_back();
-                    members.push_back(Field::index(cell[0], cell[1], cell[2]));
-                    total += cell[3];
-                    for (const auto& offset : offsets) {
-                        const int nx = cell[0] + offset[0], nz = cell[2] + offset[1];
-                        if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ) {
-                            continue;
+            }
+            auto levelAt = [&](int x, int z) { return levels[static_cast<size_t>((z - z0) * Span + (x - x0))]; };
+            // Which way and how fast the water runs (downhill along its surface; towards a dry neighbour only if its
+            // ground is lower), for the streaks of shader.frag. Zero on a pool at rest.
+            std::array<glm::vec2, Span * Span> flows;
+            flows.fill(glm::vec2(0.0f));
+            for (int z = 1; z < Span - 1; z++) {
+                for (int x = 1; x < Span - 1; x++) {
+                    const float own = levels[static_cast<size_t>(z * Span + x)];
+                    if (own < -1.0e8f || field.isLakeColumn(x0 + x, z0 + z)) {
+                        continue;
+                    }
+                    const float ownGround = field.columnGround(x0 + x, z0 + z);
+                    auto towards = [&](int dx, int dz) {
+                        const float level = levels[static_cast<size_t>((z + dz) * Span + x + dx)];
+                        if (level > -1.0e8f) {
+                            return level;
                         }
-                        for (int dy = -1; dy <= 1; dy++) {
-                            const int ny = cell[1] + dy;
-                            if (!isTop(nx, ny, nz)) {
-                                continue;
-                            }
-                            const VoxelIndex next = Field::index(nx, ny, nz);
-                            if (seen.count(next) != 0) {
-                                break;
-                            }
-                            const int surface = surfaceOf(nx, ny, nz);
-                            if (std::abs(surface - cell[3]) > full * 6 / 100) {
-                                break;
-                            }
-                            seen.insert(next);
-                            stack.push_back({nx, ny, nz, surface});
-                            break;
+                        const float ground = field.columnGround(x0 + x + dx, z0 + z + dz);
+                        return ground < ownGround ? own - (ownGround - ground) : own;
+                    };
+                    glm::vec2 flow(towards(-1, 0) - towards(1, 0), towards(0, -1) - towards(0, 1));
+                    flow /= 2.0f * VoxelSize;
+                    const float speed = glm::length(flow);
+                    if (speed > 2.0f) {
+                        flow *= 2.0f / speed;
+                    }
+                    flows[static_cast<size_t>(z * Span + x)] = flow;
+                }
+            }
+            // At a corner of the grid: the flow of the wet columns around it (so the streaks run on smoothly).
+            auto cornerFlow = [&](int i, int j) {
+                glm::vec2 sum(0.0f);
+                int count = 0;
+                for (int dz = -1; dz <= 0; dz++) {
+                    for (int dx = -1; dx <= 0; dx++) {
+                        const size_t at = static_cast<size_t>((j + dz - z0) * Span + (i + dx - x0));
+                        if (levels[at] > -1.0e8f) {
+                            sum += flows[at];
+                            count++;
                         }
                     }
                 }
-                const float level = OriginY + static_cast<float>(total) / static_cast<float>(members.size()) / FullFill * VoxelSize;
-                for (VoxelIndex member : members) {
-                    levels[member] = level;
-                    sizes[member] = static_cast<int>(members.size());
-                }
-                return level;
+                return count > 0 ? sum / static_cast<float>(count) : sum;
             };
-            for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
-                for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
-                    for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
-                        if (!isTop(x, y, z)) {
-                            continue;
+            // Height of the surface at the corner (i, j) of the grid for the column whose water is at `own`: the average of
+            // the water around the corner that is about at that level (the same for every column of one pool, so the
+            // surface has no cracks). Where a column around it is dry (or its water is at another level) the surface goes
+            // no higher than the ground at the corner: the water is nowhere above dry ground.
+            // How far under the drawn ground the water's edge is kept (the ground hides it, it never stands in the air).
+            constexpr float ShoreDip = 0.005f;
+            auto cornerHeight = [&](int i, int j, float own) {
+                float sum = 0.0f;
+                int count = 0;
+                bool open = false;
+                for (int dz = -1; dz <= 0; dz++) {
+                    for (int dx = -1; dx <= 0; dx++) {
+                        const float level = levelAt(i + dx, j + dz);
+                        if (level > -1.0e8f && std::fabs(level - own) < 0.15f) {
+                            sum += level;
+                            count++;
+                        } else {
+                            open = true;
                         }
-                        Voxel voxel = field.getRaw(x, y, z);
-                        if (voxel.fill < WaterMinFill) {
-                            // A thin spot alone is not drawn (one in a pool is part of the sheet).
-                            bool beside = false;
-                            static const int besideX[4] = {1, -1, 0, 0};
-                            static const int besideZ[4] = {0, 0, 1, -1};
-                            for (int k = 0; k < 4 && !beside; k++) {
-                                beside = isWater(field.getRaw(x + besideX[k], y, z + besideZ[k]));
+                    }
+                }
+                float height = count > 0 ? sum / static_cast<float>(count) : own;
+                if (open) {
+                    height = std::min(height, field.cornerGround(i, j) - ShoreDip);
+                }
+                return height;
+            };
+            // Is the neighbour's water part of the same surface (else that side of the column is a shore)?
+            auto joined = [&](int x, int z, float own) {
+                const float level = levelAt(x, z);
+                return level > -1.0e8f && std::fabs(level - own) < 0.15f;
+            };
+            for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                    if (field.waterDepth(x, z) == 0 || field.isLakeColumn(x, z)) {
+                        continue;
+                    }
+                    // Each column is drawn by the chunk its ground is in.
+                    const float ground = field.columnGround(x, z);
+                    const int groundY = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
+                    if (groundY / ChunkVoxels != cy) {
+                        continue;
+                    }
+                    const float own = levelAt(x, z);
+                    if (std::fabs(own - lake) < 0.03f && field.lakeSheetOver(x, z)) {
+                        // The lake's sheet is there at the same height already.
+                        continue;
+                    }
+                    const float wx0 = OriginX + static_cast<float>(x) * VoxelSize;
+                    const float wz0 = OriginZ + static_cast<float>(z) * VoxelSize;
+                    const float h00 = cornerHeight(x, z, own);
+                    const float h10 = cornerHeight(x + 1, z, own);
+                    const float h01 = cornerHeight(x, z + 1, own);
+                    const float h11 = cornerHeight(x + 1, z + 1, own);
+                    const bool openWest = !joined(x - 1, z, own);
+                    const bool openEast = !joined(x + 1, z, own);
+                    const bool openNorth = !joined(x, z - 1, own);
+                    const bool openSouth = !joined(x, z + 1, own);
+                    // In a pool one quad; at a shore 4 x 4 smaller ones, so the edge can follow the ground (on the side
+                    // towards the shore every point is kept under the ground drawn there).
+                    const int parts = (openWest || openEast || openNorth || openSouth) ? 4 : 1;
+                    const glm::vec2 f00 = cornerFlow(x, z), f10 = cornerFlow(x + 1, z), f01 = cornerFlow(x, z + 1), f11 = cornerFlow(x + 1, z + 1);
+                    const uint32_t base = static_cast<uint32_t>(vertices.size());
+                    for (int b = 0; b <= parts; b++) {
+                        for (int a = 0; a <= parts; a++) {
+                            const float s = static_cast<float>(a) / static_cast<float>(parts);
+                            const float t = static_cast<float>(b) / static_cast<float>(parts);
+                            float height = (h00 * (1.0f - s) + h10 * s) * (1.0f - t) + (h01 * (1.0f - s) + h11 * s) * t;
+                            const bool edge = (a == 0 && openWest) || (a == parts && openEast) || (b == 0 && openNorth) || (b == parts && openSouth);
+                            if (edge && parts > 1) {
+                                height = std::min(height, field.latticeGround(4 * x + a, 4 * z + b) - ShoreDip);
                             }
-                            if (!beside) {
-                                continue;
-                            }
+                            // Red: how deep the water is over the ground drawn there (shader.frag fades the shallow edge
+                            // out), 0.3 + meters; the lake's sheet has 0. Normal: the flow (x, z).
+                            const float depth = height - field.latticeGround(4 * x + a * 4 / parts, 4 * z + b * 4 / parts);
+                            const glm::vec3 colour(0.3f + std::clamp(depth, -0.05f, 1.0f), marker.y, marker.z);
+                            const glm::vec2 flow = (f00 * (1.0f - s) + f10 * s) * (1.0f - t) + (f01 * (1.0f - s) + f11 * s) * t;
+                            vertices.push_back({{wx0 + s * VoxelSize, height, wz0 + t * VoxelSize}, colour, {s, t}, glm::vec3(flow.x, 1.0f, flow.y)});
                         }
-                        // In a lake column the lake is there already: no second layer of water.
-                        const float lakeTop = field.waterLevelAt(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize);
-                        if (lakeTop > -1.0e8f && OriginY + static_cast<float>(y + 1) * VoxelSize <= lakeTop + 0.03f) {
-                            continue;
-                        }
-                        // This cell's own water surface, evened out with the neighbours level with it to within 3 cm. The flow keeps
-                        // a pool level to a few millimetres, so a pool is one flat sheet; water running down a slope (bigger steps)
-                        // stays on its own water. (Only the cells around: nothing that goes stale when another chunk changes.)
-                        poolLevel(x, y, z);
-                        const int ownUnits = surfaceOf(x, y, z);
-                        long long sumUnits = ownUnits;
-                        int samples = 1;
-                        for (int dz = -1; dz <= 1; dz++) {
-                            for (int dx = -1; dx <= 1; dx++) {
-                                if (dx == 0 && dz == 0) {
-                                    continue;
-                                }
-                                for (int dy = -1; dy <= 1; dy++) {
-                                    if (!isTop(x + dx, y + dy, z + dz)) {
-                                        continue;
-                                    }
-                                    const int other = surfaceOf(x + dx, y + dy, z + dz);
-                                    if (std::abs(other - ownUnits) <= full * 6 / 100) {
-                                        sumUnits += other;
-                                        samples++;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                        float level = OriginY + static_cast<float>(sumUnits) / static_cast<float>(samples) / FullFill * VoxelSize - 0.02f;
-                        // A little under the lake sheet where the two meet (no flicker between them).
-                        if (std::fabs(level - field.lakeLevel()) < 0.13f) {
-                            level = field.lakeLevel() - 0.13f;
-                        }
-                        // A puddle of one or two squares is not drawn (it reads as litter on the grass).
-                        if (sizes[Field::index(x, y, z)] < 3) {
-                            continue;
-                        }
-                        const float x0 = OriginX + static_cast<float>(x) * VoxelSize, x1 = x0 + VoxelSize;
-                        const float z0 = OriginZ + static_cast<float>(z) * VoxelSize, z1 = z0 + VoxelSize;
-                        // The sides with no water beside them: where the ground there rises above the surface the sheet
-                        // goes on under it, so the shore is where ground and water meet, not the edge of a square. Where the
-                        // ground there is lower, a short wall of water down to it (no gap to look under).
-                        static const int edgeX[4] = {1, -1, 0, 0};
-                        static const int edgeZ[4] = {0, 0, 1, -1};
-                        // A dry cell with water on two sides or more whose ground is about at the water's level (the voxels put it
-                        // just above, the drawn ground can be a little lower) is part of the pool's sheet, not a shore: no crack
-                        // down to its ground.
-                        auto inPool = [&](int gx, int gz) {
-                            if (isTop(gx, y, gz) || isTop(gx, y - 1, gz) || isTop(gx, y + 1, gz)) {
-                                return true;
-                            }
-                            int wetSides = 0;
-                            for (int m = 0; m < 4; m++) {
-                                const int mx = gx + edgeX[m], mz = gz + edgeZ[m];
-                                if (isTop(mx, y, mz) || isTop(mx, y - 1, mz) || isTop(mx, y + 1, mz)) {
-                                    wetSides++;
-                                }
-                            }
-                            if (wetSides < 2) {
-                                return false;
-                            }
-                            const float ground = field.groundHeight(OriginX + (static_cast<float>(gx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(gz) + 0.5f) * VoxelSize, level + 0.5f);
-                            return std::fabs(ground - level) < 0.03f;
-                        };
-                        float reach[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                        float wallDown[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                        for (int e = 0; e < 4; e++) {
-                            const int nx = x + edgeX[e], nz = z + edgeZ[e];
-                            if (isTop(nx, y, nz) || isTop(nx, y - 1, nz) || isTop(nx, y + 1, nz)) {
-                                continue;
-                            }
-                            const float ground = field.groundHeight(OriginX + (static_cast<float>(nx) + 0.5f) * VoxelSize, OriginZ + (static_cast<float>(nz) + 0.5f) * VoxelSize, level + 0.5f);
-                            if (ground >= level - 0.01f || inPool(nx, nz)) {
-                                reach[e] = 0.45f;
-                            } else if (ground < level - 0.06f) {
-                                wallDown[e] = std::max(ground - 0.05f, level - 0.6f);
-                            }
-                        }
-                        const float ex0 = x0 - reach[1], ex1 = x1 + reach[0];
-                        const float ez0 = z0 - reach[3], ez1 = z1 + reach[2];
-                        // A corner with only water around it is at the pool's level. A corner at the shore is never above the
-                        // ground there: the water meets the ground and nowhere hangs over it.
-                        // 2: water there, 1: a dry cell that is part of the pool, 0: dry.
-                        auto hasWater = [&](float px, float pz) {
-                            const int gx = static_cast<int>(std::floor((px - OriginX) / VoxelSize));
-                            const int gz = static_cast<int>(std::floor((pz - OriginZ) / VoxelSize));
-                            if (isTop(gx, y, gz) || isTop(gx, y - 1, gz) || isTop(gx, y + 1, gz)) {
-                                return 2;
-                            }
-                            return inPool(gx, gz) ? 1 : 0;
-                        };
-                        auto cornerY = [&](float px, float pz) {
-                            const float d = 0.01f;
-                            const int around = std::min({hasWater(px - d, pz - d), hasWater(px + d, pz - d), hasWater(px - d, pz + d), hasWater(px + d, pz + d)});
-                            if (around == 2) {
-                                return level;
-                            }
-                            const float ground = field.groundHeight(px, pz, level + 0.5f);
-                            // Beside a dry cell of the pool at most 3 cm over its ground; at the shore on or under the ground.
-                            // (Never more than 8 cm down: where the ground falls away steeply a corner pulled all the way down
-                            // stood the square on edge, a thin sliver of water.)
-                            return std::max(level - 0.08f, std::min(level, around == 1 ? ground + 0.03f : ground - 0.01f));
-                        };
-                        // In the middle of a pool one flat square; at the shore a finer grid (every point on or under the ground),
-                        // so the edge of the water follows the ground.
-                        const bool shore = reach[0] > 0.0f || reach[1] > 0.0f || reach[2] > 0.0f || reach[3] > 0.0f
-                                           || cornerY(x0, z0) < level || cornerY(x1, z0) < level || cornerY(x0, z1) < level || cornerY(x1, z1) < level;
-                        // The lines of the grid: split at the edges of the cell (water inside, ground outside), the cell in four,
-                        // the part under the bank in two.
-                        auto lines = [&](float extLow, float low, float high, float extHigh, std::vector<float>& out) {
-                            out.clear();
-                            if (extLow < low) {
-                                out.push_back(extLow);
-                                out.push_back((extLow + low) * 0.5f);
-                            }
-                            const int parts = shore ? 4 : 1;
-                            for (int i = 0; i <= parts; i++) {
-                                out.push_back(low + (high - low) * static_cast<float>(i) / parts);
-                            }
-                            if (extHigh > high) {
-                                out.push_back((high + extHigh) * 0.5f);
-                                out.push_back(extHigh);
-                            }
-                        };
-                        std::vector<float> xs, zs;
-                        lines(ex0, x0, x1, ex1, xs);
-                        lines(ez0, z0, z1, ez1, zs);
-                        for (size_t iz = 0; iz + 1 < zs.size(); iz++) {
-                            for (size_t ix = 0; ix + 1 < xs.size(); ix++) {
-                                const float sx0 = xs[ix], sx1 = xs[ix + 1], sz0 = zs[iz], sz1 = zs[iz + 1];
-                                uint32_t base = static_cast<uint32_t>(vertices.size());
-                                vertices.push_back({{sx0, cornerY(sx0, sz1), sz1}, marker, {0.0f, 1.0f}, up});
-                                vertices.push_back({{sx1, cornerY(sx1, sz1), sz1}, marker, {1.0f, 1.0f}, up});
-                                vertices.push_back({{sx1, cornerY(sx1, sz0), sz0}, marker, {1.0f, 0.0f}, up});
-                                vertices.push_back({{sx0, cornerY(sx0, sz0), sz0}, marker, {0.0f, 0.0f}, up});
-                                // Both sides count: water is seen from above and from under the surface.
-                                for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
-                                    indices.push_back(base + k);
-                                }
-                            }
-                        }
-                        for (int e = 0; e < 4; e++) {
-                            if (true || wallDown[e] == 0.0f) {
-                                continue;
-                            }
-                            const float low = wallDown[e];
-                            const glm::vec3 side(0.0f, 2.0f, 1.0f);
-                            const glm::vec3 normal(static_cast<float>(edgeX[e]), 0.0f, static_cast<float>(edgeZ[e]));
-                            glm::vec3 a, b2;
-                            if (edgeX[e] == 1) { a = {x1, 0.0f, z0}; b2 = {x1, 0.0f, z1}; }
-                            else if (edgeX[e] == -1) { a = {x0, 0.0f, z1}; b2 = {x0, 0.0f, z0}; }
-                            else if (edgeZ[e] == 1) { a = {x1, 0.0f, z1}; b2 = {x0, 0.0f, z1}; }
-                            else { a = {x0, 0.0f, z0}; b2 = {x1, 0.0f, z0}; }
-                            uint32_t wall = static_cast<uint32_t>(vertices.size());
-                            vertices.push_back({{a.x, low, a.z}, side, {0.0f, 1.0f}, normal});
-                            vertices.push_back({{b2.x, low, b2.z}, side, {1.0f, 1.0f}, normal});
-                            vertices.push_back({{b2.x, level, b2.z}, side, {1.0f, 0.0f}, normal});
-                            vertices.push_back({{a.x, level, a.z}, side, {0.0f, 0.0f}, normal});
-                            for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
-                                indices.push_back(wall + k);
+                    }
+                    for (int b = 0; b < parts; b++) {
+                        for (int a = 0; a < parts; a++) {
+                            const uint32_t v00 = base + static_cast<uint32_t>(b * (parts + 1) + a);
+                            const uint32_t v10 = v00 + 1;
+                            const uint32_t v01 = v00 + static_cast<uint32_t>(parts + 1);
+                            const uint32_t v11 = v01 + 1;
+                            // Both sides count: water is seen from above and from under the surface.
+                            for (uint32_t k : {v01, v11, v10, v01, v10, v00, v01, v10, v11, v01, v00, v10}) {
+                                indices.push_back(k);
                             }
                         }
                     }

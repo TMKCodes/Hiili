@@ -89,9 +89,8 @@ namespace {
             }
             std::cout << "[server] terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
             terrain.setWaterFlow(true);
+            // All poured water, and the holes dug before (the ground water near a lake fills them).
             terrain.wakeAllWater();
-            // The holes dug before are filled by the lake as well.
-            terrain.seedLake();
             // Let all the water come to rest before anyone joins (it may have been left half way, or by older rules).
             {
                 auto settleStart = std::chrono::steady_clock::now();
@@ -621,7 +620,8 @@ namespace {
         message.kind = static_cast<uint8_t>(edit.kind);
         message.material = edit.material;
         message.center = edit.center;
-        // A voxel can change more than once in an edit (slumping); only its final value counts.
+        // A voxel (or a column of water) can change more than once in an edit (slumping, running water); only its final
+        // value counts.
         std::map<Terrain::VoxelIndex, size_t> last;
         for (size_t i = 0; i < edit.changes.size(); i++) {
             last[edit.changes[i].index] = i;
@@ -631,18 +631,30 @@ namespace {
                 message.changes.push_back(edit.changes[i]);
             }
         }
+        std::map<uint32_t, uint32_t> water;
+        for (const Terrain::WaterChange& change : edit.water) {
+            water[change.column] = change.depth;
+        }
+        std::vector<Terrain::WaterChange> waterChanges;
+        for (const auto& entry : water) {
+            waterChanges.push_back({entry.first, entry.second});
+        }
         size_t total = 0;
-        for (size_t start = 0; start < message.changes.size() || start == 0; start += Net::MaxTerrainChanges) {
+        // The voxels in parts, then the water in parts (the first part carries both).
+        size_t voxelStart = 0;
+        size_t waterStart = 0;
+        do {
             Net::TerrainEditMessage part = message;
-            part.changes.assign(message.changes.begin() + static_cast<std::ptrdiff_t>(start),
-                                message.changes.begin() + static_cast<std::ptrdiff_t>(std::min(message.changes.size(), start + Net::MaxTerrainChanges)));
+            const size_t voxelEnd = std::min(message.changes.size(), voxelStart + Net::MaxTerrainChanges);
+            const size_t waterEnd = std::min(waterChanges.size(), waterStart + Net::MaxWaterChanges);
+            part.changes.assign(message.changes.begin() + static_cast<std::ptrdiff_t>(voxelStart), message.changes.begin() + static_cast<std::ptrdiff_t>(voxelEnd));
+            part.water.assign(waterChanges.begin() + static_cast<std::ptrdiff_t>(waterStart), waterChanges.begin() + static_cast<std::ptrdiff_t>(waterEnd));
+            voxelStart = voxelEnd;
+            waterStart = waterEnd;
             std::vector<uint8_t> bytes = Net::encode(part);
             broadcast(bytes, Net::ReliableChannel, true);
             total += bytes.size();
-            if (message.changes.empty()) {
-                break;
-            }
-        }
+        } while (voxelStart < message.changes.size() || waterStart < waterChanges.size());
         terrainEdits++;
         for (const auto& entry : players) {
             if (entry.second.peer != nullptr) {
@@ -663,7 +675,17 @@ namespace {
             bytes += encoded.size();
             send(peer, encoded, Net::ReliableChannel, true);
         }
-        std::cout << "[server] terrain sync to " << peerAddress(peer) << ": " << changes.size() << " modified voxels, " << bytes << " bytes" << std::endl;
+        std::vector<Terrain::WaterChange> water = terrain.allWater();
+        for (size_t start = 0; start < water.size(); start += Net::MaxWaterChanges) {
+            Net::TerrainEditMessage message;
+            message.kind = static_cast<uint8_t>(Terrain::EditKind::Sync);
+            message.water.assign(water.begin() + static_cast<std::ptrdiff_t>(start),
+                                 water.begin() + static_cast<std::ptrdiff_t>(std::min(water.size(), start + Net::MaxWaterChanges)));
+            std::vector<uint8_t> encoded = Net::encode(message);
+            bytes += encoded.size();
+            send(peer, encoded, Net::ReliableChannel, true);
+        }
+        std::cout << "[server] terrain sync to " << peerAddress(peer) << ": " << changes.size() << " modified voxels, " << water.size() << " columns of water, " << bytes << " bytes" << std::endl;
     }
     // Rain comes and goes (a few minutes of each); the lakes fall by day (the sun is up for half of the 20 minute day) and
     // rise while it rains. Told to the players when it has changed a little.
@@ -688,8 +710,8 @@ namespace {
         }
         level = std::clamp(level, -3.2f, -0.9f);
         terrain.setLakeLevel(level);
-        // When the lake has come up 10 cm, the holes it reaches now fill.
-        if (level > seededLake + 0.1f) {
+        // When the lake has come up or gone down 2 cm, the holes near it follow (the ground water fills them to its level).
+        if (std::fabs(level - seededLake) > 0.02f) {
             seededLake = level;
             terrain.seedLake();
         }

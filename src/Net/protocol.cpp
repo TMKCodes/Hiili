@@ -387,6 +387,12 @@ namespace Tomulo {
                 w.u8(message.changes[i].fill);
                 w.u8(message.changes[i].material);
             }
+            uint16_t waterCount = static_cast<uint16_t>(std::min<size_t>(message.water.size(), MaxWaterChanges));
+            w.u16(waterCount);
+            for (uint16_t i = 0; i < waterCount; i++) {
+                w.u32(message.water[i].column);
+                w.u32(message.water[i].depth);
+            }
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, TerrainEditMessage& message) {
@@ -405,6 +411,14 @@ namespace Tomulo {
                 change.fill = r.u8();
                 change.material = r.u8();
                 if (change.index >= Tomulo::Terrain::VoxelCount || change.material >= Tomulo::Terrain::MaterialCount) return false;
+            }
+            uint16_t waterCount = r.u16();
+            if (!r.ok() || waterCount > MaxWaterChanges) return false;
+            message.water.resize(waterCount);
+            for (auto& change : message.water) {
+                change.column = r.u32();
+                change.depth = r.u32();
+                if (change.column >= static_cast<uint32_t>(Tomulo::Terrain::SizeX) * static_cast<uint32_t>(Tomulo::Terrain::SizeZ)) return false;
             }
             return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow);
         }

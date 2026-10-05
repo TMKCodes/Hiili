@@ -79,21 +79,28 @@ namespace Tomulo {
         constexpr double ShovelSeconds = 0.2;
         constexpr double PickaxeSeconds = 0.3;
         constexpr double PlaceSeconds = 0.15;
-        // Water voxels the flow looks at per simulation step.
+        // ---- Poured water: a depth per column of 0.5 x 0.5 m lying on the ground as it is drawn (Field::waterDepth).
+        // Depths are in fine units: WaterFine of them per unit of the bag, so 255 * WaterFine over a column are one voxel
+        // of water (0.5 m deep). One fine unit is about 0.12 mm: pools come out level. ----
+        constexpr int WaterFine = 16;
+        // Columns the flow looks at per simulation step.
         constexpr size_t FlowBudget = 6000;
-        // Seconds between steps. A step carries a voxel one cell downhill.
+        // Seconds between steps.
         constexpr float FlowInterval = 0.15f;
-        // On flat ground, water stays once its surface is within this many units (of 255) of a neighbour:
-        // a pool is level to within about a centimetre.
-        constexpr int FlowSlack = 2;
-        // Water on the level does not spread into a neighbour if that would leave either of the two thinner than this
-        // (about 4 cm): a puddle has an edge, it does not creep across the field as a film.
-        constexpr int FlowMinSpread = 20;
-        // A neighbour whose ground is lower by this many units (of 255) is downhill. Water runs that way
-        // and does not climb. One unit is enough that a shore still drains into the lake.
-        constexpr int FlowSlope = 1;
-        // Thinner than this (about 1.5 cm) is not drawn, and a film that thin soaks into the ground under it.
-        constexpr int WaterMinFill = 8;
+        // Water stays once its surface is within this many units of a neighbour's: a pool is level to a few millimetres.
+        constexpr int FlowSlack = 1;
+        // On the level, water does not spread onto a dry neighbour unless both keep at least this much (about 5 cm):
+        // a puddle has an edge, it does not creep across the field as a film.
+        constexpr int FlowMinSpread = 25 * WaterFine;
+        // A dry neighbour whose ground is lower by at least this much (about 1 cm) is downhill: water runs there as a lump.
+        // Less than that is the level (the ground is never quite flat).
+        constexpr int FlowDownhill = 5 * WaterFine;
+        // A puddle alone in a dip thinner than this (about 5 cm) soaks into the ground.
+        constexpr int WaterSoakPuddle = 25 * WaterFine;
+        // Thinner than this (about 1.2 cm) with nothing running into it soaks into the ground.
+        constexpr int WaterMinFill = 6 * WaterFine;
+        // Holes dug below the level of a lake this close to it (meters) fill from the ground up to the lake's level.
+        constexpr float GroundWaterReach = 20.0f;
         constexpr double DumpSeconds = 0.3;
         // How far the server slides an aimed point along the normal onto the surface (the surface
         // moves by up to a tool radius per dig while a request is on its way).
@@ -147,6 +154,11 @@ namespace Tomulo {
             uint8_t fill = 0;
             uint8_t material = Air;
         };
+        // New depth of the water in one column (z * SizeX + x), in fine units (see WaterFine).
+        struct WaterChange {
+            uint32_t column = 0;
+            uint32_t depth = 0;
+        };
         // Material a player carries, in units (255 = one voxel = 125 liters). Index = Material.
         struct Inventory {
             std::array<uint32_t, MaterialCount> units{};
@@ -183,6 +195,9 @@ namespace Tomulo {
             std::vector<VoxelChange> changes;
             // Values before the edit, same order (for undoing a prediction).
             std::vector<VoxelChange> previous;
+            // Water depths changed, and what they were before (same order).
+            std::vector<WaterChange> water;
+            std::vector<WaterChange> waterPrevious;
             // Units gained (dig) or spent (place, negative) per material.
             std::array<int32_t, MaterialCount> units{};
             // Material that moved the most (for effects).
@@ -208,17 +223,49 @@ namespace Tomulo {
                 // The generated ground (before edits) of a column of voxels, in millimeters: the surface and the
                 // top of the rock under it. False outside the grid.
                 bool columnAt(int x, int z, int32_t& surfaceMm, int32_t& rockMm) const;
-                // The voxel as it is stored, water included (get() shows water as air: the ground is what is solid).
+                // The voxel as it is stored (get() shows the material Water, which older versions stored, as air).
                 Voxel getRaw(int x, int y, int z) const;
-                // Water running: the server (and an offline game) turn it on. Then water voxels that can move
-                // (down, then sideways to lower neighbours) are kept in a queue that flow() works through.
+
+                // ---- Poured water. Each column of the grid (x, z) holds a depth of water lying on its ground: the lowest
+                // point of the ground as it is drawn over the column. Its surface is ground + depth. Water runs to
+                // neighbours whose surface is lower until the surfaces are level; the lakes take what reaches them. ----
+                // Water running: the server (and an offline game) turn it on. Then columns whose water may move are kept
+                // in a queue that flow() works through.
                 void setWaterFlow(bool on);
-                // Moves water: up to budget voxels from the queue, each down or sideways. Fills edit (kind Flow).
+                // One step of running water: up to budget columns from the queue. Fills edit (kind Flow, only water).
                 bool flow(size_t budget, Edit& edit);
-                // Puts every poured water voxel in the queue (after loading a terrain file).
+                // Puts every column with water, and every dug column (the ground water may fill it), in the queue.
                 void wakeAllWater();
                 size_t activeWater() const;
-                // Is the chunk one with edits (only those can hold poured water)?
+                // Depth of the water in a column in fine units (0 outside the grid).
+                uint32_t waterDepth(int x, int z) const;
+                // The top of the ground exactly as it is drawn (the surface nets mesh of buildChunkMesh) over (x, z), meters.
+                float drawnGround(float x, float z) const;
+                // drawnGround on a grid four times finer than the voxels: at (OriginX + i * VoxelSize / 4, OriginZ + j * ...).
+                // Remembered until the ground near it changes.
+                float latticeGround(int i, int j) const;
+                // The ground as drawn at the corner (i, j) of the grid (the corner at the minimum of column (i, j)).
+                float cornerGround(int i, int j) const;
+                // The ground under the water of a column: the lowest of the ground drawn at its corners, the middles of its
+                // sides and its middle.
+                float columnGround(int x, int z) const;
+                // The surface of the water of a column (its ground + its depth), or -1e9 if it is dry. Lake columns are not
+                // counted: see isLakeColumn.
+                float columnSurface(int x, int z) const;
+                // Is the column part of a lake (its generated ground is under the lake level)?
+                bool isLakeColumn(int x, int z) const;
+                // Does the lake's sheet (Field::waterSquares) reach over the column?
+                bool lakeSheetOver(int x, int z) const;
+                // Has the 32 x 32 column tile any poured water?
+                bool tileHasWater(int tileX, int tileZ) const;
+                // Sets depths (a client applying what the server sent).
+                void applyWater(const std::vector<WaterChange>& changes);
+                // Every column with water.
+                std::vector<WaterChange> allWater() const;
+                // Water (fine units) that ran into a lake, and that soaked into the ground, since the start.
+                uint64_t waterToLake = 0;
+                uint64_t waterSoaked = 0;
+                // Is the chunk one with edits?
                 bool isEdited(int chunk) const;
                 // The surface of the water at the point (x, y, z) if the point is under water (a lake or poured
                 // water), else a very low number (-1e9).
@@ -300,9 +347,9 @@ namespace Tomulo {
                 // returns false if nothing could be dug.
                 bool dig(Tool tool, const glm::vec3& point, const glm::vec3& normal, uint32_t capacityLeft, Edit& edit);
                 // Places up to `available` units of a material at a ray hit, into empty voxels or ones
-                // of the same material. Returns false if nothing could be placed.
+                // of the same material (water is poured onto the columns there). Returns false if nothing could be placed.
                 bool place(uint8_t material, float radius, const glm::vec3& point, const glm::vec3& normal, uint32_t available, Edit& edit);
-                // Undoes an edit (restores the previous values in reverse order).
+                // Undoes an edit (restores the previous values in reverse order, water too).
                 void undo(const Edit& edit);
 
                 // Slumping: loose material (soil, clay) settles into empty space below it and slides
@@ -316,7 +363,7 @@ namespace Tomulo {
                 // Every voxel that differs from the generated terrain.
                 std::vector<VoxelChange> modified() const;
 
-                // Terrain file: binary, the seed, the modified voxels and the trees that fell. Written to path + ".tmp"
+                // Terrain file: binary, the seed, the modified voxels, the trees that fell and the poured water. Written to path + ".tmp"
                 // first, then replacing the file. A missing file loads nothing and returns true;
                 // a file made from another seed regenerates the terrain from that seed.
                 bool save(const std::string& path, std::string& error) const;
@@ -358,19 +405,29 @@ namespace Tomulo {
                 void markColumn(int x, int z);
                 bool waterFlow = false;
                 int32_t lakeLevelMm = WaterLevelMm;
-                std::deque<VoxelIndex> waterQueue;
-                // Voxels that were dug out below the lake level: the lake runs into them when they are connected to it.
-                std::deque<VoxelIndex> lakeSeeds;
-                bool lakeFeed(size_t budget, Edit& edit);
+                // Poured water: depth per column (only wet columns are in it), and how many wet columns each tile has.
+                std::unordered_map<uint32_t, uint32_t> water;
+                std::unordered_map<int, int> waterTiles;
+                // Columns whose water may move (flow works through them in order).
+                std::deque<uint32_t> waterQueue;
+                std::unordered_set<uint32_t> waterQueued;
+                // Columns whose ground was changed (the ground water may fill them).
+                std::unordered_set<uint32_t> dugColumns;
+                // The ground on the fine grid (latticeGround), and the lowest generated ground within GroundWaterReach of a column (mm).
+                mutable std::unordered_map<uint64_t, float> groundCache;
+                mutable std::unordered_map<uint32_t, int32_t> lakeNearCache;
+                void setDepth(uint32_t column, int depth, Edit* edit);
+                void wakeColumn(int x, int z);
+                // Is there a lake (generated ground under the lake level) within GroundWaterReach of the column?
+                bool nearLake(int x, int z) const;
+                // A voxel changed: the ground near it is not what it was.
+                void groundChanged(int x, int y, int z);
+                bool pourWater(const glm::vec3& point, const glm::vec3& normal, float radius, uint32_t available, Edit& edit);
+                uint32_t takeWater(const glm::vec3& point, float radius, uint32_t capacity, Edit& edit);
             public:
-                // Every hole dug out below the level of the lake is looked at again by the lake (after loading a terrain file, and
-                // when the lake has risen).
+                // The lake has risen: every dug column is looked at again (the ground water may reach it now).
                 void seedLake();
             private:
-                std::unordered_set<VoxelIndex> waterQueued;
-                void wakeWater(VoxelIndex index);
-                // Puts the water voxels at and around index in the queue (something next to them changed).
-                void wakeAround(VoxelIndex index);
                 int topVoxel(int x, int z) const;
                 bool settleColumn(int x, int z, Edit& edit);
                 void change(VoxelIndex index, Voxel voxel, Edit& edit);
@@ -385,8 +442,9 @@ namespace Tomulo {
             glm::vec3 normal;
         };
         void buildChunkMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
-        // The poured water of one chunk as blocks (a column of water per voxel, as high as its fill; only the faces
-        // that show). Their vertex colour marks them as water for shader.frag. Empty when the chunk has none.
+        // The poured water of the columns whose ground is in a chunk: one surface over all of it, each corner at the
+        // water of the columns around it (and no higher than the ground where one of them is dry). Their vertex colour
+        // marks them as water for shader.frag. Empty when the chunk has none.
         void buildWaterMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
         // Chunks whose mesh depends on a voxel (its own and neighbors across a chunk border).
         void chunksTouching(VoxelIndex voxelIndex, std::vector<int>& chunks);
