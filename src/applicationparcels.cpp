@@ -66,12 +66,15 @@ bool Application::parcelPeace(uint32_t target) {
 void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) {
     using Status = Net::ParcelStatusMessage;
     switch (event.type) {
-        case Tomulo::NetClient::WorldEvent::Type::ParcelOffer:
+        case Tomulo::NetClient::WorldEvent::Type::ParcelOffer: {
+            // The same challenge again: only the prices changed (a link on its way stays good).
+            const bool samePrices = parcelOfferKnown && event.parcelOffer.challenge == parcelOffer.challenge;
             parcelOffer = event.parcelOffer;
             parcelOfferKnown = true;
             parcelLinked = parcelOffer.linked;
-            parcelLinkWaiting = false;
+            if (!samePrices) parcelLinkWaiting = false;
             break;
+        }
         case Tomulo::NetClient::WorldEvent::Type::ParcelOwned:
             ownedParcels = event.parcelOwned.parcels;
             break;
@@ -97,6 +100,11 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                 break;
             }
             // Only what was agreed on page 8: this size, at most this price, to the address shown there.
+            if (static_cast<int>(invoice.tier) == parcelChoice && invoice.address == parcelOffer.address && invoice.price > parcelAgreedPrice) {
+                parcelStep = ParcelStep::Idle;
+                noteParcel("the HTN price moved: it costs " + Tomulo::Parcels::formatHtn(invoice.price) + " HTN now. Nothing was paid, look again", true, true);
+                break;
+            }
             if (static_cast<int>(invoice.tier) != parcelChoice || invoice.price > parcelAgreedPrice || invoice.address != parcelOffer.address) {
                 parcelStep = ParcelStep::Idle;
                 noteParcel("the server asked for something else. Nothing was paid", true, true);

@@ -10,6 +10,7 @@
 #include "Game/parcels.hpp"
 #include "Net/parcelprotocol.hpp"
 #include "htnchain.hpp"
+#include "pricefeed.hpp"
 
 namespace Tomulo {
     // Selling land parcels for HTN. The server never holds HTN or a key: the player's own wallet pays the payment address and
@@ -36,7 +37,21 @@ namespace Tomulo {
         static constexpr const char* DefaultApi = "https://proxy.hoosat.net/api/v1";
         bool enabled = true;
         std::string address = DefaultAddress;
-        // Price per square meter and the step prices are rounded up to (sompi).
+        // Price per square meter in US dollars: the HTN price follows the HTN/USD rate from priceSources (ParcelLedger::setRate).
+        // 0 (or no sources): the fixed sompiPerSquareMeter below.
+        double usdPerSquareMeter = 0.015;
+        std::vector<Prices::Source> priceSources = Prices::defaultSources();
+        // How often the rate is fetched; how old it may get before no new purchase is started (the last good rate is kept and
+        // saved, never a guess); the largest change one fetch may make (0.5: the rate moves at most x1.5 or /1.5 at a time).
+        double priceRefreshMinutes = 10.0;
+        double priceMaxAgeMinutes = 60.0;
+        double priceMaxJump = 0.5;
+        // Optional limits of the HTN price per square meter (sompi, 0: none), and the significant digits USD prices are
+        // rounded up to (2: 177,412 HTN -> 180,000).
+        uint64_t minSompiPerSquareMeter = 0;
+        uint64_t maxSompiPerSquareMeter = 0;
+        uint32_t priceDigits = 2;
+        // The fixed price per square meter (without USD pricing) and the step prices are rounded up to (sompi).
         uint64_t sompiPerSquareMeter = 1000ull * Parcels::SompiPerHtn;
         uint64_t roundTo = 1000ull * Parcels::SompiPerHtn;
         // The sizes on sale (radius in meters).
@@ -45,7 +60,9 @@ namespace Tomulo {
         uint32_t confirmations = 200;
         std::string api = DefaultApi;
         // How long an invoice can be claimed (minutes), and how long a claimed payment is looked for before it fails (hours).
-        uint32_t invoiceMinutes = 60;
+        // An invoice is also the price quote: its price holds this long, and once the claim is accepted the payment only has
+        // to reach that price, whatever the rate does meanwhile.
+        uint32_t invoiceMinutes = 10;
         uint32_t claimHours = 24;
         // No parcel within this many meters of the middle of the world (players start and come back there).
         float spawnExclusion = 48.0f;
@@ -54,12 +71,17 @@ namespace Tomulo {
         // The payment must send at least this much back to the payer's linked address (0.1 HTN, more than the dust limit).
         uint64_t bindingChange = Parcels::SompiPerHtn / 10;
 
-        // The price of a parcel of this radius: area times the price per square meter, rounded up to roundTo.
+        bool usdPricing() const { return usdPerSquareMeter > 0.0 && !priceSources.empty(); }
+        // The fixed price of a parcel of this radius: area times sompiPerSquareMeter, rounded up to roundTo.
         uint64_t price(float radius) const;
+        // The price at a rate (sompi per square meter): area times it, rounded up to priceDigits significant digits (USD
+        // pricing) and to roundTo.
+        uint64_t priceAt(float radius, uint64_t perSquareMeter, bool significant) const;
         // "key value" lines, # comments. A broken file is an error (the server does not start with it).
         bool load(const std::string& path, std::string& error);
         // A commented file with the defaults.
         static bool writeTemplate(const std::string& path, std::string& error);
+        // The sizes at the fixed price.
         std::vector<Net::ParcelTierInfo> tiers() const;
     };
 
@@ -158,6 +180,16 @@ namespace Tomulo {
             bool extend(const std::string& owner, uint32_t id, uint32_t into, float x, float z, const Parcels::Map& map,
                         const std::function<bool(float, float, float)>& othersBuilt, Parcels::Parcel& grown, std::string& error);
             std::vector<Parcels::Parcel> active() const;
+
+            // USD pricing: a new HTN/USD rate (US dollars per HTN, now in unix seconds). A jump larger than priceMaxJump from
+            // a rate that is still fresh is limited to it (note says so). Saved with the parcels.
+            void setRate(double usdPerHtn, int64_t now, std::string& note);
+            double rate() const { return usdPerHtn; }
+            int64_t rateTime() const { return usdPerHtnAt; }
+            // The HTN price per square meter now (sompi); false (and why) if the rate is missing or older than priceMaxAge.
+            bool sompiPerSquareMeter(int64_t now, uint64_t& perSquareMeter, std::string& error) const;
+            // The sizes on sale and their prices now; empty (and why) when no price can be given.
+            std::vector<Net::ParcelTierInfo> tiers(int64_t now, std::string& error) const;
             // The owner's shirt changed: the walls change colour. True if any parcel changed.
             bool setShirt(const std::string& owner, uint8_t shirt);
             const std::vector<Record>& records() const { return parcels; }
@@ -188,6 +220,8 @@ namespace Tomulo {
             std::vector<Claim> claims;
             std::vector<Record> parcels;
             std::set<std::string> spentIds;
+            double usdPerHtn = 0.0;
+            int64_t usdPerHtnAt = 0;
             Claim* findClaim(uint32_t invoice);
             void grant(const Claim& claim, int64_t now, std::vector<Notice>& notices);
             static Notice notice(const Claim& claim, uint8_t state, const std::string& text);

@@ -119,6 +119,22 @@ uint64_t ParcelConfig::price(float radius) const {
     return static_cast<uint64_t>(total);
 }
 
+uint64_t ParcelConfig::priceAt(float radius, uint64_t perSquareMeter, bool significant) const {
+    if (!(radius >= Parcels::MinRadius && radius <= Parcels::MaxRadius) || perSquareMeter == 0) return 0;
+    long double raw = static_cast<long double>(Parcels::area(radius)) * static_cast<long double>(perSquareMeter);
+    if (significant && priceDigits > 0 && raw > 0.0L) {
+        // Up to the leading digits, in whole HTN at least.
+        const long double htn = raw / static_cast<long double>(Parcels::SompiPerHtn);
+        const int digits = static_cast<int>(std::floor(std::log10(static_cast<double>(htn)))) + 1;
+        const long double unit = std::pow(10.0L, static_cast<long double>(std::max(0, digits - static_cast<int>(priceDigits))));
+        raw = std::ceil(htn / unit - 1.0e-9L) * unit * static_cast<long double>(Parcels::SompiPerHtn);
+    }
+    const long double step = roundTo == 0 ? 1.0L : static_cast<long double>(roundTo);
+    const long double total = std::ceil(raw / step - 1.0e-9L) * step;
+    if (!(total > 0.0L) || total > 9.0e18L) return 0;
+    return static_cast<uint64_t>(total);
+}
+
 std::vector<Net::ParcelTierInfo> ParcelConfig::tiers() const {
     std::vector<Net::ParcelTierInfo> list;
     for (float radius : radii) {
@@ -138,6 +154,8 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
     }
     std::string line;
     int number = 0;
+    // The first price-source line replaces the default sources.
+    bool ownSources = false;
     while (std::getline(in, line)) {
         number++;
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -235,10 +253,58 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
                 return false;
             }
             spawnExclusion = meters;
+        } else if (key == "usd-per-m2" || key == "price-refresh-minutes" || key == "price-max-age-minutes" || key == "price-max-jump") {
+            if (!one(text)) return false;
+            float number = 0.0f;
+            const float low = key == "price-refresh-minutes" ? 0.05f : (key == "price-max-age-minutes" ? 0.1f : 0.0f);
+            const float high = key == "usd-per-m2" ? 1000.0f : (key == "price-max-jump" ? 1000.0f : 10080.0f);
+            if (!parseFloat(text, number) || number < low || number > high) {
+                error = where + key + " is a number from " + floatText(low) + " to " + floatText(high) + (key == "price-max-jump" ? " (percent)" : "");
+                return false;
+            }
+            if (key == "usd-per-m2") usdPerSquareMeter = number;
+            else if (key == "price-refresh-minutes") priceRefreshMinutes = number;
+            else if (key == "price-max-age-minutes") priceMaxAgeMinutes = number;
+            else priceMaxJump = number / 100.0;
+        } else if (key == "price-source") {
+            if (!ownSources) {
+                priceSources.clear();
+                ownSources = true;
+            }
+            if (values.size() == 1 && values[0] == "none") continue;
+            if (values.size() != 3 || values[0].size() > 32 || (values[1].compare(0, 7, "http://") != 0 && values[1].compare(0, 8, "https://") != 0) ||
+                values[1].size() > 400 || values[2].empty() || values[2].size() > 100) {
+                error = where + "price-source is <name> <http(s) address> <field.path> (or none)";
+                return false;
+            }
+            if (priceSources.size() >= 8) {
+                error = where + "at most 8 price sources";
+                return false;
+            }
+            priceSources.push_back(Prices::Source{values[0], values[1], values[2]});
+        } else if (key == "min-htn-per-m2" || key == "max-htn-per-m2") {
+            if (!one(text)) return false;
+            if (text == "0") number64 = 0;
+            else if (!parseHtn(text, number64) || number64 > 1000000000ull * Parcels::SompiPerHtn) {
+                error = where + key + " is an HTN amount (0: no limit)";
+                return false;
+            }
+            (key == "min-htn-per-m2" ? minSompiPerSquareMeter : maxSompiPerSquareMeter) = number64;
+        } else if (key == "price-digits") {
+            if (!one(text)) return false;
+            if (!parseU64(text, number64) || number64 < 1 || number64 > 9) {
+                error = where + "price-digits is 1 to 9";
+                return false;
+            }
+            priceDigits = static_cast<uint32_t>(number64);
         } else {
             error = where + "unknown setting " + key;
             return false;
         }
+    }
+    if (minSompiPerSquareMeter > 0 && maxSompiPerSquareMeter > 0 && maxSompiPerSquareMeter < minSompiPerSquareMeter) {
+        error = file + ": max-htn-per-m2 is below min-htn-per-m2";
+        return false;
     }
     for (float radius : radii) {
         if (price(radius) == 0) {
@@ -264,17 +330,34 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# Where the payments go. Don't spend what arrives here while purchases are still being checked (the server looks\n"
            "# for the unspent payment until it is deep enough).\n"
            "payment-address " << defaults.address << "\n"
-           "# Price per square meter of land, in HTN. A parcel's price is its area times this, rounded up to round-to HTN.\n"
+           "# Price per square meter of land in US dollars (0.015: a radius 8 parcel, 201 m2, about $3). The server turns it\n"
+           "# into HTN with the HTN price it reads every price-refresh-minutes from the price sources (the median of those that\n"
+           "# answer and agree within 30 %), rounded up to price-digits significant digits. If no source answers it keeps the\n"
+           "# last good price, and starts no new purchase once that is older than price-max-age-minutes. One fetch moves the\n"
+           "# price by at most price-max-jump percent. 0 here: the fixed htn-per-m2 below.\n"
+           "usd-per-m2 0.015\n"
+           "price-refresh-minutes 10\n"
+           "price-max-age-minutes 60\n"
+           "price-max-jump 50\n"
+           "price-digits 2\n"
+           "# Optional limits of the HTN price per square meter (0: none).\n"
+           "min-htn-per-m2 0\n"
+           "max-htn-per-m2 0\n"
+           "# Where the HTN price comes from: <name> <address> <field in the JSON answer>, read only. Lines here replace these\n"
+           "# defaults; \"price-source none\" turns USD pricing off.\n";
+    for (const Prices::Source& source : defaults.priceSources) out << "price-source " << source.name << " " << source.url << " " << source.path << "\n";
+    out << "# Without USD pricing: price per square meter in HTN. A parcel's price is its area times this, rounded up to round-to HTN\n"
+           "# (8 16 32 cost 202,000, 805,000 and 3,217,000 HTN at 1000).\n"
            "htn-per-m2 1000\n"
            "round-to 1000\n"
-           "# The sizes on sale: radius in meters (1 to 6 sizes, increasing, 2 to 128). 8 16 32 cost 202,000, 805,000 and\n"
-           "# 3,217,000 HTN at 1000 HTN per square meter.\n"
+           "# The sizes on sale: radius in meters (1 to 6 sizes, increasing, 2 to 128).\n"
            "radii 8 16 32\n"
            "# How deep a payment must be before the parcel is given, in DAA score (about 5 per second).\n"
            "confirmations " << defaults.confirmations << "\n"
            "# The Hoosat REST API the server reads (the public proxy, or your own node with the same API).\n"
            "api " << defaults.api << "\n"
-           "# Minutes to pay an invoice, and hours a claimed payment is looked for before the purchase fails.\n"
+           "# Minutes an invoice (the price quote) holds, and hours a claimed payment is looked for before the purchase fails. A\n"
+           "# payment the server accepted before it was sent only has to reach the price of its invoice.\n"
            "invoice-minutes " << defaults.invoiceMinutes << "\n"
            "claim-hours " << defaults.claimHours << "\n"
            "# No parcel within this many meters of the middle of the world (where players start and come back after dying).\n"
@@ -356,6 +439,16 @@ bool ParcelLedger::load(std::string& error) {
                 spentIds.insert(record.txid);
                 nextParcel = std::max(nextParcel, record.id + 1);
             }
+        } else if (v[0] == "rate" && v.size() == 3) {
+            double r = 0.0;
+            int64_t at = 0;
+            char* end = nullptr;
+            r = std::strtod(v[1].c_str(), &end);
+            ok = end != nullptr && *end == '\0' && std::isfinite(r) && r > 0.0 && parseI64(v[2], at);
+            if (ok) {
+                usdPerHtn = r;
+                usdPerHtnAt = at;
+            }
         } else if (v[0] == "merged" && v.size() == 3 && parseU64(v[1], a) && parseU64(v[2], b)) {
             // After the parcel lines (save writes them so).
             for (Record& record : parcels) {
@@ -410,9 +503,15 @@ bool ParcelLedger::save(std::string& error) {
                "# parcel <id> <tier> <radius> <active> <x> <z> <granted> <shirt> <txid> <owner>, spent <txid> (a payment that\n"
                "# counted), link <receive> <change> <player>, claim <invoice> <tier> <radius> <price> <txid> <output> <amount>\n"
                "# <floor daa> <created> <deadline> <player> (a payment being checked), merged <parcel> <into> (a parcel used up\n"
-               "# extending the active parcel into: its area is in that one's radius).\n";
+               "# extending the active parcel into: its area is in that one's radius), rate <usd per htn> <unix time> (the last\n"
+               "# good HTN price, for usd-per-m2).\n";
         out << "next-parcel " << nextParcel << "\n";
         out << "next-invoice " << nextInvoice << "\n";
+        if (usdPerHtn > 0.0) {
+            char rateText[64];
+            std::snprintf(rateText, sizeof(rateText), "%.12g", usdPerHtn);
+            out << "rate " << rateText << " " << usdPerHtnAt << "\n";
+        }
         for (const Link& link : links) out << "link " << link.receive << " " << link.change << " " << link.owner << "\n";
         for (const Record& r : parcels) {
             out << "parcel " << r.id << " " << static_cast<int>(r.tier) << " " << floatText(r.radius) << " " << (r.active ? 1 : 0) << " "
@@ -523,13 +622,20 @@ bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa,
         error = "you own as many parcels as one player can";
         return false;
     }
+    // The price now, held for the invoice's life (and the claim's, once it is accepted).
+    uint64_t perSquareMeter = 0;
+    if (!sompiPerSquareMeter(now, perSquareMeter, error)) return false;
     Invoice invoice;
+    invoice.radius = config.radii[tier];
+    invoice.price = config.priceAt(invoice.radius, perSquareMeter, config.usdPricing());
+    if (invoice.price == 0) {
+        error = "no price for that size right now";
+        return false;
+    }
     invoice.id = nextInvoice++;
     if (nextInvoice == 0 || nextInvoice >= 0xfffffff0u) nextInvoice = 1;
     invoice.owner = owner;
     invoice.tier = tier;
-    invoice.radius = config.radii[tier];
-    invoice.price = config.price(invoice.radius);
     invoice.floorDaa = daa > FloorMargin ? daa - FloorMargin : 0;
     invoice.expires = now + static_cast<int64_t>(config.invoiceMinutes) * 60;
     invoices.push_back(invoice);
@@ -817,6 +923,69 @@ bool ParcelLedger::activate(const std::string& owner, uint32_t id, float x, floa
     made.radius = record->radius;
     made.shirt = shirt;
     return true;
+}
+
+void ParcelLedger::setRate(double rateNow, int64_t now, std::string& note) {
+    note.clear();
+    if (!std::isfinite(rateNow) || rateNow <= 0.0) {
+        note = "not a rate";
+        return;
+    }
+    const bool fresh = usdPerHtn > 0.0 && now - usdPerHtnAt <= static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0);
+    if (fresh && config.priceMaxJump > 0.0) {
+        const double limit = 1.0 + config.priceMaxJump;
+        const double held = std::min(std::max(rateNow, usdPerHtn / limit), usdPerHtn * limit);
+        if (held != rateNow) {
+            char text[160];
+            std::snprintf(text, sizeof(text), "moved only to %.10g of %.10g (at most x%.2f a fetch)", held, rateNow, limit);
+            note = text;
+        }
+        rateNow = held;
+    }
+    usdPerHtn = rateNow;
+    usdPerHtnAt = now;
+    changed = true;
+}
+
+bool ParcelLedger::sompiPerSquareMeter(int64_t now, uint64_t& perSquareMeter, std::string& error) const {
+    if (!config.usdPricing()) {
+        perSquareMeter = config.sompiPerSquareMeter;
+        return true;
+    }
+    if (!(usdPerHtn > 0.0)) {
+        error = "the server doesn't know the HTN price yet. Try again in a few minutes";
+        return false;
+    }
+    if (now - usdPerHtnAt > static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0)) {
+        error = "the server's HTN price is out of date (no price source answers). Try again later";
+        return false;
+    }
+    long double sompi = static_cast<long double>(config.usdPerSquareMeter) / static_cast<long double>(usdPerHtn) * static_cast<long double>(Parcels::SompiPerHtn);
+    if (config.minSompiPerSquareMeter > 0) sompi = std::max(sompi, static_cast<long double>(config.minSompiPerSquareMeter));
+    if (config.maxSompiPerSquareMeter > 0) sompi = std::min(sompi, static_cast<long double>(config.maxSompiPerSquareMeter));
+    if (!(sompi >= 1.0L) || sompi > 1.0e17L) {
+        error = "no price right now";
+        return false;
+    }
+    perSquareMeter = static_cast<uint64_t>(std::ceil(sompi));
+    return true;
+}
+
+std::vector<Net::ParcelTierInfo> ParcelLedger::tiers(int64_t now, std::string& error) const {
+    std::vector<Net::ParcelTierInfo> list;
+    uint64_t perSquareMeter = 0;
+    if (!sompiPerSquareMeter(now, perSquareMeter, error)) return list;
+    for (float radius : config.radii) {
+        Net::ParcelTierInfo tier;
+        tier.radius = radius;
+        tier.price = config.priceAt(radius, perSquareMeter, config.usdPricing());
+        if (tier.price == 0) {
+            error = "no price right now";
+            return {};
+        }
+        list.push_back(tier);
+    }
+    return list;
 }
 
 bool ParcelLedger::extend(const std::string& owner, uint32_t id, uint32_t into, float x, float z, const Parcels::Map& map,

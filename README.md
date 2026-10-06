@@ -415,13 +415,13 @@ How it works:
   voxels (about 70-250 bytes per dig) and you your new bag. The digging client shows its dig
   right away and reconciles with the server's answer. Slumping runs on the server each tick and is
   sent the same way. A player who joins later gets the modified voxels after the placed objects.
-- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 41); the server turns away clients
+- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 42); the server turns away clients
   with another version.
 
 ## Land parcels
 
 Players buy land with HTN from their own wallet in the game and own it on this server: ESC, WALLET, LAND
-PARCELS. Each size on sale is a button ("RADIUS 8 M, 201 M2: 202,000 HTN"); a click shows what is paid and to
+PARCELS. Each size on sale is a button ("RADIUS 8 M, 201 M2: 180,000 HTN (~$3.06)"); a click shows what is paid and to
 which address, PAY sends it. When the payment is deep enough in the chain the parcel is yours (the wallet page
 shows each step: the server checks it, sent, confirming n / 200 DAA, bought). It stays unused until you press
 ACTIVATE HERE: a circle of its radius around the spot you stand on becomes yours, for good (a parcel can't be
@@ -450,24 +450,46 @@ shared code (`src/Game/parcels.hpp`). Every active parcel has a dim see-through 
 following the ground and fading out going up, seen by everyone, and "Entering alice's parcel" shows when you
 walk in. Server bots don't build near parcels.
 
+Prices follow the dollar: the price is set in US dollars per square meter and the server turns it into HTN with
+the HTN price it reads every 10 minutes from public tickers (read only: NonKYC's HTN/USDT market, the exchange that
+trades HTN, and CoinPaprika). It takes the median of the sources that answer, leaves out any more than 30 % from it
+(two sources that far apart give no price at all), moves the price by at most x1.5 per fetch, and rounds the HTN
+price up to two significant digits (at $0.000017 an HTN: radius 8 180,000, 16 720,000, 32 2,900,000 HTN). The
+last good HTN price is saved with the parcels; if no source answers it is kept, and once it is older than an hour
+nothing new is sold (the menu says why) rather than selling at a stale price. Clients get the new prices pushed and
+show HTN with about how many dollars. A price, once quoted, holds: the invoice keeps its price for
+`invoice-minutes`, and a payment the server accepted before it was sent only has to reach that price, however the
+rate moves until it is confirmed. CoinGecko is not a default source (it rate-limits anonymous use and has no Hoosat
+entry), but any ticker with a JSON price can be added as a `price-source`.
+
 Prices and settings are in `parcels.cfg` next to the world file (written with the defaults on the first start,
 `--parcel-config PATH` to use another; restart the server after a change). The server sends the sizes, the prices
 and the address to every client, so both always agree:
 ```
 enabled 1
 payment-address hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu
-htn-per-m2 1000        # price per square meter (area x this, rounded up to round-to)
+usd-per-m2 0.015       # radius 8 (201 m2) about $3; 0: the fixed htn-per-m2 instead
+price-refresh-minutes 10
+price-max-age-minutes 60   # no sales with an older HTN price
+price-max-jump 50      # percent one fetch may move it
+price-digits 2         # HTN prices rounded up to 2 significant digits
+min-htn-per-m2 0       # optional limits of the HTN price per m2 (0: none)
+max-htn-per-m2 0
+price-source nonkyc https://api.nonkyc.io/api/v2/ticker/HTN_USDT last_price
+price-source coinpaprika https://api.coinpaprika.com/v1/tickers/htn-hoosat-network quotes.USD.price
+htn-per-m2 1000        # without USD pricing ("price-source none" or usd-per-m2 0): area x this, rounded up to round-to
 round-to 1000
-radii 8 16 32          # 1 to 6 sizes: 202,000 / 805,000 / 3,217,000 HTN
+radii 8 16 32          # 1 to 6 sizes
 confirmations 200      # DAA score a payment must be deep (about 40 s)
 api https://proxy.hoosat.net/api/v1
-invoice-minutes 60
+invoice-minutes 10     # how long a quoted price holds
 claim-hours 24
 spawn-exclusion 48     # no parcel this close to the middle of the world
 binding-change 0.1     # HTN a payment sends back to the payer (ties it to the player)
 require-accounts 1
 ```
-Parcels and payments are kept in `<world>.parcels` (written like the world file). An extended parcel is
+Parcels and payments are kept in `<world>.parcels` (written like the world file), with the last good HTN price
+(`rate <usd per htn> <unix time>`). An extended parcel is
 saved with its grown radius, and a `merged <used parcel> <into parcel>` line keeps the parcel that went into it
 (so its payment stays used and it can't be activated); files from before extending load as they are.
 
@@ -476,7 +498,7 @@ it only reads the chain through the Hoosat REST API):
 1. Link: the server sends each client a one-time challenge; the wallet signs it (Schnorr, with the player's name
    and the address) with the keys of its receive and change addresses, and the server checks both signatures
    against the keys in the addresses. Only an account login can link (`require-accounts`).
-2. Invoice: the player picks a size; the server answers with the price and the address.
+2. Invoice: the player picks a size; the server answers with the price (held for `invoice-minutes`) and the address.
 3. Claim, before anything is paid: the wallet builds and signs the payment but doesn't send it. It sends the
    server the transaction id and everything the id covers. The server recomputes the id and checks that one
    output pays at least the price to the payment address and another at least 0.1 HTN back to an address linked

@@ -24,6 +24,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <ctime>
 #include <fstream>
@@ -2188,6 +2189,14 @@ namespace {
             // Payments being checked are checked to the end even when sales are off now.
             chainWorker.reset(new Chain::Worker(Chain::makeRestBackend(parcelConfig.api)));
         }
+        if (parcelsOff.empty() && parcelConfig.usdPricing()) {
+            priceWorker.reset(new Prices::Worker(parcelConfig.priceSources, Prices::httpFetch()));
+            std::string why;
+            pricesUsable = !ledger->tiers(static_cast<int64_t>(std::time(nullptr)), why).empty();
+            std::cout << "[server] parcels: $" << parcelConfig.usdPerSquareMeter << " per m2 in HTN from " << parcelConfig.priceSources.size()
+                      << " price source(s), every " << parcelConfig.priceRefreshMinutes << " min; last saved rate "
+                      << (ledger->rate() > 0.0 ? std::to_string(ledger->rate()) + " USD/HTN" : std::string("none")) << std::endl;
+        }
         std::cout << "[server] parcels: " << (parcelsOff.empty() ? "on" : "off (" + parcelsOff + ")") << ", " << ledger->records().size()
                   << " owned, " << parcelMap.all().size() << " active, " << ledger->claimCount() << " payment(s) being checked; "
                   << Parcels::formatHtn(parcelConfig.sompiPerSquareMeter) << " HTN per m2 to " << parcelConfig.address << " (" << configPath
@@ -2210,7 +2219,7 @@ namespace {
         return reach > 0.0f ? parcelMap.foreignTouching(player.name, point.x, point.z, reach) : parcelMap.foreignAt(player.name, point.x, point.z);
     }
 
-    void Server::sendParcelOffer(Player& player) {
+    void Server::sendParcelOffer(Player& player, bool newChallenge) {
         if (player.peer == nullptr) {
             return;
         }
@@ -2218,14 +2227,30 @@ namespace {
         offer.enabled = ledger != nullptr && parcelsOff.empty();
         offer.reason = parcelsOff;
         if (ledger) {
-            Htn::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
+            if (newChallenge) {
+                Htn::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
+            }
+            const int64_t now = static_cast<int64_t>(std::time(nullptr));
             offer.address = parcelConfig.address;
-            offer.sompiPerSquareMeter = parcelConfig.sompiPerSquareMeter;
+            std::string why;
+            uint64_t perSquareMeter = 0;
+            offer.tiers = ledger->tiers(now, why);
+            if (ledger->sompiPerSquareMeter(now, perSquareMeter, why)) {
+                offer.sompiPerSquareMeter = perSquareMeter;
+            }
+            if (offer.enabled && offer.tiers.empty()) {
+                // No price to sell at (USD pricing without a fresh rate): nothing is offered until there is one.
+                offer.enabled = false;
+                offer.reason = why;
+            }
+            if (parcelConfig.usdPricing() && ledger->rate() > 0.0) {
+                offer.usdPicoPerHtn = static_cast<uint64_t>(std::llround(ledger->rate() * 1.0e12));
+                offer.usdMicroPerSquareMeter = static_cast<uint32_t>(std::llround(parcelConfig.usdPerSquareMeter * 1.0e6));
+            }
             offer.confirmations = parcelConfig.confirmations;
             offer.bindingChange = parcelConfig.bindingChange;
             offer.linked = ledger->linked(player.name);
             offer.challenge = player.parcelChallenge;
-            offer.tiers = parcelConfig.tiers();
         }
         send(player.peer, Net::encode(offer), Net::ReliableChannel, true);
     }
@@ -2410,12 +2435,71 @@ namespace {
         std::cout << "[server] " << player.name << " activated parcel " << made.id << " (radius " << made.radius << ") at (" << x << ", " << z << ")" << std::endl;
     }
 
+    void Server::updatePrices(double clock, int64_t now) {
+        if (!priceWorker) {
+            return;
+        }
+        if (clock >= nextPriceFetch && priceWorker->ask()) {
+            nextPriceFetch = clock + parcelConfig.priceRefreshMinutes * 60.0;
+        }
+        Prices::Fetched fetched;
+        if (priceWorker->poll(fetched)) {
+            std::vector<double> quotes;
+            std::ostringstream seen;
+            for (const auto& quote : fetched.quotes) {
+                quotes.push_back(quote.second);
+                seen << " " << quote.first << " " << quote.second;
+            }
+            for (const std::string& error : fetched.errors) seen << " (" << error << ")";
+            double rate = 0.0;
+            if (Prices::combine(quotes, rate)) {
+                std::string note;
+                const double before = ledger->rate();
+                ledger->setRate(rate, now, note);
+                // Logged when something changed (the price, or which sources fail).
+                std::ostringstream failing;
+                for (const std::string& error : fetched.errors) failing << error.substr(0, error.find(':')) << " ";
+                if (ledger->rate() != before || !note.empty() || failing.str() != priceSourcesFailing) {
+                    std::cout << "[server] parcels: HTN price " << ledger->rate() << " USD from" << seen.str() << (note.empty() ? "" : "; " + note) << std::endl;
+                }
+                priceSourcesFailing = failing.str();
+                std::string error;
+                if (!ledger->save(error)) {
+                    std::cout << "[server] saving the parcels failed: " << error << std::endl;
+                }
+                // Everyone sees the new prices (a link in progress keeps its challenge).
+                if (ledger->rate() != before || !pricesUsable) {
+                    for (auto& entry : players) {
+                        if (!entry.second.bot) sendParcelOffer(entry.second, false);
+                    }
+                }
+                pricesUsable = true;
+            } else {
+                // Keep the last good rate; ask again in a minute.
+                std::cout << "[server] parcels: no usable HTN price:" << seen.str() << "; keeping " << ledger->rate() << " USD from "
+                          << (ledger->rateTime() > 0 ? std::to_string(now - ledger->rateTime()) + " s ago" : std::string("never")) << std::endl;
+                nextPriceFetch = std::min(nextPriceFetch, clock + std::min(60.0, parcelConfig.priceRefreshMinutes * 60.0));
+            }
+        }
+        // The rate went out of date (or came back): tell everyone, sales stop or start again.
+        std::string why;
+        const bool usable = !ledger->tiers(now, why).empty();
+        if (usable != pricesUsable) {
+            pricesUsable = usable;
+            std::cout << "[server] parcels: prices " << (usable ? "available again" : "unavailable: " + why) << std::endl;
+            for (auto& entry : players) {
+                if (!entry.second.bot) sendParcelOffer(entry.second, false);
+            }
+        }
+    }
+
     void Server::updateParcels() {
         if (!ledger || !chainWorker) {
             return;
         }
         const double clock = steadySeconds();
         const int64_t now = static_cast<int64_t>(std::time(nullptr));
+        updatePrices(clock, now);
         std::vector<ParcelLedger::Notice> notices;
         for (const Chain::Worker::Result& result : chainWorker->poll()) {
             if (result.lookup.virtualDaa != 0 && result.lookup.virtualDaa >= chainDaa) {

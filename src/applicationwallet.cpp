@@ -120,6 +120,16 @@ std::string meters(float value) {
     return buffer;
 }
 
+// About what an HTN amount is worth in US dollars at the server's rate (usdPicoPerHtn, 0: no rate): "~$3.06", or empty.
+std::string usdText(uint64_t sompi, uint64_t usdPicoPerHtn) {
+    if (usdPicoPerHtn == 0) return std::string();
+    const double usd = static_cast<double>(sompi) / static_cast<double>(Tomulo::Parcels::SompiPerHtn) * static_cast<double>(usdPicoPerHtn) * 1.0e-12;
+    char buffer[48];
+    if (usd >= 0.995) std::snprintf(buffer, sizeof(buffer), "~$%.2f", usd);
+    else std::snprintf(buffer, sizeof(buffer), "~$%.3g", usd);
+    return buffer;
+}
+
 void splitHalf(const std::string& text, std::string& first, std::string& second) {
     if (text.size() <= 36) {
         first = text;
@@ -453,12 +463,19 @@ void Application::updateWalletMenu() {
             label(0.0f, y, 0.03f, parcelOffer.reason.empty() ? "PARCELS ARE NOT SOLD HERE" : parcelOffer.reason, true);
             y -= 0.12f;
         } else {
-            label(0.0f, y + 0.035f, 0.024f, Tomulo::Parcels::formatHtn(parcelOffer.sompiPerSquareMeter) + " HTN PER M2, PAID FROM THIS WALLET", true);
+            std::string perSquareMeter = Tomulo::Parcels::formatHtn(parcelOffer.sompiPerSquareMeter) + " HTN PER M2";
+            if (parcelOffer.usdMicroPerSquareMeter > 0) {
+                char usd[32];
+                std::snprintf(usd, sizeof(usd), "$%.4g", parcelOffer.usdMicroPerSquareMeter * 1.0e-6);
+                perSquareMeter = std::string(usd) + " PER M2 (" + Tomulo::Parcels::formatHtn(parcelOffer.sompiPerSquareMeter) + " HTN NOW)";
+            }
+            label(0.0f, y + 0.035f, 0.024f, perSquareMeter + ", PAID FROM THIS WALLET", true);
             y -= 0.04f;
             for (size_t i = 0; i < parcelOffer.tiers.size(); i++) {
                 const Net::ParcelTierInfo& tier = parcelOffer.tiers[i];
                 const std::string text = "RADIUS " + meters(tier.radius) + " M, " + std::to_string(std::lround(Tomulo::Parcels::area(tier.radius)))
-                                         + " M2: " + Tomulo::Parcels::formatHtn(tier.price) + " HTN";
+                                         + " M2: " + Tomulo::Parcels::formatHtn(tier.price) + " HTN"
+                                         + (parcelOffer.usdPicoPerHtn > 0 ? " (" + usdText(tier.price, parcelOffer.usdPicoPerHtn) + ")" : std::string());
                 if (button(0.0f, y, 1.45f, 0.095f, text, 0.032f)) {
                     mouseActed = true;
                     if (!htnWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
@@ -533,6 +550,11 @@ void Application::updateWalletMenu() {
             label(0.0f, 0.72f, 0.06f, "BUY A PARCEL", true);
             label(0.0f, 0.56f, 0.04f, "RADIUS " + meters(tier.radius) + " M, " + std::to_string(std::lround(Tomulo::Parcels::area(tier.radius))) + " M2", true);
             label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatHtn(tier.price) + " HTN", true);
+            if (parcelOffer.usdPicoPerHtn > 0) {
+                char rate[48];
+                std::snprintf(rate, sizeof(rate), "1 HTN = $%.3g", parcelOffer.usdPicoPerHtn * 1.0e-12);
+                label(0.0f, 0.355f, 0.024f, "ABOUT " + usdText(tier.price, parcelOffer.usdPicoPerHtn).substr(1) + " (" + rate + ", THE PRICE HOLDS WHILE YOU PAY)", true);
+            }
             label(0.0f, 0.30f, 0.028f, "PAID FROM THIS WALLET TO", true);
             std::string first, second;
             splitHalf(parcelOffer.address, first, second);

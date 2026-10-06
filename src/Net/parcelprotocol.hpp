@@ -51,7 +51,12 @@ namespace Tomulo {
             // Why parcels can't be bought here (when not enabled).
             std::string reason;
             std::string address;
+            // The HTN price per square meter now (sompi).
             uint64_t sompiPerSquareMeter = 0;
+            // USD pricing (0: prices are fixed in HTN): what an HTN is worth in US dollars (in 10^-12 dollars) and the price
+            // per square meter in US dollars (in 10^-6 dollars), for showing about how much a parcel costs.
+            uint64_t usdPicoPerHtn = 0;
+            uint32_t usdMicroPerSquareMeter = 0;
             // How deep (DAA score) a payment must be in the chain before the parcel is given.
             uint32_t confirmations = 0;
             // A payment for a parcel must send at least this much back to the payer's own (linked) address: that output is

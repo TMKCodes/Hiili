@@ -263,8 +263,16 @@ namespace Tomulo {
             double chainDaaAt = -1.0e9;
             double nextDaaAsk = 0.0;
             double nextParcelExpire = 0.0;
+            // USD pricing (ParcelConfig::usdPerSquareMeter): fetches the HTN price; when to fetch next (steady seconds), and
+            // whether prices could be given at the last look (players are told when that changes).
+            std::unique_ptr<Prices::Worker> priceWorker;
+            double nextPriceFetch = 0.0;
+            bool pricesUsable = false;
+            std::string priceSourcesFailing;
+            void updatePrices(double clock, int64_t now);
             void setupParcels();
-            void sendParcelOffer(Player& player);
+            // newChallenge: a fresh link challenge (false: only the prices changed, a link in progress stays good).
+            void sendParcelOffer(Player& player, bool newChallenge = true);
             void sendOwnedParcels(const Player& player);
             void sendParcelStatus(const Player& player, const Net::ParcelStatusMessage& status);
             void sendParcelStatus(const Player& player, uint8_t state, const std::string& text, uint32_t invoice = 0);
