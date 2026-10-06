@@ -119,6 +119,16 @@ namespace Tomulo {
                     return;
                 }
             }
+            // Keys pressed on the login screen (the letters of the name) are still "pressed" for the sticky keys: read them
+            // once now, so they do nothing in the game (an I in the name opened the inventory).
+            for (int key = GLFW_KEY_SPACE; key <= GLFW_KEY_LAST; key++) {
+                cameraController->keyPressed(key);
+            }
+            for (int button = 0; button <= GLFW_MOUSE_BUTTON_LAST; button++) {
+                cameraController->mousePressed(button);
+            }
+            cameraController->takeTypedText();
+            cameraController->takeScroll();
             net->simulateNetwork(config.simLatencyMs, config.simJitterMs, config.simLossPercent);
             if (config.simLatencyMs > 0.0 || config.simJitterMs > 0.0 || config.simLossPercent > 0.0) {
                 std::cout << "Simulating network: +" << config.simLatencyMs << " ms round trip, jitter " << config.simJitterMs
