@@ -144,7 +144,7 @@ at the same time.
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand or hammer highlights the placed object they would remove (orange) |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
-| I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it to put it down with right click and G |
+| I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it: left click puts it down, right click dumps a pile |
 | G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
 | X or Delete | Remove the placed object you aim at, whatever you hold |

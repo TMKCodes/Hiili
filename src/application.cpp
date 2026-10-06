@@ -342,7 +342,7 @@ namespace Tomulo {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
         }
         std::cout << "). Left click: place / use, right click: pick up (hand) or knock down (hammer), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation." << std::endl;
-        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water. Put a stack of material on the hotbar (move it there in the inventory, I) and select it: right click (or hold the right button still) puts some down, G dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
+        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water. Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
         while(!renderer->shouldClose()) {
@@ -1303,33 +1303,33 @@ namespace Tomulo {
         // too, so they don't repeat every frame.
         double now = glfwGetTime();
         bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT);
-        bool dumpHeld = placing && cameraController->keyDown(GLFW_KEY_G);
+        // With a stack selected the left button puts a small mound down, the right button dumps a pile.
         double stillX = 0.0, stillY = 0.0;
-        bool putHeld = placing && cameraController->lookHeldStill(stillX, stillY);
+        bool dumpHeld = placing && cameraController->lookHeldStill(stillX, stillY);
         if (!digging && !placing) {
             toolQueued = false;
             toolQueuedPut = false;
-        } else if (digging && leftPressed) {
+        } else if (leftPressed) {
             toolQueued = true;
         } else if (placing && rightClicked) {
             toolQueuedPut = true;
             rightClicked = false;
         }
         bool wantDig = digging && (leftHeld || toolQueued);
-        bool wantPut = putHeld || toolQueuedPut;
-        if ((digging || placing) && (wantDig || wantPut || dumpHeld) && now >= toolReadyTime) {
-            bool queuedPut = toolQueuedPut;
+        bool wantPut = placing && (leftHeld || toolQueued);
+        bool wantDump = dumpHeld || toolQueuedPut;
+        if ((digging || placing) && (wantDig || wantPut || wantDump) && now >= toolReadyTime) {
             toolQueued = false;
             toolQueuedPut = false;
             Tomulo::Building::RayHit useHit = hit;
             bool useHasHit = hasHit && aiming && !cameraController->isLooking();
-            if (putHeld && !wantDig) {
+            if (dumpHeld && !wantDig && !wantPut) {
                 // Holding the right button still: the view is captured, aim where it went down.
                 glm::vec3 holdOrigin, holdDirection;
                 useHasHit = rayThrough(stillX, stillY, holdOrigin, holdDirection)
                             && toolRaycast(holdOrigin, holdDirection, Tomulo::Building::MaxReach, useHit, item.kind == Tomulo::Items::Kind::Bucket);
             }
-            uint8_t action = wantDig ? Net::TerrainRequestMessage::Dig : (putHeld || queuedPut) ? Net::TerrainRequestMessage::Place : Net::TerrainRequestMessage::Dump;
+            uint8_t action = wantDig ? Net::TerrainRequestMessage::Dig : wantPut ? Net::TerrainRequestMessage::Place : Net::TerrainRequestMessage::Dump;
             if (action == Net::TerrainRequestMessage::Dump && !(useHasHit && useHit.terrain)) {
                 // Dumping without aiming at the ground: on the ground 2 m in front of the player.
                 glm::vec3 base = reachOrigin();
@@ -2109,7 +2109,7 @@ namespace Tomulo {
             if (selectedMaterial != 0) {
                 std::string name = Tomulo::Terrain::materialName(selectedMaterial);
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-                bag << "RIGHT CLICK: PUT DOWN " << name << "   G: DUMP   ";
+                bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
             }
             bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
             layoutLine(bagGlyphIds, bag.str(), bagHeight);
@@ -2383,7 +2383,7 @@ namespace Tomulo {
                 if (capacityLeft == 0) {
                     counterBlinkUntil = glfwGetTime() + 1.5;
                     showMessage("Bag full (" + std::to_string(std::lround(Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity)))
-                                + " L): put some down with a stack on the hotbar (right click, G)");
+                                + " L): put some down with a stack on the hotbar (left or right click)");
                 } else if (tool == Tomulo::Terrain::Tool::Shovel && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Rock) {
                     showMessage("Rock is too hard for the shovel: use the pickaxe (7)");
                 } else if (tool == Tomulo::Terrain::Tool::Bucket) {
