@@ -32,7 +32,8 @@ Builds with CMake on Linux and on Windows (MinGW).
     Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models) and ENet (networking),
     with their licenses. The client also compiles in a Hoosat (HTN) wallet (libsecp256k1, BLAKE3,
     Argon2 and Monocypher, under `external/`). Keys stay in `terraforge-wallet.json` in the directory
-    the game is started from. The server does not link the wallet.
+    the game is started from. The server never holds a key: it only links the hashing and address code
+    (and libsecp256k1 to check signatures) to check land parcel payments on the chain (see Land parcels).
 
     Arch based Wayland distributions:
     ```
@@ -344,7 +345,8 @@ least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--bots N`
 (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`,
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
 memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 4096), `--fixed-spawn` (new players start at the spawn points in the flat area instead of a random place in the world),
-`--seed N` (terrain seed for a new world; an existing terrain file keeps its own). Stop it with Ctrl+C. Playing over a network needs the
+`--seed N` (terrain seed for a new world; an existing terrain file keeps its own), `--parcel-config PATH` (land
+parcel settings, default `parcels.cfg` next to the world file, see Land parcels). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
 
 Client options: `--connect HOST[:PORT]`, `--name NAME`, `--stats` (adds snapshot rate, round trip
@@ -413,8 +415,65 @@ How it works:
   voxels (about 70-250 bytes per dig) and you your new bag. The digging client shows its dig
   right away and reconciles with the server's answer. Slumping runs on the server each tick and is
   sent the same way. A player who joins later gets the modified voxels after the placed objects.
-- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 39); the server turns away clients
+- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 40); the server turns away clients
   with another version.
+
+## Land parcels
+
+Players buy land with HTN from their own wallet in the game and own it on this server: ESC, WALLET, LAND
+PARCELS. Each size on sale is a button ("RADIUS 8 M, 201 M2: 202,000 HTN"); a click shows what is paid and to
+which address, PAY sends it. When the payment is deep enough in the chain the parcel is yours (the wallet page
+shows each step: the server checks it, sent, confirming n / 200 DAA, bought). It stays unused until you press
+ACTIVATE HERE: a circle of its radius around the spot you stand on becomes yours, for good (a parcel can't be
+moved once it is active, so nothing built in it is ever left unprotected or dropped on someone else).
+
+Inside an active parcel only its owner digs, mines, puts down soil or stone, places, removes or chops objects,
+opens or empties chests and opens or closes doors. Others may walk through. Nobody is hurt in any parcel: a
+player standing in one can neither be hit nor hit anyone (the owner can't be killed on his own land, and his
+land can't be used as a sniper's nest either). A dig or a pile from outside that reaches over the edge changes
+only the voxels outside it (nothing is taken from or paid into the parcel), water doesn't run into it and
+slumping ground doesn't cross its edge. The server checks all of it; the client says no at once with the same
+shared code (`src/Game/parcels.hpp`). Every active parcel has a dim see-through wall in its owner's shirt colour,
+following the ground and fading out going up, seen by everyone, and "Entering alice's parcel" shows when you
+walk in. Server bots don't build near parcels.
+
+Prices and settings are in `parcels.cfg` next to the world file (written with the defaults on the first start,
+`--parcel-config PATH` to use another; restart the server after a change). The server sends the sizes, the prices
+and the address to every client, so both always agree:
+```
+enabled 1
+payment-address hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu
+htn-per-m2 1000        # price per square meter (area x this, rounded up to round-to)
+round-to 1000
+radii 8 16 32          # 1 to 6 sizes: 202,000 / 805,000 / 3,217,000 HTN
+confirmations 200      # DAA score a payment must be deep (about 40 s)
+api https://proxy.hoosat.net/api/v1
+invoice-minutes 60
+claim-hours 24
+spawn-exclusion 48     # no parcel this close to the middle of the world
+binding-change 0.1     # HTN a payment sends back to the payer (ties it to the player)
+require-accounts 1
+```
+Parcels and payments are kept in `<world>.parcels` (written like the world file).
+
+How a payment is tied to the player (HTN is always non-custodial: the server has no keys and keeps no balances,
+it only reads the chain through the Hoosat REST API):
+1. Link: the server sends each client a one-time challenge; the wallet signs it (Schnorr, with the player's name
+   and the address) with the keys of its receive and change addresses, and the server checks both signatures
+   against the keys in the addresses. Only an account login can link (`require-accounts`).
+2. Invoice: the player picks a size; the server answers with the price and the address.
+3. Claim, before anything is paid: the wallet builds and signs the payment but doesn't send it. It sends the
+   server the transaction id and everything the id covers. The server recomputes the id and checks that one
+   output pays at least the price to the payment address and another at least 0.1 HTN back to an address linked
+   to this player, and that no one claimed or used this transaction before. Only when the server accepts does
+   the wallet send the payment. Someone else's payment can't be claimed (its change doesn't go to your linked
+   wallet, and a transaction id fixes every output), the same payment counts once (used ids are kept for good),
+   and a payment that comes up short is refused before it is sent.
+4. The server watches the payment address on the chain until the payment's output is there and 200 DAA deep, then
+   gives the parcel and keeps the transaction id as used. The node being down only delays it (it asks again,
+   waiting longer each time); a payment that disappears (a reorg) goes back to waiting; one that never shows up
+   fails after `claim-hours`. The server's owner should not spend from the payment address while purchases
+   are being checked (it looks for the unspent output).
 
 All digging numbers (bag size, reach, tool sizes and pace, the server's rate limit, slumping)
 are in one block at the top of `src/Terrain/terrain.hpp`, shared by the server and the client.
