@@ -163,7 +163,7 @@ L`; also in the window title). You carry at most 100 m3 (100000 liters) in total
 so dig, dump it somewhere else, dig again. Hold the left button with the shovel (slot 6) to dig a
 scoop every 0.2 s (soil and clay, about 400 liters each: the real volume of ground in a 0.5 m radius ball where you aim; a pickaxe hit takes about 200 liters from a 0.4 m ball). Right click puts a small mound (0.2 m radius)
 of the stack selected on the hotbar back where you aim (hold the right button still to keep putting, every 0.15 s), and holding G
-dumps a small pile (0.4 m radius) at a time of what you carry most of. Rock is too hard for the shovel: it lies 0.7-2.7 m under the
+dumps a small pile (0.4 m radius) at a time of what you carry most of. Materials are hidden in the ground and found only by digging: beds of sand (about 1 m down) and pockets of gravel in the soil (the shovel works them), and ore deposits inside the rock that only the pickaxe breaks, deeper the rarer (coal from 2 m, copper from 3 m, iron from 4 m, gold from 8 m under the surface). Rock is too hard for the shovel: it lies 0.7-2.7 m under the
 soil, on the hills, in the boulder next to the spawn points and all the way down. The pickaxe
 (slot 7) breaks rock, and anything else too, in smaller bites (0.7 m radius) every 0.3 s. You can dig about 40 m
 down: look down (hold the right button and drag), keep digging and step into the hole. Clicking

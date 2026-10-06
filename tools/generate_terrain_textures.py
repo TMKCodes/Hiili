@@ -94,6 +94,17 @@ def swatch(rng, color, speckles):
     return px
 
 
+def ore_swatch(rng, base, fleck, count):
+    """Rock with flecks of the ore colour (and a few dark ones)."""
+    px = swatch(rng, base, 60)
+    for _ in range(count):
+        x, y = rng.randrange(1, 31), rng.randrange(1, 31)
+        for dx, dy in rng.choice(((0, 0), (0, 0), (1, 0), (0, 1), (1, 1))), (0, 0):
+            xx, yy = min(31, x + dx), min(31, y + dy)
+            px[yy][xx] = tuple(max(0, min(255, int(c * rng.choice((0.85, 1.0, 1.15))))) for c in fleck)
+    return px
+
+
 # Seven segments (a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle).
 SEGMENTS = {
     "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
@@ -257,6 +268,14 @@ def main():
     write_png(os.path.join(out, "mat_soil.png"), swatch(rng, (138, 98, 62), 40))
     write_png(os.path.join(out, "mat_clay.png"), swatch(rng, (196, 120, 78), 20))
     write_png(os.path.join(out, "mat_rock.png"), swatch(rng, (140, 140, 146), 60))
+    # Materials hidden in the ground (their own random stream, so the textures above do not change).
+    rng2 = random.Random(20261007)
+    write_png(os.path.join(out, "mat_sand.png"), swatch(rng2, (219, 199, 134), 30))
+    write_png(os.path.join(out, "mat_gravel.png"), swatch(rng2, (150, 142, 134), 120))
+    write_png(os.path.join(out, "mat_coal.png"), ore_swatch(rng2, (96, 96, 100), (24, 24, 28), 90))
+    write_png(os.path.join(out, "mat_iron.png"), ore_swatch(rng2, (120, 118, 120), (150, 80, 62), 80))
+    write_png(os.path.join(out, "mat_copper.png"), ore_swatch(rng2, (120, 120, 122), (70, 160, 124), 70))
+    write_png(os.path.join(out, "mat_gold.png"), ore_swatch(rng2, (124, 122, 120), (240, 196, 60), 50))
     write_png(os.path.join(out, "hud_digits.png"), digits())
     write_png(os.path.join(out, "hud_font.png"), font_strip())
     write_png_rgba(os.path.join(out, "hud_font_name.png"), name_font_strip())

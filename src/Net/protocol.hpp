@@ -39,7 +39,7 @@ namespace Tomulo {
     //                                                water count u16, water count x (column u32, depth u32)
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
     //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned)
-    //   Inventory      server -> client  reliable    soil u32, clay u32, stone u32 (units, 255 = 125 liters), wood u32 (pieces)
+    //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; wood u32 (pieces)
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //
@@ -57,7 +57,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 17;
+        constexpr uint16_t ProtocolVersion = 18;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;

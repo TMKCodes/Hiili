@@ -12,6 +12,12 @@ namespace Tomulo {
             case Tomulo::Terrain::Clay: return "textures/mat_clay.png";
             case Tomulo::Terrain::Rock: return "textures/mat_rock.png";
             case Tomulo::Terrain::Water: return "textures/mat_water.png";
+            case Tomulo::Terrain::Sand: return "textures/mat_sand.png";
+            case Tomulo::Terrain::Gravel: return "textures/mat_gravel.png";
+            case Tomulo::Terrain::Coal: return "textures/mat_coal.png";
+            case Tomulo::Terrain::IronOre: return "textures/mat_iron.png";
+            case Tomulo::Terrain::CopperOre: return "textures/mat_copper.png";
+            case Tomulo::Terrain::GoldOre: return "textures/mat_gold.png";
             default: return "textures/mat_soil.png";
         }
     }

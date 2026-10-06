@@ -94,7 +94,41 @@ namespace Tomulo {
                 int32_t rock;
                 int32_t clayTop;
                 int32_t clayBottom;
+                int32_t sandTop;
+                int32_t sandBottom;
             };
+
+            uint32_t mixBits(uint32_t h) {
+                h ^= h >> 16;
+                h *= 0x7feb352dU;
+                h ^= h >> 15;
+                h *= 0x846ca68bU;
+                h ^= h >> 16;
+                return h;
+            }
+            // Whether a voxel is in a round deposit: every cell of cell x cell x cell voxels has one with a chance of
+            // chancePermille, somewhere inside it (not at its edge), of squared radius r2 (in voxels).
+            bool inDeposit(int x, int y, int z, uint32_t salt, int cell, uint32_t chancePermille, int r2) {
+                const int cx = x / cell, cy = y / cell, cz = z / cell;
+                const uint32_t h = mixBits(salt ^ mixBits(static_cast<uint32_t>(cx) * 0x9E3779B1U) ^ mixBits(static_cast<uint32_t>(cy) * 0x85EBCA6BU + 17U) ^ mixBits(static_cast<uint32_t>(cz) * 0xC2B2AE35U + 91U));
+                if (h % 1000U >= chancePermille) {
+                    return false;
+                }
+                const int span = cell - 4;
+                const int px = cx * cell + 2 + static_cast<int>((h >> 8) % static_cast<uint32_t>(span));
+                const int py = cy * cell + 2 + static_cast<int>((h >> 14) % static_cast<uint32_t>(span));
+                const int pz = cz * cell + 2 + static_cast<int>((h >> 20) % static_cast<uint32_t>(span));
+                const int dx = x - px, dy = y - py, dz = z - pz;
+                return dx * dx + dy * dy + dz * dz <= r2;
+            }
+            // What the rock at a voxel is: ore in deposits that lie deeper the rarer they are, else plain rock.
+            uint8_t rockMaterial(int x, int y, int z, int32_t depthMm) {
+                if (depthMm >= 8000 && inDeposit(x, y, z, 0xA01D, 8, 70, 3)) return GoldOre;
+                if (depthMm >= 4000 && inDeposit(x, y, z, 0x1204, 8, 150, 8)) return IronOre;
+                if (depthMm >= 3000 && inDeposit(x, y, z, 0xC099, 8, 150, 6)) return CopperOre;
+                if (depthMm >= 2000 && inDeposit(x, y, z, 0xC0A1, 8, 220, 8)) return Coal;
+                return Rock;
+            }
 
             // The generated ground of one place, in millimeters.
             Column makeColumn(int32_t xMm, int32_t zMm, uint32_t seed) {
@@ -133,17 +167,25 @@ namespace Tomulo {
                 column.rock = static_cast<int32_t>(std::min(rock, MaxSurfaceMm));
                 column.clayTop = NoClay;
                 column.clayBottom = NoClay;
+                column.sandTop = NoClay;
+                column.sandBottom = NoClay;
                 // Clay beds 0.4 m under the soil in about half of the area.
                 int32_t clay = valueNoise(xMm, zMm, 20000, seed + 303);
                 if (clay > 380) {
                     column.clayTop = static_cast<int32_t>(surface - 400);
                     column.clayBottom = static_cast<int32_t>(surface - 400 - 300 - (clay - 380) * 3);
                 }
+                // Sand beds 0.9 m down (under the clay, where there is some) in about a third of the area.
+                int32_t sand = valueNoise(xMm, zMm, 30000, seed + 707);
+                if (sand > 560) {
+                    column.sandTop = static_cast<int32_t>(surface - 900);
+                    column.sandBottom = static_cast<int32_t>(surface - 900 - 400 - (sand - 560) * 2);
+                }
                 return column;
             }
 
             // The ground of one voxel from its column, before dungeons.
-            Voxel groundVoxel(const Column& column, int y) {
+            Voxel groundVoxel(const Column& column, int x, int y, int z) {
                 int32_t y0 = OriginYMm + VoxelMm * y;
                 int32_t surface = column.surface;
                 if (surface <= y0) {
@@ -156,10 +198,16 @@ namespace Tomulo {
                 }
                 int32_t middle = y0 + filled / 2;
                 uint8_t material = Soil;
+                const int32_t depth = surface - middle;
                 if (middle < column.rock) {
-                    material = Rock;
+                    material = rockMaterial(x, y, z, depth);
                 } else if (middle <= column.clayTop && middle >= column.clayBottom) {
                     material = Clay;
+                } else if (middle <= column.sandTop && middle >= column.sandBottom) {
+                    material = Sand;
+                } else if (depth >= 700 && inDeposit(x, y, z, 0x6A7E, 6, 140, 5)) {
+                    // A pocket of gravel in the soil.
+                    material = Gravel;
                 }
                 return Voxel{static_cast<uint8_t>(fill), material};
             }
@@ -470,6 +518,12 @@ namespace Tomulo {
                 case Clay: return "clay";
                 case Rock: return "rock";
                 case Water: return "water";
+                case Sand: return "sand";
+                case Gravel: return "gravel";
+                case Coal: return "coal";
+                case IronOre: return "iron ore";
+                case CopperOre: return "copper ore";
+                case GoldOre: return "gold ore";
             }
             return "unknown";
         }
@@ -478,10 +532,10 @@ namespace Tomulo {
         }
         bool toolWorks(Tool tool, uint8_t material) {
             switch (tool) {
-                case Tool::Shovel: return material == Soil || material == Clay;
+                case Tool::Shovel: return material == Soil || material == Clay || material == Sand || material == Gravel;
                 case Tool::Bucket: return material == Water;
                 // The pickaxe breaks anything, only in smaller bites than the shovel.
-                case Tool::Pickaxe: return material == Rock || material == Clay || material == Soil;
+                case Tool::Pickaxe: return material != Air && material != Water;
             }
             return false;
         }
@@ -506,6 +560,8 @@ namespace Tomulo {
             switch (material) {
                 case Soil: return SoilReposeUnits;
                 case Clay: return ClayReposeUnits;
+                case Sand: return SandReposeUnits;
+                case Gravel: return GravelReposeUnits;
                 default: return 0;
             }
         }
@@ -774,7 +830,7 @@ namespace Tomulo {
                 lastTileZ = tileZ;
             }
             const Column& column = lastTile->columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
-            const Voxel ground = groundVoxel(column, y);
+            const Voxel ground = groundVoxel(column, x, y, z);
             if (!lastTile->shapes.empty()) {
                 const int32_t xMm = OriginXMm + VoxelMm * x + VoxelMm / 2;
                 const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
@@ -2286,6 +2342,12 @@ namespace Tomulo {
                     case Soil: return grass ? glm::vec3(0.40f, 0.62f, 0.26f) : glm::vec3(0.52f, 0.37f, 0.24f);
                     case Clay: return glm::vec3(0.78f, 0.47f, 0.30f);
                     case Rock: return glm::vec3(0.55f, 0.55f, 0.57f);
+                    case Sand: return glm::vec3(0.86f, 0.78f, 0.52f);
+                    case Gravel: return glm::vec3(0.62f, 0.58f, 0.54f);
+                    case Coal: return glm::vec3(0.16f, 0.16f, 0.18f);
+                    case IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
+                    case CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
+                    case GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
                 }
                 return glm::vec3(1.0f, 0.0f, 1.0f);
             }

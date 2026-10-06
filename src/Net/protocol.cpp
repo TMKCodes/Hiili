@@ -484,10 +484,17 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const InventoryMessage& message) {
             Writer w = begin(MessageType::Inventory);
-            w.u32(message.inventory.units[Tomulo::Terrain::Soil]);
-            w.u32(message.inventory.units[Tomulo::Terrain::Clay]);
-            w.u32(message.inventory.units[Tomulo::Terrain::Rock]);
-            w.u32(message.inventory.units[Tomulo::Terrain::Water]);
+            uint8_t kinds = 0;
+            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                kinds += message.inventory.units[static_cast<size_t>(m)] > 0 ? 1 : 0;
+            }
+            w.u8(kinds);
+            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                if (message.inventory.units[static_cast<size_t>(m)] > 0) {
+                    w.u8(static_cast<uint8_t>(m));
+                    w.u32(message.inventory.units[static_cast<size_t>(m)]);
+                }
+            }
             w.u32(message.inventory.wood);
             return w.data();
         }
@@ -495,10 +502,13 @@ namespace Tomulo {
             Reader r(data, size);
             if (!expect(r, MessageType::Inventory)) return false;
             message.inventory = Tomulo::Terrain::Inventory();
-            message.inventory.units[Tomulo::Terrain::Soil] = r.u32();
-            message.inventory.units[Tomulo::Terrain::Clay] = r.u32();
-            message.inventory.units[Tomulo::Terrain::Rock] = r.u32();
-            message.inventory.units[Tomulo::Terrain::Water] = r.u32();
+            const uint8_t kinds = r.u8();
+            for (uint8_t i = 0; i < kinds && r.ok(); i++) {
+                const uint8_t material = r.u8();
+                const uint32_t units = r.u32();
+                if (material == 0 || material >= Tomulo::Terrain::MaterialCount) return false;
+                message.inventory.units[material] = units;
+            }
             message.inventory.wood = r.u32();
             return finish(r);
         }

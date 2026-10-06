@@ -64,7 +64,7 @@ namespace Tomulo {
     }
     static Tomulo::Sfx digSound(uint8_t material) {
         if (material == Tomulo::Terrain::Clay) return Tomulo::Sfx::DigClay;
-        if (material == Tomulo::Terrain::Rock) return Tomulo::Sfx::DigRock;
+        if (material == Tomulo::Terrain::Rock || material >= Tomulo::Terrain::Gravel) return Tomulo::Sfx::DigRock;
         if (material == Tomulo::Terrain::Water) return Tomulo::Sfx::DigWater;
         return Tomulo::Sfx::DigSoil;
     }
@@ -1687,7 +1687,11 @@ namespace Tomulo {
         using Tomulo::Terrain::StackSize;
         bagCells.resize(Tomulo::Terrain::InventorySlots);
         barCells.resize(hotbar.size());
-        const uint8_t kinds[5] = {Tomulo::Terrain::Soil, Tomulo::Terrain::Clay, Tomulo::Terrain::Rock, Tomulo::Terrain::Water, WoodCounter};
+        std::vector<uint8_t> kinds;
+        for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+            kinds.push_back(static_cast<uint8_t>(m));
+        }
+        kinds.push_back(WoodCounter);
         for (uint8_t kind : kinds) {
             const uint8_t type = kind == WoodCounter ? 3 : 2;
             const uint32_t wanted = carrying.items(kind == WoodCounter ? Tomulo::Terrain::MaterialCount : kind);

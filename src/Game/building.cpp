@@ -365,6 +365,19 @@ namespace Tomulo {
                     if (withWater.slotsUsed() <= Tomulo::Terrain::InventorySlots) {
                         inventory = withWater;
                     }
+                } else if (keyword == "stash") {
+                    // Another material a player carries (sand, gravel, ores): stash <material id> <items units> <name>.
+                    int material = 0;
+                    uint32_t units = 0;
+                    in >> material >> units;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || material <= Tomulo::Terrain::Water || material >= Tomulo::Terrain::MaterialCount) {
+                        continue;
+                    }
+                    inventories[name].units[static_cast<size_t>(material)] = units;
                 } else if (keyword == "look") {
                     int skin = 0, style = 0, hair = 0, shirt = 0, trousers = 0;
                     in >> skin >> style >> hair >> shirt >> trousers;
@@ -441,6 +454,11 @@ namespace Tomulo {
                              << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.wood << " " << entry.first << "\n";
                         if (inventory.units[Tomulo::Terrain::Water] > 0) {
                             file << "water " << inventory.units[Tomulo::Terrain::Water] << " " << entry.first << "\n";
+                        }
+                        for (int m = Tomulo::Terrain::Water + 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                            if (inventory.units[static_cast<size_t>(m)] > 0) {
+                                file << "stash " << m << " " << inventory.units[static_cast<size_t>(m)] << " " << entry.first << "\n";
+                            }
                         }
                     }
                 }

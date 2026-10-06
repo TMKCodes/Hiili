@@ -122,6 +122,8 @@ namespace Tomulo {
         // apart): soil about 34 degrees, clay about 50; rock never slumps.
         constexpr int SoilReposeUnits = 172;
         constexpr int ClayReposeUnits = 304;
+        constexpr int SandReposeUnits = 160;
+        constexpr int GravelReposeUnits = 214;
         // ---- end of digging tuning ----
 
         enum Material : uint8_t {
@@ -131,9 +133,17 @@ namespace Tomulo {
             Rock = 3,
             // Poured water: it flows (Field::flow), is not solid (Field::get shows it as air) and is carried and
             // put down like the other materials.
-            Water = 4
+            Water = 4,
+            // Hidden in the ground, found by digging: sand beds and gravel pockets in the soil (the shovel works them),
+            // and ore deposits in the rock (only the pickaxe breaks them), deeper the rarer.
+            Sand = 5,
+            Gravel = 6,
+            Coal = 7,
+            IronOre = 8,
+            CopperOre = 9,
+            GoldOre = 10
         };
-        constexpr int MaterialCount = 5;
+        constexpr int MaterialCount = 11;
         enum class Tool : uint8_t {
             Shovel = 1,
             Pickaxe = 2,
