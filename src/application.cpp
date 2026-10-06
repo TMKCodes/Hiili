@@ -5192,7 +5192,8 @@ namespace Tomulo {
         // The arm (Primitives::firstPersonArm, in the body's shirt and skin colours), from the shoulder below and right of
         // the eye toward the hand, low on the right.
         const float armScale = 0.34f;
-        const glm::vec3 restHand(0.36f, -0.17f, 0.19f);
+        // A bucket hangs below the fist, so the hand holds it higher, to keep it in view above the hotbar.
+        const glm::vec3 restHand = bucket ? glm::vec3(0.42f, -0.045f, 0.18f) : glm::vec3(0.36f, -0.17f, 0.19f);
         const glm::vec3 reach = glm::normalize(glm::vec3(0.62f, 0.26f, -0.55f));
         const glm::vec3 shoulder = restHand - reach * (0.64f * armScale);
         const glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f)));
@@ -5245,8 +5246,12 @@ namespace Tomulo {
             const glm::vec3 handle = glm::normalize(glm::vec3(0.55f, 0.75f, -0.35f));
             glm::mat3 pose(1.0f);
             if (bucket) {
-                // Hangs from the hand, turned a little so its side shows.
-                pose = rotation(-30.0f, glm::vec3(0.0f, 1.0f, 0.0f));
+                // Hangs from the hand by its bail: the handle's grip (along the model's x) across the closed fist, square
+                // to the forearm; the body under it, the rim tipped a little forward, swinging like a pendulum while
+                // walking (and gently standing).
+                const float sway = std::sin(phase) * (1.5f + 5.0f * handWalk);
+                const float rock = std::cos(phase) * 3.0f * handWalk;
+                pose = rotation(sway, glm::vec3(1.0f, 0.0f, 0.0f)) * rotation(-8.0f + rock, glm::vec3(0.0f, 0.0f, 1.0f)) * rotation(-60.0f, glm::vec3(0.0f, 1.0f, 0.0f));
             } else if (kind == Tomulo::Items::Kind::Shovel) {
                 // The model's blade is at its -y end, its flat face across z: blade up and forward from the hand, face
                 // turned back toward the eye.
@@ -5263,11 +5268,9 @@ namespace Tomulo {
             // The swing tips it a little more than the arm: back when raised, forward and down on the strike.
             itemTurn = turn * rotation((angle - rest) * 0.25f, glm::vec3(0.0f, 0.0f, 1.0f)) * pose;
             const glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : 0.12f, 0.0f);
-            itemCenter = hand + itemTurn * (-grip * scale);
-            if (bucket) {
-                // Held up a little, so it shows above the hotbar.
-                itemCenter += turn * glm::vec3(0.02f, 0.06f, -0.03f);
-            }
+            // The bucket's grip goes in the middle of the fist (the arm's hand ends at hand), the tools' at its end.
+            const glm::vec3 gripPoint = bucket ? hand - along * (0.065f * armScale) : hand;
+            itemCenter = gripPoint + itemTurn * (-grip * scale);
         } else if (!handIconModel.empty() && handIconModel != HandModel) {
             model = handIconModel;
             material = handIconMaterial;
