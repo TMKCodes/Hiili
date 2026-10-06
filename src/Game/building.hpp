@@ -248,6 +248,18 @@ namespace Tomulo {
         bool placementFor(const RayHit& hit, const Asset& asset, glm::vec3& rotation, glm::vec3& position, const Tomulo::Terrain::Field* terrain = nullptr);
         // How far (meters) the build assist looks for the spot next to a placed piece when the ray hits no piece.
         constexpr float AssistReach = 10.0f;
+        // A piece at most this tall (meters, as turned) is flat: it is offered the spot on top of a high box.
+        constexpr float FlatPieceHeight = 0.3f;
+        // The aim on a side within this far below the top (meters, or 30% of the box's height when more) means the top.
+        constexpr float TopZone = 0.5f;
+        // The aim passing this close (meters) above a box's top edge means the top as well.
+        constexpr float TopAirReach = 0.5f;
+        // Only boxes whose top is above the eye less this (meters) offer their top that way; a lower top is easy to aim at.
+        constexpr float TopBelowEye = 0.4f;
+        // A box at most this thick (meters, a wall) offers its top from the upper part of a side wherever the eye is.
+        constexpr float ThinTop = 0.3f;
+        // Once offered, the top spot is kept while the aim stays this much further (meters) out of the zones above.
+        constexpr float TopKeep = 0.25f;
         // Placement with snapping to placed pieces, like blocks in Minecraft (used for the preview and the click):
         // - Aiming at a placed box (crate, plank, wall, ...) puts the new piece flush against the face that was hit,
         //   lined up with that piece's edges, whether that piece stands on the ground or hangs in the air. The new
@@ -256,6 +268,12 @@ namespace Tomulo {
         // - When the ray hits no placed box (the ground, or nothing within reach) but passes through the free spot beside
         //   a placed piece (same level, flush, lined up) on the way, it goes there: look past the edge of the last plank
         //   to lay the next one, even out over a drop.
+        // - A flat piece (a plank) goes on top of a placed box whose top is about at eye level or higher (a wall, a
+        //   stack of crates) when the aim is on the box's top face, on the upper part of a side (TopZone, at least the
+        //   top 30%; for a box at most ThinTop thick, like a wall, wherever the eye is), or in the air just above its
+        //   top edge (TopAirReach). It rests on the top, lined up with the
+        //   box's edges; across a box thinner than itself (a wall) it lies with its far edge flush with the far face,
+        //   reaching over toward the player: the first board of a ceiling or a floor over the wall.
         // - Otherwise as placementFor (the ground, on the grid). hit may be null (the ray hit nothing within reach).
         // previous is where the preview was last frame (or null): it is kept while the aim is still close to it, so the
         // preview does not flicker between two spots. rotation is the player's turn in, the piece's turn out.

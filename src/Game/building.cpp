@@ -41,7 +41,8 @@ namespace Tomulo {
             const glm::vec3 shapeSize[Tomulo::Terrain::WoodPieceCount] = {
                 glm::vec3(1.0f, 0.12f, 1.0f),
                 glm::vec3(2.0f, 0.28f, 0.28f),
-                glm::vec3(1.0f, 2.0f, 0.16f),
+                // The wall: 2.5 m, so a plank laid on top clears a standing player (1.8 m) with room to spare.
+                glm::vec3(1.0f, 2.5f, 0.16f),
                 glm::vec3(1.0f, 1.0f, 1.0f),
                 glm::vec3(1.0f, 1.15f, 0.18f),
                 glm::vec3(0.9f, 2.05f, 0.12f),
@@ -1415,6 +1416,61 @@ namespace Tomulo {
             rotation = turned;
             return true;
         }
+        // The spot on top of a placed box for a flat piece (see placementSnapped): resting on the top face, lined up
+        // with the box's edges along it; across a box thinner than the piece (a wall), the piece's far edge is flush with
+        // the far face, so it reaches over toward origin. top is the height of the box's top, height its own height.
+        // False when the piece is not flat as turned, or the box is not upright and parallel to it.
+        static bool topSpot(const PlacedObject& neighbour, const Asset& other, const Asset& asset, const glm::vec3& playerTurn, const glm::vec3& origin,
+                            const glm::vec3& aim, const glm::vec3* previous, glm::vec3& rotation, glm::vec3& position, float& top, float& height) {
+            const glm::vec3 turned = turnBeside(neighbour, playerTurn);
+            const glm::mat3 axes = cleanAxes(neighbour.rotation);
+            const glm::mat3 mine = cleanAxes(turned);
+            if (!parallelBoxes(axes, mine)) {
+                return false;
+            }
+            int up = -1;
+            for (int i = 0; i < 3; i++) {
+                if (std::fabs(axes[i].y) == 1.0f) {
+                    up = i;
+                }
+            }
+            if (up < 0) {
+                return false;
+            }
+            glm::vec3 hn, ha;
+            for (int i = 0; i < 3; i++) {
+                hn[i] = halfAlong(other, axes, axes[i]);
+                ha[i] = halfAlong(asset, mine, axes[i]);
+            }
+            if (2.0f * ha[up] > FlatPieceHeight + 1e-4f) {
+                return false;
+            }
+            glm::vec3 local(0.0f);
+            local[up] = axes[up].y * (hn[up] + ha[up]);
+            for (int i = 0; i < 3; i++) {
+                if (i == up) {
+                    continue;
+                }
+                if (ha[i] > hn[i] + 1e-4f) {
+                    const float toward = glm::dot(origin - neighbour.position, axes[i]) >= 0.0f ? 1.0f : -1.0f;
+                    local[i] = toward * (ha[i] - hn[i]);
+                    continue;
+                }
+                float before = 0.0f;
+                const float* last = nullptr;
+                if (previous != nullptr) {
+                    before = glm::dot(*previous - neighbour.position, axes[i]);
+                    last = &before;
+                }
+                local[i] = spotAlong(glm::dot(aim - neighbour.position, axes[i]), hn[i], ha[i], false, last);
+            }
+            position = neighbour.position + axes[0] * local[0] + axes[1] * local[1] + axes[2] * local[2];
+            rotation = turned;
+            top = neighbour.position.y + hn[up];
+            height = 2.0f * hn[up];
+            return true;
+        }
+        static float distanceToSegment(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& a, const glm::vec3& b, float& along);
         // Where a ray enters a turned box, false when it misses or starts inside.
         static bool rayEntersBox(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& center, const glm::mat3& axes, const glm::vec3& half, float& t) {
             const glm::mat3 inverse = glm::transpose(axes);
@@ -1479,6 +1535,34 @@ namespace Tomulo {
                 if (other == nullptr || !occupiesBox(other->model) || glm::distance(neighbour.position, origin) > AssistReach + glm::length(other->size)) {
                     continue;
                 }
+                // Just above the top edge of a high box: the spot on top (flat pieces).
+                {
+                    glm::vec3 topTurn, topPosition;
+                    float top = 0.0f, height = 0.0f;
+                    if (topSpot(neighbour, *other, asset, rotation, origin, neighbour.position, nullptr, topTurn, topPosition, top, height) && top > origin.y - TopBelowEye) {
+                        // The top's middle line along the box's longer level side.
+                        const glm::mat3 axes = cleanAxes(neighbour.rotation);
+                        int lengthAxis = -1;
+                        float length = -1.0f;
+                        for (int i = 0; i < 3; i++) {
+                            const float h = halfAlong(*other, axes, axes[i]);
+                            if (std::fabs(axes[i].y) < 0.5f && h > length) {
+                                length = h;
+                                lengthAxis = i;
+                            }
+                        }
+                        const glm::vec3 middle(neighbour.position.x, top, neighbour.position.z);
+                        float along = 0.0f;
+                        const float off = lengthAxis < 0 ? 1e9f : distanceToSegment(origin, direction, middle - axes[lengthAxis] * length, middle + axes[lengthAxis] * length, along);
+                        const glm::vec3 closest = origin + direction * along;
+                        const bool kept = previous != nullptr && topSpot(neighbour, *other, asset, rotation, origin, closest, previous, topTurn, topPosition, top, height) &&
+                                          glm::distance(topPosition, *previous) < 1e-3f;
+                        if (off <= TopAirReach + (kept ? TopKeep : 0.0f) && closest.y >= top - 0.05f && along < limit &&
+                            topSpot(neighbour, *other, asset, rotation, origin, closest, previous, topTurn, topPosition, top, height)) {
+                            spots.push_back({along, topPosition, topTurn});
+                        }
+                    }
+                }
                 const glm::vec3 turned = turnBeside(neighbour, rotation);
                 const glm::mat3 axes = cleanAxes(neighbour.rotation);
                 const glm::mat3 mine = cleanAxes(turned);
@@ -1533,7 +1617,27 @@ namespace Tomulo {
                     return true;
                 }
             }
-            // 2. Flush against the face of the piece that was hit.
+            // 2. On top of a high box (flat pieces): aiming at its top face, or at the upper part of a side.
+            if (aimed != nullptr && aimsAtBox) {
+                glm::vec3 topTurn, topPosition;
+                float top = 0.0f, height = 0.0f;
+                if (topSpot(*aimed, *aimedAsset, asset, rotation, origin, hit->point, previous, topTurn, topPosition, top, height)) {
+                    const bool kept = previous != nullptr && glm::distance(topPosition, *previous) < 1e-3f;
+                    const float zone = std::max(TopZone, 0.3f * height) + (kept ? TopKeep : 0.0f);
+                    const bool onTop = hit->normal.y > 0.5f;
+                    // A thin box's top (a wall's, 16 cm) is a strip hard to hit from anywhere, so its upper side always counts.
+                    const glm::vec3 level = glm::abs(glm::transpose(cleanAxes(aimed->rotation)) * glm::vec3(0.0f, 1.0f, 0.0f));
+                    const float thinnest = std::min(level.x < 0.5f ? aimedAsset->size.x : 1e9f, std::min(level.y < 0.5f ? aimedAsset->size.y : 1e9f, level.z < 0.5f ? aimedAsset->size.z : 1e9f));
+                    const bool high = top > origin.y - TopBelowEye || thinnest <= ThinTop;
+                    const bool upperSide = std::fabs(hit->normal.y) < 0.5f && high && top - hit->point.y <= zone;
+                    if ((onTop || upperSide) && world.canPlace(asset.id, topPosition, topTurn) == Result::Ok) {
+                        position = topPosition;
+                        rotation = topTurn;
+                        return true;
+                    }
+                }
+            }
+            // 3. Flush against the face of the piece that was hit.
             if (aimed != nullptr) {
                 const Asset* other = findAsset(aimed->asset);
                 glm::vec3 turned = rotation;
@@ -1542,7 +1646,7 @@ namespace Tomulo {
                     return true;
                 }
             }
-            // 3. The ground, or a piece turned some other way: as before.
+            // 4. The ground, or a piece turned some other way: as before.
             return hit != nullptr && placementFor(*hit, asset, rotation, position, terrain);
         }
 

@@ -500,7 +500,9 @@ namespace Tomulo {
     }
 
     // A box whose every face shows the wood picture, repeating about once per unit of the mesh.
-    static void addWoodBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size) {
+    // uvScale stretches the picture's repeat along the mesh axes (a tall piece scaled up more along one axis keeps
+    // the same grain size).
+    static void addWoodBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec3 uvScale = glm::vec3(1.0f)) {
         struct Face { glm::vec3 normal, right, up; };
         const Face faces[6] = {
             {{ 1, 0, 0}, { 0, 0, -1}, {0, 1, 0}},
@@ -517,8 +519,8 @@ namespace Tomulo {
             const glm::vec3 n = face.normal * glm::dot(glm::abs(face.normal), half);
             const glm::vec3 r = face.right * glm::dot(glm::abs(face.right), half);
             const glm::vec3 u = face.up * glm::dot(glm::abs(face.up), half);
-            const float ru = std::max(0.35f, glm::dot(glm::abs(face.right), size));
-            const float uu = std::max(0.35f, glm::dot(glm::abs(face.up), size));
+            const float ru = std::max(0.35f, glm::dot(glm::abs(face.right), size * uvScale));
+            const float uu = std::max(0.35f, glm::dot(glm::abs(face.up), size * uvScale));
             const glm::vec2 bl(0.0f, uu), br(ru, uu), tr(ru, 0.0f), tl(0.0f, 0.0f);
             const uint32_t base = static_cast<uint32_t>(vertices.size());
             vertices.push_back({center + n - r - u, tint, bl, face.normal});
@@ -549,8 +551,10 @@ namespace Tomulo {
                 box({0.38f, 0.0f, 0.0f}, {0.08f, 0.86f, 0.86f});
                 break;
             case Tomulo::Terrain::PieceWall:
+                // Four upright boards. The wall is 2.5 m tall (1.25 times the 2 m it once was): the grain repeats 1.25
+                // times up the boards so it looks as fine as on the other pieces.
                 for (int i = 0; i < 4; i++) {
-                    box({-0.375f + 0.25f * static_cast<float>(i), 0.0f, 0.0f}, {0.22f, 1.0f, 0.85f});
+                    addWoodBox(vertices, indices, {-0.375f + 0.25f * static_cast<float>(i), 0.0f, 0.0f}, {0.22f, 1.0f, 0.85f}, {1.0f, 1.25f, 1.0f});
                 }
                 break;
             case Tomulo::Terrain::PieceStairs:

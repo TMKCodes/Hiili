@@ -155,7 +155,11 @@ at the same time.
 | Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead; with the shovel or pickaxe, holding it still puts material down again and again |
 
 Pieces go on the ground or on top of other objects, or next to a side you point at, on a 0.25 m
-grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). A piece may go partly into the
+grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). A wall is 2.5 m tall, so planks laid
+on walls make a ceiling over a standing player. To lay a plank (any flat piece) on top of a wall, aim at
+the upper part of the wall's side (the top 0.75 m) or just over its top edge: the preview goes on top,
+lined up with the wall and reaching over toward you, and the next planks snap beside it. The same works
+for any box whose top is above your eyes (a stack of crates). A piece may go partly into the
 ground or into other pieces (only the very same piece at the very same spot is refused); soil, clay,
 stone and the other materials put down never fill the space of a placed piece (and only what is
 really put down leaves the bag). Placed pieces, tree trunks and the bigger things lying on the ground
