@@ -96,6 +96,8 @@ namespace Tomulo {
                 int32_t clayBottom;
                 int32_t sandTop;
                 int32_t sandBottom;
+                // Beach: the top of the soil is sand (patches of the shore, up to 1.4 m over the lake's resting level).
+                bool beach;
             };
 
             uint32_t mixBits(uint32_t h) {
@@ -169,6 +171,7 @@ namespace Tomulo {
                 column.clayBottom = NoClay;
                 column.sandTop = NoClay;
                 column.sandBottom = NoClay;
+                column.beach = column.surface < WaterLevelMm + 1400 && valueNoise(xMm, zMm, 9000, seed + 808) > 380;
                 // Clay beds 0.4 m under the soil in about half of the area.
                 int32_t clay = valueNoise(xMm, zMm, 20000, seed + 303);
                 if (clay > 380) {
@@ -201,6 +204,8 @@ namespace Tomulo {
                 const int32_t depth = surface - middle;
                 if (middle < column.rock) {
                     material = rockMaterial(x, y, z, depth);
+                } else if (column.beach && depth < 900) {
+                    material = Sand;
                 } else if (middle <= column.clayTop && middle >= column.clayBottom) {
                     material = Clay;
                 } else if (middle <= column.sandTop && middle >= column.sandBottom) {
