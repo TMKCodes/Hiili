@@ -34,7 +34,6 @@ namespace Tomulo {
     static const char* DigitsMaterial = "textures/hud_digits.png";
     // Cells of textures/hud_digits.png: 0-9, then "L", then blank.
     static const int DigitCells = 12;
-    static const int DigitLiters = 10;
     // textures/hud_font.png: one cell per character, in this order (tools/generate_terrain_textures.py).
     static const char* FontMaterial = "textures/hud_font.png";
     // The same font with a transparent background and an outline, for names above players.
@@ -1575,7 +1574,7 @@ namespace Tomulo {
         for (uint8_t kind : kinds) {
             uint32_t count = kind == WoodCounter ? carrying.wood : carrying.units[kind];
             while (count > 0 && stacks.size() < inventorySlots.size()) {
-                const uint32_t part = std::min(count, Tomulo::Terrain::StackSize);
+                const uint32_t part = std::min(count, kind == WoodCounter ? Tomulo::Terrain::WoodStackSize : Tomulo::Terrain::StackSize);
                 stacks.push_back({kind, part});
                 count -= part;
             }
@@ -1619,7 +1618,8 @@ namespace Tomulo {
             put(slot.frameId, spot, -0.002f, slotSize, slotSize);
             Tomulo::GameObject* frame = scene->findById(slot.frameId);
             if (frame != nullptr) {
-                frame->material = renderer->getAssets()->loadMaterial(i < stacks.size() ? HudSelectedMaterial : HudSlotMaterial);
+                // The stacks of the material that is put down (right click, G) are marked.
+                frame->material = renderer->getAssets()->loadMaterial(i < stacks.size() && stacks[i].item == selectedMaterial ? HudSelectedMaterial : HudSlotMaterial);
             }
             const bool filled = i < stacks.size();
             if (Tomulo::GameObject* icon = scene->findById(slot.iconId)) {
@@ -1685,7 +1685,7 @@ namespace Tomulo {
         std::ostringstream title;
         title << "INVENTORY   " << carrying.slotsUsed() << " / " << Tomulo::Terrain::InventorySlots << " SLOTS";
         line(0, title.str(), gridHeight * 0.5f + slotSize * 0.6f, slotSize * 0.34f, true, 0.0f);
-        line(32, "STACKS OF 256     I: CLOSE", -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.26f, true, 0.0f);
+        line(32, "STACKS OF 252 = 10 LITERS     I: CLOSE", -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.26f, true, 0.0f);
     }
 
     void Application::createHud() {
@@ -1706,35 +1706,6 @@ namespace Tomulo {
             bindRenderResources(icon);
             slot.iconId = icon.id;
             hudSlots.push_back(slot);
-        }
-        // Carried material: an icon and up to five digits plus "L" per material.
-        for (uint8_t material : {static_cast<uint8_t>(Tomulo::Terrain::Soil), static_cast<uint8_t>(Tomulo::Terrain::Clay), static_cast<uint8_t>(Tomulo::Terrain::Rock), static_cast<uint8_t>(Tomulo::Terrain::Water), WoodCounter}) {
-            HudCounter counter;
-            counter.material = material;
-            Tomulo::GameObject& icon = scene->addObject("hud:material", nullptr, nullptr);
-            icon.modelName = "models/cube.obj";
-            icon.materialName = material == WoodCounter ? "textures/wood_planks.png" : Tomulo::DigEffects::materialTexture(material);
-            icon.solid = false;
-            bindRenderResources(icon);
-            counter.iconId = icon.id;
-            for (int i = 0; i < 7; i++) {
-                Tomulo::GameObject& digit = scene->addObject("hud:digit", nullptr, nullptr);
-                digit.modelName = "primitive:digit_" + std::to_string(i == 6 ? DigitLiters : 0);
-                digit.materialName = DigitsMaterial;
-                digit.solid = false;
-                bindRenderResources(digit);
-                counter.digitIds.push_back(digit.id);
-            }
-            hudCounters.push_back(counter);
-        }
-        // Marks which carried material right click and G put down.
-        {
-            Tomulo::GameObject& frame = scene->addObject("hud:counterframe", nullptr, nullptr);
-            frame.modelName = HudQuadModel;
-            frame.materialName = HudSelectedMaterial;
-            frame.solid = false;
-            bindRenderResources(frame);
-            counterFrameId = frame.id;
         }
         // Text lines (how full the bag is, messages): one quad per character, hidden when unused.
         for (size_t i = 0; i < HudMessageGlyphs + HudBagGlyphs + HudVitalsGlyphs; i++) {
@@ -1778,17 +1749,11 @@ namespace Tomulo {
         // Local +Z of the HUD objects points back at the camera.
         glm::mat3 facing(right, up, -front);
         glm::vec3 center = camera->getPosition() + front * distance + up * (-halfHeight + slotSize * 0.5f + 2.0f * halfHeight * 0.03f);
-        // Carried material counters in a row above the hotbar.
+        // Text lines above the hotbar, centered: what is put down, then the message.
         {
             float digitWidth = slotSize * 0.26f;
             float digitHeight = slotSize * 0.42f;
-            float iconSize = slotSize * 0.42f;
-            float groupWidth = iconSize + slotSize * 0.08f + 7.0f * digitWidth;
-            float groupGap = slotSize * 0.45f;
-            float rowWidth = static_cast<float>(hudCounters.size()) * (groupWidth + groupGap) - groupGap;
-            glm::vec3 rowLeft = center + up * (slotSize * 0.5f + gap + digitHeight * 0.5f + slotSize * 0.06f) - right * (rowWidth * 0.5f);
             Tomulo::Terrain::Inventory carrying = carried();
-            glm::vec3 eye = camera->getPosition();
             double now = glfwGetTime();
             bool blinkOff = now < counterBlinkUntil && std::fmod(now, 0.3) < 0.15;
             // Something to put down is always selected: when the chosen material runs out (or the
@@ -1800,55 +1765,6 @@ namespace Tomulo {
                     }
                 }
             }
-            for (size_t c = 0; c < hudCounters.size(); c++) {
-                const HudCounter& counter = hudCounters[c];
-                glm::vec3 groupLeft = rowLeft + right * (static_cast<float>(c) * (groupWidth + groupGap));
-                if (counter.material == selectedMaterial) {
-                    if (Tomulo::GameObject* frame = scene->findById(counterFrameId)) {
-                        // A little behind the digits, scaled up to look the same size.
-                        float behind = 0.003f;
-                        float scale = (distance + behind) / distance;
-                        glm::vec3 groupCenter = groupLeft + right * (groupWidth * 0.5f) + front * behind;
-                        frame->transform = Tomulo::Transform(groupCenter, eulerYXZ(facing), glm::vec3((groupWidth + slotSize * 0.2f) * scale, digitHeight * 1.5f * scale, 1.0f));
-                        frame->snap();
-                    }
-                }
-                if (Tomulo::GameObject* icon = scene->findById(counter.iconId)) {
-                    glm::mat3 tilt = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3(1.0f, 0.0f, 0.0f)));
-                    glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(40.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
-                    glm::vec3 iconCenter = groupLeft + right * (iconSize * 0.5f);
-                    float closer = (distance - iconSize) / distance;
-                    icon->transform = Tomulo::Transform(eye + (iconCenter - eye) * closer, eulerYXZ(facing * tilt * turn), glm::vec3(iconSize * 0.62f * closer));
-                    icon->snap();
-                }
-                int liters = counter.material == WoodCounter ? static_cast<int>(carrying.wood) : static_cast<int>(std::lround(Tomulo::Terrain::unitsToLiters(carrying.units[counter.material])));
-                std::string text = std::to_string(std::min(liters, 999999));
-                for (size_t d = 0; d < counter.digitIds.size(); d++) {
-                    Tomulo::GameObject* digit = scene->findById(counter.digitIds[d]);
-                    if (digit == nullptr) {
-                        continue;
-                    }
-                    // Six right aligned digits, then "L".
-                    // Liters get an "L"; wood is counted in pieces, with nothing after the number.
-                    int cell = counter.material == WoodCounter ? DigitCells - 1 : DigitLiters;
-                    bool show = true;
-                    if (d < 6) {
-                        int index = static_cast<int>(d) - (6 - static_cast<int>(text.size()));
-                        show = index >= 0;
-                        cell = show ? text[static_cast<size_t>(index)] - '0' : 0;
-                    }
-                    std::string model = "primitive:digit_" + std::to_string(cell);
-                    if (digit->modelName != model) {
-                        digit->modelName = model;
-                        digit->model = resolveModel(model);
-                    }
-                    glm::vec3 digitCenter = groupLeft + right * (iconSize + slotSize * 0.08f + (static_cast<float>(d) + 0.5f) * digitWidth);
-                    digit->transform = Tomulo::Transform(digitCenter, eulerYXZ(facing), glm::vec3(digitWidth, digitHeight, 1.0f));
-                    digit->visible = show && !blinkOff;
-                    digit->snap();
-                }
-            }
-            // Text lines above the counters, centered: how full the bag is, then the message.
             if (!hudMessage.empty() && now >= hudMessageUntil) {
                 hudMessage.clear();
                 updateTitle();
@@ -1879,9 +1795,12 @@ namespace Tomulo {
             };
             float bagHeight = slotSize * 0.5f + gap + digitHeight + slotSize * 0.14f + glyphHeight * 0.5f;
             std::ostringstream bag;
-            bag << "BAG " << std::lround(Tomulo::Terrain::unitsToLiters(carrying.total())) << " / "
-                << std::lround(Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity)) << " L   DUMP "
-                << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M";
+            if (carrying.total() > 0) {
+                std::string name = Tomulo::Terrain::materialName(selectedMaterial);
+                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                bag << "PUT DOWN " << name << "   ";
+            }
+            bag << "DUMP " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
             layoutLine(bagGlyphIds, bag.str(), bagHeight);
             layoutLine(glyphIds, hudMessage, bagHeight + glyphHeight * 1.25f);
             // Breath (bubbles) and health, only when not full.

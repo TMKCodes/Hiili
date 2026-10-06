@@ -60,7 +60,11 @@ namespace Tomulo {
         // The inventory has InventorySlots slots, each holding one kind of item up to StackSize of it (units of material, 255 of
         // them are one voxel, 125 liters; pieces of wood). A player carries at most that much.
         constexpr uint32_t InventorySlots = 40;
-        constexpr uint32_t StackSize = 256;
+        constexpr uint32_t WoodStackSize = 256;
+        // Carried material is counted in items, ItemsPerFill of them to one unit of fill (so 255 fill units, one voxel,
+        // are 3060 items, 125 liters): a stack of 252 items is 21 fill units, about 10 liters.
+        constexpr uint32_t ItemsPerFill = 12;
+        constexpr uint32_t StackSize = 21 * ItemsPerFill;
         constexpr uint32_t CarryCapacity = InventorySlots * StackSize;
         // How far from the eyes a player can dig or place, in meters.
         constexpr float Reach = 5.5f;

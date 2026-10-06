@@ -168,7 +168,6 @@ namespace Tomulo {
             // Radius of a G dump pile in tenths of a meter (Z smaller, C larger).
             uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
             // Frame behind the selected carried-material counter.
-            uint32_t counterFrameId = 0;
             // The animated body of a player (parts follow the player object, see updateRigs).
             struct PlayerRig {
                 // Head, torso, left arm, right arm, left leg, right leg.
@@ -214,12 +213,6 @@ namespace Tomulo {
             double swingAge = 10.0;
             uint32_t heldToolId = 0;
             uint32_t markerId = 0;
-            struct HudCounter {
-                uint8_t material = 0;
-                uint32_t iconId = 0;
-                std::vector<uint32_t> digitIds;
-            };
-            std::vector<HudCounter> hudCounters;
             bool inventoryOpen = false;
             struct InventorySlotObjects {
                 uint32_t frameId = 0;

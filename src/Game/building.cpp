@@ -289,7 +289,7 @@ namespace Tomulo {
                 if (!headerSeen) {
                     int version = 0;
                     in >> version;
-                    if (keyword != "tomulo-world" || version < 1 || version > 5) {
+                    if (keyword != "tomulo-world" || version < 1 || version > 6) {
                         error = path + " is not a Tomulo world file (version 1 to 5)";
                         return false;
                     }
@@ -328,6 +328,12 @@ namespace Tomulo {
                     if (fileVersion >= 5) {
                         in >> inventory.wood;
                     }
+                    if (fileVersion < 6) {
+                        // Older files count the material in units of fill, not in items.
+                        for (uint32_t& value : inventory.units) {
+                            value *= Tomulo::Terrain::ItemsPerFill;
+                        }
+                    }
                     std::string name;
                     std::getline(in, name);
                     size_t start = name.find_first_not_of(" \t");
@@ -343,6 +349,9 @@ namespace Tomulo {
                     // Water a player carries (a line of its own, so older files and programs read the rest).
                     uint32_t units = 0;
                     in >> units;
+                    if (fileVersion < 6) {
+                        units *= Tomulo::Terrain::ItemsPerFill;
+                    }
                     std::string name;
                     std::getline(in, name);
                     size_t start = name.find_first_not_of(" \t");
@@ -412,10 +421,10 @@ namespace Tomulo {
                     sorted.push_back(&entry.second);
                 }
                 std::sort(sorted.begin(), sorted.end(), [](const PlacedObject* a, const PlacedObject* b) { return a->uid < b->uid; });
-                file << "tomulo-world 5\n"
+                file << "tomulo-world 6\n"
                      << "# Objects placed by players. One per line:\n"
                      << "# object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner>\n"
-                     << "# Material players carry (units, 255 = 125 liters):\n"
+                     << "# Material players carry (items, 3060 = one voxel = 125 liters; wood in pieces):\n"
                      << "# inventory <soil> <clay> <stone> <wood> <player name>\n"
                      << "# player <x> <y> <z> <player name>   (where they were last)\n"
                      << "next-uid " << nextUid << "\n";

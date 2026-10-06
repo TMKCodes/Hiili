@@ -419,9 +419,12 @@ namespace Tomulo {
             uint32_t stacksOf(uint32_t count) {
                 return (count + StackSize - 1) / StackSize;
             }
+            uint32_t woodStacksOf(uint32_t count) {
+                return (count + WoodStackSize - 1) / WoodStackSize;
+            }
         }
         uint32_t Inventory::slotsUsed() const {
-            uint32_t slots = stacksOf(wood);
+            uint32_t slots = woodStacksOf(wood);
             for (uint32_t value : units) {
                 slots += stacksOf(value);
             }
@@ -432,9 +435,10 @@ namespace Tomulo {
             return used < InventorySlots ? InventorySlots - used : 0;
         }
         uint32_t Inventory::roomFor(uint8_t material) const {
+            const uint32_t size = material < MaterialCount ? StackSize : WoodStackSize;
             const uint32_t count = material < MaterialCount ? units[material] : wood;
-            const uint32_t slack = count % StackSize == 0 ? 0 : StackSize - count % StackSize;
-            return freeSlots() * StackSize + slack;
+            const uint32_t slack = count % size == 0 ? 0 : size - count % size;
+            return freeSlots() * size + slack;
         }
         uint32_t Inventory::roomAny() const {
             uint32_t slack = 0;
@@ -473,7 +477,7 @@ namespace Tomulo {
             return static_cast<float>(std::clamp(tenths, MinDumpTenths, MaxDumpTenths)) * 0.1f;
         }
         float unitsToLiters(uint32_t units) {
-            return units * LitersPerVoxel / FullFill;
+            return units * LitersPerVoxel / (FullFill * ItemsPerFill);
         }
         std::string pathForWorld(const std::string& worldPath) {
             const std::string extension = ".txt";
@@ -1664,7 +1668,7 @@ namespace Tomulo {
             }
             const float liters = 4.0f / 3.0f * 3.14159265f * radius * radius * radius * 1000.0f;
             const int units = std::max(1, static_cast<int>(liters / LitersPerVoxel * FullFill));
-            const int amount = std::min<int>(units, static_cast<int>(std::min<uint32_t>(available, 1u << 20)));
+            const int amount = std::min<int>(units, static_cast<int>(std::min<uint32_t>(available / ItemsPerFill, 1u << 20)));
             std::vector<uint32_t> columns{columnOf(cx, cz)};
             // It lands about a meter deep where it is aimed (not spread over the whole of a big dump), then runs.
             const float volume = static_cast<float>(amount) / FullFill * LitersPerVoxel * 0.001f;
@@ -1691,7 +1695,7 @@ namespace Tomulo {
                 setDepth(column, static_cast<int>(waterDepth(x, z)) + share + rest, &edit);
                 rest = 0;
             }
-            edit.units[Water] -= amount;
+            edit.units[Water] -= amount * static_cast<int32_t>(ItemsPerFill);
             edit.material = Water;
             edit.center = glm::vec3(at.x, ground + depthMeters(static_cast<int>(waterDepth(cx, cz))), at.z);
             return true;
@@ -1753,6 +1757,9 @@ namespace Tomulo {
             float radius = toolRadius(tool);
             glm::vec3 center = point - surfaceNormal * (radius * 0.4f);
             edit.center = center;
+            // (The capacity is in items, the digging is in units of fill.)
+            capacityLeft /= ItemsPerFill;
+            const int32_t perFill = static_cast<int32_t>(ItemsPerFill);
             uint32_t taken = 0;
             // A lake never runs dry: the bucket at its surface takes a few voxels of water.
             bool scooped = false;
@@ -1762,14 +1769,14 @@ namespace Tomulo {
             if (waterOnly && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - lakeLevel()) < 0.35f) {
                 uint32_t scoop = std::min<uint32_t>(capacityLeft, 3 * FullFill);
                 if (scoop > 0) {
-                    edit.units[Water] += static_cast<int32_t>(scoop);
+                    edit.units[Water] += static_cast<int32_t>(scoop) * perFill;
                     taken += scoop;
                     scooped = true;
                 }
             }
             if (waterOnly && !scooped && taken < capacityLeft && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.3f) {
                 const uint32_t got = takeWater(point, radius, capacityLeft - taken, edit);
-                edit.units[Water] += static_cast<int32_t>(got);
+                edit.units[Water] += static_cast<int32_t>(got) * perFill;
                 taken += got;
             }
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
@@ -1781,7 +1788,7 @@ namespace Tomulo {
                 if (take <= 0) {
                     continue;
                 }
-                edit.units[voxel.material] += take;
+                edit.units[voxel.material] += take * perFill;
                 taken += static_cast<uint32_t>(take);
                 change(candidate.index, Voxel{static_cast<uint8_t>(voxel.fill - take), voxel.material}, edit);
             }
@@ -1807,6 +1814,8 @@ namespace Tomulo {
                 }
                 return pourWater(point, surfaceNormal, radius, available, edit);
             }
+            // (What is available is in items, the placing is in units of fill.)
+            available /= ItemsPerFill;
             uint32_t placed = 0;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
                 Voxel voxel = readIndex(candidate.index);
@@ -1820,7 +1829,7 @@ namespace Tomulo {
                 if (add <= 0) {
                     continue;
                 }
-                edit.units[material] -= add;
+                edit.units[material] -= add * static_cast<int32_t>(ItemsPerFill);
                 placed += static_cast<uint32_t>(add);
                 change(candidate.index, Voxel{static_cast<uint8_t>(present + add), material}, edit);
             }
