@@ -240,8 +240,8 @@ namespace Tomulo {
         }
 
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes,
-                        const std::vector<glm::vec3>* others, glm::vec3* push) {
-            applyInput(player.transform, verticalSpeed, input, deltaTime, terrain, boxes, others, push);
+                        const std::vector<glm::vec3>* others, glm::vec3* push, const std::vector<Body>* animals) {
+            applyInput(player.transform, verticalSpeed, input, deltaTime, terrain, boxes, others, push, animals);
         }
 
         namespace {
@@ -249,15 +249,37 @@ namespace Tomulo {
         }
 
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes,
-                        const std::vector<glm::vec3>* others, glm::vec3* push) {
+                        const std::vector<glm::vec3>* others, glm::vec3* push, const std::vector<Body>* animals) {
             stepBody(player, verticalSpeed, input, deltaTime, terrain, boxes, push);
-            if (others == nullptr || terrain == nullptr) {
+            if (terrain == nullptr || (others == nullptr && animals == nullptr)) {
                 return;
             }
             // Players are solid to each other: one that ended up inside another is pushed out sideways (the other one, in
             // its own step, does the same, so two that walk into each other share it). Where the push would put the body
             // into the ground or a box, it stays.
             const Obstacles world{*terrain, {}};
+            if (animals != nullptr) {
+                for (const Body& animal : *animals) {
+                    // Only when the bodies overlap in height too (jumping over a chicken clears it).
+                    if (player.position.y >= animal.feet.y + animal.height || animal.feet.y >= player.position.y + PlayerHeight) {
+                        continue;
+                    }
+                    glm::vec3 away(player.position.x - animal.feet.x, 0.0f, player.position.z - animal.feet.z);
+                    const float distance = glm::length(away);
+                    const float wanted = PlayerRadius + animal.radius;
+                    if (distance >= wanted) {
+                        continue;
+                    }
+                    away = distance > 1e-3f ? away / distance : glm::vec3(1.0f, 0.0f, 0.0f);
+                    const glm::vec3 pushed = player.position + away * (wanted - distance);
+                    if (bodyFree(world, pushed, 0.0f)) {
+                        player.position = pushed;
+                    }
+                }
+            }
+            if (others == nullptr) {
+                return;
+            }
             for (const glm::vec3& other : *others) {
                 if (std::fabs(other.y - player.position.y) >= PlayerHeight) {
                     continue;

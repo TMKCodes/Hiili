@@ -76,6 +76,25 @@ namespace Tomulo {
             return false;
         }
 
+        bool Flock::blockedByPlayer(const Chicken& chicken, const glm::vec2& to) const {
+            if (solidPlayers == nullptr) {
+                return false;
+            }
+            const float wanted = bodyRadius(chicken.species) + 0.3f;
+            for (const Target& player : *solidPlayers) {
+                if (player.position.y > chicken.position.y + bodyHeight(chicken.species) || player.position.y + 1.8f < chicken.position.y) {
+                    continue;
+                }
+                const float now = glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(chicken.position.x, chicken.position.z));
+                const float then = glm::distance(glm::vec2(player.position.x, player.position.z), to);
+                // Not into the player (an animal that is inside one, because the player walked into it, may still move away).
+                if (then < wanted && then < now) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         bool Flock::move(Chicken& chicken, glm::vec2 direction, float distance) {
             const glm::vec2 here(chicken.position.x, chicken.position.z);
             // Straight on, else a little to either side, else more.
@@ -84,7 +103,7 @@ namespace Tomulo {
                 const glm::vec2 way(direction.x * c - direction.y * s, direction.x * s + direction.y * c);
                 const glm::vec2 to = here + way * distance;
                 float ground = 0.0f;
-                if (standable(to.x, to.y, chicken.position.y, ground)) {
+                if (standable(to.x, to.y, chicken.position.y, ground) && !blockedByPlayer(chicken, to)) {
                     chicken.position = glm::vec3(to.x, ground, to.y);
                     // The beak points where it goes (yaw: forward is (cos, 0, -sin)).
                     chicken.yaw = glm::degrees(std::atan2(-way.y, way.x));
@@ -176,6 +195,7 @@ namespace Tomulo {
         }
 
         void Flock::update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
+            solidPlayers = &players;
             for (Chicken& chicken : chickens) {
                 if (chicken.dead) {
                     chicken.deadTime -= deltaTime;

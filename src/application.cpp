@@ -413,6 +413,9 @@ namespace Tomulo {
                 showMessage(Tomulo::Audio::muted() ? "Sound off" : "Sound on");
             }
             if (!chatOpen) {
+                handleMenuKeys();
+            }
+            if (!chatOpen && !menuOpen) {
                 handleHotbarKeys();
             }
 
@@ -420,7 +423,7 @@ namespace Tomulo {
             // with the real frame time: lowest input latency and smooth mouse look at any refresh rate.
             // The cap avoids a big jump after a stall, e.g. while the window is resized.
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -452,6 +455,7 @@ namespace Tomulo {
             updateHud(frameSeconds);
             updateInventory();
             updateTrade();
+            updateMenu();
             updateTooltip();
             renderer->setTimeOfDay(dayFraction());
             {
@@ -689,6 +693,11 @@ namespace Tomulo {
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.8f);
                         shakeAge = 0.0;
                         shakeStrength = 1.0f;
+                    } else if (event.vitals.event == 8) {
+                        showMessage("A cow rammed you!", 1.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Ram, 1.0f);
+                        shakeAge = 0.0;
+                        shakeStrength = 1.8f;
                     } else if (event.vitals.event == 7) {
                         showMessage("You were killed! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
@@ -711,6 +720,13 @@ namespace Tomulo {
         chickenView->update(net->getChickens(), static_cast<float>(frameSeconds));
         for (const glm::vec3& spot : chickenView->takeDeaths()) {
             playSound(Tomulo::Sfx::Dull, spot, false, 0.6f);
+        }
+        for (const Tomulo::ChickenView::Call& call : chickenView->takeCalls()) {
+            const bool cow = call.species == Tomulo::Net::Species::Cow;
+            const bool hurt = call.kind == Tomulo::ChickenView::Call::Kind::Hurt;
+            // (A cow's voice is lower than a chicken's.)
+            playSound(cow ? (hurt ? Tomulo::Sfx::Bellow : Tomulo::Sfx::Moo) : (hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck), call.position, false,
+                      cow ? (hurt ? 1.0f : 0.8f) : (hurt ? 0.7f : 0.45f), call.voice);
         }
         // Standing by a dead chicken: say how to take what it dropped.
         const Tomulo::GameObject* self = ownPlayerObject();
@@ -1226,7 +1242,8 @@ namespace Tomulo {
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
         const std::vector<glm::vec3> others = remotePositions();
-        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush);
+        const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
+        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals);
         endConfirmedTerrain();
         correctionOffset *= std::exp(-deltaTime / CorrectionSeconds);
         if (glm::dot(correctionOffset, correctionOffset) < 1e-8f) {
@@ -1266,11 +1283,12 @@ namespace Tomulo {
         float replayedVerticalSpeed = serverVerticalSpeed;
         glm::vec3 replayedPush = serverPush;
         const std::vector<glm::vec3> others = remotePositions();
+        const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
         float stepSeconds = static_cast<float>(simulation->getStepSeconds());
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
         for (const PendingInput& pending : pendingInputs) {
-            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush);
+            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals);
         }
         endConfirmedTerrain();
         glm::vec3 error = predicted.position - replayed.position;
@@ -1298,7 +1316,7 @@ namespace Tomulo {
         if (config.demoInput) {
             return Tomulo::World::demoInput(demoTime, net->getPlayerId());
         }
-        if (chatOpen) {
+        if (chatOpen || menuOpen) {
             return input;
         }
         if (cameraController->keyDown(GLFW_KEY_W)) input.buttons |= Tomulo::PlayerInput::Forward;
@@ -1385,7 +1403,8 @@ namespace Tomulo {
     }
 
     void Application::handleChatKeys() {
-        cameraController->setEscapeBlocked(chatOpen);
+        // Esc belongs to the menu (handleMenuKeys); the window closes from its QUIT button.
+        cameraController->setEscapeBlocked(true);
         if (net == nullptr) {
             return;
         }
@@ -1519,7 +1538,7 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen) {
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen) {
             // The mouse works the inventory (updateInventory).
             setHovered(0);
             hideGhost();
@@ -2181,7 +2200,7 @@ namespace Tomulo {
         const glm::vec3 front = camera->getFront();
         const glm::vec3 right = camera->getRight();
         const glm::vec3 up = glm::normalize(glm::cross(right, front));
-        if (!inventoryOpen && !tradeOpen && !cameraController->isLooking() && width > 0 && height > 0) {
+        if (!inventoryOpen && !tradeOpen && !menuOpen && !cameraController->isLooking() && width > 0 && height > 0) {
             // The hotbar slot under the mouse.
             const float hudHalf = hudDistance * std::tan(glm::radians(camera->getFov()) * 0.5f);
             const glm::vec3 point = camera->getPosition() + front * hudDistance + right * (ndcX * hudHalf * aspect) + up * (ndcY * hudHalf);
@@ -2876,6 +2895,244 @@ namespace Tomulo {
         line(5, "CLICK: 1  RIGHT: 10  SHIFT: ALL   ENTER: CONFIRM   B: CANCEL", center + up * (-slotSize * 3.3f), slotSize * 0.2f, false);
     }
 
+    namespace {
+        // The menu is laid out in screen units like the login screen: y from -1 to 1 (up), x reaching the aspect ratio.
+        constexpr size_t MenuQuads = 24;
+        constexpr size_t MenuGlyphs = 300;
+        const Tomulo::Appearance::Part MenuParts[Tomulo::Appearance::PartCount] = {
+            Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
+            Tomulo::Appearance::Part::Shirt, Tomulo::Appearance::Part::Trousers};
+    }
+
+    void Application::createMenu() {
+        Tomulo::GameObject& panel = scene->addObject("menu:panel", nullptr, nullptr);
+        panel.modelName = HudQuadModel;
+        panel.materialName = "textures/ui_panel.png";
+        panel.solid = false;
+        panel.visible = false;
+        bindRenderResources(panel);
+        menuPanelId = panel.id;
+        for (size_t i = 0; i < MenuQuads; i++) {
+            Tomulo::GameObject& quad = scene->addObject("menu:quad", nullptr, nullptr);
+            quad.modelName = HudQuadModel;
+            quad.materialName = "textures/ui_button.png";
+            quad.solid = false;
+            quad.visible = false;
+            bindRenderResources(quad);
+            menuQuadIds.push_back(quad.id);
+        }
+        for (size_t i = 0; i < MenuGlyphs; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("menu:glyph", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            menuGlyphIds.push_back(glyph.id);
+        }
+    }
+
+    void Application::handleMenuKeys() {
+        if (!cameraController->keyPressed(GLFW_KEY_ESCAPE)) {
+            return;
+        }
+        if (menuOpen) {
+            if (menuPage == 1) {
+                menuPage = 0;
+            } else {
+                menuOpen = false;
+            }
+        } else if (inventoryOpen) {
+            inventoryOpen = false;
+        } else if (tradeOpen) {
+            net->sendTrade(Net::TradeRequestMessage::Cancel, tradeState.partner);
+        } else {
+            menuOpen = true;
+            menuPage = 0;
+        }
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+    }
+
+    void Application::updateMenu() {
+        auto show = [&](uint32_t id, bool on) {
+            if (Tomulo::GameObject* object = scene->findById(id)) {
+                object->visible = on;
+            }
+        };
+        if (!menuOpen) {
+            if (menuPanelId != 0 && scene->findById(menuPanelId) != nullptr && scene->findById(menuPanelId)->visible) {
+                show(menuPanelId, false);
+                for (uint32_t id : menuQuadIds) show(id, false);
+                for (uint32_t id : menuGlyphIds) show(id, false);
+            }
+            return;
+        }
+        // Keys typed or pressed while the menu is open do nothing in the game.
+        cameraController->takeTypedText();
+
+        const float distance = 0.15f;
+        const float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+        glm::vec3 front = camera->getFront();
+        glm::vec3 right = camera->getRight();
+        glm::vec3 up = glm::normalize(glm::cross(right, front));
+        glm::mat3 facing(right, up, -front);
+        const glm::vec3 eye = camera->getPosition();
+        auto put = [&](uint32_t id, float x, float y, float w, float h, float forward) {
+            Tomulo::GameObject* object = scene->findById(id);
+            if (object == nullptr) {
+                return;
+            }
+            const glm::vec3 point = eye + front * distance + right * (x * halfHeight) + up * (y * halfHeight);
+            const float closer = (distance - forward) / distance;
+            object->transform = Tomulo::Transform(eye + (point - eye) * closer, eulerYXZ(facing), glm::vec3(w * halfHeight * closer, h * halfHeight * closer, 1.0f));
+            object->snap();
+            object->visible = true;
+        };
+
+        int windowWidth = 0, windowHeight = 0;
+        glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+        double mouseX = 0.0, mouseY = 0.0;
+        glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+        const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+        const float pointerX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) * aspect : 0.0f;
+        const float pointerY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+        const bool clicked = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+
+        size_t quads = 0, glyphs = 0;
+        auto over = [&](float x, float y, float w, float h) {
+            return std::fabs(pointerX - x) <= w * 0.5f && std::fabs(pointerY - y) <= h * 0.5f;
+        };
+        // A button or a field: returns true when it was clicked.
+        auto quad = [&](float x, float y, float w, float h, const char* material) {
+            if (quads >= menuQuadIds.size()) {
+                return;
+            }
+            const uint32_t id = menuQuadIds[quads++];
+            if (Tomulo::GameObject* object = scene->findById(id)) {
+                if (object->materialName != material) {
+                    object->materialName = material;
+                    object->material = renderer->getAssets()->loadMaterial(material);
+                }
+            }
+            put(id, x, y, w, h, -0.002f);
+        };
+        auto button = [&](float x, float y, float w, float h, const std::string& label, float textHeight) {
+            const bool hot = over(x, y, w, h);
+            quad(x, y, w, h, hot ? "textures/ui_button_hot.png" : "textures/ui_button.png");
+            const std::string line = upperCase(label);
+            const float glyphWidth = textHeight * 0.75f;
+            for (size_t g = 0; g < line.size() && glyphs < menuGlyphIds.size(); g++) {
+                const uint32_t id = menuGlyphIds[glyphs++];
+                if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                    const size_t cell = HudFontChars.find(line[g]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                }
+                put(id, x + glyphWidth * (static_cast<float>(g) + 0.5f - static_cast<float>(line.size()) * 0.5f), y, glyphWidth, textHeight, 0.002f);
+            }
+            return hot && clicked;
+        };
+        auto label = [&](float x, float y, float textHeight, const std::string& text, bool centered) {
+            const std::string line = upperCase(text);
+            const float glyphWidth = textHeight * 0.75f;
+            for (size_t g = 0; g < line.size() && glyphs < menuGlyphIds.size(); g++) {
+                const uint32_t id = menuGlyphIds[glyphs++];
+                if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                    const size_t cell = HudFontChars.find(line[g]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                }
+                const float left = centered ? -glyphWidth * static_cast<float>(line.size()) * 0.5f : 0.0f;
+                put(id, x + left + glyphWidth * (static_cast<float>(g) + 0.5f), y, glyphWidth, textHeight, 0.002f);
+            }
+        };
+
+        bool opened = false;
+        if (menuPage == 0) {
+            put(menuPanelId, 0.0f, 0.0f, 1.1f, 1.2f, -0.004f);
+            label(0.0f, 0.46f, 0.12f, "MENU", true);
+            if (button(0.0f, 0.22f, 0.8f, 0.12f, "RESUME", 0.06f)) {
+                menuOpen = false;
+            }
+            if (button(0.0f, 0.05f, 0.8f, 0.12f, "CHARACTER", 0.06f)) {
+                const auto& entities = net->getEntities();
+                auto self = entities.find(net->getPlayerId());
+                menuLook = self != entities.end() ? self->second.look : Tomulo::Appearance::defaultLook(0);
+                menuPage = 1;
+                menuRow = 0;
+                opened = true;
+            }
+            if (button(0.0f, -0.12f, 0.8f, 0.12f, Tomulo::Audio::muted() ? "SOUND: OFF" : "SOUND: ON", 0.06f)) {
+                Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
+            }
+            if (button(0.0f, -0.29f, 0.8f, 0.12f, "QUIT GAME", 0.06f)) {
+                glfwSetWindowShouldClose(renderer->getWindow(), GLFW_TRUE);
+            }
+            label(0.0f, -0.46f, 0.032f, "ESC: BACK TO THE GAME", true);
+        } else {
+            put(menuPanelId, 0.0f, 0.0f, 1.5f, 1.5f, -0.004f);
+            label(0.0f, 0.6f, 0.08f, "YOUR CHARACTER", true);
+            const float rowY[Tomulo::Appearance::PartCount] = {0.4f, 0.26f, 0.12f, -0.02f, -0.16f};
+            for (int i = 0; i < Tomulo::Appearance::PartCount; i++) {
+                const Tomulo::Appearance::Part part = MenuParts[i];
+                label(-0.62f, rowY[i], 0.042f, Tomulo::Appearance::partName(part), false);
+                if (button(0.1f, rowY[i], 0.085f, 0.085f, "-", 0.07f)) {
+                    menuRow = i;
+                    Tomulo::Appearance::set(menuLook, part, Tomulo::Appearance::get(menuLook, part) - 1);
+                }
+                quad(0.4f, rowY[i], 0.42f, 0.085f, i == menuRow ? "textures/ui_field_focus.png" : "textures/ui_field.png");
+                label(0.4f, rowY[i], 0.05f, Tomulo::Appearance::choiceName(part, Tomulo::Appearance::get(menuLook, part)), true);
+                if (clicked && over(0.4f, rowY[i], 0.42f, 0.085f)) {
+                    menuRow = i;
+                }
+                if (button(0.7f, rowY[i], 0.085f, 0.085f, ">", 0.07f)) {
+                    menuRow = i;
+                    Tomulo::Appearance::set(menuLook, part, Tomulo::Appearance::get(menuLook, part) + 1);
+                }
+            }
+            // Keys: up and down choose the row, left and right change it.
+            if (cameraController->keyPressed(GLFW_KEY_DOWN)) {
+                menuRow = (menuRow + 1) % Tomulo::Appearance::PartCount;
+            }
+            if (cameraController->keyPressed(GLFW_KEY_UP)) {
+                menuRow = (menuRow + Tomulo::Appearance::PartCount - 1) % Tomulo::Appearance::PartCount;
+            }
+            const bool leftKey = cameraController->keyPressed(GLFW_KEY_LEFT), rightKey = cameraController->keyPressed(GLFW_KEY_RIGHT);
+            if (leftKey || rightKey) {
+                Tomulo::Appearance::set(menuLook, MenuParts[menuRow], Tomulo::Appearance::get(menuLook, MenuParts[menuRow]) + (rightKey ? 1 : -1));
+            }
+            bool apply = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
+            if (button(-0.5f, -0.4f, 0.42f, 0.1f, "RANDOM", 0.05f)) {
+                menuLook = Tomulo::Appearance::randomLook(static_cast<uint32_t>(glfwGetTime() * 1000.0));
+            }
+            if (button(0.0f, -0.4f, 0.42f, 0.1f, "APPLY", 0.05f)) {
+                apply = true;
+            }
+            if (button(0.5f, -0.4f, 0.42f, 0.1f, "BACK", 0.05f)) {
+                menuPage = 0;
+            }
+            if (apply) {
+                net->sendLook(menuLook);
+                showMessage("Character changed");
+                menuPage = 0;
+            }
+            label(0.0f, -0.58f, 0.028f, "UP DOWN: CHOOSE   LEFT RIGHT: CHANGE   ENTER: APPLY", true);
+            label(0.0f, -0.65f, 0.028f, "ESC: BACK", true);
+        }
+        if (clicked || opened) {
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
+        // Pages use different numbers of shapes and letters: hide the rest.
+        for (size_t i = quads; i < menuQuadIds.size(); i++) show(menuQuadIds[i], false);
+        for (size_t i = glyphs; i < menuGlyphIds.size(); i++) show(menuGlyphIds[i], false);
+    }
+
     void Application::createHud() {
         for (size_t i = 0; i < hotbar.size(); i++) {
             HudSlot slot;
@@ -2952,6 +3209,7 @@ namespace Tomulo {
         addGlyphs(chatInputGlyphIds);
         createInventory();
         createTrade();
+        createMenu();
     }
 
     void Application::updateHud(double frameSeconds) {

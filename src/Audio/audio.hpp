@@ -24,7 +24,13 @@ namespace Tomulo {
         Build,
         Remove,
         Ui,
-        Deny
+        Deny,
+        // Animals: a chicken's cluck and squawk, a cow's moo and bellow (it charges), and the thud of a ram.
+        Cluck,
+        Squawk,
+        Moo,
+        Bellow,
+        Ram
     };
 
     // Playback for the game. start() opens a device; if there is none the calls do nothing

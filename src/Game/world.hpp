@@ -34,6 +34,12 @@ namespace Tomulo {
         // MaxStepDown while walking (more than that: it falls).
         constexpr float PlayerRadius = 0.3f;
         constexpr float PlayerHeight = 1.8f;
+        // A round solid body standing on the ground: the feet, the radius and the height (an animal).
+        struct Body {
+            glm::vec3 feet = glm::vec3(0.0f);
+            float radius = 0.3f;
+            float height = 1.0f;
+        };
         constexpr float MaxStepUp = 0.5f;
         constexpr float MaxStepDown = 0.5f;
         // Jumping and falling: gravity in m/s2, the take-off speed (about 1.2 m high, enough to
@@ -81,13 +87,16 @@ namespace Tomulo {
         // its horizontal plane. boxes (collectColliders) are solid like the terrain: the player
         // walks into them, steps onto low ones, jumps onto higher ones and stands on top.
         //
+        // animals: the living animals (chickens, cows), solid like the other players: a round body on the ground. The player is
+        // pushed out of them (and the animals do not walk into the player: Chickens::Flock).
+        //
         // others: the feet of the other players (also solid: a player cannot walk into another one, and is pushed out sideways
         // if they overlap). push: a shove (a hit throws the player away): a horizontal velocity in m/s that carries the player
         // along and fades; part of the player's state like verticalSpeed.
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
-                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr);
+                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr);
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
-                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr);
+                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr);
         // How fast a shove fades (per second), and the fastest one.
         constexpr float PushDecay = 5.0f;
         constexpr float MaxPush = 14.0f;

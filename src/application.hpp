@@ -238,6 +238,18 @@ namespace Tomulo {
             uint32_t heldToolId = 0;
             uint32_t markerId = 0;
             bool inventoryOpen = false;
+            // The menu (Esc): resume, change the character, sound, quit. Page 0 is the menu, page 1 the character.
+            bool menuOpen = false;
+            int menuPage = 0;
+            int menuRow = 0;
+            Tomulo::Appearance::Look menuLook;
+            uint32_t menuPanelId = 0;
+            std::vector<uint32_t> menuQuadIds;
+            std::vector<uint32_t> menuGlyphIds;
+            void createMenu();
+            // Esc opens and closes it (and closes the inventory first, or goes back from the character page).
+            void handleMenuKeys();
+            void updateMenu();
             // Trading with another player (the server keeps the state; see Net::TradeStateMessage). The window is open
             // while the trade is; what we offer is kept here too, so clicks show at once.
             struct TradeSlotObjects {

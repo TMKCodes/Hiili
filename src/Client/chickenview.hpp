@@ -5,6 +5,8 @@
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "Game/chickens.hpp"
+#include "Game/world.hpp"
 #include "Net/protocol.hpp"
 #include "Renderer/assets.hpp"
 #include "Scene/scene.hpp"
@@ -25,6 +27,18 @@ namespace Tomulo {
             // Where chickens that were seen alive and are dead now lay down since the last call.
             std::vector<glm::vec3> takeDeaths();
             bool alive(uint32_t id) const;
+            // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows).
+            struct Call {
+                enum class Kind { Idle, Hurt };
+                Kind kind = Kind::Idle;
+                uint8_t species = Net::Species::Chicken;
+                glm::vec3 position = glm::vec3(0.0f);
+                // Every animal has a voice of its own: 0.88 to 1.14, to multiply the pitch with.
+                float voice = 1.0f;
+            };
+            std::vector<Call> takeCalls();
+            // The living animals as solid bodies (where the server last told they are), for the player's own movement.
+            std::vector<Tomulo::World::Body> solidBodies() const;
         private:
             struct View {
                 glm::vec3 position = glm::vec3(0.0f);
@@ -39,12 +53,15 @@ namespace Tomulo {
                 float time = 0.0f;
                 // 0 standing to 1 lying on its side.
                 float lying = 0.0f;
+                // Seconds until it calls on its own.
+                float callIn = 5.0f;
                 std::vector<uint32_t> parts;
             };
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
             std::map<uint32_t, View> chickens;
             std::vector<glm::vec3> deaths;
+            std::vector<Call> calls;
             void createParts(View& view);
             void place(View& view);
             void remove(View& view);

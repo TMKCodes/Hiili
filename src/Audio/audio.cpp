@@ -156,7 +156,37 @@ namespace Tomulo {
                 {246.0f, 246.0f, 0.09f, 0.22f, 12.0f, 0.0f, 4000.0f, 0.0f, 0.0f},
                 {174.0f, 174.0f, 0.12f, 0.20f, 10.0f, 0.0f, 4000.0f, 0.0f, 0.07f},
             };
+            // A short "buk": two quick falling chirps.
+            static const Layer cluck[] = {
+                {760.0f, 470.0f, 0.075f, 0.50f, 14.0f, 0.10f, 2600.0f, 0.9f, 0.0f},
+                {900.0f, 560.0f, 0.085f, 0.42f, 13.0f, 0.10f, 2600.0f, 0.9f, 0.11f},
+            };
+            // Hurt: a harsh, rising then falling shriek.
+            static const Layer squawk[] = {
+                {1050.0f, 1500.0f, 0.10f, 0.50f, 5.0f, 0.30f, 3800.0f, 1.2f, 0.0f},
+                {1500.0f, 720.0f, 0.22f, 0.50f, 6.0f, 0.38f, 3800.0f, 1.3f, 0.09f},
+            };
+            // A long low "mooo": the pitch swells up, then sags.
+            static const Layer moo[] = {
+                {96.0f, 138.0f, 0.42f, 0.78f, 1.2f, 0.05f, 820.0f, 1.6f, 0.0f},
+                {138.0f, 88.0f, 0.62f, 0.78f, 1.6f, 0.06f, 760.0f, 1.6f, 0.36f},
+            };
+            // An angry, rougher and lower bellow, with a growl under it.
+            static const Layer bellow[] = {
+                {120.0f, 86.0f, 0.70f, 0.80f, 1.4f, 0.22f, 1200.0f, 2.2f, 0.0f},
+                {62.0f, 52.0f, 0.60f, 0.55f, 1.8f, 0.30f, 420.0f, 1.0f, 0.04f},
+            };
+            // A heavy body hitting a player: a deep thump and a burst of cloth and breath.
+            static const Layer ram[] = {
+                {78.0f, 34.0f, 0.26f, 0.85f, 9.0f, 0.30f, 420.0f, 0.4f, 0.0f},
+                {0.0f, 0.0f, 0.12f, 0.45f, 22.0f, 1.0f, 1000.0f, 0.0f, 0.0f},
+            };
             switch (sfx) {
+                case Sfx::Cluck: count = 2; return cluck;
+                case Sfx::Squawk: count = 2; return squawk;
+                case Sfx::Moo: count = 2; return moo;
+                case Sfx::Bellow: count = 2; return bellow;
+                case Sfx::Ram: count = 2; return ram;
                 case Sfx::DigSoil: count = 2; return digSoil;
                 case Sfx::DigClay: count = 3; return digClay;
                 case Sfx::DigRock: count = 3; return digRock;
@@ -271,6 +301,9 @@ namespace Tomulo {
                     case Sfx::DigRock:
                     case Sfx::Chop:
                     case Sfx::Stroke: return 0.94f + 0.12f * u;
+                    case Sfx::Cluck:
+                    case Sfx::Squawk:
+                    case Sfx::Moo: return 0.93f + 0.14f * u;
                     default: return 0.98f + 0.04f * u;
                 }
             }
@@ -922,12 +955,12 @@ int main() {
     const Tomulo::Sfx effects[] = {
         Sfx::DigSoil, Sfx::DigClay, Sfx::DigRock, Sfx::DigWater, Sfx::Place, Sfx::Dump, Sfx::Dull,
         Sfx::Footstep, Sfx::Jump, Sfx::Land, Sfx::Splash, Sfx::Stroke, Sfx::Chop, Sfx::FallTree,
-        Sfx::Build, Sfx::Remove, Sfx::Ui, Sfx::Deny
+        Sfx::Build, Sfx::Remove, Sfx::Ui, Sfx::Deny, Sfx::Cluck, Sfx::Squawk, Sfx::Moo, Sfx::Bellow, Sfx::Ram
     };
     const char* names[] = {
         "dig-soil", "dig-clay", "dig-rock", "dig-water", "place", "dump", "dull",
         "footstep", "jump", "land", "splash", "stroke", "chop", "tree",
-        "build", "remove", "ui", "deny"
+        "build", "remove", "ui", "deny", "cluck", "squawk", "moo", "bellow", "ram"
     };
     bool ok = true;
     const int frames = 44100;
@@ -935,7 +968,7 @@ int main() {
     std::vector<int16_t> demo;
     ClipStats soil{};
     ClipStats rock{};
-    for (int i = 0; i < 18; i++) {
+    for (int i = 0; i < 23; i++) {
         std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
         Audio::playUi(effects[i], 1.0f);
         Tomulo::audioTestMixer().render(clip.data(), frames);

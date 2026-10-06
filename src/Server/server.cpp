@@ -605,6 +605,13 @@ namespace {
             }
             return others;
         };
+        // The living animals are solid to the players.
+        std::vector<Tomulo::World::Body> animals;
+        for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
+            if (!animal.dead) {
+                animals.push_back({animal.position, Tomulo::Chickens::bodyRadius(animal.species), Tomulo::Chickens::bodyHeight(animal.species)});
+            }
+        }
         for (auto& entry : players) {
             Player& player = entry.second;
             Tomulo::GameObject* object = scene.findById(player.id);
@@ -613,7 +620,7 @@ namespace {
             }
             if (player.bot) {
                 const std::vector<glm::vec3> others = othersOf(player.id);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &others, &player.push);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &others, &player.push, &animals);
                 continue;
             }
             // Material put onto the player (buried in the ground): hurt once, by how far it has to be pushed out.
@@ -630,7 +637,7 @@ namespace {
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
                 const std::vector<glm::vec3> others = othersOf(player.id);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain, &colliders, &others, &player.push);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain, &colliders, &others, &player.push, &animals);
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
@@ -957,7 +964,7 @@ namespace {
             // Slowly better in the air.
             player.health = std::min(1.0f, player.health + deltaTime * 0.1f);
         }
-        uint8_t event = hurt ? (crushed ? 4 : struck ? 6 : 3) : 0;
+        uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : 0;
         if (player.health <= 0.0f) {
             // Dead: back at the middle of the world (0, 0), with what the player carries.
             const glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);

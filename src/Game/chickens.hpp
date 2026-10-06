@@ -40,6 +40,10 @@ namespace Tomulo {
             float backOff = 0.0f;
         };
 
+        // How big an animal is: the radius of its round body (meters) and its height.
+        inline float bodyRadius(uint8_t species) { return species == 1 ? 0.65f : 0.22f; }
+        inline float bodyHeight(uint8_t species) { return species == 1 ? 1.45f : 0.65f; }
+
         // What a player gets from a dead animal, per kind of loot (Terrain::lootItem(kind) is its item).
         struct Loot {
             uint32_t pieces[Tomulo::Terrain::LootKinds] = {};
@@ -97,6 +101,9 @@ namespace Tomulo {
                 bool standable(float x, float z, float fromY, float& ground) const;
                 // Moves along a direction (unit, x z), turning aside up to 90 degrees if something is in the way; false if stuck.
                 bool move(Chicken& chicken, glm::vec2 direction, float distance);
+                // The players the animals walk around (set by update).
+                const std::vector<Target>* solidPlayers = nullptr;
+                bool blockedByPlayer(const Chicken& chicken, const glm::vec2& to) const;
                 void step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
         };
     }

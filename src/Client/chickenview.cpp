@@ -113,9 +113,11 @@ namespace Tomulo {
         const float c = std::cos(yawRadians), s = std::sin(yawRadians);
         const bool running = view.state == Net::ChickenState::Running;
         // Standing still it pecks or grazes now and then; walking it bobs its head and swings its legs.
-        const float moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f);
+        // (A dead one lies still: no pecking, no stride.)
+        const float alive = 1.0f - std::clamp(view.lying * 2.0f, 0.0f, 1.0f);
+        const float moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f) * alive;
         const float peckCycle = std::fmod(view.time * 0.45f, 1.0f);
-        const float peck = (1.0f - moving) * (peckCycle < 0.3f ? std::sin(peckCycle / 0.3f * Pi) : 0.0f);
+        const float peck = (1.0f - moving) * alive * (peckCycle < 0.3f ? std::sin(peckCycle / 0.3f * Pi) : 0.0f);
         // A charging cow keeps its head low.
         const float lowered = view.species == Net::Species::Cow && running && view.lying < 0.5f ? 1.0f : 0.0f;
         const float bob = moving * 0.02f * std::sin(view.phase * 2.0f);
@@ -170,6 +172,7 @@ namespace Tomulo {
                 view.yaw = view.targetYaw = entry.yaw;
                 view.state = entry.state;
                 view.time = static_cast<float>(entry.id % 97);
+                view.callIn = 2.0f + static_cast<float>((entry.id * 7919u) % 100u) * (entry.species == Net::Species::Cow ? 0.2f : 0.1f);
                 view.lying = entry.state == Net::ChickenState::Dead ? 1.0f : 0.0f;
                 createParts(view);
                 found = chickens.emplace(entry.id, view).first;
@@ -177,6 +180,10 @@ namespace Tomulo {
             View& view = found->second;
             if (view.state != Net::ChickenState::Dead && entry.state == Net::ChickenState::Dead) {
                 deaths.push_back(entry.position);
+            }
+            // Hit and running (a chicken) or charging (a cow): it cries out.
+            if (view.state == Net::ChickenState::Walking && entry.state == Net::ChickenState::Running) {
+                calls.push_back({Call::Kind::Hurt, view.species, entry.position, 0.88f + 0.26f * static_cast<float>((entry.id * 31u) % 10u) / 9.0f});
             }
             view.state = entry.state;
             view.target = entry.position;
@@ -196,6 +203,15 @@ namespace Tomulo {
             const float travelled = glm::length(glm::vec2(view.position.x - before.x, view.position.z - before.z)) / dt;
             view.speed += (travelled - view.speed) * std::min(1.0f, dt * 8.0f);
             view.time += dt;
+            view.callIn -= dt;
+            if (view.callIn <= 0.0f) {
+                // The next call: cows are slower to speak than chickens.
+                const bool cow = view.species == Net::Species::Cow;
+                view.callIn = (cow ? 9.0f : 4.0f) + std::fmod(view.time * 7.31f, 1.0f) * (cow ? 18.0f : 11.0f);
+                if (view.state != Net::ChickenState::Dead) {
+                    calls.push_back({Call::Kind::Idle, view.species, view.position, 0.88f + 0.26f * static_cast<float>((entry.first * 31u) % 10u) / 9.0f});
+                }
+            }
             // Small steps, quicker the faster it goes.
             view.phase += dt * view.speed * (2.0f * Pi / look.stepLength) * 0.5f;
             if (view.phase > 2000.0f * Pi) {
@@ -247,6 +263,22 @@ namespace Tomulo {
     bool ChickenView::alive(uint32_t id) const {
         auto found = chickens.find(id);
         return found != chickens.end() && found->second.state != Net::ChickenState::Dead;
+    }
+
+    std::vector<Tomulo::World::Body> ChickenView::solidBodies() const {
+        std::vector<Tomulo::World::Body> bodies;
+        for (const auto& entry : chickens) {
+            if (entry.second.state != Net::ChickenState::Dead) {
+                bodies.push_back({entry.second.target, Tomulo::Chickens::bodyRadius(entry.second.species), Tomulo::Chickens::bodyHeight(entry.second.species)});
+            }
+        }
+        return bodies;
+    }
+
+    std::vector<ChickenView::Call> ChickenView::takeCalls() {
+        std::vector<Call> taken;
+        taken.swap(calls);
+        return taken;
     }
 
     std::vector<glm::vec3> ChickenView::takeDeaths() {
