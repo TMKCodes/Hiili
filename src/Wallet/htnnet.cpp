@@ -1,4 +1,5 @@
 #include "wallet_internal.hpp"
+#include "Net/http.hpp"
 
 #include <cctype>
 #include <cstdint>
@@ -167,9 +168,15 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
     return true;
 }
 #else
-bool httpRequest(const std::string&, const wchar_t*, const std::string*, int&, std::string&, std::string& error) {
-    error = "this build cannot reach the Hoosat network";
-    return false;
+// Elsewhere through the curl program (Net/http.hpp).
+bool httpRequest(const std::string& url, const wchar_t* method, const std::string* body, int& status, std::string& response, std::string& error) {
+    const std::string verb = method != nullptr && method[0] == L'P' ? "POST" : "GET";
+    std::string reason;
+    if (!Net::httpRequest(verb, url, body, 12, status, response, reason)) {
+        error = "the Hoosat network did not answer";
+        return false;
+    }
+    return true;
 }
 #endif
 

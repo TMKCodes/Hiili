@@ -148,8 +148,15 @@ namespace Tomulo {
         if (vkCreateGraphicsPipelines(device->logical(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &graphicsPipeline) != VK_SUCCESS) {
             throw std::runtime_error("Failed to create graphics pipeline!");
         }
+        // Veils: seen from inside and outside, and they don't hide each other or what is drawn after them.
+        rasterizer.cullMode = VK_CULL_MODE_NONE;
+        depthStencil.depthWriteEnable = VK_FALSE;
+        if (vkCreateGraphicsPipelines(device->logical(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &veilPipeline) != VK_SUCCESS) {
+            throw std::runtime_error("Failed to create the veil pipeline!");
+        }
     }
     Pipeline::~Pipeline() {
+        vkDestroyPipeline(device->logical(), veilPipeline, nullptr);
         vkDestroyPipeline(device->logical(), graphicsPipeline, nullptr);
         vkDestroyPipelineLayout(device->logical(), pipelineLayout, nullptr);
         vkDestroyShaderModule(device->logical(), vertShaderModule, nullptr);
@@ -180,6 +187,9 @@ namespace Tomulo {
     }
     VkPipeline Pipeline::get() {
         return graphicsPipeline;
+    }
+    VkPipeline Pipeline::getVeil() {
+        return veilPipeline;
     }
     VkPipelineLayout Pipeline::getLayout() {
         return pipelineLayout;

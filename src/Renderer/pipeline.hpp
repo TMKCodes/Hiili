@@ -21,6 +21,8 @@ namespace Tomulo {
             Pipeline(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::Renderpass* renderpass);
             ~Pipeline();
             VkPipeline get();
+            // The same, for veils (GameObject::veil): both faces drawn, depth tested but not written.
+            VkPipeline getVeil();
             VkPipelineLayout getLayout();
             struct PushConstants {
                 glm::mat4 model;
@@ -36,5 +38,6 @@ namespace Tomulo {
             VkShaderModule fragShaderModule;
             VkPipelineLayout pipelineLayout;
             VkPipeline graphicsPipeline;
+            VkPipeline veilPipeline = VK_NULL_HANDLE;
     };
 }

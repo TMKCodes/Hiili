@@ -44,6 +44,9 @@ namespace Tomulo {
             bool transparent = false;
             // The HUD and the menus: drawn last over a cleared depth buffer, so the world never cuts into them (set from the name).
             bool overlay = false;
+            // A see-through veil (the wall around a land parcel): drawn after the transparent things, from both sides, without
+            // writing depth, so its near and far sides blend the same whichever is drawn first. Set transparent too.
+            bool veil = false;
             // Constant rotation speed in degrees per second around each axis.
             glm::vec3 spin = glm::vec3(0.0f);
             // A door standing open (Building::PlacedObjects::setDoorOpen): players walk through its opening.

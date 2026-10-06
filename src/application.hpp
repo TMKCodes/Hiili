@@ -26,6 +26,7 @@
 #include "Client/digeffects.hpp"
 #include "Client/chickenview.hpp"
 #include "Wallet/wallet.hpp"
+#include "Game/parcels.hpp"
 
 namespace Tomulo {
     struct ApplicationConfig {
@@ -252,7 +253,7 @@ namespace Tomulo {
             uint32_t markerId = 0;
             bool inventoryOpen = false;
             // The menu (Esc): resume, character, wallet, sound, quit.
-            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet.
+            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels.
             bool menuOpen = false;
             int menuPage = 0;
             int menuRow = 0;
@@ -284,6 +285,48 @@ namespace Tomulo {
             void walletTick();
             void wipeWalletEntry();
             void noteWallet(const std::string& text, bool error, bool toast);
+            // Land parcels (Game/parcels.hpp, applicationparcels.cpp): what the server sells and where the parcels are, the
+            // wallet's PARCELS pages (7: the sizes and the parcels we own, 8: confirming a purchase), buying (link the wallet,
+            // invoice, claim the signed payment, then the wallet sends it), the walls, and refusing what the server would refuse.
+            enum class ParcelStep { Idle, Invoice, Claim, Sending, Watching };
+            Tomulo::Parcels::Map parcelMap;
+            Net::ParcelOfferMessage parcelOffer;
+            bool parcelOfferKnown = false;
+            std::vector<Net::OwnedParcel> ownedParcels;
+            // The wallet address the server has linked to us, and link attempts for the current offer.
+            std::string parcelLinked;
+            std::string parcelLinkAddress;
+            int parcelLinkTries = 0;
+            bool parcelLinkWaiting = false;
+            // The size being confirmed on page 8, the price we agreed to and where a purchase is.
+            int parcelChoice = -1;
+            uint64_t parcelAgreedPrice = 0;
+            ParcelStep parcelStep = ParcelStep::Idle;
+            uint32_t parcelInvoiceId = 0;
+            double parcelStepSince = 0.0;
+            std::string parcelStatus;
+            bool parcelStatusError = false;
+            // The parcel we stand in (for the "Entering" message).
+            uint32_t parcelInside = 0;
+            struct ParcelWall {
+                uint32_t parcel = 0;
+                uint32_t objectId = 0;
+                Tomulo::Model* model = nullptr;
+            };
+            std::vector<ParcelWall> parcelWalls;
+            uint64_t parcelWallRevision = ~0ull;
+            bool parcelWallsDirty = false;
+            void handleParcelEvent(const Tomulo::NetClient::WorldEvent& event);
+            void parcelWalletEvent(HtnWallet::Event event);
+            void parcelTick();
+            void rebuildParcelWalls();
+            // Someone else's parcel at the point (with some reach): says so and returns true.
+            bool parcelRefuses(const glm::vec3& point, float reach = 0.0f);
+            // We or the player we strike stand in a parcel (nobody fights there).
+            bool parcelPeace(uint32_t target);
+            void noteParcel(const std::string& text, bool error, bool toast);
+            void buyParcel(int tier);
+            void activateParcel(uint32_t id);
             // Trading with another player (the server keeps the state; see Net::TradeStateMessage). The window is open
             // while the trade is; what we offer is kept here too, so clicks show at once.
             struct TradeSlotObjects {

@@ -71,10 +71,15 @@ namespace Tomulo {
             // Per object: material (set 1) and mesh only when they change, matrices as push constants.
             Tomulo::Material* boundMaterial = nullptr;
             Tomulo::Model* boundModel = nullptr;
-            // Transparent things (water) last, so they blend over everything behind them.
-            // Pass 2 is the HUD and the menus: over a cleared depth buffer, so terrain close to the camera can't cut into them.
-            for (int pass = 0; pass < 3; pass++) {
+            // Transparent things (water) last, so they blend over everything behind them. Pass 2 is the veils (parcel walls,
+            // GameObject::veil) with their own pipeline. Pass 3 is the HUD and the menus: over a cleared depth buffer, so terrain
+            // close to the camera can't cut into them.
+            for (int pass = 0; pass < 4; pass++) {
             if (pass == 2) {
+                vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getVeil());
+            }
+            if (pass == 3) {
+                vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->get());
                 VkClearAttachment clearDepth{};
                 clearDepth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
                 clearDepth.clearValue.depthStencil = {1.0f, 0};
@@ -84,7 +89,10 @@ namespace Tomulo {
                 vkCmdClearAttachments(commandBuffers[currentFrame], 1, &clearDepth, 1, &clearRect);
             }
             for (auto& object : scene.getObjects()) {
-                if (!object.visible || object.model == nullptr || object.material == nullptr || object.overlay != (pass == 2) || (pass < 2 && object.transparent != (pass == 1))) {
+                if (!object.visible || object.model == nullptr || object.material == nullptr || object.overlay != (pass == 3)) {
+                    continue;
+                }
+                if (pass < 3 && (object.veil != (pass == 2) || (pass < 2 && object.transparent != (pass == 1)))) {
                     continue;
                 }
                 if (object.material != boundMaterial) {

@@ -269,6 +269,8 @@ namespace Tomulo {
         // The terrain: generated from the server's seed (its changes arrive as edits).
         terrain.generate(net->getTerrainSeed());
         placed.setTerrain(&terrain);
+        // Someone else's parcel is not ours to dig (the same guard as the server's, so our predictions match).
+        terrain.setColumnParcel([this](int column, int row) { return parcelMap.columnParcel(column, row); });
         terrain.setTreeClock(glfwGetTime());
         // New trees do not grow within 8 m of anything players placed.
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
@@ -592,6 +594,7 @@ namespace Tomulo {
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
             walletTick();
+            parcelTick();
             updateHud(frameSeconds);
             updateHands(frameSeconds);
             updateInventory();
@@ -754,6 +757,8 @@ namespace Tomulo {
                 }
                 case Tomulo::NetClient::WorldEvent::Type::TerrainEdit:
                     applyTerrainEdit(event);
+                    // The walls stand on the ground as it is drawn.
+                    parcelWallsDirty = parcelWallsDirty || !parcelMap.empty();
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::TreeFelled:
                     applyFelledTrees(event.trees);
@@ -828,6 +833,13 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Door:
                     placed.setDoorOpen(*scene, event.door.door, event.door.open);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::ParcelOffer:
+                case Tomulo::NetClient::WorldEvent::Type::ParcelInvoice:
+                case Tomulo::NetClient::WorldEvent::Type::ParcelStatus:
+                case Tomulo::NetClient::WorldEvent::Type::ParcelOwned:
+                case Tomulo::NetClient::WorldEvent::Type::Parcels:
+                    handleParcelEvent(event);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Storage:
                     if (event.storage.chest == 0) {
@@ -1664,7 +1676,9 @@ namespace Tomulo {
                 openChest(aimedId);
             } else if (aimed == Aimed::Door) {
                 const Tomulo::Building::PlacedObject* door = placed.find(aimedId);
-                net->sendDoor(aimedId, door == nullptr || !door->open);
+                if (door == nullptr || !parcelRefuses(door->position)) {
+                    net->sendDoor(aimedId, door == nullptr || !door->open);
+                }
             } else if (aimed == Aimed::Table) {
                 craftOpen = true;
                 inventoryOpen = false;
@@ -1900,7 +1914,11 @@ namespace Tomulo {
         double now = glfwGetTime();
         bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
         if (strikeTarget != 0 && (leftPressed || leftHeld)) {
-            if (now >= attackReadyTime) {
+            if (now >= attackReadyTime && strikeTarget < Net::ChickenIdBase && parcelPeace(strikeTarget)) {
+                attackReadyTime = now + Net::MeleeSeconds;
+                showMessage("Nobody fights in a parcel");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (now >= attackReadyTime) {
                 net->sendAttack(strikeTarget, weapon);
                 attackReadyTime = now + Net::MeleeSeconds;
                 swingAge = 0.0;
@@ -1972,6 +1990,8 @@ namespace Tomulo {
             if (Tomulo::Building::cutsWithAxe(aimed->asset) && carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe)) < 1) {
                 showMessage("You have no axe");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (parcelRefuses(aimed->position)) {
+                // Someone else's parcel.
             } else if (Tomulo::Building::cutsWithAxe(aimed->asset)) {
                 swingAge = 0.0;
                 digEffects->burst(aimed->position, -direction, Tomulo::Terrain::Soil, 6, 0.6f, chopTexture(aimed->asset));
@@ -2061,6 +2081,9 @@ namespace Tomulo {
                 const bool woodHasHit = toolRaycast(origin, direction, Tomulo::Building::MaxReach, woodHit, false);
                 const Tomulo::Building::PlacedObject* wood = Tomulo::Building::objectAimed(placed, origin, direction, woodHasHit ? &woodHit : nullptr, woodHasHit);
                 if (wood != nullptr && Tomulo::Building::cutsWithAxe(wood->asset)) {
+                    if (parcelRefuses(wood->position)) {
+                        return;
+                    }
                     swingAge = 0.0;
                     digEffects->burst(wood->position, -direction, Tomulo::Terrain::Soil, 6, 0.6f, chopTexture(wood->asset));
                     Tomulo::Audio::play(Tomulo::Sfx::Chop, wood->position, 0.85f);
@@ -2133,11 +2156,18 @@ namespace Tomulo {
     }
 
     void Application::requestPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) {
+        const Tomulo::Building::Asset* found = Tomulo::Building::findAsset(asset);
+        if (parcelRefuses(position, found != nullptr ? 0.5f * glm::length(found->size) : 0.0f)) {
+            return;
+        }
         Tomulo::Audio::play(Tomulo::Sfx::Build, position, 0.8f);
         net->sendPlace(asset, position, rotation);
     }
     void Application::requestRemove(uint32_t id) {
         if (const Tomulo::Building::PlacedObject* object = placed.find(id)) {
+            if (parcelRefuses(object->position)) {
+                return;
+            }
             Tomulo::Audio::play(Tomulo::Sfx::Remove, object->position, 0.8f);
         }
         net->sendRemove(id);
@@ -3746,6 +3776,11 @@ namespace Tomulo {
         if (net == nullptr || id == 0) {
             return;
         }
+        if (const Tomulo::Building::PlacedObject* chest = placed.find(id)) {
+            if (parcelRefuses(chest->position)) {
+                return;
+            }
+        }
         craftOpen = false;
         storageOpen = true;
         storageId = id;
@@ -4153,6 +4188,10 @@ namespace Tomulo {
             } else if (menuPage == 5) {
                 wipeWalletEntry();
                 menuPage = 2;
+            } else if (menuPage == 7) {
+                menuPage = 2;
+            } else if (menuPage == 8) {
+                menuPage = 7;
             } else if (menuPage == 6 || menuPage == 1 || menuPage == 2) {
                 if (menuPage == 2) wipeWalletEntry();
                 menuPage = menuPage == 1 || menuPage == 2 ? 0 : 2;
@@ -4867,6 +4906,10 @@ namespace Tomulo {
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return false;
         }
+        if (parcelRefuses(hit.point)) {
+            swingAge = 0.0;
+            return false;
+        }
         Tomulo::Terrain::Inventory carrying = carried();
         Tomulo::Terrain::Edit edit;
         uint8_t action = requestAction;
@@ -5074,6 +5117,9 @@ namespace Tomulo {
         if (glm::distance(reachOrigin(), point) > Tomulo::Terrain::Reach) {
             showMessage("Too far away: get closer");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            return;
+        }
+        if (parcelRefuses(glm::vec3(static_cast<float>(tree.xMm) * 0.001f, point.y, static_cast<float>(tree.zMm) * 0.001f))) {
             return;
         }
         // Wood chips fly and the camera gives a little jolt.

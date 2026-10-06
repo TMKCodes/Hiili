@@ -1,0 +1,389 @@
+#include "application.hpp"
+#include "Audio/audio.hpp"
+#include "Game/appearance.hpp"
+#include "Wallet/hash.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+
+// Land parcels on the client: what the server sells (ParcelOffer), buying one with our own wallet, the walls around the
+// parcels, and saying no to what the server would refuse inside someone else's parcel (Game/parcels.hpp,
+// Server/parcelledger.hpp).
+namespace Tomulo {
+namespace {
+
+std::string clipLine(std::string text) {
+    for (char& c : text) {
+        if (c == '\n' || c == '\r') c = ' ';
+    }
+    if (text.size() > 70) text.resize(70);
+    return text;
+}
+
+// Walls are built for the parcels this close to us (they fade out in the fog well before).
+constexpr float WallRange = 260.0f;
+// How long the server may take to answer an invoice or a claim.
+constexpr double AnswerSeconds = 20.0;
+
+} // namespace
+
+void Application::noteParcel(const std::string& text, bool error, bool toast) {
+    parcelStatus = clipLine(text);
+    parcelStatusError = error;
+    if (toast && !text.empty()) showMessage(text, error ? 4.0 : 3.5);
+}
+
+bool Application::parcelRefuses(const glm::vec3& point, float reach) {
+    if (parcelMap.empty() || net == nullptr) {
+        return false;
+    }
+    auto self = net->getEntities().find(net->getPlayerId());
+    const std::string me = self != net->getEntities().end() ? self->second.name : config.playerName;
+    const Tomulo::Parcels::Parcel* parcel = reach > 0.0f ? parcelMap.foreignTouching(me, point.x, point.z, reach) : parcelMap.foreignAt(me, point.x, point.z);
+    if (parcel == nullptr) {
+        return false;
+    }
+    showMessage("This is " + parcel->owner + "'s parcel");
+    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+    return true;
+}
+
+bool Application::parcelPeace(uint32_t target) {
+    if (parcelMap.empty() || net == nullptr) {
+        return false;
+    }
+    if (const Tomulo::GameObject* self = ownPlayerObject()) {
+        if (parcelMap.safe(self->transform.position.x, self->transform.position.z)) return true;
+    }
+    Tomulo::Transform other;
+    return net->sample(target, other) && parcelMap.safe(other.position.x, other.position.z);
+}
+
+void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) {
+    using Status = Net::ParcelStatusMessage;
+    switch (event.type) {
+        case Tomulo::NetClient::WorldEvent::Type::ParcelOffer:
+            parcelOffer = event.parcelOffer;
+            parcelOfferKnown = true;
+            parcelLinked = parcelOffer.linked;
+            parcelLinkWaiting = false;
+            break;
+        case Tomulo::NetClient::WorldEvent::Type::ParcelOwned:
+            ownedParcels = event.parcelOwned.parcels;
+            break;
+        case Tomulo::NetClient::WorldEvent::Type::Parcels: {
+            if (event.parcels.full) {
+                parcelMap.set(event.parcels.parcels);
+            } else {
+                for (const Tomulo::Parcels::Parcel& parcel : event.parcels.parcels) parcelMap.put(parcel);
+            }
+            auto self = net->getEntities().find(net->getPlayerId());
+            terrain.setEditableParcels(parcelMap.idsOf(self != net->getEntities().end() ? self->second.name : config.playerName));
+            parcelWallsDirty = true;
+            break;
+        }
+        case Tomulo::NetClient::WorldEvent::Type::ParcelInvoice: {
+            const Net::ParcelInvoiceMessage& invoice = event.parcelInvoice;
+            if (parcelStep != ParcelStep::Invoice) {
+                break;
+            }
+            if (invoice.invoice == 0) {
+                // Why follows in a ParcelStatus.
+                parcelStep = ParcelStep::Idle;
+                break;
+            }
+            // Only what was agreed on page 8: this size, at most this price, to the address shown there.
+            if (static_cast<int>(invoice.tier) != parcelChoice || invoice.price > parcelAgreedPrice || invoice.address != parcelOffer.address) {
+                parcelStep = ParcelStep::Idle;
+                noteParcel("the server asked for something else. Nothing was paid", true, true);
+                break;
+            }
+            std::string txid;
+            Net::ParcelClaimMessage claim;
+            const std::string error = htnWallet.prepareParcelPayment(invoice.address, invoice.price, std::max<uint64_t>(parcelOffer.bindingChange, 1), txid, claim.tx);
+            if (!error.empty()) {
+                parcelStep = ParcelStep::Idle;
+                noteParcel("can't pay: " + error, true, true);
+                break;
+            }
+            std::vector<uint8_t> id;
+            if (!Tomulo::Htn::hexDecode(txid, id) || id.size() != 32) {
+                htnWallet.discardPrepared();
+                parcelStep = ParcelStep::Idle;
+                noteParcel("could not build the payment", true, true);
+                break;
+            }
+            std::memcpy(claim.txid.data(), id.data(), 32);
+            claim.invoice = invoice.invoice;
+            parcelInvoiceId = invoice.invoice;
+            net->sendParcelClaim(claim);
+            parcelStep = ParcelStep::Claim;
+            parcelStepSince = glfwGetTime();
+            noteParcel("the server checks the payment (nothing is paid yet)", false, false);
+            break;
+        }
+        case Tomulo::NetClient::WorldEvent::Type::ParcelStatus: {
+            const Status& status = event.parcelStatus;
+            const bool ours = status.invoice != 0 && status.invoice == parcelInvoiceId;
+            switch (status.state) {
+                case Status::Linked:
+                    parcelLinked = status.text;
+                    parcelLinkWaiting = false;
+                    if (menuPage >= 7) noteParcel("wallet linked", false, false);
+                    break;
+                case Status::LinkFailed:
+                    parcelLinkWaiting = false;
+                    noteParcel("could not link the wallet: " + status.text, true, menuPage >= 7);
+                    break;
+                case Status::BuyRefused:
+                    if (parcelStep == ParcelStep::Invoice) parcelStep = ParcelStep::Idle;
+                    noteParcel(status.text, true, true);
+                    break;
+                case Status::ClaimRefused:
+                    if (ours && parcelStep == ParcelStep::Claim) {
+                        htnWallet.discardPrepared();
+                        parcelStep = ParcelStep::Idle;
+                    }
+                    noteParcel("refused, nothing was paid: " + status.text, true, true);
+                    break;
+                case Status::Waiting:
+                    if (ours && parcelStep == ParcelStep::Claim && status.text == "accepted") {
+                        // The server knows this payment is ours: only now does it go out.
+                        const std::string error = htnWallet.submitPrepared();
+                        if (!error.empty()) {
+                            htnWallet.discardPrepared();
+                            parcelStep = ParcelStep::Idle;
+                            noteParcel("the payment was not sent: " + error, true, true);
+                        } else {
+                            parcelStep = ParcelStep::Sending;
+                            parcelStepSince = glfwGetTime();
+                            noteParcel("sending the payment", false, false);
+                        }
+                    } else {
+                        noteParcel("waiting for the payment to reach the chain", false, false);
+                    }
+                    break;
+                case Status::Seen:
+                    noteParcel("the payment is in the mempool", false, false);
+                    break;
+                case Status::Confirming:
+                    noteParcel("confirming: " + std::to_string(std::min(status.confirmations, status.needed)) + " / " + std::to_string(status.needed) + " DAA", false, false);
+                    break;
+                case Status::Granted:
+                    if (ours) parcelStep = ParcelStep::Idle;
+                    noteParcel("Bought: " + status.text + ". Activate it where you stand", false, true);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.9f);
+                    break;
+                case Status::Failed:
+                    if (ours) parcelStep = ParcelStep::Idle;
+                    noteParcel("the purchase failed: " + status.text, true, true);
+                    break;
+                case Status::Activated:
+                    noteParcel("Parcel activated: only you dig and build here, no fighting", false, true);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.9f);
+                    break;
+                case Status::ActivateRefused:
+                    noteParcel("can't put the parcel here: " + status.text, true, true);
+                    break;
+                default:
+                    break;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void Application::parcelWalletEvent(HtnWallet::Event event) {
+    if (parcelStep != ParcelStep::Sending) {
+        return;
+    }
+    if (event == HtnWallet::Sent) {
+        parcelStep = ParcelStep::Watching;
+        noteParcel("payment sent. Waiting for the chain (" + std::to_string(parcelOffer.confirmations) + " DAA)", false, true);
+    } else if (event == HtnWallet::Failed) {
+        parcelStep = ParcelStep::Idle;
+        noteParcel("the payment may not have gone out: " + htnWallet.status(), true, true);
+    }
+}
+
+void Application::buyParcel(int tier) {
+    if (!parcelOfferKnown || !parcelOffer.enabled) {
+        noteParcel(parcelOffer.reason.empty() ? "parcels are not sold here" : parcelOffer.reason, true, true);
+        return;
+    }
+    if (tier < 0 || tier >= static_cast<int>(parcelOffer.tiers.size())) {
+        return;
+    }
+    if (!htnWallet.unlocked()) {
+        noteParcel("unlock the wallet first", true, true);
+        return;
+    }
+    if (parcelLinked.empty() || parcelLinked != htnWallet.address()) {
+        noteParcel("the wallet is not linked yet, try again in a moment", true, true);
+        return;
+    }
+    if (parcelStep != ParcelStep::Idle && parcelStep != ParcelStep::Watching) {
+        noteParcel("a purchase is under way", true, true);
+        return;
+    }
+    if (htnWallet.busy()) {
+        noteParcel("the wallet is still working", true, true);
+        return;
+    }
+    const uint64_t price = parcelOffer.tiers[static_cast<size_t>(tier)].price;
+    if (htnWallet.balanceKnown() && htnWallet.balanceSompi() < price + parcelOffer.bindingChange) {
+        noteParcel("not enough HTN: " + Tomulo::Parcels::formatHtn(price) + " HTN and a little for the fee", true, true);
+        return;
+    }
+    parcelChoice = tier;
+    parcelAgreedPrice = price;
+    parcelStep = ParcelStep::Invoice;
+    parcelStepSince = glfwGetTime();
+    net->sendParcelBuy(static_cast<uint8_t>(tier));
+    noteParcel("asking the server", false, false);
+}
+
+void Application::activateParcel(uint32_t id) {
+    const Tomulo::GameObject* self = ownPlayerObject();
+    if (self == nullptr || net == nullptr) {
+        return;
+    }
+    const auto owned = std::find_if(ownedParcels.begin(), ownedParcels.end(), [&](const Net::OwnedParcel& parcel) { return parcel.id == id; });
+    if (owned == ownedParcels.end() || owned->active) {
+        return;
+    }
+    // The server decides; this only says at once why not (the spawn area is the server's setting, so it is not checked here).
+    const Tomulo::Parcels::Placement placement = Tomulo::Parcels::checkPlacement(parcelMap, self->transform.position.x, self->transform.position.z, owned->radius, 0.0f);
+    if (placement != Tomulo::Parcels::Placement::Ok) {
+        noteParcel(std::string("can't put the parcel here: ") + Tomulo::Parcels::placementText(placement), true, true);
+        return;
+    }
+    net->sendParcelActivate(id);
+    noteParcel("asking the server", false, false);
+}
+
+void Application::parcelTick() {
+    if (net == nullptr) {
+        return;
+    }
+    const double now = glfwGetTime();
+    auto self = net->getEntities().find(net->getPlayerId());
+    const std::string me = self != net->getEntities().end() ? self->second.name : config.playerName;
+    // Link the wallet when the parcels are looked at (not before: the server learns our addresses).
+    const bool wanted = (menuOpen && menuPage >= 7) || parcelStep != ParcelStep::Idle;
+    if (htnWallet.unlocked() && htnWallet.address() != parcelLinkAddress) {
+        // Another wallet (or the first unlock): three more tries.
+        parcelLinkAddress = htnWallet.address();
+        parcelLinkTries = 0;
+    }
+    if (wanted && parcelOfferKnown && parcelOffer.enabled && htnWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
+        && parcelLinked != htnWallet.address()) {
+        Net::WalletLinkMessage link;
+        const std::string error = htnWallet.signLink(parcelOffer.challenge.data(), me, link.receive, link.change, link.receiveSignature.data(),
+                                                     link.changeSignature.data());
+        parcelLinkTries++;
+        if (error.empty()) {
+            net->sendWalletLink(link);
+            parcelLinkWaiting = true;
+        } else {
+            noteParcel("could not link the wallet: " + error, true, false);
+        }
+    }
+    // No answer to an invoice or a claim: nothing was paid, start again.
+    if ((parcelStep == ParcelStep::Invoice || parcelStep == ParcelStep::Claim) && now - parcelStepSince > AnswerSeconds) {
+        htnWallet.discardPrepared();
+        parcelStep = ParcelStep::Idle;
+        noteParcel("the server did not answer. Nothing was paid", true, true);
+    }
+    if (const Tomulo::GameObject* body = ownPlayerObject()) {
+        const Tomulo::Parcels::Parcel* inside = parcelMap.at(body->transform.position.x, body->transform.position.z);
+        const uint32_t id = inside != nullptr ? inside->id : 0;
+        if (id != parcelInside) {
+            if (inside != nullptr) {
+                showMessage(inside->owner == me ? "Entering your parcel" : "Entering " + inside->owner + "'s parcel", 2.5);
+            } else if (const Tomulo::Parcels::Parcel* left = parcelMap.find(parcelInside)) {
+                showMessage(left->owner == me ? "Leaving your parcel" : "Leaving " + left->owner + "'s parcel", 2.0);
+            }
+            parcelInside = id;
+        }
+    }
+    static double nextWallCheck = 0.0;
+    if (parcelMap.revision() != parcelWallRevision || (parcelWallsDirty && now >= nextWallCheck)) {
+        nextWallCheck = now + 2.0;
+        rebuildParcelWalls();
+    } else if (now >= nextWallCheck) {
+        // Walls come and go as we travel.
+        nextWallCheck = now + 2.0;
+        const glm::vec3 at = camera->getPosition();
+        size_t near = 0;
+        for (const Tomulo::Parcels::Parcel& parcel : parcelMap.all()) {
+            if (std::hypot(parcel.x - at.x, parcel.z - at.z) < WallRange + parcel.radius) near++;
+        }
+        if (near != parcelWalls.size()) rebuildParcelWalls();
+    }
+}
+
+void Application::rebuildParcelWalls() {
+    parcelWallRevision = parcelMap.revision();
+    parcelWallsDirty = false;
+    for (const ParcelWall& wall : parcelWalls) {
+        scene->removeObject(wall.objectId);
+        if (wall.model != nullptr) renderer->getAssets()->retireModel(wall.model);
+    }
+    parcelWalls.clear();
+    const glm::vec3 at = camera->getPosition();
+    Tomulo::Material* material = renderer->getAssets()->loadMaterial("textures/player_base.png");
+    for (const Tomulo::Parcels::Parcel& parcel : parcelMap.all()) {
+        if (std::hypot(parcel.x - at.x, parcel.z - at.z) >= WallRange + parcel.radius) {
+            continue;
+        }
+        // A ring of quads about a meter wide, from a meter under the ground (or the water) to WallHeight over it. The u
+        // coordinate marks it for the shader, v is how far up (0 at the ground, so under it the wall is as strong as there).
+        const int segments = std::clamp(static_cast<int>(std::ceil(2.0f * 3.14159265f * parcel.radius / 1.0f)), 24, 900);
+        const glm::vec3 color = Tomulo::Appearance::shirtColor(parcel.shirt);
+        std::vector<Tomulo::Vertex> vertices;
+        std::vector<uint32_t> indices;
+        vertices.reserve(static_cast<size_t>(segments + 1) * 2);
+        const float under = 1.0f;
+        const float lake = terrain.lakeLevel();
+        for (int i = 0; i <= segments; i++) {
+            const float angle = 2.0f * 3.14159265f * static_cast<float>(i % segments) / static_cast<float>(segments);
+            const float x = parcel.radius * std::cos(angle);
+            const float z = parcel.radius * std::sin(angle);
+            const float wx = parcel.x + x;
+            const float wz = parcel.z + z;
+            float ground = terrain.drawnGround(wx, wz);
+            const int column = static_cast<int>(std::floor((wx - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int row = static_cast<int>(std::floor((wz - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+            if (terrain.isLakeColumn(column, row)) ground = std::max(ground, lake);
+            ground = std::max(ground, terrain.columnSurface(column, row));
+            const float u = 9000.0f + static_cast<float>(i);
+            const float bottomV = -under / Tomulo::Parcels::WallHeight;
+            vertices.push_back({{x, ground - under, z}, color, {u, bottomV}, glm::vec3(0.0f)});
+            vertices.push_back({{x, ground + Tomulo::Parcels::WallHeight, z}, color, {u, 1.0f}, glm::vec3(0.0f)});
+        }
+        for (int i = 0; i < segments; i++) {
+            const uint32_t a = static_cast<uint32_t>(i * 2);
+            for (uint32_t index : {a, a + 2, a + 1, a + 1, a + 2, a + 3}) indices.push_back(index);
+        }
+        ParcelWall wall;
+        wall.parcel = parcel.id;
+        wall.model = renderer->getAssets()->createDynamicModel(vertices, indices);
+        Tomulo::GameObject& object = scene->addObject("parcelwall:" + std::to_string(parcel.id), wall.model, material,
+                                                      Tomulo::Transform(glm::vec3(parcel.x, 0.0f, parcel.z), glm::vec3(0.0f), glm::vec3(1.0f)));
+        object.materialName = "textures/player_base.png";
+        object.solid = false;
+        object.transparent = true;
+        object.veil = true;
+        object.snap();
+        wall.objectId = object.id;
+        parcelWalls.push_back(wall);
+    }
+}
+
+} // namespace Tomulo

@@ -213,6 +213,24 @@ vec3 pointLight(vec3 world, vec3 normal) {
 }
 
 void main() {
+    // The wall around a land parcel (texture coordinate u marked above 8192, v from its foot to its top, see
+    // Application::rebuildParcelWalls): the owner's shirt colour, see-through and dim, fading out going up, close to the
+    // camera (walking through it) and into the fog. Slow bands drift up it.
+    if (fragTexCoord.x > 8192.0) {
+        float up = clamp(fragTexCoord.y, 0.0, 1.0);
+        float sunHeight = normalize(ubo.sun.xyz).y;
+        float day = dayFactor(sunHeight);
+        float bands = 0.82 + 0.18 * sin((fragWorld.y - ubo.water.x * 0.35) * 5.0);
+        float alpha = 0.55 * pow(1.0 - up, 0.85) * bands;
+        alpha *= smoothstep(0.4, 2.0, fragDistance) * (1.0 - smoothstep(fogStart, fogEnd, fragDistance));
+        alpha *= 1.0 - 0.6 * ubo.water.y;
+        if (alpha < 0.01) {
+            discard;
+        }
+        vec3 color = fragColor * mix(0.45, 1.0, day) * mix(1.0, 0.3, ubo.sun.w);
+        outColor = vec4(color, alpha);
+        return;
+    }
     // The ground (its texture coordinate is marked with an offset in v) is mapped from three sides by where a point is in
     // the world and blended by the way the surface faces: a steep wall keeps the texture's size instead of streaking.
     vec4 texel;

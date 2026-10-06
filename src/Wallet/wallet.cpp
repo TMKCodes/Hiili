@@ -63,6 +63,11 @@ struct HtnWallet::Core {
     std::string words;
     std::string lastError;
     std::string lastTxid;
+    // A signed parcel payment waiting for the server's word, and the coins the payment being sent spends.
+    std::string preparedJson;
+    std::string preparedTxid;
+    std::vector<std::pair<std::string, uint32_t>> preparedSpends;
+    std::vector<std::pair<std::string, uint32_t>> submittedSpends;
 
 #ifdef _WIN32
     HANDLE thread = nullptr;
@@ -343,6 +348,9 @@ void HtnWallet::lock() {
     core->coins.clear();
     core->known = false;
     core->shownBalance = 0;
+    core->preparedJson.clear();
+    core->preparedTxid.clear();
+    core->preparedSpends.clear();
     wipeText(core->words);
     core->releaseLock();
 }
@@ -368,8 +376,54 @@ std::string HtnWallet::send(const std::string& toAddress, const std::string& amo
     if (!Htn::signPayment(core->secret, core->coins, core->virtualDaa, toAddress, sendAll, amount, transaction, error)) return error;
     core->submitJson = transaction.json;
     core->lastTxid = transaction.txid;
+    core->submittedSpends.clear();
     return core->post(Core::JobSubmit);
 }
+
+std::string HtnWallet::signLink(const uint8_t challenge[32], const std::string& playerName, std::string& receive, std::string& change,
+                                uint8_t receiveSignature[64], uint8_t changeSignature[64]) {
+    if (!core->isUnlocked) return "the wallet is locked";
+    std::string error;
+    if (!Htn::signParcelLink(core->secret, challenge, playerName, receive, change, receiveSignature, changeSignature, error)) return error;
+    return std::string();
+}
+
+std::string HtnWallet::prepareParcelPayment(const std::string& address, uint64_t sompi, uint64_t minChange, std::string& txid, Net::ParcelTx& parts) {
+    if (!core->isUnlocked) return "the wallet is locked";
+    if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
+    if (!core->known) return "the balance is not known yet (refresh)";
+    Htn::SignedTransaction transaction;
+    std::string error;
+    if (!Htn::signParcelPayment(core->secret, core->coins, core->virtualDaa, address, sompi, minChange, transaction, parts, error)) return error;
+    core->preparedJson = transaction.json;
+    core->preparedTxid = transaction.txid;
+    core->preparedSpends.clear();
+    for (const Net::ParcelTx::Input& input : parts.inputs) {
+        core->preparedSpends.emplace_back(Htn::hexEncode(input.txid.data(), 32), input.index);
+    }
+    txid = transaction.txid;
+    return std::string();
+}
+
+std::string HtnWallet::submitPrepared() {
+    if (core->preparedJson.empty()) return "no payment is waiting";
+    if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
+    core->submitJson = core->preparedJson;
+    core->lastTxid = core->preparedTxid;
+    core->submittedSpends = core->preparedSpends;
+    core->preparedJson.clear();
+    core->preparedTxid.clear();
+    core->preparedSpends.clear();
+    return core->post(Core::JobSubmit);
+}
+
+void HtnWallet::discardPrepared() {
+    core->preparedJson.clear();
+    core->preparedTxid.clear();
+    core->preparedSpends.clear();
+}
+
+bool HtnWallet::hasPrepared() const { return !core->preparedJson.empty(); }
 
 HtnWallet::Event HtnWallet::tick() {
     if (core->phase.load(std::memory_order_acquire) != 2) return None;
@@ -390,6 +444,16 @@ HtnWallet::Event HtnWallet::tick() {
         core->lastError.clear();
     } else if (ok && job == Core::JobSubmit) {
         if (!core->resultTxid.empty()) core->lastTxid = core->resultTxid;
+        // Those coins are spent now: not offered again before the next refresh.
+        std::vector<Htn::Coin> left;
+        for (Htn::Coin& coin : core->coins) {
+            const std::string id = Htn::hexEncode(coin.txid, 32);
+            bool spent = false;
+            for (const auto& spend : core->submittedSpends) spent = spent || (spend.first == id && spend.second == coin.index);
+            if (!spent) left.push_back(coin);
+        }
+        core->coins.swap(left);
+        core->submittedSpends.clear();
     } else {
         core->resultAccount.wipe();
     }

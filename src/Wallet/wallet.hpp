@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "Net/parcelprotocol.hpp"
+
 namespace Tomulo {
 
 // The player's own Hoosat wallet. Keys stay in this process, in terraforge-wallet.json.
@@ -38,6 +40,18 @@ class HtnWallet {
         std::string startRefresh();
         // amountText is an HTN amount ("1.5") or "all".
         std::string send(const std::string& toAddress, const std::string& amountText);
+
+        // Land parcels (Server/parcelledger.hpp). Each returns empty when done, otherwise a short reason.
+        // Signs a server's link challenge with our receive and change keys (it proves those addresses are ours).
+        std::string signLink(const uint8_t challenge[32], const std::string& playerName, std::string& receive, std::string& change,
+                             uint8_t receiveSignature[64], uint8_t changeSignature[64]);
+        // Builds and signs a parcel payment (exactly sompi to address, at least minChange back to our change address) without
+        // sending it: the server checks the claim first. parts is what the transaction id covers.
+        std::string prepareParcelPayment(const std::string& address, uint64_t sompi, uint64_t minChange, std::string& txid, Net::ParcelTx& parts);
+        // Sends the prepared payment (a Sent or Failed event follows, as for send()), or forgets it.
+        std::string submitPrepared();
+        void discardPrepared();
+        bool hasPrepared() const;
 
         enum Event { None, Saved, Unlocked, Refreshed, Sent, Failed };
         // Call every frame, including while the menu is closed.

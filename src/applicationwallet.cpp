@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -111,6 +112,14 @@ std::vector<std::string> wrapTail(const std::string& text, size_t width, size_t 
     return lines;
 }
 
+std::string meters(float value) {
+    const long whole = std::lround(value);
+    if (std::fabs(value - static_cast<float>(whole)) < 0.01f) return std::to_string(whole);
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%.1f", static_cast<double>(value));
+    return buffer;
+}
+
 void splitHalf(const std::string& text, std::string& first, std::string& second) {
     if (text.size() <= 36) {
         first = text;
@@ -139,6 +148,7 @@ void Application::noteWallet(const std::string& text, bool error, bool toast) {
 void Application::walletTick() {
     const double now = glfwGetTime();
     const HtnWallet::Event event = htnWallet.tick();
+    parcelWalletEvent(event);
     if (event == HtnWallet::Failed) {
         noteWallet(htnWallet.status().empty() ? "the wallet could not finish" : htnWallet.status(), true, !walletQuietRefresh);
         walletQuietRefresh = false;
@@ -432,6 +442,86 @@ void Application::updateWalletMenu() {
             menuPage = 2;
         }
         label(0.0f, -0.62f, 0.028f, "ESC: BACK", true);
+    } else if (menuPage == 7) {
+        label(0.0f, 0.74f, 0.06f, "LAND PARCELS", true);
+        label(0.0f, 0.65f, 0.026f, "ONLY YOU DIG AND BUILD IN YOUR PARCEL. NOBODY FIGHTS THERE", true);
+        float y = 0.53f;
+        if (!parcelOfferKnown) {
+            label(0.0f, y, 0.032f, "WAITING FOR THE SERVER", true);
+            y -= 0.12f;
+        } else if (!parcelOffer.enabled) {
+            label(0.0f, y, 0.03f, parcelOffer.reason.empty() ? "PARCELS ARE NOT SOLD HERE" : parcelOffer.reason, true);
+            y -= 0.12f;
+        } else {
+            label(0.0f, y + 0.035f, 0.024f, Tomulo::Parcels::formatHtn(parcelOffer.sompiPerSquareMeter) + " HTN PER M2, PAID FROM THIS WALLET", true);
+            y -= 0.04f;
+            for (size_t i = 0; i < parcelOffer.tiers.size(); i++) {
+                const Net::ParcelTierInfo& tier = parcelOffer.tiers[i];
+                const std::string text = "RADIUS " + meters(tier.radius) + " M, " + std::to_string(std::lround(Tomulo::Parcels::area(tier.radius)))
+                                         + " M2: " + Tomulo::Parcels::formatHtn(tier.price) + " HTN";
+                if (button(0.0f, y, 1.45f, 0.095f, text, 0.032f)) {
+                    mouseActed = true;
+                    if (!htnWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
+                    else {
+                        parcelChoice = static_cast<int>(i);
+                        menuPage = 8;
+                    }
+                }
+                y -= 0.115f;
+            }
+            if (!htnWallet.unlocked()) {
+                label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
+                y -= 0.04f;
+            }
+        }
+        label(0.0f, y, 0.032f, ownedParcels.empty() ? "YOU OWN NO PARCEL YET" : "YOUR PARCELS", true);
+        y -= 0.1f;
+        size_t shown = 0;
+        for (const Net::OwnedParcel& parcel : ownedParcels) {
+            if (y < -0.36f) break;
+            const std::string size = "RADIUS " + meters(parcel.radius) + " M (" + std::to_string(std::lround(Tomulo::Parcels::area(parcel.radius))) + " M2)";
+            if (parcel.active) {
+                label(0.0f, y, 0.028f, size + " AT " + std::to_string(std::lround(parcel.x)) + ", " + std::to_string(std::lround(parcel.z)), true);
+            } else if (button(0.0f, y, 1.45f, 0.09f, "ACTIVATE HERE: " + size, 0.03f)) {
+                mouseActed = true;
+                activateParcel(parcel.id);
+            }
+            y -= 0.105f;
+            shown++;
+        }
+        if (shown < ownedParcels.size()) label(0.0f, y + 0.04f, 0.024f, "+" + std::to_string(ownedParcels.size() - shown) + " MORE", true);
+        if (button(0.0f, -0.48f, 0.5f, 0.08f, "BACK", 0.04f)) {
+            mouseActed = true;
+            menuPage = 2;
+        }
+        label(0.0f, -0.60f, 0.026f, "ESC: BACK", true);
+    } else if (menuPage == 8) {
+        if (parcelChoice < 0 || parcelChoice >= static_cast<int>(parcelOffer.tiers.size())) {
+            menuPage = 7;
+        } else {
+            const Net::ParcelTierInfo& tier = parcelOffer.tiers[static_cast<size_t>(parcelChoice)];
+            label(0.0f, 0.72f, 0.06f, "BUY A PARCEL", true);
+            label(0.0f, 0.56f, 0.04f, "RADIUS " + meters(tier.radius) + " M, " + std::to_string(std::lround(Tomulo::Parcels::area(tier.radius))) + " M2", true);
+            label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatHtn(tier.price) + " HTN", true);
+            label(0.0f, 0.30f, 0.028f, "PAID FROM THIS WALLET TO", true);
+            std::string first, second;
+            splitHalf(parcelOffer.address, first, second);
+            label(0.0f, 0.22f, 0.028f, first, true);
+            label(0.0f, 0.15f, 0.028f, second, true);
+            label(0.0f, 0.04f, 0.032f, htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() + " HTN" : "BALANCE ...", true);
+            label(0.0f, -0.06f, 0.024f, "YOURS WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP. THEN ACTIVATE IT", true);
+            label(0.0f, -0.12f, 0.024f, "WHERE YOU STAND. IT CAN'T BE MOVED AFTER THAT", true);
+            if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY", 0.05f)) {
+                mouseActed = true;
+                buyParcel(parcelChoice);
+                menuPage = 7;
+            }
+            if (button(0.38f, -0.28f, 0.6f, 0.1f, "CANCEL", 0.045f)) {
+                mouseActed = true;
+                menuPage = 7;
+            }
+            label(0.0f, -0.58f, 0.026f, "ESC: BACK", true);
+        }
     } else if (menuPage == 6) {
         label(0.0f, 0.72f, 0.06f, "SEND HTN", true);
         const std::string balance = htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() : "BALANCE ...";
@@ -498,6 +588,10 @@ void Application::updateWalletMenu() {
                     walletNextRefresh = now + 15.0;
                 }
             }
+            if (button(0.0f, -0.30f, 0.9f, 0.09f, "LAND PARCELS", 0.042f)) {
+                mouseActed = true;
+                menuPage = 7;
+            }
             if (button(0.38f, -0.18f, 0.55f, 0.09f, "LOCK", 0.045f)) {
                 mouseActed = true;
                 if (htnWallet.busy()) walletStatus = "still working";
@@ -516,6 +610,10 @@ void Application::updateWalletMenu() {
             if (button(0.0f, -0.02f, 0.7f, 0.1f, "UNLOCK", 0.05f)) {
                 mouseActed = true;
                 beginUnlock();
+            }
+            if (button(0.0f, -0.18f, 0.9f, 0.09f, "LAND PARCELS", 0.042f)) {
+                mouseActed = true;
+                menuPage = 7;
             }
         } else {
             if (button(0.0f, 0.22f, 0.9f, 0.11f, "CREATE WALLET", 0.05f)) {
@@ -539,15 +637,23 @@ void Application::updateWalletMenu() {
                 walletStatus.clear();
                 walletStatusError = false;
             }
+            if (button(0.0f, -0.14f, 0.9f, 0.09f, "LAND PARCELS", 0.042f)) {
+                mouseActed = true;
+                menuPage = 7;
+            }
         }
-        if (button(0.0f, -0.38f, 0.6f, 0.09f, "BACK", 0.045f)) {
+        if (button(0.0f, -0.44f, 0.6f, 0.09f, "BACK", 0.045f)) {
             mouseActed = true;
             wipeWalletEntry();
             menuPage = 0;
         }
         label(0.0f, -0.58f, 0.028f, "ESC: BACK TO THE MENU", true);
     }
-    if (!walletStatus.empty()) label(0.0f, -0.70f, 0.026f, walletStatus, true);
+    if (menuPage >= 7) {
+        if (!parcelStatus.empty()) label(0.0f, -0.70f, 0.026f, parcelStatus, true);
+    } else if (!walletStatus.empty()) {
+        label(0.0f, -0.70f, 0.026f, walletStatus, true);
+    }
 
     const bool twoFields = menuPage == 3 || menuPage == 5 || menuPage == 6;
     const bool enter = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
