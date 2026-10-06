@@ -526,7 +526,7 @@ namespace Tomulo {
             message.breath = r.u8();
             message.health = r.u8();
             message.event = r.u8();
-            return finish(r) && message.event <= 3;
+            return finish(r) && message.event <= 5;
         }
 
         std::vector<uint8_t> encode(const WeatherMessage& message) {

@@ -68,6 +68,9 @@ namespace Tomulo {
         // Is there ground (terrain or a box) within reach below the feet? For animation: whether a
         // body stands or is in the air.
         bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::vec3& feet, float reach = 0.12f);
+        // How far the ground would push a body standing at the feet out of it (material put onto the player): 0 if the body
+        // is free. Terrain only. applyInput moves a buried player out; the server hurts it by this distance.
+        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::vec3& feet);
         // Adds a player object (colored body) at the spawn point for the slot, on the terrain.
         Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot, const Tomulo::Terrain::Field* terrain);
         // Moves a player for one step on the terrain and turns its body to the input's look

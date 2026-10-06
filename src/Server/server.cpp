@@ -521,6 +521,14 @@ namespace {
                 Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders);
                 continue;
             }
+            // Material put onto the player (buried in the ground): hurt once, by how far it has to be pushed out.
+            {
+                const float shift = Tomulo::World::buriedDistance(terrain, object->transform.position);
+                if (shift > 0.15f && !player.buried) {
+                    player.crushDamage = std::min(0.8f, 0.1f + 0.25f * shift);
+                }
+                player.buried = shift > 0.15f;
+            }
             // One input per tick, exactly like the client predicted it. With nothing queued the
             // player waits (its client is behind or packets are late); a backlog is worked off
             // two inputs per tick.
@@ -789,13 +797,20 @@ namespace {
             }
             player.fallSpeed = 0.0f;
         }
+        bool crushed = false;
+        if (player.crushDamage > 0.0f) {
+            player.health = std::max(0.0f, player.health - player.crushDamage);
+            player.crushDamage = 0.0f;
+            hurt = true;
+            crushed = true;
+        }
         if (underwater && player.breath <= 0.0f) {
             player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
         } else if (!underwater && !hurt) {
             // Slowly better in the air.
             player.health = std::min(1.0f, player.health + deltaTime * 0.1f);
         }
-        uint8_t event = hurt ? 3 : 0;
+        uint8_t event = hurt ? (crushed ? 4 : 3) : 0;
         if (player.health <= 0.0f) {
             // Dead: back at the middle of the world (0, 0), with what the player carries.
             const glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
@@ -806,8 +821,8 @@ namespace {
             player.breath = 1.0f;
             player.health = 1.0f;
             player.fallSpeed = 0.0f;
-            event = fell ? 2 : 1;
-            std::cout << "[server] " << player.name << (fell ? " fell to death and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
+            event = crushed ? 5 : fell ? 2 : 1;
+            std::cout << "[server] " << player.name << (crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
         }
         const int breathByte = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
         const int healthByte = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);

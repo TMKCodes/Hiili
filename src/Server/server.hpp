@@ -97,6 +97,9 @@ namespace Tomulo {
                 float verticalSpeed = 0.0f;
                 // The fastest fall (m/s) since the feet left the ground, for the damage when they land.
                 float fallSpeed = 0.0f;
+                // Ground put onto the player (dirt, stone) pushes it out and hurts: set when it happens, taken by updateVitals.
+                bool buried = false;
+                float crushDamage = 0.0f;
                 // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
                 float breath = 1.0f;
                 float health = 1.0f;

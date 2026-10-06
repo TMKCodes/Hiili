@@ -231,6 +231,14 @@ namespace Tomulo {
             return !feetFree(world, feet - glm::vec3(0.0f, reach, 0.0f));
         }
 
+        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::vec3& feet) {
+            Obstacles world{terrain, {}};
+            if (bodyFree(world, feet, 0.0f)) {
+                return 0.0f;
+            }
+            return glm::length(nearestFree(world, feet) - feet);
+        }
+
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes) {
             applyInput(player.transform, verticalSpeed, input, deltaTime, terrain, boxes);
         }
