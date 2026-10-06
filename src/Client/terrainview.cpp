@@ -846,7 +846,16 @@ namespace Tomulo {
                 dirty.push_back(entry.first);
             }
         }
+        // Changed chunks first, within the same time budget as new ones. A join can mark hundreds
+        // dirty at once; building them all before the socket is serviced again drops the connection.
         for (int chunk : dirty) {
+            if (outOfTime()) {
+                break;
+            }
+            auto found = loaded.find(chunk);
+            if (found == loaded.end() || !found->second.dirty) {
+                continue;
+            }
             build(field, chunk, meshMs, uploadMs);
             built++;
         }

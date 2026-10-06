@@ -505,6 +505,13 @@ namespace Tomulo {
             for (uint32_t pieces : message.inventory.loot) {
                 w.u32(pieces);
             }
+            for (uint32_t count : message.inventory.tools) {
+                w.u32(count);
+            }
+            w.u32(message.inventory.table > 0 ? 1u : 0u);
+            for (uint32_t pieces : message.inventory.built) {
+                w.u32(pieces);
+            }
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, InventoryMessage& message) {
@@ -522,6 +529,13 @@ namespace Tomulo {
                 pieces = r.u32();
             }
             for (uint32_t& pieces : message.inventory.loot) {
+                pieces = r.u32();
+            }
+            for (uint32_t& count : message.inventory.tools) {
+                count = r.u32();
+            }
+            message.inventory.table = r.u32() > 0 ? 1u : 0u;
+            for (uint32_t& pieces : message.inventory.built) {
                 pieces = r.u32();
             }
             return finish(r);
@@ -544,7 +558,7 @@ namespace Tomulo {
                 TradeOffer entry;
                 entry.kind = r.u8();
                 entry.items = r.u32();
-                if (entry.kind == 0 || entry.kind >= Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) return false;
+                if (!Tomulo::Terrain::tradeable(entry.kind)) return false;
                 offer.push_back(entry);
             }
             return true;
@@ -645,6 +659,23 @@ namespace Tomulo {
             if (!expect(r, MessageType::LootRequest)) return false;
             message.target = r.u32();
             return finish(r) && message.target >= ChickenIdBase;
+        }
+
+        std::vector<uint8_t> encode(const CraftRequestMessage& message) {
+            Writer w = begin(MessageType::CraftRequest);
+            for (uint8_t kind : message.cells) {
+                w.u8(kind);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, CraftRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::CraftRequest)) return false;
+            for (uint8_t& kind : message.cells) {
+                kind = r.u8();
+                if (kind != 0 && !Tomulo::Crafting::validKind(kind)) return false;
+            }
+            return finish(r);
         }
 
         std::vector<uint8_t> encode(const SwingMessage& message) {

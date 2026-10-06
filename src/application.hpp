@@ -19,11 +19,13 @@
 #include "Game/world.hpp"
 #include "Game/building.hpp"
 #include "Game/items.hpp"
+#include "Game/crafting.hpp"
 #include "Net/netclient.hpp"
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
 #include "Client/digeffects.hpp"
 #include "Client/chickenview.hpp"
+#include "Wallet/wallet.hpp"
 
 namespace Tomulo {
     struct ApplicationConfig {
@@ -238,7 +240,8 @@ namespace Tomulo {
             uint32_t heldToolId = 0;
             uint32_t markerId = 0;
             bool inventoryOpen = false;
-            // The menu (Esc): resume, change the character, sound, quit. Page 0 is the menu, page 1 the character.
+            // The menu (Esc): resume, character, wallet, sound, quit.
+            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet.
             bool menuOpen = false;
             int menuPage = 0;
             int menuRow = 0;
@@ -247,9 +250,29 @@ namespace Tomulo {
             std::vector<uint32_t> menuQuadIds;
             std::vector<uint32_t> menuGlyphIds;
             void createMenu();
-            // Esc opens and closes it (and closes the inventory first, or goes back from the character page).
+            // Esc opens and closes it (and closes the inventory first, or steps back a page).
             void handleMenuKeys();
             void updateMenu();
+            // The player's own Hoosat wallet. Keys stay in this process.
+            HtnWallet htnWallet;
+            int walletField = 0;
+            std::string walletPassword;
+            std::string walletPassword2;
+            std::string walletWords;
+            std::string walletTo;
+            std::string walletAmount;
+            std::string walletStatus;
+            bool walletStatusError = false;
+            double walletBackspaceHeld = 0.0;
+            double walletBackspaceNext = 0.0;
+            double walletNextRefresh = 0.0;
+            // A balance refresh started by the timer. A failure of that one stays off the toast.
+            bool walletQuietRefresh = false;
+            std::vector<uint32_t> htnGlyphIds;
+            void updateWalletMenu();
+            void walletTick();
+            void wipeWalletEntry();
+            void noteWallet(const std::string& text, bool error, bool toast);
             // Trading with another player (the server keeps the state; see Net::TradeStateMessage). The window is open
             // while the trade is; what we offer is kept here too, so clicks show at once.
             struct TradeSlotObjects {
@@ -275,6 +298,25 @@ namespace Tomulo {
             double lastSwingAge = 10.0;
             void createTrade();
             void updateTrade();
+            // Crafting: E near a crafting table (a placed object, Crafting::TableAsset) opens a window of recipes; clicking a
+            // recipe asks the server to make it from the bag. It closes with E or Esc, or when we walk away from the table.
+            bool craftOpen = false;
+            // The inventory that arrives after a craft is "Crafted", not a torch picked back up.
+            bool craftAwaiting = false;
+            bool craftShown = false;
+            uint32_t craftPanelId = 0;
+            // What is in the cells of the grid (Crafting::Grid), and the kind of item picked below it to put in them (0: none).
+            Tomulo::Crafting::Grid craftGrid{};
+            uint8_t craftPick = 0;
+            std::vector<uint32_t> craftQuadIds;
+            std::vector<uint32_t> craftIconIds;
+            // Three digits of the count for each slot of what we carry, like the trade window.
+            std::vector<uint32_t> craftDigitIds;
+            std::vector<uint32_t> craftGlyphIds;
+            void createCraft();
+            void updateCraft();
+            // Network id of the crafting table nearest to our player within Crafting::TableReach, 0 if there is none.
+            uint32_t tableNear();
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
             void applyTradeState(const Net::TradeStateMessage& state);
@@ -289,22 +331,34 @@ namespace Tomulo {
             // What each slot of the inventory holds, and the stack picked up with the mouse (like in Minecraft). The counts
             // of materials follow what the server says we carry (syncBag); tools can be moved between the bag and the hotbar.
             struct BagCell {
-                // 0 empty, 1 tool (tool = item id), 2 material (material), 3 wood
+                // 0 empty, 1 tool (tool = item id; the bucket), 2 material (material), 3 wood,
+                // 4 loot, 5 a tool item (shovel, pickaxe or axe), 6 the one crafting table,
+                // 7 a crafted wood piece (material = Terrain::woodPieceItem).
                 uint8_t type = 0;
                 std::string tool;
                 uint8_t material = 0;
                 uint32_t count = 0;
             };
             std::vector<BagCell> bagCells;
-            // Stacks of material in hotbar slots (the slot's tool is then the empty hand).
+            // Stacks in hotbar slots (material, wood, loot, a tool or the crafting table). The slot's tool is then the empty hand.
             std::vector<BagCell> barCells;
             // The server told us what we carry (the layout is loaded then), and the layout changed since it was saved.
             bool inventoryReceived = false;
             bool bagDirty = false;
+            // The bag file already had a place for the tools or the crafting table, so a new character's layout is not applied.
+            bool bagHadGear = false;
             bool wasInventoryOpen = false;
             void loadBag();
+            // A new character: the crafting table, shovel, pickaxe and axe go on hotbar slots 2, 6, 7 and 8 when those are empty hands.
+            void layStarterBar();
             // The material of the stack selected on the hotbar (what right click and G put down), 0 if the slot is not one.
             uint8_t placingMaterial() const;
+            // What the selected slot places as an object: a placeable item, or a stack of torches, crates or pillars. Null for none.
+            const Tomulo::Building::Asset* placeableAsset(const Tomulo::Items::Item& item) const;
+            // The item the selected slot acts as: a tool stack or the crafting table on the hotbar, otherwise the slot's tool.
+            const Tomulo::Items::Item& heldItem() const;
+            // Pieces the player has of what an asset costs besides wood (true if there are enough).
+            bool hasLootFor(const Tomulo::Building::Asset& asset) const;
             void saveBag() const;
             BagCell heldCell;
             uint32_t heldIconId = 0;
@@ -360,7 +414,7 @@ namespace Tomulo {
             void bindRenderResources(Tomulo::GameObject& object);
             // Model for a name: "primitive:player", "primitive:hud_quad", "primitive:digit_N",
             // "primitive:glyph_N" (HUD font),
-            // "primitive:hand", "primitive:hammer", "primitive:shovel", "primitive:pickaxe" or an OBJ
+            // "primitive:hand", "primitive:shovel", "primitive:pickaxe", "primitive:axe" or an OBJ
             // file path.
             Tomulo::Model* resolveModel(const std::string& name);
             void cleanup();

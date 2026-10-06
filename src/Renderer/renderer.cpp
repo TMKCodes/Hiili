@@ -1,7 +1,40 @@
 #include "renderer.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/quaternion.hpp>
 
 namespace Tomulo {
+    namespace {
+        void gatherPointLights(Tomulo::Scene& scene, const glm::vec3& camera, float time, UniformBuffers::UniformBufferObject& ubo) {
+            struct Candidate {
+                float distance;
+                glm::vec4 pos;
+                glm::vec4 color;
+            };
+            std::vector<Candidate> found;
+            for (const Tomulo::GameObject& object : scene.getObjects()) {
+                if (object.overlay || object.lightRadius <= 0.0f) {
+                    continue;
+                }
+                const glm::vec3 pos = object.transform.position + glm::mat3_cast(object.transform.orientation()) * object.lightOffset;
+                const float distance = glm::distance(pos, camera);
+                if (distance > object.lightRadius + 48.0f) {
+                    continue;
+                }
+                const float phase = pos.x * 0.37f + pos.z * 0.21f;
+                const float flick = 0.86f + 0.14f * std::sin(time * 11.0f + phase);
+                found.push_back({distance, glm::vec4(pos, object.lightRadius), glm::vec4(object.lightColor * flick, 0.0f)});
+            }
+            std::sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
+            const int count = std::min(static_cast<int>(found.size()), UniformBuffers::UniformBufferObject::MaxPointLights);
+            ubo.pointCount = glm::vec4(static_cast<float>(count), 0.0f, 0.0f, 0.0f);
+            for (int i = 0; i < count; i++) {
+                ubo.pointPos[i] = found[i].pos;
+                ubo.pointColor[i] = found[i].color;
+            }
+        }
+    }
     Renderer::Renderer(int height, int width, std::string name, bool fullscreen) {
         window = new Tomulo::Window(height, width, name, fullscreen);
         createInstance();
@@ -178,6 +211,7 @@ namespace Tomulo {
         ubo.sun = sun;
         ubo.camera = glm::vec4(camera.getPosition(), 0.0f);
         ubo.water = waterState;
+        gatherPointLights(scene, camera.getPosition(), waterState.x, ubo);
         // The shadow map covers the area around the point 30 m in front of the camera, lit by the sun by day and
         // by the moon (opposite to it) by night.
         glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));

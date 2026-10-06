@@ -1,5 +1,9 @@
 #include "primitives.hpp"
 
+#include <algorithm>
+
+#include "Terrain/terrain.hpp"
+
 namespace Tomulo {
     void Primitives::plane(float size, float uvRepeat, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         float h = size * 0.5f;
@@ -16,7 +20,7 @@ namespace Tomulo {
     }
     // Adds an axis-aligned box. Each face is counter clockwise seen from outside. faceUV is the
     // (u0, v0, u1, v1) rectangle for the +X face (v down); all other faces use a small area around uv.
-    static void addBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr, float spread = 0.1f, glm::vec3 tint = glm::vec3(1.0f)) {
+    static void addBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr, float spread = 0.1f, glm::vec3 tint = glm::vec3(1.0f), int mappedFace = 0) {
         struct Face { glm::vec3 normal, right, up; };
         // right x up = normal, so the corners below wind counter clockwise seen from outside.
         const Face faces[6] = {
@@ -38,7 +42,7 @@ namespace Tomulo {
             // coordinate derivatives break anisotropic filtering on some drivers.
             const float e = spread;
             glm::vec2 bl = uv + glm::vec2(-e, e), br = uv + glm::vec2(e, e), tr = uv + glm::vec2(e, -e), tl = uv + glm::vec2(-e, -e);
-            if (f == 0 && faceUV != nullptr) {
+            if (faceUV != nullptr && f == mappedFace) {
                 bl = {faceUV->x, faceUV->w};
                 br = {faceUV->z, faceUV->w};
                 tr = {faceUV->z, faceUV->y};
@@ -376,6 +380,62 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 0.052f, 0.0f}, {0.15f, 0.026f, 0.11f}, white, nullptr, spread, mid);
         addBox(vertices, indices, {0.0f, -0.02f, 0.105f}, {0.2f, 0.12f, 0.016f}, white, nullptr, spread, dark);
     }
+    void Primitives::brick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 red(0.70f, 0.30f, 0.20f), redDark(0.60f, 0.24f, 0.16f);
+        // Three fired bricks stacked like a wall: two side by side below, one across the middle on top.
+        addBox(vertices, indices, {-0.065f, -0.06f, 0.0f}, {0.12f, 0.07f, 0.2f}, white, nullptr, spread, red);
+        addBox(vertices, indices, {0.065f, -0.06f, 0.0f}, {0.12f, 0.07f, 0.2f}, white, nullptr, spread, redDark);
+        addBox(vertices, indices, {0.0f, 0.012f, 0.0f}, {0.25f, 0.07f, 0.12f}, white, nullptr, spread, red);
+        // The holes on top.
+        addBox(vertices, indices, {-0.05f, 0.05f, 0.0f}, {0.06f, 0.008f, 0.05f}, white, nullptr, spread, redDark);
+        addBox(vertices, indices, {0.05f, 0.05f, 0.0f}, {0.06f, 0.008f, 0.05f}, white, nullptr, spread, redDark);
+    }
+    void Primitives::glass(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 pane(0.70f, 0.88f, 0.94f), edge(0.50f, 0.74f, 0.80f), shine(0.95f, 0.99f, 1.0f);
+        // A pane standing upright with a greener edge, and two bright streaks across it.
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.26f, 0.32f, 0.026f}, white, nullptr, spread, edge);
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.23f, 0.29f, 0.03f}, white, nullptr, spread, pane);
+        addBox(vertices, indices, {-0.04f, 0.04f, 0.0f}, {0.025f, 0.15f, 0.032f}, white, nullptr, spread, shine);
+        addBox(vertices, indices, {0.01f, -0.02f, 0.0f}, {0.015f, 0.10f, 0.032f}, white, nullptr, spread, shine);
+    }
+    void Primitives::ingot(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int metal) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // Iron, copper, gold.
+        const glm::vec3 tints[3] = {glm::vec3(0.68f, 0.70f, 0.74f), glm::vec3(0.86f, 0.50f, 0.32f), glm::vec3(0.96f, 0.80f, 0.28f)};
+        const glm::vec3 base = tints[metal < 0 ? 0 : metal > 2 ? 2 : metal];
+        const glm::vec3 top = base * 1.12f;
+        // Two bars, one on the other and turned a little: a wide foot, a narrower, brighter top.
+        for (int i = 0; i < 2; i++) {
+            const float y = -0.04f + 0.09f * static_cast<float>(i);
+            const float shift = i == 0 ? 0.0f : 0.03f;
+            addBox(vertices, indices, {shift, y, 0.0f}, {0.30f, 0.05f, 0.13f}, white, nullptr, spread, base);
+            addBox(vertices, indices, {shift, y + 0.04f, 0.0f}, {0.24f, 0.03f, 0.09f}, white, nullptr, spread, top);
+        }
+    }
+    void Primitives::torch(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // A wooden stick, a head of coal at the top and a flame of three blocks, narrowing upwards.
+        addBox(vertices, indices, {0.0f, -0.05f, 0.0f}, {0.04f, 0.26f, 0.04f}, white, nullptr, spread, glm::vec3(0.62f, 0.44f, 0.24f));
+        addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.07f, 0.06f, 0.07f}, white, nullptr, spread, glm::vec3(0.16f, 0.15f, 0.15f));
+        // Red in (1.42, 1.5) marks the flame for shader.frag (leaves stay at or under 1.4). Green and blue are the colour.
+        addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.07f, 0.05f, 0.07f}, white, nullptr, spread, glm::vec3(1.46f, 0.55f, 0.12f));
+        addBox(vertices, indices, {0.0f, 0.19f, 0.0f}, {0.05f, 0.05f, 0.05f}, white, nullptr, spread, glm::vec3(1.46f, 0.78f, 0.20f));
+        addBox(vertices, indices, {0.0f, 0.225f, 0.0f}, {0.025f, 0.04f, 0.025f}, white, nullptr, spread, glm::vec3(1.46f, 0.95f, 0.60f));
+    }
     void Primitives::axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -397,6 +457,157 @@ namespace Tomulo {
             addBox(vertices, indices, {0.075f * side, 0.142f, 0.0f}, {0.09f, 0.036f, 0.036f}, MetalUV);
             addBox(vertices, indices, {0.135f * side, 0.125f, 0.0f}, {0.045f, 0.026f, 0.026f}, MetalUV);
             addBox(vertices, indices, {0.162f * side, 0.108f, 0.0f}, {0.02f, 0.018f, 0.018f}, MetalUV);
+        }
+    }
+    void Primitives::craftingTable(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 wood(0.32f, 0.5f);
+        const glm::vec2 steel(0.88f, 0.45f);
+        const float spread = 0.07f;
+        const glm::vec3 topTint(1.02f, 0.98f, 0.92f);
+        const glm::vec3 oak(0.90f, 0.84f, 0.76f);
+        const glm::vec3 leg(0.76f, 0.66f, 0.54f);
+        const glm::vec4 topUV(0.02f, 0.06f, 0.72f, 0.94f);
+        auto box = [&](glm::vec3 center, glm::vec3 size, glm::vec2 uv, glm::vec3 tint, const glm::vec4* face = nullptr, int mapped = 0) {
+            addBox(vertices, indices, center, size, uv, face, spread, tint, mapped);
+        };
+        // Thick top, flush with the top of the box. The picture of the planks covers the work surface.
+        box({0.0f, 0.461f, 0.0f}, {1.0f, 0.078f, 1.0f}, wood, topTint, &topUV, 4);
+        // Apron under the top, then four legs that meet it.
+        box({0.0f, 0.40f, 0.0f}, {0.92f, 0.044f, 0.86f}, wood, oak);
+        const float legX = 0.415f;
+        const float legZ = 0.358f;
+        for (float sideX : {-1.0f, 1.0f}) {
+            for (float sideZ : {-1.0f, 1.0f}) {
+                box({sideX * legX, -0.039f, sideZ * legZ}, {0.07f, 0.922f, 0.117f}, wood, leg);
+            }
+        }
+        // Stretchers and a shelf that sits on them.
+        box({0.0f, -0.311f, legZ}, {0.74f, 0.05f, 0.07f}, wood, oak);
+        box({0.0f, -0.311f, -legZ}, {0.74f, 0.05f, 0.07f}, wood, oak);
+        box({legX, -0.311f, 0.0f}, {0.05f, 0.05f, 0.55f}, wood, oak);
+        box({-legX, -0.311f, 0.0f}, {0.05f, 0.05f, 0.55f}, wood, oak);
+        box({0.0f, -0.274f, 0.0f}, {0.80f, 0.032f, 0.68f}, wood, topTint);
+        // A rail along the back, a hammer on the left, and a vise at the front right corner.
+        box({0.0f, 0.533f, -0.46f}, {0.86f, 0.067f, 0.07f}, wood, oak);
+        box({-0.10f, 0.520f, -0.02f}, {0.32f, 0.030f, 0.055f}, wood, glm::vec3(0.86f, 0.72f, 0.56f));
+        box({-0.28f, 0.534f, -0.02f}, {0.08f, 0.052f, 0.11f}, steel, glm::vec3(0.96f, 0.97f, 1.0f));
+        box({0.36f, 0.558f, 0.22f}, {0.16f, 0.11f, 0.20f}, steel, glm::vec3(0.90f, 0.92f, 0.96f));
+        box({0.46f, 0.548f, 0.22f}, {0.04f, 0.15f, 0.16f}, steel, glm::vec3(0.98f, 1.0f, 1.04f));
+        box({0.22f, 0.540f, 0.22f}, {0.18f, 0.036f, 0.048f}, steel, glm::vec3(0.78f, 0.80f, 0.84f));
+        box({0.11f, 0.540f, 0.22f}, {0.04f, 0.11f, 0.042f}, steel, glm::vec3(0.70f, 0.72f, 0.76f));
+    }
+
+    // A box whose every face shows the wood picture, repeating about once per unit of the mesh.
+    static void addWoodBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size) {
+        struct Face { glm::vec3 normal, right, up; };
+        const Face faces[6] = {
+            {{ 1, 0, 0}, { 0, 0, -1}, {0, 1, 0}},
+            {{-1, 0, 0}, { 0, 0,  1}, {0, 1, 0}},
+            {{ 0, 0, 1}, { 1, 0,  0}, {0, 1, 0}},
+            {{ 0, 0,-1}, {-1, 0,  0}, {0, 1, 0}},
+            {{ 0, 1, 0}, { 1, 0,  0}, {0, 0, -1}},
+            {{ 0,-1, 0}, { 1, 0,  0}, {0, 0,  1}},
+        };
+        const glm::vec3 half = size * 0.5f;
+        const glm::vec3 tint(1.0f);
+        for (int f = 0; f < 6; f++) {
+            const Face& face = faces[f];
+            const glm::vec3 n = face.normal * glm::dot(glm::abs(face.normal), half);
+            const glm::vec3 r = face.right * glm::dot(glm::abs(face.right), half);
+            const glm::vec3 u = face.up * glm::dot(glm::abs(face.up), half);
+            const float ru = std::max(0.35f, glm::dot(glm::abs(face.right), size));
+            const float uu = std::max(0.35f, glm::dot(glm::abs(face.up), size));
+            const glm::vec2 bl(0.0f, uu), br(ru, uu), tr(ru, 0.0f), tl(0.0f, 0.0f);
+            const uint32_t base = static_cast<uint32_t>(vertices.size());
+            vertices.push_back({center + n - r - u, tint, bl, face.normal});
+            vertices.push_back({center + n + r - u, tint, br, face.normal});
+            vertices.push_back({center + n + r + u, tint, tr, face.normal});
+            vertices.push_back({center + n - r + u, tint, tl, face.normal});
+            for (uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u}) {
+                indices.push_back(base + index);
+            }
+        }
+    }
+
+    void Primitives::woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        auto box = [&](glm::vec3 center, glm::vec3 size) {
+            addWoodBox(vertices, indices, center, size);
+        };
+        switch (form) {
+            case Tomulo::Terrain::PiecePlank:
+                for (int i = 0; i < 3; i++) {
+                    box({-0.33f + 0.33f * static_cast<float>(i), 0.0f, 0.0f}, {0.30f, 0.9f, 1.0f});
+                }
+                break;
+            case Tomulo::Terrain::PieceBeam:
+                box({0.0f, 0.0f, 0.0f}, {1.0f, 0.7f, 0.7f});
+                box({-0.38f, 0.0f, 0.0f}, {0.08f, 0.86f, 0.86f});
+                box({0.38f, 0.0f, 0.0f}, {0.08f, 0.86f, 0.86f});
+                break;
+            case Tomulo::Terrain::PieceWall:
+                for (int i = 0; i < 4; i++) {
+                    box({-0.375f + 0.25f * static_cast<float>(i), 0.0f, 0.0f}, {0.22f, 1.0f, 0.85f});
+                }
+                break;
+            case Tomulo::Terrain::PieceStairs:
+                for (int i = 0; i < 3; i++) {
+                    const float z0 = -0.5f + static_cast<float>(i) / 3.0f;
+                    const float top = -0.5f + static_cast<float>(i + 1) / 3.0f;
+                    box({0.0f, (top - 0.5f) * 0.5f, (z0 + z0 + 1.0f / 3.0f) * 0.5f}, {1.0f, top + 0.5f, 1.0f / 3.0f});
+                }
+                break;
+            case Tomulo::Terrain::PieceFence:
+                for (float side : {-1.0f, 1.0f}) {
+                    box({side * 0.38f, 0.0f, 0.0f}, {0.16f, 1.0f, 0.7f});
+                }
+                box({0.0f, 0.22f, 0.0f}, {0.76f, 0.12f, 0.42f});
+                box({0.0f, -0.22f, 0.0f}, {0.76f, 0.12f, 0.42f});
+                break;
+            case Tomulo::Terrain::PieceDoor:
+                box({-0.42f, 0.0f, 0.0f}, {0.14f, 1.0f, 0.7f});
+                box({0.42f, 0.0f, 0.0f}, {0.14f, 1.0f, 0.7f});
+                box({0.0f, 0.44f, 0.0f}, {0.72f, 0.12f, 0.7f});
+                box({0.0f, -0.44f, 0.0f}, {0.72f, 0.12f, 0.7f});
+                box({0.0f, 0.0f, 0.0f}, {0.72f, 0.1f, 0.55f});
+                box({0.0f, 0.22f, 0.02f}, {0.62f, 0.32f, 0.4f});
+                box({0.0f, -0.22f, 0.02f}, {0.62f, 0.32f, 0.4f});
+                break;
+            case Tomulo::Terrain::PieceShelf:
+                box({0.0f, 0.36f, 0.05f}, {1.0f, 0.08f, 0.9f});
+                box({0.0f, -0.12f, 0.0f}, {0.92f, 0.08f, 0.75f});
+                box({-0.42f, 0.05f, 0.0f}, {0.08f, 0.85f, 0.7f});
+                box({0.42f, 0.05f, 0.0f}, {0.08f, 0.85f, 0.7f});
+                break;
+            case Tomulo::Terrain::PieceStool:
+                box({0.0f, 0.32f, 0.0f}, {0.9f, 0.14f, 0.9f});
+                for (float sideX : {-1.0f, 1.0f}) {
+                    for (float sideZ : {-1.0f, 1.0f}) {
+                        box({sideX * 0.32f, -0.12f, sideZ * 0.32f}, {0.12f, 0.74f, 0.12f});
+                    }
+                }
+                break;
+            case Tomulo::Terrain::PieceCrate:
+                box({0.0f, -0.42f, 0.0f}, {0.92f, 0.1f, 0.92f});
+                box({0.0f, 0.4f, 0.0f}, {0.96f, 0.12f, 0.96f});
+                for (float side : {-1.0f, 1.0f}) {
+                    box({side * 0.4f, 0.0f, 0.0f}, {0.08f, 0.72f, 0.84f});
+                    box({0.0f, 0.0f, side * 0.4f}, {0.84f, 0.72f, 0.08f});
+                    box({side * 0.42f, 0.0f, 0.42f}, {0.12f, 0.9f, 0.12f});
+                    box({side * 0.42f, 0.0f, -0.42f}, {0.12f, 0.9f, 0.12f});
+                }
+                break;
+            case Tomulo::Terrain::PiecePillar:
+                box({0.0f, -0.42f, 0.0f}, {0.95f, 0.16f, 0.95f});
+                box({0.0f, 0.42f, 0.0f}, {0.85f, 0.16f, 0.85f});
+                box({0.0f, 0.0f, 0.0f}, {0.42f, 0.7f, 0.42f});
+                break;
+            default:
+                box({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f});
+                break;
         }
     }
 }

@@ -27,6 +27,12 @@ namespace Tomulo {
                 glm::vec4 camera;
                 // x: time in seconds (the waves), y: 1 when the camera is under water, z: how hard it rains (0 to 1).
                 glm::vec4 water;
+                // x: how many point lights (torches) follow. The same block as shaders/shader.frag.
+                glm::vec4 pointCount = glm::vec4(0.0f);
+                // xyz: world position, w: radius in meters. pointColor is rgb.
+                static constexpr int MaxPointLights = 16;
+                glm::vec4 pointPos[MaxPointLights] = {};
+                glm::vec4 pointColor[MaxPointLights] = {};
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);

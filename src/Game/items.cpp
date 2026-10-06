@@ -5,10 +5,7 @@ namespace Tomulo {
         const std::vector<Item>& catalog() {
             static const std::vector<Item> items = {
                 {"hand", "Empty hand", Kind::Hand, ""},
-                {"crate", "Crate", Kind::Placeable, "crate"},
-                {"tomulo_cube", "Tomulo cube", Kind::Placeable, "tomulo_cube"},
-                {"pillar", "Pillar", Kind::Placeable, "pillar"},
-                {"hammer", "Hammer", Kind::Hammer, ""},
+                {"crafting_table", "Crafting table", Kind::Placeable, "crafting_table"},
                 {"shovel", "Shovel", Kind::Shovel, ""},
                 {"pickaxe", "Pickaxe", Kind::Pickaxe, ""},
                 {"axe", "Axe", Kind::Axe, ""},
@@ -26,12 +23,12 @@ namespace Tomulo {
             return nullptr;
         }
 
-        bool removesWithLeftClick(const Item& item) {
-            return item.kind == Kind::Hammer;
+        bool removesWithLeftClick(const Item&) {
+            return false;
         }
 
         bool removesWithRightClick(const Item& item) {
-            return item.kind == Kind::Hand || item.kind == Kind::Hammer;
+            return item.kind == Kind::Hand;
         }
 
         bool digs(const Item& item) {
@@ -47,7 +44,7 @@ namespace Tomulo {
         }
 
         std::vector<std::string> Hotbar::defaultLoadout() {
-            return {"hand", "crate", "tomulo_cube", "pillar", "hammer", "shovel", "pickaxe", "axe", "bucket"};
+            return {"hand", "hand", "hand", "hand", "hand", "hand", "hand", "hand", "bucket"};
         }
 
         void Hotbar::setSlots(const std::vector<std::string>& itemIds) {

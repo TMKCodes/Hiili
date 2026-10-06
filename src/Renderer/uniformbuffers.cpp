@@ -1,6 +1,10 @@
 #include "uniformbuffers.hpp"
 
+#include <cstddef>
+
 namespace Tomulo {
+    static_assert(offsetof(UniformBuffers::UniformBufferObject, pointCount) == 240, "point lights must follow the shader block");
+    static_assert(sizeof(UniformBuffers::UniformBufferObject) == 768, "uniform block size must match shader.frag");
     UniformBuffers::UniformBuffers(Tomulo::Device* device) : device{device} {
         VkDeviceSize bufferSize = sizeof(UniformBufferObject);
         uniformBuffers.resize(MAX_FRAMES_IN_FLIGHT);

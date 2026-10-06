@@ -10,19 +10,20 @@ namespace Tomulo {
     // the server can use the same definitions (e.g. to check held items once inventories exist).
     namespace Items {
         enum class Kind {
-            // Empty hand: right click picks a placed object back up (removes it).
+            // Empty hand: right click picks a placed object back up (removes it). Wooden pieces are cut with the axe.
             Hand,
             // A building piece: shows a preview where you aim, left click places it.
+            // The crafting table is one of these, and the player starts with one. Planks, beams, walls and the
+            // other wooden pieces are stacks made at that table, one kind for each wood.
             Placeable,
-            // Hammer: left or right click knocks down (removes) a placed object.
-            Hammer,
             // Shovel: left button digs soil and clay (hold to keep digging), a right click puts
-            // soil (or clay) from your bag back.
+            // soil (or clay) from your bag back. An item, so it can be traded.
             Shovel,
             // Pickaxe: left button breaks rock into stone (and clay), a right click sets stone.
             Pickaxe,
-            // Axe: left click chops the tree you aim at (four hits fell it) and gives wood, which the
-            // wooden building pieces cost.
+            // Axe: left click chops the tree you aim at (four hits fell it) and gives wood. Aimed at a
+            // wooden piece (a crate, a pillar, a plank, a wall or a crafting table), the same click chops it: four hits
+            // when someone else placed it, one when you did. An item, so it can be traded.
             Axe,
             // Bucket: left button scoops water (a lake or poured water), a right click pours it, G pours a lot.
             Bucket,
@@ -42,6 +43,7 @@ namespace Tomulo {
         // Null if no item has the id.
         const Item* find(const std::string& id);
         // Whether the item removes the placed object you aim at with this mouse button.
+        // Nothing removes with the left button any more (the axe cuts wood pieces in its own path).
         bool removesWithLeftClick(const Item& item);
         bool removesWithRightClick(const Item& item);
         // Shovel, pickaxe and bucket work the terrain (the bucket only its water).
@@ -55,7 +57,8 @@ namespace Tomulo {
                 static constexpr size_t MaxSlots = 9;
                 // Starts with the default loadout (defaultLoadout).
                 Hotbar();
-                // Empty hand, crate, tomulo cube, pillar, hammer, shovel, pickaxe, axe, bucket.
+                // Empty hands and the bucket. The crafting table, shovel, pickaxe and axe are items the server gives,
+                // and the client lays them on the hotbar the first time (see Application::loadBag).
                 static std::vector<std::string> defaultLoadout();
                 // Replaces the slots with these item ids; unknown ids become empty hands. At most MaxSlots.
                 void setSlots(const std::vector<std::string>& itemIds);

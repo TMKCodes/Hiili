@@ -58,5 +58,17 @@ namespace Tomulo {
             // What a cow drops: a raw steak with a bone and a rim of fat, and a folded piece of leather.
             static void steak(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void leather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // What is made at a crafting table, drawn the same way: a stack of bricks, a pane of glass, two bars of a metal
+            // (0 iron, 1 copper, 2 gold) and a torch.
+            static void brick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void glass(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void ingot(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int metal);
+            static void torch(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A workbench filling the unit cube: a thick top, legs, a shelf and a vise. The asset scales it by
+            // (1, 0.9, 0.6), so the depth of each piece is already fatter here and comes out square.
+            // UVs expect textures/crafting_table.png: oak planks on the left, brushed steel on the right.
+            static void craftingTable(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A crafted wooden piece fitted to the unit cube. form is Terrain::WoodPiece. The texture is that wood's picture.
+            static void woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
     };
 }

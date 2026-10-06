@@ -12,6 +12,10 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 camera;
     // x: time, y: under water (shader.frag).
     vec4 water;
+    // x: how many point lights follow (shader.frag). Kept in this block so both stages match.
+    vec4 pointCount;
+    vec4 pointPos[16];
+    vec4 pointColor[16];
 } ubo;
 
 // Per-object matrices.
@@ -32,6 +36,8 @@ layout(location = 3) out float fragDistance;
 layout(location = 4) out vec3 fragDirection;
 layout(location = 5) out vec4 fragShadow;
 layout(location = 6) out vec3 fragWorld;
+// 1 for the HUD and the menus (they must not pick up torch light).
+layout(location = 7) out float fragOverlay;
 
 
 void main() {
@@ -62,11 +68,19 @@ void main() {
         fragTexCoord = inTexCoord;
         fragNormal = vec3(0.0);
         fragShadow = vec4(0.0);
+        fragOverlay = 0.0;
         return;
     }
     vec4 worldPosition = push.model * vec4(inPosition, 1.0);
+    // The HUD and the menus (marked by the corner of the normal matrix, see CommandBuffers::record) are placed relative to the
+    // camera: far from the origin a world position is only exact to a millimeter, and the letters are a few millimeters wide.
+    bool relative = push.normalMatrix[3][3] > 1.5;
+    fragOverlay = relative ? 1.0 : 0.0;
+    vec4 viewPosition = relative ? vec4(mat3(ubo.view) * worldPosition.xyz, 1.0) : ubo.view * worldPosition;
+    if (relative) {
+        worldPosition.xyz += ubo.camera.xyz;
+    }
     fragWorld = worldPosition.xyz;
-    vec4 viewPosition = ubo.view * worldPosition;
     gl_Position = ubo.proj * viewPosition;
     fragDistance = length(viewPosition.xyz);
     // The sky dome is a unit sphere: its position is the direction of the sky there.

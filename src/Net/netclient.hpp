@@ -82,6 +82,9 @@ namespace Tomulo {
             void sendAttack(uint32_t target, uint8_t weapon);
             // Takes what a dead chicken dropped (it must be within Net::LootReach).
             void sendLoot(uint32_t chicken);
+            // Crafts what the items in the cells of the crafting grid make (see Crafting::Grid) from our bag; the server wants a
+            // crafting table within reach. Answered with an Inventory event, or a Rejected one.
+            void sendCraft(const Tomulo::Crafting::Grid& cells);
             // The chickens near us, as of the latest Chickens message (replaced as a whole each time).
             const std::vector<Net::ChickenEntry>& getChickens() const;
             // Tells the server what our hand holds (Items::Kind), which it shows to everyone.

@@ -79,6 +79,34 @@ namespace Tomulo {
                 int64_t t = (value - lo) * 1024 / (hi - lo);
                 return t * t * (3 * 1024 - 2 * t) / (1024 * 1024);
             }
+            // The ramps above step in 1024ths. A threshold (where clay starts, where a river runs) can live with
+            // that. A height cannot: a ridge a kilometre and a half across only moves one step every couple of
+            // metres, and each step of a mountain is about a tenth of a metre, so several steps land at once and
+            // the ground walks up the hill in shelves. These two keep 64 times the fraction. The height divides
+            // it back out, so a shelf becomes the slope it was standing in for.
+            constexpr int64_t HeightScale = 64;
+            constexpr int64_t HeightUnit = 1024 * HeightScale;
+            int64_t smoothRampFine(int64_t value, int64_t lo, int64_t hi) {
+                if (value <= lo) return 0;
+                if (value >= hi) return HeightUnit;
+                int64_t t = (value - lo) * HeightUnit / (hi - lo);
+                return t * t * (3 * HeightUnit - 2 * t) / (HeightUnit * HeightUnit);
+            }
+            int64_t valueNoiseFine(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
+                int32_t cx = floorDiv(xMm, cellMm);
+                int32_t cz = floorDiv(zMm, cellMm);
+                int64_t fx = static_cast<int64_t>(xMm - cx * cellMm) * HeightUnit / cellMm;
+                int64_t fz = static_cast<int64_t>(zMm - cz * cellMm) * HeightUnit / cellMm;
+                int64_t sx = fx * fx * (3 * HeightUnit - 2 * fx) / (HeightUnit * HeightUnit);
+                int64_t sz = fz * fz * (3 * HeightUnit - 2 * fz) / (HeightUnit * HeightUnit);
+                int64_t v00 = static_cast<int64_t>(hash(cx, cz, seed) % 1001) * HeightScale;
+                int64_t v10 = static_cast<int64_t>(hash(cx + 1, cz, seed) % 1001) * HeightScale;
+                int64_t v01 = static_cast<int64_t>(hash(cx, cz + 1, seed) % 1001) * HeightScale;
+                int64_t v11 = static_cast<int64_t>(hash(cx + 1, cz + 1, seed) % 1001) * HeightScale;
+                int64_t top = v00 * (HeightUnit - sx) + v10 * sx;
+                int64_t bottom = v01 * (HeightUnit - sx) + v11 * sx;
+                return (top * (HeightUnit - sz) + bottom * sz) / (HeightUnit * HeightUnit);
+            }
             constexpr int32_t OriginXMm = static_cast<int32_t>(OriginX * 1000.0f);
             constexpr int32_t OriginYMm = static_cast<int32_t>(OriginY * 1000.0f);
             constexpr int32_t OriginZMm = static_cast<int32_t>(OriginZ * 1000.0f);
@@ -138,31 +166,56 @@ namespace Tomulo {
                 // A flat build area around spawn (radius 60 m: room for a football pitch), then
                 // hills (up to about 14 m) and, further out, uplands and mountains (up to about 150 m).
                 int64_t hillWeight = smoothRamp(radius, 60000, 110000);
-                int64_t hills = (valueNoise(xMm, zMm, 45000, seed) - 350) * 18 + (valueNoise(xMm, zMm, 30000, seed ^ 0x51EDu) - 500) * 3;
+                // Short hills, a few metres over cells of 30 and 45 m. The open ground can carry them.
+                // A crevice is only about 6 m wide, so the same bumps are waves along its floor.
+                int64_t shortHills = (valueNoise(xMm, zMm, 45000, seed) - 350) * 18 + (valueNoise(xMm, zMm, 30000, seed ^ 0x51EDu) - 500) * 3;
                 // Rolling uplands (cells of 800 m, up to 40 m) and mountain ranges (cells of 3 km,
-                // up to 90 m more), gentle enough to walk up.
-                hills += smoothRamp(valueNoise(xMm, zMm, 800000, seed + 404), 520, 900) * 40000 / 1024;
-                hills += smoothRamp(valueNoise(xMm, zMm, 3000000, seed + 505), 560, 900) * 90000 / 1024;
+                // up to 90 m more), gentle enough to walk up. Measured on the fine ramp: the coarse one
+                // shelves a hillside (see smoothRampFine).
+                int64_t broad = 0;
+                broad += smoothRampFine(valueNoiseFine(xMm, zMm, 800000, seed + 404), 520 * HeightScale, 900 * HeightScale) * 40000 / HeightUnit;
+                broad += smoothRampFine(valueNoiseFine(xMm, zMm, 3000000, seed + 505), 560 * HeightScale, 900 * HeightScale) * 90000 / HeightUnit;
                 // Mountains: ridged ranges (the ridges follow the lines where a noise crosses its middle, cells of 1.5 km),
                 // up to about 110 m high with steep sides, from 250 m out from spawn, in about half of the area.
+                // `mountain` stays on the coarse ramp. Crevices and how thin the soil is are gates on it, and
+                // moving those would open and close cracks. The height added below is the same shape, finely.
                 int64_t ridgeNoise = valueNoise(xMm, zMm, 1500000, seed + 909);
                 int64_t ridge = 1000 - 2 * std::abs(ridgeNoise - 500);
                 int64_t range = smoothRamp(valueNoise(xMm, zMm, 5000000, seed + 910), 400, 600);
                 int64_t mountain = smoothRamp(ridge, 450, 950) * range / 1024 * smoothRamp(radius, 250000, 450000) / 1024;
-                hills += mountain * (90000 + (valueNoise(xMm, zMm, 180000, seed + 911) - 500) * 60) / 1024;
+                {
+                    int64_t ridgeFine = 1000 * HeightScale - 2 * std::abs(valueNoiseFine(xMm, zMm, 1500000, seed + 909) - 500 * HeightScale);
+                    int64_t rangeFine = smoothRampFine(valueNoiseFine(xMm, zMm, 5000000, seed + 910), 400 * HeightScale, 600 * HeightScale);
+                    int64_t radiusFine = smoothRampFine(radius, 250000, 450000);
+                    int64_t ridgeWeight = smoothRampFine(ridgeFine, 450 * HeightScale, 950 * HeightScale);
+                    int64_t detail = valueNoiseFine(xMm, zMm, 180000, seed + 911);
+                    int64_t amplitude = 90000 * HeightScale + (detail - 500 * HeightScale) * 60;
+                    int64_t mountMm = ridgeWeight * rangeFine / HeightUnit;
+                    mountMm = mountMm * radiusFine / HeightUnit;
+                    mountMm = mountMm * (amplitude / HeightScale) / HeightUnit;
+                    broad += mountMm;
+                }
                 // A rim of higher ground along the edges of the area.
                 int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
                 int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
+                int64_t hills = broad + shortHills;
                 int64_t surface = -500 + hills * hillWeight / 1024 + rim;
                 // Crevices: narrow cracks (about 6 m wide, 20 to 50 m deep, with sheer walls) in the mountains, along the lines
                 // where a noise crosses its middle (cells of 140 m), in about half of the mountain country.
+                // The side used to fade in over about 2 m. On the half-metre grid that fade is a few treads, each one a
+                // stack of buried layers. Past the middle of the fade the crack is full depth; short of it the ground is untouched.
+                // The depth used to swing that whole 20 to 50 m inside one 70 m cell, and the floor kept the short hills,
+                // so the bottom and the walls waved along the crack. The depth now changes over cells of 600 m, on the fine
+                // ramp, and the short hills fade out as the crack reaches full depth. The floor still follows the broad mountain.
                 if (mountain > 200) {
                     int64_t crack = std::abs(valueNoise(xMm, zMm, 140000, seed + 930) - 500);
                     int64_t shape = smoothRamp(34 - crack, 0, 8);
-                    if (shape > 0) {
-                        int64_t where = smoothRamp(valueNoise(xMm, zMm, 500000, seed + 931), 420, 520) * smoothRamp(mountain, 200, 500) / 1024;
-                        int64_t depth = 20000 + valueNoise(xMm, zMm, 70000, seed + 932) * 30;
-                        surface -= shape * where / 1024 * depth / 1024;
+                    if (shape >= 512) {
+                        int64_t whereFine = smoothRampFine(valueNoiseFine(xMm, zMm, 500000, seed + 931), 420 * HeightScale, 520 * HeightScale);
+                        int64_t gate = smoothRamp(mountain, 200, 500);
+                        int64_t depth = 20000 + valueNoiseFine(xMm, zMm, 600000, seed + 932) * 30 / HeightScale;
+                        int64_t chop = shortHills * hillWeight / 1024;
+                        surface -= (whereFine * gate / 1024) * (depth + chop) / HeightUnit;
                     }
                 }
                 // Lakes: round basins (cells of 400 m) up to 9 m deep, none near spawn.
@@ -520,6 +573,15 @@ namespace Tomulo {
             return itemFill(material) * ItemsPerFill;
         }
         uint32_t Inventory::items(uint8_t material) const {
+            if (material == TableItem) {
+                return table > 0 ? 1u : 0u;
+            }
+            if (isTool(material)) {
+                return tools[static_cast<size_t>(material - toolItem(0))];
+            }
+            if (isWoodPiece(material)) {
+                return built[static_cast<size_t>(material - WoodPieceBase)];
+            }
             if (material >= MaterialCount + WoodKinds) {
                 return material < MaterialCount + WoodKinds + LootKinds ? loot[static_cast<size_t>(material - MaterialCount - WoodKinds)] : 0;
             }
@@ -528,6 +590,16 @@ namespace Tomulo {
             }
             return (units[material] + itemUnits(material) - 1) / itemUnits(material);
         }
+        void Inventory::giveStarterTools() {
+            for (uint32_t& count : tools) {
+                if (count < 1) {
+                    count = 1;
+                }
+            }
+            if (table < 1) {
+                table = 1;
+            }
+        }
         uint32_t Inventory::totalLoot() const {
             uint32_t sum = 0;
             for (uint32_t pieces : loot) {
@@ -535,9 +607,26 @@ namespace Tomulo {
             }
             return sum;
         }
+        uint32_t Inventory::totalBuilt() const {
+            uint32_t sum = 0;
+            for (uint32_t pieces : built) {
+                sum += pieces;
+            }
+            return sum;
+        }
+        const char* woodPieceName(int piece) {
+            static const char* names[WoodPieceCount] = {
+                "plank", "beam", "wall", "stairs", "fence", "door", "shelf", "stool", "crate", "pillar"
+            };
+            return piece >= 0 && piece < WoodPieceCount ? names[piece] : "piece";
+        }
         const char* lootName(int kind) {
-            static const char* names[LootKinds] = {"raw chicken", "feather", "raw beef", "leather"};
+            static const char* names[LootKinds] = {"raw chicken", "feather", "raw beef", "leather", "brick", "glass", "iron ingot", "copper ingot", "gold ingot", "torch", "crate", "pillar"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
+        }
+        const char* toolName(int tool) {
+            static const char* names[ToolKinds] = {"shovel", "pickaxe", "axe"};
+            return tool >= 0 && tool < ToolKinds ? names[tool] : "tool";
         }
         uint32_t Inventory::totalWood() const {
             uint32_t sum = 0;
@@ -573,6 +662,15 @@ namespace Tomulo {
             for (uint32_t pieces : loot) {
                 slots += stacksOf(pieces);
             }
+            for (uint32_t count : tools) {
+                slots += stacksOf(count);
+            }
+            for (uint32_t pieces : built) {
+                slots += stacksOf(pieces);
+            }
+            if (table > 0) {
+                slots += 1;
+            }
             for (uint8_t m = 1; m < MaterialCount; m++) {
                 slots += stacksOf(items(m));
             }
@@ -583,6 +681,9 @@ namespace Tomulo {
             return used < InventorySlots ? InventorySlots - used : 0;
         }
         uint32_t Inventory::roomFor(uint8_t material) const {
+            if (material == TableItem) {
+                return table > 0 || freeSlots() == 0 ? 0u : 1u;
+            }
             const uint32_t count = items(material);
             const uint32_t slack = count % StackSize == 0 ? 0 : StackSize - count % StackSize;
             const uint32_t room = freeSlots() * StackSize + slack;
@@ -1078,6 +1179,54 @@ namespace Tomulo {
             }
         }
 
+        namespace {
+            // Fill says how full a voxel is, counted up from its bottom. The mesh and the probes read a
+            // sample at the voxel's center and interpolate, and that crosses 127.5 off the real height: too
+            // high in the upper half of a layer, too low in the lower half. On a slope the ground, and the
+            // light on it, then rolls up and down once per layer (the waves on the hills). Where a column is
+            // solid underneath and air on top, the value returned here is that same surface written as a
+            // field that falls off linearly with height, which the interpolation reconstructs. A cave, a
+            // cliff or a sheet one voxel thick is not that shape, and its fill is left unchanged.
+            float columnDensity(int below2, int below, int here, int above, int above2) {
+                if (here > 0 && here < 255 && below == 255 && above == 0) {
+                    return 63.75f + 0.5f * static_cast<float>(here);
+                }
+                if (here == 255 && above == 0 && below == 255) {
+                    return 191.25f;
+                }
+                if (here == 255 && above > 0 && above < 255 && above2 == 0) {
+                    return std::min(255.0f, 191.25f + 0.5f * static_cast<float>(above));
+                }
+                if (here == 0 && below == 255 && below2 == 255) {
+                    return 63.75f;
+                }
+                if (here == 0 && below > 0 && below < 255 && below2 == 255) {
+                    return std::max(0.0f, 0.5f * static_cast<float>(below) - 63.75f);
+                }
+                return static_cast<float>(here);
+            }
+            float columnDensityAt(const Field& field, int x, int y, int z) {
+                auto fill = [&](int vy) { return static_cast<int>(field.get(x, vy, z).fill); };
+                const int here = fill(y);
+                if (here == 255) {
+                    const int above = fill(y + 1);
+                    if (above == 255) {
+                        return 255.0f;
+                    }
+                    const int below = fill(y - 1);
+                    return columnDensity(below == 255 ? 255 : fill(y - 2), below, here, above, above > 0 && above < 255 ? fill(y + 2) : 0);
+                }
+                if (here == 0) {
+                    const int below = fill(y - 1);
+                    if (below == 0) {
+                        return 0.0f;
+                    }
+                    return columnDensity(fill(y - 2), below, 0, 0, 0);
+                }
+                return columnDensity(0, fill(y - 1), here, fill(y + 1), 0);
+            }
+        }
+
         float Field::sample(const glm::vec3& position) const {
             float u = (position.x - OriginX) / VoxelSize - 0.5f;
             float v = (position.y - OriginY) / VoxelSize - 0.5f;
@@ -1094,7 +1243,7 @@ namespace Tomulo {
                 int dy = (corner >> 1) & 1;
                 int dz = (corner >> 2) & 1;
                 float weight = (dx ? fx : 1.0f - fx) * (dy ? fy : 1.0f - fy) * (dz ? fz : 1.0f - fz);
-                result += weight * get(x0 + dx, y0 + dy, z0 + dz).fill;
+                result += weight * columnDensityAt(*this, x0 + dx, y0 + dy, z0 + dz);
             }
             return result / FullFill;
         }
@@ -1119,8 +1268,8 @@ namespace Tomulo {
             float fx = u - x0;
             float fz = w - z0;
             auto layer = [&](int y) {
-                float a = get(x0, y, z0).fill * (1.0f - fx) + get(x0 + 1, y, z0).fill * fx;
-                float b = get(x0, y, z0 + 1).fill * (1.0f - fx) + get(x0 + 1, y, z0 + 1).fill * fx;
+                float a = columnDensityAt(*this, x0, y, z0) * (1.0f - fx) + columnDensityAt(*this, x0 + 1, y, z0) * fx;
+                float b = columnDensityAt(*this, x0, y, z0 + 1) * (1.0f - fx) + columnDensityAt(*this, x0 + 1, y, z0 + 1) * fx;
                 return (a * (1.0f - fz) + b * fz) / FullFill;
             };
             auto centerY = [](int y) { return OriginY + (y + 0.5f) * VoxelSize; };
@@ -1476,7 +1625,7 @@ namespace Tomulo {
             }
             low = std::max(1, low - 2);
             high = std::min(SizeY - 2, high + 2);
-            auto fillAt = [&](int vx, int vy, int vz) { return static_cast<float>(get(vx, vy, vz).fill); };
+            auto fillAt = [&](int vx, int vy, int vz) { return columnDensityAt(*this, vx, vy, vz); };
             // Vertex of the cell whose minimum voxel is (cx, cy, cz), or false if the surface does not go through it.
             std::unordered_map<uint64_t, glm::vec3> vertices;
             auto vertex = [&](int cx, int cy, int cz, glm::vec3& out) {
@@ -2464,6 +2613,8 @@ namespace Tomulo {
         void buildChunkMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
             vertices.clear();
             indices.clear();
+            // Parallel to vertices: untouched soil, which becomes grass once the face normal points up.
+            std::vector<uint8_t> grassy;
             int cx = chunk % ChunksX;
             int cz = (chunk / ChunksX) % ChunksZ;
             int cy = chunk / (ChunksX * ChunksZ);
@@ -2482,11 +2633,12 @@ namespace Tomulo {
                 sdims[a] = dims[a] + 1;
             }
             // Copy the samples once (plain arrays: fast even in debug builds).
-            thread_local std::vector<uint8_t> fills;
+            thread_local std::vector<uint8_t> occupancy;
+            thread_local std::vector<float> fills;
             thread_local std::vector<uint8_t> materials;
             thread_local std::vector<int32_t> cellVertex;
             size_t sampleCount = static_cast<size_t>(sdims[0]) * sdims[1] * sdims[2];
-            fills.resize(sampleCount);
+            occupancy.resize(sampleCount);
             materials.resize(sampleCount);
             bool anySolid = false;
             bool anyAir = false;
@@ -2495,7 +2647,7 @@ namespace Tomulo {
                 for (int y = 0; y < sdims[1]; y++) {
                     for (int x = 0; x < sdims[0]; x++, n++) {
                         Voxel voxel = meshVoxel(field, vlo[0] + x, vlo[1] + y, vlo[2] + z);
-                        fills[n] = voxel.fill;
+                        occupancy[n] = voxel.fill;
                         materials[n] = voxel.material;
                         if (voxel.fill > Iso) anySolid = true; else anyAir = true;
                     }
@@ -2503,6 +2655,22 @@ namespace Tomulo {
             }
             if (!anySolid || !anyAir) {
                 return;
+            }
+            // The field the iso-surface is taken from (see columnDensity): occupancy measured from the
+            // bottom of a voxel is not a sample at its center, and interpolating it ripples the hills.
+            fills.resize(sampleCount);
+            auto occ = [&](int x, int y, int z) -> int {
+                if (x >= 0 && y >= 0 && z >= 0 && x < sdims[0] && y < sdims[1] && z < sdims[2]) {
+                    return occupancy[static_cast<size_t>((z * sdims[1] + y) * sdims[0] + x)];
+                }
+                return meshVoxel(field, vlo[0] + x, vlo[1] + y, vlo[2] + z).fill;
+            };
+            for (int z = 0; z < sdims[2]; z++) {
+                for (int y = 0; y < sdims[1]; y++) {
+                    for (int x = 0; x < sdims[0]; x++) {
+                        fills[static_cast<size_t>((z * sdims[1] + y) * sdims[0] + x)] = columnDensity(occ(x, y - 2, z), occ(x, y - 1, z), occ(x, y, z), occ(x, y + 1, z), occ(x, y + 2, z));
+                    }
+                }
             }
             const int strideY = sdims[0];
             const int strideZ = sdims[0] * sdims[1];
@@ -2551,20 +2719,35 @@ namespace Tomulo {
                         ox *= inverse;
                         oy *= inverse;
                         oz *= inverse;
-                        float gx = (value[1] - value[0]) + (value[3] - value[2]) + (value[5] - value[4]) + (value[7] - value[6]);
-                        float gy = (value[2] - value[0]) + (value[3] - value[1]) + (value[6] - value[4]) + (value[7] - value[5]);
-                        float gz = (value[4] - value[0]) + (value[5] - value[1]) + (value[6] - value[2]) + (value[7] - value[3]);
-                        float length = std::sqrt(gx * gx + gy * gy + gz * gz);
-                        glm::vec3 normal = length > 1e-6f ? glm::vec3(-gx / length, -gy / length, -gz / length) : glm::vec3(0.0f, 1.0f, 0.0f);
-                        // Material of the solid corner nearest the surface: the least full one, the
-                        // higher one on ties (so slopes show their top layer, pit walls their strata).
+                        // The ground cap is the voxel the surface passes through. It is only "solid" to the
+                        // iso-surface when the surface sits in the upper half of that voxel; in the lower half
+                        // the corner under it is the solid one, and that corner is clay or rock. Painting it
+                        // stripes every slope once per layer. A wall with no cap keeps the buried strata,
+                        // unless that wall stands in the open: a crevice side is bare rock, not those layers.
                         int surface = -1;
+                        bool groundCap = false;
                         for (int c = 0; c < 8; c++) {
-                            if (value[c] <= Iso) {
+                            int raw = occupancy[static_cast<size_t>(sample + cornerOffset[c])];
+                            if (raw <= 0 || raw >= 255) {
                                 continue;
                             }
-                            if (surface < 0 || value[c] < value[surface] || (value[c] == value[surface] && ((c >> 1) & 1) > ((surface >> 1) & 1))) {
+                            int above = occ(x + (c & 1), y + ((c >> 1) & 1) + 1, z + ((c >> 2) & 1));
+                            if (above != 0) {
+                                continue;
+                            }
+                            if (surface < 0 || raw < occupancy[static_cast<size_t>(sample + cornerOffset[surface])]) {
                                 surface = c;
+                                groundCap = true;
+                            }
+                        }
+                        if (surface < 0) {
+                            for (int c = 0; c < 8; c++) {
+                                if (value[c] <= Iso) {
+                                    continue;
+                                }
+                                if (surface < 0 || value[c] < value[surface] || (value[c] == value[surface] && ((c >> 1) & 1) > ((surface >> 1) & 1))) {
+                                    surface = c;
+                                }
                             }
                         }
                         int wx = vlo[0] + x;
@@ -2574,40 +2757,66 @@ namespace Tomulo {
                         int fy = wy + ((surface >> 1) & 1);
                         int fz = wz + ((surface >> 2) & 1);
                         uint8_t material = materials[static_cast<size_t>(sample + cornerOffset[surface])];
-                        bool grass = false;
-                        if (material == Soil && normal.y > 0.6f && Field::inside(fx, fy, fz)) {
-                            VoxelIndex i = Field::index(fx, fy, fz);
-                            grass = field.at(i) == field.base(i);
+                        if (!groundCap && surface >= 0 && Field::inside(fx, fy, fz)) {
+                            VoxelIndex solid = Field::index(fx, fy, fz);
+                            // A placed or dug voxel keeps the material it was given. Generated ground beside open
+                            // sky (the air is above that column's surface) is the face of a crack. A cave is air
+                            // under the generated surface, and it keeps its layers.
+                            if (field.at(solid) == field.base(solid)) {
+                                for (int c = 0; c < 8; c++) {
+                                    if (value[c] > Iso) {
+                                        continue;
+                                    }
+                                    int ax = wx + (c & 1);
+                                    int ay = wy + ((c >> 1) & 1);
+                                    int az = wz + ((c >> 2) & 1);
+                                    int32_t groundMm = 0;
+                                    int32_t rockMm = 0;
+                                    if (!field.columnAt(ax, az, groundMm, rockMm)) {
+                                        continue;
+                                    }
+                                    int32_t centerMm = OriginYMm + VoxelMm * ay + VoxelMm / 2;
+                                    if (centerMm > groundMm) {
+                                        material = Rock;
+                                        break;
+                                    }
+                                }
+                            }
                         }
-                        glm::vec3 color = materialColor(material, grass);
+                        // Grass is decided after the real normal is known (a slope's voxel gradient tilts
+                        // back and forth once per layer, and that was turning grass on and off in bands).
+                        bool canGrass = false;
+                        if (material == Soil && Field::inside(fx, fy, fz)) {
+                            VoxelIndex i = Field::index(fx, fy, fz);
+                            canGrass = field.at(i) == field.base(i);
+                        }
+                        glm::vec3 color = materialColor(material, false);
                         // A little variation per cell.
                         uint32_t h = hash(wx * 7 + fy, wz * 13 - wy, 0xC0FFEEu);
                         color *= 0.92f + (h % 1000) * 0.00016f;
-                        // Cheap occlusion: solid ground above and around the cell (pit walls, the
-                        // uphill side of a slope) darkens it, so holes read as holes.
-                        static const int around[8][3] = {{2, 2, 0}, {-2, 2, 0}, {0, 2, 2}, {0, 2, -2}, {3, 3, 0}, {-3, 3, 0}, {0, 3, 3}, {0, 3, -3}};
+                        glm::vec3 position(OriginX + (wx + 0.5f + ox) * VoxelSize, OriginY + (wy + 0.5f + oy) * VoxelSize, OriginZ + (wz + 0.5f + oz) * VoxelSize);
+                        // Solid ground above and around the point darkens it, so a hole reads as a hole. Measured from
+                        // the point itself: the same test from the cell corner lands inside the hill on every other
+                        // layer and stripes the slope.
+                        static const glm::vec3 around[8] = {
+                            {1.0f, 1.0f, 0.0f}, {-1.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 1.0f}, {0.0f, 1.0f, -1.0f},
+                            {1.5f, 1.5f, 0.0f}, {-1.5f, 1.5f, 0.0f}, {0.0f, 1.5f, 1.5f}, {0.0f, 1.5f, -1.5f}};
                         int occluders = 0;
-                        for (const auto& offset : around) {
-                            if (field.get(wx + offset[0], wy + offset[1], wz + offset[2]).fill > FullFill / 2) {
+                        for (const glm::vec3& offset : around) {
+                            glm::vec3 p = position + offset;
+                            int sx = static_cast<int>(std::floor((p.x - OriginX) / VoxelSize));
+                            int sy = static_cast<int>(std::floor((p.y - OriginY) / VoxelSize));
+                            int sz = static_cast<int>(std::floor((p.z - OriginZ) / VoxelSize));
+                            if (field.get(sx, sy, sz).fill > FullFill / 2) {
                                 occluders++;
                             }
                         }
                         color *= 1.0f - 0.07f * static_cast<float>(occluders);
-                        glm::vec3 position(OriginX + (wx + 0.5f + ox) * VoxelSize, OriginY + (wy + 0.5f + oy) * VoxelSize, OriginZ + (wz + 0.5f + oz) * VoxelSize);
-                        float nx = std::fabs(normal.x), ny = std::fabs(normal.y), nz = std::fabs(normal.z);
-                        glm::vec2 uv;
-                        const float uvScale = 0.3f;
-                        if (ny >= nx && ny >= nz) {
-                            uv = glm::vec2(position.x, position.z) * uvScale;
-                        } else if (nx >= nz) {
-                            uv = glm::vec2(position.z, -position.y) * uvScale;
-                        } else {
-                            uv = glm::vec2(position.x, -position.y) * uvScale;
-                        }
-                        // The offset in v marks the ground for shader.frag, which maps it from three sides (it does not use uv).
-                        uv.y += 4096.0f;
+                        // shader.frag maps the ground from where the point is in the world. This uv only marks it as ground.
+                        glm::vec2 uv(position.x * 0.3f, position.z * 0.3f + 4096.0f);
                         cellVertex[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x] = static_cast<int32_t>(vertices.size());
-                        vertices.push_back({position, color, uv, normal});
+                        grassy.push_back(static_cast<uint8_t>(canGrass ? 1 : 0));
+                        vertices.push_back({position, color, uv, glm::vec3(0.0f, 1.0f, 0.0f)});
                     }
                 }
             }
@@ -2661,6 +2870,29 @@ namespace Tomulo {
                             }
                         }
                     }
+                }
+            }
+            // The normal is the faces around the vertex, not the voxel field's gradient. That gradient
+            // flattens and steepens once per layer, and with the sun low the hillside lights up in waves.
+            for (MeshVertex& vertex : vertices) {
+                vertex.normal = glm::vec3(0.0f);
+            }
+            for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+                MeshVertex& a = vertices[indices[i]];
+                MeshVertex& b = vertices[indices[i + 1]];
+                MeshVertex& c = vertices[indices[i + 2]];
+                glm::vec3 face = glm::cross(b.position - a.position, c.position - a.position);
+                a.normal += face;
+                b.normal += face;
+                c.normal += face;
+            }
+            const glm::vec3 soil = materialColor(Soil, false);
+            const glm::vec3 toGrass = materialColor(Soil, true) / soil;
+            for (size_t i = 0; i < vertices.size(); i++) {
+                float length = glm::length(vertices[i].normal);
+                vertices[i].normal = length > 1.0e-8f ? vertices[i].normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
+                if (grassy[i] != 0 && vertices[i].normal.y > 0.6f) {
+                    vertices[i].color *= toGrass;
                 }
             }
         }

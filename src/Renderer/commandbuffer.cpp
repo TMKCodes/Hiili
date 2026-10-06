@@ -72,9 +72,19 @@ namespace Tomulo {
             Tomulo::Material* boundMaterial = nullptr;
             Tomulo::Model* boundModel = nullptr;
             // Transparent things (water) last, so they blend over everything behind them.
-            for (int pass = 0; pass < 2; pass++)
+            // Pass 2 is the HUD and the menus: over a cleared depth buffer, so terrain close to the camera can't cut into them.
+            for (int pass = 0; pass < 3; pass++) {
+            if (pass == 2) {
+                VkClearAttachment clearDepth{};
+                clearDepth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+                clearDepth.clearValue.depthStencil = {1.0f, 0};
+                VkClearRect clearRect{};
+                clearRect.rect.extent = swapchainExtent;
+                clearRect.layerCount = 1;
+                vkCmdClearAttachments(commandBuffers[currentFrame], 1, &clearDepth, 1, &clearRect);
+            }
             for (auto& object : scene.getObjects()) {
-                if (!object.visible || object.model == nullptr || object.material == nullptr || object.transparent != (pass == 1)) {
+                if (!object.visible || object.model == nullptr || object.material == nullptr || object.overlay != (pass == 2) || (pass < 2 && object.transparent != (pass == 1))) {
                     continue;
                 }
                 if (object.material != boundMaterial) {
@@ -90,8 +100,13 @@ namespace Tomulo {
                 Tomulo::Pipeline::PushConstants push{};
                 push.model = Tomulo::Transform::interpolate(object.previous, object.transform, alpha);
                 push.normalMatrix = glm::transpose(glm::inverse(push.model));
+                // The HUD is positioned relative to the camera (shaders/shader.vert).
+                if (object.overlay) {
+                    push.normalMatrix[3][3] = 2.0f;
+                }
                 vkCmdPushConstants(commandBuffers[currentFrame], pipeline->getLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
                 object.model->draw(commandBuffers[currentFrame]);
+            }
             }
         vkCmdEndRenderPass(commandBuffers[currentFrame]);
 

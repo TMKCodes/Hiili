@@ -11,6 +11,10 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 camera;
     // x: time in seconds, y: 1 when the camera is under water, z: how hard it rains (0 to 1).
     vec4 water;
+    // x: how many torches are in pointPos. xyz is the flame, w the radius in meters. pointColor is rgb.
+    vec4 pointCount;
+    vec4 pointPos[16];
+    vec4 pointColor[16];
 } ubo;
 
 // The shadow map of the sun or the moon, looked up with a depth to compare to.
@@ -26,6 +30,7 @@ layout(location = 3) in float fragDistance;
 layout(location = 4) in vec3 fragDirection;
 layout(location = 5) in vec4 fragShadow;
 layout(location = 6) in vec3 fragWorld;
+layout(location = 7) in float fragOverlay;
 
 layout(location = 0) out vec4 outColor;
 
@@ -185,6 +190,28 @@ vec3 rainRipples(vec2 p, float t, float rain) {
     return result;
 }
 
+// Light from torches. normal need not be normalized. The HUD (fragOverlay) does not call this.
+vec3 pointLight(vec3 world, vec3 normal) {
+    vec3 sum = vec3(0.0);
+    int count = int(ubo.pointCount.x + 0.5);
+    if (count > 16) {
+        count = 16;
+    }
+    vec3 n = dot(normal, normal) > 0.0001 ? normalize(normal) : vec3(0.0, 1.0, 0.0);
+    for (int i = 0; i < 16; i++) {
+        if (i >= count) {
+            break;
+        }
+        vec3 toLight = ubo.pointPos[i].xyz - world;
+        float dist = length(toLight);
+        float atten = clamp(1.0 - dist / max(ubo.pointPos[i].w, 0.001), 0.0, 1.0);
+        atten *= atten;
+        float shade = 0.22 + 0.78 * max(dot(n, toLight / max(dist, 0.001)), 0.0);
+        sum += ubo.pointColor[i].rgb * atten * shade;
+    }
+    return sum;
+}
+
 void main() {
     // The ground (its texture coordinate is marked with an offset in v) is mapped from three sides by where a point is in
     // the world and blended by the way the surface faces: a steep wall keeps the texture's size instead of streaking.
@@ -199,7 +226,14 @@ void main() {
     } else {
         texel = texture(texSampler, fragTexCoord);
     }
-    vec4 albedo = texel * vec4(fragColor, 1.0);
+    // A torch flame marks itself with red in (1.42, 1.5). Leaves stay at or under 1.4, the sky is above 1.5.
+    vec3 tint = fragColor;
+    float flame = 0.0;
+    if (fragColor.r > 1.42 && fragColor.r < 1.5 && fragColor.g < 1.5 && fragColor.b < 2.5) {
+        flame = 1.0;
+        tint.r = 1.0;
+    }
+    vec4 albedo = texel * vec4(tint, 1.0);
     // Fully transparent texels (the background of names in the world) draw nothing, not even depth.
     if (albedo.a < 0.1) {
         discard;
@@ -291,6 +325,7 @@ void main() {
         // Running water is stirred up (lighter) and white where it foams.
         water = mix(water, vec3(0.16, 0.22, 0.22) * mix(0.15, 1.0, day), running * 0.3);
         water = mix(water, vec3(0.86, 0.91, 0.93) * mix(0.12, 1.0, day), foam * 0.75);
+        water += pointLight(fragWorld, n);
         water = mix(water, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
         float alpha = mix(0.62, 0.96, clamp(fresnel * 1.3, 0.0, 1.0));
         // Shallow water shows the ground through it and has no hard edge: it fades out where it thins to nothing.
@@ -320,16 +355,26 @@ void main() {
         // The light goes out before it grazes the horizon (its shadows would be streaks).
         diffuse *= smoothstep(0.0, 0.1, lightDirection.y);
         float roofed = ubo.sun.w;
-        if (diffuse > 0.0) {
+        // (Not for what is held up to the eyes: the HUD's icons, which would flicker in the shadow map.)
+        if (diffuse > 0.0 && fragDistance > 0.5) {
             diffuse *= shadowAmount(fragShadow, 1.0 - roofed);
         }
         // Under a roof the sky gives no ambient light either: caves are dark.
         ambient *= mix(1.0, 0.12, roofed) * (1.0 - 0.2 * ubo.water.z);
         light *= 1.0 - 0.6 * ubo.water.z;
         vec3 lighting = ambient + light * diffuse * source;
+        if (fragOverlay < 0.5) {
+            lighting += pointLight(fragWorld, fragNormal);
+        }
+        // The flame itself stays bright at night, and flickers. On the hotbar it is only a hint.
+        vec3 emission = vec3(0.0);
+        if (flame > 0.5) {
+            float flick = 0.84 + 0.16 * sin(ubo.water.x * 13.0 + fragWorld.y * 9.0);
+            emission = vec3(1.15, 0.52, 0.10) * flick * (fragOverlay > 0.5 ? 0.22 : 1.0);
+        }
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
-        color = mix(albedo.rgb * lighting, fogColor, smoothstep(fogStart, fogEnd, fragDistance));
+        color = mix(albedo.rgb * lighting + emission, fogColor, smoothstep(fogStart, fogEnd, fragDistance));
         // Under water everything fades into the murk quickly.
         color = mix(color, underwaterColor(sunHeight), ubo.water.y * (1.0 - exp(-fragDistance * 0.10)));
     } else {

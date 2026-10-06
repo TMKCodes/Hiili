@@ -15,7 +15,7 @@ if (CMAKE_GENERATOR STREQUAL "MinGW Makefiles")
     set(CMAKE_CXX_COMPILER  ${MINGW_PATH}/bin/g++.exe)
 endif()
 
-project(${NAME} VERSION 0.24.0)
+project(${NAME} VERSION 0.25.0)
 
 # Optimized unless asked otherwise: terrain meshing and generation are far too slow without it.
 if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -113,6 +113,41 @@ add_executable(TerraForgeServer ${SERVER_SOURCES})
 target_link_libraries(TerraForgeServer TerraForgeShared)
 
 if (TERRAFORGE_BUILD_CLIENT)
+  # Hoosat wallet, linked into the client only. The server never sees a key.
+  set(SECP256K1_DISABLE_SHARED ON CACHE BOOL "" FORCE)
+  set(SECP256K1_INSTALL OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_BUILD_EXHAUSTIVE_TESTS OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_BUILD_CTIME_TESTS OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_ENABLE_MODULE_ECDH OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_ENABLE_MODULE_RECOVERY OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_ENABLE_MODULE_MUSIG OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_ENABLE_MODULE_ELLSWIFT OFF CACHE BOOL "" FORCE)
+  set(SECP256K1_ENABLE_MODULE_EXTRAKEYS ON CACHE BOOL "" FORCE)
+  set(SECP256K1_ENABLE_MODULE_SCHNORRSIG ON CACHE BOOL "" FORCE)
+  add_subdirectory(external/secp256k1)
+
+  add_library(htn_vendor STATIC
+    external/blake3/blake3.c
+    external/blake3/blake3_portable.c
+    external/blake3/blake3_dispatch_portable.c
+    external/argon2/src/argon2.c
+    external/argon2/src/core.c
+    external/argon2/src/encoding.c
+    external/argon2/src/thread.c
+    external/argon2/src/blake2/blake2b.c
+    external/argon2/src/ref.c
+    external/monocypher/monocypher.c)
+  target_include_directories(htn_vendor PUBLIC
+    ${PROJECT_SOURCE_DIR}/external/blake3
+    ${PROJECT_SOURCE_DIR}/external/monocypher
+    ${PROJECT_SOURCE_DIR}/external/argon2/include)
+  target_include_directories(htn_vendor PRIVATE
+    ${PROJECT_SOURCE_DIR}/external/argon2/src)
+  target_compile_definitions(htn_vendor PUBLIC ARGON2_NO_THREADS)
+
   # Client: everything else under src/ except the server.
   file(GLOB_RECURSE SOURCES ${PROJECT_SOURCE_DIR}/src/*.cpp)
   list(FILTER SOURCES EXCLUDE REGEX "/src/(Scene|Simulation|Game|Terrain|Net|Server)/")
@@ -159,7 +194,7 @@ if (TERRAFORGE_BUILD_CLIENT)
       ${GLFW_LIB}
     )
 
-    target_link_libraries(${PROJECT_NAME} glfw3 vulkan-1)
+    target_link_libraries(${PROJECT_NAME} glfw3 vulkan-1 bcrypt winhttp)
   elseif (UNIX)
       message(STATUS "CREATING BUILD FOR UNIX")
       target_include_directories(${PROJECT_NAME} PUBLIC
@@ -167,6 +202,31 @@ if (TERRAFORGE_BUILD_CLIENT)
         ${TINYOBJ_PATH}
       )
       target_link_libraries(${PROJECT_NAME} glfw ${Vulkan_LIBRARIES} pthread dl)
+  endif()
+
+  target_include_directories(${PROJECT_NAME} PRIVATE
+    ${PROJECT_SOURCE_DIR}/external/blake3
+    ${PROJECT_SOURCE_DIR}/external/monocypher
+    ${PROJECT_SOURCE_DIR}/external/argon2/include
+    ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
+  target_link_libraries(${PROJECT_NAME} htn_vendor secp256k1)
+
+  add_executable(htn_selftest
+    tools/htn_selftest.cpp
+    src/Wallet/hash.cpp
+    src/Wallet/aead.cpp
+    src/Wallet/coding.cpp
+    src/Wallet/chain.cpp)
+  target_compile_features(htn_selftest PRIVATE cxx_std_17)
+  target_include_directories(htn_selftest PRIVATE
+    ${PROJECT_SOURCE_DIR}/src
+    ${PROJECT_SOURCE_DIR}/external/blake3
+    ${PROJECT_SOURCE_DIR}/external/monocypher
+    ${PROJECT_SOURCE_DIR}/external/argon2/include
+    ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
+  target_link_libraries(htn_selftest htn_vendor secp256k1)
+  if (WIN32)
+    target_link_libraries(htn_selftest bcrypt)
   endif()
 
   ############## Build SHADERS #######################

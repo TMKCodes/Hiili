@@ -4,6 +4,11 @@
 
 namespace Tomulo {
     GameObject::GameObject(std::string name, Tomulo::Model* model, Tomulo::Material* material, Tomulo::Transform transform) : name{name}, transform{transform}, previous{transform}, model{model}, material{material} {
+        for (const char* prefix : {"hud:", "menu:", "craft:", "inventory:", "trade:"}) {
+            if (this->name.rfind(prefix, 0) == 0) {
+                overlay = true;
+            }
+        }
     }
     void GameObject::snap() {
         previous = transform;

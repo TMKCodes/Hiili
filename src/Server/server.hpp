@@ -200,6 +200,8 @@ namespace Tomulo {
             // A strike at a chicken (the target is a Net::ChickenIdBase id), and taking what a dead one dropped.
             void handleChickenStrike(Player& player, const Net::AttackRequestMessage& request);
             void handleLoot(Player& player, const Net::LootRequestMessage& request);
+            // Makes what the items in the crafting grid are a recipe of from the player's bag, if a crafting table is within reach.
+            void handleCraft(Player& player, const Net::CraftRequestMessage& request);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.
@@ -215,8 +217,12 @@ namespace Tomulo {
             // An axe hit on a tree: wood for the hit, and the tree falls with the last one.
             void handleChop(Player& player, const Net::ChopRequestMessage& request);
             std::unordered_map<uint64_t, int> chopHits;
+            // Axe hits already landed on someone else's wooden piece. Dropped when that piece comes down.
+            std::unordered_map<uint32_t, int> woodHits;
             // Trees that lost their ground in an edit fall (sent to everyone, saved with the terrain).
             void fellTrees(const Terrain::Edit& edit);
+            // Torches whose floor or wall is gone come down, and the torch goes back to whoever placed it.
+            void reclaimLooseTorches();
             void sendTreesSync(_ENetPeer* peer);
             // Stores where a player stands in the world (saved with it), so they continue there.
             void rememberPosition(const Player& player, bool markDirty);

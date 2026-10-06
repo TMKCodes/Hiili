@@ -7,6 +7,7 @@
 
 #include "Scene/transform.hpp"
 #include "Game/appearance.hpp"
+#include "Game/crafting.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -39,7 +40,8 @@ namespace Tomulo {
     //                                                water count u16, water count x (column u32, depth u32)
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
     //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by a cow)
-    //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; per kind of wood (Terrain::WoodKinds) u32 (pieces)
+    //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; per kind of wood (Terrain::WoodKinds) u32 (pieces);
+    //                                                per loot kind u32; per tool u32; crafting table u32; per crafted wood piece (Terrain::WoodPieceKinds) u32
     //   TradeRequest   client -> server  reliable    action u8 (TradeRequestMessage::Invite ...), partner u32, count u8, count x (kind u8, items u32)
     //   TradeState     server -> client  reliable    state u8 (0 none, 1 invited by partner, 2 invite sent, 3 open), event u8, partner u32, partner name str,
     //                                                you confirmed u8, partner confirmed u8, your offer and the partner's: count u8, count x (kind u8, items u32)
@@ -52,6 +54,8 @@ namespace Tomulo {
     //   Chat           server -> client  reliable    id u32 (the speaker), name str, text str; sent only to the players within ChatRange of the speaker
     //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow), position vec3, yaw f32, state u8 (ChickenState::Walking ...)); the animals near the player, all of them each time
     //   LootRequest    client -> server  reliable    target u32 (id of a dead chicken): take what it dropped
+    //   CraftRequest   client -> server  reliable    9 x u8: the item kind in each cell of the 3 x 3 crafting grid (0 empty), row by row; the server makes what the
+    //                                                arrangement is a recipe of from the bag (Crafting::craft), at a crafting table within reach
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //
     // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
@@ -68,7 +72,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 32;
+        constexpr uint16_t ProtocolVersion = 36;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -117,7 +121,8 @@ namespace Tomulo {
             ChatRequest = 27,
             Chat = 28,
             Chickens = 29,
-            LootRequest = 30
+            LootRequest = 30,
+            CraftRequest = 31
         };
 
         // Sent as ENet disconnect data.
@@ -269,14 +274,15 @@ namespace Tomulo {
             uint32_t id = 0;
             Tomulo::Appearance::Look look;
         };
-        // Kind of an offered stack: a Terrain::Material, or Terrain::woodItem(kind) for a kind of wood. Amounts are whole items.
+        // Kind of an offered stack: a Terrain::Material, Terrain::woodItem(kind) for a kind of wood, or Terrain::toolItem
+        // for a shovel, pickaxe or axe (the first tools). Amounts are whole items. Loot and the crafting table are not traded.
         struct TradeOffer {
             uint8_t kind = 0;
             uint32_t items = 0;
         };
         // Players trade only when this close (meters).
         constexpr float TradeRange = 10.0f;
-        constexpr size_t MaxTradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds);
+        constexpr size_t MaxTradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds + Tomulo::Terrain::ToolKinds);
         struct TradeRequestMessage {
             static constexpr uint8_t Invite = 1;
             // Accept the invitation of partner.
@@ -316,16 +322,14 @@ namespace Tomulo {
         // trusts the kind but not the pace or the reach (Server::handleAttack).
         enum class Weapon : uint8_t {
             Fist = 0,
-            Hammer = 1,
-            Shovel = 2,
-            Pickaxe = 3,
-            Axe = 4
+            Shovel = 1,
+            Pickaxe = 2,
+            Axe = 3
         };
-        constexpr uint8_t WeaponCount = 5;
+        constexpr uint8_t WeaponCount = 4;
         inline float weaponDamage(uint8_t weapon) {
             switch (static_cast<Weapon>(weapon)) {
                 case Weapon::Fist: return 0.04f;
-                case Weapon::Hammer: return 0.12f;
                 case Weapon::Shovel: return 0.14f;
                 case Weapon::Pickaxe: return 0.2f;
                 case Weapon::Axe: return 0.25f;
@@ -373,6 +377,9 @@ namespace Tomulo {
         };
         struct LootRequestMessage {
             uint32_t target = 0;
+        };
+        struct CraftRequestMessage {
+            Tomulo::Crafting::Grid cells{};
         };
         struct SwingMessage {
             uint32_t id = 0;
@@ -465,6 +472,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const SwingMessage& message);
         std::vector<uint8_t> encode(const ChickensMessage& message);
         std::vector<uint8_t> encode(const LootRequestMessage& message);
+        std::vector<uint8_t> encode(const CraftRequestMessage& message);
         // Both chat types use ChatMessage; the type says which one is built or expected.
         std::vector<uint8_t> encode(const ChatMessage& message, MessageType type);
 
@@ -498,6 +506,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, SwingMessage& message);
         bool decode(const uint8_t* data, size_t size, ChickensMessage& message);
         bool decode(const uint8_t* data, size_t size, LootRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, CraftRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.

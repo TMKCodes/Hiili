@@ -4,6 +4,7 @@
 #include <cmath>
 #include <glm/glm.hpp>
 
+#include "Game/building.hpp"
 #include "Terrain/trees.hpp"
 
 namespace Tomulo {
@@ -40,7 +41,8 @@ namespace Tomulo {
         std::vector<Box> collectColliders(Tomulo::Scene& scene) {
             std::vector<Box> boxes;
             for (const Tomulo::GameObject& object : scene.getObjects()) {
-                if (!object.solid || object.modelName != "models/cube.obj" || object.spin != glm::vec3(0.0f)) {
+                // A cube or the workbench fills its scaled unit cube. A torch is thin and is not a wall.
+                if (!object.solid || object.spin != glm::vec3(0.0f) || !Tomulo::Building::occupiesBox(object.modelName)) {
                     continue;
                 }
                 boxes.push_back({object.transform.position, glm::abs(object.transform.scale) * 0.5f, glm::mat3_cast(object.transform.orientation())});

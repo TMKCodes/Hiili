@@ -42,7 +42,14 @@ namespace Tomulo {
             bool solid = true;
             // Drawn after everything else, blended over it (water). Casts no shadow.
             bool transparent = false;
+            // The HUD and the menus: drawn last over a cleared depth buffer, so the world never cuts into them (set from the name).
+            bool overlay = false;
             // Constant rotation speed in degrees per second around each axis.
             glm::vec3 spin = glm::vec3(0.0f);
+            // A point light, for a torch. 0 means this object gives none. The light sits at
+            // position + orientation * lightOffset and reaches lightRadius meters, in lightColor.
+            float lightRadius = 0.0f;
+            glm::vec3 lightColor = glm::vec3(1.0f, 0.58f, 0.22f);
+            glm::vec3 lightOffset = glm::vec3(0.0f);
     };
 }

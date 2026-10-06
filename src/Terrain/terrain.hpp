@@ -149,10 +149,55 @@ namespace Tomulo {
         constexpr int WoodKinds = 6;
         constexpr uint8_t woodItem(int wood) { return static_cast<uint8_t>(MaterialCount + wood); }
         const char* woodName(int wood);
-        // What animals drop: raw chicken (0), feathers (1), raw beef (2) and leather (3). As an item kind (bag) a loot is MaterialCount + WoodKinds + its number.
-        constexpr int LootKinds = 4;
+        // What animals drop: raw chicken (0), feathers (1), raw beef (2) and leather (3), and what is made at a crafting table
+        // (Game/crafting.hpp): brick (4), glass (5), iron, copper and gold ingots (6, 7, 8), torches (9), and the old
+        // untyped crate (10) and pillar (11). A crate or pillar made now is a wood piece (woodPieceItem), one per species.
+        // As an item kind (bag) a loot is MaterialCount + WoodKinds + its number.
+        constexpr int LootKinds = 12;
         constexpr uint8_t lootItem(int loot) { return static_cast<uint8_t>(MaterialCount + WoodKinds + loot); }
         const char* lootName(int loot);
+        // Building pieces made at a crafting table from one kind of wood. The number is also the mesh (Primitives::woodForm).
+        enum WoodPiece : int {
+            PiecePlank = 0,
+            PieceBeam = 1,
+            PieceWall = 2,
+            PieceStairs = 3,
+            PieceFence = 4,
+            PieceDoor = 5,
+            PieceShelf = 6,
+            PieceStool = 7,
+            PieceCrate = 8,
+            PiecePillar = 9
+        };
+        constexpr int WoodPieceCount = 10;
+        constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
+        const char* woodPieceName(int piece);
+        // The first tools: a shovel, a pickaxe and an axe. They are items (a count in the bag) and they can be traded.
+        // As an item kind a tool is MaterialCount + WoodKinds + LootKinds + its number.
+        constexpr int ToolKinds = 3;
+        constexpr int ToolShovel = 0;
+        constexpr int ToolPickaxe = 1;
+        constexpr int ToolAxe = 2;
+        constexpr uint8_t toolItem(int tool) { return static_cast<uint8_t>(MaterialCount + WoodKinds + LootKinds + tool); }
+        // The crafting table is one item. A player starts with one; the count is only ever 0 or 1, and it is not traded.
+        constexpr uint8_t TableItem = static_cast<uint8_t>(MaterialCount + WoodKinds + LootKinds + ToolKinds);
+        // A crafted wooden piece of one species. Item kind = WoodPieceBase + piece * WoodKinds + wood.
+        // These sit after the table so older tool and loot numbers stay where saved bags expect them.
+        constexpr uint8_t WoodPieceBase = static_cast<uint8_t>(TableItem + 1);
+        constexpr uint8_t woodPieceItem(int piece, int wood) {
+            return static_cast<uint8_t>(WoodPieceBase + piece * WoodKinds + wood);
+        }
+        inline bool isWoodPiece(uint8_t kind) {
+            return kind >= WoodPieceBase && kind < static_cast<uint8_t>(WoodPieceBase + WoodPieceKinds);
+        }
+        inline int woodPieceOf(uint8_t kind) { return (static_cast<int>(kind) - WoodPieceBase) / WoodKinds; }
+        inline int woodOfPiece(uint8_t kind) { return (static_cast<int>(kind) - WoodPieceBase) % WoodKinds; }
+        inline bool isTool(uint8_t kind) { return kind >= toolItem(0) && kind < toolItem(ToolKinds); }
+        // Materials (except air), every kind of wood, and the tools. Not loot, and not the crafting table.
+        inline bool tradeable(uint8_t kind) {
+            return (kind >= 1 && kind < static_cast<uint8_t>(MaterialCount + WoodKinds)) || isTool(kind);
+        }
+        const char* toolName(int tool);
         enum class Tool : uint8_t {
             Shovel = 1,
             Pickaxe = 2,
@@ -200,7 +245,16 @@ namespace Tomulo {
             std::array<uint32_t, WoodKinds> woods{};
             // Pieces of what animals drop, per kind (lootItem), taking slots like the rest.
             std::array<uint32_t, LootKinds> loot{};
+            // Shovel, pickaxe and axe (toolItem). The first tools, and they can be traded.
+            std::array<uint32_t, ToolKinds> tools{};
+            // The one crafting table (0 or 1). A new player is given one, with the tools, by giveStarterTools.
+            uint32_t table = 0;
+            // Crafted pieces, woodPieceItem(piece, wood) in order: piece * WoodKinds + wood.
+            std::array<uint32_t, WoodPieceKinds> built{};
+            // Gives one of each tool and the crafting table when a count is still zero.
+            void giveStarterTools();
             uint32_t totalLoot() const;
+            uint32_t totalBuilt() const;
             uint32_t totalWood() const;
             // Takes pieces of wood of any kind (the kind there is most of first); false (nothing taken) if there are fewer.
             bool takeWood(uint32_t pieces);

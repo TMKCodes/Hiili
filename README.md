@@ -30,7 +30,9 @@ Builds with CMake on Linux and on Windows (MinGW).
     * CMake -- Building
 
     Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models) and ENet (networking),
-    with their licenses.
+    with their licenses. The client also compiles in a Hoosat (HTN) wallet (libsecp256k1, BLAKE3,
+    Argon2 and Monocypher, under `external/`). Keys stay in `terraforge-wallet.json` in the directory
+    the game is started from. The server does not link the wallet.
 
     Arch based Wayland distributions:
     ```
@@ -131,24 +133,25 @@ at the same time.
 
 | Slot | Item | Left click | Short right click |
 | --- | --- | --- | --- |
-| 1 | Empty hand | (nothing yet) | Pick up (remove) the placed object you aim at |
-| 2 | Crate | Place | |
-| 3 | Tomulo cube | Place | |
-| 4 | Pillar | Place | |
-| 5 | Hammer | Knock down (remove) the placed object you aim at | Same |
+| 1 | Empty hand | (nothing yet) | Pick up the placed object you aim at. A wooden piece stays: the axe cuts it |
+| 2 | Crafting table | Place it. You start with one. Your own comes down in one axe hit and is given back; someone else's takes four hits | |
+| 3-5 | Empty | | |
 | 6 | Shovel | Dig soil and clay (hold to keep digging) | Put soil back where you aim (clay when you carry no soil); hold the right button still to keep putting |
 | 7 | Pickaxe | Break rock, or anything else in smaller bites (hold to keep breaking) | Set stone where you aim; hold the right button still to keep setting |
+| 8 | Axe | Chop the tree you aim at (four hits). Aimed at a crate, a pillar or a crafting table, chop that too: one hit if you placed it, four if someone else did, then you get the item back | |
+| 9 | Bucket | Scoop water (hold to keep scooping) | |
 
 | Input | Action |
 | --- | --- |
-| 1-7, mouse wheel | Select a hotbar slot |
-| Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand or hammer highlights the placed object they would remove (orange) |
+| 1-9, mouse wheel | Select a hotbar slot |
+| Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand highlights the placed object a right click would pick up (orange). The axe highlights a wooden piece it would cut |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
+| E | Use the crafting table within reach (see Crafting); E or Esc closes its window |
 | I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it: left click puts it down, right click dumps a pile |
 | G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
-| X or Delete | Remove the placed object you aim at, whatever you hold |
+| X or Delete | Remove the placed object you aim at. A crate, a pillar or a crafting table needs an axe, and four chops unless you placed it |
 | Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead; with the shovel or pickaxe, holding it still puts material down again and again |
 
 Pieces go on the ground or on top of other objects, or next to a side you point at, on a 0.25 m
@@ -179,17 +182,41 @@ down slowly, and material with nothing under it settles. Players collide with th
 stand under overhangs), climb steps up to 0.5 m, jump about 1.2 m and fall with gravity; someone
 buried by soil is pushed out to the nearest free space; building pieces stand on it.
 
+## Crafting
+
+You start with one crafting table. It is a single item: placing it spends it, and the axe cuts it back into that one table.
+Stand within 4 m of a placed table. E opens its window: a 3 x 3 grid, a result slot and, below, the items you carry. Click an item to pick
+it, then click a square to put one of it there (right click empties a square). When the items in the squares are the
+shape of a recipe, the result shows; click it to make it. A shape can stand anywhere in the grid and be mirrored left to
+right, and every filled square uses up one item. The server checks that a table is within reach (a little more than the
+client asks for), that the bag holds the items and that the product fits, so nothing is made from nothing. What is made
+is carried like what animals drop and is saved with the player.
+
+| Makes | Shape (top row first) |
+| --- | --- |
+| 2 bricks | clay clay / clay coal |
+| 2 glass | sand sand sand / (empty) coal (empty) |
+| 1 iron ingot | iron ore x3 / (empty) coal (empty) |
+| 1 copper ingot | copper ore x3 / (empty) coal (empty) |
+| 1 gold ingot | gold ore x3 / (empty) coal (empty) |
+| 4 torches | coal / wood (any kind) |
+| 1 crate | wood wood / wood wood (any kind) |
+| 1 pillar | wood / wood / wood (any kind) |
+
+Recipes are in `src/Game/crafting.cpp` (shared with the server); a new product is another loot kind in
+`src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp` (crates and pillars use their own textures).
+
 # Assets
 
 `textures/tomulo.png`, `textures/ground.png`, `textures/crate.png`, `textures/player_0..3.png`,
 `textures/build_*.png`, `textures/hud_*.png`, `textures/items.png`, `textures/terrain.png`,
-`textures/mat_*.png` and `models/cube.obj` are original test assets made by the scripts in `tools/`
+`textures/mat_*.png`, `textures/crafting_table.png`, `textures/pillar.png` and `models/cube.obj` are original test assets made by the scripts in `tools/`
 (`python3 tools/generate_test_texture.py`, `python3 tools/generate_scene_textures.py`,
 `python3 tools/generate_player_textures.py`, `python3 tools/generate_build_textures.py`,
-`python3 tools/generate_terrain_textures.py`, `python3 tools/generate_cube_model.py`).
+`python3 tools/generate_terrain_textures.py`, `python3 tools/generate_wood_textures.py`, `python3 tools/generate_cube_model.py`).
 
 Placeable assets are listed in `Building::palette()` in `src/Game/building.cpp` with an id
-(`crate`, `tomulo_cube`, `pillar`), a model, a material and a size. The network and the world file
+(`crate`, `pillar`, `crafting_table`, `torch`), a model, a material and a size. Crate and pillar are stacks made at the crafting table. The network and the world file
 only carry the id, so how an asset looks can change without touching saved worlds; later an id can
 be a content hash of a player's own model (glTF).
 
@@ -349,7 +376,7 @@ How it works:
   voxels (about 70-250 bytes per dig) and you your new bag. The digging client shows its dig
   right away and reconciles with the server's answer. Slumping runs on the server each tick and is
   sent the same way. A player who joins later gets the modified voxels after the placed objects.
-- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 5); the server turns away clients
+- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 35); the server turns away clients
   with another version.
 
 All digging numbers (bag size, reach, tool sizes and pace, the server's rate limit, slumping)
@@ -357,8 +384,8 @@ are in one block at the top of `src/Terrain/terrain.hpp`, shared by the server a
 
 Known limitations of the prototype: players walk through objects and each other (no collision) and
 land only on the terrain, not on top of placed objects;
-the hotbar is a fixed loadout on the client (building pieces cost no material yet, and the server
-does not check what a player holds); the terrain is a fixed 16 x 16 km area (no fog yet, so chunks pop in at the 160 m edge; every dig is sent to all players, not only those nearby);
+the bucket is still a fixed hotbar tool, while the shovel, pickaxe and axe are items the server keeps and checks
+(the crafting table is the one you start with, and crates and pillars are crafted); the terrain is a fixed 16 x 16 km area (no fog yet, so chunks pop in at the 160 m edge; every dig is sent to all players, not only those nearby);
 others don't see the tool in your hand;
 placed objects appear after the server confirms them (one round trip, no optimistic placement);
 anyone can remove anyone's placed objects; the static world is built identically everywhere (the

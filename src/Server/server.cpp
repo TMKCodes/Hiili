@@ -10,6 +10,7 @@
 
 #include "server.hpp"
 #include "Terrain/trees.hpp"
+#include "Game/crafting.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -17,12 +18,15 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <random>
 #include <set>
 #include <stdexcept>
 
 namespace Tomulo {
     static std::atomic<bool> stopRequested{false};
+    // Defined with the trade helpers. A strike that names a tool the player does not carry lands as a fist.
+    static uint8_t ownedWeapon(const Terrain::Inventory& inventory, uint8_t weapon);
 
     // peer->data holds the player id (0 = connected but no Hello yet).
     static uint32_t peerPlayer(ENetPeer* peer) {
@@ -459,6 +463,15 @@ namespace {
                 handleLoot(it->second, message);
                 break;
             }
+            case Net::MessageType::CraftRequest: {
+                Net::CraftRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleCraft(it->second, message);
+                break;
+            }
             case Net::MessageType::TradeRequest: {
                 Net::TradeRequestMessage message;
                 auto it = players.find(id);
@@ -549,6 +562,12 @@ namespace {
         player.peer = peer;
         player.bot = bot;
         player.inventory = bot ? Terrain::Inventory() : world.getInventory(name);
+        // The first time a person joins they get one shovel, one pickaxe, one axe and one crafting table.
+        if (!bot && !world.hasGear(name)) {
+            player.inventory.giveStarterTools();
+            world.setInventory(name, player.inventory);
+            world.markGear(name);
+        }
         std::cout << "[server] " << name << " joined as player " << player.id << " (color " << color << ")" << std::endl;
         // Everyone else learns about the new player; the newcomer gets the full list after Welcome.
         std::vector<uint8_t> spawn = Net::encode(spawnMessage(player));
@@ -651,6 +670,7 @@ namespace {
         if (terrain.slump(SlumpBudget, slump)) {
             broadcastTerrainEdit(slump, 0, 0);
             fellTrees(slump);
+            reclaimLooseTorches();
             terrainDirty = true;
             slumpEdits++;
         }
@@ -694,6 +714,7 @@ namespace {
             Terrain::Edit flow;
             if (terrain.flow(Terrain::FlowBudget, flow)) {
                 broadcastTerrainEdit(flow, 0, 0);
+                reclaimLooseTorches();
                 terrainDirty = true;
             }
         }
@@ -707,6 +728,15 @@ namespace {
         player.digTokens -= 1.0;
         Terrain::Tool tool = static_cast<Terrain::Tool>(request.tool);
         bool validTool = tool == Terrain::Tool::Shovel || tool == Terrain::Tool::Pickaxe || tool == Terrain::Tool::Bucket;
+        // The shovel and the pickaxe are items. Putting material down still names a tool, but it does not spend one.
+        if (validTool && request.action == Net::TerrainRequestMessage::Dig) {
+            const bool missing = (tool == Terrain::Tool::Shovel && player.inventory.tools[Terrain::ToolShovel] < 1)
+                || (tool == Terrain::Tool::Pickaxe && player.inventory.tools[Terrain::ToolPickaxe] < 1);
+            if (missing) {
+                reject(player, request.requestId, Building::Result::NeedTool);
+                return;
+            }
+        }
         float normalLength = glm::length(request.normal);
         if (!validTool || !(normalLength > 0.5f && normalLength < 1.5f)) {
             reject(player, request.requestId, Building::Result::BadRequest);
@@ -780,6 +810,7 @@ namespace {
         world.setInventory(player.name, player.inventory);
         size_t bytes = broadcastTerrainEdit(edit, request.requestId, player.id);
         fellTrees(edit);
+        reclaimLooseTorches();
         sendInventory(player);
         std::cout << std::fixed << std::setprecision(0) << "[server] " << player.name << " " << verb << " " << Terrain::unitsToLiters(moved) << " L "
                   << Terrain::carriedName(edit.material) << ": " << edit.changes.size() << " voxels, edit " << bytes << " bytes to each of "
@@ -1054,7 +1085,8 @@ namespace {
         }
         player.lastStrike = now;
         const char* name = chicken->species == Net::Species::Cow ? "cow" : "chicken";
-        if (flock.hit(*chicken, Net::weaponDamage(request.weapon), {player.id, self->transform.position})) {
+        const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
+        if (flock.hit(*chicken, Net::weaponDamage(weapon), {player.id, self->transform.position})) {
             std::cout << "[server] " << player.name << " killed a " << name << std::endl;
         }
     }
@@ -1094,7 +1126,7 @@ namespace {
             return;
         }
         player.lastStrike = now;
-        const float damage = Net::weaponDamage(request.weapon);
+        const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon));
         target->second.hitDamage += damage;
         target->second.hitBy = player.name;
         target->second.hitByAnimal = false;
@@ -1184,6 +1216,14 @@ namespace {
     // Takes `items` of a kind out of an inventory; false if it holds less. A part used item goes first (what is left of
     // a stack never grows from this), so what moves is exactly the units that are there.
     static bool takeItems(Terrain::Inventory& inventory, uint8_t kind, uint32_t items, uint32_t& unitsTaken) {
+        if (Terrain::isTool(kind)) {
+            uint32_t& count = inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))];
+            if (count < items) return false;
+            count -= items;
+            unitsTaken = items;
+            return true;
+        }
+        if (kind >= Terrain::MaterialCount + Terrain::WoodKinds) return false;
         if (kind >= Terrain::MaterialCount) {
             uint32_t& pieces = inventory.woods[static_cast<size_t>(kind - Terrain::MaterialCount)];
             if (pieces < items) return false;
@@ -1198,12 +1238,23 @@ namespace {
     }
     static bool giveUnits(Terrain::Inventory& inventory, uint8_t kind, uint32_t units) {
         if (units > inventory.roomFor(kind)) return false;
-        if (kind >= Terrain::MaterialCount) {
+        if (Terrain::isTool(kind)) {
+            inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))] += units;
+        } else if (kind >= Terrain::MaterialCount && kind < Terrain::MaterialCount + Terrain::WoodKinds) {
             inventory.woods[static_cast<size_t>(kind - Terrain::MaterialCount)] += units;
-        } else {
+        } else if (kind < Terrain::MaterialCount) {
             inventory.units[kind] += units;
+        } else {
+            return false;
         }
         return true;
+    }
+    // A strike names a tool the player no longer carries: it lands as a fist.
+    static uint8_t ownedWeapon(const Terrain::Inventory& inventory, uint8_t weapon) {
+        if (weapon == static_cast<uint8_t>(Net::Weapon::Shovel) && inventory.tools[Terrain::ToolShovel] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
+        if (weapon == static_cast<uint8_t>(Net::Weapon::Pickaxe) && inventory.tools[Terrain::ToolPickaxe] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
+        if (weapon == static_cast<uint8_t>(Net::Weapon::Axe) && inventory.tools[Terrain::ToolAxe] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
+        return weapon < Net::WeaponCount ? weapon : static_cast<uint8_t>(Net::Weapon::Fist);
     }
 
     bool Server::executeTrade(Trade& trade) {
@@ -1213,7 +1264,7 @@ namespace {
             return false;
         }
         Terrain::Inventory bag[2] = {first->second.inventory, second->second.inventory};
-        uint32_t moved[2][Terrain::MaterialCount + 1] = {};
+        std::map<uint8_t, uint32_t> moved[2];
         // Everything offered leaves its owner's bag (so what is not there fails) ...
         for (int side = 0; side < 2; side++) {
             for (const auto& entry : trade.offer[side]) {
@@ -1370,14 +1421,39 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedWood);
             return;
         }
+        const int lootKind = Building::lootKindOf(request.asset);
+        const uint32_t lootCost = Building::lootCostOf(request.asset);
+        if (lootKind >= 0 && player.inventory.loot[static_cast<size_t>(lootKind)] < lootCost) {
+            reject(player, request.requestId, Building::Result::NeedIngredients);
+            return;
+        }
+        const uint8_t pieceItem = Building::pieceItemOf(request.asset);
+        if (pieceItem != 0 && player.inventory.items(pieceItem) < 1) {
+            reject(player, request.requestId, Building::Result::NeedIngredients);
+            return;
+        }
+        const bool table = request.asset == Crafting::TableAsset;
+        if (table && player.inventory.table < 1) {
+            reject(player, request.requestId, Building::Result::NeedIngredients);
+            return;
+        }
         Building::PlacedObject placed;
         Building::Result result = world.place(scene, request.asset, request.position, request.rotation, player.name, &placed);
         if (result != Building::Result::Ok) {
             reject(player, request.requestId, result);
             return;
         }
-        if (cost > 0) {
+        if (cost > 0 || lootCost > 0 || table || pieceItem != 0) {
             player.inventory.takeWood(cost);
+            if (lootKind >= 0) {
+                player.inventory.loot[static_cast<size_t>(lootKind)] -= lootCost;
+            }
+            if (pieceItem != 0) {
+                player.inventory.built[static_cast<size_t>(pieceItem - Terrain::WoodPieceBase)] -= 1;
+            }
+            if (table) {
+                player.inventory.table = 0;
+            }
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
         }
@@ -1385,7 +1461,50 @@ namespace {
                   << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
         broadcast(Net::encode(objectAddMessage(placed)), Net::ReliableChannel, true);
     }
+    void Server::handleCraft(Player& player, const Net::CraftRequestMessage& request) {
+        if (!takeBuildToken(player)) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        // A crafting table has to be within reach (a little more than the client asks for: the player may have moved on).
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        bool nearTable = false;
+        if (self != nullptr) {
+            for (const auto& entry : world.getObjects()) {
+                if (entry.second.asset == Crafting::TableAsset && glm::distance(self->transform.position, entry.second.position) <= Crafting::TableReach + 1.0f) {
+                    nearTable = true;
+                    break;
+                }
+            }
+        }
+        if (!nearTable) {
+            reject(player, 0, Building::Result::NoTable);
+            return;
+        }
+        int made = -1;
+        switch (Crafting::craft(player.inventory, request.cells, &made)) {
+            case Crafting::Outcome::NoRecipe:
+                reject(player, 0, Building::Result::NoRecipe);
+                return;
+            case Crafting::Outcome::NeedIngredients:
+                reject(player, 0, Building::Result::NeedIngredients);
+                return;
+            case Crafting::Outcome::NoRoom:
+                reject(player, 0, Building::Result::NoRoom);
+                return;
+            case Crafting::Outcome::Ok:
+                break;
+        }
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        const Crafting::Stack output = Crafting::product(Crafting::recipes()[static_cast<size_t>(made)], request.cells);
+        std::cout << "[server] " << player.name << " crafted " << output.items << " " << Crafting::kindName(output.kind) << std::endl;
+    }
     void Server::handleChop(Player& player, const Net::ChopRequestMessage& request) {
+        if (player.inventory.tools[Terrain::ToolAxe] < 1) {
+            reject(player, request.requestId, Building::Result::NeedTool);
+            return;
+        }
         if (player.digTokens < 1.0) {
             reject(player, request.requestId, Building::Result::RateLimited);
             return;
@@ -1433,28 +1552,121 @@ namespace {
         }
     }
     void Server::handleRemove(Player& player, const Net::RemoveRequestMessage& request) {
-        if (!takeBuildToken(player)) {
-            reject(player, request.requestId, Building::Result::RateLimited);
-            return;
-        }
         // Only placed objects can go; the static world and players can't.
         const Building::PlacedObject* object = world.find(request.objectId);
         if (object == nullptr) {
             reject(player, request.requestId, Building::Result::NotRemovable);
             return;
         }
-        std::cout << "[server] " << player.name << " removed " << object->asset << " (object " << object->id << ", placed by " << object->owner << ")" << std::endl;
-        // Taking a piece down gives its wood back.
+        // A wooden piece comes down only with an axe. Taking a piece down gives it back. If the bag cannot hold it, it stays put.
+        const bool wood = Building::cutsWithAxe(object->asset);
+        if (wood && player.inventory.tools[Terrain::ToolAxe] < 1) {
+            reject(player, request.requestId, Building::Result::NeedTool);
+            return;
+        }
+        // Someone else's crate, pillar or crafting table takes several hits, so one swing cannot clear it.
+        // The player who placed it still takes their own down on the first hit. A hit that does not finish
+        // it spends a build token and leaves the piece standing. The bag is checked only on the last hit.
+        if (wood && object->owner != player.name) {
+            const auto soFar = woodHits.find(object->id);
+            const int hits = (soFar == woodHits.end() ? 0 : soFar->second) + 1;
+            if (hits < Building::WoodHits) {
+                if (!takeBuildToken(player)) {
+                    reject(player, request.requestId, Building::Result::RateLimited);
+                    return;
+                }
+                woodHits[object->id] = hits;
+                std::cout << "[server] " << player.name << " hit " << object->asset << " (object " << object->id << ", " << hits << "/" << Building::WoodHits << ", placed by " << object->owner << ")" << std::endl;
+                return;
+            }
+        }
         const uint32_t refund = Building::woodCostOf(object->asset);
+        const int lootKind = Building::lootKindOf(object->asset);
+        const uint32_t lootRefund = Building::lootCostOf(object->asset);
+        const uint8_t pieceItem = Building::pieceItemOf(object->asset);
+        const bool table = object->asset == Crafting::TableAsset;
+        if (lootKind >= 0 && lootRefund > 0 && player.inventory.roomFor(Terrain::lootItem(lootKind)) < lootRefund) {
+            reject(player, request.requestId, Building::Result::NoRoom);
+            return;
+        }
+        if (table && player.inventory.roomFor(Terrain::TableItem) < 1) {
+            reject(player, request.requestId, Building::Result::NoRoom);
+            return;
+        }
+        if (pieceItem != 0 && player.inventory.roomFor(pieceItem) < 1) {
+            reject(player, request.requestId, Building::Result::NoRoom);
+            return;
+        }
+        if (!takeBuildToken(player)) {
+            reject(player, request.requestId, Building::Result::RateLimited);
+            return;
+        }
+        std::cout << "[server] " << player.name << " removed " << object->asset << " (object " << object->id << ", placed by " << object->owner << ")" << std::endl;
+        woodHits.erase(request.objectId);
         world.remove(scene, request.objectId);
-        if (refund > 0) {
+        if (refund > 0 || (lootKind >= 0 && lootRefund > 0) || table || pieceItem != 0) {
             player.inventory.woods[0] += refund;
+            if (lootKind >= 0) {
+                player.inventory.loot[static_cast<size_t>(lootKind)] += lootRefund;
+            }
+            if (pieceItem != 0) {
+                player.inventory.built[static_cast<size_t>(pieceItem - Terrain::WoodPieceBase)] += 1;
+            }
+            if (table) {
+                player.inventory.table = 1;
+            }
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
         }
         Net::ObjectRemoveMessage message;
         message.id = request.objectId;
         broadcast(Net::encode(message), Net::ReliableChannel, true);
+        // A torch standing on the block that just came down has nothing under it.
+        reclaimLooseTorches();
+    }
+    void Server::reclaimLooseTorches() {
+        std::vector<uint32_t> ids;
+        world.looseTorches(ids);
+        for (uint32_t id : ids) {
+            const Building::PlacedObject* object = world.find(id);
+            if (object == nullptr) {
+                continue;
+            }
+            const std::string owner = object->owner;
+            const std::string asset = object->asset;
+            const int lootKind = Building::lootKindOf(asset);
+            const uint32_t lootRefund = Building::lootCostOf(asset);
+            const uint32_t wood = Building::woodCostOf(asset);
+            std::cout << "[server] " << asset << " fell (nothing under it or behind it), object " << id << std::endl;
+            world.remove(scene, id);
+            if (wood > 0 || (lootKind >= 0 && lootRefund > 0)) {
+                Player* holder = nullptr;
+                for (auto& entry : players) {
+                    if (entry.second.name == owner) {
+                        holder = &entry.second;
+                        break;
+                    }
+                }
+                if (holder != nullptr) {
+                    holder->inventory.woods[0] += wood;
+                    if (lootKind >= 0 && lootKind < Terrain::LootKinds) {
+                        holder->inventory.loot[static_cast<size_t>(lootKind)] += lootRefund;
+                    }
+                    world.setInventory(holder->name, holder->inventory);
+                    sendInventory(*holder);
+                } else if (!owner.empty()) {
+                    Terrain::Inventory inventory = world.getInventory(owner);
+                    inventory.woods[0] += wood;
+                    if (lootKind >= 0 && lootKind < Terrain::LootKinds) {
+                        inventory.loot[static_cast<size_t>(lootKind)] += lootRefund;
+                    }
+                    world.setInventory(owner, inventory);
+                }
+            }
+            Net::ObjectRemoveMessage message;
+            message.id = id;
+            broadcast(Net::encode(message), Net::ReliableChannel, true);
+        }
     }
     Net::ObjectAddMessage Server::objectAddMessage(const Building::PlacedObject& object) {
         Net::ObjectAddMessage message;

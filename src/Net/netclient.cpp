@@ -488,6 +488,11 @@ namespace Tomulo {
         message.target = chicken;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendCraft(const Tomulo::Crafting::Grid& cells) {
+        Net::CraftRequestMessage message;
+        message.cells = cells;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     const std::vector<Net::ChickenEntry>& NetClient::getChickens() const {
         return chickens;
     }
