@@ -246,12 +246,14 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const ParcelActivateMessage& message) {
             Writer w = begin(MessageType::ParcelActivate);
             w.u32(message.parcel);
+            w.u32(message.into);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, ParcelActivateMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::ParcelActivate)) return false;
             message.parcel = r.u32();
+            message.into = r.u32();
             return finish(r);
         }
 

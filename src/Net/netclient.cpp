@@ -575,9 +575,10 @@ namespace Tomulo {
     void NetClient::sendParcelClaim(const Net::ParcelClaimMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendParcelActivate(uint32_t parcel) {
+    void NetClient::sendParcelActivate(uint32_t parcel, uint32_t into) {
         Net::ParcelActivateMessage message;
         message.parcel = parcel;
+        message.into = into;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     const std::vector<Net::ChickenEntry>& NetClient::getChickens() const {

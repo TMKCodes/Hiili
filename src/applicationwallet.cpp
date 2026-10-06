@@ -474,14 +474,44 @@ void Application::updateWalletMenu() {
                 y -= 0.04f;
             }
         }
-        label(0.0f, y, 0.032f, ownedParcels.empty() ? "YOU OWN NO PARCEL YET" : "YOUR PARCELS", true);
+        double land = 0.0;
+        bool anyActive = false, anyUnused = false;
+        for (const Net::OwnedParcel& parcel : ownedParcels) {
+            if (parcel.active) land += Tomulo::Parcels::area(parcel.radius);
+            anyActive = anyActive || parcel.active;
+            anyUnused = anyUnused || !parcel.active;
+        }
+        label(0.0f, y, 0.032f, ownedParcels.empty() ? "YOU OWN NO PARCEL YET"
+                                : anyActive    ? "YOUR PARCELS: " + std::to_string(std::lround(land)) + " M2 IN USE"
+                                               : "YOUR PARCELS",
+              true);
         y -= 0.1f;
+        // An unused parcel either becomes a new circle where we stand (it joins our land if it overlaps it) or grows the
+        // parcel we stand in or next to.
+        const Tomulo::Parcels::Parcel* growing = parcelToExtend();
+        if (anyUnused && anyActive) {
+            label(0.0f, y + 0.035f, 0.022f, growing != nullptr ? "EXTEND: ADD ITS AREA TO THE PARCEL YOU STAND IN (IT GROWS AROUND ITS MIDDLE)"
+                                                               : "STAND IN YOUR PARCEL TO EXTEND IT, OR ACTIVATE NEXT TO IT",
+                  true);
+            y -= 0.04f;
+        }
         size_t shown = 0;
         for (const Net::OwnedParcel& parcel : ownedParcels) {
             if (y < -0.36f) break;
-            const std::string size = "RADIUS " + meters(parcel.radius) + " M (" + std::to_string(std::lround(Tomulo::Parcels::area(parcel.radius))) + " M2)";
+            const std::string areaText = std::to_string(std::lround(Tomulo::Parcels::area(parcel.radius))) + " M2";
+            const std::string size = "RADIUS " + meters(parcel.radius) + " M (" + areaText + ")";
             if (parcel.active) {
                 label(0.0f, y, 0.028f, size + " AT " + std::to_string(std::lround(parcel.x)) + ", " + std::to_string(std::lround(parcel.z)), true);
+            } else if (growing != nullptr) {
+                if (button(-0.375f, y, 0.72f, 0.09f, "ACTIVATE HERE: R " + meters(parcel.radius) + " M", 0.026f)) {
+                    mouseActed = true;
+                    activateParcel(parcel.id);
+                }
+                const float grown = Tomulo::Parcels::grownRadius(growing->radius, parcel.radius);
+                if (button(0.375f, y, 0.72f, 0.09f, "EXTEND MY PARCEL: R " + meters(growing->radius) + " TO " + meters(grown) + " M", 0.026f)) {
+                    mouseActed = true;
+                    extendParcel(parcel.id);
+                }
             } else if (button(0.0f, y, 1.45f, 0.09f, "ACTIVATE HERE: " + size, 0.03f)) {
                 mouseActed = true;
                 activateParcel(parcel.id);

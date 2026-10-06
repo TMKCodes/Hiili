@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Tomulo {
@@ -16,6 +17,10 @@ namespace Tomulo {
         // Radii a server may sell (meters).
         constexpr float MinRadius = 2.0f;
         constexpr float MaxRadius = 128.0f;
+        // How big a parcel may grow by extending it with more bought parcels (meters).
+        constexpr float MaxGrownRadius = 512.0f;
+        // Extending: the player stands in his parcel or at most this far outside its edge (meters).
+        constexpr float ExtendReach = 12.0f;
         // At most this many sizes on sale, and active parcels in a world (one Parcels message lists them all).
         constexpr size_t MaxTiers = 6;
         constexpr size_t MaxActive = 4000;
@@ -38,6 +43,8 @@ namespace Tomulo {
 
         // Square meters of a parcel of this radius.
         double area(float radius);
+        // The radius of a parcel that has the area of both (extending one with the other: the middle stays).
+        float grownRadius(float radius, float added);
 
         // The active parcels of a world.
         class Map {
@@ -59,10 +66,19 @@ namespace Tomulo {
                 const Parcel* foreignAt(const std::string& who, float x, float z) const;
                 // A parcel of someone other than who that a disc (x, z, reach) reaches into.
                 const Parcel* foreignTouching(const std::string& who, float x, float z, float reach) const;
-                // An active parcel that a circle (x, z, radius) would come closer to than Gap.
-                const Parcel* crowding(float x, float z, float radius) const;
-                // Terrain columns (Terrain::Field voxel columns): the parcel a column's middle lies in (0: none), and the ids of
-                // who's parcels.
+                // An active parcel that a circle (x, z, radius) would come closer to than Gap. The parcels of owner (when not
+                // empty) don't count: a player's own parcels may overlap and join (see group).
+                const Parcel* crowding(float x, float z, float radius, const std::string& owner = std::string()) const;
+                // One piece of land: overlapping parcels of one owner are one area. The id of the area a parcel belongs to (the
+                // smallest id among them; 0 for an unknown id). Protection is the same either way (it goes by owner); this is
+                // for the wall (only around the outside), "Entering ..." (only at the outer edge) and the terrain (ground and
+                // water move freely inside one area).
+                uint32_t group(uint32_t id) const;
+                // The parts of a parcel's edge that are the outside of its area: arcs (from, to) in radians, from <= to, going
+                // counterclockwise from +x toward +z (x = cos, z = sin). Empty if other parcels of the area cover all of it.
+                std::vector<std::pair<float, float>> outerArcs(const Parcel& parcel) const;
+                // Terrain columns (Terrain::Field voxel columns): the area (group) a column's middle lies in (0: none), and the
+                // ids of who's parcels.
                 uint32_t columnParcel(int column, int row) const;
                 std::vector<uint32_t> idsOf(const std::string& who) const;
                 // Players in any parcel can't hurt or be hurt by other players.
@@ -71,6 +87,8 @@ namespace Tomulo {
                 std::vector<Parcel> parcels;
                 // Parcels by cell of CellSize meters (indices into parcels): only the few near a point are looked at.
                 std::unordered_map<uint64_t, std::vector<size_t>> cells;
+                // Parcel id -> area id (group).
+                std::unordered_map<uint32_t, uint32_t> groups;
                 uint64_t edits = 0;
                 void reindex();
                 static uint64_t cellKey(int cx, int cz);
@@ -89,7 +107,14 @@ namespace Tomulo {
             OthersBuilt = 4
         };
         const char* placementText(Placement placement);
-        Placement checkPlacement(const Map& map, float x, float z, float radius, float spawnExclusion);
+        // owner: whose parcel it is (his own parcels may be overlapped). crowdedBy: the other player's parcel in the way.
+        Placement checkPlacement(const Map& map, float x, float z, float radius, float spawnExclusion, const std::string& owner = std::string(),
+                                 const Parcel** crowdedBy = nullptr);
+        // Can owner's active parcel grow to radius newRadius (middle where it is)?
+        Placement checkGrowth(const Map& map, const Parcel& parcel, float newRadius, float spawnExclusion, const Parcel** crowdedBy = nullptr);
+        // The owner's active parcel that an extension from where he stands (x, z) goes to: the one he stands in, else the one
+        // whose edge is nearest within ExtendReach. Null if none.
+        const Parcel* extendTarget(const Map& map, const std::string& owner, float x, float z);
 
         // "1,234,567" (whole HTN, from sompi; decimals only when there are any).
         std::string formatHtn(uint64_t sompi);

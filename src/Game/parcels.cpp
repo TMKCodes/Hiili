@@ -24,6 +24,9 @@ namespace Tomulo {
         double area(float radius) {
             return 3.14159265358979323846 * static_cast<double>(radius) * static_cast<double>(radius);
         }
+        float grownRadius(float radius, float added) {
+            return static_cast<float>(std::sqrt(static_cast<double>(radius) * radius + static_cast<double>(added) * added));
+        }
 
         uint64_t Map::cellKey(int cx, int cz) {
             return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
@@ -38,7 +41,98 @@ namespace Tomulo {
                     }
                 }
             }
+            // Areas: overlapping parcels of one owner, joined (union-find over the parcels that share a cell).
+            std::vector<size_t> up(parcels.size());
+            for (size_t i = 0; i < up.size(); i++) up[i] = i;
+            auto root = [&](size_t i) {
+                while (up[i] != i) {
+                    up[i] = up[up[i]];
+                    i = up[i];
+                }
+                return i;
+            };
+            for (const auto& cell : cells) {
+                const std::vector<size_t>& list = cell.second;
+                for (size_t a = 0; a < list.size(); a++) {
+                    for (size_t b = a + 1; b < list.size(); b++) {
+                        const Parcel& p = parcels[list[a]];
+                        const Parcel& q = parcels[list[b]];
+                        if (p.owner != q.owner) continue;
+                        const float dx = p.x - q.x;
+                        const float dz = p.z - q.z;
+                        const float reach = p.radius + q.radius;
+                        if (dx * dx + dz * dz < reach * reach) {
+                            const size_t ra = root(list[a]);
+                            const size_t rb = root(list[b]);
+                            if (ra != rb) up[ra] = rb;
+                        }
+                    }
+                }
+            }
+            std::unordered_map<size_t, uint32_t> smallest;
+            for (size_t i = 0; i < parcels.size(); i++) {
+                const size_t r = root(i);
+                auto found = smallest.find(r);
+                if (found == smallest.end() || parcels[i].id < found->second) smallest[r] = parcels[i].id;
+            }
+            groups.clear();
+            for (size_t i = 0; i < parcels.size(); i++) groups[parcels[i].id] = smallest[root(i)];
             edits++;
+        }
+        uint32_t Map::group(uint32_t id) const {
+            auto found = groups.find(id);
+            return found != groups.end() ? found->second : 0u;
+        }
+        std::vector<std::pair<float, float>> Map::outerArcs(const Parcel& parcel) const {
+            constexpr float Pi = 3.14159265358979f;
+            constexpr float Turn = 2.0f * Pi;
+            const uint32_t area = group(parcel.id);
+            std::vector<std::pair<float, float>> covered;
+            for (const Parcel& other : parcels) {
+                if (other.id == parcel.id || other.owner != parcel.owner || group(other.id) != area) continue;
+                const float dx = other.x - parcel.x;
+                const float dz = other.z - parcel.z;
+                const float d = std::sqrt(dx * dx + dz * dz);
+                const float r = parcel.radius;
+                const float R = other.radius;
+                if (d >= r + R) continue;
+                if (d + r <= R) {
+                    // Inside the other one (the same circle twice: the one with the smaller id keeps the wall).
+                    if (d + R > r || other.id < parcel.id) return {};
+                    continue;
+                }
+                if (d + R <= r) continue;
+                const float cosine = std::clamp((d * d + r * r - R * R) / (2.0f * d * r), -1.0f, 1.0f);
+                const float half = std::acos(cosine);
+                float from = std::atan2(dz, dx) - half;
+                float to = from + 2.0f * half;
+                while (from < 0.0f) {
+                    from += Turn;
+                    to += Turn;
+                }
+                while (from >= Turn) {
+                    from -= Turn;
+                    to -= Turn;
+                }
+                if (to > Turn) {
+                    covered.push_back({from, Turn});
+                    covered.push_back({0.0f, to - Turn});
+                } else {
+                    covered.push_back({from, to});
+                }
+            }
+            std::sort(covered.begin(), covered.end());
+            std::vector<std::pair<float, float>> arcs;
+            float at = 0.0f;
+            for (const auto& span : covered) {
+                if (span.first > at) arcs.push_back({at, span.first});
+                at = std::max(at, span.second);
+            }
+            if (at < Turn) arcs.push_back({at, Turn});
+            // Slivers are rounding.
+            arcs.erase(std::remove_if(arcs.begin(), arcs.end(), [](const std::pair<float, float>& arc) { return arc.second - arc.first < 1e-4f; }),
+                       arcs.end());
+            return arcs;
         }
         void Map::clear() {
             parcels.clear();
@@ -118,8 +212,11 @@ namespace Tomulo {
             }
             return nullptr;
         }
-        const Parcel* Map::crowding(float x, float z, float radius) const {
+        const Parcel* Map::crowding(float x, float z, float radius, const std::string& owner) const {
             for (const Parcel& parcel : parcels) {
+                if (!owner.empty() && parcel.owner == owner) {
+                    continue;
+                }
                 const float dx = x - parcel.x;
                 const float dz = z - parcel.z;
                 const float limit = parcel.radius + radius + Gap;
@@ -136,7 +233,7 @@ namespace Tomulo {
             const float x = Terrain::OriginX + (static_cast<float>(column) + 0.5f) * Terrain::VoxelSize;
             const float z = Terrain::OriginZ + (static_cast<float>(row) + 0.5f) * Terrain::VoxelSize;
             const Parcel* parcel = at(x, z);
-            return parcel != nullptr ? parcel->id : 0u;
+            return parcel != nullptr ? group(parcel->id) : 0u;
         }
         std::vector<uint32_t> Map::idsOf(const std::string& who) const {
             std::vector<uint32_t> ids;
@@ -161,7 +258,9 @@ namespace Tomulo {
             }
             return "not here";
         }
-        Placement checkPlacement(const Map& map, float x, float z, float radius, float spawnExclusion) {
+        Placement checkPlacement(const Map& map, float x, float z, float radius, float spawnExclusion, const std::string& owner,
+                                 const Parcel** crowdedBy) {
+            if (crowdedBy != nullptr) *crowdedBy = nullptr;
             const float limit = Tomulo::World::PlayerAreaHalfSize - Gap;
             if (!std::isfinite(x) || !std::isfinite(z) || std::fabs(x) + radius > limit || std::fabs(z) + radius > limit) {
                 return Placement::OutOfWorld;
@@ -169,10 +268,29 @@ namespace Tomulo {
             if (spawnExclusion > 0.0f && std::sqrt(x * x + z * z) < spawnExclusion + radius) {
                 return Placement::NearSpawn;
             }
-            if (map.crowding(x, z, radius) != nullptr) {
+            if (const Parcel* other = map.crowding(x, z, radius, owner)) {
+                if (crowdedBy != nullptr) *crowdedBy = other;
                 return Placement::Crowded;
             }
             return Placement::Ok;
+        }
+        Placement checkGrowth(const Map& map, const Parcel& parcel, float newRadius, float spawnExclusion, const Parcel** crowdedBy) {
+            return checkPlacement(map, parcel.x, parcel.z, newRadius, spawnExclusion, parcel.owner, crowdedBy);
+        }
+        const Parcel* extendTarget(const Map& map, const std::string& owner, float x, float z) {
+            const Parcel* best = nullptr;
+            float bestEdge = ExtendReach;
+            for (const Parcel& parcel : map.all()) {
+                if (parcel.owner != owner) continue;
+                const float edge = std::hypot(x - parcel.x, z - parcel.z) - parcel.radius;
+                // Inside counts as 0: of the parcels he stands in, the biggest.
+                const float score = edge <= 0.0f ? -parcel.radius : edge;
+                if (best == nullptr ? score <= ExtendReach : score < bestEdge) {
+                    best = &parcel;
+                    bestEdge = score;
+                }
+            }
+            return best;
         }
 
         std::string formatHtn(uint64_t sompi) {

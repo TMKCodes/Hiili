@@ -308,6 +308,8 @@ namespace Tomulo {
             bool parcelStatusError = false;
             // The parcel we stand in (for the "Entering" message).
             uint32_t parcelInside = 0;
+            // Parcels near enough for a wall at the last rebuild (some of them may need none: inside the owner's other parcels).
+            size_t parcelWallsNear = 0;
             struct ParcelWall {
                 uint32_t parcel = 0;
                 uint32_t objectId = 0;
@@ -327,6 +329,10 @@ namespace Tomulo {
             void noteParcel(const std::string& text, bool error, bool toast);
             void buyParcel(int tier);
             void activateParcel(uint32_t id);
+            // Adds unused parcel id's area to the own active parcel we stand in or next to (Parcels::extendTarget).
+            void extendParcel(uint32_t id);
+            // That parcel (null: none near).
+            const Tomulo::Parcels::Parcel* parcelToExtend();
             // Trading with another player (the server keeps the state; see Net::TradeStateMessage). The window is open
             // while the trade is; what we offer is kept here too, so clicks show at once.
             struct TradeSlotObjects {

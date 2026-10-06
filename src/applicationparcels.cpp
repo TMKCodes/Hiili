@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -188,6 +189,15 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                 case Status::ActivateRefused:
                     noteParcel("can't put the parcel here: " + status.text, true, true);
                     break;
+                case Status::Extended:
+                    noteParcel("Parcel extended: " + status.text, false, true);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.9f);
+                    break;
+                case Status::ExtendRefused:
+                    noteParcel(status.text, true, true);
+                    // The whole reason (with what to do instead) also goes to the log.
+                    std::cout << "Parcel: " << status.text << std::endl;
+                    break;
                 default:
                     break;
             }
@@ -258,12 +268,52 @@ void Application::activateParcel(uint32_t id) {
         return;
     }
     // The server decides; this only says at once why not (the spawn area is the server's setting, so it is not checked here).
-    const Tomulo::Parcels::Placement placement = Tomulo::Parcels::checkPlacement(parcelMap, self->transform.position.x, self->transform.position.z, owned->radius, 0.0f);
+    auto me = net->getEntities().find(net->getPlayerId());
+    const std::string name = me != net->getEntities().end() ? me->second.name : config.playerName;
+    const Tomulo::Parcels::Parcel* neighbour = nullptr;
+    const Tomulo::Parcels::Placement placement =
+        Tomulo::Parcels::checkPlacement(parcelMap, self->transform.position.x, self->transform.position.z, owned->radius, 0.0f, name, &neighbour);
     if (placement != Tomulo::Parcels::Placement::Ok) {
-        noteParcel(std::string("can't put the parcel here: ") + Tomulo::Parcels::placementText(placement), true, true);
+        noteParcel(neighbour != nullptr ? "can't put the parcel here: too close to " + neighbour->owner + "'s parcel"
+                                        : std::string("can't put the parcel here: ") + Tomulo::Parcels::placementText(placement),
+                   true, true);
         return;
     }
     net->sendParcelActivate(id);
+    noteParcel("asking the server", false, false);
+}
+
+const Tomulo::Parcels::Parcel* Application::parcelToExtend() {
+    const Tomulo::GameObject* self = ownPlayerObject();
+    if (self == nullptr || net == nullptr) {
+        return nullptr;
+    }
+    auto me = net->getEntities().find(net->getPlayerId());
+    const std::string name = me != net->getEntities().end() ? me->second.name : config.playerName;
+    return Tomulo::Parcels::extendTarget(parcelMap, name, self->transform.position.x, self->transform.position.z);
+}
+
+void Application::extendParcel(uint32_t id) {
+    const auto owned = std::find_if(ownedParcels.begin(), ownedParcels.end(), [&](const Net::OwnedParcel& parcel) { return parcel.id == id; });
+    if (owned == ownedParcels.end() || owned->active || net == nullptr) {
+        return;
+    }
+    const Tomulo::Parcels::Parcel* target = parcelToExtend();
+    if (target == nullptr) {
+        noteParcel("stand in your parcel (or next to it) to extend it", true, true);
+        return;
+    }
+    // The server decides; this says at once why not (others' buildings and the spawn area are the server's to check).
+    const float radius = Tomulo::Parcels::grownRadius(target->radius, owned->radius);
+    const Tomulo::Parcels::Parcel* neighbour = nullptr;
+    if (radius > Tomulo::Parcels::MaxGrownRadius ||
+        Tomulo::Parcels::checkGrowth(parcelMap, *target, radius, 0.0f, &neighbour) != Tomulo::Parcels::Placement::Ok) {
+        noteParcel(neighbour != nullptr ? "can't grow: " + neighbour->owner + "'s parcel is in the way. Activate it beside yours"
+                                        : "can't grow there. Activate it beside yours instead",
+                   true, true);
+        return;
+    }
+    net->sendParcelActivate(id, target->id);
     noteParcel("asking the server", false, false);
 }
 
@@ -301,8 +351,9 @@ void Application::parcelTick() {
         noteParcel("the server did not answer. Nothing was paid", true, true);
     }
     if (const Tomulo::GameObject* body = ownPlayerObject()) {
+        // By area: walking from one of an owner's joined parcels into the next is not entering anything.
         const Tomulo::Parcels::Parcel* inside = parcelMap.at(body->transform.position.x, body->transform.position.z);
-        const uint32_t id = inside != nullptr ? inside->id : 0;
+        const uint32_t id = inside != nullptr ? parcelMap.group(inside->id) : 0;
         if (id != parcelInside) {
             if (inside != nullptr) {
                 showMessage(inside->owner == me ? "Entering your parcel" : "Entering " + inside->owner + "'s parcel", 2.5);
@@ -324,7 +375,7 @@ void Application::parcelTick() {
         for (const Tomulo::Parcels::Parcel& parcel : parcelMap.all()) {
             if (std::hypot(parcel.x - at.x, parcel.z - at.z) < WallRange + parcel.radius) near++;
         }
-        if (near != parcelWalls.size()) rebuildParcelWalls();
+        if (near != parcelWallsNear) rebuildParcelWalls();
     }
 }
 
@@ -336,23 +387,33 @@ void Application::rebuildParcelWalls() {
         if (wall.model != nullptr) renderer->getAssets()->retireModel(wall.model);
     }
     parcelWalls.clear();
+    parcelWallsNear = 0;
     const glm::vec3 at = camera->getPosition();
     Tomulo::Material* material = renderer->getAssets()->loadMaterial("textures/player_base.png");
     for (const Tomulo::Parcels::Parcel& parcel : parcelMap.all()) {
         if (std::hypot(parcel.x - at.x, parcel.z - at.z) >= WallRange + parcel.radius) {
             continue;
         }
-        // A ring of quads about a meter wide, from a meter under the ground (or the water) to WallHeight over it. The u
-        // coordinate marks it for the shader, v is how far up (0 at the ground, so under it the wall is as strong as there).
-        const int segments = std::clamp(static_cast<int>(std::ceil(2.0f * 3.14159265f * parcel.radius / 1.0f)), 24, 900);
+        parcelWallsNear++;
+        // Only the outside of the owner's land: the parts of this circle that his other (overlapping) parcels cover get no wall.
+        const std::vector<std::pair<float, float>> arcs = parcelMap.outerArcs(parcel);
+        if (arcs.empty()) {
+            continue;
+        }
+        // Strips of quads about a meter wide along each arc, from a meter under the ground (or the water) to WallHeight over
+        // it. The u coordinate marks it for the shader, v is how far up (0 at the ground, so under it the wall is as strong as
+        // there).
         const glm::vec3 color = Tomulo::Appearance::shirtColor(parcel.shirt);
         std::vector<Tomulo::Vertex> vertices;
         std::vector<uint32_t> indices;
-        vertices.reserve(static_cast<size_t>(segments + 1) * 2);
         const float under = 1.0f;
         const float lake = terrain.lakeLevel();
+        int counter = 0;
+        for (const std::pair<float, float>& arc : arcs) {
+        const int segments = std::clamp(static_cast<int>(std::ceil((arc.second - arc.first) * parcel.radius / 1.0f)), 1, 4000);
+        const uint32_t first = static_cast<uint32_t>(vertices.size());
         for (int i = 0; i <= segments; i++) {
-            const float angle = 2.0f * 3.14159265f * static_cast<float>(i % segments) / static_cast<float>(segments);
+            const float angle = arc.first + (arc.second - arc.first) * static_cast<float>(i) / static_cast<float>(segments);
             const float x = parcel.radius * std::cos(angle);
             const float z = parcel.radius * std::sin(angle);
             const float wx = parcel.x + x;
@@ -362,14 +423,15 @@ void Application::rebuildParcelWalls() {
             const int row = static_cast<int>(std::floor((wz - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
             if (terrain.isLakeColumn(column, row)) ground = std::max(ground, lake);
             ground = std::max(ground, terrain.columnSurface(column, row));
-            const float u = 9000.0f + static_cast<float>(i);
+            const float u = 9000.0f + static_cast<float>(counter++ % 4096);
             const float bottomV = -under / Tomulo::Parcels::WallHeight;
             vertices.push_back({{x, ground - under, z}, color, {u, bottomV}, glm::vec3(0.0f)});
             vertices.push_back({{x, ground + Tomulo::Parcels::WallHeight, z}, color, {u, 1.0f}, glm::vec3(0.0f)});
         }
         for (int i = 0; i < segments; i++) {
-            const uint32_t a = static_cast<uint32_t>(i * 2);
+            const uint32_t a = first + static_cast<uint32_t>(i * 2);
             for (uint32_t index : {a, a + 2, a + 1, a + 1, a + 2, a + 3}) indices.push_back(index);
+        }
         }
         ParcelWall wall;
         wall.parcel = parcel.id;

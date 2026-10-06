@@ -342,7 +342,7 @@ bool ParcelLedger::load(std::string& error) {
             Record record;
             uint64_t id = 0, tier = 0, activeFlag = 0, shirt = 0;
             ok = parseU64(v[1], id) && id > 0 && id < 0xffffffffull && parseU64(v[2], tier) && tier < 256 && parseFloat(v[3], record.radius) &&
-                 record.radius >= Parcels::MinRadius && record.radius <= Parcels::MaxRadius && parseU64(v[4], activeFlag) && activeFlag <= 1 &&
+                 record.radius >= Parcels::MinRadius && record.radius <= Parcels::MaxGrownRadius && parseU64(v[4], activeFlag) && activeFlag <= 1 &&
                  parseFloat(v[5], record.x) && parseFloat(v[6], record.z) && parseI64(v[7], record.granted) && parseU64(v[8], shirt) &&
                  shirt < 256 && validTxid(v[9]) && validName(v[10]);
             if (ok) {
@@ -355,6 +355,14 @@ bool ParcelLedger::load(std::string& error) {
                 parcels.push_back(record);
                 spentIds.insert(record.txid);
                 nextParcel = std::max(nextParcel, record.id + 1);
+            }
+        } else if (v[0] == "merged" && v.size() == 3 && parseU64(v[1], a) && parseU64(v[2], b)) {
+            // After the parcel lines (save writes them so).
+            for (Record& record : parcels) {
+                if (record.id == a && !record.active && a != b) {
+                    record.mergedInto = static_cast<uint32_t>(b);
+                    ok = true;
+                }
             }
         } else if (v[0] == "claim" && v.size() == 12) {
             Claim claim;
@@ -401,7 +409,8 @@ bool ParcelLedger::save(std::string& error) {
                "# Land parcels bought with HTN (see parcels.cfg). Written by the server: don't edit it while the server runs.\n"
                "# parcel <id> <tier> <radius> <active> <x> <z> <granted> <shirt> <txid> <owner>, spent <txid> (a payment that\n"
                "# counted), link <receive> <change> <player>, claim <invoice> <tier> <radius> <price> <txid> <output> <amount>\n"
-               "# <floor daa> <created> <deadline> <player> (a payment being checked).\n";
+               "# <floor daa> <created> <deadline> <player> (a payment being checked), merged <parcel> <into> (a parcel used up\n"
+               "# extending the active parcel into: its area is in that one's radius).\n";
         out << "next-parcel " << nextParcel << "\n";
         out << "next-invoice " << nextInvoice << "\n";
         for (const Link& link : links) out << "link " << link.receive << " " << link.change << " " << link.owner << "\n";
@@ -409,6 +418,9 @@ bool ParcelLedger::save(std::string& error) {
             out << "parcel " << r.id << " " << static_cast<int>(r.tier) << " " << floatText(r.radius) << " " << (r.active ? 1 : 0) << " "
                 << floatText(r.x) << " " << floatText(r.z) << " " << r.granted << " " << static_cast<int>(r.shirt) << " " << r.txid << " "
                 << r.owner << "\n";
+        }
+        for (const Record& r : parcels) {
+            if (r.mergedInto != 0) out << "merged " << r.id << " " << r.mergedInto << "\n";
         }
         for (const std::string& id : spentIds) out << "spent " << id << "\n";
         for (const Claim& c : claims) {
@@ -746,7 +758,7 @@ std::vector<Net::ParcelStatusMessage> ParcelLedger::pending(const std::string& o
 std::vector<Net::OwnedParcel> ParcelLedger::owned(const std::string& owner) const {
     std::vector<Net::OwnedParcel> list;
     for (const Record& record : parcels) {
-        if (record.owner != owner || list.size() >= Net::MaxOwnedParcels) continue;
+        if (record.owner != owner || record.mergedInto != 0 || list.size() >= Net::MaxOwnedParcels) continue;
         Net::OwnedParcel parcel;
         parcel.id = record.id;
         parcel.tier = record.tier;
@@ -769,7 +781,7 @@ bool ParcelLedger::activate(const std::string& owner, uint32_t id, float x, floa
         error = "that is not your parcel";
         return false;
     }
-    if (record->active) {
+    if (record->active || record->mergedInto != 0) {
         error = "that parcel is in use already";
         return false;
     }
@@ -783,10 +795,13 @@ bool ParcelLedger::activate(const std::string& owner, uint32_t id, float x, floa
         error = "this world has no room for more parcels";
         return false;
     }
-    Parcels::Placement placement = Parcels::checkPlacement(map, x, z, record->radius, config.spawnExclusion);
+    // Next to (or over) his own parcels is fine: they join into one piece of land.
+    const Parcels::Parcel* neighbour = nullptr;
+    Parcels::Placement placement = Parcels::checkPlacement(map, x, z, record->radius, config.spawnExclusion, owner, &neighbour);
     if (placement == Parcels::Placement::Ok && othersBuilt && othersBuilt(x, z, record->radius)) placement = Parcels::Placement::OthersBuilt;
     if (placement != Parcels::Placement::Ok) {
-        error = Parcels::placementText(placement);
+        error = placement == Parcels::Placement::Crowded && neighbour != nullptr ? "too close to " + neighbour->owner + "'s parcel"
+                                                                                  : std::string(Parcels::placementText(placement));
         return false;
     }
     record->active = true;
@@ -801,6 +816,59 @@ bool ParcelLedger::activate(const std::string& owner, uint32_t id, float x, floa
     made.z = z;
     made.radius = record->radius;
     made.shirt = shirt;
+    return true;
+}
+
+bool ParcelLedger::extend(const std::string& owner, uint32_t id, uint32_t into, float x, float z, const Parcels::Map& map,
+                          const std::function<bool(float, float, float)>& othersBuilt, Parcels::Parcel& grown, std::string& error) {
+    Record* added = nullptr;
+    Record* target = nullptr;
+    for (Record& candidate : parcels) {
+        if (candidate.id == id) added = &candidate;
+        if (candidate.id == into) target = &candidate;
+    }
+    if (added == nullptr || added->owner != owner || target == nullptr || target->owner != owner || id == into) {
+        error = "that is not your parcel";
+        return false;
+    }
+    if (added->active || added->mergedInto != 0) {
+        error = "that parcel is in use already";
+        return false;
+    }
+    if (!target->active) {
+        error = "activate a parcel first, then extend it";
+        return false;
+    }
+    const Parcels::Parcel* now = map.find(into);
+    if (now == nullptr || !std::isfinite(x) || !std::isfinite(z) || std::hypot(x - target->x, z - target->z) > target->radius + Parcels::ExtendReach) {
+        error = "stand in your parcel (or next to it) to extend it";
+        return false;
+    }
+    const float radius = Parcels::grownRadius(target->radius, added->radius);
+    if (!(radius <= Parcels::MaxGrownRadius)) {
+        error = "your parcel can't grow that big. Activate this one beside it instead";
+        return false;
+    }
+    const Parcels::Parcel* neighbour = nullptr;
+    Parcels::Placement placement = Parcels::checkGrowth(map, *now, radius, config.spawnExclusion, &neighbour);
+    if (placement == Parcels::Placement::Ok && othersBuilt && othersBuilt(target->x, target->z, radius)) placement = Parcels::Placement::OthersBuilt;
+    if (placement != Parcels::Placement::Ok) {
+        std::string why = placement == Parcels::Placement::Crowded && neighbour != nullptr ? "it would come too close to " + neighbour->owner + "'s parcel"
+                          : placement == Parcels::Placement::OthersBuilt                 ? "something another player built is in the way"
+                                                                                         : Parcels::placementText(placement);
+        char grownText[32];
+        std::snprintf(grownText, sizeof(grownText), "%.1f", radius);
+        error = "can't grow to radius " + std::string(grownText) + " m: " + why +
+                ". Activate the new parcel on a free side of yours instead: it joins your land";
+        return false;
+    }
+    target->radius = radius;
+    added->mergedInto = target->id;
+    added->x = target->x;
+    added->z = target->z;
+    changed = true;
+    grown = *now;
+    grown.radius = radius;
     return true;
 }
 

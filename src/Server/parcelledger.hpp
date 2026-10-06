@@ -86,6 +86,8 @@ namespace Tomulo {
                 std::string txid;
                 std::string owner;
                 uint8_t shirt = 0;
+                // Used up extending the active parcel with this id (its area went there; saved as a "merged" line).
+                uint32_t mergedInto = 0;
             };
             struct Claim {
                 uint32_t invoice = 0;
@@ -151,6 +153,10 @@ namespace Tomulo {
             // Makes a parcel active, centred at (x, z). othersBuilt(x, z, radius): something another player built is inside.
             bool activate(const std::string& owner, uint32_t id, float x, float z, uint8_t shirt, const Parcels::Map& map,
                           const std::function<bool(float, float, float)>& othersBuilt, Parcels::Parcel& made, std::string& error);
+            // Adds the area of owner's unused parcel id to his active parcel into (the middle stays, Parcels::grownRadius). (x, z):
+            // where he stands (in it or within Parcels::ExtendReach of its edge).
+            bool extend(const std::string& owner, uint32_t id, uint32_t into, float x, float z, const Parcels::Map& map,
+                        const std::function<bool(float, float, float)>& othersBuilt, Parcels::Parcel& grown, std::string& error);
             std::vector<Parcels::Parcel> active() const;
             // The owner's shirt changed: the walls change colour. True if any parcel changed.
             bool setShirt(const std::string& owner, uint8_t shirt);

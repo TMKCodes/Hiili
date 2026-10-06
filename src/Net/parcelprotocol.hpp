@@ -30,7 +30,10 @@ namespace Tomulo {
     //                                                text str
     //   ParcelOwned    server -> client  reliable    count u8, count x (id u32, tier u8, radius f32, active u8, x f32, z f32): the
     //                                                parcels this player owns
-    //   ParcelActivate client -> server  reliable    parcel u32: make it active, centred where the player stands
+    //   ParcelActivate client -> server  reliable    parcel u32, into u32: into 0: make the parcel active, centred where the player
+    //                                                stands (it may overlap the player's own active parcels: they join); otherwise
+    //                                                extend the player's active parcel into with it (its area is added, the middle
+    //                                                stays, Parcels::grownRadius)
     //   Parcels        server -> client  reliable    full u8 (1: this is all of them), count u16, count x (id u32, owner str,
     //                                                x f32, z f32, radius f32, shirt u8): the active parcels everyone sees
     namespace Net {
@@ -117,6 +120,9 @@ namespace Tomulo {
             // Activating a parcel: done, or why not.
             static constexpr uint8_t Activated = 10;
             static constexpr uint8_t ActivateRefused = 11;
+            // Extending an active parcel with an unused one: done, or why not.
+            static constexpr uint8_t Extended = 12;
+            static constexpr uint8_t ExtendRefused = 13;
             uint32_t invoice = 0;
             uint8_t state = 0;
             uint32_t confirmations = 0;
@@ -136,6 +142,8 @@ namespace Tomulo {
         };
         struct ParcelActivateMessage {
             uint32_t parcel = 0;
+            // 0: activate here; else the active parcel to extend.
+            uint32_t into = 0;
         };
         struct ParcelsMessage {
             bool full = true;

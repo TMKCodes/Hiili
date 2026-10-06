@@ -106,7 +106,7 @@ namespace Tomulo {
             void sendWalletLink(const Net::WalletLinkMessage& message);
             void sendParcelBuy(uint8_t tier);
             void sendParcelClaim(const Net::ParcelClaimMessage& message);
-            void sendParcelActivate(uint32_t parcel);
+            void sendParcelActivate(uint32_t parcel, uint32_t into = 0);
             // The chickens near us, as of the latest Chickens message (replaced as a whole each time).
             const std::vector<Net::ChickenEntry>& getChickens() const;
             // Tells the server what our hand holds (Items::Kind), which it shows to everyone.

@@ -415,7 +415,7 @@ How it works:
   voxels (about 70-250 bytes per dig) and you your new bag. The digging client shows its dig
   right away and reconciles with the server's answer. Slumping runs on the server each tick and is
   sent the same way. A player who joins later gets the modified voxels after the placed objects.
-- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 40); the server turns away clients
+- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 41); the server turns away clients
   with another version.
 
 ## Land parcels
@@ -427,7 +427,20 @@ shows each step: the server checks it, sent, confirming n / 200 DAA, bought). It
 ACTIVATE HERE: a circle of its radius around the spot you stand on becomes yours, for good (a parcel can't be
 moved once it is active, so nothing built in it is ever left unprotected or dropped on someone else).
 
-Inside an active parcel only its owner digs, mines, puts down soil or stone, places, removes or chops objects,
+Bought more than one? Two ways to make your land bigger with another unused parcel (the wallet page shows each
+active parcel's radius and area, and their total):
+- EXTEND MY PARCEL (shown while you stand in one of your active parcels or within 12 m of its edge): the unused
+  parcel's area is added to that parcel. The circle stays centred where it was and grows to the radius of the summed
+  area (8 m + 8 m: 402 m2, radius 11.3 m). The server refuses if the bigger circle would come within 1 m of
+  someone else's parcel, leave the world or reach into the spawn area, and says so ("can't grow to radius 14 m:
+  it would come too close to bob's parcel. Activate the new parcel on a free side of yours instead").
+- ACTIVATE HERE next to your land: your own parcels may overlap or touch each other (the 1 m gap only applies to
+  other owners' parcels). Overlapping circles of one owner are one piece of land: protected as a whole, one wall
+  along its outer outline only (none inside your land) and "Entering alice's parcel" only when you cross that
+  outline. The overlap is paid twice (extending uses every square meter). Circles that don't overlap (even 0.5 m
+  apart) stay separate, with a wall each and an unprotected strip between them.
+
+Inside an active parcel (the whole column: deep underground and high in the air too) only its owner digs, mines, puts down soil or stone, places, removes or chops objects,
 opens or empties chests and opens or closes doors. Others may walk through. Nobody is hurt in any parcel: a
 player standing in one can neither be hit nor hit anyone (the owner can't be killed on his own land, and his
 land can't be used as a sniper's nest either). A dig or a pile from outside that reaches over the edge changes
@@ -454,7 +467,9 @@ spawn-exclusion 48     # no parcel this close to the middle of the world
 binding-change 0.1     # HTN a payment sends back to the payer (ties it to the player)
 require-accounts 1
 ```
-Parcels and payments are kept in `<world>.parcels` (written like the world file).
+Parcels and payments are kept in `<world>.parcels` (written like the world file). An extended parcel is
+saved with its grown radius, and a `merged <used parcel> <into parcel>` line keeps the parcel that went into it
+(so its payment stays used and it can't be activated); files from before extending load as they are.
 
 How a payment is tied to the player (HTN is always non-custodial: the server has no keys and keeps no balances,
 it only reads the chain through the Hoosat REST API):

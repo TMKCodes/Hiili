@@ -18,6 +18,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -2342,17 +2343,18 @@ namespace {
     }
 
     void Server::handleParcelActivate(Player& player, const Net::ParcelActivateMessage& message) {
+        const uint8_t refused = message.into != 0 ? Net::ParcelStatusMessage::ExtendRefused : Net::ParcelStatusMessage::ActivateRefused;
         if (!ledger) {
-            sendParcelStatus(player, Net::ParcelStatusMessage::ActivateRefused, "there are no parcels here");
+            sendParcelStatus(player, refused, "there are no parcels here");
             return;
         }
         if (!parcelRequestAllowed(player)) {
-            sendParcelStatus(player, Net::ParcelStatusMessage::ActivateRefused, "too fast, try again");
+            sendParcelStatus(player, refused, "too fast, try again");
             return;
         }
         const Tomulo::GameObject* self = scene.findById(player.id);
         if (self == nullptr || player.health <= 0.0f) {
-            sendParcelStatus(player, Net::ParcelStatusMessage::ActivateRefused, "not now");
+            sendParcelStatus(player, refused, "not now");
             return;
         }
         const float x = self->transform.position.x;
@@ -2371,6 +2373,27 @@ namespace {
         };
         Parcels::Parcel made;
         std::string error;
+        if (message.into != 0) {
+            if (!ledger->extend(player.name, message.parcel, message.into, x, z, parcelMap, othersBuilt, made, error)) {
+                std::cout << "[server] " << player.name << " can't extend parcel " << message.into << " with " << message.parcel << ": " << error << std::endl;
+                sendParcelStatus(player, Net::ParcelStatusMessage::ExtendRefused, error);
+                return;
+            }
+            std::string saveError;
+            if (!ledger->save(saveError)) {
+                std::cout << "[server] saving the parcels failed: " << saveError << std::endl;
+            }
+            parcelMap.put(made);
+            broadcastParcels({made}, false);
+            sendOwnedParcels(player);
+            char grownText[64];
+            std::snprintf(grownText, sizeof(grownText), "radius %.1f m, %ld m2", static_cast<double>(made.radius),
+                          static_cast<long>(std::lround(Parcels::area(made.radius))));
+            sendParcelStatus(player, Net::ParcelStatusMessage::Extended, grownText);
+            std::cout << "[server] " << player.name << " extended parcel " << made.id << " with parcel " << message.parcel << ": radius " << made.radius
+                      << std::endl;
+            return;
+        }
         if (!ledger->activate(player.name, message.parcel, x, z, player.look.shirt, parcelMap, othersBuilt, made, error)) {
             std::cout << "[server] " << player.name << " can't activate parcel " << message.parcel << " at (" << x << ", " << z << "): " << error << std::endl;
             sendParcelStatus(player, Net::ParcelStatusMessage::ActivateRefused, error);
