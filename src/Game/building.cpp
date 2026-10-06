@@ -44,7 +44,8 @@ namespace Tomulo {
                 // The wall: one storey, 3.25 m, so a plank ceiling on top clears even a jumping player (the head gets to
                 // about 3.2 m). The door is as big (a frame around a 2.5 m opening), so a row of both has a flat top.
                 glm::vec3(1.0f, StoreyHeight, 0.16f),
-                glm::vec3(1.0f, 1.0f, 1.0f),
+                // Stairs: four pieces climb a storey (StairRise), two steps each.
+                glm::vec3(1.0f, StairRise, 1.0f),
                 glm::vec3(1.0f, 1.15f, 0.18f),
                 glm::vec3(1.0f, StoreyHeight, 0.16f),
                 glm::vec3(1.0f, 1.0f, 0.4f),
@@ -129,6 +130,9 @@ namespace Tomulo {
         bool isFurniture(const Asset& asset) {
             return asset.model == TableModel || asset.woodPiece == Tomulo::Terrain::PieceChest || asset.woodPiece == Tomulo::Terrain::PieceShelf
                    || asset.woodPiece == Tomulo::Terrain::PieceStool;
+        }
+        bool isStairsModel(const std::string& model) {
+            return model == std::string("primitive:wood_") + Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceStairs);
         }
         bool isDoorModel(const std::string& model) {
             return model.rfind("primitive:wood_door", 0) == 0;
@@ -890,6 +894,8 @@ namespace Tomulo {
         //   door <uid> 1  (that door stands open)
         //   storey <meters>  (right after the header: walls and doors are that tall. Files without it are from when a wall
         //                     was 2 m and a door 2.05 m tall; their walls and doors are raised so their bottoms stay put)
+        //   stair-rise <meters>  (right after storey: a stair piece is that tall. Files without it have 1 m stairs, which
+        //                         shrink onto their bottoms)
         //   look <skin> <hair style> <hair> <shirt> <trousers> <player name, rest of the line>  (the character they made)
         // Older versions (1: no inventories, 2: yaw only, 3: no player positions) load too. The terrain is in its own file.
         bool PlacedObjects::load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings) {
@@ -916,6 +922,7 @@ namespace Tomulo {
             std::vector<HeldBack> heldBack;
             bool droppedTorch = false;
             bool storeyKnown = false;
+            bool stairsKnown = false;
             bool raised = false;
             std::vector<uint64_t> openDoors;
             while (std::getline(file, line)) {
@@ -968,6 +975,11 @@ namespace Tomulo {
                             if (!storeyKnown && (loaded->woodPiece == Tomulo::Terrain::PieceWall || loaded->woodPiece == Tomulo::Terrain::PieceDoor)) {
                                 const float before = loaded->woodPiece == Tomulo::Terrain::PieceWall ? 2.0f : 2.05f;
                                 object.position += cleanAxes(object.rotation)[1] * ((StoreyHeight - before) * 0.5f);
+                                raised = true;
+                            }
+                            // Stairs from before they were a quarter storey (1 m cubes): they shrink onto their bottom.
+                            if (!stairsKnown && loaded->woodPiece == Tomulo::Terrain::PieceStairs) {
+                                object.position += cleanAxes(object.rotation)[1] * ((StairRise - 1.0f) * 0.5f);
                                 raised = true;
                             }
                             if (isTorch(*loaded) || !occupiesBox(loaded->model)) {
@@ -1127,6 +1139,8 @@ namespace Tomulo {
                     looks[name] = look;
                 } else if (keyword == "storey") {
                     storeyKnown = true;
+                } else if (keyword == "stair-rise") {
+                    stairsKnown = true;
                 } else if (keyword == "door") {
                     uint64_t uid = 0;
                     int open = 0;
@@ -1210,7 +1224,7 @@ namespace Tomulo {
                 geared.insert(name);
                 droppedTorch = true;
             }
-            // Raised walls are saved again (with the storey line), so they are raised only once.
+            // Raised walls and shrunk stairs are saved again (with the storey and stair-rise lines), so it happens only once.
             dirty = droppedTorch || raised;
             return true;
         }
@@ -1240,6 +1254,7 @@ namespace Tomulo {
                      << "# chest <uid> <item kind> <count>   (what a storage chest holds)\n"
                      << "# door <uid> 1   (an open door)\n"
                      << "storey " << StoreyHeight << "\n"
+                     << "stair-rise " << StairRise << "\n"
                      << "next-uid " << nextUid << "\n";
                 // 9 significant digits round-trip every float exactly.
                 file << std::setprecision(9);
@@ -1718,6 +1733,21 @@ namespace Tomulo {
             rotation = turned;
             return true;
         }
+        // The next stair piece of a flight from a placed one (both stairs, the placed one upright): one rise up and one run
+        // along where its steps climb (up = true), or one down and back. False when they are not both stairs.
+        static bool nextStair(const PlacedObject& below, const Asset& belowAsset, const Asset& asset, bool up, glm::vec3& rotation, glm::vec3& position) {
+            if (belowAsset.woodPiece != Tomulo::Terrain::PieceStairs || asset.woodPiece != Tomulo::Terrain::PieceStairs) {
+                return false;
+            }
+            const glm::mat3 axes = cleanAxes(below.rotation);
+            if (std::fabs(axes[1].y) != 1.0f) {
+                return false;
+            }
+            const float side = up ? 1.0f : -1.0f;
+            position = below.position + side * (axes[1] * belowAsset.size.y + axes[2] * belowAsset.size.z);
+            rotation = snapRotation(below.rotation);
+            return true;
+        }
         static float distanceToSegment(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& a, const glm::vec3& b, float& along);
         // Where a ray enters a turned box, false when it misses or starts inside.
         static bool rayEntersBox(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& center, const glm::mat3& axes, const glm::vec3& half, float& t) {
@@ -1771,6 +1801,36 @@ namespace Tomulo {
             // Aiming straight at a placed box always goes against that box (step 2), as in Minecraft.
             const Asset* aimedAsset = aimed != nullptr ? findAsset(aimed->asset) : nullptr;
             const bool aimsAtBox = aimedAsset != nullptr && occupiesBox(aimedAsset->model);
+            // Stairs: the next piece of a flight (one rise up, one run on), when the ray passes through that spot before
+            // it hits anything: the air over a stair's top front, even with a wall right behind it.
+            if (asset.woodPiece == Tomulo::Terrain::PieceStairs) {
+                const float reach = hit != nullptr ? std::min(hit->distance + 0.05f, AssistReach) : AssistReach;
+                float best = reach;
+                bool found = false;
+                for (const auto& entry : world.getObjects()) {
+                    const Asset* other = findAsset(entry.second.asset);
+                    glm::vec3 stairTurn, stairPosition;
+                    if (other == nullptr || glm::distance(entry.second.position, origin) > AssistReach + 2.0f ||
+                        !nextStair(entry.second, *other, asset, true, stairTurn, stairPosition)) {
+                        continue;
+                    }
+                    glm::vec3 half = asset.size * 0.5f + glm::vec3(0.04f);
+                    if (previous != nullptr && glm::distance(stairPosition, *previous) < 1e-3f) {
+                        half += glm::vec3(0.1f);
+                    }
+                    float t = 0.0f;
+                    if (rayEntersBox(origin, direction, stairPosition, cleanAxes(stairTurn), half, t) && t < best &&
+                        world.canPlace(asset.id, stairPosition, stairTurn) == Result::Ok && !world.overlapsBox(asset, stairPosition, stairTurn, true)) {
+                        best = t;
+                        found = true;
+                        position = stairPosition;
+                        rotation = stairTurn;
+                    }
+                }
+                if (found) {
+                    return true;
+                }
+            }
             for (const auto& entry : world.getObjects()) {
                 if (aimsAtBox) {
                     break;
@@ -1869,6 +1929,20 @@ namespace Tomulo {
                     return true;
                 }
             }
+            // Stairs on stairs: aiming at a stair piece's steps or back goes on up the flight, at its low front down it,
+            // at a side beside it (step 3).
+            if (aimed != nullptr && aimsAtBox && aimedAsset->woodPiece == Tomulo::Terrain::PieceStairs && asset.woodPiece == Tomulo::Terrain::PieceStairs) {
+                const glm::mat3 axes = cleanAxes(aimed->rotation);
+                if (std::fabs(glm::dot(hit->normal, axes[0])) < 0.5f) {
+                    glm::vec3 stairTurn, stairPosition;
+                    if (nextStair(*aimed, *aimedAsset, asset, glm::dot(hit->normal, axes[2]) > -0.5f, stairTurn, stairPosition)
+                        && world.canPlace(asset.id, stairPosition, stairTurn) == Result::Ok) {
+                        position = stairPosition;
+                        rotation = stairTurn;
+                        return true;
+                    }
+                }
+            }
             // 2. On top of a high box (flat pieces): aiming at its top face, or at the upper part of a side.
             if (aimed != nullptr && aimsAtBox) {
                 glm::vec3 topTurn, topPosition;
@@ -1911,6 +1985,19 @@ namespace Tomulo {
             if (aimed != nullptr) {
                 const Asset* other = findAsset(aimed->asset);
                 glm::vec3 turned = rotation;
+                // Stairs against the side of a wall (or anything upright): they climb along it, away from the player.
+                if (other != nullptr && asset.woodPiece == Tomulo::Terrain::PieceStairs && other->woodPiece != Tomulo::Terrain::PieceStairs &&
+                    std::fabs(hit->normal.y) < 0.5f && std::fabs(aimed->rotation.x) < 0.01f && std::fabs(aimed->rotation.z) < 0.01f) {
+                    glm::vec3 along = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), hit->normal);
+                    along.y = 0.0f;
+                    if (glm::length(along) > 0.1f) {
+                        along = glm::normalize(along);
+                        if (glm::dot(along, direction) < 0.0f) {
+                            along = -along;
+                        }
+                        turned.y += glm::degrees(std::atan2(along.x, along.z)) - aimed->rotation.y;
+                    }
+                }
                 if (other != nullptr && occupiesBox(other->model) && snapToFace(*aimed, *other, asset, *hit, turned, position, previous)) {
                     rotation = turned;
                     return true;

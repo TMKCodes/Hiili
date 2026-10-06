@@ -632,10 +632,12 @@ namespace Tomulo {
                 }
                 break;
             case Tomulo::Terrain::PieceStairs:
-                for (int i = 0; i < 3; i++) {
-                    const float z0 = -0.5f + static_cast<float>(i) / 3.0f;
-                    const float top = -0.5f + static_cast<float>(i + 1) / 3.0f;
-                    box({0.0f, (top - 0.5f) * 0.5f, (z0 + z0 + 1.0f / 3.0f) * 0.5f}, {1.0f, top + 0.5f, 1.0f / 3.0f});
+                // Building::StairSteps steps rising toward +Z, the same boxes players walk on (World::stairBoxes).
+                for (int i = 0; i < Tomulo::Building::StairSteps; i++) {
+                    const float n = static_cast<float>(Tomulo::Building::StairSteps);
+                    const float z0 = -0.5f + static_cast<float>(i) / n;
+                    const float top = -0.5f + static_cast<float>(i + 1) / n;
+                    box({0.0f, (top - 0.5f) * 0.5f, z0 + 0.5f / n}, {1.0f, top + 0.5f, 1.0f / n});
                 }
                 break;
             case Tomulo::Terrain::PieceFence:

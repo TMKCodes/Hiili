@@ -68,10 +68,12 @@ namespace Tomulo {
         // would differ between a client's prediction and the server). Server and
         // client build this from their scene, so both see the same obstacles.
         // A door (Building::isDoorModel) is not one box: its two posts and the header above the opening always, and the
-        // leaf only while it is closed.
+        // leaf only while it is closed. Stairs are a box per step (stairBoxes).
         std::vector<Box> collectColliders(Tomulo::Scene& scene);
         // The parts of a door (a scene object scaled to its size) players collide with, open or closed as given.
         void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes);
+        // The steps of a stair piece (Building::isStairsModel) players collide with: one box per step, so they walk up.
+        void stairBoxes(const Tomulo::Transform& stairs, std::vector<Box>& boxes);
         // The closed leaf of a door: what would hit a player standing in the doorway when it closes.
         Box doorLeafBox(const Tomulo::Transform& door);
         // Distance along the ray (unit direction) to the nearest box within maxDistance; false if none is hit.

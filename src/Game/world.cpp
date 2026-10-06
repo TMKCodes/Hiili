@@ -50,6 +50,10 @@ namespace Tomulo {
                     doorBoxes(object.transform, object.open, boxes);
                     continue;
                 }
+                if (Tomulo::Building::isStairsModel(object.modelName)) {
+                    stairBoxes(object.transform, boxes);
+                    continue;
+                }
                 boxes.push_back({object.transform.position, glm::abs(object.transform.scale) * 0.5f, glm::mat3_cast(object.transform.orientation())});
             }
             return boxes;
@@ -69,6 +73,18 @@ namespace Tomulo {
             halves[2] = glm::vec3(inner, (size.y * 0.5f - top) * 0.5f, size.z * 0.5f);
             centers[3] = glm::vec3(0.0f, (top - size.y * 0.5f) * 0.5f, 0.0f);
             halves[3] = glm::vec3(inner, (top + size.y * 0.5f) * 0.5f, std::min(Tomulo::Building::DoorLeafThickness, size.z) * 0.5f);
+        }
+        void stairBoxes(const Tomulo::Transform& stairs, std::vector<Box>& boxes) {
+            const glm::mat3 axes = glm::mat3_cast(stairs.orientation());
+            const glm::vec3 scale = glm::abs(stairs.scale);
+            const float n = static_cast<float>(Tomulo::Building::StairSteps);
+            for (int i = 0; i < Tomulo::Building::StairSteps; i++) {
+                // Step i, in the unit cube: from the bottom up to (i + 1) / n of the height, over its slice of the depth.
+                const float top = -0.5f + static_cast<float>(i + 1) / n;
+                const glm::vec3 center(0.0f, (top - 0.5f) * 0.5f, -0.5f + (static_cast<float>(i) + 0.5f) / n);
+                const glm::vec3 half(0.5f, (top + 0.5f) * 0.5f, 0.5f / n);
+                boxes.push_back({stairs.position + axes * (center * scale), half * scale, axes});
+            }
         }
         void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes) {
             const glm::mat3 axes = glm::mat3_cast(door.orientation());

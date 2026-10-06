@@ -166,8 +166,13 @@ or closes it for everyone (the server decides and the world file keeps it); the 
 an open door lets you through, a closed one does not, and a door does not close on someone standing in
 it. E works on the nearest door, chest or crafting table under the crosshair (an open door's leaf and
 its doorway count as the door), and only when you aim at none of them on the nearest chest or table. Worlds saved before this keep loading:
-their walls and doors get the new height and keep their bottom where it was. There is no way up to the
-next storey yet: the stairs piece is a solid 1 m block (too high to step on) and there is no ladder.
+their walls and doors get the new height and keep their bottom where it was. Stairs lead up a storey:
+a stair piece is 1 x 0.8125 x 1 m (a quarter storey) with two 0.41 m steps, low enough to walk up
+without jumping (players collide with the steps, not with a block), so four of them reach the top of
+a wall and the floor of the next storey. Placed against the side of a wall a stair goes on the wall's
+foot and climbs along it, away from you; aimed at a stair's steps or back, or into the air above its
+top front, the next one continues the flight (one step up, same turn), aimed at its low front one goes
+below it. Stairs in older worlds (1 m blocks) shrink and keep their bottom on the ground.
 For a ceiling, aim a plank (any flat piece) at
 the upper part of a wall's side (the top 0.75 m): it goes against that side with its top level with the
 wall's top, lined up with the wall; in a corner it slides over to fit against the other wall too, and the
@@ -408,7 +413,7 @@ How it works:
   voxels (about 70-250 bytes per dig) and you your new bag. The digging client shows its dig
   right away and reconciles with the server's answer. Slumping runs on the server each tick and is
   sent the same way. A player who joins later gets the modified voxels after the placed objects.
-- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 38); the server turns away clients
+- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 39); the server turns away clients
   with another version.
 
 All digging numbers (bag size, reach, tool sizes and pace, the server's rate limit, slumping)

@@ -48,6 +48,11 @@ namespace Tomulo {
         constexpr float GridSize = 0.25f;
         // One storey: how tall a wall and a door are (meters).
         constexpr float StoreyHeight = 3.25f;
+        // A stair piece: 1 x StairRise x 1 m, its two steps (each StairRise / 2, under Tomulo::World::MaxStepUp, half a meter
+        // deep) rising toward its local +Z. Four of them climb one storey; the next piece of a flight sits one rise up and one
+        // run (1 m) further along.
+        constexpr float StairRise = StoreyHeight / 4.0f;
+        constexpr int StairSteps = 2;
         constexpr float RotationStep = 15.0f;
         // Ground level of the flat spawn area; side placement stands on grid levels counted from it.
         constexpr float GroundHeight = -0.5f;
@@ -158,6 +163,8 @@ namespace Tomulo {
         bool isDoor(const std::string& assetId);
         // The scene model of a door ("primitive:wood_door", and the client's frame-only model after it).
         bool isDoorModel(const std::string& model);
+        // The scene model of a stair piece ("primitive:wood_stairs"): players collide with its steps (World::stairBoxes).
+        bool isStairsModel(const std::string& model);
         // Furniture (the crafting table, a chest, a shelf, a stool): the build assist does not line other pieces up with
         // it, so a floor goes on along its planks and walls, under or beside the furniture.
         bool isFurniture(const Asset& asset);
@@ -303,6 +310,11 @@ namespace Tomulo {
         //   flush with the far face, reaching over toward the player: the first board of a floor over the wall.
         // - A wall, door or fence aimed at the top of a piece next to (within 0.5 m) the top of a wall or door at the same
         //   height goes on that wall, right above it: the next storey over a ceiling between the walls.
+        // - Stairs make flights: aiming at a stair's steps or back, or the ray passing through the spot one rise up and one
+        //   run on from a placed stair before it hits anything (the air over its top front, even with a wall behind), puts
+        //   the next stair there with the same turn; aiming at a stair's low front puts one below it. Against the side
+        //   of a wall a stair stands on the wall's foot and climbs along the wall, away from the player (plus the player's
+        //   turn), so four of them end flush with the wall's top.
         // - Furniture (isFurniture) is no neighbour for the build assist of other pieces, and the assist's free spots may
         //   reach into furniture: a floor goes on under and beside it. Aiming at it still puts a piece against it.
         // - Otherwise as placementFor (the ground, on the grid). hit may be null (the ray hit nothing within reach).
