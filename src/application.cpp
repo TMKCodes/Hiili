@@ -22,8 +22,24 @@ namespace Tomulo {
     static const char* AxeModel = "primitive:axe";
     static const char* BucketModel = "primitive:bucket";
     static const char* FullBucketModel = "primitive:bucket_full";
-    // The carried-wood counter on the HUD (the others show Terrain::Material numbers).
-    static const uint8_t WoodCounter = 200;
+    static const char* DrumstickModel = "primitive:drumstick";
+    static const char* FeatherModel = "primitive:feather";
+    static const char* SteakModel = "primitive:steak";
+    static const char* LeatherModel = "primitive:leather";
+    // The picture of what an animal dropped (Terrain::lootItem(kind) as an item kind).
+    static const char* lootModel(int kind) {
+        switch (kind - Tomulo::Terrain::lootItem(0)) {
+            case 1: return FeatherModel;
+            case 2: return SteakModel;
+            case 3: return LeatherModel;
+            default: return DrumstickModel;
+        }
+    }
+    // The planks texture of a kind of wood (Terrain::woodItem(kind) as an item kind, or the number of the wood).
+    static std::string woodTexture(uint8_t kind) {
+        const int wood = kind >= Tomulo::Terrain::MaterialCount ? kind - Tomulo::Terrain::MaterialCount : kind;
+        return std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
+    }
     // The material of every player: white, the parts are tinted with the colours of the character (see Primitives::playerPart).
     static const char* PlayerMaterial = "textures/player_base.png";
     static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
@@ -39,7 +55,7 @@ namespace Tomulo {
     static const char* FontMaterial = "textures/hud_font.png";
     // The same font with a transparent background and an outline, for names above players.
     static const char* NameFontMaterial = "textures/hud_font_name.png";
-    static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~";
+    static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~" "\xC5\xC4\xD6\xE5\xE4\xF6";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 64;
     static const size_t HudVitalsGlyphs = 40;
@@ -170,6 +186,8 @@ namespace Tomulo {
         simulation = nullptr;
         delete digEffects;
         digEffects = nullptr;
+        delete chickenView;
+        chickenView = nullptr;
         delete terrainView;
         terrainView = nullptr;
         // The scene only references assets, which the renderer owns, so it goes first.
@@ -206,6 +224,7 @@ namespace Tomulo {
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
+        chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         {
             Tomulo::GameObject& sky = scene->addObject("sky", nullptr, nullptr);
             sky.modelName = SkyModel;
@@ -294,7 +313,7 @@ namespace Tomulo {
             return assets->createModel(name, vertices, indices);
         }
         if (name == HudQuadModel || name == HandModel || name == HammerModel || name == ShovelModel || name == PickaxeModel || name == AxeModel
-            || name == BucketModel || name == FullBucketModel) {
+            || name == BucketModel || name == FullBucketModel || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel) {
             // Generated meshes are cached by name, so this builds each one once.
             if (name == HudQuadModel) {
                 Tomulo::Primitives::flatQuad(vertices, indices);
@@ -306,6 +325,14 @@ namespace Tomulo {
                 Tomulo::Primitives::axe(vertices, indices);
             } else if (name == ShovelModel) {
                 Tomulo::Primitives::shovel(vertices, indices);
+            } else if (name == DrumstickModel) {
+                Tomulo::Primitives::drumstick(vertices, indices);
+            } else if (name == FeatherModel) {
+                Tomulo::Primitives::feather(vertices, indices);
+            } else if (name == SteakModel) {
+                Tomulo::Primitives::steak(vertices, indices);
+            } else if (name == LeatherModel) {
+                Tomulo::Primitives::leather(vertices, indices);
             } else if (name == BucketModel || name == FullBucketModel) {
                 Tomulo::Primitives::bucket(vertices, indices, name == FullBucketModel);
             } else {
@@ -421,6 +448,7 @@ namespace Tomulo {
                 sky->snap();
             }
             updateRigs(frameSeconds);
+            updateChickens(frameSeconds);
             updateHud(frameSeconds);
             updateInventory();
             updateTrade();
@@ -584,6 +612,22 @@ namespace Tomulo {
                     applyFelledTrees(event.trees);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Inventory:
+                    {
+                        // What was added to the bag from an animal.
+                        std::ostringstream text;
+                        bool gained = false;
+                        for (int kind = 0; kind < Tomulo::Terrain::LootKinds && inventoryReceived; kind++) {
+                            const size_t k = static_cast<size_t>(kind);
+                            if (event.inventory.loot[k] > inventory.loot[k]) {
+                                text << (gained ? ", " : "Looted: ") << (event.inventory.loot[k] - inventory.loot[k]) << " " << Tomulo::Terrain::lootName(kind);
+                                gained = true;
+                            }
+                        }
+                        if (gained) {
+                            showMessage(text.str(), 3.0);
+                            Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f);
+                        }
+                    }
                     inventory = event.inventory;
                     if (!inventoryReceived) {
                         inventoryReceived = true;
@@ -658,6 +702,23 @@ namespace Tomulo {
             }
         }
         placed.clearDirty();
+    }
+
+    void Application::updateChickens(double frameSeconds) {
+        if (net == nullptr || chickenView == nullptr) {
+            return;
+        }
+        chickenView->update(net->getChickens(), static_cast<float>(frameSeconds));
+        for (const glm::vec3& spot : chickenView->takeDeaths()) {
+            playSound(Tomulo::Sfx::Dull, spot, false, 0.6f);
+        }
+        // Standing by a dead chicken: say how to take what it dropped.
+        const Tomulo::GameObject* self = ownPlayerObject();
+        const double now = glfwGetTime();
+        if (self != nullptr && now - lootHintTime > 6.0 && chickenView->deadNear(self->transform.position) != 0) {
+            lootHintTime = now;
+            showMessage("Press F to loot", 3.0);
+        }
     }
 
     Tomulo::GameObject* Application::ownPlayerObject() {
@@ -1382,6 +1443,16 @@ namespace Tomulo {
             inventoryOpen = !inventoryOpen;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
+        // F takes what a dead chicken near us dropped.
+        if (cameraController->keyPressed(GLFW_KEY_F) && !tradeOpen && net != nullptr && chickenView != nullptr) {
+            const Tomulo::GameObject* self = ownPlayerObject();
+            const uint32_t corpse = self != nullptr ? chickenView->deadNear(self->transform.position) : 0;
+            if (corpse != 0) {
+                net->sendLoot(corpse);
+            } else {
+                showMessage("Nothing to loot within reach");
+            }
+        }
         // R turns around the vertical axis, T pitches and Y rolls (like Transform: yaw, then pitch, then roll).
         bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         const std::pair<int, int> rotationKeys[] = {{GLFW_KEY_T, 0}, {GLFW_KEY_R, 1}, {GLFW_KEY_Y, 2}};
@@ -1506,7 +1577,7 @@ namespace Tomulo {
             hideGhost();
         } else {
             // The server decides, but checking here too shows a red preview where it would say no.
-            ghostValid = placed.canPlace(asset->id, position, placeRotation) == Tomulo::Building::Result::Ok && carried().wood >= Tomulo::Building::woodCostOf(asset->id);
+            ghostValid = placed.canPlace(asset->id, position, placeRotation) == Tomulo::Building::Result::Ok && carried().totalWood() >= Tomulo::Building::woodCostOf(asset->id);
             ghostPosition = position;
             Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
             if (ghost == nullptr) {
@@ -1535,8 +1606,14 @@ namespace Tomulo {
             case Tomulo::Items::Kind::Axe: weapon = static_cast<uint8_t>(Net::Weapon::Axe); break;
             default: break;
         }
-        const uint32_t strikeTarget = (weapon != 255 && aiming && net != nullptr && !overHotbar)
+        uint32_t strikeTarget = (weapon != 255 && aiming && net != nullptr && !overHotbar)
             ? playerUnderRay(origin, direction, hasHit ? hit.distance : 1.0e9f) : 0;
+        if (strikeTarget == 0 && weapon != 255 && aiming && net != nullptr && !overHotbar && chickenView != nullptr) {
+            // No player there: a chicken, maybe.
+            if (const Tomulo::GameObject* self = ownPlayerObject()) {
+                strikeTarget = chickenView->aliveUnderRay(origin, direction, self->transform.position, hasHit ? hit.distance : 1.0e9f);
+            }
+        }
 
         // Shovel and pickaxe: a marker where they would work, green when they can, red when out of
         // reach, the wrong material or the bag is full. Holding the left button keeps digging.
@@ -1746,7 +1823,7 @@ namespace Tomulo {
         if (!secondary && asset != nullptr && Tomulo::Building::placementFor(hit, *asset, placeRotation, position)) {
             if (placed.canPlace(asset->id, position, placeRotation) == Tomulo::Building::Result::Ok) {
                 uint32_t cost = Tomulo::Building::woodCostOf(asset->id);
-                if (carried().wood < cost) {
+                if (carried().totalWood() < cost) {
                     showMessage("Need " + std::to_string(cost) + " wood: chop trees with the axe (8)");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
                     return;
@@ -1957,8 +2034,15 @@ namespace Tomulo {
                 cell.type = static_cast<uint8_t>(type);
                 cell.tool = tool == "-" ? std::string() : tool;
                 cell.material = static_cast<uint8_t>(material);
+                if (type == 3 && (material < Tomulo::Terrain::MaterialCount || material >= Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds)) {
+                    // Saved before there were kinds of wood: it was oak.
+                    cell.material = Tomulo::Terrain::woodItem(0);
+                }
                 cell.count = count;
-                const bool valid = file && type >= 1 && type <= 3 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
+                if (type == 4 && (material < Tomulo::Terrain::lootItem(0) || material >= Tomulo::Terrain::lootItem(0) + Tomulo::Terrain::LootKinds)) {
+                    type = 0;
+                }
+                const bool valid = file && type >= 1 && type <= 4 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
                     && (type != 2 || (material > 0 && material < Tomulo::Terrain::MaterialCount)) && count > 0 && count <= Tomulo::Terrain::StackSize;
                 if (valid && word == "bar" && index < barCells.size() && type >= 2) {
                     barCells[index] = cell;
@@ -1980,11 +2064,16 @@ namespace Tomulo {
         for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
             kinds.push_back(static_cast<uint8_t>(m));
         }
-        kinds.push_back(WoodCounter);
+        for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
+            kinds.push_back(Tomulo::Terrain::woodItem(wood));
+        }
+        for (int loot = 0; loot < Tomulo::Terrain::LootKinds; loot++) {
+            kinds.push_back(Tomulo::Terrain::lootItem(loot));
+        }
         for (uint8_t kind : kinds) {
-            const uint8_t type = kind == WoodCounter ? 3 : 2;
-            const uint32_t wanted = carrying.items(kind == WoodCounter ? Tomulo::Terrain::MaterialCount : kind);
-            auto matches = [&](const BagCell& c) { return c.type == type && (type == 3 || c.material == kind); };
+            const uint8_t type = kind >= Tomulo::Terrain::lootItem(0) ? 4 : kind >= Tomulo::Terrain::MaterialCount ? 3 : 2;
+            const uint32_t wanted = carrying.items(kind);
+            auto matches = [&](const BagCell& c) { return c.type == type && c.material == kind; };
             uint32_t have = 0;
             for (const BagCell& c : bagCells) {
                 if (matches(c)) have += c.count;
@@ -2064,7 +2153,10 @@ namespace Tomulo {
             text << name << " " << std::fixed << std::setprecision(1) << std::max(0.0f, shown);
             return text.str();
         }
-        return cell.type == 3 ? "WOOD" : std::string();
+        if (cell.type == 4) {
+            return upperCase(Tomulo::Terrain::lootName(cell.material - Tomulo::Terrain::lootItem(0)));
+        }
+        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(cell.material - Tomulo::Terrain::MaterialCount)) + " WOOD" : std::string();
     }
 
     std::string Application::hotbarName(size_t slot) const {
@@ -2276,7 +2368,7 @@ namespace Tomulo {
                 hotbar.setSlots(ids);
             };
             auto sameKind = [](const BagCell& a, const BagCell& b) {
-                return a.type == b.type && (a.type == 1 ? a.tool == b.tool : a.type == 3 || a.material == b.material);
+                return a.type == b.type && (a.type == 1 ? a.tool == b.tool : a.material == b.material);
             };
             BagCell target = getCell();
             const uint32_t stack = Tomulo::Terrain::StackSize;
@@ -2351,8 +2443,14 @@ namespace Tomulo {
                             fit = itemScale * (slotSize * 0.66f);
                             lower = 0.0f;
                         }
+                    } else if (cell.type == 4) {
+                        // A drumstick or a feather, upright like the tools.
+                        model = lootModel(cell.material);
+                        material = PlayerMaterial;
+                        fit = glm::vec3(slotSize * 0.62f / 0.36f);
+                        lower = 0.0f;
                     } else {
-                        material = cell.type == 3 ? "textures/wood_planks.png" : Tomulo::DigEffects::materialTexture(cell.material);
+                        material = cell.type == 3 ? woodTexture(cell.material) : Tomulo::DigEffects::materialTexture(cell.material);
                     }
                     if (icon->modelName != model) {
                         icon->modelName = model;
@@ -2434,12 +2532,12 @@ namespace Tomulo {
 
 
     // ---- Trading ----
-    // Kinds in a trade: the materials 1 to 10 and wood (kind MaterialCount), as in Net::TradeOffer.
-    static const size_t TradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount);
+    // Kinds in a trade: the materials 1 to 10 and the kinds of wood (woodItem), as in Net::TradeOffer.
+    static const size_t TradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds);
     static const size_t TradeLineGlyphs = 64;
 
     static std::string tradeKindName(uint8_t kind) {
-        return kind >= Tomulo::Terrain::MaterialCount ? std::string("WOOD") : upperCase(Tomulo::Terrain::carriedName(kind));
+        return kind >= Tomulo::Terrain::MaterialCount ? upperCase(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialCount)) + " WOOD" : upperCase(Tomulo::Terrain::carriedName(kind));
     }
 
     void Application::createTrade() {
@@ -2602,7 +2700,7 @@ namespace Tomulo {
         const float distance = 0.15f;
         const float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
         const float screen = 2.0f * halfHeight;
-        const float slotSize = screen * 0.075f;
+        const float slotSize = screen * 0.075f * 11.0f / static_cast<float>(TradeKinds);
         const float gap = slotSize * 0.12f;
         const int columns = static_cast<int>(TradeKinds);
         const float gridWidth = columns * slotSize + (columns - 1) * gap;
@@ -2635,7 +2733,7 @@ namespace Tomulo {
         const glm::vec3 mouse = eye + front * distance + right * (ndcX * halfHeight * aspect) + up * (ndcY * halfHeight);
 
         // What each row shows, per kind: their offer, our offer, and what we carry that is not offered yet.
-        auto heldOf = [&](uint8_t kind) { return kind >= Tomulo::Terrain::MaterialCount ? carrying.wood : carrying.items(kind); };
+        auto heldOf = [&](uint8_t kind) { return carrying.items(kind); };
         std::map<uint8_t, uint32_t> theirs;
         for (const Net::TradeOffer& entry : tradeState.partnerOffer) {
             theirs[entry.kind] = entry.items;
@@ -2705,7 +2803,7 @@ namespace Tomulo {
                 if (Tomulo::GameObject* icon = scene->findById(slot.iconId)) {
                     icon->visible = count > 0;
                     if (count > 0) {
-                        const std::string material = kind >= Tomulo::Terrain::MaterialCount ? std::string("textures/wood_planks.png") : std::string(Tomulo::DigEffects::materialTexture(kind));
+                        const std::string material = kind >= Tomulo::Terrain::MaterialCount ? woodTexture(kind) : std::string(Tomulo::DigEffects::materialTexture(kind));
                         if (icon->materialName != material) {
                             icon->materialName = material;
                             icon->material = renderer->getAssets()->loadMaterial(material);
@@ -2976,13 +3074,13 @@ namespace Tomulo {
                 glyph->snap();
             }
         }
-        // What players near us said, in the bottom left corner, the line being typed at the bottom of them.
+        // What players near us said, in the top left corner (oldest first, the line being typed under them).
         {
             const float glyphWidth = slotSize * 0.26f * 0.8f;
             const float glyphHeight = glyphWidth * (32.0f / 24.0f);
             const float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
             const float margin = 2.0f * halfHeight * 0.025f;
-            const glm::vec3 bottomLeft = camera->getPosition() + front * distance + up * (-halfHeight + margin + glyphHeight * 0.5f) + right * (-halfWidth + margin);
+            const glm::vec3 topLeft = camera->getPosition() + front * distance + up * (halfHeight - margin - glyphHeight * 0.5f) + right * (-halfWidth + margin);
             const double now = glfwGetTime();
             auto layout = [&](const std::vector<uint32_t>& ids, const std::string& line, int row) {
                 const size_t length = std::min(line.size(), ids.size());
@@ -3001,11 +3099,21 @@ namespace Tomulo {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
                     }
-                    glyph->transform = Tomulo::Transform(bottomLeft + up * (glyphHeight * 1.25f * static_cast<float>(row)) + right * ((static_cast<float>(g) + 0.5f) * glyphWidth),
+                    glyph->transform = Tomulo::Transform(topLeft - up * (glyphHeight * 1.25f * static_cast<float>(row)) + right * ((static_cast<float>(g) + 0.5f) * glyphWidth),
                                                          eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
                     glyph->snap();
                 }
             };
+            // The lines still showing (all of them while typing; they fade after a while), oldest first, from the top.
+            std::vector<const std::string*> shown;
+            for (const ChatLine& entry : chatLines) {
+                if (chatOpen || now < entry.until) {
+                    shown.push_back(&entry.text);
+                }
+            }
+            for (size_t i = 0; i < chatLineGlyphIds.size(); i++) {
+                layout(chatLineGlyphIds[i], i < shown.size() ? *shown[i] : std::string(), static_cast<int>(i));
+            }
             std::string typing;
             if (chatOpen) {
                 typing = "> " + chatInput;
@@ -3017,20 +3125,7 @@ namespace Tomulo {
                     typing = typing.substr(typing.size() - ChatLineGlyphs);
                 }
             }
-            layout(chatInputGlyphIds, typing, 0);
-            // Newest line at the bottom (above the typing line while it is open), the rest above it; lines fade after a while,
-            // but all stay while typing.
-            const int base = chatOpen ? 1 : 0;
-            for (size_t i = 0; i < chatLineGlyphIds.size(); i++) {
-                std::string line;
-                if (i < chatLines.size()) {
-                    const ChatLine& entry = chatLines[chatLines.size() - 1 - i];
-                    if (chatOpen || now < entry.until) {
-                        line = entry.text;
-                    }
-                }
-                layout(chatLineGlyphIds[i], line, base + static_cast<int>(i));
-            }
+            layout(chatInputGlyphIds, typing, static_cast<int>(shown.size()));
         }
         for (size_t i = 0; i < hudSlots.size(); i++) {
             bool selected = i == hotbar.getSelectedIndex();
@@ -3049,9 +3144,13 @@ namespace Tomulo {
                 const BagCell stack = i < barCells.size() ? barCells[i] : BagCell();
                 {
                     std::string model, material;
-                    if (stack.type >= 2) {
+                    if (stack.type == 4) {
+                        model = lootModel(stack.material);
+                        material = PlayerMaterial;
+                        hudSlots[i].iconScale = glm::vec3(0.62f / 0.36f);
+                    } else if (stack.type >= 2) {
                         model = "models/cube.obj";
-                        material = stack.type == 3 ? "textures/wood_planks.png" : Tomulo::DigEffects::materialTexture(stack.material);
+                        material = stack.type == 3 ? woodTexture(stack.material) : Tomulo::DigEffects::materialTexture(stack.material);
                         hudSlots[i].iconScale = glm::vec3(0.6f);
                     } else {
                         itemVisual(hotbar.slot(i), model, material, hudSlots[i].iconScale);

@@ -51,5 +51,12 @@ namespace Tomulo {
             // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17); with water in
             // it when full.
             static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool full);
+            // What a chicken drops: a raw drumstick (meat round the bone) and a feather, about 0.36 units tall, centered at the
+            // origin. They sample the white cell of the player atlas (textures/player_base.png) and take their colours from the vertices.
+            static void drumstick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void feather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // What a cow drops: a raw steak with a bone and a rim of fat, and a folded piece of leather.
+            static void steak(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void leather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
     };
 }

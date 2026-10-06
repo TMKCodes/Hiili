@@ -514,10 +514,59 @@ namespace Tomulo {
             return itemFill(material) * ItemsPerFill;
         }
         uint32_t Inventory::items(uint8_t material) const {
-            return material < MaterialCount ? (units[material] + itemUnits(material) - 1) / itemUnits(material) : wood;
+            if (material >= MaterialCount + WoodKinds) {
+                return material < MaterialCount + WoodKinds + LootKinds ? loot[static_cast<size_t>(material - MaterialCount - WoodKinds)] : 0;
+            }
+            if (material >= MaterialCount) {
+                return woods[static_cast<size_t>(material - MaterialCount)];
+            }
+            return (units[material] + itemUnits(material) - 1) / itemUnits(material);
+        }
+        uint32_t Inventory::totalLoot() const {
+            uint32_t sum = 0;
+            for (uint32_t pieces : loot) {
+                sum += pieces;
+            }
+            return sum;
+        }
+        const char* lootName(int kind) {
+            static const char* names[LootKinds] = {"raw chicken", "feather", "raw beef", "leather"};
+            return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
+        }
+        uint32_t Inventory::totalWood() const {
+            uint32_t sum = 0;
+            for (uint32_t pieces : woods) {
+                sum += pieces;
+            }
+            return sum;
+        }
+        bool Inventory::takeWood(uint32_t pieces) {
+            if (totalWood() < pieces) {
+                return false;
+            }
+            while (pieces > 0) {
+                size_t most = 0;
+                for (size_t k = 1; k < woods.size(); k++) {
+                    if (woods[k] > woods[most]) most = k;
+                }
+                const uint32_t take = std::min(woods[most], pieces);
+                woods[most] -= take;
+                pieces -= take;
+            }
+            return true;
+        }
+        const char* woodName(int wood) {
+            static const char* names[WoodKinds] = {"oak", "pine", "birch", "maple", "cherry", "willow"};
+            return wood >= 0 && wood < WoodKinds ? names[wood] : "wood";
         }
         uint32_t Inventory::slotsUsed() const {
-            uint32_t slots = stacksOf(wood);
+            uint32_t slots = 0;
+            for (uint32_t pieces : woods) {
+                slots += stacksOf(pieces);
+            }
+            for (uint32_t pieces : loot) {
+                slots += stacksOf(pieces);
+            }
             for (uint8_t m = 1; m < MaterialCount; m++) {
                 slots += stacksOf(items(m));
             }

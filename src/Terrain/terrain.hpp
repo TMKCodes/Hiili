@@ -144,6 +144,15 @@ namespace Tomulo {
             GoldOre = 10
         };
         constexpr int MaterialCount = 11;
+        // The kinds of wood, one per tree species (Trees::Kind): oak, pine, birch, maple, cherry, willow. As an item kind
+        // (trades, bag) a wood is MaterialCount + its number.
+        constexpr int WoodKinds = 6;
+        constexpr uint8_t woodItem(int wood) { return static_cast<uint8_t>(MaterialCount + wood); }
+        const char* woodName(int wood);
+        // What animals drop: raw chicken (0), feathers (1), raw beef (2) and leather (3). As an item kind (bag) a loot is MaterialCount + WoodKinds + its number.
+        constexpr int LootKinds = 4;
+        constexpr uint8_t lootItem(int loot) { return static_cast<uint8_t>(MaterialCount + WoodKinds + loot); }
+        const char* lootName(int loot);
         enum class Tool : uint8_t {
             Shovel = 1,
             Pickaxe = 2,
@@ -185,15 +194,21 @@ namespace Tomulo {
         // Material a player carries, in units of 1/ItemsPerFill fill (itemUnits make one item). Index = Material.
         struct Inventory {
             std::array<uint32_t, MaterialCount> units{};
-            // Whole and part items of a material (a part item counts as one), or the wood (material = MaterialCount).
+            // Whole and part items of a material (a part item counts as one), or a wood (material = woodItem(kind)).
             uint32_t items(uint8_t material) const;
-            // Pieces of wood from chopping trees (not material: it does not count for total(), the bag).
-            uint32_t wood = 0;
+            // Pieces of wood from chopping trees, per kind of wood (not material: it does not count for total(), the bag).
+            std::array<uint32_t, WoodKinds> woods{};
+            // Pieces of what animals drop, per kind (lootItem), taking slots like the rest.
+            std::array<uint32_t, LootKinds> loot{};
+            uint32_t totalLoot() const;
+            uint32_t totalWood() const;
+            // Takes pieces of wood of any kind (the kind there is most of first); false (nothing taken) if there are fewer.
+            bool takeWood(uint32_t pieces);
             uint32_t total() const;
             // Slots taken: every kind of item (the materials and the wood) in stacks of StackSize, the last one part full.
             uint32_t slotsUsed() const;
             uint32_t freeSlots() const;
-            // How much more of a material (in units, or of wood in pieces, material = MaterialCount) fits: free slots, and the
+            // How much more of a material (in units, or of wood in pieces, material = woodItem(kind)) fits: free slots, and the
             // room left in its last stack and item.
             uint32_t roomFor(uint8_t material) const;
             // How much more a dig can take, whatever it is (free slots, and the most room in a part full stack).

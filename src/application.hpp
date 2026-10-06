@@ -23,6 +23,7 @@
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
 #include "Client/digeffects.hpp"
+#include "Client/chickenview.hpp"
 
 namespace Tomulo {
     struct ApplicationConfig {
@@ -136,6 +137,9 @@ namespace Tomulo {
             Tomulo::Terrain::Field terrain;
             Tomulo::TerrainView* terrainView = nullptr;
             Tomulo::DigEffects* digEffects = nullptr;
+            // The chickens of the world, and when the hint about looting one was last shown (glfw seconds).
+            Tomulo::ChickenView* chickenView = nullptr;
+            double lootHintTime = -100.0;
             double lastSlumpCrumb = 0.0;
             struct PendingTerrainEdit {
                 uint32_t requestId = 0;
@@ -354,6 +358,7 @@ namespace Tomulo {
             void syncNetObjects();
             void removeNetObjects();
             Tomulo::GameObject* ownPlayerObject();
+            void updateChickens(double frameSeconds);
             // One simulation step of our player: read and send the input, predict the result.
             void predictStep(float deltaTime);
             // Compares the server's state for our player with the prediction and replays the

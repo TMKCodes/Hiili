@@ -450,6 +450,15 @@ namespace {
                 handleAttack(it->second, message);
                 break;
             }
+            case Net::MessageType::LootRequest: {
+                Net::LootRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleLoot(it->second, message);
+                break;
+            }
             case Net::MessageType::TradeRequest: {
                 Net::TradeRequestMessage message;
                 auto it = players.find(id);
@@ -637,6 +646,38 @@ namespace {
             fellTrees(slump);
             terrainDirty = true;
             slumpEdits++;
+        }
+        {
+            std::vector<Tomulo::Chickens::Target> targets;
+            for (const auto& entry : players) {
+                if (!entry.second.bot) {
+                    if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
+                        targets.push_back({entry.first, body->transform.position});
+                    }
+                }
+            }
+            std::vector<Tomulo::Chickens::Ram> rams;
+            flock.update(deltaTime, targets, rams);
+            // A cow that reached the one who hit it rams it: hurt, and thrown away from the cow.
+            for (const Tomulo::Chickens::Ram& ram : rams) {
+                auto victim = players.find(ram.player);
+                const Tomulo::Chickens::Chicken* cow = flock.find(ram.animal);
+                Tomulo::GameObject* body = victim != players.end() ? scene.findById(ram.player) : nullptr;
+                if (cow == nullptr || body == nullptr) {
+                    continue;
+                }
+                victim->second.hitDamage += Net::CowRamDamage;
+                victim->second.hitBy = "a cow";
+                victim->second.hitByAnimal = true;
+                glm::vec3 away(body->transform.position.x - cow->position.x, 0.0f, body->transform.position.z - cow->position.z);
+                away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
+                glm::vec3 push = victim->second.push + away * 14.0f;
+                if (glm::length(push) > Tomulo::World::MaxPush) {
+                    push = glm::normalize(push) * Tomulo::World::MaxPush;
+                }
+                victim->second.push = push;
+                victim->second.verticalSpeed = std::max(victim->second.verticalSpeed, 4.5f);
+            }
         }
         updateWeather(deltaTime);
         // Poured water runs downhill, one cell per step.
@@ -931,7 +972,7 @@ namespace {
             event = struck ? 7 : crushed ? 5 : fell ? 2 : 1;
             if (struck) {
                 for (auto& killer : players) {
-                    if (killer.second.name == player.hitBy && killer.first != player.id && killer.second.kills < 65535) {
+                    if (!player.hitByAnimal && killer.second.name == player.hitBy && killer.first != player.id && killer.second.kills < 65535) {
                         killer.second.kills++;
                         sendKills(killer.second, player.id);
                     }
@@ -994,7 +1035,43 @@ namespace {
         std::cout << "Chat " << player.name << " (" << heard << " heard): " << message.text << std::endl;
     }
 
+    void Server::handleChickenStrike(Player& player, const Net::AttackRequestMessage& request) {
+        Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
+        Tomulo::GameObject* self = scene.findById(player.id);
+        if (chicken == nullptr || chicken->dead || self == nullptr) {
+            return;
+        }
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now - player.lastStrike < Net::MeleeSeconds * 0.8 || glm::distance(self->transform.position, chicken->position) > Net::MeleeReach + 1.0f) {
+            return;
+        }
+        player.lastStrike = now;
+        const char* name = chicken->species == Net::Species::Cow ? "cow" : "chicken";
+        if (flock.hit(*chicken, Net::weaponDamage(request.weapon), {player.id, self->transform.position})) {
+            std::cout << "[server] " << player.name << " killed a " << name << std::endl;
+        }
+    }
+    void Server::handleLoot(Player& player, const Net::LootRequestMessage& request) {
+        Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
+        Tomulo::GameObject* self = scene.findById(player.id);
+        if (chicken == nullptr || !chicken->dead || self == nullptr || glm::distance(self->transform.position, chicken->position) > Net::LootReach + 1.0f) {
+            return;
+        }
+        const Tomulo::Chickens::Loot dropped = flock.loot(*chicken);
+        // (What does not fit in the bag is lost, like wood.)
+        for (int kind = 0; kind < Terrain::LootKinds; kind++) {
+            player.inventory.loot[static_cast<size_t>(kind)] += std::min(dropped.pieces[kind], player.inventory.roomFor(Terrain::lootItem(kind)));
+        }
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        std::cout << "[server] " << player.name << " looted an animal" << std::endl;
+    }
+
     void Server::handleAttack(Player& player, const Net::AttackRequestMessage& request) {
+        if (request.target >= Net::ChickenIdBase) {
+            handleChickenStrike(player, request);
+            return;
+        }
         auto target = players.find(request.target);
         if (target == players.end() || target->first == player.id) {
             return;
@@ -1013,6 +1090,7 @@ namespace {
         const float damage = Net::weaponDamage(request.weapon);
         target->second.hitDamage += damage;
         target->second.hitBy = player.name;
+        target->second.hitByAnimal = false;
         // Thrown away from the hit: along the line from the attacker, the harder the more it hurts, and a little up.
         glm::vec3 away(other->transform.position.x - self->transform.position.x, 0.0f, other->transform.position.z - self->transform.position.z);
         away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
@@ -1094,14 +1172,15 @@ namespace {
 
     // How much a player holds of an offered kind, in items (a part used item counts as one).
     static uint32_t heldItems(const Terrain::Inventory& inventory, uint8_t kind) {
-        return kind >= Terrain::MaterialCount ? inventory.wood : inventory.items(kind);
+        return inventory.items(kind);
     }
     // Takes `items` of a kind out of an inventory; false if it holds less. A part used item goes first (what is left of
     // a stack never grows from this), so what moves is exactly the units that are there.
     static bool takeItems(Terrain::Inventory& inventory, uint8_t kind, uint32_t items, uint32_t& unitsTaken) {
         if (kind >= Terrain::MaterialCount) {
-            if (inventory.wood < items) return false;
-            inventory.wood -= items;
+            uint32_t& pieces = inventory.woods[static_cast<size_t>(kind - Terrain::MaterialCount)];
+            if (pieces < items) return false;
+            pieces -= items;
             unitsTaken = items;
             return true;
         }
@@ -1113,7 +1192,7 @@ namespace {
     static bool giveUnits(Terrain::Inventory& inventory, uint8_t kind, uint32_t units) {
         if (units > inventory.roomFor(kind)) return false;
         if (kind >= Terrain::MaterialCount) {
-            inventory.wood += units;
+            inventory.woods[static_cast<size_t>(kind - Terrain::MaterialCount)] += units;
         } else {
             inventory.units[kind] += units;
         }
@@ -1280,7 +1359,7 @@ namespace {
             return;
         }
         const uint32_t cost = Building::woodCostOf(request.asset);
-        if (player.inventory.wood < cost) {
+        if (player.inventory.totalWood() < cost) {
             reject(player, request.requestId, Building::Result::NeedWood);
             return;
         }
@@ -1291,7 +1370,7 @@ namespace {
             return;
         }
         if (cost > 0) {
-            player.inventory.wood -= cost;
+            player.inventory.takeWood(cost);
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
         }
@@ -1329,7 +1408,9 @@ namespace {
         const uint32_t share = total / static_cast<uint32_t>(needed);
         const bool last = hits >= needed;
         // (Wood that does not fit in the inventory is lost.)
-        player.inventory.wood += std::min(last ? total - share * static_cast<uint32_t>(needed - 1) : share, player.inventory.roomFor(Terrain::MaterialCount));
+        // Each species gives its own wood.
+        const uint8_t woodKind = Terrain::woodItem(tree.kind);
+        player.inventory.woods[tree.kind] += std::min(last ? total - share * static_cast<uint32_t>(needed - 1) : share, player.inventory.roomFor(woodKind));
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         if (last) {
@@ -1340,7 +1421,7 @@ namespace {
             Net::TreeFelledMessage message;
             message.animate = 1;
             message.trees.push_back({tree.xMm, tree.zMm, glm::degrees(std::atan2(trunk.z - eye.z, trunk.x - eye.x))});
-            std::cout << "[server] " << player.name << " felled a tree, now " << player.inventory.wood << " wood" << std::endl;
+            std::cout << "[server] " << player.name << " felled a " << Terrain::woodName(tree.kind) << " tree, now " << player.inventory.items(woodKind) << " " << Terrain::woodName(tree.kind) << " wood" << std::endl;
             broadcast(Net::encode(message), Net::ReliableChannel, true);
         }
     }
@@ -1360,7 +1441,7 @@ namespace {
         const uint32_t refund = Building::woodCostOf(object->asset);
         world.remove(scene, request.objectId);
         if (refund > 0) {
-            player.inventory.wood += refund;
+            player.inventory.woods[0] += refund;
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
         }
@@ -1505,6 +1586,27 @@ namespace {
             }
         }
         broadcast(Net::encode(snapshot), Net::UnreliableChannel, false);
+        // Each player is told of the chickens near it (the whole list each time, so a lost packet costs nothing).
+        for (const auto& entry : players) {
+            const Tomulo::GameObject* body = scene.findById(entry.first);
+            if (entry.second.peer == nullptr || body == nullptr) {
+                continue;
+            }
+            Net::ChickensMessage message;
+            for (const Tomulo::Chickens::Chicken& chicken : flock.all()) {
+                if (message.chickens.size() >= Net::MaxChickensPerMessage || glm::distance(chicken.position, body->transform.position) > Net::ChickenRange) {
+                    continue;
+                }
+                Net::ChickenEntry shown;
+                shown.id = chicken.id;
+                shown.species = chicken.species;
+                shown.position = chicken.position;
+                shown.yaw = chicken.yaw;
+                shown.state = chicken.dead ? Net::ChickenState::Dead : (chicken.panic > 0.0f || chicken.rage > 0.0f) ? Net::ChickenState::Running : Net::ChickenState::Walking;
+                message.chickens.push_back(shown);
+            }
+            send(entry.second.peer, Net::encode(message), Net::UnreliableChannel, false);
+        }
         snapshotsSent++;
     }
     void Server::send(ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {

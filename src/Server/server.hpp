@@ -11,6 +11,7 @@
 #include "Simulation/simulation.hpp"
 #include "Game/world.hpp"
 #include "Game/building.hpp"
+#include "Game/chickens.hpp"
 #include "accounts.hpp"
 #include "Net/protocol.hpp"
 #include "Terrain/terrain.hpp"
@@ -106,6 +107,8 @@ namespace Tomulo {
                 // Damage from other players' strikes, taken by updateVitals, and who struck last (for the log).
                 float hitDamage = 0.0f;
                 std::string hitBy;
+                // The last strike was an animal's (a cow's ram), not a player's: nobody gets the kill.
+                bool hitByAnimal = false;
                 // Players this one has killed since it last died: the name turns red.
                 uint16_t kills = 0;
                 // What the player holds (Items::Kind), shown to the others.
@@ -139,6 +142,8 @@ namespace Tomulo {
             Building::PlacedObjects world;
             Accounts accounts;
             Terrain::Field terrain;
+            // The chickens wandering near the players (only the server knows them; the clients are told in snapshots).
+            Tomulo::Chickens::Flock flock{terrain};
             std::string terrainPath;
             bool terrainDirty = false;
             // The weather: it rains for a while now and then. The lakes fall slowly in the sun by day and rise in the rain.
@@ -192,6 +197,9 @@ namespace Tomulo {
             // Tells the players within Net::ChatRange of the speaker (the speaker too) what it says.
             void handleChat(Player& player, const std::string& text);
             void handleAttack(Player& player, const Net::AttackRequestMessage& request);
+            // A strike at a chicken (the target is a Net::ChickenIdBase id), and taking what a dead one dropped.
+            void handleChickenStrike(Player& player, const Net::AttackRequestMessage& request);
+            void handleLoot(Player& player, const Net::LootRequestMessage& request);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.

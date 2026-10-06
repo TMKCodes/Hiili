@@ -315,6 +315,67 @@ namespace Tomulo {
             addBox(vertices, indices, {0.0f, top - 0.035f, 0.0f}, {0.17f, 0.01f, 0.17f}, MetalUV, nullptr, 0.1f, glm::vec3(0.25f, 0.5f, 0.95f));
         }
     }
+    void Primitives::drumstick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 meat(0.93f, 0.60f, 0.52f), meatDark(0.86f, 0.50f, 0.44f), skin(0.97f, 0.80f, 0.66f), bone(0.95f, 0.92f, 0.84f);
+        // The meat: a rounded bulb of stacked blocks, narrowing to the bone.
+        addBox(vertices, indices, {0.0f, 0.145f, 0.0f}, {0.10f, 0.04f, 0.09f}, white, nullptr, spread, skin);
+        addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.15f, 0.07f, 0.13f}, white, nullptr, spread, meat);
+        addBox(vertices, indices, {0.01f, 0.04f, 0.0f}, {0.14f, 0.05f, 0.12f}, white, nullptr, spread, meatDark);
+        addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.10f, 0.045f, 0.09f}, white, nullptr, spread, meat);
+        addBox(vertices, indices, {0.0f, -0.04f, 0.0f}, {0.06f, 0.03f, 0.055f}, white, nullptr, spread, skin);
+        // The bone with a knob at the end.
+        addBox(vertices, indices, {0.0f, -0.10f, 0.0f}, {0.028f, 0.1f, 0.028f}, white, nullptr, spread, bone);
+        addBox(vertices, indices, {-0.014f, -0.17f, 0.0f}, {0.032f, 0.04f, 0.034f}, white, nullptr, spread, bone);
+        addBox(vertices, indices, {0.014f, -0.17f, 0.0f}, {0.032f, 0.04f, 0.034f}, white, nullptr, spread, bone);
+    }
+    void Primitives::feather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // The quill, and a vane of slices that widens and then narrows to a tip, leaning a little to one side.
+        addBox(vertices, indices, {0.0f, -0.02f, 0.0f}, {0.012f, 0.34f, 0.012f}, white, nullptr, spread, glm::vec3(0.92f, 0.88f, 0.76f));
+        const float widths[8] = {0.045f, 0.07f, 0.09f, 0.10f, 0.095f, 0.08f, 0.055f, 0.025f};
+        for (int i = 0; i < 8; i++) {
+            const float t = static_cast<float>(i) / 7.0f;
+            const float y = -0.06f + 0.22f * t;
+            const float lean = 0.02f * t * t;
+            const glm::vec3 tint = i % 2 == 0 ? glm::vec3(0.97f, 0.97f, 0.96f) : glm::vec3(0.86f, 0.89f, 0.94f);
+            addBox(vertices, indices, {lean, y, 0.0f}, {widths[i], 0.03f, 0.008f}, white, nullptr, spread, tint);
+        }
+    }
+    void Primitives::steak(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 red(0.80f, 0.20f, 0.22f), redDark(0.68f, 0.14f, 0.18f), fat(0.97f, 0.92f, 0.84f), bone(0.95f, 0.92f, 0.84f);
+        // A thick slab seen from above (lying in the XZ plane, the item turns it), a stripe of fat round the edge and a T bone.
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.24f, 0.05f, 0.17f}, white, nullptr, spread, red);
+        addBox(vertices, indices, {-0.03f, 0.028f, 0.01f}, {0.15f, 0.014f, 0.10f}, white, nullptr, spread, redDark);
+        addBox(vertices, indices, {0.0f, 0.0f, 0.095f}, {0.25f, 0.052f, 0.026f}, white, nullptr, spread, fat);
+        addBox(vertices, indices, {0.125f, 0.0f, 0.0f}, {0.026f, 0.052f, 0.17f}, white, nullptr, spread, fat);
+        addBox(vertices, indices, {-0.09f, 0.03f, -0.02f}, {0.03f, 0.016f, 0.10f}, white, nullptr, spread, bone);
+        addBox(vertices, indices, {-0.06f, 0.03f, -0.05f}, {0.08f, 0.016f, 0.025f}, white, nullptr, spread, bone);
+    }
+    void Primitives::leather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 light(0.66f, 0.42f, 0.24f), mid(0.56f, 0.34f, 0.19f), dark(0.44f, 0.26f, 0.14f);
+        // A hide folded twice: stacked flaps, each a little smaller and shifted, with a rolled edge.
+        addBox(vertices, indices, {0.0f, -0.06f, 0.0f}, {0.24f, 0.03f, 0.19f}, white, nullptr, spread, mid);
+        addBox(vertices, indices, {0.012f, -0.032f, -0.008f}, {0.22f, 0.03f, 0.17f}, white, nullptr, spread, light);
+        addBox(vertices, indices, {-0.01f, -0.004f, 0.01f}, {0.20f, 0.03f, 0.16f}, white, nullptr, spread, mid);
+        addBox(vertices, indices, {0.008f, 0.024f, 0.0f}, {0.18f, 0.03f, 0.14f}, white, nullptr, spread, light);
+        addBox(vertices, indices, {0.0f, 0.052f, 0.0f}, {0.15f, 0.026f, 0.11f}, white, nullptr, spread, mid);
+        addBox(vertices, indices, {0.0f, -0.02f, 0.105f}, {0.2f, 0.12f, 0.016f}, white, nullptr, spread, dark);
+    }
     void Primitives::axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

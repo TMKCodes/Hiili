@@ -256,7 +256,8 @@ namespace Tomulo {
         //   tomulo-world 5
         //   next-uid <n>
         //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
-        //   inventory <soil> <clay> <stone> <wood> <player name, rest of the line>  (no wood before version 5)
+        //   inventory <soil> <clay> <stone> <oak wood> <player name, rest of the line>  (no wood before version 5)
+        //   wood <kind 1 to 5> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   look <skin> <hair style> <hair> <shirt> <trousers> <player name, rest of the line>  (the character they made)
         // Older versions (1: no inventories, 2: yaw only, 3: no player positions) load too. The terrain is in its own file.
@@ -326,7 +327,7 @@ namespace Tomulo {
                     Tomulo::Terrain::Inventory inventory;
                     in >> inventory.units[Tomulo::Terrain::Soil] >> inventory.units[Tomulo::Terrain::Clay] >> inventory.units[Tomulo::Terrain::Rock];
                     if (fileVersion >= 5) {
-                        in >> inventory.wood;
+                        in >> inventory.woods[0];
                     }
                     if (fileVersion < 6) {
                         // Older files count the material in units of fill, not in items.
@@ -365,6 +366,31 @@ namespace Tomulo {
                     if (withWater.slotsUsed() <= Tomulo::Terrain::InventorySlots) {
                         inventory = withWater;
                     }
+                } else if (keyword == "wood") {
+                    int kind = 0;
+                    uint32_t pieces = 0;
+                    in >> kind >> pieces;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || kind < 1 || kind >= Tomulo::Terrain::WoodKinds) {
+                        continue;
+                    }
+                    inventories[name].woods[static_cast<size_t>(kind)] = pieces;
+                } else if (keyword == "loot") {
+                    // What animals dropped: loot <kind> <pieces> <name>.
+                    int kind = 0;
+                    uint32_t pieces = 0;
+                    in >> kind >> pieces;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || kind < 0 || kind >= Tomulo::Terrain::LootKinds) {
+                        continue;
+                    }
+                    inventories[name].loot[static_cast<size_t>(kind)] = pieces;
                 } else if (keyword == "stash") {
                     // Another material a player carries (sand, gravel, ores): stash <material id> <items units> <name>.
                     int material = 0;
@@ -449,9 +475,19 @@ namespace Tomulo {
                 }
                 for (const auto& entry : inventories) {
                     const Tomulo::Terrain::Inventory& inventory = entry.second;
-                    if (inventory.total() > 0 || inventory.wood > 0) {
+                    if (inventory.total() > 0 || inventory.totalWood() > 0 || inventory.totalLoot() > 0) {
                         file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
-                             << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.wood << " " << entry.first << "\n";
+                             << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.woods[0] << " " << entry.first << "\n";
+                        for (int k = 1; k < Tomulo::Terrain::WoodKinds; k++) {
+                            if (inventory.woods[static_cast<size_t>(k)] > 0) {
+                                file << "wood " << k << " " << inventory.woods[static_cast<size_t>(k)] << " " << entry.first << "\n";
+                            }
+                        }
+                        for (int k = 0; k < Tomulo::Terrain::LootKinds; k++) {
+                            if (inventory.loot[static_cast<size_t>(k)] > 0) {
+                                file << "loot " << k << " " << inventory.loot[static_cast<size_t>(k)] << " " << entry.first << "\n";
+                            }
+                        }
                         if (inventory.units[Tomulo::Terrain::Water] > 0) {
                             file << "water " << inventory.units[Tomulo::Terrain::Water] << " " << entry.first << "\n";
                         }

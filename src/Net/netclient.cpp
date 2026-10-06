@@ -315,6 +315,13 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Chickens: {
+                Net::ChickensMessage message;
+                if (Net::decode(data, size, message)) {
+                    chickens = message.chickens;
+                }
+                break;
+            }
             case Net::MessageType::Swing: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.swing)) {
@@ -475,6 +482,14 @@ namespace Tomulo {
         message.target = target;
         message.weapon = weapon;
         send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendLoot(uint32_t chicken) {
+        Net::LootRequestMessage message;
+        message.target = chicken;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    const std::vector<Net::ChickenEntry>& NetClient::getChickens() const {
+        return chickens;
     }
     void NetClient::sendSwing() {
         Net::SwingMessage message;

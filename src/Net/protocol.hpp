@@ -39,17 +39,19 @@ namespace Tomulo {
     //                                                water count u16, water count x (column u32, depth u32)
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
     //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player)
-    //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; wood u32 (pieces)
+    //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; per kind of wood (Terrain::WoodKinds) u32 (pieces)
     //   TradeRequest   client -> server  reliable    action u8 (TradeRequestMessage::Invite ...), partner u32, count u8, count x (kind u8, items u32)
     //   TradeState     server -> client  reliable    state u8 (0 none, 1 invited by partner, 2 invite sent, 3 open), event u8, partner u32, partner name str,
     //                                                you confirmed u8, partner confirmed u8, your offer and the partner's: count u8, count x (kind u8, items u32)
-    //   AttackRequest  client -> server  reliable    target u32 (a player's id), weapon u8 (Net::Weapon)
+    //   AttackRequest  client -> server  reliable    target u32 (a player's id, or an animal's: ChickenIdBase and up), weapon u8 (Net::Weapon)
     //   Kills          server -> client  reliable    id u32, kills u16, victim u32 (the player just killed, 0 if none; players a player has killed since it last died; names turn red)
     //   Held           both ways         reliable    id u32 (ignored from a client), kind u8 (Items::Kind of the selected item: what the hand shows to others)
     //   Swing          both ways         reliable    id u32 (ignored from a client): the player swings its tool (everyone else shows it)
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
     //   ChatRequest    client -> server  reliable    text str (what the player says)
     //   Chat           server -> client  reliable    id u32 (the speaker), name str, text str; sent only to the players within ChatRange of the speaker
+    //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow), position vec3, yaw f32, state u8 (ChickenState::Walking ...)); the animals near the player, all of them each time
+    //   LootRequest    client -> server  reliable    target u32 (id of a dead chicken): take what it dropped
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //
     // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
@@ -66,7 +68,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 28;
+        constexpr uint16_t ProtocolVersion = 31;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -113,7 +115,9 @@ namespace Tomulo {
             Held = 25,
             Swing = 26,
             ChatRequest = 27,
-            Chat = 28
+            Chat = 28,
+            Chickens = 29,
+            LootRequest = 30
         };
 
         // Sent as ENet disconnect data.
@@ -265,14 +269,14 @@ namespace Tomulo {
             uint32_t id = 0;
             Tomulo::Appearance::Look look;
         };
-        // Kind of an offered stack: a Terrain::Material, or Terrain::MaterialCount for wood. Amounts are whole items.
+        // Kind of an offered stack: a Terrain::Material, or Terrain::woodItem(kind) for a kind of wood. Amounts are whole items.
         struct TradeOffer {
             uint8_t kind = 0;
             uint32_t items = 0;
         };
         // Players trade only when this close (meters).
         constexpr float TradeRange = 10.0f;
-        constexpr size_t MaxTradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount);
+        constexpr size_t MaxTradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds);
         struct TradeRequestMessage {
             static constexpr uint8_t Invite = 1;
             // Accept the invitation of partner.
@@ -334,6 +338,41 @@ namespace Tomulo {
         struct AttackRequestMessage {
             uint32_t target = 0;
             uint8_t weapon = 0;
+        };
+        // Chickens are the server's and have ids of their own, from ChickenIdBase up (players' ids are small).
+        constexpr uint32_t ChickenIdBase = 0x80000000u;
+        constexpr uint8_t MaxChickensPerMessage = 64;
+        // A player is told of the chickens this close (meters), and loots a dead one this close.
+        constexpr float ChickenRange = 110.0f;
+        constexpr float LootReach = 3.5f;
+        // A chicken has this much health (a hit takes weaponDamage of it).
+        constexpr float ChickenHealth = 0.3f;
+        constexpr float CowHealth = 1.2f;
+        // What a cow's ram takes of the player's health (0 to 1).
+        constexpr float CowRamDamage = 0.2f;
+        namespace Species {
+            constexpr uint8_t Chicken = 0;
+            constexpr uint8_t Cow = 1;
+        }
+        namespace ChickenState {
+            constexpr uint8_t Walking = 0;
+            // A chicken running away, or a cow charging.
+            constexpr uint8_t Running = 1;
+            constexpr uint8_t Dead = 2;
+        }
+        struct ChickenEntry {
+            uint32_t id = 0;
+            uint8_t species = Species::Chicken;
+            glm::vec3 position = glm::vec3(0.0f);
+            // Degrees, the way the chicken faces (as Transform's yaw).
+            float yaw = 0.0f;
+            uint8_t state = ChickenState::Walking;
+        };
+        struct ChickensMessage {
+            std::vector<ChickenEntry> chickens;
+        };
+        struct LootRequestMessage {
+            uint32_t target = 0;
         };
         struct SwingMessage {
             uint32_t id = 0;
@@ -424,6 +463,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const KillsMessage& message);
         std::vector<uint8_t> encode(const HeldMessage& message);
         std::vector<uint8_t> encode(const SwingMessage& message);
+        std::vector<uint8_t> encode(const ChickensMessage& message);
+        std::vector<uint8_t> encode(const LootRequestMessage& message);
         // Both chat types use ChatMessage; the type says which one is built or expected.
         std::vector<uint8_t> encode(const ChatMessage& message, MessageType type);
 
@@ -455,11 +496,13 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, KillsMessage& message);
         bool decode(const uint8_t* data, size_t size, HeldMessage& message);
         bool decode(const uint8_t* data, size_t size, SwingMessage& message);
+        bool decode(const uint8_t* data, size_t size, ChickensMessage& message);
+        bool decode(const uint8_t* data, size_t size, LootRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.
         uint8_t peekType(const uint8_t* data, size_t size);
-        // Printable ASCII only, at most MaxChatLength characters, no spaces at the ends; empty if nothing is left.
+        // Printable ASCII and the Latin-1 letters Å Ä Ö å ä ö (one byte each), at most MaxChatLength characters, no spaces at the ends; empty if nothing is left.
         std::string sanitizeChat(const std::string& text);
         // Printable ASCII only, at most MaxNameLength characters, "player" if nothing is left.
         std::string sanitizeName(const std::string& name);

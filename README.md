@@ -17,6 +17,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Client-side prediction with reconciliation; building as part of normal play with a hotbar (no build mode): place and remove objects, synced by the server and saved to a world file. Server ticks at 20 Hz by default.  
 10.2026 Voxel terrain you can dig: shovel and pickaxe, soil / clay / rock, carried material counted in liters (conserved), loose soil slumps to its angle of repose; synced by the server and saved.
 10.2026 Sound: procedural effects for digging, footsteps, water and rain (M mutes). No audio files.
+10.2026 Chickens: the first animal. They wander near the players (server side), die to any tool or the fist, and drop raw chicken and feathers that F loots into the bag.
 
 # Building
 

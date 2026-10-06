@@ -499,7 +499,12 @@ namespace Tomulo {
                     w.u32(message.inventory.units[static_cast<size_t>(m)]);
                 }
             }
-            w.u32(message.inventory.wood);
+            for (uint32_t pieces : message.inventory.woods) {
+                w.u32(pieces);
+            }
+            for (uint32_t pieces : message.inventory.loot) {
+                w.u32(pieces);
+            }
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, InventoryMessage& message) {
@@ -513,7 +518,12 @@ namespace Tomulo {
                 if (material == 0 || material >= Tomulo::Terrain::MaterialCount) return false;
                 message.inventory.units[material] = units;
             }
-            message.inventory.wood = r.u32();
+            for (uint32_t& pieces : message.inventory.woods) {
+                pieces = r.u32();
+            }
+            for (uint32_t& pieces : message.inventory.loot) {
+                pieces = r.u32();
+            }
             return finish(r);
         }
 
@@ -534,7 +544,7 @@ namespace Tomulo {
                 TradeOffer entry;
                 entry.kind = r.u8();
                 entry.items = r.u32();
-                if (entry.kind == 0 || entry.kind > Tomulo::Terrain::MaterialCount) return false;
+                if (entry.kind == 0 || entry.kind >= Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) return false;
                 offer.push_back(entry);
             }
             return true;
@@ -591,6 +601,50 @@ namespace Tomulo {
             message.target = r.u32();
             message.weapon = r.u8();
             return finish(r) && message.weapon < WeaponCount;
+        }
+
+        std::vector<uint8_t> encode(const ChickensMessage& message) {
+            Writer w = begin(MessageType::Chickens);
+            const size_t count = std::min<size_t>(message.chickens.size(), MaxChickensPerMessage);
+            w.u8(static_cast<uint8_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                const ChickenEntry& chicken = message.chickens[i];
+                w.u32(chicken.id);
+                w.u8(chicken.species);
+                w.vec3(chicken.position);
+                w.f32(chicken.yaw);
+                w.u8(chicken.state);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, ChickensMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Chickens)) return false;
+            const uint8_t count = r.u8();
+            if (!r.ok() || count > MaxChickensPerMessage) return false;
+            message.chickens.clear();
+            for (uint8_t i = 0; i < count && r.ok(); i++) {
+                ChickenEntry chicken;
+                chicken.id = r.u32();
+                chicken.species = r.u8();
+                chicken.position = r.vec3();
+                chicken.yaw = r.f32();
+                chicken.state = r.u8();
+                if (chicken.id < ChickenIdBase || chicken.species > Species::Cow || chicken.state > ChickenState::Dead) return false;
+                message.chickens.push_back(chicken);
+            }
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const LootRequestMessage& message) {
+            Writer w = begin(MessageType::LootRequest);
+            w.u32(message.target);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, LootRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::LootRequest)) return false;
+            message.target = r.u32();
+            return finish(r) && message.target >= ChickenIdBase;
         }
 
         std::vector<uint8_t> encode(const SwingMessage& message) {
@@ -713,7 +767,9 @@ namespace Tomulo {
         std::string sanitizeChat(const std::string& text) {
             std::string clean;
             for (char c : text) {
-                if (c >= 0x20 && c <= 0x7E && clean.size() < MaxChatLength) {
+                const unsigned char u = static_cast<unsigned char>(c);
+                const bool finnish = u == 0xC4 || u == 0xC5 || u == 0xD6 || u == 0xE4 || u == 0xE5 || u == 0xF6;
+                if (((u >= 0x20 && u <= 0x7E) || finnish) && clean.size() < MaxChatLength) {
                     clean += c;
                 }
             }

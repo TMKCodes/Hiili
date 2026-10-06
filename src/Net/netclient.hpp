@@ -80,6 +80,10 @@ namespace Tomulo {
             void sendTrade(uint8_t action, uint32_t partner, const std::vector<Net::TradeOffer>& offer = {});
             // Strikes a player with a weapon (Net::Weapon); the server decides whether it lands.
             void sendAttack(uint32_t target, uint8_t weapon);
+            // Takes what a dead chicken dropped (it must be within Net::LootReach).
+            void sendLoot(uint32_t chicken);
+            // The chickens near us, as of the latest Chickens message (replaced as a whole each time).
+            const std::vector<Net::ChickenEntry>& getChickens() const;
             // Tells the server what our hand holds (Items::Kind), which it shows to everyone.
             void sendHeld(uint8_t kind);
             // Tells the server (and so everyone) that we swing our tool.
@@ -163,6 +167,7 @@ namespace Tomulo {
             double serverTime = 0.0;
             bool clockValid = false;
             std::map<uint32_t, RemoteEntity> entities;
+            std::vector<Net::ChickenEntry> chickens;
             void handlePacket(const uint8_t* data, size_t size);
             void send(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             void destroyHost();
