@@ -245,6 +245,7 @@ namespace Tomulo {
                     if (it == entities.end()) {
                         continue;
                     }
+                    it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
                     auto& history = it->second.history;
                     history.emplace_back(time, state.transform);
                     // Keep about a second, which is plenty for the interpolation delay.

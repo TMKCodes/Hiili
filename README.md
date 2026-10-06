@@ -117,6 +117,8 @@ TerraForge is played on a server (see Multiplayer; `run-multiplayer.ps1` starts 
 | --- | --- |
 | W / A / S / D | Move forward / left / back / right |
 | Space | Jump (swim up in water) |
+| Left Ctrl | Crouch (lower, slower, edge guard; fits under ~1.5 m) |
+| Shift while moving | Sprint (~1.6× forward; Shift+R/T/Y still reverse rotation) |
 | Hold right mouse button | Look around |
 | Esc | Release the mouse, press again to quit |
 
@@ -415,7 +417,7 @@ How it works:
   voxels (about 70-250 bytes per dig) and you your new bag. The digging client shows its dig
   right away and reconciles with the server's answer. Slumping runs on the server each tick and is
   sent the same way. A player who joins later gets the modified voxels after the placed objects.
-- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 42); the server turns away clients
+- The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 43); the server turns away clients
   with another version.
 
 ## Land parcels

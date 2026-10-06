@@ -228,6 +228,7 @@ namespace Tomulo {
                 w.f32(message.entities[i].verticalSpeed);
                 w.f32(message.entities[i].pushX);
                 w.f32(message.entities[i].pushZ);
+                w.u8(message.entities[i].flags);
             }
             return w.data();
         }
@@ -303,6 +304,7 @@ namespace Tomulo {
                 state.verticalSpeed = r.f32();
                 state.pushX = r.f32();
                 state.pushZ = r.f32();
+                state.flags = r.u8();
                 message.entities.push_back(state);
             }
             return finish(r);

@@ -16,6 +16,9 @@ namespace Tomulo {
         static constexpr uint8_t Right = 1 << 3;
         // Jump (Space): only works standing on the ground.
         static constexpr uint8_t Jump = 1 << 4;
+        // Crouch (Left Ctrl): shorter body, slower walk, edge guard. Sprint (Shift while moving): faster forward only.
+        static constexpr uint8_t Crouch = 1 << 5;
+        static constexpr uint8_t Sprint = 1 << 6;
         uint8_t buttons = 0;
         // Direction the player's camera looks, in degrees around world Y. Same convention as
         // Tomulo::Camera: 0 = +X, -90 = -Z. Movement is relative to it.
@@ -34,6 +37,11 @@ namespace Tomulo {
         // MaxStepDown while walking (more than that: it falls).
         constexpr float PlayerRadius = 0.3f;
         constexpr float PlayerHeight = 1.8f;
+        // Crouched body and eye (fits under about 1.5 m); walk speed while crouched; sprint multiplier (forward only).
+        constexpr float CrouchHeight = 1.4f;
+        constexpr float CrouchEyeHeight = 1.25f;
+        constexpr float CrouchSpeed = 0.45f;
+        constexpr float SprintSpeed = 1.6f;
         // A round solid body standing on the ground: the feet, the radius and the height (an animal).
         struct Body {
             glm::vec3 feet = glm::vec3(0.0f);
@@ -101,10 +109,13 @@ namespace Tomulo {
         // others: the feet of the other players (also solid: a player cannot walk into another one, and is pushed out sideways
         // if they overlap). push: a shove (a hit throws the player away): a horizontal velocity in m/s that carries the player
         // along and fades; part of the player's state like verticalSpeed.
+        // crouched, if given, is set to whether the body is crouched this step (key or ceiling too low to stand).
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
-                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr);
+                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
+                        bool* crouched = nullptr);
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
-                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr);
+                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
+                        bool* crouched = nullptr);
         // How fast a shove fades (per second), and the fastest one.
         constexpr float PushDecay = 5.0f;
         constexpr float MaxPush = 14.0f;

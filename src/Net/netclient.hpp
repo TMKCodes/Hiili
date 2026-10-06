@@ -31,6 +31,8 @@ namespace Tomulo {
                 Tomulo::Transform spawnTransform;
                 // (server time in seconds, transform), oldest first.
                 std::deque<std::pair<double, Tomulo::Transform>> history;
+                // Latest snapshot: crouched (for drawing others lower).
+                bool crouched = false;
             };
 
             // World edits from the server, in the order they happened.

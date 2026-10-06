@@ -119,6 +119,7 @@ namespace Tomulo {
             bool predicting = false;
             Tomulo::Transform predicted;
             float predictedVerticalSpeed = 0.0f;
+            bool predictedCrouched = false;
             // The shove a hit gave us (the server's word, in every snapshot), fading.
             glm::vec3 predictedPush = glm::vec3(0.0f);
             // Where the other players are (interpolated), for the collision with them in the prediction.

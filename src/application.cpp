@@ -521,7 +521,7 @@ namespace Tomulo {
         for (size_t i = 0; i < hotbar.size(); i++) {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
         }
-        std::cout << "). Left click: place / use, right click: pick up (hand), the axe chops a wooden piece (four hits if someone else placed it), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation." << std::endl;
+        std::cout << "). Left click: place / use, right click: pick up (hand), the axe chops a wooden piece (four hits if someone else placed it), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation. Left Ctrl: crouch, Shift while moving: sprint." << std::endl;
         std::cout << "Crafting table (E), one kind of wood: WWW planks, W/W beams, WW/WW crate, W/W/W pillar, a full grid walls, a stair of steps, W W over W W fence, WW three high a door, WWW over W W a shelf, W over WWW a stool. Oak and pine make different pieces." << std::endl;
         std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water. Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
@@ -1142,7 +1142,15 @@ namespace Tomulo {
             rig.landTimer = std::max(0.0f, rig.landTimer - dt);
             const float air = std::clamp((rig.airTime - 0.07f) / 0.06f, 0.0f, 1.0f);
             const bool rising = rig.climb > 0.3f;
-            const float crouch = std::clamp(rig.landTimer / 0.12f, 0.0f, 1.0f);
+            float crouch = std::clamp(rig.landTimer / 0.12f, 0.0f, 1.0f);
+            {
+                bool bodyCrouch = own ? predictedCrouched : false;
+                if (!own) {
+                    auto ent = net->getEntities().find(entry.first);
+                    if (ent != net->getEntities().end()) bodyCrouch = ent->second.crouched;
+                }
+                if (bodyCrouch) crouch = std::max(crouch, 0.85f);
+            }
             // Walking up or down a slope or steps (on the ground, moving).
             const float up = std::clamp((rig.climb - 0.6f) / 2.0f, 0.0f, 1.0f) * walk * (1.0f - air);
             const float down = std::clamp((-rig.climb - 0.6f) / 2.0f, 0.0f, 1.0f) * walk * (1.0f - air);
@@ -1441,7 +1449,7 @@ namespace Tomulo {
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
         const std::vector<glm::vec3> others = remotePositions();
         const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
-        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals);
+        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals, &predictedCrouched);
         endConfirmedTerrain();
         correctionOffset *= std::exp(-deltaTime / CorrectionSeconds);
         if (glm::dot(correctionOffset, correctionOffset) < 1e-8f) {
@@ -1486,7 +1494,7 @@ namespace Tomulo {
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
         for (const PendingInput& pending : pendingInputs) {
-            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals);
+            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
         }
         endConfirmedTerrain();
         glm::vec3 error = predicted.position - replayed.position;
@@ -1522,6 +1530,14 @@ namespace Tomulo {
         if (cameraController->keyDown(GLFW_KEY_A)) input.buttons |= Tomulo::PlayerInput::Left;
         if (cameraController->keyDown(GLFW_KEY_D)) input.buttons |= Tomulo::PlayerInput::Right;
         if (cameraController->keyDown(GLFW_KEY_SPACE)) input.buttons |= Tomulo::PlayerInput::Jump;
+        // Left Ctrl crouches. Shift while moving sprints (forward only in World::stepBody); Shift+R/T/Y still reverse rotation.
+        if (cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL)) {
+            input.buttons |= Tomulo::PlayerInput::Crouch;
+        }
+        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        if (shift && (input.buttons & (Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right))) {
+            input.buttons |= Tomulo::PlayerInput::Sprint;
+        }
         return input;
     }
 
@@ -1533,7 +1549,8 @@ namespace Tomulo {
         // Our player moves in simulation steps; follow its interpolated position for smoothness.
         glm::vec3 position = glm::mix(player->previous.position, player->transform.position, simulation->interpolationAlpha());
         if (cameraMode == CameraMode::FirstPerson) {
-            camera->setPosition(position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f));
+            const float eye = predictedCrouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
+            camera->setPosition(position + glm::vec3(0.0f, eye, 0.0f));
             return;
         }
         glm::vec3 target = position + glm::vec3(0.0f, 1.3f, 0.0f);

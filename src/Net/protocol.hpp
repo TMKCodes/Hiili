@@ -81,7 +81,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 42;
+        constexpr uint16_t ProtocolVersion = 43;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -194,6 +194,7 @@ namespace Tomulo {
             std::vector<Tomulo::PlayerInput> inputs;
         };
         struct EntityState {
+            static constexpr uint8_t Crouched = 1 << 0;
             uint32_t id = 0;
             // Players: sequence of the last input the server applied for this player (0 = none).
             uint32_t inputAck = 0;
@@ -203,6 +204,8 @@ namespace Tomulo {
             // Players: the shove they are carried by (m/s, horizontal): a hit throws a player away.
             float pushX = 0.0f;
             float pushZ = 0.0f;
+            // Players: Crouched and further movement flags (shared simulation).
+            uint8_t flags = 0;
         };
         struct SnapshotMessage {
             uint32_t tick = 0;

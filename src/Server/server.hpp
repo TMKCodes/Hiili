@@ -104,6 +104,7 @@ namespace Tomulo {
                 Terrain::Inventory inventory;
                 // Movement state besides the position (World::applyInput).
                 float verticalSpeed = 0.0f;
+                bool crouched = false;
                 // The shove a hit gave (horizontal, m/s), fading (World::applyInput).
                 glm::vec3 push = glm::vec3(0.0f);
                 // The fastest fall (m/s) since the feet left the ground, for the damage when they land.

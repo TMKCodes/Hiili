@@ -739,7 +739,7 @@ namespace {
             }
             if (player.bot) {
                 const std::vector<glm::vec3> others = othersOf(player.id);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &others, &player.push, &animals);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
                 continue;
             }
             // Material put onto the player (buried in the ground): hurt once, by how far it has to be pushed out.
@@ -756,7 +756,7 @@ namespace {
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
                 const std::vector<glm::vec3> others = othersOf(player.id);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain, &colliders, &others, &player.push, &animals);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
@@ -2073,7 +2073,15 @@ namespace {
         for (const auto& entry : players) {
             Tomulo::GameObject* object = scene.findById(entry.first);
             if (object != nullptr) {
-                snapshot.entities.push_back({entry.first, entry.second.lastAppliedSequence, object->transform, entry.second.verticalSpeed, entry.second.push.x, entry.second.push.z});
+                Net::EntityState state;
+                state.id = entry.first;
+                state.inputAck = entry.second.lastAppliedSequence;
+                state.transform = object->transform;
+                state.verticalSpeed = entry.second.verticalSpeed;
+                state.pushX = entry.second.push.x;
+                state.pushZ = entry.second.push.z;
+                if (entry.second.crouched) state.flags |= Net::EntityState::Crouched;
+                snapshot.entities.push_back(state);
             }
         }
         broadcast(Net::encode(snapshot), Net::UnreliableChannel, false);
