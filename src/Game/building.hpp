@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
@@ -27,6 +28,20 @@ namespace Tomulo {
             glm::vec3 size = glm::vec3(1.0f);
             // Pieces of wood it costs to place (an axe gets wood from trees).
             uint32_t woodCost = 0;
+            // What it costs of a loot item instead (Terrain::lootItem(lootKind)), -1 for none. Taking it down gives it back.
+            int lootKind = -1;
+            uint32_t lootCost = 0;
+            // Gives light (a torch).
+            bool light = false;
+            // How far that light reaches, in meters (0 when light is false).
+            float lightRadius = 0.0f;
+            // Colour of the light, as bright as it is at the flame.
+            glm::vec3 lightColor = glm::vec3(1.0f, 0.58f, 0.22f);
+            // Where the flame is, in meters from the center, in the asset's own axes (up is +Y).
+            glm::vec3 lightOffset = glm::vec3(0.0f);
+            // A piece made from one species (Terrain::WoodPiece), or -1. wood is that species.
+            int woodPiece = -1;
+            int wood = -1;
         };
 
         // Building parts snap to a 0.25 m grid and rotate in 15 degree steps (docs/TERRAFORGE_DESIGN.md).
@@ -46,6 +61,25 @@ namespace Tomulo {
         const Asset* findAsset(const std::string& id);
         // Wood a placeable asset costs (0 for an unknown id).
         uint32_t woodCostOf(const std::string& id);
+        // The asset a torch in the bag places, and the loot kind (Terrain::lootItem) of the torch.
+        constexpr const char* TorchAsset = "torch";
+        constexpr int TorchLoot = 9;
+        // Stackable pieces made at the crafting table (loot kinds, see Terrain::lootName).
+        constexpr int CrateLoot = 10;
+        constexpr int PillarLoot = 11;
+        // Loot kind an asset costs (-1 for none) and how many pieces.
+        int lootKindOf(const std::string& id);
+        uint32_t lootCostOf(const std::string& id);
+        // The placed asset a bag item places (a torch, a crafted wood piece, or the crafting table). Null otherwise.
+        const Asset* assetForItem(uint8_t kind);
+        // The bag item a crafted wood piece costs (Terrain::woodPieceItem), or 0 when the asset is not one.
+        uint8_t pieceItemOf(const std::string& id);
+        // A model that fills its scaled box, so aim and walking treat it as that box. A torch does not.
+        bool occupiesBox(const std::string& model);
+        // Wooden pieces (crate, pillar, crafting table, and anything made of one wood): the axe cuts them down. A torch is picked up by hand.
+        // Someone else's piece takes this many hits. The player who placed it takes it down in one.
+        constexpr int WoodHits = 4;
+        bool cutsWithAxe(const std::string& id);
         // Ids: 1-48 characters of a-z, 0-9 and _ - . : (no spaces, so they fit the world file).
         bool validAssetId(const std::string& id);
         // Object transform for an asset at a position (its center) and rotation: Euler angles in
@@ -73,7 +107,17 @@ namespace Tomulo {
             NothingToPlace = 12,
             // Chopping: no tree there, and not enough wood to place something.
             NoTree = 13,
-            NeedWood = 14
+            NeedWood = 14,
+            // Crafting: no crafting table within reach, not what the recipe needs, or no room for what it makes.
+            NoTable = 15,
+            NeedIngredients = 16,
+            NoRoom = 17,
+            // Crafting: the items in the grid are not the shape of any recipe.
+            NoRecipe = 18,
+            // A torch with nothing under it and nothing behind it.
+            NeedsSupport = 19,
+            // Digging or chopping without the tool in the bag.
+            NeedTool = 20
         };
         const char* resultText(Result result);
 
@@ -99,8 +143,17 @@ namespace Tomulo {
                 PlacedObjects(size_t maxObjects = DefaultMaxObjects);
                 // With terrain, objects can't be placed with their center inside the ground.
                 void setTerrain(const Tomulo::Terrain::Field* terrain);
-                // Checks an asset, position and yaw without changing anything.
+                // Checks an asset, position and yaw without changing anything. Besides the free spot, a new box
+                // may not overlap a placed box (touching faces is fine).
                 Result canPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) const;
+                // Where the world puts an asset asked for at position: flush against, or lined up with, a placed box
+                // it touches when position is one of those spots (see placementSnapped), else on the 0.25 m grid.
+                // canPlace and place use this, so the server keeps exactly what a client's snapping chose.
+                glm::vec3 snappedPosition(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const;
+                // True when a box of this asset there would cut into a placed box (by more than a hair).
+                bool overlapsBox(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const;
+                // Placed torches whose floor or wall is gone. Ids are network ids.
+                void looseTorches(std::vector<uint32_t>& ids) const;
                 // Validates, then adds the object to the scene. id 0 = use the new scene object's id.
                 Result place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, const glm::vec3& rotation, const std::string& owner, PlacedObject* placed = nullptr);
                 // Adds an object as is (already validated elsewhere, e.g. by the server).
@@ -125,6 +178,9 @@ namespace Tomulo {
                 Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
+                // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
+                bool hasGear(const std::string& name) const;
+                void markGear(const std::string& name);
                 bool hasLook(const std::string& name) const;
                 Tomulo::Appearance::Look getLook(const std::string& name) const;
                 void setLook(const std::string& name, const Tomulo::Appearance::Look& look);
@@ -136,12 +192,16 @@ namespace Tomulo {
                 bool isDirty() const;
                 void clearDirty();
             private:
+                Result check(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, bool checkOverlap) const;
+                // A torch stands on the ground or a block, or leans on a wall. False when it would hang in the air.
+                bool torchSupported(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const;
                 size_t maxObjects;
                 uint64_t nextUid = 1;
                 bool dirty = false;
                 const Tomulo::Terrain::Field* terrain = nullptr;
                 std::map<uint32_t, PlacedObject> objects;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
+                std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;
         };
@@ -158,11 +218,33 @@ namespace Tomulo {
             bool water = false;
         };
         // Casts a ray against the terrain (or without one, a ground plane at GroundHeight) and every
-        // box shaped object (the cube model), skipping ignoreSceneId (e.g. the build preview) and
+        // box shaped object (a cube, the workbench, or a torch), skipping ignoreSceneId (e.g. the build preview) and
         // invisible objects. direction must be normalized.
         bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId = 0, const Tomulo::Terrain::Field* terrain = nullptr);
-        // Where an asset goes when placed at a ray hit: on top of what was hit, or next to it for a
-        // side, snapped to the grid. Returns false for surfaces you can't build on (undersides).
-        bool placementFor(const RayHit& hit, const Asset& asset, const glm::vec3& rotation, glm::vec3& position);
+        // The placed object a highlight or a remove should use along this ray. An exact hit on one wins. A thin
+        // piece (a torch) also counts when the ray passes close to it, in front of whatever else was hit.
+        // Null when nothing there qualifies. The pointer stays valid until the world changes.
+        const PlacedObject* objectAimed(const PlacedObjects& world, const glm::vec3& origin, const glm::vec3& direction, const RayHit* hit, bool hasHit);
+        // Where an asset goes when placed against a ray hit. rotation is the turn the player chose; a torch
+        // on a wall replaces it with a lean out from that wall, and on a floor it stands upright. terrain
+        // puts a torch's feet on the ground that was actually hit. Returns false for an underside, for
+        // water, and for a torch that would be left in the air. Other assets stand on the grid level
+        // beside a side, as before.
+        bool placementFor(const RayHit& hit, const Asset& asset, glm::vec3& rotation, glm::vec3& position, const Tomulo::Terrain::Field* terrain = nullptr);
+        // How far (meters) the build assist looks for the spot next to a placed piece when the ray hits no piece.
+        constexpr float AssistReach = 10.0f;
+        // Placement with snapping to placed pieces, like blocks in Minecraft (used for the preview and the click):
+        // - Aiming at a placed box (crate, plank, wall, ...) puts the new piece flush against the face that was hit,
+        //   lined up with that piece's edges, whether that piece stands on the ground or hangs in the air. The new
+        //   piece takes the neighbour's turn plus the player's own turn (rotation; 0 = the same as the neighbour).
+        //   Along the face it steps by 0.25 m from the neighbour's edge; a piece as big as the neighbour sits exactly on it.
+        // - When the ray hits no placed box (the ground, or nothing within reach) but passes through the free spot beside
+        //   a placed piece (same level, flush, lined up) on the way, it goes there: look past the edge of the last plank
+        //   to lay the next one, even out over a drop.
+        // - Otherwise as placementFor (the ground, on the grid). hit may be null (the ray hit nothing within reach).
+        // previous is where the preview was last frame (or null): it is kept while the aim is still close to it, so the
+        // preview does not flicker between two spots. rotation is the player's turn in, the piece's turn out.
+        bool placementSnapped(const PlacedObjects& world, const RayHit* hit, const glm::vec3& origin, const glm::vec3& direction, const Asset& asset,
+                              glm::vec3& rotation, glm::vec3& position, const Tomulo::Terrain::Field* terrain = nullptr, const glm::vec3* previous = nullptr);
     }
 }

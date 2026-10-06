@@ -21,14 +21,61 @@
 namespace Tomulo {
     namespace Building {
         static const char* CubeModel = "models/cube.obj";
+        // The torch model fitted to the unit cube (Application::resolveModel), so the asset's size is its box.
+        static const char* TorchModel = "primitive:torch_placed";
+        // The workbench mesh fills the unit cube too, so its asset size is the box the ray and a torch's foot use.
+        static const char* TableModel = "primitive:crafting_table";
 
-        const std::vector<Asset>& palette() {
-            static const std::vector<Asset> assets = {
-                {"crate", "crate", CubeModel, "textures/crate.png", glm::vec3(1.0f), 4},
-                {"tomulo_cube", "tomulo cube", CubeModel, "textures/wood_planks.png", glm::vec3(1.0f), 4},
-                {"pillar", "pillar", CubeModel, "textures/wood_beam.png", glm::vec3(0.5f, 3.0f, 0.5f), 3},
+        static std::vector<Asset> makePalette() {
+            std::vector<Asset> assets = {
+                // Saved before pieces remembered their wood: still a crate and a pillar, and the axe still cuts them.
+                {"crate", "crate", CubeModel, "textures/crate.png", glm::vec3(1.0f), 0, CrateLoot, 1},
+                {"pillar", "pillar", CubeModel, "textures/pillar.png", glm::vec3(0.5f, 3.0f, 0.5f), 0, PillarLoot, 1},
+                // The one crafting table a player starts with (Terrain::TableItem). Placing it spends that one.
+                {"crafting_table", "crafting table", TableModel, "textures/crafting_table.png", glm::vec3(1.0f, 0.9f, 0.6f), 0},
+                // A torch from the bag (made at the crafting table): a thin box for the model of Primitives::torch fitted to it.
+                // The light sits at the flame, about 12 m out, warm.
+                {TorchAsset, "torch", TorchModel, "textures/items.png", glm::vec3(0.14f, 0.7f, 0.14f), 0, TorchLoot, 1, true, 12.0f, glm::vec3(1.15f, 0.62f, 0.24f), glm::vec3(0.0f, 0.26f, 0.0f)},
             };
+            // Same order as Terrain::WoodPiece. The mesh fills the unit cube; size is the placed box.
+            const glm::vec3 shapeSize[Tomulo::Terrain::WoodPieceCount] = {
+                glm::vec3(1.0f, 0.12f, 1.0f),
+                glm::vec3(2.0f, 0.28f, 0.28f),
+                glm::vec3(1.0f, 2.0f, 0.16f),
+                glm::vec3(1.0f, 1.0f, 1.0f),
+                glm::vec3(1.0f, 1.15f, 0.18f),
+                glm::vec3(0.9f, 2.05f, 0.12f),
+                glm::vec3(1.0f, 1.0f, 0.4f),
+                glm::vec3(0.5f, 0.48f, 0.5f),
+                glm::vec3(1.0f, 1.0f, 1.0f),
+                glm::vec3(0.45f, 2.6f, 0.45f),
+            };
+            for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
+                for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
+                    Asset asset;
+                    asset.id = std::string(Tomulo::Terrain::woodPieceName(piece)) + "_" + Tomulo::Terrain::woodName(wood);
+                    asset.displayName = std::string(Tomulo::Terrain::woodName(wood)) + " " + Tomulo::Terrain::woodPieceName(piece);
+                    asset.model = std::string("primitive:wood_") + Tomulo::Terrain::woodPieceName(piece);
+                    asset.material = std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
+                    asset.size = shapeSize[piece];
+                    asset.woodPiece = piece;
+                    asset.wood = wood;
+                    assets.push_back(asset);
+                }
+            }
             return assets;
+        }
+        const std::vector<Asset>& palette() {
+            static const std::vector<Asset> assets = makePalette();
+            return assets;
+        }
+        int lootKindOf(const std::string& id) {
+            const Asset* asset = findAsset(id);
+            return asset != nullptr ? asset->lootKind : -1;
+        }
+        uint32_t lootCostOf(const std::string& id) {
+            const Asset* asset = findAsset(id);
+            return asset != nullptr ? asset->lootCost : 0;
         }
         const Asset* findAsset(const std::string& id) {
             for (const Asset& asset : palette()) {
@@ -41,6 +88,42 @@ namespace Tomulo {
         uint32_t woodCostOf(const std::string& id) {
             const Asset* asset = findAsset(id);
             return asset != nullptr ? asset->woodCost : 0;
+        }
+        const Asset* assetForItem(uint8_t kind) {
+            if (kind == Tomulo::Terrain::TableItem) {
+                return findAsset("crafting_table");
+            }
+            if (Tomulo::Terrain::isWoodPiece(kind)) {
+                const std::string id = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::woodPieceOf(kind))) + "_" + Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfPiece(kind));
+                return findAsset(id);
+            }
+            if (kind < Tomulo::Terrain::lootItem(0) || kind >= Tomulo::Terrain::lootItem(0) + Tomulo::Terrain::LootKinds) {
+                return nullptr;
+            }
+            const int loot = static_cast<int>(kind - Tomulo::Terrain::lootItem(0));
+            for (const Asset& asset : palette()) {
+                if (asset.lootKind == loot) {
+                    return &asset;
+                }
+            }
+            return nullptr;
+        }
+        uint8_t pieceItemOf(const std::string& id) {
+            const Asset* asset = findAsset(id);
+            if (asset == nullptr || asset->woodPiece < 0 || asset->wood < 0) {
+                return 0;
+            }
+            return Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood);
+        }
+        bool occupiesBox(const std::string& model) {
+            return model == CubeModel || model == TableModel || model.rfind("primitive:wood_", 0) == 0;
+        }
+        bool cutsWithAxe(const std::string& id) {
+            if (id == "crate" || id == "pillar" || id == "crafting_table") {
+                return true;
+            }
+            const Asset* asset = findAsset(id);
+            return asset != nullptr && asset->woodPiece >= 0;
         }
         bool validAssetId(const std::string& id) {
             if (id.empty() || id.size() > 48) {
@@ -84,6 +167,98 @@ namespace Tomulo {
             return glm::vec3(snapGrid(position.x), position.y, snapGrid(position.z));
         }
 
+        // A torch on a wall leans this far out from straight up (a multiple of RotationStep).
+        constexpr float TorchWallPitch = 30.0f;
+
+        static bool isTorch(const Asset& asset) {
+            return asset.id == TorchAsset;
+        }
+        // The asset's up axis in the world, after rotation (the stick of a torch, from the foot toward the flame).
+        static glm::vec3 objectUp(const glm::vec3& rotation) {
+            return glm::mat3_cast(Tomulo::Transform(glm::vec3(0.0f), rotation).orientation()) * glm::vec3(0.0f, 1.0f, 0.0f);
+        }
+        // Torches on a wall keep their distance from the wall and snap along it, and up the wall onto the
+        // grid. An upright torch snaps like everything else. Heights of upright torches stay free so the
+        // feet can sit on a slope.
+        static glm::vec3 snapPlaced(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) {
+            if (!isTorch(asset)) {
+                return snapPosition(position);
+            }
+            const glm::vec3 axis = objectUp(rotation);
+            glm::vec2 lean(axis.x, axis.z);
+            if (glm::length(lean) < 0.2f) {
+                return snapPosition(position);
+            }
+            lean = glm::normalize(lean);
+            const glm::vec2 along(-lean.y, lean.x);
+            const glm::vec2 xz(position.x, position.z);
+            const float out = glm::dot(xz, lean);
+            const float side = snapGrid(glm::dot(xz, along));
+            const glm::vec2 snapped = lean * out + along * side;
+            return glm::vec3(snapped.x, snapGrid(position.y), snapped.y);
+        }
+        // The ground within about half a meter of y. A ceiling a meter up, or the valley below a cliff, does
+        // not count: those would leave the torch in the air. -1e9 when nothing is close.
+        static float surfaceNear(const Tomulo::Terrain::Field& terrain, float x, float z, float y) {
+            auto density = [&](float height) {
+                return terrain.sample(glm::vec3(x, height, z));
+            };
+            const float step = 0.05f;
+            const float top = y + 0.45f;
+            float higherValue = density(top);
+            for (float height = top - step; height >= y - 0.6f - 1e-4f; height -= step) {
+                const float value = density(height);
+                if (higherValue < 0.5f && value >= 0.5f) {
+                    const float span = value - higherValue;
+                    const float t = span > 1e-4f ? (0.5f - higherValue) / span : 0.0f;
+                    return height + step - t * step;
+                }
+                higherValue = value;
+            }
+            return -1.0e9f;
+        }
+        static glm::mat3 objectAxes(const glm::vec3& rotation) {
+            return glm::mat3_cast(Tomulo::Transform(glm::vec3(0.0f), rotation).orientation());
+        }
+        // The foot rests on the top of a placed block (a crate, a pillar, a table).
+        static bool footOnTop(const glm::vec3& foot, const Asset& box, const glm::vec3& center, const glm::vec3& rotation) {
+            const glm::vec3 local = glm::transpose(objectAxes(rotation)) * (foot - center);
+            const float above = local.y - box.size.y * 0.5f;
+            return above >= -0.06f && above <= 0.12f
+                && std::fabs(local.x) <= box.size.x * 0.5f + 0.04f
+                && std::fabs(local.z) <= box.size.z * 0.5f + 0.04f;
+        }
+        // The foot is against a side of a placed block, and `out` (horizontal, away from the wall) points off that side.
+        static bool footAgainstSide(const glm::vec3& foot, const glm::vec3& out, const Asset& box, const glm::vec3& center, const glm::vec3& rotation) {
+            const glm::mat3 axes = objectAxes(rotation);
+            const glm::vec3 local = glm::transpose(axes) * (foot - center);
+            for (int axis = 0; axis < 3; axis += 2) {
+                const float half = box.size[axis] * 0.5f;
+                const float sign = local[axis] >= 0.0f ? 1.0f : -1.0f;
+                const float outside = sign * local[axis] - half;
+                if (outside < -0.08f || outside > 0.14f) {
+                    continue;
+                }
+                bool onFace = true;
+                for (int other = 0; other < 3; other++) {
+                    if (other == axis) {
+                        continue;
+                    }
+                    if (std::fabs(local[other]) > box.size[other] * 0.5f + 0.05f) {
+                        onFace = false;
+                    }
+                }
+                if (!onFace) {
+                    continue;
+                }
+                const glm::vec3 normal = axes[axis] * sign;
+                if (glm::dot(normal, out) > 0.45f) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         const char* resultText(Result result) {
             switch (result) {
                 case Result::Ok: return "ok";
@@ -101,6 +276,12 @@ namespace Tomulo {
                 case Result::NothingToPlace: return "nothing to place (or no room)";
                 case Result::NoTree: return "no tree there";
                 case Result::NeedWood: return "not enough wood (chop trees with the axe)";
+                case Result::NoTable: return "no crafting table within reach";
+                case Result::NeedIngredients: return "you don't have what that needs";
+                case Result::NoRoom: return "no room in the bag for that";
+                case Result::NoRecipe: return "those items make nothing: a recipe is a shape";
+                case Result::NeedsSupport: return "a torch needs a floor or a wall";
+                case Result::NeedTool: return "you don't have that tool";
             }
             return "unknown";
         }
@@ -111,16 +292,244 @@ namespace Tomulo {
             terrain = field;
         }
 
+        // ---- Snapping to placed pieces (shared by the client's preview and the server's check) ----
+        // How close (meters) a requested position must be to a spot lined up with a neighbour to count as that spot.
+        constexpr float AlignTolerance = 0.004f;
+        // How many 0.25 m steps along a neighbour count, each way.
+        constexpr int AlignSteps = 64;
+        // Placed boxes may touch; they overlap only when they cut into each other by more than this (meters, each side).
+        constexpr float OverlapSlack = 0.01f;
+
+        static bool finiteVec(const glm::vec3& v) {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+        // The axes of a rotation as columns, with values within a hair of 0 or +-1 made exact, so pieces turned in
+        // 90 degree steps line up with the world and with each other to the last bit.
+        static glm::mat3 cleanAxes(const glm::vec3& rotation) {
+            glm::mat3 axes = objectAxes(rotation);
+            for (int c = 0; c < 3; c++) {
+                for (int r = 0; r < 3; r++) {
+                    float& v = axes[c][r];
+                    if (std::fabs(v) < 1e-5f) {
+                        v = 0.0f;
+                    } else if (std::fabs(std::fabs(v) - 1.0f) < 1e-5f) {
+                        v = v > 0.0f ? 1.0f : -1.0f;
+                    }
+                }
+            }
+            return axes;
+        }
+        // Two pieces whose faces are parallel: turned from each other by multiples of 90 degrees.
+        static bool parallelBoxes(const glm::mat3& a, const glm::mat3& b) {
+            const glm::mat3 relative = glm::transpose(a) * b;
+            for (int c = 0; c < 3; c++) {
+                for (int r = 0; r < 3; r++) {
+                    const float e = std::fabs(relative[c][r]);
+                    if (e > 1e-3f && std::fabs(e - 1.0f) > 1e-3f) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+        // Half the size of an asset turned to axes, along a unit axis.
+        static float halfAlong(const Asset& asset, const glm::mat3& axes, const glm::vec3& axis) {
+            float extent = 0.0f;
+            for (int i = 0; i < 3; i++) {
+                extent += std::fabs(glm::dot(axis, axes[i])) * asset.size[i] * 0.5f;
+            }
+            return extent;
+        }
+        // Along one axis of a neighbour (half size hn), the coordinate c of a new piece (half size ha), measured from
+        // the neighbour's center, is lined up when it is flush with one of the neighbour's faces, or on the 0.25 m steps
+        // counted from the neighbour's edges (low edges together, high edges together) or its center. snapped is that spot.
+        static bool alignedCoordinate(float c, float hn, float ha, float& snapped) {
+            const float flush = hn + ha;
+            if (std::fabs(c - flush) <= AlignTolerance) {
+                snapped = flush;
+                return true;
+            }
+            if (std::fabs(c + flush) <= AlignTolerance) {
+                snapped = -flush;
+                return true;
+            }
+            const float bases[3] = {-hn + ha, hn - ha, 0.0f};
+            for (float base : bases) {
+                const float k = std::round((c - base) / GridSize);
+                if (std::fabs(k) > static_cast<float>(AlignSteps)) {
+                    continue;
+                }
+                const float spot = base + k * GridSize;
+                if (std::fabs(c - spot) <= AlignTolerance) {
+                    snapped = spot;
+                    return true;
+                }
+            }
+            return false;
+        }
+        // Where along a face of a neighbour (half size hn) a new piece (half size ha) goes for an aim at h (all measured
+        // from the neighbour's center along one of its axes): one of the 0.25 m steps from the neighbour's low edge, the
+        // new piece kept within the neighbour (or covering it, when bigger), or with the high edges together. low picks the
+        // lowest spot whose piece still covers h (a crate against a tall wall stays down at the wall's foot), otherwise
+        // the nearest. previous (or null) is kept while the aim stays close to it, so the spot doesn't flicker.
+        static float spotAlong(float h, float hn, float ha, bool low, const float* previous) {
+            float spots[AlignSteps + 2];
+            int count = 0;
+            const float base = -hn + ha;
+            const float span = 2.0f * (hn - ha);
+            for (int k = 0; k <= AlignSteps; k++) {
+                const float step = static_cast<float>(k) * GridSize;
+                if (step > std::fabs(span) + 1e-4f) {
+                    break;
+                }
+                spots[count++] = span >= 0.0f ? base + step : base - step;
+            }
+            spots[count++] = hn - ha;
+            std::sort(spots, spots + count);
+            float best = spots[0];
+            bool found = false;
+            if (low) {
+                for (int i = 0; i < count && !found; i++) {
+                    if (std::fabs(spots[i] - h) <= ha + 1e-4f) {
+                        best = spots[i];
+                        found = true;
+                    }
+                }
+            }
+            if (!found) {
+                for (int i = 1; i < count; i++) {
+                    if (std::fabs(spots[i] - h) < std::fabs(best - h)) {
+                        best = spots[i];
+                    }
+                }
+            }
+            if (previous != nullptr) {
+                const float keep = low ? ha + 0.06f : std::fabs(best - h) + 0.06f;
+                for (int i = 0; i < count; i++) {
+                    if (std::fabs(spots[i] - *previous) < 1e-3f && std::fabs(spots[i] - h) <= keep) {
+                        return spots[i];
+                    }
+                }
+            }
+            return best;
+        }
+        // Separating axis test for two turned boxes (centers, axes as columns, half sizes).
+        static bool boxesCut(const glm::vec3& ca, const glm::mat3& a, const glm::vec3& ea, const glm::vec3& cb, const glm::mat3& b, const glm::vec3& eb) {
+            glm::vec3 tests[15];
+            int count = 0;
+            for (int i = 0; i < 3; i++) {
+                tests[count++] = a[i];
+                tests[count++] = b[i];
+            }
+            for (int i = 0; i < 3; i++) {
+                for (int j = 0; j < 3; j++) {
+                    const glm::vec3 axis = glm::cross(a[i], b[j]);
+                    if (glm::dot(axis, axis) > 1e-6f) {
+                        tests[count++] = glm::normalize(axis);
+                    }
+                }
+            }
+            const glm::vec3 d = cb - ca;
+            for (int t = 0; t < count; t++) {
+                const glm::vec3& axis = tests[t];
+                float ra = 0.0f, rb = 0.0f;
+                for (int i = 0; i < 3; i++) {
+                    ra += std::fabs(glm::dot(a[i], axis)) * ea[i];
+                    rb += std::fabs(glm::dot(b[i], axis)) * eb[i];
+                }
+                if (std::fabs(glm::dot(d, axis)) >= ra + rb) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        glm::vec3 PlacedObjects::snappedPosition(const Asset& asset, const glm::vec3& raw, const glm::vec3& rotation) const {
+            const glm::vec3 turned = snapRotation(rotation);
+            if (isTorch(asset) || !occupiesBox(asset.model)) {
+                return snapPlaced(asset, raw, turned);
+            }
+            const glm::mat3 mine = cleanAxes(turned);
+            for (const auto& entry : objects) {
+                const PlacedObject& neighbour = entry.second;
+                const Asset* other = findAsset(neighbour.asset);
+                if (other == nullptr || !occupiesBox(other->model)) {
+                    continue;
+                }
+                // Only a piece the new one touches (or nearly) lines it up.
+                const float reach = 0.5f * (glm::length(other->size) + glm::length(asset.size)) + 0.1f;
+                const glm::vec3 offset = raw - neighbour.position;
+                if (glm::dot(offset, offset) > reach * reach) {
+                    continue;
+                }
+                const glm::mat3 axes = cleanAxes(neighbour.rotation);
+                if (!parallelBoxes(axes, mine)) {
+                    continue;
+                }
+                glm::vec3 local(0.0f);
+                bool lined = true;
+                bool freeHeight = false;
+                for (int i = 0; i < 3 && lined; i++) {
+                    const float c = glm::dot(offset, axes[i]);
+                    // Heights stay free, as on the grid.
+                    if (std::fabs(axes[i].y) == 1.0f) {
+                        local[i] = c;
+                        freeHeight = true;
+                        continue;
+                    }
+                    lined = alignedCoordinate(c, halfAlong(*other, axes, axes[i]), halfAlong(asset, mine, axes[i]), local[i]);
+                }
+                if (!lined) {
+                    continue;
+                }
+                glm::vec3 position = neighbour.position + axes[0] * local[0] + axes[1] * local[1] + axes[2] * local[2];
+                if (freeHeight) {
+                    position.y = raw.y;
+                }
+                return position;
+            }
+            return snapPlaced(asset, raw, turned);
+        }
+
+        bool PlacedObjects::overlapsBox(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const {
+            if (isTorch(asset) || !occupiesBox(asset.model)) {
+                return false;
+            }
+            const glm::mat3 mine = cleanAxes(snapRotation(rotation));
+            const glm::vec3 half = glm::max(asset.size * 0.5f - glm::vec3(OverlapSlack), glm::vec3(0.001f));
+            for (const auto& entry : objects) {
+                const Asset* other = findAsset(entry.second.asset);
+                if (other == nullptr || !occupiesBox(other->model)) {
+                    continue;
+                }
+                const float reach = 0.5f * (glm::length(other->size) + glm::length(asset.size));
+                const glm::vec3 offset = position - entry.second.position;
+                if (glm::dot(offset, offset) >= reach * reach) {
+                    continue;
+                }
+                const glm::vec3 otherHalf = glm::max(other->size * 0.5f - glm::vec3(OverlapSlack), glm::vec3(0.001f));
+                if (boxesCut(position, mine, half, entry.second.position, cleanAxes(entry.second.rotation), otherHalf)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         Result PlacedObjects::canPlace(const std::string& assetId, const glm::vec3& rawPosition, const glm::vec3& rotation) const {
             const Asset* asset = findAsset(assetId);
             if (asset == nullptr) {
                 return Result::UnknownAsset;
             }
-            if (!std::isfinite(rawPosition.x) || !std::isfinite(rawPosition.y) || !std::isfinite(rawPosition.z) || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z)) {
+            if (!finiteVec(rawPosition) || !finiteVec(rotation)) {
                 return Result::BadRequest;
             }
-            glm::vec3 position = snapPosition(rawPosition);
-            float halfHeight = extentAlong(*asset, snapRotation(rotation), glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::vec3 turned = snapRotation(rotation);
+            return check(*asset, snappedPosition(*asset, rawPosition, turned), turned, true);
+        }
+
+        Result PlacedObjects::check(const Asset& assetRef, const glm::vec3& position, const glm::vec3& turned, bool checkOverlap) const {
+            const Asset* asset = &assetRef;
+            float halfHeight = extentAlong(*asset, turned, glm::vec3(0.0f, 1.0f, 0.0f));
             float bottom = position.y - halfHeight;
             float top = position.y + halfHeight;
             float lowest = terrain != nullptr ? Tomulo::Terrain::OriginY + Tomulo::Terrain::VoxelSize : GroundHeight - 0.01f;
@@ -138,7 +547,75 @@ namespace Tomulo {
                     return Result::Occupied;
                 }
             }
+            if (checkOverlap && overlapsBox(*asset, position, turned)) {
+                return Result::Occupied;
+            }
+            if (isTorch(*asset) && !torchSupported(*asset, position, turned)) {
+                return Result::NeedsSupport;
+            }
             return Result::Ok;
+        }
+
+        bool PlacedObjects::torchSupported(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const {
+            const glm::vec3 axis = objectUp(rotation);
+            const float half = extentAlong(asset, rotation, axis);
+            const glm::vec3 foot = position - axis * half;
+            glm::vec2 lean(axis.x, axis.z);
+            const bool upright = glm::length(lean) < 0.2f;
+            if (!upright) {
+                lean = glm::normalize(lean);
+            }
+            if (terrain != nullptr && upright) {
+                // Feet on the ground: solid within a short step below, and the stick itself in the air.
+                bool groundUnder = false;
+                for (float down = 0.0f; down <= 0.25f && !groundUnder; down += 0.05f) {
+                    groundUnder = terrain->sample(foot - glm::vec3(0.0f, down, 0.0f)) >= 0.5f;
+                }
+                // Just above the foot must be air. The ground's density falls off over a voxel, so this
+                // stays close to the foot and a torch on a soft surface still counts as standing on it.
+                const bool feetInAir = terrain->sample(foot + glm::vec3(0.0f, 0.2f, 0.0f)) < 0.5f;
+                if (groundUnder && feetInAir) {
+                    return true;
+                }
+            }
+            if (terrain != nullptr && !upright) {
+                const glm::vec3 out(lean.x, 0.0f, lean.y);
+                bool solidBehind = false;
+                for (float into = 0.06f; into <= 0.45f && !solidBehind; into += 0.08f) {
+                    solidBehind = terrain->sample(foot - out * into) >= 0.5f;
+                }
+                // The foot may sink a little into the face. Deeper than that, the torch is inside the hill.
+                if (solidBehind && terrain->sample(foot) < 0.85f) {
+                    return true;
+                }
+            }
+            for (const auto& entry : objects) {
+                const Asset* other = findAsset(entry.second.asset);
+                if (other == nullptr || !occupiesBox(other->model)) {
+                    continue;
+                }
+                if (upright) {
+                    if (footOnTop(foot, *other, entry.second.position, entry.second.rotation)) {
+                        return true;
+                    }
+                } else if (footAgainstSide(foot, glm::vec3(lean.x, 0.0f, lean.y), *other, entry.second.position, entry.second.rotation)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void PlacedObjects::looseTorches(std::vector<uint32_t>& ids) const {
+            ids.clear();
+            for (const auto& entry : objects) {
+                const Asset* asset = findAsset(entry.second.asset);
+                if (asset == nullptr || !isTorch(*asset)) {
+                    continue;
+                }
+                if (!torchSupported(*asset, entry.second.position, entry.second.rotation)) {
+                    ids.push_back(entry.first);
+                }
+            }
         }
 
         Result PlacedObjects::place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, const glm::vec3& rotation, const std::string& owner, PlacedObject* placed) {
@@ -148,8 +625,10 @@ namespace Tomulo {
             }
             PlacedObject object;
             object.asset = asset;
-            object.position = snapPosition(position);
-            object.rotation = snapRotation(rotation);
+            const glm::vec3 turned = snapRotation(rotation);
+            const Asset* found = findAsset(asset);
+            object.position = found != nullptr ? snappedPosition(*found, position, turned) : snapPosition(position);
+            object.rotation = turned;
             object.owner = owner;
             const PlacedObject& added = add(scene, object);
             if (placed != nullptr) {
@@ -164,6 +643,11 @@ namespace Tomulo {
             Tomulo::GameObject& sceneObject = scene.addObject("placed:" + source.asset, nullptr, nullptr, transform);
             sceneObject.modelName = asset != nullptr ? asset->model : CubeModel;
             sceneObject.materialName = asset != nullptr ? asset->material : "textures/tomulo.png";
+            if (asset != nullptr && asset->light) {
+                sceneObject.lightRadius = asset->lightRadius;
+                sceneObject.lightColor = asset->lightColor;
+                sceneObject.lightOffset = asset->lightOffset;
+            }
             PlacedObject object = source;
             object.sceneId = sceneObject.id;
             if (object.id == 0) {
@@ -222,6 +706,14 @@ namespace Tomulo {
             inventories[name] = inventory;
             dirty = true;
         }
+        bool PlacedObjects::hasGear(const std::string& name) const {
+            return geared.count(name) != 0;
+        }
+        void PlacedObjects::markGear(const std::string& name) {
+            if (!name.empty() && geared.insert(name).second) {
+                dirty = true;
+            }
+        }
         bool PlacedObjects::hasLook(const std::string& name) const {
             return looks.count(name) != 0;
         }
@@ -258,6 +750,7 @@ namespace Tomulo {
         //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
         //   inventory <soil> <clay> <stone> <oak wood> <player name, rest of the line>  (no wood before version 5)
         //   wood <kind 1 to 5> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow)
+        //   built <piece 0 to 9> <wood 0 to 5> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   look <skin> <hair style> <hair> <shirt> <trousers> <player name, rest of the line>  (the character they made)
         // Older versions (1: no inventories, 2: yaw only, 3: no player positions) load too. The terrain is in its own file.
@@ -275,6 +768,15 @@ namespace Tomulo {
             int lineNumber = 0;
             bool headerSeen = false;
             int fileVersion = 0;
+            // Torches left in the air are not loaded. The piece goes back to whoever placed it, after the
+            // inventory lines (those replace a whole count, so a refund before them would be overwritten).
+            struct HeldBack {
+                std::string owner;
+                int kind = 0;
+                uint32_t count = 0;
+            };
+            std::vector<HeldBack> heldBack;
+            bool droppedTorch = false;
             while (std::getline(file, line)) {
                 lineNumber++;
                 if (!line.empty() && line.back() == '\r') {
@@ -313,15 +815,38 @@ namespace Tomulo {
                     std::getline(in, owner);
                     size_t start = owner.find_first_not_of(" \t");
                     object.owner = start == std::string::npos ? std::string() : owner.substr(start);
-                    Result result = in.fail() || object.uid == 0 ? Result::BadRequest : canPlace(object.asset, object.position, object.rotation);
+                    // A box keeps the exact spot it was saved at: it may sit flush against a piece that is loaded after it.
+                    Result result = Result::BadRequest;
+                    const Asset* loaded = findAsset(object.asset);
+                    if (!in.fail() && object.uid != 0 && finiteVec(object.position) && finiteVec(object.rotation)) {
+                        if (loaded == nullptr) {
+                            result = Result::UnknownAsset;
+                        } else {
+                            object.rotation = snapRotation(object.rotation);
+                            if (isTorch(*loaded) || !occupiesBox(loaded->model)) {
+                                object.position = snapPlaced(*loaded, object.position, object.rotation);
+                            }
+                            result = check(*loaded, object.position, object.rotation, false);
+                        }
+                    }
+                    if (result == Result::NeedsSupport) {
+                        droppedTorch = true;
+                        const int kind = lootKindOf(object.asset);
+                        const uint32_t count = lootCostOf(object.asset);
+                        if (kind >= 0 && count > 0 && !object.owner.empty()) {
+                            heldBack.push_back({object.owner, kind, count});
+                        }
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + ": " + object.asset + " was in the air, returned to " + (object.owner.empty() ? std::string("nobody") : object.owner));
+                        }
+                        continue;
+                    }
                     if (result != Result::Ok) {
                         if (warnings != nullptr) {
                             warnings->push_back("line " + std::to_string(lineNumber) + " skipped: " + resultText(result));
                         }
                         continue;
                     }
-                    object.position = snapPosition(object.position);
-                    object.rotation = snapRotation(object.rotation);
                     add(scene, object);
                 } else if (keyword == "inventory") {
                     Tomulo::Terrain::Inventory inventory;
@@ -391,6 +916,35 @@ namespace Tomulo {
                         continue;
                     }
                     inventories[name].loot[static_cast<size_t>(kind)] = pieces;
+                } else if (keyword == "built") {
+                    int piece = 0, wood = 0;
+                    uint32_t count = 0;
+                    in >> piece >> wood >> count;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || piece < 0 || piece >= Tomulo::Terrain::WoodPieceCount || wood < 0 || wood >= Tomulo::Terrain::WoodKinds) {
+                        continue;
+                    }
+                    inventories[name].built[static_cast<size_t>(piece * Tomulo::Terrain::WoodKinds + wood)] = count;
+                } else if (keyword == "gear") {
+                    // Tools and the one crafting table: gear <shovel> <pickaxe> <axe> <table> <name>.
+                    uint32_t shovel = 0, pickaxe = 0, axe = 0, table = 0;
+                    in >> shovel >> pickaxe >> axe >> table;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty()) {
+                        continue;
+                    }
+                    Tomulo::Terrain::Inventory& inventory = inventories[name];
+                    inventory.tools[Tomulo::Terrain::ToolShovel] = shovel;
+                    inventory.tools[Tomulo::Terrain::ToolPickaxe] = pickaxe;
+                    inventory.tools[Tomulo::Terrain::ToolAxe] = axe;
+                    inventory.table = table > 0 ? 1u : 0u;
+                    geared.insert(name);
                 } else if (keyword == "stash") {
                     // Another material a player carries (sand, gravel, ores): stash <material id> <items units> <name>.
                     int material = 0;
@@ -442,7 +996,25 @@ namespace Tomulo {
                     warnings->push_back("line " + std::to_string(lineNumber) + " skipped: unknown keyword " + keyword);
                 }
             }
-            dirty = false;
+            for (const HeldBack& item : heldBack) {
+                if (item.kind >= 0 && item.kind < Tomulo::Terrain::LootKinds) {
+                    inventories[item.owner].loot[static_cast<size_t>(item.kind)] += item.count;
+                }
+            }
+            // Players saved before tools were items: they start with one shovel, one pickaxe, one axe and one crafting table.
+            std::set<std::string> names = geared;
+            for (const auto& entry : inventories) names.insert(entry.first);
+            for (const auto& entry : looks) names.insert(entry.first);
+            for (const auto& entry : positions) names.insert(entry.first);
+            for (const std::string& name : names) {
+                if (geared.count(name) != 0) {
+                    continue;
+                }
+                inventories[name].giveStarterTools();
+                geared.insert(name);
+                droppedTorch = true;
+            }
+            dirty = droppedTorch;
             return true;
         }
 
@@ -466,6 +1038,8 @@ namespace Tomulo {
                      << "# Material players carry (items, 3060 = one voxel = 125 liters; wood in pieces):\n"
                      << "# inventory <soil> <clay> <stone> <wood> <player name>\n"
                      << "# player <x> <y> <z> <player name>   (where they were last)\n"
+                     << "# gear <shovel> <pickaxe> <axe> <crafting table 0 or 1> <player name>\n"
+                     << "# built <piece> <wood> <count> <player name>\n"
                      << "next-uid " << nextUid << "\n";
                 // 9 significant digits round-trip every float exactly.
                 file << std::setprecision(9);
@@ -475,7 +1049,7 @@ namespace Tomulo {
                 }
                 for (const auto& entry : inventories) {
                     const Tomulo::Terrain::Inventory& inventory = entry.second;
-                    if (inventory.total() > 0 || inventory.totalWood() > 0 || inventory.totalLoot() > 0) {
+                    if (inventory.total() > 0 || inventory.totalWood() > 0 || inventory.totalLoot() > 0 || inventory.totalBuilt() > 0) {
                         file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
                              << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.woods[0] << " " << entry.first << "\n";
                         for (int k = 1; k < Tomulo::Terrain::WoodKinds; k++) {
@@ -496,7 +1070,24 @@ namespace Tomulo {
                                 file << "stash " << m << " " << inventory.units[static_cast<size_t>(m)] << " " << entry.first << "\n";
                             }
                         }
+                        for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
+                            for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
+                                const uint32_t count = inventory.built[static_cast<size_t>(piece * Tomulo::Terrain::WoodKinds + wood)];
+                                if (count > 0) {
+                                    file << "built " << piece << " " << wood << " " << count << " " << entry.first << "\n";
+                                }
+                            }
+                        }
                     }
+                }
+                for (const std::string& name : geared) {
+                    Tomulo::Terrain::Inventory inventory;
+                    auto found = inventories.find(name);
+                    if (found != inventories.end()) {
+                        inventory = found->second;
+                    }
+                    file << "gear " << inventory.tools[Tomulo::Terrain::ToolShovel] << " " << inventory.tools[Tomulo::Terrain::ToolPickaxe] << " "
+                         << inventory.tools[Tomulo::Terrain::ToolAxe] << " " << (inventory.table > 0 ? 1 : 0) << " " << name << "\n";
                 }
                 for (const auto& entry : looks) {
                     file << "look " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)
@@ -526,7 +1117,7 @@ namespace Tomulo {
         }
 
         static bool isBox(const Tomulo::GameObject& object) {
-            return object.modelName == CubeModel;
+            return object.modelName == TorchModel || occupiesBox(object.modelName);
         }
 
         bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId, const Tomulo::Terrain::Field* terrain) {
@@ -592,7 +1183,52 @@ namespace Tomulo {
             return found;
         }
 
-        bool placementFor(const RayHit& hit, const Asset& asset, const glm::vec3& rotation, glm::vec3& position) {
+        bool placementFor(const RayHit& hit, const Asset& asset, glm::vec3& rotation, glm::vec3& position, const Tomulo::Terrain::Field* terrain) {
+            // A torch stands on the ground or a block, or leans out from a wall. It is never left at a
+            // grid level beside a cliff.
+            if (isTorch(asset)) {
+                if (hit.water || hit.normal.y < -0.7f) {
+                    return false;
+                }
+                if (hit.normal.y > 0.7f) {
+                    rotation = glm::vec3(0.0f, snapYaw(rotation.y), 0.0f);
+                    const float x = snapGrid(hit.point.x);
+                    const float z = snapGrid(hit.point.z);
+                    float base = hit.point.y;
+                    if (hit.terrain && terrain != nullptr) {
+                        const float ground = surfaceNear(*terrain, x, z, hit.point.y);
+                        if (ground < -1.0e8f || std::fabs(ground - hit.point.y) > 0.45f) {
+                            return false;
+                        }
+                        base = ground;
+                    }
+                    const float halfHeight = extentAlong(asset, rotation, glm::vec3(0.0f, 1.0f, 0.0f));
+                    position = snapPlaced(asset, glm::vec3(x, base + halfHeight, z), rotation);
+                    return true;
+                }
+                glm::vec2 flat(hit.normal.x, hit.normal.z);
+                if (glm::length(flat) < 0.2f) {
+                    return false;
+                }
+                flat = glm::normalize(flat);
+                const float yaw = snapYaw(std::atan2(flat.x, flat.y) * 57.2957795f);
+                rotation = glm::vec3(TorchWallPitch, yaw, 0.0f);
+                const glm::vec3 axis = objectUp(rotation);
+                const float half = extentAlong(asset, rotation, axis);
+                // The foot sits just inside the face, so the stick reads as stuck to the wall.
+                position = hit.point + axis * (half - 0.04f);
+                glm::vec2 lean(axis.x, axis.z);
+                if (terrain != nullptr && glm::length(lean) > 1e-4f) {
+                    lean = glm::normalize(lean);
+                    for (int step = 0; step < 8 && terrain->sample(position) >= 0.5f; step++) {
+                        position.x += lean.x * 0.04f;
+                        position.z += lean.y * 0.04f;
+                    }
+                }
+                position = snapPlaced(asset, position, rotation);
+                return true;
+            }
+
             float base;
             // Resting on a surface: the asset's own turned shape decides how far its center sits from it.
             glm::vec3 point = hit.point;
@@ -617,6 +1253,235 @@ namespace Tomulo {
             }
             position = glm::vec3(point.x, base + halfHeight, point.z);
             return true;
+        }
+
+        // The turn a new piece takes next to a neighbour: the neighbour's, plus the player's own turn.
+        static glm::vec3 turnBeside(const PlacedObject& neighbour, const glm::vec3& playerTurn) {
+            return snapRotation(neighbour.rotation + playerTurn);
+        }
+        // Flush against the face of a placed box the ray hit, lined up with its edges (see placementSnapped).
+        static bool snapToFace(const PlacedObject& neighbour, const Asset& other, const Asset& asset, const RayHit& hit, glm::vec3& rotation, glm::vec3& position, const glm::vec3* previous) {
+            const glm::vec3 turned = turnBeside(neighbour, rotation);
+            const glm::mat3 axes = cleanAxes(neighbour.rotation);
+            const glm::mat3 mine = cleanAxes(turned);
+            if (!parallelBoxes(axes, mine)) {
+                return false;
+            }
+            int face = 0;
+            float facing = -1.0f;
+            for (int i = 0; i < 3; i++) {
+                const float d = std::fabs(glm::dot(hit.normal, axes[i]));
+                if (d > facing) {
+                    facing = d;
+                    face = i;
+                }
+            }
+            const float side = glm::dot(hit.normal, axes[face]) >= 0.0f ? 1.0f : -1.0f;
+            const glm::vec3 aim = hit.point - neighbour.position;
+            glm::vec3 local(0.0f);
+            for (int i = 0; i < 3; i++) {
+                const float hn = halfAlong(other, axes, axes[i]);
+                const float ha = halfAlong(asset, mine, axes[i]);
+                if (i == face) {
+                    local[i] = side * (hn + ha);
+                    continue;
+                }
+                float before = 0.0f;
+                const float* last = nullptr;
+                if (previous != nullptr) {
+                    before = glm::dot(*previous - neighbour.position, axes[i]);
+                    last = &before;
+                }
+                local[i] = spotAlong(glm::dot(aim, axes[i]), hn, ha, std::fabs(axes[i].y) > 0.9f, last);
+            }
+            position = neighbour.position + axes[0] * local[0] + axes[1] * local[1] + axes[2] * local[2];
+            rotation = turned;
+            return true;
+        }
+        // Where a ray enters a turned box, false when it misses or starts inside.
+        static bool rayEntersBox(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& center, const glm::mat3& axes, const glm::vec3& half, float& t) {
+            const glm::mat3 inverse = glm::transpose(axes);
+            const glm::vec3 o = inverse * (origin - center);
+            const glm::vec3 d = inverse * direction;
+            float tMin = -std::numeric_limits<float>::infinity();
+            float tMax = std::numeric_limits<float>::infinity();
+            for (int i = 0; i < 3; i++) {
+                if (std::fabs(d[i]) < 1e-8f) {
+                    if (std::fabs(o[i]) > half[i]) {
+                        return false;
+                    }
+                    continue;
+                }
+                float t1 = (-half[i] - o[i]) / d[i];
+                float t2 = (half[i] - o[i]) / d[i];
+                if (t1 > t2) {
+                    std::swap(t1, t2);
+                }
+                tMin = std::max(tMin, t1);
+                tMax = std::min(tMax, t2);
+                if (tMin > tMax) {
+                    return false;
+                }
+            }
+            if (tMin <= 0.0f) {
+                return false;
+            }
+            t = tMin;
+            return true;
+        }
+
+        bool placementSnapped(const PlacedObjects& world, const RayHit* hit, const glm::vec3& origin, const glm::vec3& direction, const Asset& asset,
+                              glm::vec3& rotation, glm::vec3& position, const Tomulo::Terrain::Field* terrain, const glm::vec3* previous) {
+            if (isTorch(asset) || !occupiesBox(asset.model)) {
+                return hit != nullptr && placementFor(*hit, asset, rotation, position, terrain);
+            }
+            if (hit != nullptr && hit->water) {
+                return false;
+            }
+            const PlacedObject* aimed = hit != nullptr && hit->sceneId != 0 ? world.findBySceneId(hit->sceneId) : nullptr;
+            // 1. The free spot beside a placed piece (same level, flush, lined up) that the ray passes through first.
+            struct Spot {
+                float t;
+                glm::vec3 position;
+                glm::vec3 rotation;
+            };
+            std::vector<Spot> spots;
+            const float limit = std::min(hit != nullptr ? hit->distance : AssistReach, AssistReach);
+            // Aiming straight at a placed box always goes against that box (step 2), as in Minecraft.
+            const Asset* aimedAsset = aimed != nullptr ? findAsset(aimed->asset) : nullptr;
+            const bool aimsAtBox = aimedAsset != nullptr && occupiesBox(aimedAsset->model);
+            for (const auto& entry : world.getObjects()) {
+                if (aimsAtBox) {
+                    break;
+                }
+                const PlacedObject& neighbour = entry.second;
+                if (&neighbour == aimed) {
+                    continue;
+                }
+                const Asset* other = findAsset(neighbour.asset);
+                if (other == nullptr || !occupiesBox(other->model) || glm::distance(neighbour.position, origin) > AssistReach + glm::length(other->size)) {
+                    continue;
+                }
+                const glm::vec3 turned = turnBeside(neighbour, rotation);
+                const glm::mat3 axes = cleanAxes(neighbour.rotation);
+                const glm::mat3 mine = cleanAxes(turned);
+                if (!parallelBoxes(axes, mine)) {
+                    continue;
+                }
+                int up = -1;
+                for (int i = 0; i < 3; i++) {
+                    if (std::fabs(axes[i].y) == 1.0f) {
+                        up = i;
+                    }
+                }
+                if (up < 0) {
+                    continue;
+                }
+                glm::vec3 hn, ha;
+                for (int i = 0; i < 3; i++) {
+                    hn[i] = halfAlong(*other, axes, axes[i]);
+                    ha[i] = halfAlong(asset, mine, axes[i]);
+                }
+                for (int face = 0; face < 3; face++) {
+                    if (face == up) {
+                        continue;
+                    }
+                    for (float side = -1.0f; side <= 1.0f; side += 2.0f) {
+                        glm::vec3 local(0.0f);
+                        // Bottoms level when the piece's up points up (a row on the same floor), tops level when it hangs down.
+                        local[up] = axes[up].y > 0.0f ? -hn[up] + ha[up] : hn[up] - ha[up];
+                        local[face] = side * (hn[face] + ha[face]);
+                        const int across = 3 - up - face;
+                        local[across] = spotAlong(0.0f, hn[across], ha[across], false, nullptr);
+                        const glm::vec3 center = neighbour.position + axes[0] * local[0] + axes[1] * local[1] + axes[2] * local[2];
+                        // A thin piece (a plank) is easier to aim at as a thicker target; a bit wider too.
+                        glm::vec3 half = glm::max(ha, glm::vec3(0.15f)) + glm::vec3(0.04f);
+                        half[up] = std::max(ha[up], 0.15f);
+                        if (previous != nullptr && glm::distance(center, *previous) < 1e-3f) {
+                            half += glm::vec3(0.1f);
+                        }
+                        float t = 0.0f;
+                        if (rayEntersBox(origin, direction, center, axes, half, t) && t < limit) {
+                            spots.push_back({t, center, turned});
+                        }
+                    }
+                }
+            }
+            std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.t < b.t; });
+            for (const Spot& spot : spots) {
+                if (world.canPlace(asset.id, spot.position, spot.rotation) == Result::Ok) {
+                    position = spot.position;
+                    rotation = spot.rotation;
+                    return true;
+                }
+            }
+            // 2. Flush against the face of the piece that was hit.
+            if (aimed != nullptr) {
+                const Asset* other = findAsset(aimed->asset);
+                glm::vec3 turned = rotation;
+                if (other != nullptr && occupiesBox(other->model) && snapToFace(*aimed, *other, asset, *hit, turned, position, previous)) {
+                    rotation = turned;
+                    return true;
+                }
+            }
+            // 3. The ground, or a piece turned some other way: as before.
+            return hit != nullptr && placementFor(*hit, asset, rotation, position, terrain);
+        }
+
+        // How close (meters) a ray must pass to the axis of a thin piece for a remove to count.
+        constexpr float ThinAimRadius = 0.32f;
+
+        // Distance from a ray to a segment, and how far along the ray the closest point is.
+        static float distanceToSegment(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& a, const glm::vec3& b, float& along) {
+            const glm::vec3 seg = b - a;
+            const float segLen2 = glm::dot(seg, seg);
+            if (segLen2 < 1e-8f) {
+                along = glm::dot(a - origin, direction);
+                if (along < 0.0f) {
+                    along = 0.0f;
+                }
+                return glm::distance(origin + direction * along, a);
+            }
+            const glm::vec3 base = origin - a;
+            const float dirSeg = glm::dot(direction, seg);
+            const float denom = segLen2 - dirSeg * dirSeg;
+            float u = 0.0f;
+            if (denom >= 1e-6f) {
+                u = (glm::dot(base, seg) - dirSeg * glm::dot(base, direction)) / denom;
+                u = std::clamp(u, 0.0f, 1.0f);
+            }
+            const glm::vec3 point = a + seg * u;
+            along = glm::dot(point - origin, direction);
+            if (along < 0.0f) {
+                along = 0.0f;
+            }
+            return glm::distance(origin + direction * along, point);
+        }
+
+        const PlacedObject* objectAimed(const PlacedObjects& world, const glm::vec3& origin, const glm::vec3& direction, const RayHit* hit, bool hasHit) {
+            if (hasHit && hit != nullptr && hit->sceneId != 0) {
+                if (const PlacedObject* exact = world.findBySceneId(hit->sceneId)) {
+                    return exact;
+                }
+            }
+            const float limit = hasHit && hit != nullptr ? hit->distance + 0.05f : MaxReach;
+            const PlacedObject* best = nullptr;
+            float bestOff = ThinAimRadius;
+            for (const auto& entry : world.getObjects()) {
+                const Asset* asset = findAsset(entry.second.asset);
+                if (asset == nullptr || std::min(asset->size.x, asset->size.z) > 0.35f) {
+                    continue;
+                }
+                const glm::vec3 up = glm::mat3_cast(Tomulo::Transform(glm::vec3(0.0f), entry.second.rotation).orientation()) * glm::vec3(0.0f, 1.0f, 0.0f);
+                const float half = extentAlong(*asset, entry.second.rotation, glm::vec3(0.0f, 1.0f, 0.0f));
+                float along = 0.0f;
+                const float off = distanceToSegment(origin, direction, entry.second.position - up * half, entry.second.position + up * half, along);
+                if (off <= bestOff && along > 0.15f && along <= limit) {
+                    bestOff = off;
+                    best = &entry.second;
+                }
+            }
+            return best;
         }
     }
 }
