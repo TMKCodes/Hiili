@@ -1,0 +1,81 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "Terrain/terrain.hpp"
+
+namespace Tomulo {
+    // Making items at a crafting table (the placeable asset TableAsset), like in Minecraft: the player puts items in the
+    // cells of a 3 x 3 grid, and when their arrangement is a recipe's shape the product can be taken, using up one item per
+    // filled cell. The server checks a craft with the same rules the client uses to show the result. No rendering or
+    // networking code.
+    namespace Crafting {
+        constexpr const char* TableAsset = "crafting_table";
+        // How close (meters) a player must be to the middle of a table to use it; the server allows a little more.
+        constexpr float TableReach = 4.0f;
+        // The first Terrain loot kind that is made at a table (the ones before it are what animals drop).
+        constexpr int FirstCraftedLoot = 4;
+
+        constexpr int GridSide = 3;
+        constexpr int GridCells = GridSide * GridSide;
+        // What is in each cell, row by row from the top left: an item kind (a Terrain::Material, Terrain::woodItem(kind) or
+        // Terrain::lootItem(kind)), 0 for an empty cell.
+        using Grid = std::array<uint8_t, GridCells>;
+        // In a recipe a cell can ask for pieces of wood of any kind.
+        constexpr uint8_t AnyWood = 255;
+
+        struct Stack {
+            uint8_t kind = 0;
+            uint32_t items = 0;
+        };
+        struct Key {
+            char symbol = ' ';
+            uint8_t kind = 0;
+        };
+        // A shape: rows of symbols (a space is an empty cell), each symbol standing for an item kind through the keys. The shape
+        // can stand anywhere in the grid and be mirrored left to right.
+        struct Recipe {
+            std::string id;
+            std::string displayName;
+            std::vector<std::string> pattern;
+            std::vector<Key> keys;
+            Stack output;
+            // When this is a Terrain::WoodPiece, every wood cell must be the same species and the product is that
+            // piece of that wood (output.kind is ignored; output.items is how many). Mixed woods match nothing.
+            int woodPiece = -1;
+        };
+
+        // Every recipe, in a fixed order.
+        const std::vector<Recipe>& recipes();
+        // The recipe the grid makes, or -1 if its arrangement is none.
+        int match(const Grid& grid);
+        // What that recipe produces from this grid. A wood piece takes its species from the wood in the cells.
+        Stack product(const Recipe& recipe, const Grid& grid);
+        // The shape is a wooden recipe, but the cells are more than one kind of wood.
+        bool mixedWood(const Grid& grid);
+        // How many items of a kind the inventory holds.
+        uint32_t held(const Tomulo::Terrain::Inventory& inventory, uint8_t kind);
+        // Name of an item kind for the player ("clay", "oak wood", "iron ingot"; "wood" for AnyWood).
+        std::string kindName(uint8_t kind);
+        // Whether a number is an item kind that can be in a grid cell.
+        bool validKind(uint8_t kind);
+
+        enum class Outcome : uint8_t {
+            Ok = 0,
+            // The inventory lacks an item that is in the grid.
+            NeedIngredients = 1,
+            // The product does not fit in the bag (after the ingredients were taken out).
+            NoRoom = 2,
+            // The grid is not any recipe.
+            NoRecipe = 3
+        };
+        // Whether the grid can be crafted from the inventory.
+        Outcome canCraft(const Tomulo::Terrain::Inventory& inventory, const Grid& grid);
+        // Takes one item per filled cell out and puts the product in; the inventory is unchanged unless the result is Ok.
+        // recipe: the index of the recipe made.
+        Outcome craft(Tomulo::Terrain::Inventory& inventory, const Grid& grid, int* recipe = nullptr);
+    }
+}

@@ -1,0 +1,272 @@
+#include "crafting.hpp"
+
+#include <algorithm>
+#include <map>
+
+namespace Tomulo {
+    namespace Crafting {
+        namespace {
+            const uint8_t Brick = Tomulo::Terrain::lootItem(4);
+            const uint8_t Glass = Tomulo::Terrain::lootItem(5);
+            const uint8_t IronIngot = Tomulo::Terrain::lootItem(6);
+            const uint8_t CopperIngot = Tomulo::Terrain::lootItem(7);
+            const uint8_t GoldIngot = Tomulo::Terrain::lootItem(8);
+            const uint8_t Torch = Tomulo::Terrain::lootItem(9);
+
+            bool isWood(uint8_t kind) {
+                return kind >= Tomulo::Terrain::MaterialCount && kind < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds;
+            }
+            bool isLoot(uint8_t kind) {
+                return kind >= Tomulo::Terrain::lootItem(0) && kind < Tomulo::Terrain::lootItem(0) + Tomulo::Terrain::LootKinds;
+            }
+
+            // Takes items of a kind out (the caller has checked that they are there).
+            void take(Tomulo::Terrain::Inventory& inventory, uint8_t kind, uint32_t items) {
+                if (Tomulo::Terrain::isTool(kind)) {
+                    inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))] -= items;
+                } else if (kind == Tomulo::Terrain::TableItem) {
+                    inventory.table = 0;
+                } else if (Tomulo::Terrain::isWoodPiece(kind)) {
+                    inventory.built[static_cast<size_t>(kind - Tomulo::Terrain::WoodPieceBase)] -= items;
+                } else if (isLoot(kind)) {
+                    inventory.loot[static_cast<size_t>(kind - Tomulo::Terrain::lootItem(0))] -= items;
+                } else if (kind >= Tomulo::Terrain::MaterialCount) {
+                    inventory.woods[static_cast<size_t>(kind - Tomulo::Terrain::MaterialCount)] -= items;
+                } else {
+                    // A part used item counts as one, so the last of it goes too (as in a trade).
+                    uint32_t& units = inventory.units[kind];
+                    units -= std::min(units, items * Tomulo::Terrain::itemUnits(kind));
+                }
+            }
+            void give(Tomulo::Terrain::Inventory& inventory, const Stack& stack) {
+                if (Tomulo::Terrain::isTool(stack.kind)) {
+                    inventory.tools[static_cast<size_t>(stack.kind - Tomulo::Terrain::toolItem(0))] += stack.items;
+                } else if (stack.kind == Tomulo::Terrain::TableItem) {
+                    inventory.table = 1;
+                } else if (Tomulo::Terrain::isWoodPiece(stack.kind)) {
+                    inventory.built[static_cast<size_t>(stack.kind - Tomulo::Terrain::WoodPieceBase)] += stack.items;
+                } else if (isLoot(stack.kind)) {
+                    inventory.loot[static_cast<size_t>(stack.kind - Tomulo::Terrain::lootItem(0))] += stack.items;
+                } else if (stack.kind >= Tomulo::Terrain::MaterialCount) {
+                    inventory.woods[static_cast<size_t>(stack.kind - Tomulo::Terrain::MaterialCount)] += stack.items;
+                } else {
+                    inventory.units[stack.kind] += stack.items * Tomulo::Terrain::itemUnits(stack.kind);
+                }
+            }
+            // What the bag can still take of the product, in items.
+            uint32_t roomFor(const Tomulo::Terrain::Inventory& inventory, const Stack& stack) {
+                const uint32_t room = inventory.roomFor(stack.kind);
+                return stack.kind < Tomulo::Terrain::MaterialCount ? room / Tomulo::Terrain::itemUnits(stack.kind) : room;
+            }
+
+            // What a symbol of a recipe asks for, 0 for an empty cell.
+            uint8_t wanted(const Recipe& recipe, char symbol) {
+                if (symbol == ' ') {
+                    return 0;
+                }
+                for (const Key& key : recipe.keys) {
+                    if (key.symbol == symbol) {
+                        return key.kind;
+                    }
+                }
+                return 0;
+            }
+
+            // Whether the filled cells of the grid are the recipe's shape, mirrored or not.
+            // oneWood: a wooden recipe's cells must all be the same species. False still requires wood, of any mix.
+            bool fits(const Recipe& recipe, const Grid& grid, bool mirrored, bool oneWood) {
+                int top = GridSide, left = GridSide, bottom = -1, right = -1;
+                for (int row = 0; row < GridSide; row++) {
+                    for (int column = 0; column < GridSide; column++) {
+                        if (grid[static_cast<size_t>(row * GridSide + column)] != 0) {
+                            top = std::min(top, row);
+                            bottom = std::max(bottom, row);
+                            left = std::min(left, column);
+                            right = std::max(right, column);
+                        }
+                    }
+                }
+                if (bottom < 0) {
+                    return false;
+                }
+                const int height = bottom - top + 1;
+                const int width = right - left + 1;
+                if (static_cast<int>(recipe.pattern.size()) != height) {
+                    return false;
+                }
+                uint8_t species = 0;
+                for (int row = 0; row < height; row++) {
+                    const std::string& line = recipe.pattern[static_cast<size_t>(row)];
+                    if (static_cast<int>(line.size()) != width) {
+                        return false;
+                    }
+                    for (int column = 0; column < width; column++) {
+                        const char symbol = line[static_cast<size_t>(mirrored ? width - 1 - column : column)];
+                        const uint8_t need = wanted(recipe, symbol);
+                        const uint8_t have = grid[static_cast<size_t>((top + row) * GridSide + left + column)];
+                        if (need == AnyWood) {
+                            if (!isWood(have)) {
+                                return false;
+                            }
+                            if (oneWood && recipe.woodPiece >= 0) {
+                                if (species == 0) {
+                                    species = have;
+                                } else if (have != species) {
+                                    return false;
+                                }
+                            }
+                        } else if (need != have) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+
+        const std::vector<Recipe>& recipes() {
+            using Tomulo::Terrain::Clay;
+            using Tomulo::Terrain::Coal;
+            using Tomulo::Terrain::CopperOre;
+            using Tomulo::Terrain::GoldOre;
+            using Tomulo::Terrain::IronOre;
+            using Tomulo::Terrain::Sand;
+            // Coal is the fuel of everything that is fired or smelted.
+            static const std::vector<Recipe> all = {
+                {"brick", "Brick", {"CC", "CK"}, {{'C', Clay}, {'K', Coal}}, {Brick, 2}},
+                {"glass", "Glass", {"SSS", " K "}, {{'S', Sand}, {'K', Coal}}, {Glass, 2}},
+                {"iron_ingot", "Iron ingot", {"OOO", " K "}, {{'O', IronOre}, {'K', Coal}}, {IronIngot, 1}},
+                {"copper_ingot", "Copper ingot", {"OOO", " K "}, {{'O', CopperOre}, {'K', Coal}}, {CopperIngot, 1}},
+                {"gold_ingot", "Gold ingot", {"OOO", " K "}, {{'O', GoldOre}, {'K', Coal}}, {GoldIngot, 1}},
+                {"torch", "Torch", {"K", "W"}, {{'K', Coal}, {'W', AnyWood}}, {Torch, 4}},
+                // Each shape is one species. Oak planks are not pine planks, and a mix of the two makes nothing.
+                // Splitting timber yields more boards and beams than it costs. The other shapes spend the wood.
+                {"planks", "Plank", {"WWW"}, {{'W', AnyWood}}, {0, 4}, Tomulo::Terrain::PiecePlank},
+                {"beams", "Beam", {"W", "W"}, {{'W', AnyWood}}, {0, 4}, Tomulo::Terrain::PieceBeam},
+                {"walls", "Wall", {"WWW", "WWW", "WWW"}, {{'W', AnyWood}}, {0, 3}, Tomulo::Terrain::PieceWall},
+                {"stairs", "Stairs", {"  W", " WW", "WWW"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceStairs},
+                {"fence", "Fence", {"W W", "W W"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceFence},
+                {"door", "Door", {"WW", "WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceDoor},
+                {"shelf", "Shelf", {"WWW", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceShelf},
+                {"stool", "Stool", {" W ", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceStool},
+                {"crate", "Crate", {"WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceCrate},
+                {"pillar", "Pillar", {"W", "W", "W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PiecePillar},
+            };
+            return all;
+        }
+
+        int match(const Grid& grid) {
+            const std::vector<Recipe>& all = recipes();
+            for (size_t i = 0; i < all.size(); i++) {
+                if (fits(all[i], grid, false, true) || fits(all[i], grid, true, true)) {
+                    return static_cast<int>(i);
+                }
+            }
+            return -1;
+        }
+
+        Stack product(const Recipe& recipe, const Grid& grid) {
+            if (recipe.woodPiece < 0) {
+                return recipe.output;
+            }
+            uint8_t wood = 0;
+            for (uint8_t cell : grid) {
+                if (isWood(cell)) {
+                    wood = cell;
+                    break;
+                }
+            }
+            const int species = static_cast<int>(wood) - Tomulo::Terrain::MaterialCount;
+            Stack stack;
+            if (species < 0 || species >= Tomulo::Terrain::WoodKinds || recipe.woodPiece >= Tomulo::Terrain::WoodPieceCount) {
+                return stack;
+            }
+            stack.kind = Tomulo::Terrain::woodPieceItem(recipe.woodPiece, species);
+            stack.items = recipe.output.items;
+            return stack;
+        }
+
+        bool mixedWood(const Grid& grid) {
+            for (const Recipe& recipe : recipes()) {
+                if (recipe.woodPiece < 0) {
+                    continue;
+                }
+                const bool loose = fits(recipe, grid, false, false) || fits(recipe, grid, true, false);
+                const bool strict = fits(recipe, grid, false, true) || fits(recipe, grid, true, true);
+                if (loose && !strict) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        uint32_t held(const Tomulo::Terrain::Inventory& inventory, uint8_t kind) {
+            return inventory.items(kind);
+        }
+
+        bool validKind(uint8_t kind) {
+            return kind < Tomulo::Terrain::lootItem(0) + Tomulo::Terrain::LootKinds || Tomulo::Terrain::isTool(kind) || kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isWoodPiece(kind);
+        }
+
+        std::string kindName(uint8_t kind) {
+            if (kind == AnyWood) {
+                return "wood";
+            }
+            if (kind == Tomulo::Terrain::TableItem) {
+                return "crafting table";
+            }
+            if (Tomulo::Terrain::isTool(kind)) {
+                return Tomulo::Terrain::toolName(static_cast<int>(kind - Tomulo::Terrain::toolItem(0)));
+            }
+            if (Tomulo::Terrain::isWoodPiece(kind)) {
+                return std::string(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfPiece(kind))) + " " + Tomulo::Terrain::woodPieceName(Tomulo::Terrain::woodPieceOf(kind));
+            }
+            if (kind >= Tomulo::Terrain::lootItem(0)) {
+                return Tomulo::Terrain::lootName(kind - Tomulo::Terrain::lootItem(0));
+            }
+            if (kind >= Tomulo::Terrain::MaterialCount) {
+                return std::string(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialCount)) + " wood";
+            }
+            return Tomulo::Terrain::carriedName(kind);
+        }
+
+        Outcome canCraft(const Tomulo::Terrain::Inventory& inventory, const Grid& grid) {
+            Tomulo::Terrain::Inventory after = inventory;
+            return craft(after, grid);
+        }
+
+        Outcome craft(Tomulo::Terrain::Inventory& inventory, const Grid& grid, int* made) {
+            const int index = match(grid);
+            if (index < 0) {
+                return Outcome::NoRecipe;
+            }
+            // One item for every filled cell: count each kind first.
+            std::map<uint8_t, uint32_t> used;
+            for (uint8_t kind : grid) {
+                if (kind != 0) {
+                    used[kind]++;
+                }
+            }
+            for (const auto& entry : used) {
+                if (!validKind(entry.first) || held(inventory, entry.first) < entry.second) {
+                    return Outcome::NeedIngredients;
+                }
+            }
+            Tomulo::Terrain::Inventory after = inventory;
+            for (const auto& entry : used) {
+                take(after, entry.first, entry.second);
+            }
+            const Stack output = product(recipes()[static_cast<size_t>(index)], grid);
+            // The ingredients make room (a stack that was used up frees its slot) before the product goes in.
+            if (roomFor(after, output) < output.items) {
+                return Outcome::NoRoom;
+            }
+            give(after, output);
+            inventory = after;
+            if (made != nullptr) {
+                *made = index;
+            }
+            return Outcome::Ok;
+        }
+    }
+}
