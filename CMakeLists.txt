@@ -106,48 +106,66 @@ if (DEFINED GLM_PATH)
   target_include_directories(TerraForgeShared PUBLIC ${GLM_PATH})
 endif()
 target_link_libraries(TerraForgeShared PUBLIC enet)
+if (WIN32)
+  # Net/http.cpp
+  target_link_libraries(TerraForgeShared PUBLIC winhttp)
+endif()
 
-# Headless server.
+# Hoosat code: the client's wallet signs with it; the server only checks parcel payments with it (hashes, addresses,
+# Schnorr signature verification). The server never holds a key or any HTN.
+set(SECP256K1_DISABLE_SHARED ON CACHE BOOL "" FORCE)
+set(SECP256K1_INSTALL OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_EXHAUSTIVE_TESTS OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_CTIME_TESTS OFF CACHE BOOL "" FORCE)
+set(SECP256K1_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_ECDH OFF CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_RECOVERY OFF CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_MUSIG OFF CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_ELLSWIFT OFF CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_EXTRAKEYS ON CACHE BOOL "" FORCE)
+set(SECP256K1_ENABLE_MODULE_SCHNORRSIG ON CACHE BOOL "" FORCE)
+add_subdirectory(external/secp256k1)
+
+add_library(htn_vendor STATIC
+  external/blake3/blake3.c
+  external/blake3/blake3_portable.c
+  external/blake3/blake3_dispatch_portable.c
+  external/argon2/src/argon2.c
+  external/argon2/src/core.c
+  external/argon2/src/encoding.c
+  external/argon2/src/thread.c
+  external/argon2/src/blake2/blake2b.c
+  external/argon2/src/ref.c
+  external/monocypher/monocypher.c)
+target_include_directories(htn_vendor PUBLIC
+  ${PROJECT_SOURCE_DIR}/external/blake3
+  ${PROJECT_SOURCE_DIR}/external/monocypher
+  ${PROJECT_SOURCE_DIR}/external/argon2/include)
+target_include_directories(htn_vendor PRIVATE
+  ${PROJECT_SOURCE_DIR}/external/argon2/src)
+target_compile_definitions(htn_vendor PUBLIC ARGON2_NO_THREADS)
+
+# Headless server (with the few wallet files that check parcel payments, see Server/parcelledger.hpp).
 file(GLOB SERVER_SOURCES ${PROJECT_SOURCE_DIR}/src/Server/*.cpp)
-add_executable(TerraForgeServer ${SERVER_SOURCES})
-target_link_libraries(TerraForgeServer TerraForgeShared)
+add_executable(TerraForgeServer ${SERVER_SOURCES}
+  ${PROJECT_SOURCE_DIR}/src/Wallet/hash.cpp
+  ${PROJECT_SOURCE_DIR}/src/Wallet/coding.cpp
+  ${PROJECT_SOURCE_DIR}/src/Wallet/parcelpay.cpp)
+target_include_directories(TerraForgeServer PRIVATE
+  ${PROJECT_SOURCE_DIR}/external/blake3
+  ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
+target_link_libraries(TerraForgeServer TerraForgeShared htn_vendor secp256k1)
+if (WIN32)
+  target_link_libraries(TerraForgeServer bcrypt winhttp)
+else()
+  set(THREADS_PREFER_PTHREAD_FLAG ON)
+  find_package(Threads REQUIRED)
+  target_link_libraries(TerraForgeServer Threads::Threads)
+endif()
 
 if (TERRAFORGE_BUILD_CLIENT)
-  # Hoosat wallet, linked into the client only. The server never sees a key.
-  set(SECP256K1_DISABLE_SHARED ON CACHE BOOL "" FORCE)
-  set(SECP256K1_INSTALL OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_BUILD_EXHAUSTIVE_TESTS OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_BUILD_CTIME_TESTS OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_ENABLE_MODULE_ECDH OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_ENABLE_MODULE_RECOVERY OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_ENABLE_MODULE_MUSIG OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_ENABLE_MODULE_ELLSWIFT OFF CACHE BOOL "" FORCE)
-  set(SECP256K1_ENABLE_MODULE_EXTRAKEYS ON CACHE BOOL "" FORCE)
-  set(SECP256K1_ENABLE_MODULE_SCHNORRSIG ON CACHE BOOL "" FORCE)
-  add_subdirectory(external/secp256k1)
-
-  add_library(htn_vendor STATIC
-    external/blake3/blake3.c
-    external/blake3/blake3_portable.c
-    external/blake3/blake3_dispatch_portable.c
-    external/argon2/src/argon2.c
-    external/argon2/src/core.c
-    external/argon2/src/encoding.c
-    external/argon2/src/thread.c
-    external/argon2/src/blake2/blake2b.c
-    external/argon2/src/ref.c
-    external/monocypher/monocypher.c)
-  target_include_directories(htn_vendor PUBLIC
-    ${PROJECT_SOURCE_DIR}/external/blake3
-    ${PROJECT_SOURCE_DIR}/external/monocypher
-    ${PROJECT_SOURCE_DIR}/external/argon2/include)
-  target_include_directories(htn_vendor PRIVATE
-    ${PROJECT_SOURCE_DIR}/external/argon2/src)
-  target_compile_definitions(htn_vendor PUBLIC ARGON2_NO_THREADS)
-
   # Client: everything else under src/ except the server.
   file(GLOB_RECURSE SOURCES ${PROJECT_SOURCE_DIR}/src/*.cpp)
   list(FILTER SOURCES EXCLUDE REGEX "/src/(Scene|Simulation|Game|Terrain|Net|Server)/")
@@ -216,7 +234,8 @@ if (TERRAFORGE_BUILD_CLIENT)
     src/Wallet/hash.cpp
     src/Wallet/aead.cpp
     src/Wallet/coding.cpp
-    src/Wallet/chain.cpp)
+    src/Wallet/chain.cpp
+    src/Wallet/parcelpay.cpp)
   target_compile_features(htn_selftest PRIVATE cxx_std_17)
   target_include_directories(htn_selftest PRIVATE
     ${PROJECT_SOURCE_DIR}/src

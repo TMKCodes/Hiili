@@ -131,7 +131,9 @@ namespace Tomulo {
             NotStorable = 22,
             NoChest = 23,
             NoDoor = 24,
-            DoorBlocked = 25
+            DoorBlocked = 25,
+            // Inside (or reaching into) a parcel another player bought (Game/parcels.hpp).
+            ParcelProtected = 26
         };
         const char* resultText(Result result);
 

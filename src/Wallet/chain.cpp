@@ -1,4 +1,5 @@
 #include "wallet_internal.hpp"
+#include "parcelpay.hpp"
 
 #include "argon2.h"
 #include <secp256k1.h>
@@ -338,15 +339,6 @@ bool masterFromSeed(const uint8_t seed[64], ExtendedKey& out, std::string& error
     out.isPrivate = true;
     wipe(mac, 64);
     return true;
-}
-
-void pushData(std::vector<uint8_t>& script, const uint8_t* data, size_t length) {
-    if (length < 76) script.push_back(static_cast<uint8_t>(length));
-    else {
-        script.push_back(0x4c);
-        script.push_back(static_cast<uint8_t>(length));
-    }
-    script.insert(script.end(), data, data + length);
 }
 
 struct BuiltInput {
@@ -850,55 +842,14 @@ bool writeKeysDocument(const std::string& path, const KeysDocument& document, st
     return writeWholeFile(path, text.str(), error);
 }
 
-bool addressScript(const std::string& address, std::vector<uint8_t>& script, uint16_t& version, std::string& error) {
-    std::string prefix;
-    std::vector<uint8_t> payload;
-    uint8_t kind = 0;
-    if (!bech32Decode(address, prefix, payload, kind, error)) return false;
-    if (prefix != "hoosat") {
-        error = "that is not a Hoosat address";
-        return false;
-    }
-    script.clear();
-    version = 0;
-    auto hash32 = [&](uint8_t opcode) {
-        if (payload.size() != 32) return false;
-        script.push_back(0x76);
-        script.push_back(0xaa);
-        pushData(script, payload.data(), 32);
-        script.push_back(0x88);
-        script.push_back(opcode);
-        return true;
-    };
-    if (kind == 0x00 && payload.size() == 32) {
-        pushData(script, payload.data(), 32);
-        script.push_back(0xac);
-    } else if (kind == 0x01 && payload.size() == 33) {
-        pushData(script, payload.data(), 33);
-        script.push_back(0xab);
-    } else if (kind == 0x02) {
-        if (!hash32(0xac)) {
-            error = "that is not a Hoosat address";
-            return false;
-        }
-    } else if (kind == 0x03) {
-        if (!hash32(0xab)) {
-            error = "that is not a Hoosat address";
-            return false;
-        }
-    } else if (kind == 0x08 && payload.size() == 32) {
-        script.push_back(0xaa);
-        pushData(script, payload.data(), 32);
-        script.push_back(0x87);
-    } else {
-        error = "that address cannot be paid from here";
-        return false;
-    }
-    return true;
-}
+namespace {
 
-bool signPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa, const std::string& toAddress,
-                 bool sendAll, uint64_t amountSompi, SignedTransaction& signedTx, std::string& error) {
+// A payment to toAddress. minChange > 0 (a parcel payment): the coins chosen also leave at least that much as change to our own
+// change address, which is never dropped (the server ties the payment to the player by that output). parts, if given, gets
+// what the transaction id covers.
+bool buildPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa, const std::string& toAddress,
+                  bool sendAll, uint64_t amountSompi, uint64_t minChange, SignedTransaction& signedTx, Net::ParcelTx* parts,
+                  std::string& error) {
     if (!contextReady(error)) return false;
     if (!account.isPrivate) {
         error = "the wallet is locked";
@@ -920,7 +871,7 @@ bool signPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uin
         selected.push_back(coin);
         total += coin->amount;
         uint64_t fee = kFeePerInput * selected.size();
-        if (!sendAll && total >= amountSompi && total - amountSompi >= fee) break;
+        if (!sendAll && total >= amountSompi && total - amountSompi >= fee && total - amountSompi - fee >= minChange) break;
     }
     if (selected.empty()) {
         error = "there is nothing to spend yet";
@@ -935,13 +886,14 @@ bool signPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uin
     uint64_t change = 0;
     if (sendAll) pay = total - fee;
     else {
-        if (amountSompi > total || total - amountSompi < fee) {
-            error = "there is not enough HTN";
+        if (amountSompi > total || total - amountSompi < fee || total - amountSompi - fee < minChange) {
+            error = minChange > 0 ? "there is not enough HTN (the price, the fee and " + formatSompi(minChange) + " HTN that comes back)"
+                                  : "there is not enough HTN";
             return false;
         }
         pay = amountSompi;
         change = total - amountSompi - fee;
-        if (change < kFeePerInput) change = 0;
+        if (change < kFeePerInput && minChange == 0) change = 0;
     }
     std::vector<uint8_t> changeScript;
     std::string changeAddress;
@@ -988,7 +940,87 @@ bool signPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uin
     signedTx.txid = hexEncode(id, 32);
     signedTx.fee = actualFee;
     signedTx.sent = pay;
+    if (parts != nullptr) {
+        *parts = Net::ParcelTx();
+        for (const BuiltInput& input : inputs) {
+            Net::ParcelTx::Input part;
+            std::memcpy(part.txid.data(), input.txid, 32);
+            part.index = input.index;
+            part.sequence = input.sequence;
+            part.sigOps = input.sigOp;
+            parts->inputs.push_back(part);
+        }
+        for (const BuiltOutput& output : outputs) {
+            Net::ParcelTx::Output part;
+            part.amount = output.amount;
+            part.version = output.version;
+            part.script = output.script;
+            parts->outputs.push_back(part);
+        }
+        // The same id from the parts (what the server will compute), or something is wrong here.
+        uint8_t check[32];
+        parcelTransactionId(*parts, check);
+        if (std::memcmp(check, id, 32) != 0) {
+            error = "could not build the payment";
+            return false;
+        }
+    }
     return true;
+}
+
+bool signDigest(const ExtendedKey& account, const char* path, const uint8_t digest[32], uint8_t signature[64], std::string& error) {
+    ExtendedKey derived;
+    if (!deriveRelative(account, path, derived, error)) return false;
+    secp256k1_keypair keypair;
+    bool created = secp256k1_keypair_create(gSecp, &keypair, derived.secret) == 1;
+    derived.wipeSecret();
+    if (!created) {
+        error = "could not sign";
+        return false;
+    }
+    secp256k1_xonly_pubkey xOnly;
+    bool verified = false;
+    if (secp256k1_keypair_xonly_pub(gSecp, &xOnly, nullptr, &keypair) == 1) {
+        uint8_t aux[32];
+        for (int attempt = 0; attempt < 4 && !verified; attempt++) {
+            if (!randomBytes(aux, 32)) std::memset(aux, 0, 32);
+            if (secp256k1_schnorrsig_sign32(gSecp, signature, digest, &keypair, aux) != 1) continue;
+            verified = secp256k1_schnorrsig_verify(gSecp, signature, digest, 32, &xOnly) == 1;
+        }
+        wipe(aux, 32);
+    }
+    wipe(&keypair, sizeof(keypair));
+    if (!verified) error = "could not sign";
+    return verified;
+}
+
+} // namespace
+
+bool signPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa, const std::string& toAddress,
+                 bool sendAll, uint64_t amountSompi, SignedTransaction& signedTx, std::string& error) {
+    return buildPayment(account, coins, virtualDaa, toAddress, sendAll, amountSompi, 0, signedTx, nullptr, error);
+}
+
+bool signParcelPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa, const std::string& toAddress,
+                       uint64_t amountSompi, uint64_t minChange, SignedTransaction& signedTx, Net::ParcelTx& parts, std::string& error) {
+    if (minChange == 0) minChange = 1;
+    return buildPayment(account, coins, virtualDaa, toAddress, false, amountSompi, minChange, signedTx, &parts, error);
+}
+
+bool signParcelLink(const ExtendedKey& account, const uint8_t challenge[32], const std::string& playerName, std::string& receive,
+                    std::string& change, uint8_t receiveSignature[64], uint8_t changeSignature[64], std::string& error) {
+    if (!contextReady(error)) return false;
+    if (!account.isPrivate) {
+        error = "the wallet is locked";
+        return false;
+    }
+    std::vector<uint8_t> receiveScript, changeScript;
+    if (!p2pk(account, "m/0/1", receive, receiveScript, error) || !p2pk(account, "m/1/1", change, changeScript, error)) return false;
+    uint8_t digest[32];
+    parcelLinkDigest(challenge, playerName, receive, digest);
+    if (!signDigest(account, "m/0/1", digest, receiveSignature, error)) return false;
+    parcelLinkDigest(challenge, playerName, change, digest);
+    return signDigest(account, "m/1/1", digest, changeSignature, error);
 }
 
 bool referenceVector(std::string& xpub, std::string& receive, std::string& change, std::string& receiveScript,

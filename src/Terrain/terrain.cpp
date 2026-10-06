@@ -854,6 +854,27 @@ namespace Tomulo {
                 }
             }
         }
+        void Field::setColumnParcel(std::function<uint32_t(int x, int z)> parcelOf) {
+            parcelOfColumn = std::move(parcelOf);
+        }
+        void Field::setEditableParcels(const std::vector<uint32_t>& ids) {
+            editableParcels = ids;
+        }
+        uint32_t Field::columnParcel(int x, int z) const {
+            return parcelOfColumn ? parcelOfColumn(x, z) : 0u;
+        }
+        bool Field::columnEditable(int x, int z) const {
+            const uint32_t parcel = columnParcel(x, z);
+            return parcel == 0 || std::find(editableParcels.begin(), editableParcels.end(), parcel) != editableParcels.end();
+        }
+        bool Field::mayMoveInto(int fromX, int fromZ, int toX, int toZ, bool bothWays) const {
+            if (!parcelOfColumn) {
+                return true;
+            }
+            const uint32_t target = parcelOfColumn(toX, toZ);
+            const uint32_t source = parcelOfColumn(fromX, fromZ);
+            return target == source || (!bothWays && target == 0);
+        }
         bool Field::voxelBlocked(VoxelIndex index) const {
             return !blockedVoxels.empty() && blockedVoxels.count(index) != 0;
         }
@@ -1901,6 +1922,10 @@ namespace Tomulo {
                     if (!columnInside(nx, nz)) {
                         continue;
                     }
+                    // (Water does not run into someone's parcel from outside it.)
+                    if (!mayMoveInto(x, z, nx, nz)) {
+                        continue;
+                    }
                     Neighbour next{columnOf(nx, nz), lakeUnits, lakeUnits, 0, true};
                     if (!isLakeColumn(nx, nz)) {
                         next.lake = false;
@@ -2007,6 +2032,10 @@ namespace Tomulo {
                 // Water poured into a lake is just more lake.
                 return false;
             }
+            if (!columnEditable(cx, cz)) {
+                // Someone else's parcel.
+                return false;
+            }
             const float ground = columnGround(cx, cz);
             if (ground > point.y + 0.6f || ground < point.y - 3.0f) {
                 // Not the ground at the point (an overhang, or a cave under the surface).
@@ -2022,7 +2051,7 @@ namespace Tomulo {
             const int reach = static_cast<int>(std::ceil(radius / VoxelSize));
             for (int z = cz - reach; z <= cz + reach; z++) {
                 for (int x = cx - reach; x <= cx + reach; x++) {
-                    if ((x == cx && z == cz) || !columnInside(x, z) || isLakeColumn(x, z)) {
+                    if ((x == cx && z == cz) || !columnInside(x, z) || isLakeColumn(x, z) || !columnEditable(x, z)) {
                         continue;
                     }
                     const float dx = OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize - at.x;
@@ -2061,7 +2090,7 @@ namespace Tomulo {
             const int reach = static_cast<int>(std::ceil(radius / VoxelSize)) + 1;
             for (int z = cz - reach; z <= cz + reach; z++) {
                 for (int x = cx - reach; x <= cx + reach; x++) {
-                    if (waterDepth(x, z) == 0) {
+                    if (waterDepth(x, z) == 0 || !columnEditable(x, z)) {
                         continue;
                     }
                     const float surface = columnSurface(x, z);
@@ -2130,6 +2159,13 @@ namespace Tomulo {
             // One action, one item: the nearest material that can be worked is the one taken.
             uint8_t chosen = Air;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
+                if (!waterOnly && parcelOfColumn) {
+                    int vx, vy, vz;
+                    coords(candidate.index, vx, vy, vz);
+                    if (!columnEditable(vx, vz)) {
+                        continue;
+                    }
+                }
                 Voxel voxel = readIndex(candidate.index);
                 if (waterOnly || voxel.fill == 0 || !toolWorks(tool, voxel.material) || takenBy[voxel.material] >= room[voxel.material] || (chosen != Air && voxel.material != chosen)) {
                     continue;
@@ -2172,6 +2208,14 @@ namespace Tomulo {
                 // Not into a placed object: only the voxels outside it are filled (and paid for).
                 if (voxelBlocked(candidate.index)) {
                     continue;
+                }
+                // Not into someone else's parcel either.
+                if (parcelOfColumn) {
+                    int vx, vy, vz;
+                    coords(candidate.index, vx, vy, vz);
+                    if (!columnEditable(vx, vz)) {
+                        continue;
+                    }
                 }
                 Voxel voxel = readIndex(candidate.index);
                 // Soil, clay and stone push water out of the way (the water is lost).
@@ -2317,7 +2361,7 @@ namespace Tomulo {
                         for (const auto& offset : offsets) {
                             int nx = x + offset[0];
                             int nz = z + offset[1];
-                            if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ) {
+                            if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ || !mayMoveInto(x, z, nx, nz, true)) {
                                 continue;
                             }
                             int nTop = topVoxel(nx, nz);

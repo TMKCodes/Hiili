@@ -1,0 +1,835 @@
+#include "parcelledger.hpp"
+
+#include "Wallet/parcelpay.hpp"
+#include "Wallet/wallet_internal.hpp"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+namespace Tomulo {
+namespace {
+
+bool parseU64(const std::string& text, uint64_t& value) {
+    if (text.empty() || text.size() > 20) return false;
+    uint64_t result = 0;
+    for (char c : text) {
+        if (c < '0' || c > '9') return false;
+        uint64_t digit = static_cast<uint64_t>(c - '0');
+        if (result > (UINT64_MAX - digit) / 10) return false;
+        result = result * 10 + digit;
+    }
+    value = result;
+    return true;
+}
+
+bool parseI64(const std::string& text, int64_t& value) {
+    uint64_t magnitude = 0;
+    if (!text.empty() && text[0] == '-') {
+        if (!parseU64(text.substr(1), magnitude) || magnitude > static_cast<uint64_t>(INT64_MAX)) return false;
+        value = -static_cast<int64_t>(magnitude);
+        return true;
+    }
+    if (!parseU64(text, magnitude) || magnitude > static_cast<uint64_t>(INT64_MAX)) return false;
+    value = static_cast<int64_t>(magnitude);
+    return true;
+}
+
+bool parseFloat(const std::string& text, float& value) {
+    if (text.empty() || text.size() > 24) return false;
+    char* end = nullptr;
+    double parsed = std::strtod(text.c_str(), &end);
+    if (end == nullptr || *end != '\0' || !std::isfinite(parsed) || std::fabs(parsed) > 1.0e7) return false;
+    value = static_cast<float>(parsed);
+    return true;
+}
+
+bool parseHtn(const std::string& text, uint64_t& sompi) {
+    bool all = false;
+    std::string error;
+    return Htn::parseHtnAmount(text, all, sompi, error) && !all;
+}
+
+std::string floatText(float value) {
+    char buffer[48];
+    std::snprintf(buffer, sizeof(buffer), "%.3f", static_cast<double>(value));
+    return buffer;
+}
+
+bool validName(const std::string& name) {
+    if (name.empty() || name.size() > 64) return false;
+    for (char c : name) {
+        if (static_cast<unsigned char>(c) <= ' ' || c == 0x7f) return false;
+    }
+    return true;
+}
+
+bool validTxid(const std::string& txid) {
+    if (txid.size() != 64) return false;
+    for (char c : txid) {
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    return true;
+}
+
+bool validAddress(const std::string& address) {
+    std::vector<uint8_t> script;
+    uint16_t version = 0;
+    std::string error;
+    return address.size() < 128 && Htn::addressScript(address, script, version, error);
+}
+
+// The one output paying script (at least price): its index, or -1 (none, or more than one).
+int paymentOutput(const Net::ParcelTx& tx, const std::vector<uint8_t>& script, uint16_t version, uint64_t price) {
+    int found = -1;
+    for (size_t i = 0; i < tx.outputs.size(); i++) {
+        const Net::ParcelTx::Output& output = tx.outputs[i];
+        if (output.version != version || output.script != script) continue;
+        if (found >= 0) return -2;
+        if (output.amount < price) return -1;
+        found = static_cast<int>(i);
+    }
+    return found;
+}
+
+} // namespace
+
+// ---- ParcelConfig ------------------------------------------------------------------------------------------------------
+
+uint64_t ParcelConfig::price(float radius) const {
+    if (!(radius >= Parcels::MinRadius && radius <= Parcels::MaxRadius)) return 0;
+    const long double raw = static_cast<long double>(Parcels::area(radius)) * static_cast<long double>(sompiPerSquareMeter);
+    const long double step = roundTo == 0 ? 1.0L : static_cast<long double>(roundTo);
+    const long double steps = std::ceil(raw / step - 1.0e-9L);
+    const long double total = steps * step;
+    if (!(total > 0.0L) || total > 9.0e18L) return 0;
+    return static_cast<uint64_t>(total);
+}
+
+std::vector<Net::ParcelTierInfo> ParcelConfig::tiers() const {
+    std::vector<Net::ParcelTierInfo> list;
+    for (float radius : radii) {
+        Net::ParcelTierInfo tier;
+        tier.radius = radius;
+        tier.price = price(radius);
+        list.push_back(tier);
+    }
+    return list;
+}
+
+bool ParcelConfig::load(const std::string& file, std::string& error) {
+    std::ifstream in(file);
+    if (!in) {
+        error = "cannot read " + file;
+        return false;
+    }
+    std::string line;
+    int number = 0;
+    while (std::getline(in, line)) {
+        number++;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        size_t hash = line.find('#');
+        if (hash != std::string::npos) line.erase(hash);
+        std::istringstream words(line);
+        std::string key;
+        if (!(words >> key)) continue;
+        std::vector<std::string> values;
+        std::string value;
+        while (words >> value) values.push_back(value);
+        const std::string where = file + " line " + std::to_string(number) + ": ";
+        auto one = [&](std::string& out) {
+            if (values.size() != 1) {
+                error = where + key + " takes one value";
+                return false;
+            }
+            out = values[0];
+            return true;
+        };
+        std::string text;
+        uint64_t number64 = 0;
+        if (key == "enabled" || key == "require-accounts") {
+            if (!one(text)) return false;
+            if (text != "0" && text != "1") {
+                error = where + key + " is 0 or 1";
+                return false;
+            }
+            (key == "enabled" ? enabled : requireAccounts) = text == "1";
+        } else if (key == "payment-address") {
+            if (!one(text)) return false;
+            if (!validAddress(text)) {
+                error = where + "not a Hoosat address that can be paid";
+                return false;
+            }
+            address = text;
+        } else if (key == "htn-per-m2" || key == "round-to" || key == "binding-change") {
+            if (!one(text)) return false;
+            if (!parseHtn(text, number64) || number64 > 1000000000ull * Parcels::SompiPerHtn) {
+                error = where + key + " is an HTN amount (up to 8 decimals)";
+                return false;
+            }
+            if (key == "htn-per-m2") {
+                if (number64 == 0) {
+                    error = where + "htn-per-m2 can't be 0";
+                    return false;
+                }
+                sompiPerSquareMeter = number64;
+            } else if (key == "round-to") {
+                roundTo = number64;
+            } else {
+                if (number64 < Parcels::SompiPerHtn / 1000) {
+                    error = where + "binding-change must be at least 0.001 HTN";
+                    return false;
+                }
+                bindingChange = number64;
+            }
+        } else if (key == "radii") {
+            if (values.empty() || values.size() > Parcels::MaxTiers) {
+                error = where + "radii takes 1 to " + std::to_string(Parcels::MaxTiers) + " values";
+                return false;
+            }
+            std::vector<float> list;
+            for (const std::string& item : values) {
+                float radius = 0.0f;
+                if (!parseFloat(item, radius) || radius < Parcels::MinRadius || radius > Parcels::MaxRadius ||
+                    (!list.empty() && radius <= list.back())) {
+                    error = where + "radii are increasing meters from " + floatText(Parcels::MinRadius) + " to " + floatText(Parcels::MaxRadius);
+                    return false;
+                }
+                list.push_back(radius);
+            }
+            radii = list;
+        } else if (key == "confirmations" || key == "invoice-minutes" || key == "claim-hours") {
+            if (!one(text)) return false;
+            const uint64_t low = key == "confirmations" ? 1 : (key == "invoice-minutes" ? 5 : 1);
+            const uint64_t high = key == "confirmations" ? 1000000 : (key == "invoice-minutes" ? 1440 : 720);
+            if (!parseU64(text, number64) || number64 < low || number64 > high) {
+                error = where + key + " is a whole number from " + std::to_string(low) + " to " + std::to_string(high);
+                return false;
+            }
+            (key == "confirmations" ? confirmations : (key == "invoice-minutes" ? invoiceMinutes : claimHours)) = static_cast<uint32_t>(number64);
+        } else if (key == "api") {
+            if (!one(text)) return false;
+            if ((text.compare(0, 7, "http://") != 0 && text.compare(0, 8, "https://") != 0) || text.size() > 400) {
+                error = where + "api is an http:// or https:// address";
+                return false;
+            }
+            api = text;
+        } else if (key == "spawn-exclusion") {
+            if (!one(text)) return false;
+            float meters = 0.0f;
+            if (!parseFloat(text, meters) || meters < 0.0f || meters > 4096.0f) {
+                error = where + "spawn-exclusion is meters from 0 to 4096";
+                return false;
+            }
+            spawnExclusion = meters;
+        } else {
+            error = where + "unknown setting " + key;
+            return false;
+        }
+    }
+    for (float radius : radii) {
+        if (price(radius) == 0) {
+            error = file + ": the price of a radius " + floatText(radius) + " parcel is out of range";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
+    std::ofstream out(file, std::ios::trunc);
+    if (!out) {
+        error = "cannot write " + file;
+        return false;
+    }
+    ParcelConfig defaults;
+    out << "# TerraForge land parcels, bought with HTN (Hoosat). Players pay this address from their own wallet in the game;\n"
+           "# the server only reads the chain to see the payment. Restart the server after changing this file.\n"
+           "#\n"
+           "# 1 to sell parcels, 0 not to.\n"
+           "enabled 1\n"
+           "# Where the payments go. Don't spend what arrives here while purchases are still being checked (the server looks\n"
+           "# for the unspent payment until it is deep enough).\n"
+           "payment-address " << defaults.address << "\n"
+           "# Price per square meter of land, in HTN. A parcel's price is its area times this, rounded up to round-to HTN.\n"
+           "htn-per-m2 1000\n"
+           "round-to 1000\n"
+           "# The sizes on sale: radius in meters (1 to 6 sizes, increasing, 2 to 128). 8 16 32 cost 202,000, 805,000 and\n"
+           "# 3,217,000 HTN at 1000 HTN per square meter.\n"
+           "radii 8 16 32\n"
+           "# How deep a payment must be before the parcel is given, in DAA score (about 5 per second).\n"
+           "confirmations " << defaults.confirmations << "\n"
+           "# The Hoosat REST API the server reads (the public proxy, or your own node with the same API).\n"
+           "api " << defaults.api << "\n"
+           "# Minutes to pay an invoice, and hours a claimed payment is looked for before the purchase fails.\n"
+           "invoice-minutes " << defaults.invoiceMinutes << "\n"
+           "claim-hours " << defaults.claimHours << "\n"
+           "# No parcel within this many meters of the middle of the world (where players start and come back after dying).\n"
+           "spawn-exclusion 48\n"
+           "# HTN a payment must send back to the payer's own (linked) address: it ties the payment to the player.\n"
+           "binding-change 0.1\n"
+           "# 1: parcels only with accounts (--no-accounts lets anyone use any name, so anyone could claim as anyone).\n"
+           "require-accounts 1\n";
+    out.flush();
+    if (!out) {
+        error = "failed writing " + file;
+        return false;
+    }
+    return true;
+}
+
+// ---- ParcelLedger ------------------------------------------------------------------------------------------------------
+
+ParcelLedger::ParcelLedger(const ParcelConfig& config, const std::string& path) : config(config), path(path) {
+    std::string error;
+    if (!Htn::addressScript(config.address, paymentScript, paymentVersion, error)) {
+        this->config.enabled = false;
+    }
+}
+
+bool ParcelLedger::load(std::string& error) {
+    if (path.empty()) return true;
+    std::ifstream in(path);
+    if (!in) return true;
+    std::string line;
+    int number = 0;
+    bool header = false;
+    while (std::getline(in, line)) {
+        number++;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream words(line);
+        std::vector<std::string> v;
+        std::string word;
+        while (words >> word) v.push_back(word);
+        const std::string where = path + " line " + std::to_string(number) + ": ";
+        if (!header) {
+            if (v.size() != 2 || v[0] != "tomulo-parcels" || v[1] != "1") {
+                error = where + "not a parcels file";
+                return false;
+            }
+            header = true;
+            continue;
+        }
+        uint64_t a = 0, b = 0;
+        bool ok = false;
+        if (v[0] == "next-parcel" && v.size() == 2 && parseU64(v[1], a) && a > 0 && a < 0xffffffffull) {
+            nextParcel = static_cast<uint32_t>(a);
+            ok = true;
+        } else if (v[0] == "next-invoice" && v.size() == 2 && parseU64(v[1], a) && a > 0 && a < 0xffffffffull) {
+            nextInvoice = static_cast<uint32_t>(a);
+            ok = true;
+        } else if (v[0] == "link" && v.size() == 4 && validAddress(v[1]) && validAddress(v[2]) && validName(v[3])) {
+            links.push_back(Link{v[3], v[1], v[2]});
+            ok = true;
+        } else if (v[0] == "spent" && v.size() == 2 && validTxid(v[1])) {
+            spentIds.insert(v[1]);
+            ok = true;
+        } else if (v[0] == "parcel" && v.size() == 11) {
+            Record record;
+            uint64_t id = 0, tier = 0, activeFlag = 0, shirt = 0;
+            ok = parseU64(v[1], id) && id > 0 && id < 0xffffffffull && parseU64(v[2], tier) && tier < 256 && parseFloat(v[3], record.radius) &&
+                 record.radius >= Parcels::MinRadius && record.radius <= Parcels::MaxRadius && parseU64(v[4], activeFlag) && activeFlag <= 1 &&
+                 parseFloat(v[5], record.x) && parseFloat(v[6], record.z) && parseI64(v[7], record.granted) && parseU64(v[8], shirt) &&
+                 shirt < 256 && validTxid(v[9]) && validName(v[10]);
+            if (ok) {
+                record.id = static_cast<uint32_t>(id);
+                record.tier = static_cast<uint8_t>(tier);
+                record.active = activeFlag == 1;
+                record.shirt = static_cast<uint8_t>(shirt);
+                record.txid = v[9];
+                record.owner = v[10];
+                parcels.push_back(record);
+                spentIds.insert(record.txid);
+                nextParcel = std::max(nextParcel, record.id + 1);
+            }
+        } else if (v[0] == "claim" && v.size() == 12) {
+            Claim claim;
+            uint64_t invoiceId = 0, tier = 0, index = 0;
+            ok = parseU64(v[1], invoiceId) && invoiceId > 0 && invoiceId < 0xffffffffull && parseU64(v[2], tier) && tier < 256 &&
+                 parseFloat(v[3], claim.radius) && claim.radius >= Parcels::MinRadius && claim.radius <= Parcels::MaxRadius &&
+                 parseU64(v[4], claim.price) && claim.price > 0 && validTxid(v[5]) && parseU64(v[6], index) && index < 0xffffffffull &&
+                 parseU64(v[7], claim.amount) && claim.amount >= claim.price && parseU64(v[8], claim.floorDaa) &&
+                 parseI64(v[9], claim.created) && parseI64(v[10], claim.deadline) && validName(v[11]);
+            if (ok) {
+                claim.invoice = static_cast<uint32_t>(invoiceId);
+                claim.tier = static_cast<uint8_t>(tier);
+                claim.txid = v[5];
+                claim.index = static_cast<uint32_t>(index);
+                claim.owner = v[11];
+                claims.push_back(claim);
+                nextInvoice = std::max(nextInvoice, claim.invoice + 1);
+            }
+        }
+        (void)b;
+        if (!ok) {
+            error = where + "can't read this line";
+            return false;
+        }
+    }
+    // A claim whose payment was given meanwhile (saved together, but be safe) is done.
+    claims.erase(std::remove_if(claims.begin(), claims.end(), [&](const Claim& claim) { return spentIds.count(claim.txid) != 0; }), claims.end());
+    return true;
+}
+
+bool ParcelLedger::save(std::string& error) {
+    if (path.empty()) {
+        changed = false;
+        return true;
+    }
+    const std::string temporary = path + ".tmp";
+    {
+        std::ofstream out(temporary, std::ios::trunc);
+        if (!out) {
+            error = "cannot write " + temporary;
+            return false;
+        }
+        out << "tomulo-parcels 1\n"
+               "# Land parcels bought with HTN (see parcels.cfg). Written by the server: don't edit it while the server runs.\n"
+               "# parcel <id> <tier> <radius> <active> <x> <z> <granted> <shirt> <txid> <owner>, spent <txid> (a payment that\n"
+               "# counted), link <receive> <change> <player>, claim <invoice> <tier> <radius> <price> <txid> <output> <amount>\n"
+               "# <floor daa> <created> <deadline> <player> (a payment being checked).\n";
+        out << "next-parcel " << nextParcel << "\n";
+        out << "next-invoice " << nextInvoice << "\n";
+        for (const Link& link : links) out << "link " << link.receive << " " << link.change << " " << link.owner << "\n";
+        for (const Record& r : parcels) {
+            out << "parcel " << r.id << " " << static_cast<int>(r.tier) << " " << floatText(r.radius) << " " << (r.active ? 1 : 0) << " "
+                << floatText(r.x) << " " << floatText(r.z) << " " << r.granted << " " << static_cast<int>(r.shirt) << " " << r.txid << " "
+                << r.owner << "\n";
+        }
+        for (const std::string& id : spentIds) out << "spent " << id << "\n";
+        for (const Claim& c : claims) {
+            out << "claim " << c.invoice << " " << static_cast<int>(c.tier) << " " << floatText(c.radius) << " " << c.price << " " << c.txid
+                << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created << " " << c.deadline << " " << c.owner << "\n";
+        }
+        out.flush();
+        if (!out) {
+            error = "failed writing " + temporary;
+            return false;
+        }
+    }
+#ifdef _WIN32
+    if (!MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        error = "cannot replace " + path + " (error " + std::to_string(GetLastError()) + ")";
+        return false;
+    }
+#else
+    if (std::rename(temporary.c_str(), path.c_str()) != 0) {
+        error = "cannot replace " + path;
+        return false;
+    }
+#endif
+    changed = false;
+    return true;
+}
+
+bool ParcelLedger::link(const std::string& owner, const uint8_t challenge[32], const Net::WalletLinkMessage& message, std::string& error) {
+    if (!validName(owner)) {
+        error = "this name can't own land";
+        return false;
+    }
+    if (!Htn::verifyParcelLink(challenge, owner, message.receive, message.receiveSignature.data(), error) ||
+        !Htn::verifyParcelLink(challenge, owner, message.change, message.changeSignature.data(), error)) {
+        error = "the wallet could not be linked: " + error;
+        return false;
+    }
+    // An address belongs to one player: linking it here moves it (only its key can do that).
+    links.erase(std::remove_if(links.begin(), links.end(),
+                               [&](const Link& link) {
+                                   return link.receive == message.receive || link.change == message.change || link.receive == message.change ||
+                                          link.change == message.receive;
+                               }),
+                links.end());
+    size_t mine = 0;
+    for (const Link& link : links) mine += link.owner == owner ? 1 : 0;
+    if (mine >= MaxLinks) {
+        for (size_t i = 0; i < links.size(); i++) {
+            if (links[i].owner == owner) {
+                links.erase(links.begin() + static_cast<std::ptrdiff_t>(i));
+                break;
+            }
+        }
+    }
+    links.push_back(Link{owner, message.receive, message.change});
+    changed = true;
+    return true;
+}
+
+std::string ParcelLedger::linked(const std::string& owner) const {
+    for (size_t i = links.size(); i-- > 0;) {
+        if (links[i].owner == owner) return links[i].receive;
+    }
+    return std::string();
+}
+
+bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa, double daaAge, int64_t now, Net::ParcelInvoiceMessage& out,
+                           std::string& error) {
+    if (!config.enabled) {
+        error = "parcels are not sold on this server";
+        return false;
+    }
+    if (tier >= config.radii.size()) {
+        error = "no such parcel size";
+        return false;
+    }
+    if (linked(owner).empty()) {
+        error = "link your wallet first (unlock it)";
+        return false;
+    }
+    if (daa == 0 || daaAge > MaxDaaAge) {
+        error = "the server can't reach the Hoosat network right now. Try again in a minute";
+        return false;
+    }
+    size_t open = 0;
+    for (const Invoice& invoice : invoices) open += invoice.owner == owner && invoice.expires > now ? 1 : 0;
+    if (open >= MaxInvoices) {
+        error = "too many purchases started. Wait a little";
+        return false;
+    }
+    size_t pendingClaims = 0;
+    for (const Claim& claim : claims) pendingClaims += claim.owner == owner ? 1 : 0;
+    if (pendingClaims >= MaxPendingClaims) {
+        error = "wait until your other purchases are done";
+        return false;
+    }
+    size_t ownedCount = 0;
+    for (const Record& record : parcels) ownedCount += record.owner == owner ? 1 : 0;
+    if (ownedCount + pendingClaims >= Net::MaxOwnedParcels) {
+        error = "you own as many parcels as one player can";
+        return false;
+    }
+    Invoice invoice;
+    invoice.id = nextInvoice++;
+    if (nextInvoice == 0 || nextInvoice >= 0xfffffff0u) nextInvoice = 1;
+    invoice.owner = owner;
+    invoice.tier = tier;
+    invoice.radius = config.radii[tier];
+    invoice.price = config.price(invoice.radius);
+    invoice.floorDaa = daa > FloorMargin ? daa - FloorMargin : 0;
+    invoice.expires = now + static_cast<int64_t>(config.invoiceMinutes) * 60;
+    invoices.push_back(invoice);
+    changed = true;
+    out = Net::ParcelInvoiceMessage();
+    out.invoice = invoice.id;
+    out.tier = tier;
+    out.radius = invoice.radius;
+    out.price = invoice.price;
+    out.address = config.address;
+    out.seconds = config.invoiceMinutes * 60;
+    return true;
+}
+
+bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage& message, int64_t now, std::string& error) {
+    if (!config.enabled) {
+        error = "parcels are not sold on this server";
+        return false;
+    }
+    auto found = std::find_if(invoices.begin(), invoices.end(), [&](const Invoice& invoice) { return invoice.id == message.invoice; });
+    if (found == invoices.end() || found->owner != owner) {
+        error = "that purchase is unknown (start again)";
+        return false;
+    }
+    if (found->expires <= now) {
+        error = "that purchase ran out of time (start again)";
+        return false;
+    }
+    uint8_t id[32];
+    Htn::parcelTransactionId(message.tx, id);
+    if (std::memcmp(id, message.txid.data(), 32) != 0) {
+        error = "the payment does not match its id";
+        return false;
+    }
+    const std::string txid = Htn::hexEncode(id, 32);
+    if (spentIds.count(txid) != 0) {
+        error = "that payment was used already";
+        return false;
+    }
+    for (const Claim& claim : claims) {
+        if (claim.txid == txid) {
+            error = "that payment was claimed already";
+            return false;
+        }
+    }
+    const Invoice invoice = *found;
+    const int index = paymentOutput(message.tx, paymentScript, paymentVersion, invoice.price);
+    if (index == -2) {
+        error = "the payment pays the address more than once";
+        return false;
+    }
+    if (index < 0) {
+        error = "the payment does not pay " + Parcels::formatHtn(invoice.price) + " HTN to the parcel address";
+        return false;
+    }
+    // The binding: an output to one of this player's linked addresses.
+    bool bound = false;
+    for (const Link& link : links) {
+        if (link.owner != owner) continue;
+        for (const std::string& address : {link.receive, link.change}) {
+            std::vector<uint8_t> script;
+            uint16_t version = 0;
+            std::string scriptError;
+            if (!Htn::addressScript(address, script, version, scriptError)) continue;
+            for (const Net::ParcelTx::Output& output : message.tx.outputs) {
+                if (output.version == version && output.script == script && output.amount >= config.bindingChange) bound = true;
+            }
+        }
+    }
+    if (!bound) {
+        error = "the payment must send at least " + Parcels::formatHtn(config.bindingChange) + " HTN back to your linked wallet";
+        return false;
+    }
+    Claim claim;
+    claim.invoice = invoice.id;
+    claim.tier = invoice.tier;
+    claim.radius = invoice.radius;
+    claim.price = invoice.price;
+    claim.txid = txid;
+    claim.index = static_cast<uint32_t>(index);
+    claim.amount = message.tx.outputs[static_cast<size_t>(index)].amount;
+    claim.floorDaa = invoice.floorDaa;
+    claim.created = now;
+    claim.deadline = now + static_cast<int64_t>(config.claimHours) * 3600;
+    claim.owner = owner;
+    claims.push_back(claim);
+    invoices.erase(found);
+    changed = true;
+    return true;
+}
+
+ParcelLedger::Claim* ParcelLedger::findClaim(uint32_t invoice) {
+    for (Claim& claim : claims) {
+        if (claim.invoice == invoice) return &claim;
+    }
+    return nullptr;
+}
+
+std::vector<ParcelLedger::Check> ParcelLedger::due(double clock) {
+    std::vector<Check> list;
+    for (Claim& claim : claims) {
+        if (claim.asking || claim.nextCheck > clock) continue;
+        claim.asking = true;
+        list.push_back(Check{claim.invoice, claim.txid});
+    }
+    return list;
+}
+
+ParcelLedger::Notice ParcelLedger::notice(const Claim& claim, uint8_t state, const std::string& text) {
+    Notice notice;
+    notice.owner = claim.owner;
+    notice.status.invoice = claim.invoice;
+    notice.status.state = state;
+    notice.status.confirmations = claim.confirmations;
+    notice.status.text = text;
+    return notice;
+}
+
+void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double clock, int64_t now, std::vector<Notice>& notices) {
+    Claim* claim = findClaim(invoice);
+    if (claim == nullptr) return;
+    claim->asking = false;
+    const uint8_t before = claim->state;
+    const uint32_t beforeConfirmations = claim->confirmations;
+    if (lookup.answer == Chain::Answer::Error) {
+        // Decide nothing: ask again later, less often while it keeps failing.
+        claim->errors = std::min(claim->errors + 1, 8);
+        claim->nextCheck = clock + std::min(5.0 * std::pow(2.0, claim->errors - 1), 120.0);
+        return;
+    }
+    claim->errors = 0;
+    if (lookup.answer == Chain::Answer::Found) {
+        const Chain::Output* output = nullptr;
+        for (const Chain::Output& candidate : lookup.outputs) {
+            if (candidate.index == claim->index && candidate.amount == claim->amount) output = &candidate;
+        }
+        if (output == nullptr) {
+            // Outputs of this id pay the address, but not the claimed one: can't be (the id fixes the outputs). Look again.
+            claim->state = Net::ParcelStatusMessage::Waiting;
+            claim->nextCheck = clock + 30.0;
+        } else if (output->daa < claim->floorDaa) {
+            Claim copy = *claim;
+            notices.push_back(notice(copy, Net::ParcelStatusMessage::Failed, "that payment is older than the purchase"));
+            claims.erase(claims.begin() + (claim - claims.data()));
+            changed = true;
+            return;
+        } else {
+            const uint64_t depth = lookup.virtualDaa > output->daa ? lookup.virtualDaa - output->daa : 0;
+            claim->confirmations = static_cast<uint32_t>(std::min<uint64_t>(depth, 0xffffffffull));
+            if (depth >= config.confirmations) {
+                Claim copy = *claim;
+                claims.erase(claims.begin() + (claim - claims.data()));
+                grant(copy, now, notices);
+                return;
+            }
+            claim->state = Net::ParcelStatusMessage::Confirming;
+            claim->nextCheck = clock + 5.0;
+        }
+    } else if (lookup.answer == Chain::Answer::Mempool) {
+        claim->state = Net::ParcelStatusMessage::Seen;
+        claim->confirmations = 0;
+        claim->nextCheck = clock + 4.0;
+    } else {
+        // Not there (yet, or no more: a block that held it left the chain, or the address's owner spent it). Keep looking
+        // until the deadline.
+        claim->state = Net::ParcelStatusMessage::Waiting;
+        claim->confirmations = 0;
+        const double age = static_cast<double>(now - claim->created);
+        claim->nextCheck = clock + (age < 600.0 ? 6.0 : 60.0);
+        if (now >= claim->deadline) {
+            Claim copy = *claim;
+            notices.push_back(notice(copy, Net::ParcelStatusMessage::Failed, "the payment never arrived"));
+            claims.erase(claims.begin() + (claim - claims.data()));
+            changed = true;
+            return;
+        }
+    }
+    if (claim->state != before || claim->confirmations != beforeConfirmations) {
+        Notice update = notice(*claim, claim->state, std::string());
+        update.status.needed = config.confirmations;
+        notices.push_back(update);
+    }
+}
+
+void ParcelLedger::grant(const Claim& claim, int64_t now, std::vector<Notice>& notices) {
+    Record record;
+    record.id = nextParcel++;
+    record.tier = claim.tier;
+    record.radius = claim.radius;
+    record.granted = now;
+    record.txid = claim.txid;
+    record.owner = claim.owner;
+    parcels.push_back(record);
+    spentIds.insert(claim.txid);
+    changed = true;
+    Notice done = notice(claim, Net::ParcelStatusMessage::Granted,
+                         "a parcel of " + std::to_string(static_cast<int>(std::lround(Parcels::area(claim.radius)))) + " m2 is yours");
+    done.status.confirmations = claim.confirmations;
+    done.status.needed = config.confirmations;
+    done.granted = true;
+    notices.push_back(done);
+}
+
+void ParcelLedger::expire(int64_t now, std::vector<Notice>& notices) {
+    size_t before = invoices.size();
+    invoices.erase(std::remove_if(invoices.begin(), invoices.end(), [&](const Invoice& invoice) { return invoice.expires <= now; }), invoices.end());
+    (void)before;
+    // A claim past its deadline fails on its next "not found" answer (never while the node can't be asked).
+    (void)notices;
+}
+
+std::vector<Net::ParcelStatusMessage> ParcelLedger::pending(const std::string& owner) const {
+    std::vector<Net::ParcelStatusMessage> list;
+    for (const Claim& claim : claims) {
+        if (claim.owner != owner) continue;
+        Net::ParcelStatusMessage status;
+        status.invoice = claim.invoice;
+        status.state = claim.state;
+        status.confirmations = claim.confirmations;
+        status.needed = config.confirmations;
+        list.push_back(status);
+    }
+    return list;
+}
+
+std::vector<Net::OwnedParcel> ParcelLedger::owned(const std::string& owner) const {
+    std::vector<Net::OwnedParcel> list;
+    for (const Record& record : parcels) {
+        if (record.owner != owner || list.size() >= Net::MaxOwnedParcels) continue;
+        Net::OwnedParcel parcel;
+        parcel.id = record.id;
+        parcel.tier = record.tier;
+        parcel.radius = record.radius;
+        parcel.active = record.active;
+        parcel.x = record.x;
+        parcel.z = record.z;
+        list.push_back(parcel);
+    }
+    return list;
+}
+
+bool ParcelLedger::activate(const std::string& owner, uint32_t id, float x, float z, uint8_t shirt, const Parcels::Map& map,
+                            const std::function<bool(float, float, float)>& othersBuilt, Parcels::Parcel& made, std::string& error) {
+    Record* record = nullptr;
+    for (Record& candidate : parcels) {
+        if (candidate.id == id) record = &candidate;
+    }
+    if (record == nullptr || record->owner != owner) {
+        error = "that is not your parcel";
+        return false;
+    }
+    if (record->active) {
+        error = "that parcel is in use already";
+        return false;
+    }
+    if (!std::isfinite(x) || !std::isfinite(z)) {
+        error = "you are nowhere";
+        return false;
+    }
+    size_t activeCount = 0;
+    for (const Record& other : parcels) activeCount += other.active ? 1 : 0;
+    if (activeCount >= Parcels::MaxActive) {
+        error = "this world has no room for more parcels";
+        return false;
+    }
+    Parcels::Placement placement = Parcels::checkPlacement(map, x, z, record->radius, config.spawnExclusion);
+    if (placement == Parcels::Placement::Ok && othersBuilt && othersBuilt(x, z, record->radius)) placement = Parcels::Placement::OthersBuilt;
+    if (placement != Parcels::Placement::Ok) {
+        error = Parcels::placementText(placement);
+        return false;
+    }
+    record->active = true;
+    record->x = x;
+    record->z = z;
+    record->shirt = shirt;
+    changed = true;
+    made = Parcels::Parcel();
+    made.id = record->id;
+    made.owner = record->owner;
+    made.x = x;
+    made.z = z;
+    made.radius = record->radius;
+    made.shirt = shirt;
+    return true;
+}
+
+std::vector<Parcels::Parcel> ParcelLedger::active() const {
+    std::vector<Parcels::Parcel> list;
+    for (const Record& record : parcels) {
+        if (!record.active) continue;
+        Parcels::Parcel parcel;
+        parcel.id = record.id;
+        parcel.owner = record.owner;
+        parcel.x = record.x;
+        parcel.z = record.z;
+        parcel.radius = record.radius;
+        parcel.shirt = record.shirt;
+        list.push_back(parcel);
+    }
+    return list;
+}
+
+bool ParcelLedger::setShirt(const std::string& owner, uint8_t shirt) {
+    bool any = false;
+    for (Record& record : parcels) {
+        if (record.owner == owner && record.shirt != shirt) {
+            record.shirt = shirt;
+            any = any || record.active;
+            changed = true;
+        }
+    }
+    return any;
+}
+
+} // namespace Tomulo

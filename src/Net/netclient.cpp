@@ -362,6 +362,46 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::ParcelOffer: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.parcelOffer)) {
+                    event.type = WorldEvent::Type::ParcelOffer;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::ParcelInvoice: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.parcelInvoice)) {
+                    event.type = WorldEvent::Type::ParcelInvoice;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::ParcelStatus: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.parcelStatus)) {
+                    event.type = WorldEvent::Type::ParcelStatus;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::ParcelOwned: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.parcelOwned)) {
+                    event.type = WorldEvent::Type::ParcelOwned;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Parcels: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.parcels)) {
+                    event.type = WorldEvent::Type::Parcels;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Storage: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.storage)) {
@@ -522,6 +562,22 @@ namespace Tomulo {
         Net::DoorMessage message;
         message.door = door;
         message.open = open;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendWalletLink(const Net::WalletLinkMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendParcelBuy(uint8_t tier) {
+        Net::ParcelBuyMessage message;
+        message.tier = tier;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendParcelClaim(const Net::ParcelClaimMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendParcelActivate(uint32_t parcel) {
+        Net::ParcelActivateMessage message;
+        message.parcel = parcel;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     const std::vector<Net::ChickenEntry>& NetClient::getChickens() const {

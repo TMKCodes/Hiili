@@ -1,0 +1,189 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "Game/parcels.hpp"
+#include "Net/parcelprotocol.hpp"
+#include "htnchain.hpp"
+
+namespace Tomulo {
+    // Selling land parcels for HTN. The server never holds HTN or a key: the player's own wallet pays the payment address and
+    // the server only reads the chain.
+    //
+    // How a payment is tied to the player who claims it (so nobody can claim someone else's payment):
+    //  1. Link: the wallet signs a one-time challenge of this connection, the player's name and its receive and change
+    //     addresses with their keys (Schnorr, Htn::parcelLinkDigest). The server checks the signatures against the keys in the
+    //     addresses. From then on those addresses belong to this player here.
+    //  2. Invoice: the player picks a size; the server answers with the price and the payment address.
+    //  3. Claim, before anything is paid: the wallet builds and signs the payment but does not send it. It sends the server the
+    //     transaction id and everything the id covers (inputs' outpoints, outputs, ...). The server computes the id itself and
+    //     checks: one output pays the payment address at least the price, another pays one of the player's linked addresses
+    //     (the change, at least ParcelConfig::bindingChange), the id was never used before. Only then does the wallet send it.
+    //     The transaction id commits to the outputs, so a payment with that id can only be this transaction, and its change
+    //     goes to an address only this player's wallet has the key of: someone who sees the payment in the mempool can't claim
+    //     it (it pays none of their addresses, and the id is taken already).
+    //  4. The server looks the id up in the unspent outputs of the payment address until the output is ParcelConfig::
+    //     confirmations DAA deep, then gives the parcel and remembers the id for good (a payment counts once).
+    // The inputs can't be used to prove who paid: the API serves no transaction by id, and signature scripts are not part of the
+    // id, so a claimed input signature could not be checked against the chain.
+    struct ParcelConfig {
+        static constexpr const char* DefaultAddress = "hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu";
+        static constexpr const char* DefaultApi = "https://proxy.hoosat.net/api/v1";
+        bool enabled = true;
+        std::string address = DefaultAddress;
+        // Price per square meter and the step prices are rounded up to (sompi).
+        uint64_t sompiPerSquareMeter = 1000ull * Parcels::SompiPerHtn;
+        uint64_t roundTo = 1000ull * Parcels::SompiPerHtn;
+        // The sizes on sale (radius in meters).
+        std::vector<float> radii{8.0f, 16.0f, 32.0f};
+        // DAA score a payment must be deep (about 5 per second on Hoosat): 200 is about 40 seconds.
+        uint32_t confirmations = 200;
+        std::string api = DefaultApi;
+        // How long an invoice can be claimed (minutes), and how long a claimed payment is looked for before it fails (hours).
+        uint32_t invoiceMinutes = 60;
+        uint32_t claimHours = 24;
+        // No parcel within this many meters of the middle of the world (players start and come back there).
+        float spawnExclusion = 48.0f;
+        // Parcels only on a server with accounts: without them anyone can join under any name.
+        bool requireAccounts = true;
+        // The payment must send at least this much back to the payer's linked address (0.1 HTN, more than the dust limit).
+        uint64_t bindingChange = Parcels::SompiPerHtn / 10;
+
+        // The price of a parcel of this radius: area times the price per square meter, rounded up to roundTo.
+        uint64_t price(float radius) const;
+        // "key value" lines, # comments. A broken file is an error (the server does not start with it).
+        bool load(const std::string& path, std::string& error);
+        // A commented file with the defaults.
+        static bool writeTemplate(const std::string& path, std::string& error);
+        std::vector<Net::ParcelTierInfo> tiers() const;
+    };
+
+    class ParcelLedger {
+        public:
+            // Per player: at most this many open invoices and claims being checked.
+            static constexpr size_t MaxInvoices = 5;
+            static constexpr size_t MaxPendingClaims = 3;
+            // An invoice needs a DAA score this fresh (seconds), and the payment's block must be newer than the score minus
+            // FloorMargin.
+            static constexpr double MaxDaaAge = 90.0;
+            static constexpr uint64_t FloorMargin = 600;
+            // Linked addresses per player.
+            static constexpr size_t MaxLinks = 8;
+
+            struct Record {
+                uint32_t id = 0;
+                uint8_t tier = 0;
+                float radius = 0.0f;
+                bool active = false;
+                float x = 0.0f;
+                float z = 0.0f;
+                int64_t granted = 0;
+                std::string txid;
+                std::string owner;
+                uint8_t shirt = 0;
+            };
+            struct Claim {
+                uint32_t invoice = 0;
+                uint8_t tier = 0;
+                float radius = 0.0f;
+                uint64_t price = 0;
+                std::string txid;
+                // The output that pays the address, and its amount.
+                uint32_t index = 0;
+                uint64_t amount = 0;
+                uint64_t floorDaa = 0;
+                int64_t created = 0;
+                int64_t deadline = 0;
+                std::string owner;
+                // Not saved: Waiting, Seen or Confirming (Net::ParcelStatusMessage), confirmations, when to look next (steady
+                // clock seconds) and errors in a row.
+                uint8_t state = Net::ParcelStatusMessage::Waiting;
+                uint32_t confirmations = 0;
+                double nextCheck = 0.0;
+                int errors = 0;
+                bool asking = false;
+            };
+            // Something to tell a player (who may be offline).
+            struct Notice {
+                std::string owner;
+                Net::ParcelStatusMessage status;
+                // A parcel was given (the owned list changed).
+                bool granted = false;
+            };
+
+            ParcelLedger(const ParcelConfig& config, const std::string& path);
+            const ParcelConfig& settings() const { return config; }
+            // path empty: memory only. A missing file is fine.
+            bool load(std::string& error);
+            bool dirty() const { return changed; }
+            bool save(std::string& error);
+
+            // Step 1. challenge is the one sent to this connection.
+            bool link(const std::string& owner, const uint8_t challenge[32], const Net::WalletLinkMessage& message, std::string& error);
+            // The receive address last linked by owner (empty: none).
+            std::string linked(const std::string& owner) const;
+            // Step 2. daa: the last virtual DAA score seen, daaAge: seconds since.
+            bool invoice(const std::string& owner, uint8_t tier, uint64_t daa, double daaAge, int64_t now, Net::ParcelInvoiceMessage& out,
+                         std::string& error);
+            // Step 3.
+            bool claim(const std::string& owner, const Net::ParcelClaimMessage& message, int64_t now, std::string& error);
+            // Step 4: the claims to look up now (clock: steady seconds) ...
+            struct Check {
+                uint32_t invoice = 0;
+                std::string txid;
+            };
+            std::vector<Check> due(double clock);
+            // ... and what the chain said. Gives the parcel when the payment is deep enough.
+            void answer(uint32_t invoice, const Chain::Lookup& lookup, double clock, int64_t now, std::vector<Notice>& notices);
+            // Old invoices go, claims past their deadline fail.
+            void expire(int64_t now, std::vector<Notice>& notices);
+            // Where owner's claims stand (to tell a player who comes back).
+            std::vector<Net::ParcelStatusMessage> pending(const std::string& owner) const;
+            bool spent(const std::string& txid) const { return spentIds.count(txid) != 0; }
+            size_t claimCount() const { return claims.size(); }
+
+            std::vector<Net::OwnedParcel> owned(const std::string& owner) const;
+            // Makes a parcel active, centred at (x, z). othersBuilt(x, z, radius): something another player built is inside.
+            bool activate(const std::string& owner, uint32_t id, float x, float z, uint8_t shirt, const Parcels::Map& map,
+                          const std::function<bool(float, float, float)>& othersBuilt, Parcels::Parcel& made, std::string& error);
+            std::vector<Parcels::Parcel> active() const;
+            // The owner's shirt changed: the walls change colour. True if any parcel changed.
+            bool setShirt(const std::string& owner, uint8_t shirt);
+            const std::vector<Record>& records() const { return parcels; }
+        private:
+            struct Invoice {
+                uint32_t id = 0;
+                std::string owner;
+                uint8_t tier = 0;
+                float radius = 0.0f;
+                uint64_t price = 0;
+                uint64_t floorDaa = 0;
+                int64_t expires = 0;
+            };
+            struct Link {
+                std::string owner;
+                std::string receive;
+                std::string change;
+            };
+            ParcelConfig config;
+            std::string path;
+            std::vector<uint8_t> paymentScript;
+            uint16_t paymentVersion = 0;
+            bool changed = false;
+            uint32_t nextParcel = 1;
+            uint32_t nextInvoice = 1;
+            std::vector<Link> links;
+            std::vector<Invoice> invoices;
+            std::vector<Claim> claims;
+            std::vector<Record> parcels;
+            std::set<std::string> spentIds;
+            Claim* findClaim(uint32_t invoice);
+            void grant(const Claim& claim, int64_t now, std::vector<Notice>& notices);
+            static Notice notice(const Claim& claim, uint8_t state, const std::string& text);
+    };
+}

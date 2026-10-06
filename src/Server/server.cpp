@@ -12,6 +12,7 @@
 #include "Game/storage.hpp"
 #include "Terrain/trees.hpp"
 #include "Game/crafting.hpp"
+#include "Wallet/hash.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -23,6 +24,8 @@
 #include <random>
 #include <set>
 #include <stdexcept>
+#include <ctime>
+#include <fstream>
 
 namespace Tomulo {
     static std::atomic<bool> stopRequested{false};
@@ -46,6 +49,9 @@ namespace {
     // Seconds on the wall clock (trees grow back while the server is stopped too).
     double unixSeconds() {
         return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    }
+    double steadySeconds() {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
 }
 
@@ -126,6 +132,7 @@ namespace {
             }
             std::cout << "[server] world " << config.worldPath << ": " << world.getObjects().size() << " placed objects loaded" << std::endl;
         }
+        setupParcels();
         Net::initialize();
         simulation.setStepCallback([this](float deltaTime) { step(deltaTime); });
 
@@ -234,6 +241,7 @@ namespace {
                 saveWorld();
                 lastSaveTime = elapsed;
             }
+            updateParcels();
             if (config.duration > 0.0 && elapsed >= config.duration) {
                 std::cout << "[server] duration reached" << std::endl;
                 break;
@@ -246,6 +254,12 @@ namespace {
         shutdownClients();
         if (world.isDirty() || terrainDirty) {
             saveWorld();
+        }
+        if (ledger && ledger->dirty()) {
+            std::string parcelError;
+            if (!ledger->save(parcelError)) {
+                std::cout << "[server] saving the parcels failed: " << parcelError << std::endl;
+            }
         }
         std::cout << "[server] stopped after " << simulation.getTick() << " ticks" << std::endl;
     }
@@ -352,6 +366,24 @@ namespace {
                 }
                 sendInventory(player);
                 sendWeather(peer);
+                // The land parcels: where they are, what this player owns, and what is on sale.
+                {
+                    Net::ParcelsMessage known;
+                    known.full = true;
+                    known.parcels = parcelMap.all();
+                    send(peer, Net::encode(known), Net::ReliableChannel, true);
+                }
+                if (ledger && ledger->setShirt(player.name, player.look.shirt)) {
+                    parcelMap.set(ledger->active());
+                    broadcastParcels(parcelMap.all(), true);
+                }
+                sendOwnedParcels(player);
+                sendParcelOffer(player);
+                if (ledger) {
+                    for (const Net::ParcelStatusMessage& status : ledger->pending(player.name)) {
+                        sendParcelStatus(player, status);
+                    }
+                }
                 break;
             }
             case Net::MessageType::LookRequest: {
@@ -368,6 +400,37 @@ namespace {
                 appearance.look = message.look;
                 broadcast(Net::encode(appearance), Net::ReliableChannel, true);
                 std::cout << "[server] " << it->second.name << " made a character: " << Tomulo::Appearance::code(message.look) << std::endl;
+                // The walls of the player's parcels take the new shirt colour.
+                if (ledger && ledger->setShirt(it->second.name, message.look.shirt)) {
+                    parcelMap.set(ledger->active());
+                    broadcastParcels(parcelMap.all(), true);
+                }
+                break;
+            }
+            case Net::MessageType::WalletLink:
+            case Net::MessageType::ParcelBuy:
+            case Net::MessageType::ParcelClaim:
+            case Net::MessageType::ParcelActivate: {
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                Player& player = it->second;
+                const Net::MessageType type = static_cast<Net::MessageType>(Net::peekType(data, size));
+                if (type == Net::MessageType::WalletLink) {
+                    Net::WalletLinkMessage message;
+                    if (Net::decode(data, size, message)) handleWalletLink(player, message);
+                } else if (type == Net::MessageType::ParcelBuy) {
+                    Net::ParcelBuyMessage message;
+                    if (Net::decode(data, size, message)) handleParcelBuy(player, message);
+                } else if (type == Net::MessageType::ParcelClaim) {
+                    Net::ParcelClaimMessage message;
+                    if (Net::decode(data, size, message)) handleParcelClaim(player, message);
+                    else sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, "the payment could not be read");
+                } else {
+                    Net::ParcelActivateMessage message;
+                    if (Net::decode(data, size, message)) handleParcelActivate(player, message);
+                }
                 break;
             }
             case Net::MessageType::Input: {
@@ -796,6 +859,16 @@ namespace {
             reject(player, request.requestId, Building::Result::OutOfReach);
             return;
         }
+        // Not in someone else's parcel (an edit that only reaches into one is clipped at its edge by the terrain).
+        if (foreignParcel(player, point) != nullptr) {
+            reject(player, request.requestId, Building::Result::ParcelProtected);
+            return;
+        }
+        terrain.setEditableParcels(parcelMap.idsOf(player.name));
+        struct EditableReset {
+            Terrain::Field& field;
+            ~EditableReset() { field.setEditableParcels({}); }
+        } editableReset{terrain};
         Terrain::Edit edit;
         const char* verb = "dug";
         if (request.action == Net::TerrainRequestMessage::Dig) {
@@ -1160,6 +1233,11 @@ namespace {
         if (self == nullptr || other == nullptr || glm::distance(self->transform.position, other->transform.position) > Net::MeleeReach + 1.0f) {
             return;
         }
+        // Nobody fights in a parcel: neither the one inside nor at the one inside.
+        if (parcelMap.safe(self->transform.position.x, self->transform.position.z) || parcelMap.safe(other->transform.position.x, other->transform.position.z)) {
+            player.lastStrike = now;
+            return;
+        }
         player.lastStrike = now;
         const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon));
         target->second.hitDamage += damage;
@@ -1472,6 +1550,12 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedIngredients);
             return;
         }
+        if (const Building::Asset* asset = Building::findAsset(request.asset)) {
+            if (foreignParcel(player, request.position, 0.5f * glm::length(asset->size)) != nullptr) {
+                reject(player, request.requestId, Building::Result::ParcelProtected);
+                return;
+            }
+        }
         Building::PlacedObject placed;
         Building::Result result = world.place(scene, request.asset, request.position, request.rotation, player.name, &placed);
         if (result != Building::Result::Ok) {
@@ -1565,6 +1649,10 @@ namespace {
             reject(player, 0, Building::Result::NoDoor);
             return;
         }
+        if (foreignParcel(player, door->position) != nullptr) {
+            reject(player, 0, Building::Result::ParcelProtected);
+            return;
+        }
         if (player.digTokens < 1.0) {
             reject(player, 0, Building::Result::RateLimited);
             return;
@@ -1615,6 +1703,11 @@ namespace {
         if (chest == nullptr || !Storage::isChest(chest->asset) || self == nullptr
             || glm::distance(self->transform.position, chest->position) > Storage::ChestReach + 1.5f) {
             reject(player, 0, Building::Result::NoChest);
+            closeFor();
+            return;
+        }
+        if (foreignParcel(player, chest->position) != nullptr) {
+            reject(player, 0, Building::Result::ParcelProtected);
             closeFor();
             return;
         }
@@ -1682,6 +1775,10 @@ namespace {
         // Within reach of the trunk (the nearest point of it to the player's eyes).
         glm::vec3 eye = object->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
         glm::vec3 trunk(static_cast<float>(tree.xMm) * 0.001f, 0.0f, static_cast<float>(tree.zMm) * 0.001f);
+        if (foreignParcel(player, trunk) != nullptr) {
+            reject(player, request.requestId, Building::Result::ParcelProtected);
+            return;
+        }
         trunk.y = std::clamp(eye.y, static_cast<float>(tree.baseMm) * 0.001f, static_cast<float>(tree.baseMm + tree.trunkMm) * 0.001f);
         if (glm::distance(eye, trunk) > Terrain::Reach + 1.0f) {
             reject(player, request.requestId, Building::Result::OutOfReach);
@@ -1718,6 +1815,10 @@ namespace {
         const Building::PlacedObject* object = world.find(request.objectId);
         if (object == nullptr) {
             reject(player, request.requestId, Building::Result::NotRemovable);
+            return;
+        }
+        if (foreignParcel(player, object->position) != nullptr) {
+            reject(player, request.requestId, Building::Result::ParcelProtected);
             return;
         }
         // A chest that still holds something stays: nothing in it can be lost (take it out first).
@@ -1867,7 +1968,7 @@ namespace {
                     break;
                 }
             }
-            if (steep || !Terrain::Trees::around(terrain, x, z, 3.0f).empty()) {
+            if (steep || !Terrain::Trees::around(terrain, x, z, 3.0f).empty() || parcelMap.crowding(x, z, 4.0f) != nullptr) {
                 continue;
             }
             bool built = false;
@@ -2031,6 +2132,320 @@ namespace {
                 enet_packet_destroy(event.packet);
             } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
                 pending--;
+            }
+        }
+    }
+
+    // ---- Land parcels ----------------------------------------------------------------------------------------------------
+
+    void Server::setupParcels() {
+        terrain.setColumnParcel([this](int column, int row) { return parcelMap.columnParcel(column, row); });
+        if (config.worldPath == "none") {
+            parcelsOff = "this server keeps no world file";
+            std::cout << "[server] parcels: off (" << parcelsOff << ")" << std::endl;
+            return;
+        }
+        std::string configPath = config.parcelConfigPath;
+        if (configPath.empty()) {
+            const size_t slash = config.worldPath.find_last_of("/\\");
+            configPath = (slash == std::string::npos ? std::string() : config.worldPath.substr(0, slash + 1)) + "parcels.cfg";
+        }
+        std::string error;
+        {
+            std::ifstream probe(configPath);
+            if (!probe) {
+                if (ParcelConfig::writeTemplate(configPath, error)) {
+                    std::cout << "[server] parcels: wrote " << configPath << " with the defaults" << std::endl;
+                } else {
+                    std::cout << "[server] parcels: " << error << " (using the defaults)" << std::endl;
+                }
+            }
+        }
+        {
+            std::ifstream probe(configPath);
+            if (probe) {
+                probe.close();
+                if (!parcelConfig.load(configPath, error)) {
+                    throw std::runtime_error("Parcel settings: " + error);
+                }
+            }
+        }
+        ledger.reset(new ParcelLedger(parcelConfig, config.worldPath + ".parcels"));
+        if (!ledger->load(error)) {
+            throw std::runtime_error("Parcels file: " + error);
+        }
+        // Parcels bought before stay where they are, whatever the settings say now.
+        parcelMap.set(ledger->active());
+        if (!parcelConfig.enabled) {
+            parcelsOff = "parcels are not sold on this server";
+        } else if (!ledger->settings().enabled) {
+            parcelsOff = "the payment address in the settings can't be paid";
+        } else if (parcelConfig.requireAccounts && !config.requireAccounts) {
+            parcelsOff = "parcels need accounts (this server runs without them)";
+        }
+        if (parcelsOff.empty() || ledger->claimCount() > 0) {
+            // Payments being checked are checked to the end even when sales are off now.
+            chainWorker.reset(new Chain::Worker(Chain::makeRestBackend(parcelConfig.api)));
+        }
+        std::cout << "[server] parcels: " << (parcelsOff.empty() ? "on" : "off (" + parcelsOff + ")") << ", " << ledger->records().size()
+                  << " owned, " << parcelMap.all().size() << " active, " << ledger->claimCount() << " payment(s) being checked; "
+                  << Parcels::formatHtn(parcelConfig.sompiPerSquareMeter) << " HTN per m2 to " << parcelConfig.address << " (" << configPath
+                  << "), " << parcelConfig.confirmations << " DAA deep, chain " << parcelConfig.api << std::endl;
+    }
+
+    Server::Player* Server::findPlayerByName(const std::string& name) {
+        for (auto& entry : players) {
+            if (!entry.second.bot && entry.second.name == name) {
+                return &entry.second;
+            }
+        }
+        return nullptr;
+    }
+
+    const Parcels::Parcel* Server::foreignParcel(const Player& player, const glm::vec3& point, float reach) const {
+        if (parcelMap.empty()) {
+            return nullptr;
+        }
+        return reach > 0.0f ? parcelMap.foreignTouching(player.name, point.x, point.z, reach) : parcelMap.foreignAt(player.name, point.x, point.z);
+    }
+
+    void Server::sendParcelOffer(Player& player) {
+        if (player.peer == nullptr) {
+            return;
+        }
+        Net::ParcelOfferMessage offer;
+        offer.enabled = ledger != nullptr && parcelsOff.empty();
+        offer.reason = parcelsOff;
+        if (ledger) {
+            Htn::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
+            offer.address = parcelConfig.address;
+            offer.sompiPerSquareMeter = parcelConfig.sompiPerSquareMeter;
+            offer.confirmations = parcelConfig.confirmations;
+            offer.bindingChange = parcelConfig.bindingChange;
+            offer.linked = ledger->linked(player.name);
+            offer.challenge = player.parcelChallenge;
+            offer.tiers = parcelConfig.tiers();
+        }
+        send(player.peer, Net::encode(offer), Net::ReliableChannel, true);
+    }
+
+    void Server::sendOwnedParcels(const Player& player) {
+        if (player.peer == nullptr || !ledger) {
+            return;
+        }
+        Net::ParcelOwnedMessage owned;
+        owned.parcels = ledger->owned(player.name);
+        send(player.peer, Net::encode(owned), Net::ReliableChannel, true);
+    }
+
+    void Server::sendParcelStatus(const Player& player, const Net::ParcelStatusMessage& status) {
+        if (player.peer != nullptr) {
+            send(player.peer, Net::encode(status), Net::ReliableChannel, true);
+        }
+    }
+
+    void Server::sendParcelStatus(const Player& player, uint8_t state, const std::string& text, uint32_t invoice) {
+        Net::ParcelStatusMessage status;
+        status.invoice = invoice;
+        status.state = state;
+        status.text = text;
+        status.needed = parcelConfig.confirmations;
+        sendParcelStatus(player, status);
+    }
+
+    void Server::broadcastParcels(const std::vector<Parcels::Parcel>& changed, bool full) {
+        Net::ParcelsMessage message;
+        message.full = full;
+        message.parcels = changed;
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+
+    bool Server::parcelRequestAllowed(Player& player) {
+        const double now = steadySeconds();
+        if (now - player.lastParcelRequest < 1.0) {
+            return false;
+        }
+        player.lastParcelRequest = now;
+        return true;
+    }
+
+    void Server::handleWalletLink(Player& player, const Net::WalletLinkMessage& message) {
+        if (!ledger || !parcelsOff.empty()) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff);
+            return;
+        }
+        if (!parcelRequestAllowed(player)) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, "too fast, try again");
+            return;
+        }
+        std::string error;
+        const bool linked = ledger->link(player.name, player.parcelChallenge.data(), message, error);
+        // A challenge is good for one try.
+        Htn::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
+        if (!linked) {
+            std::cout << "[server] " << player.name << " could not link a wallet: " << error << std::endl;
+            sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, error);
+            sendParcelOffer(player);
+            return;
+        }
+        std::cout << "[server] " << player.name << " linked wallet " << message.receive << " (change " << message.change << ")" << std::endl;
+        sendParcelStatus(player, Net::ParcelStatusMessage::Linked, message.receive);
+        // A fresh challenge for linking again (another wallet, or after a restart of ours).
+        sendParcelOffer(player);
+    }
+
+    void Server::handleParcelBuy(Player& player, const Net::ParcelBuyMessage& message) {
+        auto refuse = [&](const std::string& why) {
+            Net::ParcelInvoiceMessage none;
+            send(player.peer, Net::encode(none), Net::ReliableChannel, true);
+            sendParcelStatus(player, Net::ParcelStatusMessage::BuyRefused, why);
+        };
+        if (!ledger || !parcelsOff.empty()) {
+            refuse(parcelsOff.empty() ? "parcels are not sold here" : parcelsOff);
+            return;
+        }
+        if (!parcelRequestAllowed(player)) {
+            refuse("too fast, try again");
+            return;
+        }
+        const double clock = steadySeconds();
+        Net::ParcelInvoiceMessage invoice;
+        std::string error;
+        if (!ledger->invoice(player.name, message.tier, chainDaa, clock - chainDaaAt, static_cast<int64_t>(std::time(nullptr)), invoice, error)) {
+            std::cout << "[server] " << player.name << " can't buy a parcel: " << error << std::endl;
+            refuse(error);
+            return;
+        }
+        std::cout << "[server] " << player.name << " started buying a radius " << invoice.radius << " parcel for " << Parcels::formatHtn(invoice.price)
+                  << " HTN (invoice " << invoice.invoice << ")" << std::endl;
+        send(player.peer, Net::encode(invoice), Net::ReliableChannel, true);
+    }
+
+    void Server::handleParcelClaim(Player& player, const Net::ParcelClaimMessage& message) {
+        if (!ledger || !parcelsOff.empty()) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff, message.invoice);
+            return;
+        }
+        std::string error;
+        if (!ledger->claim(player.name, message, static_cast<int64_t>(std::time(nullptr)), error)) {
+            std::cout << "[server] " << player.name << "'s payment for invoice " << message.invoice << " refused: " << error << std::endl;
+            sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, error, message.invoice);
+            return;
+        }
+        std::cout << "[server] " << player.name << " claims payment " << Htn::hexEncode(message.txid.data(), 32) << " for invoice " << message.invoice
+                  << ": accepted, the wallet sends it now" << std::endl;
+        sendParcelStatus(player, Net::ParcelStatusMessage::Waiting, "accepted", message.invoice);
+        std::string saveError;
+        if (!ledger->save(saveError)) {
+            std::cout << "[server] saving the parcels failed: " << saveError << std::endl;
+        }
+    }
+
+    void Server::handleParcelActivate(Player& player, const Net::ParcelActivateMessage& message) {
+        if (!ledger) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::ActivateRefused, "there are no parcels here");
+            return;
+        }
+        if (!parcelRequestAllowed(player)) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::ActivateRefused, "too fast, try again");
+            return;
+        }
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (self == nullptr || player.health <= 0.0f) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::ActivateRefused, "not now");
+            return;
+        }
+        const float x = self->transform.position.x;
+        const float z = self->transform.position.z;
+        const std::string name = player.name;
+        auto othersBuilt = [this, &name](float cx, float cz, float radius) {
+            for (const auto& entry : world.getObjects()) {
+                const float dx = entry.second.position.x - cx;
+                const float dz = entry.second.position.z - cz;
+                const float reach = radius + Parcels::Gap;
+                if (entry.second.owner != name && dx * dx + dz * dz < reach * reach) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        Parcels::Parcel made;
+        std::string error;
+        if (!ledger->activate(player.name, message.parcel, x, z, player.look.shirt, parcelMap, othersBuilt, made, error)) {
+            std::cout << "[server] " << player.name << " can't activate parcel " << message.parcel << " at (" << x << ", " << z << "): " << error << std::endl;
+            sendParcelStatus(player, Net::ParcelStatusMessage::ActivateRefused, error);
+            return;
+        }
+        std::string saveError;
+        if (!ledger->save(saveError)) {
+            std::cout << "[server] saving the parcels failed: " << saveError << std::endl;
+        }
+        parcelMap.put(made);
+        broadcastParcels({made}, false);
+        sendOwnedParcels(player);
+        sendParcelStatus(player, Net::ParcelStatusMessage::Activated, "your parcel is here now");
+        std::cout << "[server] " << player.name << " activated parcel " << made.id << " (radius " << made.radius << ") at (" << x << ", " << z << ")" << std::endl;
+    }
+
+    void Server::updateParcels() {
+        if (!ledger || !chainWorker) {
+            return;
+        }
+        const double clock = steadySeconds();
+        const int64_t now = static_cast<int64_t>(std::time(nullptr));
+        std::vector<ParcelLedger::Notice> notices;
+        for (const Chain::Worker::Result& result : chainWorker->poll()) {
+            if (result.lookup.virtualDaa != 0 && result.lookup.virtualDaa >= chainDaa) {
+                chainDaa = result.lookup.virtualDaa;
+                chainDaaAt = clock;
+            } else if (result.job.tag == 0 && !result.lookup.error.empty()) {
+                std::cout << "[server] parcels: the chain did not answer: " << result.lookup.error << std::endl;
+            }
+            if (result.job.tag != 0) {
+                if (result.lookup.answer == Chain::Answer::Error) {
+                    std::cout << "[server] parcels: checking payment " << result.job.txid << " failed (" << result.lookup.error << "), trying again later" << std::endl;
+                }
+                ledger->answer(result.job.tag, result.lookup, clock, now, notices);
+            }
+        }
+        // The DAA score (for invoices) while someone is here or payments are being checked.
+        bool anyone = ledger->claimCount() > 0;
+        for (const auto& entry : players) {
+            anyone = anyone || !entry.second.bot;
+        }
+        if (anyone && clock >= nextDaaAsk) {
+            nextDaaAsk = clock + 20.0;
+            chainWorker->ask(Chain::Worker::Job{0, std::string(), std::string()});
+        }
+        for (const ParcelLedger::Check& check : ledger->due(clock)) {
+            if (!chainWorker->ask(Chain::Worker::Job{check.invoice, check.txid, parcelConfig.address})) {
+                Chain::Lookup busy;
+                busy.error = "busy";
+                ledger->answer(check.invoice, busy, clock, now, notices);
+            }
+        }
+        if (clock >= nextParcelExpire) {
+            nextParcelExpire = clock + 5.0;
+            ledger->expire(now, notices);
+        }
+        for (const ParcelLedger::Notice& notice : notices) {
+            Player* owner = findPlayerByName(notice.owner);
+            if (notice.status.state == Net::ParcelStatusMessage::Granted) {
+                std::cout << "[server] parcels: " << notice.owner << " was given a parcel (invoice " << notice.status.invoice << ")" << std::endl;
+            } else if (notice.status.state == Net::ParcelStatusMessage::Failed) {
+                std::cout << "[server] parcels: " << notice.owner << "'s purchase " << notice.status.invoice << " failed: " << notice.status.text << std::endl;
+            }
+            if (owner != nullptr) {
+                sendParcelStatus(*owner, notice.status);
+                if (notice.granted) {
+                    sendOwnedParcels(*owner);
+                }
+            }
+        }
+        if (ledger->dirty()) {
+            std::string error;
+            if (!ledger->save(error)) {
+                std::cout << "[server] saving the parcels failed: " << error << std::endl;
             }
         }
     }

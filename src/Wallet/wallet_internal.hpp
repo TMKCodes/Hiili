@@ -3,6 +3,7 @@
 // Inside the client only. The game never sees a key, and these types stay out of the public header.
 
 #include "hash.hpp"
+#include "Net/parcelprotocol.hpp"
 
 #include <cstdint>
 #include <string>
@@ -96,6 +97,14 @@ bool addressScript(const std::string& address, std::vector<uint8_t>& script, uin
 bool signPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa,
                  const std::string& toAddress, bool sendAll, uint64_t amountSompi,
                  SignedTransaction& signedTx, std::string& error);
+
+// A parcel payment (Server/parcelledger.hpp): exactly amountSompi to toAddress, and at least minChange back to our change
+// address (m/1/1, linked to the player). parts is what the transaction id covers, for the server's claim.
+bool signParcelPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa, const std::string& toAddress,
+                       uint64_t amountSompi, uint64_t minChange, SignedTransaction& signedTx, Net::ParcelTx& parts, std::string& error);
+// Signs the server's link challenge with the receive (m/0/1) and change (m/1/1) keys (see parcelLinkDigest).
+bool signParcelLink(const ExtendedKey& account, const uint8_t challenge[32], const std::string& playerName, std::string& receive,
+                    std::string& change, uint8_t receiveSignature[64], uint8_t changeSignature[64], std::string& error);
 
 // The abandon-mnemonic vector used to check this port against htnwallet.
 bool referenceVector(std::string& xpub, std::string& receive, std::string& change, std::string& receiveScript,

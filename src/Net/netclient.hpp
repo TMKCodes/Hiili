@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "protocol.hpp"
+#include "parcelprotocol.hpp"
 
 struct _ENetHost;
 struct _ENetPeer;
@@ -34,7 +35,8 @@ namespace Tomulo {
 
             // World edits from the server, in the order they happened.
             struct WorldEvent {
-                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door };
+                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
+                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -49,6 +51,12 @@ namespace Tomulo {
                 // What the chest we have open holds (chest 0: it closed).
                 Net::StorageMessage storage;
                 Net::DoorMessage door;
+                // Land parcels (Net/parcelprotocol.hpp).
+                Net::ParcelOfferMessage parcelOffer;
+                Net::ParcelInvoiceMessage parcelInvoice;
+                Net::ParcelStatusMessage parcelStatus;
+                Net::ParcelOwnedMessage parcelOwned;
+                Net::ParcelsMessage parcels;
                 Tomulo::Terrain::Inventory inventory;
                 // Size of the TerrainEdit packet.
                 size_t bytes = 0;
@@ -93,6 +101,12 @@ namespace Tomulo {
             void sendStorage(uint8_t action, uint32_t chest, bool toChest = false, uint8_t kind = 0, uint32_t items = 0);
             // Asks the server to open or close a door (Net::DoorMessage); answered with a Door event to everyone, or Rejected.
             void sendDoor(uint32_t door, bool open);
+            // Land parcels (see Net/parcelprotocol.hpp): link our wallet, start buying a size, claim a signed (not yet sent)
+            // payment, activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
+            void sendWalletLink(const Net::WalletLinkMessage& message);
+            void sendParcelBuy(uint8_t tier);
+            void sendParcelClaim(const Net::ParcelClaimMessage& message);
+            void sendParcelActivate(uint32_t parcel);
             // The chickens near us, as of the latest Chickens message (replaced as a whole each time).
             const std::vector<Net::ChickenEntry>& getChickens() const;
             // Tells the server what our hand holds (Items::Kind), which it shows to everyone.

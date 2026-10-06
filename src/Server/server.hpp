@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -13,7 +15,9 @@
 #include "Game/building.hpp"
 #include "Game/chickens.hpp"
 #include "accounts.hpp"
+#include "parcelledger.hpp"
 #include "Net/protocol.hpp"
+#include "Net/parcelprotocol.hpp"
 #include "Terrain/terrain.hpp"
 
 struct _ENetHost;
@@ -49,6 +53,9 @@ namespace Tomulo {
         // --no-accounts lets anyone join under any name (for tests and a trusted network).
         bool requireAccounts = true;
         std::string accountsPath = "accounts.txt";
+        // Land parcels sold for HTN (Server/parcelledger.hpp): the settings file, empty = parcels.cfg next to the world file
+        // (written with the defaults if it is missing). What was bought is kept next to the world (<world>.parcels).
+        std::string parcelConfigPath;
     };
 
     // Headless authoritative server: runs the shared world simulation, applies player input,
@@ -127,6 +134,10 @@ namespace Tomulo {
                 int sentHealth = 255;
                 // The storage chest this player has open (object id), 0 for none.
                 uint32_t openChest = 0;
+                // Parcels: the one-time challenge this connection's wallet signs to link itself, the last parcel request
+                // (steady clock seconds) and the parcel the player stands in (for the log).
+                std::array<uint8_t, 32> parcelChallenge{};
+                double lastParcelRequest = -1.0e9;
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
@@ -239,5 +250,35 @@ namespace Tomulo {
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             void broadcast(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             void shutdownClients();
+
+            // Land parcels (Game/parcels.hpp, Server/parcelledger.hpp).
+            ParcelConfig parcelConfig;
+            std::unique_ptr<ParcelLedger> ledger;
+            std::unique_ptr<Chain::Worker> chainWorker;
+            Parcels::Map parcelMap;
+            // Why parcels are not sold here (empty: they are).
+            std::string parcelsOff;
+            // The last virtual DAA score the chain told, and when (steady seconds).
+            uint64_t chainDaa = 0;
+            double chainDaaAt = -1.0e9;
+            double nextDaaAsk = 0.0;
+            double nextParcelExpire = 0.0;
+            void setupParcels();
+            void sendParcelOffer(Player& player);
+            void sendOwnedParcels(const Player& player);
+            void sendParcelStatus(const Player& player, const Net::ParcelStatusMessage& status);
+            void sendParcelStatus(const Player& player, uint8_t state, const std::string& text, uint32_t invoice = 0);
+            void broadcastParcels(const std::vector<Parcels::Parcel>& changed, bool full);
+            // Parcel requests at most once a second per player.
+            bool parcelRequestAllowed(Player& player);
+            void handleWalletLink(Player& player, const Net::WalletLinkMessage& message);
+            void handleParcelBuy(Player& player, const Net::ParcelBuyMessage& message);
+            void handleParcelClaim(Player& player, const Net::ParcelClaimMessage& message);
+            void handleParcelActivate(Player& player, const Net::ParcelActivateMessage& message);
+            // Chain answers in, questions out, players told; called from the main loop.
+            void updateParcels();
+            Player* findPlayerByName(const std::string& name);
+            // The parcel of someone other than the player that a point (with some reach) is in, or null.
+            const Parcels::Parcel* foreignParcel(const Player& player, const glm::vec3& point, float reach = 0.0f) const;
     };
 }

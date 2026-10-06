@@ -10,7 +10,8 @@
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
 //          --snapshot-interval N (ticks, default automatic), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
-//          terrain goes next to it, e.g. world.terrain), --max-objects N, --seed N (terrain of a new world)
+//          terrain goes next to it, e.g. world.terrain), --max-objects N, --seed N (terrain of a new world),
+//          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file)
 static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ServerConfig config;
     for (int i = 1; i < argc; i++) {
@@ -47,6 +48,8 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             config.accountsPath = argv[++i];
         } else if (arg == "--no-accounts") {
             config.requireAccounts = false;
+        } else if (arg == "--parcel-config" && hasValue) {
+            config.parcelConfigPath = argv[++i];
         } else if (arg == "--fixed-spawn") {
             config.randomSpawn = false;
         } else if (arg == "--seed" && hasValue) {
@@ -54,7 +57,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             if (seed < 1 || seed > 4294967295LL) throw std::invalid_argument("--seed must be 1-4294967295");
             config.terrainSeed = static_cast<uint32_t>(seed);
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH)");
         }
     }
     return config;

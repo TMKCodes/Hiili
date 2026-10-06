@@ -58,6 +58,9 @@ namespace Tomulo {
             u8(static_cast<uint8_t>(length));
             bytes.insert(bytes.end(), value.begin(), value.begin() + static_cast<std::ptrdiff_t>(length));
         }
+        void Writer::raw(const uint8_t* data, size_t count) {
+            bytes.insert(bytes.end(), data, data + count);
+        }
         void Writer::vec3(const glm::vec3& value) {
             f32(value.x);
             f32(value.y);
@@ -121,6 +124,15 @@ namespace Tomulo {
             std::string value(reinterpret_cast<const char*>(data + position), length);
             position += length;
             return value;
+        }
+        bool Reader::raw(uint8_t* bytes, size_t count) {
+            if (!take(count)) {
+                std::memset(bytes, 0, count);
+                return false;
+            }
+            std::memcpy(bytes, data + position, count);
+            position += count;
+            return true;
         }
         glm::vec3 Reader::vec3() {
             float x = f32();

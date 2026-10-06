@@ -412,6 +412,16 @@ namespace Tomulo {
                 void blockVoxel(VoxelIndex index, int delta);
                 bool voxelBlocked(VoxelIndex index) const;
                 size_t blockedVoxelCount() const;
+                // Bought land (Game/parcels.hpp): the parcel a column lies in (0: nobody's), told by whoever knows the parcels;
+                // none by default. dig() and place() change only the columns outside every parcel and those in the parcels
+                // setEditableParcels names (the digger's own): an edit that reaches into someone else's parcel is clipped there
+                // (nothing taken or paid for those voxels). Running water never moves into a parcel from a column outside it, and
+                // slumping ground never crosses a parcel's edge either way (digging next to a parcel can't wear it away).
+                void setColumnParcel(std::function<uint32_t(int x, int z)> parcelOf);
+                void setEditableParcels(const std::vector<uint32_t>& ids);
+                // The parcel of a column (0 if none), and may the next dig or place change it.
+                uint32_t columnParcel(int x, int z) const;
+                bool columnEditable(int x, int z) const;
 
                 static bool inside(int x, int y, int z);
                 static VoxelIndex index(int x, int y, int z);
@@ -500,6 +510,11 @@ namespace Tomulo {
                 std::unordered_map<uint64_t, std::vector<uint64_t>> felledCells;
                 double treeClock = 0.0;
                 std::function<bool(int32_t, int32_t)> treeBlocker;
+                std::function<uint32_t(int, int)> parcelOfColumn;
+                std::vector<uint32_t> editableParcels;
+                // May ground or water move from one column to a neighbouring one: not into a parcel from outside it, and with
+                // bothWays not out of one either.
+                bool mayMoveInto(int fromX, int fromZ, int toX, int toZ, bool bothWays = false) const;
                 std::unordered_map<VoxelIndex, uint32_t> blockedVoxels;
                 void addFelled(uint64_t key, double at);
                 std::deque<uint32_t> markedColumns;

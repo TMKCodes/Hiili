@@ -64,6 +64,8 @@ namespace Tomulo {
     //                                                and to a newcomer for every open door)
     //                                                (sent to everyone who has that chest open whenever it changes)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
+    //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
+    //                  land parcels bought with HTN, see Net/parcelprotocol.hpp
     //
     // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
     // Unreliable messages use ENet's sequenced delivery: late packets are dropped, never reordered.
@@ -79,7 +81,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 39;
+        constexpr uint16_t ProtocolVersion = 40;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -132,7 +134,17 @@ namespace Tomulo {
             CraftRequest = 31,
             StorageRequest = 32,
             Storage = 33,
-            Door = 34
+            Door = 34,
+            // Land parcels bought with HTN (Net/parcelprotocol.hpp).
+            ParcelOffer = 35,
+            WalletLink = 36,
+            ParcelBuy = 37,
+            ParcelInvoice = 38,
+            ParcelClaim = 39,
+            ParcelStatus = 40,
+            ParcelOwned = 41,
+            ParcelActivate = 42,
+            Parcels = 43
         };
 
         // Sent as ENet disconnect data.
@@ -442,6 +454,8 @@ namespace Tomulo {
                 void u64(uint64_t value);
                 void f32(float value);
                 void str(const std::string& value);
+                // Bytes as they are (fixed length fields: hashes, keys, signatures).
+                void raw(const uint8_t* bytes, size_t count);
                 void vec3(const glm::vec3& value);
                 void transform(const Tomulo::Transform& value);
                 const std::vector<uint8_t>& data() const;
@@ -460,6 +474,8 @@ namespace Tomulo {
                 uint64_t u64();
                 float f32();
                 std::string str();
+                // count bytes as they are; false (and zeros) past the end.
+                bool raw(uint8_t* bytes, size_t count);
                 glm::vec3 vec3();
                 Tomulo::Transform transform();
                 bool ok() const;

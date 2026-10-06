@@ -290,6 +290,7 @@ namespace Tomulo {
                 case Result::NoChest: return "no chest open within reach";
                 case Result::NoDoor: return "no door within reach";
                 case Result::DoorBlocked: return "someone is in the doorway";
+                case Result::ParcelProtected: return "that is someone else's parcel";
                 case Result::RateLimited: return "too fast, slow down";
                 case Result::NotRemovable: return "that object can't be removed";
                 case Result::BadRequest: return "bad request";
