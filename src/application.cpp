@@ -23,6 +23,8 @@ namespace Tomulo {
     static const char* FullBucketModel = "primitive:bucket_full";
     // The carried-wood counter on the HUD (the others show Terrain::Material numbers).
     static const uint8_t WoodCounter = 200;
+    // The material of every player: white, the parts are tinted with the colours of the character (see Primitives::playerPart).
+    static const char* PlayerMaterial = "textures/player_base.png";
     static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
     static const char* SkyModel = "primitive:sky";
     static const char* SkyMaterial = "textures/sky.png";
@@ -251,9 +253,17 @@ namespace Tomulo {
         }
         for (int part = 0; part < 4; part++) {
             // One mesh per kind of part, shared by the arms and by the legs.
+            // A part is named "primitive:player_head#<look code>": the character it is made for.
             const std::string partName = PlayerPartModels[part == 3 ? 4 : part];
-            if (name == partName) {
-                Tomulo::Primitives::playerPart(static_cast<Tomulo::Primitives::PlayerPart>(part == 3 ? 3 : part), vertices, indices);
+            if (name.compare(0, partName.size(), partName) == 0 && (name.size() == partName.size() || name[partName.size()] == '#')) {
+                Tomulo::Appearance::Look look = Tomulo::Appearance::defaultLook(0);
+                if (name.size() > partName.size() + 1) {
+                    look = Tomulo::Appearance::unpack(static_cast<uint32_t>(std::strtoul(name.c_str() + partName.size() + 1, nullptr, 16)));
+                    if (!Tomulo::Appearance::valid(look)) {
+                        look = Tomulo::Appearance::defaultLook(0);
+                    }
+                }
+                Tomulo::Primitives::playerPart(static_cast<Tomulo::Primitives::PlayerPart>(part == 3 ? 3 : part), look, vertices, indices);
                 return assets->createModel(name, vertices, indices);
             }
         }
@@ -600,7 +610,7 @@ namespace Tomulo {
             if (found == netObjects.end()) {
                 Tomulo::GameObject& added = scene->addObject("player:" + entity.name, nullptr, nullptr, entity.spawnTransform);
                 added.modelName = Tomulo::World::PlayerModel;
-                added.materialName = Tomulo::World::playerMaterial(entity.colorIndex);
+                added.materialName = PlayerMaterial;
                 bindRenderResources(added);
                 netObjects[entity.id] = added.id;
                 object = &added;
@@ -659,15 +669,31 @@ namespace Tomulo {
                 continue;
             }
             PlayerRig& rig = rigs[entry.first];
+            // The character: what the player made (it can change while playing).
+            std::string lookCode = Tomulo::Appearance::code(Tomulo::Appearance::defaultLook(0));
+            {
+                const auto& entities = net->getEntities();
+                auto entity = entities.find(entry.first);
+                if (entity != entities.end()) {
+                    lookCode = Tomulo::Appearance::code(entity->second.look);
+                }
+            }
             if (rig.parts[0] == nullptr) {
                 for (int i = 0; i < 6; i++) {
                     Tomulo::GameObject& part = scene->addObject("rig", nullptr, nullptr);
-                    part.modelName = PlayerPartModels[i];
-                    part.materialName = root->materialName;
+                    part.modelName = std::string(PlayerPartModels[i]) + "#" + lookCode;
+                    part.materialName = PlayerMaterial;
                     part.solid = false;
                     bindRenderResources(part);
                     rig.parts[i] = &part;
                 }
+                rig.lookCode = lookCode;
+            } else if (rig.lookCode != lookCode) {
+                for (int i = 0; i < 6; i++) {
+                    rig.parts[i]->modelName = std::string(PlayerPartModels[i]) + "#" + lookCode;
+                    rig.parts[i]->model = resolveModel(rig.parts[i]->modelName);
+                }
+                rig.lookCode = lookCode;
             }
             const bool own = entry.first == ownId;
             if (!own && rig.nameGlyphs.empty()) {

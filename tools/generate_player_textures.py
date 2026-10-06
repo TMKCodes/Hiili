@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Generate original player textures for the Tomulo engine (CC0).
 
+textures/player_base.png  the same atlas in white, for the characters players make (Appearance::Look): the body
+parts are tinted with the chosen colours (vertex colours, Primitives::playerPart), so the skin, the clothes and the
+hair are white here and only the details (eyes, brows, mouth, the weave) are drawn.
+
 textures/player_0.png .. player_3.png  128x128 atlases of 4 x 4 cells (32 px), one per player color
 (the shirt: red, blue, yellow, purple; each also has its own hair). The server assigns each connected
 player a color slot. The body parts (Primitives::playerPart) sample the middle of a cell, except the
@@ -86,6 +90,53 @@ def face(hair):
     return px
 
 
+def face_base():
+    """The face in white skin: the head box is tinted with the skin tone."""
+    px = []
+    for y in range(CELL):
+        row = []
+        for x in range(CELL):
+            shade = 1.0 - 0.10 * y / CELL
+            color = (255 * shade, 255 * shade, 255 * shade)
+            if y in (11, 12) and (6 <= x <= 12 or 19 <= x <= 25):
+                color = (92, 80, 76)
+            for ex in (7, 20):
+                if 14 <= y <= 18 and ex <= x <= ex + 5:
+                    color = (248, 248, 244)
+                    if ex + 2 <= x <= ex + 4 and 15 <= y <= 18:
+                        color = (46, 78, 120) if y < 18 else (20, 20, 26)
+                    if ex + 3 <= x <= ex + 4 and 16 <= y <= 17:
+                        color = (18, 18, 22)
+                if y == 13 and ex <= x <= ex + 5:
+                    color = (160, 150, 146)
+            if y == 24 and 11 <= x <= 20:
+                color = (190, 98, 94)
+            if y == 23 and (10 == x or x == 21):
+                color = (190, 98, 94)
+            if y == 25 and 13 <= x <= 18:
+                color = (225, 140, 130)
+            row.append((clamp(color[0]), clamp(color[1]), clamp(color[2])))
+        px.append(row)
+    return px
+
+
+def player_base():
+    size = CELL * 4
+    white = (255, 255, 255)
+    cells = {(0, 0): face_base()}
+    for cell in [(1, 0), (2, 0), (3, 0), (0, 1), (1, 1), (2, 1), (3, 1), (0, 2)]:
+        cells[cell] = flat(white, 0.06)
+    gray = flat((255, 255, 255), 0.0)
+    px = []
+    for y in range(size):
+        row = []
+        for cx in range(4):
+            cell = cells.get((cx, y // CELL), gray)
+            row.extend(cell[y % CELL])
+        px.append(row)
+    return px
+
+
 def scale(color, k):
     return tuple(c * k for c in color)
 
@@ -117,6 +168,9 @@ def player(shirt, hair):
 def main():
     out = os.path.join(ROOT, "textures")
     os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, "player_base.png")
+    write_png(path, player_base())
+    print("wrote", path)
     for i, (shirt, hair) in enumerate(zip(SHIRTS, HAIRS)):
         path = os.path.join(out, "player_%d.png" % i)
         write_png(path, player(shirt, hair))

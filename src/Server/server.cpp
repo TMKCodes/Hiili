@@ -308,6 +308,7 @@ namespace {
                 welcome.tickRate = static_cast<float>(simulation.getTickRate());
                 welcome.snapshotInterval = config.snapshotInterval;
                 welcome.terrainSeed = terrain.getSeed();
+                welcome.hasLook = world.hasLook(playerName);
                 send(peer, Net::encode(welcome), Net::ReliableChannel, true);
                 // Then the world as it is now: everything players placed (the static part every
                 // client builds itself), how the terrain differs from what the seed generates ...
@@ -322,6 +323,22 @@ namespace {
                 }
                 sendInventory(player);
                 sendWeather(peer);
+                break;
+            }
+            case Net::MessageType::LookRequest: {
+                Net::LookRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                // The character the player made: kept with the player, and shown to everyone.
+                it->second.look = message.look;
+                world.setLook(it->second.name, message.look);
+                Net::AppearanceMessage appearance;
+                appearance.id = it->second.id;
+                appearance.look = message.look;
+                broadcast(Net::encode(appearance), Net::ReliableChannel, true);
+                std::cout << "[server] " << it->second.name << " made a character: " << Tomulo::Appearance::code(message.look) << std::endl;
                 break;
             }
             case Net::MessageType::Input: {
@@ -447,6 +464,7 @@ namespace {
         player.id = object.id;
         player.name = name;
         player.colorIndex = color;
+        player.look = !bot && world.hasLook(name) ? world.getLook(name) : Tomulo::Appearance::defaultLook(color);
         player.spawnSlot = slot;
         player.peer = peer;
         player.bot = bot;
@@ -479,7 +497,7 @@ namespace {
     Net::SpawnMessage Server::spawnMessage(const Player& player) {
         Net::SpawnMessage message;
         message.id = player.id;
-        message.colorIndex = static_cast<uint8_t>(player.colorIndex);
+        message.look = player.look;
         message.name = player.name;
         Tomulo::GameObject* object = scene.findById(player.id);
         if (object != nullptr) {

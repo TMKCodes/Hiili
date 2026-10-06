@@ -3,6 +3,7 @@
 #include <vector>
 #include <cstdint>
 
+#include "Game/appearance.hpp"
 #include "vertexbuffer.hpp"
 
 namespace Tomulo {
@@ -30,7 +31,8 @@ namespace Tomulo {
             // units) and the vertex color tints the texture.
             static void coloredBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, float spread, glm::vec3 tint);
             enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3 };
-            static void playerPart(PlayerPart part, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // One body part of a player with this look (textures/player_base.png tinted with its colours).
+            static void playerPart(PlayerPart part, const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Unit sphere seen from the inside (the sky): UVs are equirectangular for textures/sky.png
             // (u = azimuth from +X towards +Z, v from the zenith down), no normals so it is unlit.
             static void skyDome(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

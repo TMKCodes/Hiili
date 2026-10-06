@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Scene/transform.hpp"
+#include "Game/appearance.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -17,8 +18,11 @@ namespace Tomulo {
     // change; the server disconnects clients with another version.
     //
     //   Hello          client -> server  reliable    version u16, name str, password str, register u8
-    //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32
-    //   Spawn          server -> client  reliable    id u32, colorIndex u8, name str, transform
+    //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32,
+    //                                                hasLook u8 (0: the player has not made a character yet)
+    //   Spawn          server -> client  reliable    id u32, look (5 x u8: skin, hair style, hair, shirt, trousers), name str, transform
+    //   LookRequest    client -> server  reliable    look (the character the player made)
+    //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
     //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32)
@@ -53,7 +57,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 16;
+        constexpr uint16_t ProtocolVersion = 17;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -87,7 +91,9 @@ namespace Tomulo {
             TreeFelled = 15,
             ChopRequest = 16,
             Vitals = 17,
-            Weather = 18
+            Weather = 18,
+            LookRequest = 19,
+            Appearance = 20
         };
 
         // Sent as ENet disconnect data.
@@ -119,10 +125,12 @@ namespace Tomulo {
             float tickRate = 20.0f;
             uint8_t snapshotInterval = 2;
             uint32_t terrainSeed = Tomulo::Terrain::DefaultSeed;
+            // Has the server a character for this player? If not, the client lets the player make one.
+            bool hasLook = true;
         };
         struct SpawnMessage {
             uint32_t id = 0;
-            uint8_t colorIndex = 0;
+            Tomulo::Appearance::Look look;
             std::string name;
             Tomulo::Transform transform;
         };
@@ -227,6 +235,13 @@ namespace Tomulo {
             uint8_t rain = 0;
             float lakeLevel = -2.0f;
         };
+        struct LookRequestMessage {
+            Tomulo::Appearance::Look look;
+        };
+        struct AppearanceMessage {
+            uint32_t id = 0;
+            Tomulo::Appearance::Look look;
+        };
         struct VitalsMessage {
             uint8_t breath = 255;
             uint8_t health = 255;
@@ -289,6 +304,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const ChopRequestMessage& message);
         std::vector<uint8_t> encode(const VitalsMessage& message);
         std::vector<uint8_t> encode(const WeatherMessage& message);
+        std::vector<uint8_t> encode(const LookRequestMessage& message);
+        std::vector<uint8_t> encode(const AppearanceMessage& message);
 
         // Each decode reads the type byte too and fails on the wrong type, truncated or
         // trailing data, or values that make no sense (e.g. non-finite floats).
@@ -310,6 +327,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, ChopRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, VitalsMessage& message);
         bool decode(const uint8_t* data, size_t size, WeatherMessage& message);
+        bool decode(const uint8_t* data, size_t size, LookRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, AppearanceMessage& message);
 
         // Type byte of a packet, or 0 for an empty packet.
         uint8_t peekType(const uint8_t* data, size_t size);

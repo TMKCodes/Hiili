@@ -173,6 +173,8 @@ namespace Tomulo {
             struct PlayerRig {
                 // Head, torso, left arm, right arm, left leg, right leg.
                 Tomulo::GameObject* parts[6] = {};
+                // The look the parts were made for (Appearance::code).
+                std::string lookCode;
                 // The name above the head of other players, one quad per character.
                 std::vector<Tomulo::GameObject*> nameGlyphs;
                 glm::vec3 lastPosition = glm::vec3(0.0f);

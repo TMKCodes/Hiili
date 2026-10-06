@@ -222,6 +222,17 @@ namespace Tomulo {
             inventories[name] = inventory;
             dirty = true;
         }
+        bool PlacedObjects::hasLook(const std::string& name) const {
+            return looks.count(name) != 0;
+        }
+        Tomulo::Appearance::Look PlacedObjects::getLook(const std::string& name) const {
+            auto found = looks.find(name);
+            return found != looks.end() ? found->second : Tomulo::Appearance::Look();
+        }
+        void PlacedObjects::setLook(const std::string& name, const Tomulo::Appearance::Look& look) {
+            looks[name] = look;
+            dirty = true;
+        }
         bool PlacedObjects::getPlayerPosition(const std::string& name, glm::vec3& position) const {
             auto found = positions.find(name);
             if (found == positions.end()) {
@@ -247,6 +258,7 @@ namespace Tomulo {
         //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
         //   inventory <soil> <clay> <stone> <wood> <player name, rest of the line>  (no wood before version 5)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
+        //   look <skin> <hair style> <hair> <shirt> <trousers> <player name, rest of the line>  (the character they made)
         // Older versions (1: no inventories, 2: yaw only, 3: no player positions) load too. The terrain is in its own file.
         bool PlacedObjects::load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings) {
             std::ifstream file(path);
@@ -342,6 +354,26 @@ namespace Tomulo {
                     if (inventory.total() + units <= Tomulo::Terrain::CarryCapacity) {
                         inventory.units[Tomulo::Terrain::Water] = units;
                     }
+                } else if (keyword == "look") {
+                    int skin = 0, style = 0, hair = 0, shirt = 0, trousers = 0;
+                    in >> skin >> style >> hair >> shirt >> trousers;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    Tomulo::Appearance::Look look;
+                    look.skin = static_cast<uint8_t>(skin);
+                    look.hairStyle = static_cast<uint8_t>(style);
+                    look.hair = static_cast<uint8_t>(hair);
+                    look.shirt = static_cast<uint8_t>(shirt);
+                    look.trousers = static_cast<uint8_t>(trousers);
+                    if (in.fail() || name.empty() || skin < 0 || style < 0 || hair < 0 || shirt < 0 || trousers < 0 || !Tomulo::Appearance::valid(look)) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad look");
+                        }
+                        continue;
+                    }
+                    looks[name] = look;
                 } else if (keyword == "player") {
                     glm::vec3 position;
                     in >> position.x >> position.y >> position.z;
@@ -400,6 +432,10 @@ namespace Tomulo {
                             file << "water " << inventory.units[Tomulo::Terrain::Water] << " " << entry.first << "\n";
                         }
                     }
+                }
+                for (const auto& entry : looks) {
+                    file << "look " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)
+                         << " " << static_cast<int>(entry.second.shirt) << " " << static_cast<int>(entry.second.trousers) << " " << entry.first << "\n";
                 }
                 for (const auto& entry : positions) {
                     file << "player " << entry.second.x << " " << entry.second.y << " " << entry.second.z << " " << entry.first << "\n";

@@ -178,6 +178,7 @@ namespace Tomulo {
                     playerId = message.playerId;
                     tickRate = message.tickRate;
                     terrainSeed = message.terrainSeed;
+                    hasLook = message.hasLook;
                     interpolationDelay = std::max(MinInterpolationDelay, 2.0 * message.snapshotInterval / tickRate);
                     welcomed = true;
                 }
@@ -189,10 +190,20 @@ namespace Tomulo {
                     RemoteEntity& entity = entities[message.id];
                     entity.id = message.id;
                     entity.name = message.name;
-                    entity.colorIndex = message.colorIndex;
+                    entity.look = message.look;
                     entity.spawnTransform = message.transform;
                     entity.history.clear();
                     std::cout << "Player joined: " << message.name << " (id " << message.id << ")" << (message.id == playerId ? ", that's us" : "") << std::endl;
+                }
+                break;
+            }
+            case Net::MessageType::Appearance: {
+                Net::AppearanceMessage message;
+                if (Net::decode(data, size, message)) {
+                    auto it = entities.find(message.id);
+                    if (it != entities.end()) {
+                        it->second.look = message.look;
+                    }
                 }
                 break;
             }
@@ -410,6 +421,14 @@ namespace Tomulo {
         message.zMm = zMm;
         send(Net::encode(message), Net::ReliableChannel, true);
         return message.requestId;
+    }
+    void NetClient::sendLook(const Tomulo::Appearance::Look& look) {
+        Net::LookRequestMessage message;
+        message.look = look;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    bool NetClient::needsLook() const {
+        return !hasLook;
     }
     uint32_t NetClient::sendRemove(uint32_t objectId) {
         Net::RemoveRequestMessage message;

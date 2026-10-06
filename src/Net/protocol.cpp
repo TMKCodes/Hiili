@@ -160,12 +160,28 @@ namespace Tomulo {
             w.f32(message.tickRate);
             w.u8(message.snapshotInterval);
             w.u32(message.terrainSeed);
+            w.u8(message.hasLook ? 1 : 0);
             return w.data();
+        }
+        static void writeLook(Writer& w, const Tomulo::Appearance::Look& look) {
+            w.u8(look.skin);
+            w.u8(look.hairStyle);
+            w.u8(look.hair);
+            w.u8(look.shirt);
+            w.u8(look.trousers);
+        }
+        static bool readLook(Reader& r, Tomulo::Appearance::Look& look) {
+            look.skin = r.u8();
+            look.hairStyle = r.u8();
+            look.hair = r.u8();
+            look.shirt = r.u8();
+            look.trousers = r.u8();
+            return Tomulo::Appearance::valid(look);
         }
         std::vector<uint8_t> encode(const SpawnMessage& message) {
             Writer w = begin(MessageType::Spawn);
             w.u32(message.id);
-            w.u8(message.colorIndex);
+            writeLook(w, message.look);
             w.str(message.name);
             w.transform(message.transform);
             return w.data();
@@ -224,16 +240,17 @@ namespace Tomulo {
             message.tickRate = r.f32();
             message.snapshotInterval = r.u8();
             message.terrainSeed = r.u32();
+            message.hasLook = r.u8() != 0;
             return finish(r) && message.tickRate > 0.0f && message.snapshotInterval > 0;
         }
         bool decode(const uint8_t* data, size_t size, SpawnMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Spawn)) return false;
             message.id = r.u32();
-            message.colorIndex = r.u8();
+            const bool lookOk = readLook(r, message.look);
             message.name = r.str();
             message.transform = r.transform();
-            return finish(r);
+            return finish(r) && lookOk;
         }
         bool decode(const uint8_t* data, size_t size, DespawnMessage& message) {
             Reader r(data, size);
@@ -514,6 +531,31 @@ namespace Tomulo {
             message.rain = r.u8();
             message.lakeLevel = r.f32();
             return finish(r) && message.lakeLevel > -100.0f && message.lakeLevel < 100.0f;
+        }
+
+        std::vector<uint8_t> encode(const LookRequestMessage& message) {
+            Writer w = begin(MessageType::LookRequest);
+            writeLook(w, message.look);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, LookRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::LookRequest)) return false;
+            const bool lookOk = readLook(r, message.look);
+            return finish(r) && lookOk;
+        }
+        std::vector<uint8_t> encode(const AppearanceMessage& message) {
+            Writer w = begin(MessageType::Appearance);
+            w.u32(message.id);
+            writeLook(w, message.look);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, AppearanceMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Appearance)) return false;
+            message.id = r.u32();
+            const bool lookOk = readLook(r, message.look);
+            return finish(r) && lookOk;
         }
 
         uint8_t peekType(const uint8_t* data, size_t size) {

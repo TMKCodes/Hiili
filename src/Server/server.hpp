@@ -80,6 +80,8 @@ namespace Tomulo {
                 uint32_t id = 0;
                 std::string name;
                 int colorIndex = 0;
+                // The character (what the player made, or a default until then).
+                Tomulo::Appearance::Look look;
                 int spawnSlot = 0;
                 _ENetPeer* peer = nullptr;
                 bool bot = false;

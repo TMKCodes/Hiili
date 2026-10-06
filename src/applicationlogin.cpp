@@ -122,12 +122,71 @@ namespace Tomulo {
             bindRenderResources(glyph);
             glyphs.push_back(&glyph);
         }
+        // Character creation: the second part of the screen, after the login (when the server has no character for
+        // this player yet). The player turns slowly in front of the form; five rows change how it looks.
+        bool creating = false;
+        Tomulo::Appearance::Look look;
+        int row = 0;
+        // Per row: the field behind the value, and the two arrows.
+        std::vector<Shape> rowFields, arrowsLeft, arrowsRight;
+        Shape startButton{nullptr, 0.27f, -0.47f, 0.9f, 0.11f};
+        Shape randomButton{nullptr, -0.47f, -0.63f, 0.42f, 0.085f};
+        std::vector<GameObject*> bodyParts;
+        std::string bodyLook;
+        uint32_t randomSeed = 1;
+        const float rowY[Tomulo::Appearance::PartCount] = {0.27f, 0.13f, -0.01f, -0.15f, -0.29f};
+        auto createCreator = [&]() {
+            for (int i = 0; i < Tomulo::Appearance::PartCount; i++) {
+                rowFields.push_back(Shape{makeQuad("textures/ui_field.png"), 0.43f, rowY[i], 0.36f, 0.085f});
+                arrowsLeft.push_back(Shape{makeQuad("textures/ui_button.png"), 0.20f, rowY[i], 0.085f, 0.085f});
+                arrowsRight.push_back(Shape{makeQuad("textures/ui_button.png"), 0.66f, rowY[i], 0.085f, 0.085f});
+            }
+            startButton.object = makeQuad("textures/ui_button.png");
+            randomButton.object = makeQuad("textures/ui_button.png");
+            static const char* partModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
+            for (int i = 0; i < 6; i++) {
+                GameObject& part = scene->addObject("login:body", nullptr, nullptr);
+                part.modelName = partModels[i];
+                part.materialName = "textures/player_base.png";
+                part.solid = false;
+                bindRenderResources(part);
+                bodyParts.push_back(&part);
+            }
+            bodyLook.clear();
+        };
+        auto showCreator = [&](bool on) {
+            for (std::vector<Shape>* shapes : {&rowFields, &arrowsLeft, &arrowsRight}) {
+                for (Shape& shape : *shapes) {
+                    shape.object->visible = on;
+                }
+            }
+            if (startButton.object != nullptr) startButton.object->visible = on;
+            if (randomButton.object != nullptr) randomButton.object->visible = on;
+            for (GameObject* part : bodyParts) {
+                part->visible = on;
+            }
+            for (Shape* form : {&boxes[0], &boxes[1], &boxes[2], &check, &loginButton}) {
+                form->object->visible = !on;
+            }
+        };
+
         auto cleanup = [&]() {
             for (GameObject* object : {panel.object, boxes[0].object, boxes[1].object, boxes[2].object, check.object, loginButton.object, &sky}) {
                 scene->removeObject(object->id);
             }
             for (GameObject* glyph : glyphs) {
                 scene->removeObject(glyph->id);
+            }
+            for (std::vector<Shape>* shapes : {&rowFields, &arrowsLeft, &arrowsRight}) {
+                for (Shape& shape : *shapes) {
+                    scene->removeObject(shape.object->id);
+                }
+            }
+            for (GameObject* object : {startButton.object, randomButton.object}) {
+                if (object != nullptr) scene->removeObject(object->id);
+            }
+            for (GameObject* part : bodyParts) {
+                scene->removeObject(part->id);
             }
             // The world of the game is made from scratch (with the server's seed when online).
             terrainView->clear();
@@ -143,6 +202,7 @@ namespace Tomulo {
         double backspaceRepeat = 0.0;
         bool connectNow = false;
         double lastTime = glfwGetTime();
+
         while (!renderer->shouldClose()) {
             glfwPollEvents();
             renderer->setTimeOfDay(dayFraction());
@@ -170,6 +230,9 @@ namespace Tomulo {
             terrainView->rebuild(terrain, camera->getPosition(), 40.0);
             terrainView->update(deltaTime);
 
+            std::string* texts[3] = {&server, &name, &password};
+            // The form: only until the login worked (then the character is made).
+            if (!creating) {
             // Clicks.
             if (clicked) {
                 for (int i = 0; i < 3; i++) {
@@ -186,7 +249,6 @@ namespace Tomulo {
                 }
             }
             // Typing: into the field that has the focus.
-            std::string* texts[3] = {&server, &name, &password};
             for (char c : cameraController->takeTypedText()) {
                 std::string& text = *texts[field];
                 bool allowed = field == 0 ? (std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == ':' || c == '-' || c == '_') && text.size() < 40
@@ -221,6 +283,7 @@ namespace Tomulo {
             }
             if (cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER)) {
                 connectNow = true;
+            }
             }
 
             // Layout: the shapes and the text, in front of the camera.
@@ -268,6 +331,114 @@ namespace Tomulo {
             };
             for (GameObject* glyph : glyphs) {
                 glyph->visible = false;
+            }
+            if (creating) {
+                net->service();
+                if (!net->isConnected()) {
+                    // The server went away while the character was made: back to the form.
+                    status = "Lost the connection: " + net->getDisconnectReason();
+                    delete net;
+                    net = nullptr;
+                    creating = false;
+                    showCreator(false);
+                    continue;
+                }
+                const Tomulo::Appearance::Part parts[Tomulo::Appearance::PartCount] = {
+                    Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
+                    Tomulo::Appearance::Part::Shirt, Tomulo::Appearance::Part::Trousers};
+                bool confirm = false;
+                // Mouse: an arrow changes its row, a click on a row picks it, the buttons.
+                for (int i = 0; i < Tomulo::Appearance::PartCount; i++) {
+                    if (clicked && (over(arrowsLeft[i]) || over(arrowsRight[i]))) {
+                        row = i;
+                        Tomulo::Appearance::set(look, parts[i], Tomulo::Appearance::get(look, parts[i]) + (over(arrowsRight[i]) ? 1 : -1));
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                    } else if (clicked && over(rowFields[i])) {
+                        row = i;
+                    }
+                }
+                if (clicked && over(randomButton)) {
+                    look = Tomulo::Appearance::randomLook(randomSeed++ * 2654435761u + static_cast<uint32_t>(now * 1000.0));
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                }
+                if (clicked && over(startButton)) {
+                    confirm = true;
+                }
+                // Keys.
+                if (cameraController->keyPressed(GLFW_KEY_DOWN) || cameraController->keyPressed(GLFW_KEY_TAB)) {
+                    row = (row + 1) % Tomulo::Appearance::PartCount;
+                }
+                if (cameraController->keyPressed(GLFW_KEY_UP)) {
+                    row = (row + Tomulo::Appearance::PartCount - 1) % Tomulo::Appearance::PartCount;
+                }
+                const bool leftKey = cameraController->keyPressed(GLFW_KEY_LEFT), rightKey = cameraController->keyPressed(GLFW_KEY_RIGHT);
+                if (leftKey || rightKey) {
+                    Tomulo::Appearance::set(look, parts[row], Tomulo::Appearance::get(look, parts[row]) + (rightKey ? 1 : -1));
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                }
+                if (cameraController->keyPressed(GLFW_KEY_R)) {
+                    look = Tomulo::Appearance::randomLook(randomSeed++ * 2654435761u + static_cast<uint32_t>(now * 1000.0));
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                }
+                if (cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER)) {
+                    confirm = true;
+                }
+                cameraController->takeTypedText();
+
+                showCreator(true);
+                shape(panel, "textures/ui_panel.png", 1.02f);
+                text("CREATE YOUR CHARACTER", 0.0f, 0.5f, 0.075f, true);
+                text(name, 0.0f, 0.4f, 0.05f, true);
+                for (int i = 0; i < Tomulo::Appearance::PartCount; i++) {
+                    shape(rowFields[i], i == row ? "textures/ui_field_focus.png" : "textures/ui_field.png", 1.0f);
+                    shape(arrowsLeft[i], over(arrowsLeft[i]) ? "textures/ui_button_hot.png" : "textures/ui_button.png", 1.0f);
+                    shape(arrowsRight[i], over(arrowsRight[i]) ? "textures/ui_button_hot.png" : "textures/ui_button.png", 1.0f);
+                    text(Tomulo::Appearance::partName(parts[i]), -0.18f, rowY[i], 0.042f, false);
+                    text(Tomulo::Appearance::choiceName(parts[i], Tomulo::Appearance::get(look, parts[i])), rowFields[i].x, rowY[i], 0.05f, true);
+                    text("-", arrowsLeft[i].x, rowY[i], 0.07f, true);
+                    text(">", arrowsRight[i].x, rowY[i], 0.07f, true);
+                }
+                shape(randomButton, over(randomButton) ? "textures/ui_button_hot.png" : "textures/ui_button.png", 1.0f);
+                text("RANDOM", randomButton.x, randomButton.y, 0.05f, true);
+                shape(startButton, over(startButton) ? "textures/ui_button_hot.png" : "textures/ui_button.png", 1.0f);
+                text("START", startButton.x, startButton.y, 0.065f, true);
+                text("UP DOWN: CHOOSE   LEFT RIGHT: CHANGE   R: RANDOM   ENTER: START", 0.0f, -0.735f, 0.03f, true);
+
+                // The player, small and in front of the form, turning a little to each side. Sizes in meters, scaled so
+                // that 1.9 m are about 0.95 screen units (the form is 1 m from the camera; the player stands in front).
+                {
+                    static const char* partModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
+                    const std::string code = Tomulo::Appearance::code(look);
+                    if (code != bodyLook) {
+                        for (size_t i = 0; i < 6; i++) {
+                            bodyParts[i]->modelName = std::string(partModels[i]) + "#" + code;
+                            bodyParts[i]->model = resolveModel(bodyParts[i]->modelName);
+                        }
+                        bodyLook = code;
+                    }
+                    const float depth = 0.9f;
+                    const float unit = halfHeight * depth;
+                    const float k = unit * 0.43f;
+                    const glm::vec3 feet = camera->getPosition() + front * depth + right * (-0.47f * unit) + up * (-0.52f * unit);
+                    glm::vec2 toCamera(-front.x, -front.z);
+                    toCamera = glm::length(toCamera) > 1e-4f ? glm::normalize(toCamera) : glm::vec2(1.0f, 0.0f);
+                    const float bodyYaw = glm::degrees(std::atan2(-toCamera.y, toCamera.x)) + 38.0f * std::sin(static_cast<float>(now) * 0.9f);
+                    const glm::mat4 turnBody = glm::rotate(glm::mat4(1.0f), glm::radians(bodyYaw), glm::vec3(0.0f, 1.0f, 0.0f));
+                    const glm::vec3 pivots[6] = {{0.0f, 1.40f, 0.0f}, {0.0f, 0.76f, 0.0f}, {0.0f, 1.30f, -0.30f}, {0.0f, 1.30f, 0.30f}, {0.0f, 0.76f, -0.115f}, {0.0f, 0.76f, 0.115f}};
+                    for (size_t i = 0; i < 6; i++) {
+                        bodyParts[i]->transform = Transform(feet + glm::vec3(turnBody * glm::vec4(pivots[i] * k, 0.0f)), glm::vec3(0.0f, bodyYaw, 0.0f), glm::vec3(k));
+                        bodyParts[i]->snap();
+                    }
+                }
+                if (confirm) {
+                    net->sendLook(look);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.35f);
+                    saveDefaults(server, name);
+                    cleanup();
+                    return;
+                }
+                renderer->drawFrame(*camera, *scene, 0.0f);
+                continue;
             }
             shape(panel, "textures/ui_panel.png", 1.02f);
             text("TERRAFORGE", 0.0f, 0.5f, 0.15f, true);
@@ -318,6 +489,17 @@ namespace Tomulo {
                     renderer->drawFrame(*camera, *scene, 0.0f);
                     std::string error;
                     if (connectToServer(server, name, password, registerAccount, error)) {
+                        if (net->needsLook()) {
+                            // A new player (the server has no character for the name): make one before playing.
+                            if (bodyParts.empty()) {
+                                createCreator();
+                            }
+                            look = Tomulo::Appearance::randomLook(static_cast<uint32_t>(glfwGetTime() * 1000.0));
+                            row = 0;
+                            creating = true;
+                            status.clear();
+                            continue;
+                        }
                         saveDefaults(server, name);
                         cleanup();
                         return;

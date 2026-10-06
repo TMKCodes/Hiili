@@ -26,7 +26,7 @@ namespace Tomulo {
             struct RemoteEntity {
                 uint32_t id = 0;
                 std::string name;
-                uint8_t colorIndex = 0;
+                Tomulo::Appearance::Look look;
                 Tomulo::Transform spawnTransform;
                 // (server time in seconds, transform), oldest first.
                 std::deque<std::pair<double, Tomulo::Transform>> history;
@@ -70,6 +70,10 @@ namespace Tomulo {
             // event. Returns the request id (the same sequence as build requests).
             // Chop at the tree standing at this position (Terrain::Trees::Tree xMm, zMm).
             uint32_t sendChop(int32_t xMm, int32_t zMm);
+            // Tells the server (and so everyone) how our player looks (the character the player made).
+            void sendLook(const Tomulo::Appearance::Look& look);
+            // Did the server say we have no character yet (from Welcome)?
+            bool needsLook() const;
             uint32_t sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths);
             std::vector<WorldEvent> takeWorldEvents();
             // Our player's state in the newest snapshot, once per snapshot: the sequence of the last
@@ -104,6 +108,7 @@ namespace Tomulo {
             _ENetPeer* peer = nullptr;
             bool connected = false;
             bool welcomed = false;
+            bool hasLook = true;
             std::string disconnectReason;
             uint32_t playerId = 0;
             double tickRate = 20.0;

@@ -74,7 +74,7 @@ namespace Tomulo {
     void Primitives::coloredBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, float spread, glm::vec3 tint) {
         addBox(vertices, indices, center, size, uv, nullptr, spread, tint);
     }
-    void Primitives::playerPart(PlayerPart part, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::playerPart(PlayerPart part, const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
         // Cell centers of the 4 x 4 atlas (u right, v down), see tools/generate_player_textures.py.
@@ -83,35 +83,66 @@ namespace Tomulo {
         const glm::vec2 sleeve = cell(0, 1), trousers = cell(1, 1), shoes = cell(2, 1), belt = cell(3, 1), darkSkin = cell(0, 2);
         const glm::vec4 face(0.01f, 0.01f, 0.24f, 0.24f);
         const float spread = 0.06f;
-        auto box = [&](glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec4* faceUV = nullptr) {
-            addBox(vertices, indices, center, size, uv, faceUV, spread);
+        // The texture is white: the colours come from the vertices.
+        const glm::vec3 skinTint = Tomulo::Appearance::skinColor(look.skin);
+        const glm::vec3 darkSkinTint = skinTint * 0.8f;
+        const glm::vec3 hairTint = Tomulo::Appearance::hairColor(look.hair);
+        const glm::vec3 shirtTint = Tomulo::Appearance::shirtColor(look.shirt);
+        const glm::vec3 sleeveTint = shirtTint * 0.85f;
+        const glm::vec3 trouserTint = Tomulo::Appearance::trouserColor(look.trousers);
+        const glm::vec3 shoeTint(0.04f, 0.025f, 0.02f);
+        const glm::vec3 beltTint(0.03f, 0.025f, 0.02f);
+        auto box = [&](glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec3& tint, const glm::vec4* faceUV = nullptr) {
+            addBox(vertices, indices, center, size, uv, faceUV, spread, tint);
         };
         switch (part) {
             case PlayerHead:
                 // Origin at the neck; the head is 0.34 across.
-                box({0.0f, 0.17f, 0.0f}, {0.34f, 0.34f, 0.34f}, skin, &face);
-                box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair);
-                // Hair at the back, overlapping the hair on top (a gap between them showed the skin as a line).
-                box({-0.14f, 0.19f, 0.0f}, {0.09f, 0.30f, 0.37f}, hair);
-                box({0.0f, 0.15f, 0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin);
-                box({0.0f, 0.15f, -0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin);
-                box({0.19f, 0.15f, 0.0f}, {0.04f, 0.06f, 0.05f}, darkSkin);
+                box({0.0f, 0.17f, 0.0f}, {0.34f, 0.34f, 0.34f}, skin, skinTint, &face);
+                box({0.0f, 0.15f, 0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin, darkSkinTint);
+                box({0.0f, 0.15f, -0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin, darkSkinTint);
+                box({0.19f, 0.15f, 0.0f}, {0.04f, 0.06f, 0.05f}, darkSkin, darkSkinTint);
+                // The hair: the pieces overlap, a gap between them would show the skin as a line.
+                switch (look.hairStyle) {
+                    case 0:
+                        // Short: a cap over the top and the back, and a fringe over the forehead.
+                        box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair, hairTint);
+                        box({-0.14f, 0.19f, 0.0f}, {0.09f, 0.30f, 0.37f}, hair, hairTint);
+                        box({0.176f, 0.315f, 0.0f}, {0.02f, 0.07f, 0.35f}, hair, hairTint);
+                        break;
+                    case 1:
+                        // Long: down the back to the shoulders and along the sides of the face.
+                        box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair, hairTint);
+                        box({-0.14f, 0.07f, 0.0f}, {0.09f, 0.54f, 0.37f}, hair, hairTint);
+                        box({-0.04f, 0.15f, 0.18f}, {0.20f, 0.36f, 0.03f}, hair, hairTint);
+                        box({-0.04f, 0.15f, -0.18f}, {0.20f, 0.36f, 0.03f}, hair, hairTint);
+                        box({0.176f, 0.315f, 0.0f}, {0.02f, 0.07f, 0.35f}, hair, hairTint);
+                        break;
+                    case 2:
+                        // Crop: close to the head.
+                        box({0.0f, 0.348f, 0.0f}, {0.355f, 0.05f, 0.355f}, hair, hairTint);
+                        box({-0.165f, 0.25f, 0.0f}, {0.03f, 0.16f, 0.355f}, hair, hairTint);
+                        break;
+                    default:
+                        // Bald.
+                        break;
+                }
                 break;
             case PlayerTorso:
                 // Origin at the hips.
-                box({0.0f, 0.33f, 0.0f}, {0.26f, 0.58f, 0.44f}, shirt);
-                box({0.0f, 0.03f, 0.0f}, {0.28f, 0.07f, 0.46f}, belt);
-                box({0.0f, 0.63f, 0.0f}, {0.12f, 0.07f, 0.14f}, skin);
+                box({0.0f, 0.33f, 0.0f}, {0.26f, 0.58f, 0.44f}, shirt, shirtTint);
+                box({0.0f, 0.03f, 0.0f}, {0.28f, 0.07f, 0.46f}, belt, beltTint);
+                box({0.0f, 0.63f, 0.0f}, {0.12f, 0.07f, 0.14f}, skin, skinTint);
                 break;
             case PlayerArm:
                 // Origin at the shoulder, hanging down.
-                box({0.0f, -0.17f, 0.0f}, {0.15f, 0.34f, 0.15f}, sleeve);
-                box({0.0f, -0.49f, 0.0f}, {0.12f, 0.30f, 0.12f}, skin);
+                box({0.0f, -0.17f, 0.0f}, {0.15f, 0.34f, 0.15f}, sleeve, sleeveTint);
+                box({0.0f, -0.49f, 0.0f}, {0.12f, 0.30f, 0.12f}, skin, skinTint);
                 break;
             case PlayerLeg:
                 // Origin at the hip, the shoe's sole is 0.76 below.
-                box({0.0f, -0.30f, 0.0f}, {0.17f, 0.60f, 0.17f}, trousers);
-                box({0.04f, -0.68f, 0.0f}, {0.28f, 0.16f, 0.19f}, shoes);
+                box({0.0f, -0.30f, 0.0f}, {0.17f, 0.60f, 0.17f}, trousers, trouserTint);
+                box({0.04f, -0.68f, 0.0f}, {0.28f, 0.16f, 0.19f}, shoes, shoeTint);
                 break;
         }
     }

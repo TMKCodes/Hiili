@@ -6,6 +6,7 @@
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "Game/appearance.hpp"
 #include "Scene/scene.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -123,6 +124,10 @@ namespace Tomulo {
                 // Material each player carries, by player name (saved in the world file).
                 Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);
+                // The character each player made (by name, saved in the world file). hasLook is false until they have.
+                bool hasLook(const std::string& name) const;
+                Tomulo::Appearance::Look getLook(const std::string& name) const;
+                void setLook(const std::string& name, const Tomulo::Appearance::Look& look);
                 // Where each player was last (by name, saved in the world file): they come back there.
                 // Not marked dirty by default, so moving around does not rewrite the file; it is saved
                 // with the next save anyway.
@@ -137,6 +142,7 @@ namespace Tomulo {
                 const Tomulo::Terrain::Field* terrain = nullptr;
                 std::map<uint32_t, PlacedObject> objects;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
+                std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;
         };
 
