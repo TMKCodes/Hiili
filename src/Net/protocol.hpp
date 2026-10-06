@@ -25,7 +25,7 @@ namespace Tomulo {
     //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
-    //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32)
+    //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32, push x f32, push z f32)
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, rotation vec3
@@ -38,9 +38,18 @@ namespace Tomulo {
     //                                                count x (voxel index u64, fill u8, material u8),
     //                                                water count u16, water count x (column u32, depth u32)
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
-    //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death)
+    //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player)
     //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; wood u32 (pieces)
+    //   TradeRequest   client -> server  reliable    action u8 (TradeRequestMessage::Invite ...), partner u32, count u8, count x (kind u8, items u32)
+    //   TradeState     server -> client  reliable    state u8 (0 none, 1 invited by partner, 2 invite sent, 3 open), event u8, partner u32, partner name str,
+    //                                                you confirmed u8, partner confirmed u8, your offer and the partner's: count u8, count x (kind u8, items u32)
+    //   AttackRequest  client -> server  reliable    target u32 (a player's id), weapon u8 (Net::Weapon)
+    //   Kills          server -> client  reliable    id u32, kills u16, victim u32 (the player just killed, 0 if none; players a player has killed since it last died; names turn red)
+    //   Held           both ways         reliable    id u32 (ignored from a client), kind u8 (Items::Kind of the selected item: what the hand shows to others)
+    //   Swing          both ways         reliable    id u32 (ignored from a client): the player swings its tool (everyone else shows it)
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
+    //   ChatRequest    client -> server  reliable    text str (what the player says)
+    //   Chat           server -> client  reliable    id u32 (the speaker), name str, text str; sent only to the players within ChatRange of the speaker
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //
     // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
@@ -57,7 +66,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 20;
+        constexpr uint16_t ProtocolVersion = 28;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -72,6 +81,9 @@ namespace Tomulo {
         constexpr uint16_t MaxWaterChanges = 8000;
         // Trees in one TreeFelled message (16 bytes each).
         constexpr uint16_t MaxFelledTrees = 3000;
+        // Chat is heard this far (meters) from the speaker, and a message is at most this long.
+        constexpr float ChatRange = 300.0f;
+        constexpr size_t MaxChatLength = 96;
 
         enum class MessageType : uint8_t {
             Hello = 1,
@@ -93,7 +105,15 @@ namespace Tomulo {
             Vitals = 17,
             Weather = 18,
             LookRequest = 19,
-            Appearance = 20
+            Appearance = 20,
+            TradeRequest = 21,
+            TradeState = 22,
+            AttackRequest = 23,
+            Kills = 24,
+            Held = 25,
+            Swing = 26,
+            ChatRequest = 27,
+            Chat = 28
         };
 
         // Sent as ENet disconnect data.
@@ -149,6 +169,9 @@ namespace Tomulo {
             Tomulo::Transform transform;
             // Players: vertical speed (jumping, falling), the rest of the movement state.
             float verticalSpeed = 0.0f;
+            // Players: the shove they are carried by (m/s, horizontal): a hit throws a player away.
+            float pushX = 0.0f;
+            float pushZ = 0.0f;
         };
         struct SnapshotMessage {
             uint32_t tick = 0;
@@ -242,6 +265,95 @@ namespace Tomulo {
             uint32_t id = 0;
             Tomulo::Appearance::Look look;
         };
+        // Kind of an offered stack: a Terrain::Material, or Terrain::MaterialCount for wood. Amounts are whole items.
+        struct TradeOffer {
+            uint8_t kind = 0;
+            uint32_t items = 0;
+        };
+        // Players trade only when this close (meters).
+        constexpr float TradeRange = 10.0f;
+        constexpr size_t MaxTradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount);
+        struct TradeRequestMessage {
+            static constexpr uint8_t Invite = 1;
+            // Accept the invitation of partner.
+            static constexpr uint8_t Accept = 2;
+            // Close the trade (or refuse the invitation).
+            static constexpr uint8_t Cancel = 3;
+            // Replace our offer (this resets both confirmations).
+            static constexpr uint8_t Offer = 4;
+            static constexpr uint8_t Confirm = 5;
+            static constexpr uint8_t Unconfirm = 6;
+            uint8_t action = Invite;
+            uint32_t partner = 0;
+            std::vector<TradeOffer> offer;
+        };
+        struct TradeStateMessage {
+            static constexpr uint8_t None = 0;
+            static constexpr uint8_t InvitedByPartner = 1;
+            static constexpr uint8_t InviteSent = 2;
+            static constexpr uint8_t Open = 3;
+            // Why the state changed, for a message to the player.
+            static constexpr uint8_t EventNone = 0;
+            static constexpr uint8_t EventDone = 1;
+            static constexpr uint8_t EventPartnerCancelled = 2;
+            static constexpr uint8_t EventFailed = 3;
+            static constexpr uint8_t EventTooFar = 4;
+            static constexpr uint8_t EventBusy = 5;
+            uint8_t state = None;
+            uint8_t event = EventNone;
+            uint32_t partner = 0;
+            std::string partnerName;
+            bool youConfirmed = false;
+            bool partnerConfirmed = false;
+            std::vector<TradeOffer> yourOffer;
+            std::vector<TradeOffer> partnerOffer;
+        };
+        // What a player strikes with, and how much of the health (0 to 1) one hit takes. Tools are the client's, so the server
+        // trusts the kind but not the pace or the reach (Server::handleAttack).
+        enum class Weapon : uint8_t {
+            Fist = 0,
+            Hammer = 1,
+            Shovel = 2,
+            Pickaxe = 3,
+            Axe = 4
+        };
+        constexpr uint8_t WeaponCount = 5;
+        inline float weaponDamage(uint8_t weapon) {
+            switch (static_cast<Weapon>(weapon)) {
+                case Weapon::Fist: return 0.04f;
+                case Weapon::Hammer: return 0.12f;
+                case Weapon::Shovel: return 0.14f;
+                case Weapon::Pickaxe: return 0.2f;
+                case Weapon::Axe: return 0.25f;
+            }
+            return 0.0f;
+        }
+        // Reach of a strike in meters (the server allows a little more), and seconds between strikes.
+        constexpr float MeleeReach = 3.0f;
+        constexpr double MeleeSeconds = 0.5;
+        struct AttackRequestMessage {
+            uint32_t target = 0;
+            uint8_t weapon = 0;
+        };
+        struct SwingMessage {
+            uint32_t id = 0;
+        };
+        // ChatRequest (client to server) and Chat (server to client) share this; id and name are the server's to fill.
+        struct ChatMessage {
+            uint32_t id = 0;
+            std::string name;
+            std::string text;
+        };
+        struct HeldMessage {
+            uint32_t id = 0;
+            uint8_t kind = 0;
+        };
+        struct KillsMessage {
+            uint32_t id = 0;
+            uint16_t kills = 0;
+            // The player this one just killed (0: the count only changed, e.g. it died).
+            uint32_t victim = 0;
+        };
         struct VitalsMessage {
             uint8_t breath = 255;
             uint8_t health = 255;
@@ -306,6 +418,14 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const WeatherMessage& message);
         std::vector<uint8_t> encode(const LookRequestMessage& message);
         std::vector<uint8_t> encode(const AppearanceMessage& message);
+        std::vector<uint8_t> encode(const TradeRequestMessage& message);
+        std::vector<uint8_t> encode(const TradeStateMessage& message);
+        std::vector<uint8_t> encode(const AttackRequestMessage& message);
+        std::vector<uint8_t> encode(const KillsMessage& message);
+        std::vector<uint8_t> encode(const HeldMessage& message);
+        std::vector<uint8_t> encode(const SwingMessage& message);
+        // Both chat types use ChatMessage; the type says which one is built or expected.
+        std::vector<uint8_t> encode(const ChatMessage& message, MessageType type);
 
         // Each decode reads the type byte too and fails on the wrong type, truncated or
         // trailing data, or values that make no sense (e.g. non-finite floats).
@@ -329,9 +449,18 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, WeatherMessage& message);
         bool decode(const uint8_t* data, size_t size, LookRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, AppearanceMessage& message);
+        bool decode(const uint8_t* data, size_t size, TradeRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, TradeStateMessage& message);
+        bool decode(const uint8_t* data, size_t size, AttackRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, KillsMessage& message);
+        bool decode(const uint8_t* data, size_t size, HeldMessage& message);
+        bool decode(const uint8_t* data, size_t size, SwingMessage& message);
+        bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.
         uint8_t peekType(const uint8_t* data, size_t size);
+        // Printable ASCII only, at most MaxChatLength characters, no spaces at the ends; empty if nothing is left.
+        std::string sanitizeChat(const std::string& text);
         // Printable ASCII only, at most MaxNameLength characters, "player" if nothing is left.
         std::string sanitizeName(const std::string& name);
         // "host:port" or "host" (DefaultPort). Returns false on a malformed port.

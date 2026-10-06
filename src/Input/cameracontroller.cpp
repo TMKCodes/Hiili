@@ -22,6 +22,10 @@ namespace Tomulo {
         return text;
     }
 
+    void CameraController::setEscapeBlocked(bool blocked) {
+        escapeBlocked = blocked;
+    }
+
     CameraController::CameraController(GLFWwindow* window) : window{window} {
         glfwSetScrollCallback(window, onScroll);
         glfwSetCharCallback(window, onChar);
@@ -33,7 +37,7 @@ namespace Tomulo {
     void CameraController::update(Tomulo::Camera& camera, float deltaTime, bool allowMove, int lookButton) {
         // Esc: release the mouse first, close the window on a second press.
         bool escapeDown = keyDown(GLFW_KEY_ESCAPE);
-        if (escapeDown && !escapeWasDown) {
+        if (escapeDown && !escapeWasDown && !escapeBlocked) {
             if (mouseCaptured) {
                 setMouseCaptured(false);
                 waitForLookRelease = true;

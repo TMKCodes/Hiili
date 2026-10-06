@@ -29,6 +29,8 @@ namespace Tomulo {
             bool mouseDown(int button);
             // The printable ASCII characters typed since the last call (for text fields).
             std::string takeTypedText();
+            // While true Esc does nothing here (the game uses it, e.g. to leave the chat line).
+            void setEscapeBlocked(bool blocked);
             // Mouse wheel steps since the last call (positive = away from you).
             double takeScroll();
             // True while the mouse is captured for looking around.
@@ -49,6 +51,7 @@ namespace Tomulo {
             bool mouseCaptured = false;
             bool waitForLookRelease = false;
             bool escapeWasDown = false;
+            bool escapeBlocked = false;
             double lastCursorX = 0.0;
             double lastCursorY = 0.0;
             bool lookWasHeld = false;

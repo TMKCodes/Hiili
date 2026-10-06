@@ -80,8 +80,17 @@ namespace Tomulo {
         // state: it carries jumps and falls from step to step. Without terrain the player moves in
         // its horizontal plane. boxes (collectColliders) are solid like the terrain: the player
         // walks into them, steps onto low ones, jumps onto higher ones and stands on top.
-        void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr);
-        void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr);
+        //
+        // others: the feet of the other players (also solid: a player cannot walk into another one, and is pushed out sideways
+        // if they overlap). push: a shove (a hit throws the player away): a horizontal velocity in m/s that carries the player
+        // along and fades; part of the player's state like verticalSpeed.
+        void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
+                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr);
+        void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
+                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr);
+        // How fast a shove fades (per second), and the fastest one.
+        constexpr float PushDecay = 5.0f;
+        constexpr float MaxPush = 14.0f;
         // Generated input that walks in a circle, for bots and the client's --demo-input.
         Tomulo::PlayerInput demoInput(double seconds, uint32_t seed);
         std::string playerMaterial(int colorIndex);

@@ -82,6 +82,103 @@ namespace Tomulo {
         }
     }
 
+    // Grass tufts and flowers over the untouched soil of a column (the green ground of
+    // Terrain::buildChunkMesh), part of the column's tree mesh. Like the trees they follow from the terrain
+    // seed alone and are only drawn, nothing collides with them. Tufts are tapered blades drawn from both
+    // sides; flowers a thin stem with a small colored head. Dug, filled or built-on ground has none (the
+    // column is built again after an edit).
+    static void appendGrass(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Field& field, int32_t minX, int32_t minZ, int32_t sizeMm) {
+        constexpr int32_t cellMm = 1500;
+        const glm::vec2 leaves(0.75f, 0.25f), petals(0.75f, 0.75f);
+        const uint32_t seed = field.getSeed();
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        auto floorDiv = [](int32_t a, int32_t b) {
+            int32_t q = a / b;
+            return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
+        };
+        // One blade: a quad that narrows to the top, leaning by bend, from both sides.
+        auto blade = [&](const glm::vec3& foot, float angle, float width, float height, float bend, glm::vec3 tint) {
+            const glm::vec2 along(std::cos(angle), std::sin(angle));
+            const glm::vec3 side(along.x * width * 0.5f, 0.0f, along.y * width * 0.5f);
+            const glm::vec3 topSide = side * 0.2f;
+            const glm::vec3 top = foot + glm::vec3(-along.y * bend, height, along.x * bend);
+            const glm::vec3 corners[4] = {foot - side, foot + side, top + topSide, top - topSide};
+            const glm::vec2 uvs[4] = {{0.74f, 0.26f}, {0.76f, 0.26f}, {0.76f, 0.24f}, {0.74f, 0.24f}};
+            for (int facing = 0; facing < 2; facing++) {
+                uint32_t base = static_cast<uint32_t>(vertices.size());
+                for (int c = 0; c < 4; c++) {
+                    // The tip is lighter than the foot.
+                    vertices.push_back({corners[c], tint * (c < 2 ? 0.75f : 1.0f), uvs[c], up});
+                }
+                const uint32_t order[2][6] = {{0, 1, 2, 0, 2, 3}, {0, 2, 1, 0, 3, 2}};
+                for (uint32_t index : order[facing]) {
+                    indices.push_back(base + index);
+                }
+            }
+        };
+        const int32_t originX = static_cast<int32_t>(Tomulo::Terrain::OriginX * 1000.0f);
+        const int32_t originZ = static_cast<int32_t>(Tomulo::Terrain::OriginZ * 1000.0f);
+        const int32_t lake = static_cast<int32_t>(field.lakeLevel() * 1000.0f);
+        for (int32_t iz = floorDiv(minZ, cellMm); iz <= floorDiv(minZ + sizeMm - 1, cellMm); iz++) {
+            for (int32_t ix = floorDiv(minX, cellMm); ix <= floorDiv(minX + sizeMm - 1, cellMm); ix++) {
+                uint32_t h = Tomulo::Terrain::cellHash(ix, iz, seed ^ 0x6A55u);
+                int32_t x = ix * cellMm + static_cast<int32_t>(h % static_cast<uint32_t>(cellMm));
+                int32_t z = iz * cellMm + static_cast<int32_t>((h >> 11) % static_cast<uint32_t>(cellMm));
+                if (x < minX || x >= minX + sizeMm || z < minZ || z >= minZ + sizeMm) {
+                    continue;
+                }
+                // Thick in meadows (where the grass noise is high), sparse elsewhere.
+                int32_t meadow = Tomulo::Terrain::noiseMm(x, z, 30000, seed + 4141);
+                int32_t chance = 250 + std::max(0, meadow - 300) * 2;
+                if (static_cast<int32_t>((h >> 22) % 1000u) >= chance) {
+                    continue;
+                }
+                // Grass grows on soil that is still as it was generated: gentle, above the lakes, below the tree line.
+                int32_t vx = floorDiv(x - originX, 500);
+                int32_t vz = floorDiv(z - originZ, 500);
+                int32_t surface = 0, rock = 0;
+                if (!field.columnAt(vx, vz, surface, rock) || surface < lake + 150 || surface > 70000 || surface - rock < 600) {
+                    continue;
+                }
+                const float ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
+                if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 350.0f || field.treeBlocked(x, z)) {
+                    continue;
+                }
+                int32_t sx = 0, sz = 0, r = 0;
+                if (!field.columnAt(vx + 1, vz, sx, r) || !field.columnAt(vx, vz + 1, sz, r) || std::abs(sx - surface) > 450 || std::abs(sz - surface) > 450) {
+                    continue;
+                }
+                uint32_t state = h * 2654435761u | 1u;
+                auto random = [&state]() {
+                    state = state * 1664525u + 1013904223u;
+                    return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
+                };
+                const glm::vec3 foot(static_cast<float>(x) * 0.001f, ground - 0.04f, static_cast<float>(z) * 0.001f);
+                const float tall = 0.7f + 0.6f * static_cast<float>(meadow) / 1000.0f;
+                const bool flower = (h >> 4) % 100u < 22u && meadow > 450;
+                const int blades = 5 + static_cast<int>(random() * 4.0f);
+                for (int b = 0; b < blades; b++) {
+                    float angle = random() * 6.2832f;
+                    float reach = random() * 0.14f;
+                    glm::vec3 at = foot + glm::vec3(std::cos(angle) * reach, 0.0f, std::sin(angle) * reach);
+                    float green = 0.85f + 0.3f * random();
+                    blade(at, random() * 3.1416f, 0.07f + 0.04f * random(), (0.22f + 0.22f * random()) * tall, (random() - 0.5f) * 0.14f,
+                          glm::vec3(0.72f * green, 0.95f * green, 0.5f * green));
+                }
+                if (flower) {
+                    // A flower in the middle of some grass, in one of a few colors.
+                    const glm::vec3 colors[6] = {{1.0f, 0.86f, 0.2f}, {0.95f, 0.95f, 0.95f}, {0.9f, 0.22f, 0.2f}, {0.62f, 0.38f, 0.9f}, {0.35f, 0.55f, 0.95f}, {0.98f, 0.5f, 0.72f}};
+                    const glm::vec3 color = colors[(h >> 8) % 6u];
+                    const float height = (0.32f + 0.2f * random()) * tall;
+                    glm::vec3 at = foot + glm::vec3((random() - 0.5f) * 0.2f, 0.0f, (random() - 0.5f) * 0.2f);
+                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height * 0.5f, 0.0f), glm::vec3(0.025f, height, 0.025f), leaves, 0.01f, glm::vec3(0.6f, 0.85f, 0.4f));
+                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height + 0.03f, 0.0f), glm::vec3(0.13f, 0.05f, 0.13f), petals, 0.01f, color);
+                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height + 0.06f, 0.0f), glm::vec3(0.05f, 0.05f, 0.05f), petals, 0.01f, glm::vec3(0.9f, 0.72f, 0.22f));
+                }
+            }
+        }
+    }
+
     // One tree column: all trees whose trunk stands in the 16 x 16 m column, as one mesh.
     void TerrainView::buildTreeColumn(const Tomulo::Terrain::Field& field, int column) {
         const int columnX = column % Tomulo::Terrain::ChunksX;
@@ -92,13 +189,14 @@ namespace Tomulo {
         std::vector<Tomulo::Terrain::Trees::Tree> trees = Tomulo::Terrain::Trees::inRect(field, minX, minZ, minX + sizeMm, minZ + sizeMm);
         TreeColumn& entry = treeColumns[column];
         buildWaterColumn(field, column, entry);
-        if (trees.empty()) {
-            return;
-        }
         std::vector<Tomulo::Vertex> treeVertices;
         std::vector<uint32_t> treeIndices;
         for (const Tomulo::Terrain::Trees::Tree& tree : trees) {
             appendTree(treeVertices, treeIndices, tree, glm::vec3(0.0f));
+        }
+        appendGrass(treeVertices, treeIndices, field, minX, minZ, sizeMm);
+        if (treeVertices.empty()) {
+            return;
         }
         entry.model = assets->createDynamicModel(treeVertices, treeIndices);
         Tomulo::GameObject& object = scene->addObject("trees:" + std::to_string(column), entry.model, treeMaterial);
@@ -304,6 +402,19 @@ namespace Tomulo {
     }
 
     void TerrainView::markVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes) {
+        // Grass over ground that was dug or filled goes away: the columns of the edit are built again.
+        std::unordered_set<int> columns;
+        for (const Tomulo::Terrain::VoxelChange& change : changes) {
+            int x, y, z;
+            Tomulo::Terrain::Field::coords(change.index, x, y, z);
+            columns.insert((z / Tomulo::Terrain::ChunkVoxels) * Tomulo::Terrain::ChunksX + x / Tomulo::Terrain::ChunkVoxels);
+        }
+        for (int column : columns) {
+            if (treeColumns.count(column) != 0) {
+                dropTreeColumn(column);
+                treeQueue.push_back(column);
+            }
+        }
         for (const Tomulo::Terrain::VoxelChange& change : changes) {
             touched.clear();
             Tomulo::Terrain::chunksTouching(change.index, touched);

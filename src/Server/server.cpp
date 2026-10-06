@@ -321,6 +321,22 @@ namespace {
                 for (const auto& entry : players) {
                     send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
                 }
+                for (const auto& entry : players) {
+                    if (entry.second.kills > 0) {
+                        Net::KillsMessage known;
+                        known.id = entry.first;
+                        known.kills = entry.second.kills;
+                        send(peer, Net::encode(known), Net::ReliableChannel, true);
+                    }
+                }
+                for (const auto& entry : players) {
+                    if (entry.second.held != 0) {
+                        Net::HeldMessage known;
+                        known.id = entry.first;
+                        known.kind = entry.second.held;
+                        send(peer, Net::encode(known), Net::ReliableChannel, true);
+                    }
+                }
                 sendInventory(player);
                 sendWeather(peer);
                 break;
@@ -386,6 +402,61 @@ namespace {
                     break;
                 }
                 handleChop(it->second, message);
+                break;
+            }
+            case Net::MessageType::Swing: {
+                Net::SwingMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                // Passed on to everyone, at most a few a second per player (a swing is only for show).
+                const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                if (now - it->second.lastSwing < 0.1) {
+                    break;
+                }
+                it->second.lastSwing = now;
+                message.id = it->second.id;
+                broadcast(Net::encode(message), Net::ReliableChannel, true);
+                break;
+            }
+            case Net::MessageType::ChatRequest: {
+                Net::ChatMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message, Net::MessageType::ChatRequest)) {
+                    break;
+                }
+                handleChat(it->second, message.text);
+                break;
+            }
+            case Net::MessageType::Held: {
+                Net::HeldMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                // Only a number to draw a tool for: whatever the client says, the others just see a different tool.
+                it->second.held = message.kind;
+                message.id = it->second.id;
+                broadcast(Net::encode(message), Net::ReliableChannel, true);
+                break;
+            }
+            case Net::MessageType::AttackRequest: {
+                Net::AttackRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleAttack(it->second, message);
+                break;
+            }
+            case Net::MessageType::TradeRequest: {
+                Net::TradeRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleTrade(it->second, message);
                 break;
             }
             case Net::MessageType::RemoveRequest: {
@@ -485,6 +556,7 @@ namespace {
             return;
         }
         std::cout << "[server] " << it->second.name << " left" << std::endl;
+        endTrade(id, Net::TradeStateMessage::EventPartnerCancelled, Net::TradeStateMessage::EventNone);
         rememberPosition(it->second, true);
         players.erase(it);
         // Written at once: the server may be closed right after the last player leaves.
@@ -511,6 +583,19 @@ namespace {
         terrain.setTreeClock(unixSeconds());
         double time = simulation.getTick() * simulation.getStepSeconds();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
+        // The other players are solid too: where the others are right now (the ones moved earlier this tick included).
+        auto othersOf = [&](uint32_t id) {
+            std::vector<glm::vec3> others;
+            for (const auto& other : players) {
+                if (other.first == id) {
+                    continue;
+                }
+                if (const Tomulo::GameObject* body = scene.findById(other.first)) {
+                    others.push_back(body->transform.position);
+                }
+            }
+            return others;
+        };
         for (auto& entry : players) {
             Player& player = entry.second;
             Tomulo::GameObject* object = scene.findById(player.id);
@@ -518,7 +603,8 @@ namespace {
                 continue;
             }
             if (player.bot) {
-                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders);
+                const std::vector<glm::vec3> others = othersOf(player.id);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &others, &player.push);
                 continue;
             }
             // Material put onto the player (buried in the ground): hurt once, by how far it has to be pushed out.
@@ -534,7 +620,8 @@ namespace {
             // two inputs per tick.
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
-                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain, &colliders);
+                const std::vector<glm::vec3> others = othersOf(player.id);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain, &colliders, &others, &player.push);
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
@@ -619,6 +706,18 @@ namespace {
             }
             uint32_t available = player.inventory.units[material];
             if (available == 0 || !terrain.place(material, dump ? Terrain::dumpRadius(request.dumpTenths) : Terrain::PlaceRadius, point, normal, available, edit)) {
+                reject(player, request.requestId, Building::Result::NothingToPlace);
+                return;
+            }
+            // Putting down only ever costs: never more than carried, and nothing of any material may be gained.
+            bool honest = true;
+            for (int m = 1; m < Terrain::MaterialCount; m++) {
+                if (edit.units[m] > 0 || (edit.units[m] < 0 && static_cast<uint32_t>(-edit.units[m]) > player.inventory.units[m])) {
+                    honest = false;
+                }
+            }
+            if (!honest) {
+                terrain.undo(edit);
                 reject(player, request.requestId, Building::Result::NothingToPlace);
                 return;
             }
@@ -797,6 +896,13 @@ namespace {
             }
             player.fallSpeed = 0.0f;
         }
+        bool struck = false;
+        if (player.hitDamage > 0.0f) {
+            player.health = std::max(0.0f, player.health - player.hitDamage);
+            player.hitDamage = 0.0f;
+            hurt = true;
+            struck = true;
+        }
         bool crushed = false;
         if (player.crushDamage > 0.0f) {
             player.health = std::max(0.0f, player.health - player.crushDamage);
@@ -810,19 +916,33 @@ namespace {
             // Slowly better in the air.
             player.health = std::min(1.0f, player.health + deltaTime * 0.1f);
         }
-        uint8_t event = hurt ? (crushed ? 4 : 3) : 0;
+        uint8_t event = hurt ? (crushed ? 4 : struck ? 6 : 3) : 0;
         if (player.health <= 0.0f) {
             // Dead: back at the middle of the world (0, 0), with what the player carries.
             const glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
             object.transform.position = start;
             object.snap();
             player.verticalSpeed = 0.0f;
+            player.push = glm::vec3(0.0f);
             player.inputQueue.clear();
             player.breath = 1.0f;
             player.health = 1.0f;
             player.fallSpeed = 0.0f;
-            event = crushed ? 5 : fell ? 2 : 1;
-            std::cout << "[server] " << player.name << (crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
+            event = struck ? 7 : crushed ? 5 : fell ? 2 : 1;
+            if (struck) {
+                for (auto& killer : players) {
+                    if (killer.second.name == player.hitBy && killer.first != player.id && killer.second.kills < 65535) {
+                        killer.second.kills++;
+                        sendKills(killer.second, player.id);
+                    }
+                }
+            }
+            if (player.kills != 0) {
+                // The one who died is clean again.
+                player.kills = 0;
+                sendKills(player);
+            }
+            std::cout << "[server] " << player.name << (struck ? (" was killed by " + player.hitBy + " and respawns at (") : crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
         }
         const int breathByte = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
         const int healthByte = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
@@ -835,6 +955,75 @@ namespace {
         }
     }
 
+    void Server::sendKills(const Player& player, uint32_t victim) {
+        Net::KillsMessage message;
+        message.id = player.id;
+        message.kills = player.kills;
+        message.victim = victim;
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+
+    // A strike from a player: the tool is the client's word, but the reach, the pace and who can be hit are checked here.
+    void Server::handleChat(Player& player, const std::string& text) {
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        // A few lines a second at most.
+        if (now - player.lastChat < 0.4) {
+            return;
+        }
+        Net::ChatMessage message;
+        message.text = Net::sanitizeChat(text);
+        const Tomulo::GameObject* speaker = scene.findById(player.id);
+        if (message.text.empty() || speaker == nullptr) {
+            return;
+        }
+        player.lastChat = now;
+        message.id = player.id;
+        message.name = player.name;
+        const std::vector<uint8_t> bytes = Net::encode(message, Net::MessageType::Chat);
+        int heard = 0;
+        for (const auto& entry : players) {
+            const Tomulo::GameObject* listener = scene.findById(entry.first);
+            if (entry.second.peer == nullptr || listener == nullptr) {
+                continue;
+            }
+            if (glm::distance(speaker->transform.position, listener->transform.position) <= Net::ChatRange) {
+                send(entry.second.peer, bytes, Net::ReliableChannel, true);
+                heard++;
+            }
+        }
+        std::cout << "Chat " << player.name << " (" << heard << " heard): " << message.text << std::endl;
+    }
+
+    void Server::handleAttack(Player& player, const Net::AttackRequestMessage& request) {
+        auto target = players.find(request.target);
+        if (target == players.end() || target->first == player.id) {
+            return;
+        }
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        // A little faster than the client's pace is allowed (the packets arrive in bunches).
+        if (now - player.lastStrike < Net::MeleeSeconds * 0.8) {
+            return;
+        }
+        Tomulo::GameObject* self = scene.findById(player.id);
+        Tomulo::GameObject* other = scene.findById(target->first);
+        if (self == nullptr || other == nullptr || glm::distance(self->transform.position, other->transform.position) > Net::MeleeReach + 1.0f) {
+            return;
+        }
+        player.lastStrike = now;
+        const float damage = Net::weaponDamage(request.weapon);
+        target->second.hitDamage += damage;
+        target->second.hitBy = player.name;
+        // Thrown away from the hit: along the line from the attacker, the harder the more it hurts, and a little up.
+        glm::vec3 away(other->transform.position.x - self->transform.position.x, 0.0f, other->transform.position.z - self->transform.position.z);
+        away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
+        glm::vec3 push = target->second.push + away * (5.0f + 20.0f * damage);
+        if (glm::length(push) > Tomulo::World::MaxPush) {
+            push = glm::normalize(push) * Tomulo::World::MaxPush;
+        }
+        target->second.push = push;
+        target->second.verticalSpeed = std::max(target->second.verticalSpeed, 2.5f);
+    }
+
     void Server::sendInventory(const Player& player) {
         if (player.peer == nullptr) {
             return;
@@ -842,6 +1031,231 @@ namespace {
         Net::InventoryMessage message;
         message.inventory = player.inventory;
         send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+    }
+
+    Server::Trade* Server::findTrade(uint32_t playerId) {
+        for (Trade& trade : trades) {
+            if (trade.a == playerId || trade.b == playerId) {
+                return &trade;
+            }
+        }
+        return nullptr;
+    }
+
+    void Server::sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event) {
+        auto me = players.find(playerId);
+        if (me == players.end() || me->second.peer == nullptr) {
+            return;
+        }
+        const int side = trade.a == playerId ? 0 : 1;
+        const uint32_t partnerId = side == 0 ? trade.b : trade.a;
+        auto partner = players.find(partnerId);
+        Net::TradeStateMessage message;
+        message.event = event;
+        message.partner = partnerId;
+        message.partnerName = partner != players.end() ? partner->second.name : std::string();
+        if (!trade.open) {
+            message.state = side == 0 ? Net::TradeStateMessage::InviteSent : Net::TradeStateMessage::InvitedByPartner;
+        } else {
+            message.state = Net::TradeStateMessage::Open;
+            message.youConfirmed = trade.confirmed[side];
+            message.partnerConfirmed = trade.confirmed[1 - side];
+            for (const auto& entry : trade.offer[side]) {
+                message.yourOffer.push_back({entry.first, entry.second});
+            }
+            for (const auto& entry : trade.offer[1 - side]) {
+                message.partnerOffer.push_back({entry.first, entry.second});
+            }
+        }
+        send(me->second.peer, Net::encode(message), Net::ReliableChannel, true);
+    }
+
+    void Server::endTrade(uint32_t playerId, uint8_t eventForOther, uint8_t eventForPlayer) {
+        for (auto it = trades.begin(); it != trades.end(); ++it) {
+            if (it->a != playerId && it->b != playerId) {
+                continue;
+            }
+            const uint32_t other = it->a == playerId ? it->b : it->a;
+            trades.erase(it);
+            Net::TradeStateMessage none;
+            none.event = eventForPlayer;
+            auto me = players.find(playerId);
+            if (me != players.end() && me->second.peer != nullptr) {
+                send(me->second.peer, Net::encode(none), Net::ReliableChannel, true);
+            }
+            none.event = eventForOther;
+            auto them = players.find(other);
+            if (them != players.end() && them->second.peer != nullptr) {
+                send(them->second.peer, Net::encode(none), Net::ReliableChannel, true);
+            }
+            return;
+        }
+    }
+
+    // How much a player holds of an offered kind, in items (a part used item counts as one).
+    static uint32_t heldItems(const Terrain::Inventory& inventory, uint8_t kind) {
+        return kind >= Terrain::MaterialCount ? inventory.wood : inventory.items(kind);
+    }
+    // Takes `items` of a kind out of an inventory; false if it holds less. A part used item goes first (what is left of
+    // a stack never grows from this), so what moves is exactly the units that are there.
+    static bool takeItems(Terrain::Inventory& inventory, uint8_t kind, uint32_t items, uint32_t& unitsTaken) {
+        if (kind >= Terrain::MaterialCount) {
+            if (inventory.wood < items) return false;
+            inventory.wood -= items;
+            unitsTaken = items;
+            return true;
+        }
+        if (items > inventory.items(kind)) return false;
+        unitsTaken = std::min<uint32_t>(items * Terrain::itemUnits(kind), inventory.units[kind]);
+        inventory.units[kind] -= unitsTaken;
+        return true;
+    }
+    static bool giveUnits(Terrain::Inventory& inventory, uint8_t kind, uint32_t units) {
+        if (units > inventory.roomFor(kind)) return false;
+        if (kind >= Terrain::MaterialCount) {
+            inventory.wood += units;
+        } else {
+            inventory.units[kind] += units;
+        }
+        return true;
+    }
+
+    bool Server::executeTrade(Trade& trade) {
+        auto first = players.find(trade.a);
+        auto second = players.find(trade.b);
+        if (first == players.end() || second == players.end()) {
+            return false;
+        }
+        Terrain::Inventory bag[2] = {first->second.inventory, second->second.inventory};
+        uint32_t moved[2][Terrain::MaterialCount + 1] = {};
+        // Everything offered leaves its owner's bag (so what is not there fails) ...
+        for (int side = 0; side < 2; side++) {
+            for (const auto& entry : trade.offer[side]) {
+                if (entry.second == 0) continue;
+                if (!takeItems(bag[side], entry.first, entry.second, moved[side][entry.first])) {
+                    return false;
+                }
+            }
+        }
+        // ... and goes into the other bag, which must have the room for it.
+        for (int side = 0; side < 2; side++) {
+            for (const auto& entry : trade.offer[side]) {
+                if (entry.second == 0) continue;
+                if (!giveUnits(bag[1 - side], entry.first, moved[side][entry.first])) {
+                    return false;
+                }
+            }
+        }
+        for (int side = 0; side < 2; side++) {
+            if (bag[side].slotsUsed() > Terrain::InventorySlots) {
+                return false;
+            }
+        }
+        first->second.inventory = bag[0];
+        second->second.inventory = bag[1];
+        world.setInventory(first->second.name, first->second.inventory);
+        world.setInventory(second->second.name, second->second.inventory);
+        sendInventory(first->second);
+        sendInventory(second->second);
+        std::cout << "[server] trade done between " << first->second.name << " and " << second->second.name << std::endl;
+        return true;
+    }
+
+    void Server::handleTrade(Player& player, const Net::TradeRequestMessage& request) {
+        Trade* trade = findTrade(player.id);
+        Tomulo::GameObject* self = scene.findById(player.id);
+        auto tooFar = [&](uint32_t otherId) {
+            Tomulo::GameObject* other = scene.findById(otherId);
+            return self == nullptr || other == nullptr || glm::distance(self->transform.position, other->transform.position) > TradeRange;
+        };
+        switch (request.action) {
+            case Net::TradeRequestMessage::Invite: {
+                auto target = players.find(request.partner);
+                if (target == players.end() || target->second.bot || target->first == player.id) {
+                    break;
+                }
+                if (trade != nullptr || findTrade(target->first) != nullptr) {
+                    Net::TradeStateMessage busy;
+                    busy.event = Net::TradeStateMessage::EventBusy;
+                    if (trade == nullptr) send(player.peer, Net::encode(busy), Net::ReliableChannel, true);
+                    break;
+                }
+                if (tooFar(target->first)) {
+                    Net::TradeStateMessage distant;
+                    distant.event = Net::TradeStateMessage::EventTooFar;
+                    send(player.peer, Net::encode(distant), Net::ReliableChannel, true);
+                    break;
+                }
+                Trade made;
+                made.a = player.id;
+                made.b = target->first;
+                trades.push_back(made);
+                sendTradeState(trades.back(), made.a, Net::TradeStateMessage::EventNone);
+                sendTradeState(trades.back(), made.b, Net::TradeStateMessage::EventNone);
+                break;
+            }
+            case Net::TradeRequestMessage::Accept: {
+                if (trade == nullptr || trade->open || trade->b != player.id || trade->a != request.partner) {
+                    break;
+                }
+                if (tooFar(trade->a)) {
+                    endTrade(player.id, Net::TradeStateMessage::EventTooFar, Net::TradeStateMessage::EventTooFar);
+                    break;
+                }
+                trade->open = true;
+                sendTradeState(*trade, trade->a, Net::TradeStateMessage::EventNone);
+                sendTradeState(*trade, trade->b, Net::TradeStateMessage::EventNone);
+                break;
+            }
+            case Net::TradeRequestMessage::Cancel:
+                endTrade(player.id, Net::TradeStateMessage::EventPartnerCancelled, Net::TradeStateMessage::EventNone);
+                break;
+            case Net::TradeRequestMessage::Offer: {
+                if (trade == nullptr || !trade->open) {
+                    break;
+                }
+                const int side = trade->a == player.id ? 0 : 1;
+                std::map<uint8_t, uint32_t> offer;
+                for (const Net::TradeOffer& entry : request.offer) {
+                    // Only what is carried right now; the same kind twice counts once (the last).
+                    const uint32_t items = std::min(entry.items, heldItems(player.inventory, entry.kind));
+                    if (items > 0) {
+                        offer[entry.kind] = items;
+                    } else {
+                        offer.erase(entry.kind);
+                    }
+                }
+                trade->offer[side] = offer;
+                trade->confirmed[0] = trade->confirmed[1] = false;
+                sendTradeState(*trade, trade->a, Net::TradeStateMessage::EventNone);
+                sendTradeState(*trade, trade->b, Net::TradeStateMessage::EventNone);
+                break;
+            }
+            case Net::TradeRequestMessage::Confirm:
+            case Net::TradeRequestMessage::Unconfirm: {
+                if (trade == nullptr || !trade->open) {
+                    break;
+                }
+                const int side = trade->a == player.id ? 0 : 1;
+                trade->confirmed[side] = request.action == Net::TradeRequestMessage::Confirm;
+                if (trade->confirmed[0] && trade->confirmed[1]) {
+                    if (tooFar(trade->a == player.id ? trade->b : trade->a)) {
+                        endTrade(player.id, Net::TradeStateMessage::EventTooFar, Net::TradeStateMessage::EventTooFar);
+                    } else if (executeTrade(*trade)) {
+                        endTrade(player.id, Net::TradeStateMessage::EventDone, Net::TradeStateMessage::EventDone);
+                    } else {
+                        // Someone no longer has what they offered, or a bag has no room: nothing moved.
+                        endTrade(player.id, Net::TradeStateMessage::EventFailed, Net::TradeStateMessage::EventFailed);
+                    }
+                    break;
+                }
+                sendTradeState(*trade, trade->a, Net::TradeStateMessage::EventNone);
+                sendTradeState(*trade, trade->b, Net::TradeStateMessage::EventNone);
+                break;
+            }
+            default:
+                break;
+        }
     }
 
     bool Server::takeBuildToken(Player& player) {
@@ -1087,7 +1501,7 @@ namespace {
         for (const auto& entry : players) {
             Tomulo::GameObject* object = scene.findById(entry.first);
             if (object != nullptr) {
-                snapshot.entities.push_back({entry.first, entry.second.lastAppliedSequence, object->transform, entry.second.verticalSpeed});
+                snapshot.entities.push_back({entry.first, entry.second.lastAppliedSequence, object->transform, entry.second.verticalSpeed, entry.second.push.x, entry.second.push.z});
             }
         }
         broadcast(Net::encode(snapshot), Net::UnreliableChannel, false);

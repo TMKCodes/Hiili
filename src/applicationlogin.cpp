@@ -11,7 +11,7 @@ namespace Tomulo {
     namespace {
         // The same font as the HUD (see application.cpp), kept in sync by hand: here the one with a
         // transparent background and an outline, so the text sits right on the glass.
-        const std::string FontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>";
+        const std::string FontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~";
         const char* FontMaterial = "textures/hud_font_name.png";
         const char* QuadModel = "primitive:hud_quad";
         const char* LoginFile = "terraforge-login.txt";

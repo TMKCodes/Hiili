@@ -1950,12 +1950,17 @@ namespace Tomulo {
                 if (placed >= available) {
                     continue;
                 }
-                int add = std::min<int>({FullFill - present, candidate.want, static_cast<int>(available - placed)});
+                // What is already there of another material turns into the new one, so it is paid for as well
+                // (otherwise a little gold on a full voxel of soil would make the whole voxel gold for free).
+                const int converted = (voxel.fill > 0 && voxel.material != material) ? present : 0;
+                const int left = static_cast<int>(available - placed) - converted;
+                int add = std::min<int>({FullFill - present, candidate.want, left});
                 if (add <= 0) {
                     continue;
                 }
-                edit.units[material] -= add * static_cast<int32_t>(ItemsPerFill);
-                placed += static_cast<uint32_t>(add);
+                const int cost = add + converted;
+                edit.units[material] -= cost * static_cast<int32_t>(ItemsPerFill);
+                placed += static_cast<uint32_t>(cost);
                 change(candidate.index, Voxel{static_cast<uint8_t>(present + add), material}, edit);
             }
             edit.material = material;

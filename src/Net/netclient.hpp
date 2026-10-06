@@ -34,13 +34,18 @@ namespace Tomulo {
 
             // World edits from the server, in the order they happened.
             struct WorldEvent {
-                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather };
+                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
                 Net::TreeFelledMessage trees;
                 Net::VitalsMessage vitals;
                 Net::WeatherMessage weather;
+                Net::TradeStateMessage trade;
+                Net::KillsMessage kills;
+                Net::HeldMessage held;
+                Net::SwingMessage swing;
+                Net::ChatMessage chat;
                 Tomulo::Terrain::Inventory inventory;
                 // Size of the TerrainEdit packet.
                 size_t bytes = 0;
@@ -71,6 +76,16 @@ namespace Tomulo {
             // Chop at the tree standing at this position (Terrain::Trees::Tree xMm, zMm).
             uint32_t sendChop(int32_t xMm, int32_t zMm);
             // Tells the server (and so everyone) how our player looks (the character the player made).
+            // Trading with another player (see Net::TradeRequestMessage); answered with Trade events.
+            void sendTrade(uint8_t action, uint32_t partner, const std::vector<Net::TradeOffer>& offer = {});
+            // Strikes a player with a weapon (Net::Weapon); the server decides whether it lands.
+            void sendAttack(uint32_t target, uint8_t weapon);
+            // Tells the server what our hand holds (Items::Kind), which it shows to everyone.
+            void sendHeld(uint8_t kind);
+            // Tells the server (and so everyone) that we swing our tool.
+            void sendSwing();
+            // Says something; only the players close to ours hear it (a Chat event, ours too).
+            void sendChat(const std::string& text);
             void sendLook(const Tomulo::Appearance::Look& look);
             // Did the server say we have no character yet (from Welcome)?
             bool needsLook() const;
@@ -78,7 +93,7 @@ namespace Tomulo {
             std::vector<WorldEvent> takeWorldEvents();
             // Our player's state in the newest snapshot, once per snapshot: the sequence of the last
             // input the server applied and the resulting transform. False if nothing new arrived.
-            bool takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform, float& verticalSpeed);
+            bool takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform, float& verticalSpeed, glm::vec3& push);
             // Testing aid: delays every packet (both ways, half each) by roundTripMs plus up to
             // jitterMs, and drops lossPercent of the unreliable ones (inputs and snapshots).
             void simulateNetwork(double roundTripMs, double jitterMs, double lossPercent);
@@ -121,6 +136,7 @@ namespace Tomulo {
             bool ownStateFresh = false;
             uint32_t ownInputAck = 0;
             float ownVerticalSpeed = 0.0f;
+            glm::vec3 ownPush = glm::vec3(0.0f);
             Tomulo::Transform ownTransform;
             struct DelayedPacket {
                 double due = 0.0;

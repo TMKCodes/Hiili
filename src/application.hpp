@@ -115,6 +115,10 @@ namespace Tomulo {
             bool predicting = false;
             Tomulo::Transform predicted;
             float predictedVerticalSpeed = 0.0f;
+            // The shove a hit gave us (the server's word, in every snapshot), fading.
+            glm::vec3 predictedPush = glm::vec3(0.0f);
+            // Where the other players are (interpolated), for the collision with them in the prediction.
+            std::vector<glm::vec3> remotePositions();
             glm::vec3 correctionOffset = glm::vec3(0.0f);
             std::deque<PendingInput> pendingInputs;
             PredictionStats predictionSecond;
@@ -132,6 +136,7 @@ namespace Tomulo {
             Tomulo::Terrain::Field terrain;
             Tomulo::TerrainView* terrainView = nullptr;
             Tomulo::DigEffects* digEffects = nullptr;
+            double lastSlumpCrumb = 0.0;
             struct PendingTerrainEdit {
                 uint32_t requestId = 0;
                 uint8_t action = 0;
@@ -161,6 +166,17 @@ namespace Tomulo {
             std::vector<uint32_t> vitalsGlyphIds;
             float breath = 1.0f;
             float health = 1.0f;
+            // Chat (Enter opens the line, Enter sends, Esc cancels): what the players near us said, oldest first, with the
+            // glfwGetTime() they fade at, the line being typed, and the glyphs of the lines (bottom left corner).
+            struct ChatLine {
+                std::string text;
+                double until = 0.0;
+            };
+            std::deque<ChatLine> chatLines;
+            bool chatOpen = false;
+            std::string chatInput;
+            std::vector<std::vector<uint32_t>> chatLineGlyphIds;
+            std::vector<uint32_t> chatInputGlyphIds;
             // Position readout in the top right corner.
             std::vector<uint32_t> coordGlyphIds;
             // The material right click and G put down (Tab changes it): soil, clay or rock.
@@ -178,6 +194,10 @@ namespace Tomulo {
                 std::vector<Tomulo::GameObject*> nameGlyphs;
                 glm::vec3 lastPosition = glm::vec3(0.0f);
                 bool hasLast = false;
+                // The tool in the hand of another player.
+                uint32_t heldToolId = 0;
+                // Seconds since this (other) player started a swing of its tool.
+                float swingAge = 10.0f;
                 float phase = 0.0f;
                 float speed = 0.0f;
                 // Seconds in the air (0 on the ground), the fastest fall of this jump, and a timer
@@ -214,6 +234,34 @@ namespace Tomulo {
             uint32_t heldToolId = 0;
             uint32_t markerId = 0;
             bool inventoryOpen = false;
+            // Trading with another player (the server keeps the state; see Net::TradeStateMessage). The window is open
+            // while the trade is; what we offer is kept here too, so clicks show at once.
+            struct TradeSlotObjects {
+                uint32_t frameId = 0;
+                uint32_t iconId = 0;
+                std::vector<uint32_t> digitIds;
+            };
+            bool tradeOpen = false;
+            bool tradeShown = false;
+            Net::TradeStateMessage tradeState;
+            std::map<uint8_t, uint32_t> tradeMine;
+            std::vector<TradeSlotObjects> tradeSlots;
+            uint32_t tradePanelId = 0;
+            std::vector<uint32_t> tradeGlyphIds;
+            // The player under the cursor within reach of a strike (0 if none), not behind something nearer than `blockedAt`.
+            uint32_t playerUnderRay(const glm::vec3& origin, const glm::vec3& direction, float blockedAt);
+            double attackReadyTime = 0.0;
+            // Kills of every player (the server's word): the more, the redder the name above the head.
+            std::map<uint32_t, uint16_t> killCounts;
+            // What every other player holds (Items::Kind), and what we last told the server we hold.
+            std::map<uint32_t, uint8_t> heldKinds;
+            int sentHeldKind = -1;
+            double lastSwingAge = 10.0;
+            void createTrade();
+            void updateTrade();
+            // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
+            void handleTradeKeys();
+            void applyTradeState(const Net::TradeStateMessage& state);
             struct InventorySlotObjects {
                 uint32_t frameId = 0;
                 uint32_t iconId = 0;
@@ -315,6 +363,8 @@ namespace Tomulo {
             void updatePlayerCamera();
             // Hotbar keys: 1-9 / wheel select, R rotates; Ctrl + wheel zooms the camera.
             void handleHotbarKeys();
+            void handleChatKeys();
+            void addChatLine(const std::string& text);
             // Preview, place and remove with the selected item, every frame alongside everything else.
             void updateInteraction();
             // Uses the selected item on what the ray hits (left = primary, right = secondary use).
@@ -331,6 +381,12 @@ namespace Tomulo {
             // The inventory (I): the carried items in slots of stacks of at most Terrain::StackSize.
             void createInventory();
             void updateInventory();
+            // The name of the item under the mouse (hotbar and inventory), drawn at the pointer.
+            void updateTooltip();
+            std::string cellName(const BagCell& cell) const;
+            std::string hotbarName(size_t slot) const;
+            std::string tooltipText;
+            std::vector<uint32_t> tooltipGlyphIds;
             // Material carried, including our digs the server hasn't confirmed yet.
             Tomulo::Terrain::Inventory carried() const;
             // Digs (primary) or places (secondary) terrain with the selected shovel or pickaxe at a

@@ -39,11 +39,15 @@ namespace Tomulo {
     static const char* FontMaterial = "textures/hud_font.png";
     // The same font with a transparent background and an outline, for names above players.
     static const char* NameFontMaterial = "textures/hud_font_name.png";
-    static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>";
+    static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 64;
     static const size_t HudVitalsGlyphs = 40;
     static const size_t HudCoordGlyphs = 48;
+    // Chat: lines kept on screen, characters per line (longer messages wrap), and seconds a line stays.
+    static const size_t ChatLineCount = 8;
+    static const size_t ChatLineGlyphs = 56;
+    static const double ChatLineSeconds = 14.0;
 
     // ObjectAdded during the first second is the saved world arriving, not someone building.
     static double buildSoundsAt = 1.0e30;
@@ -371,6 +375,7 @@ namespace Tomulo {
             // Before the simulation steps, so they continue from the corrected prediction.
             processWorldEvents();
             reconcile();
+            handleChatKeys();
             // V: first/third person.
             if (cameraController->keyPressed(GLFW_KEY_V)) {
                 cameraMode = cameraMode == CameraMode::ThirdPerson ? CameraMode::FirstPerson : CameraMode::ThirdPerson;
@@ -380,13 +385,15 @@ namespace Tomulo {
                 Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
                 showMessage(Tomulo::Audio::muted() ? "Sound off" : "Sound on");
             }
-            handleHotbarKeys();
+            if (!chatOpen) {
+                handleHotbarKeys();
+            }
 
             // The camera is local view state, not part of the shared world, so it updates every frame
             // with the real frame time: lowest input latency and smooth mouse look at any refresh rate.
             // The cap avoids a big jump after a stall, e.g. while the window is resized.
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, inventoryOpen ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -416,6 +423,8 @@ namespace Tomulo {
             updateRigs(frameSeconds);
             updateHud(frameSeconds);
             updateInventory();
+            updateTrade();
+            updateTooltip();
             renderer->setTimeOfDay(dayFraction());
             {
                 // The waves move with the clock; under water (the camera below the surface of a lake) everything is murky.
@@ -582,6 +591,30 @@ namespace Tomulo {
                     }
                     updateTitle();
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Swing: {
+                    auto swinging = rigs.find(event.swing.id);
+                    if (swinging != rigs.end() && net != nullptr && event.swing.id != net->getPlayerId()) {
+                        swinging->second.swingAge = 0.0f;
+                    }
+                    break;
+                }
+                case Tomulo::NetClient::WorldEvent::Type::Chat:
+                    addChatLine(event.chat.name + ": " + event.chat.text);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Held:
+                    heldKinds[event.held.id] = event.held.kind;
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Kills:
+                    killCounts[event.kills.id] = event.kills.kills;
+                    if (net != nullptr && event.kills.id == net->getPlayerId() && event.kills.victim != 0) {
+                        auto victim = net->getEntities().find(event.kills.victim);
+                        showMessage("You killed " + (victim != net->getEntities().end() ? victim->second.name : std::string("a player")) + "! Kills: " + std::to_string(event.kills.kills), 4.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.8f);
+                    }
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Trade:
+                    applyTradeState(event.trade);
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Weather:
                     rainTarget = static_cast<float>(event.weather.rain) / 255.0f;
                     terrain.setLakeLevel(event.weather.lakeLevel);
@@ -606,6 +639,14 @@ namespace Tomulo {
                         shakeStrength = 1.4f;
                     } else if (event.vitals.event == 5) {
                         showMessage("You were crushed by the ground! You respawn at the middle of the world (0, 0)", 5.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
+                    } else if (event.vitals.event == 6) {
+                        showMessage("Ouch! You were hit", 1.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.8f);
+                        shakeAge = 0.0;
+                        shakeStrength = 1.0f;
+                    } else if (event.vitals.event == 7) {
+                        showMessage("You were killed! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 3) {
                         showMessage("Ouch! A hard landing", 2.5);
@@ -653,6 +694,7 @@ namespace Tomulo {
                     // Our player: predicted locally from here on, starting at the spawn point.
                     predicted = entity.spawnTransform;
                     predictedVerticalSpeed = 0.0f;
+                    predictedPush = glm::vec3(0.0f);
                     correctionOffset = glm::vec3(0.0f);
                     pendingInputs.clear();
                     predicting = true;
@@ -689,6 +731,10 @@ namespace Tomulo {
                 for (Tomulo::GameObject* glyph : it->second.nameGlyphs) {
                     scene->removeObject(glyph->id);
                 }
+                if (it->second.heldToolId != 0) {
+                    scene->removeObject(it->second.heldToolId);
+                }
+                heldKinds.erase(it->first);
                 it = rigs.erase(it);
             } else {
                 ++it;
@@ -736,13 +782,26 @@ namespace Tomulo {
                 // marks; other characters stay blank).
                 std::string name = root->name.size() > 7 ? root->name.substr(7) : std::string();
                 for (char c : name) {
-                    size_t cell = HudFontChars.find(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+                    size_t cell = HudFontChars.find(c);
                     Tomulo::GameObject& glyph = scene->addObject("nameplate", nullptr, nullptr);
                     glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
                     glyph.materialName = NameFontMaterial;
                     glyph.solid = false;
                     bindRenderResources(glyph);
                     rig.nameGlyphs.push_back(&glyph);
+                }
+            }
+            // The name gets redder with every kill (until the player dies).
+            if (!own && !rig.nameGlyphs.empty()) {
+                auto kills = killCounts.find(entry.first);
+                const uint16_t count = kills != killCounts.end() ? kills->second : 0;
+                const int level = count == 0 ? 0 : count == 1 ? 1 : count <= 3 ? 2 : count <= 6 ? 3 : 4;
+                const std::string font = level == 0 ? std::string(NameFontMaterial) : "textures/hud_font_name_r" + std::to_string(level) + ".png";
+                for (Tomulo::GameObject* glyph : rig.nameGlyphs) {
+                    if (glyph->materialName != font) {
+                        glyph->materialName = font;
+                        glyph->material = renderer->getAssets()->loadMaterial(font);
+                    }
                 }
             }
             // Where the body is drawn: interpolated between simulation steps (others are already
@@ -940,8 +999,12 @@ namespace Tomulo {
             legL = glm::mix(legL, legLSwim, swimming01);
             legR = glm::mix(legR, legRSwim, swimming01);
             // Using a tool: the right arm swings over.
-            if (own && swingAge < 0.35 && swimming01 < 0.5f) {
-                float t = static_cast<float>(swingAge / 0.35);
+            if (!own) {
+                rig.swingAge += dt;
+            }
+            const float armSwingAge = own ? static_cast<float>(swingAge) : rig.swingAge;
+            if (armSwingAge < 0.35f && swimming01 < 0.5f) {
+                float t = armSwingAge / 0.35f;
                 armR = 115.0f * std::sin(pi * t);
             }
             // The upper body leans into a climb, back on the way down, and forward into a landing; it
@@ -960,6 +1023,8 @@ namespace Tomulo {
             const glm::vec3 hips(0.0f, 0.76f + bob, 0.0f);
             const float leanRadians = glm::radians(lean);
             const float cosLean = std::cos(leanRadians), sinLean = std::sin(leanRadians);
+            glm::vec3 otherHand(0.0f);
+            bool otherHandValid = false;
             auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper) {
                 Tomulo::GameObject* part = rig.parts[index];
                 if (upper) {
@@ -974,6 +1039,11 @@ namespace Tomulo {
                     glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
                     ownHandWorld = position + glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f);
                     ownHandValid = true;
+                } else if (index == 3 && !own) {
+                    float phi = glm::radians(swing);
+                    glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
+                    otherHand = position + glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f);
+                    otherHandValid = true;
                 }
                 part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), scale);
                 part->visible = visible;
@@ -987,6 +1057,49 @@ namespace Tomulo {
             place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
             place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL + swimTilt, one, false);
             place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR + swimTilt, one, false);
+
+            // The tool in the hand of another player (ours is drawn by updateFeel, with its swing).
+            if (!own) {
+                Tomulo::GameObject* tool = rig.heldToolId != 0 ? scene->findById(rig.heldToolId) : nullptr;
+                if (tool == nullptr) {
+                    tool = &scene->addObject("held tool", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
+                    tool->solid = false;
+                    rig.heldToolId = tool->id;
+                }
+                tool->visible = false;
+                auto held = heldKinds.find(entry.first);
+                const Tomulo::Items::Kind kind = held != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(held->second) : Tomulo::Items::Kind::Hand;
+                const bool bucket = kind == Tomulo::Items::Kind::Bucket;
+                const bool shovel = kind == Tomulo::Items::Kind::Shovel;
+                const bool known = shovel || bucket || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe || kind == Tomulo::Items::Kind::Hammer;
+                if (known && otherHandValid && swimming01 < 0.5f) {
+                    const std::string model = bucket ? BucketModel : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : kind == Tomulo::Items::Kind::Axe ? AxeModel : HammerModel;
+                    if (tool->modelName != model) {
+                        tool->modelName = model;
+                        tool->model = resolveModel(model);
+                    }
+                    // The same pose and swing as our own tool (updateFeel).
+                    const float rest = bucket ? 0.0f : shovel ? 30.0f : -55.0f;
+                    float angle = rest;
+                    if (rig.swingAge < 0.35f) {
+                        const float t = rig.swingAge / 0.35f;
+                        if (bucket) {
+                            angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
+                        } else if (!shovel) {
+                            angle = t < 0.3f ? glm::mix(rest, 5.0f, t / 0.3f) : t < 0.55f ? glm::mix(5.0f, -125.0f, (t - 0.3f) / 0.25f) : glm::mix(-125.0f, rest, (t - 0.55f) / 0.45f);
+                        } else {
+                            angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
+                        }
+                    }
+                    const float scale = bucket ? 1.35f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : kind == Tomulo::Items::Kind::Axe ? 2.4f : 1.6f;
+                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : -0.12f, 0.0f);
+                    const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
+                    const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)), 0.0f));
+                    tool->transform = Tomulo::Transform(otherHand + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
+                    tool->snap();
+                    tool->visible = true;
+                }
+            }
 
             // The name floats above the head, facing the camera, at a fixed size in the world.
             if (!rig.nameGlyphs.empty()) {
@@ -1018,6 +1131,20 @@ namespace Tomulo {
         netObjects.clear();
     }
 
+    std::vector<glm::vec3> Application::remotePositions() {
+        std::vector<glm::vec3> positions;
+        if (net == nullptr) {
+            return positions;
+        }
+        for (const auto& entry : net->getEntities()) {
+            Tomulo::Transform transform;
+            if (entry.first != net->getPlayerId() && net->sample(entry.first, transform)) {
+                positions.push_back(transform.position);
+            }
+        }
+        return positions;
+    }
+
     void Application::predictStep(float deltaTime) {
         if (!net || !predicting) {
             return;
@@ -1037,7 +1164,8 @@ namespace Tomulo {
         // Same code as the server, so this is where the server will have us after this input.
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
-        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders);
+        const std::vector<glm::vec3> others = remotePositions();
+        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush);
         endConfirmedTerrain();
         correctionOffset *= std::exp(-deltaTime / CorrectionSeconds);
         if (glm::dot(correctionOffset, correctionOffset) < 1e-8f) {
@@ -1060,7 +1188,8 @@ namespace Tomulo {
         uint32_t inputAck = 0;
         Tomulo::Transform server;
         float serverVerticalSpeed = 0.0f;
-        if (!predicting || !net->takeOwnState(inputAck, server, serverVerticalSpeed)) {
+        glm::vec3 serverPush(0.0f);
+        if (!predicting || !net->takeOwnState(inputAck, server, serverVerticalSpeed, serverPush)) {
             return;
         }
         Tomulo::GameObject* object = ownPlayerObject();
@@ -1074,11 +1203,13 @@ namespace Tomulo {
         // Rewind to the server's state and replay what it hasn't applied yet.
         Tomulo::Transform replayed = server;
         float replayedVerticalSpeed = serverVerticalSpeed;
+        glm::vec3 replayedPush = serverPush;
+        const std::vector<glm::vec3> others = remotePositions();
         float stepSeconds = static_cast<float>(simulation->getStepSeconds());
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
         for (const PendingInput& pending : pendingInputs) {
-            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders);
+            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush);
         }
         endConfirmedTerrain();
         glm::vec3 error = predicted.position - replayed.position;
@@ -1091,6 +1222,7 @@ namespace Tomulo {
         predictionTotal.record(distance, snap);
         predicted = replayed;
         predictedVerticalSpeed = replayedVerticalSpeed;
+        predictedPush = replayedPush;
         object->transform = predicted;
         object->transform.position += correctionOffset;
         if (snap) {
@@ -1104,6 +1236,9 @@ namespace Tomulo {
         input.yaw = glm::degrees(std::atan2(front.z, front.x));
         if (config.demoInput) {
             return Tomulo::World::demoInput(demoTime, net->getPlayerId());
+        }
+        if (chatOpen) {
+            return input;
         }
         if (cameraController->keyDown(GLFW_KEY_W)) input.buttons |= Tomulo::PlayerInput::Forward;
         if (cameraController->keyDown(GLFW_KEY_S)) input.buttons |= Tomulo::PlayerInput::Back;
@@ -1175,6 +1310,56 @@ namespace Tomulo {
         camera->setPosition(eye);
     }
 
+    void Application::addChatLine(const std::string& text) {
+        std::cout << "Chat: " << text << std::endl;
+        // Long messages wrap onto more lines.
+        const std::string& upper = text;
+        const double until = glfwGetTime() + ChatLineSeconds;
+        for (size_t at = 0; at < upper.size(); at += ChatLineGlyphs) {
+            chatLines.push_back({upper.substr(at, ChatLineGlyphs), until});
+        }
+        while (chatLines.size() > ChatLineCount) {
+            chatLines.pop_front();
+        }
+    }
+
+    void Application::handleChatKeys() {
+        cameraController->setEscapeBlocked(chatOpen);
+        if (net == nullptr) {
+            return;
+        }
+        if (!chatOpen) {
+            if (cameraController->keyPressed(GLFW_KEY_ENTER) && !tradeOpen) {
+                chatOpen = true;
+                chatInput.clear();
+                // Keys typed before are not part of the message.
+                cameraController->takeTypedText();
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+            }
+            return;
+        }
+        const bool send = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
+        const bool cancel = cameraController->keyPressed(GLFW_KEY_ESCAPE);
+        if (cameraController->keyPressed(GLFW_KEY_BACKSPACE) && !chatInput.empty()) {
+            chatInput.pop_back();
+        }
+        chatInput += cameraController->takeTypedText();
+        if (chatInput.size() > Tomulo::Net::MaxChatLength) {
+            chatInput.resize(Tomulo::Net::MaxChatLength);
+        }
+        // Everything else pressed while typing (the letters) must do nothing in the game afterwards.
+        for (int key = GLFW_KEY_SPACE; key <= GLFW_KEY_LAST; key++) {
+            cameraController->keyPressed(key);
+        }
+        if (send || cancel) {
+            if (send && !Tomulo::Net::sanitizeChat(chatInput).empty()) {
+                net->sendChat(chatInput);
+            }
+            chatOpen = false;
+            chatInput.clear();
+        }
+    }
+
     void Application::handleHotbarKeys() {
         double scroll = cameraController->takeScroll();
         bool control = cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL);
@@ -1192,7 +1377,8 @@ namespace Tomulo {
             }
         }
         // I opens and closes the inventory.
-        if (cameraController->keyPressed(GLFW_KEY_I)) {
+        handleTradeKeys();
+        if (cameraController->keyPressed(GLFW_KEY_I) && !tradeOpen) {
             inventoryOpen = !inventoryOpen;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -1262,7 +1448,7 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen) {
+        if (inventoryOpen || tradeOpen || chatOpen) {
             // The mouse works the inventory (updateInventory).
             setHovered(0);
             hideGhost();
@@ -1339,10 +1525,23 @@ namespace Tomulo {
             ghost->visible = true;
         }
 
+        // Tools and the fist strike a player in reach under the cursor instead of digging.
+        uint8_t weapon = 255;
+        switch (item.kind) {
+            case Tomulo::Items::Kind::Hand: weapon = static_cast<uint8_t>(Net::Weapon::Fist); break;
+            case Tomulo::Items::Kind::Hammer: weapon = static_cast<uint8_t>(Net::Weapon::Hammer); break;
+            case Tomulo::Items::Kind::Shovel: weapon = static_cast<uint8_t>(Net::Weapon::Shovel); break;
+            case Tomulo::Items::Kind::Pickaxe: weapon = static_cast<uint8_t>(Net::Weapon::Pickaxe); break;
+            case Tomulo::Items::Kind::Axe: weapon = static_cast<uint8_t>(Net::Weapon::Axe); break;
+            default: break;
+        }
+        const uint32_t strikeTarget = (weapon != 255 && aiming && net != nullptr && !overHotbar)
+            ? playerUnderRay(origin, direction, hasHit ? hit.distance : 1.0e9f) : 0;
+
         // Shovel and pickaxe: a marker where they would work, green when they can, red when out of
         // reach, the wrong material or the bag is full. Holding the left button keeps digging.
         // (Nothing is dug or put down while the inventory is open.)
-        bool digging = Tomulo::Items::digs(item) && !inventoryOpen;
+        bool digging = Tomulo::Items::digs(item) && !inventoryOpen && !tradeOpen && strikeTarget == 0;
         // A stack of material selected on the hotbar is put down with the right button (G dumps a pile).
         const uint8_t placingMat = placingMaterial();
         const bool placing = placingMat != 0;
@@ -1376,6 +1575,15 @@ namespace Tomulo {
         // too, so they don't repeat every frame.
         double now = glfwGetTime();
         bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
+        if (strikeTarget != 0 && (leftPressed || leftHeld)) {
+            if (now >= attackReadyTime) {
+                net->sendAttack(strikeTarget, weapon);
+                attackReadyTime = now + Net::MeleeSeconds;
+                swingAge = 0.0;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.6f);
+            }
+            leftPressed = false;
+        }
         // With a stack selected the left button puts a small mound down, the right button dumps a pile.
         double stillX = 0.0, stillY = 0.0;
         bool dumpHeld = placing && cameraController->lookHeldStill(stillX, stillY);
@@ -1395,7 +1603,7 @@ namespace Tomulo {
             toolQueued = false;
             toolQueuedPut = false;
             Tomulo::Building::RayHit useHit = hit;
-            bool useHasHit = hasHit && aiming && !cameraController->isLooking();
+            bool useHasHit = hasHit && aiming;
             if (dumpHeld && !wantDig && !wantPut) {
                 // Holding the right button still: the view is captured, aim where it went down.
                 glm::vec3 holdOrigin, holdDirection;
@@ -1426,7 +1634,7 @@ namespace Tomulo {
                 toolReadyTime = now + (action == Net::TerrainRequestMessage::Dig ? (item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::PickaxeSeconds : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::BucketSeconds : Tomulo::Terrain::ShovelSeconds)
                                        : action == Net::TerrainRequestMessage::Place ? Tomulo::Terrain::PlaceSeconds : Tomulo::Terrain::DumpSeconds);
             }
-        } else if (!digging && leftPressed && aiming && !cameraController->isLooking()) {
+        } else if (!digging && leftPressed && aiming) {
             useItem(origin, direction, false);
         }
         if (rightClicked) {
@@ -1441,6 +1649,44 @@ namespace Tomulo {
                 requestRemove(object->id);
             }
         }
+    }
+
+    uint32_t Application::playerUnderRay(const glm::vec3& origin, const glm::vec3& direction, float blockedAt) {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (net == nullptr || self == nullptr) {
+            return 0;
+        }
+        uint32_t best = 0;
+        float bestAlong = 1.0e9f;
+        for (const auto& entry : net->getEntities()) {
+            Tomulo::Transform transform;
+            if (entry.first == net->getPlayerId() || !net->sample(entry.first, transform)) {
+                continue;
+            }
+            if (glm::distance(transform.position, self->transform.position) > Net::MeleeReach) {
+                continue;
+            }
+            // The player is a capsule: points from the feet to the head, the closest one to the ray.
+            float t = 0.0f;
+            float distance = 1.0e9f;
+            for (int k = 0; k <= 8; k++) {
+                const glm::vec3 point = transform.position + glm::vec3(0.0f, 0.15f + 1.45f * static_cast<float>(k) / 8.0f, 0.0f);
+                const float along = glm::dot(point - origin, direction);
+                if (along < 0.0f) {
+                    continue;
+                }
+                const float off = glm::length(origin + direction * along - point);
+                if (off < distance) {
+                    distance = off;
+                    t = along;
+                }
+            }
+            if (distance <= 0.5f && t < blockedAt + 0.5f && t < bestAlong) {
+                bestAlong = t;
+                best = entry.first;
+            }
+        }
+        return best;
     }
 
     bool Application::toolRaycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit, bool digging) {
@@ -1786,6 +2032,105 @@ namespace Tomulo {
         }
     }
 
+    static std::string upperCase(std::string text) {
+        for (char& c : text) {
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        return text;
+    }
+
+    std::string Application::cellName(const BagCell& cell) const {
+        if (cell.type == 1) {
+            const Tomulo::Items::Item* item = Tomulo::Items::find(cell.tool);
+            return item != nullptr ? upperCase(item->displayName) : std::string();
+        }
+        if (cell.type == 2) {
+            std::string name = upperCase(Tomulo::Terrain::carriedName(cell.material));
+            // A part used item counts as one in the slot; the exact amount is on the last stack of the material.
+            const Tomulo::Terrain::Inventory carrying = carried();
+            const float exact = static_cast<float>(carrying.units[cell.material]) / static_cast<float>(Tomulo::Terrain::itemUnits(cell.material));
+            const float partial = static_cast<float>(carrying.items(cell.material)) - exact;
+            const BagCell* last = nullptr;
+            for (const BagCell& c : bagCells) {
+                if (c.type == 2 && c.material == cell.material) last = &c;
+            }
+            if (last == nullptr) {
+                for (const BagCell& c : barCells) {
+                    if (c.type == 2 && c.material == cell.material) last = &c;
+                }
+            }
+            const float shown = static_cast<float>(cell.count) - (&cell == last ? partial : 0.0f);
+            std::ostringstream text;
+            text << name << " " << std::fixed << std::setprecision(1) << std::max(0.0f, shown);
+            return text.str();
+        }
+        return cell.type == 3 ? "WOOD" : std::string();
+    }
+
+    std::string Application::hotbarName(size_t slot) const {
+        if (slot >= hotbar.size() || hotbar.slot(slot).kind == Tomulo::Items::Kind::Hand) {
+            return std::string();
+        }
+        return upperCase(hotbar.slot(slot).displayName);
+    }
+
+    void Application::updateTooltip() {
+        std::string text = tooltipText;
+        tooltipText.clear();
+        int width = 0, height = 0;
+        glfwGetWindowSize(renderer->getWindow(), &width, &height);
+        double mouseX = 0.0, mouseY = 0.0;
+        glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+        const float distance = 0.1f;
+        const float half = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+        const float aspect = height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 1.0f;
+        const float ndcX = width > 0 ? static_cast<float>(mouseX / width * 2.0 - 1.0) : 0.0f;
+        const float ndcY = height > 0 ? static_cast<float>(1.0 - mouseY / height * 2.0) : 0.0f;
+        const glm::vec3 front = camera->getFront();
+        const glm::vec3 right = camera->getRight();
+        const glm::vec3 up = glm::normalize(glm::cross(right, front));
+        if (!inventoryOpen && !tradeOpen && !cameraController->isLooking() && width > 0 && height > 0) {
+            // The hotbar slot under the mouse.
+            const float hudHalf = hudDistance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+            const glm::vec3 point = camera->getPosition() + front * hudDistance + right * (ndcX * hudHalf * aspect) + up * (ndcY * hudHalf);
+            for (size_t i = 0; i < hudSlotCenters.size(); i++) {
+                const glm::vec3 d = point - hudSlotCenters[i];
+                if (std::fabs(glm::dot(d, right)) <= hudSlotSize * 0.5f && std::fabs(glm::dot(d, up)) <= hudSlotSize * 0.5f) {
+                    text = i < barCells.size() && barCells[i].type >= 2 ? cellName(barCells[i]) : hotbarName(i);
+                    break;
+                }
+            }
+        }
+        const float glyphHeight = half * 0.075f;
+        const float glyphWidth = glyphHeight * (24.0f / 32.0f);
+        const size_t length = std::min(text.size(), tooltipGlyphIds.size());
+        // Below and to the right of the pointer, kept on screen.
+        const float textWidth = glyphWidth * static_cast<float>(length);
+        float x = ndcX * half * aspect + glyphHeight * 0.8f;
+        x = std::min(x, half * aspect - textWidth - glyphHeight * 0.3f);
+        const float y = std::max(ndcY * half - glyphHeight * 1.2f, -half + glyphHeight);
+        const glm::vec3 origin = camera->getPosition() + front * distance;
+        const glm::mat3 facing(right, up, -front);
+        for (size_t g = 0; g < tooltipGlyphIds.size(); g++) {
+            Tomulo::GameObject* glyph = scene->findById(tooltipGlyphIds[g]);
+            if (glyph == nullptr) {
+                continue;
+            }
+            glyph->visible = g < length;
+            if (g >= length) {
+                continue;
+            }
+            const size_t cell = HudFontChars.find(text[g]);
+            const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+            if (glyph->modelName != model) {
+                glyph->modelName = model;
+                glyph->model = resolveModel(model);
+            }
+            glyph->transform = Tomulo::Transform(origin + right * (x + (static_cast<float>(g) + 0.5f) * glyphWidth) + up * y, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+            glyph->snap();
+        }
+    }
+
     void Application::updateInventory() {
         if (inventoryPanelId == 0 || !inventoryReceived) {
             return;
@@ -1974,6 +2319,18 @@ namespace Tomulo {
             }
         }
 
+        // The name of what is under the mouse (nothing while a stack is carried).
+        tooltipText.clear();
+        if (heldCell.type == 0) {
+            const BagCell* hovered = hoverBag >= 0 ? &bagCells[static_cast<size_t>(hoverBag)] : nullptr;
+            if (hoverBar >= 0) {
+                hovered = static_cast<size_t>(hoverBar) < barCells.size() ? &barCells[static_cast<size_t>(hoverBar)] : nullptr;
+                tooltipText = hovered != nullptr && hovered->type >= 2 ? cellName(*hovered) : hotbarName(static_cast<size_t>(hoverBar));
+            } else if (hovered != nullptr) {
+                tooltipText = cellName(*hovered);
+            }
+        }
+
         const float digitWidth = slotSize * 0.2f;
         const float digitHeight = slotSize * 0.32f;
         // A stack in a slot (or on the mouse, `lift` meters nearer): the icon and the count.
@@ -2075,6 +2432,352 @@ namespace Tomulo {
         line(64, "LEFT: TAKE OR PUT   RIGHT: HALF OR ONE   I: CLOSE", -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.24f);
     }
 
+
+    // ---- Trading ----
+    // Kinds in a trade: the materials 1 to 10 and wood (kind MaterialCount), as in Net::TradeOffer.
+    static const size_t TradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount);
+    static const size_t TradeLineGlyphs = 64;
+
+    static std::string tradeKindName(uint8_t kind) {
+        return kind >= Tomulo::Terrain::MaterialCount ? std::string("WOOD") : upperCase(Tomulo::Terrain::carriedName(kind));
+    }
+
+    void Application::createTrade() {
+        Tomulo::GameObject& panel = scene->addObject("trade:panel", nullptr, nullptr);
+        panel.modelName = HudQuadModel;
+        panel.materialName = "textures/ui_panel.png";
+        panel.solid = false;
+        panel.visible = false;
+        bindRenderResources(panel);
+        tradePanelId = panel.id;
+        for (size_t i = 0; i < 3 * TradeKinds; i++) {
+            TradeSlotObjects slot;
+            Tomulo::GameObject& frame = scene->addObject("trade:slot", nullptr, nullptr);
+            frame.modelName = HudQuadModel;
+            frame.materialName = HudSlotMaterial;
+            frame.solid = false;
+            frame.visible = false;
+            bindRenderResources(frame);
+            slot.frameId = frame.id;
+            Tomulo::GameObject& icon = scene->addObject("trade:icon", nullptr, nullptr);
+            icon.modelName = "models/cube.obj";
+            icon.materialName = Tomulo::DigEffects::materialTexture(Tomulo::Terrain::Soil);
+            icon.solid = false;
+            icon.visible = false;
+            bindRenderResources(icon);
+            slot.iconId = icon.id;
+            for (int d = 0; d < 3; d++) {
+                Tomulo::GameObject& digit = scene->addObject("trade:digit", nullptr, nullptr);
+                digit.modelName = "primitive:digit_0";
+                digit.materialName = DigitsMaterial;
+                digit.solid = false;
+                digit.visible = false;
+                bindRenderResources(digit);
+                slot.digitIds.push_back(digit.id);
+            }
+            tradeSlots.push_back(slot);
+        }
+        for (size_t i = 0; i < 6 * TradeLineGlyphs; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("trade:glyph", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            tradeGlyphIds.push_back(glyph.id);
+        }
+    }
+
+    void Application::applyTradeState(const Net::TradeStateMessage& state) {
+        const bool wasOpen = tradeOpen;
+        const uint8_t before = tradeState.state;
+        tradeState = state;
+        tradeOpen = state.state == Net::TradeStateMessage::Open;
+        tradeMine.clear();
+        for (const Net::TradeOffer& entry : state.yourOffer) {
+            tradeMine[entry.kind] = entry.items;
+        }
+        if (tradeOpen && !wasOpen) {
+            // The window takes the place of the inventory.
+            inventoryOpen = false;
+            showMessage("Trade with " + state.partnerName + ": click your items to offer them, Enter confirms, B cancels", 6.0);
+        }
+        if (state.state == Net::TradeStateMessage::InvitedByPartner && before != state.state) {
+            showMessage(state.partnerName + " wants to trade: B accepts, N declines", 10.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.5f);
+        } else if (state.state == Net::TradeStateMessage::InviteSent && before != state.state) {
+            showMessage("Trade request sent to " + state.partnerName + " (B cancels)", 6.0);
+        }
+        switch (state.event) {
+            case Net::TradeStateMessage::EventDone:
+                showMessage("Trade done", 3.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f);
+                break;
+            case Net::TradeStateMessage::EventPartnerCancelled:
+                showMessage("Trade cancelled", 3.0);
+                break;
+            case Net::TradeStateMessage::EventFailed:
+                showMessage("Trade failed: the items changed, or there is no room in a bag. Nothing moved", 5.0);
+                break;
+            case Net::TradeStateMessage::EventTooFar:
+                showMessage("Too far away to trade: get closer", 3.0);
+                break;
+            case Net::TradeStateMessage::EventBusy:
+                showMessage("Already trading", 3.0);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void Application::handleTradeKeys() {
+        if (net == nullptr) {
+            return;
+        }
+        if (cameraController->keyPressed(GLFW_KEY_N) && tradeState.state == Net::TradeStateMessage::InvitedByPartner) {
+            net->sendTrade(Net::TradeRequestMessage::Cancel, tradeState.partner);
+        }
+        if (cameraController->keyPressed(GLFW_KEY_ENTER) && tradeOpen) {
+            net->sendTrade(tradeState.youConfirmed ? Net::TradeRequestMessage::Unconfirm : Net::TradeRequestMessage::Confirm, tradeState.partner);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
+        if (!cameraController->keyPressed(GLFW_KEY_B)) {
+            return;
+        }
+        if (tradeState.state == Net::TradeStateMessage::InvitedByPartner) {
+            net->sendTrade(Net::TradeRequestMessage::Accept, tradeState.partner);
+        } else if (tradeState.state != Net::TradeStateMessage::None) {
+            net->sendTrade(Net::TradeRequestMessage::Cancel, tradeState.partner);
+        } else {
+            // The nearest other player within reach.
+            const Tomulo::GameObject* self = ownPlayerObject();
+            if (self == nullptr) {
+                return;
+            }
+            uint32_t nearest = 0;
+            float best = Net::TradeRange - 1.0f;
+            for (const auto& entry : net->getEntities()) {
+                Tomulo::Transform transform;
+                if (entry.first == net->getPlayerId() || !net->sample(entry.first, transform)) {
+                    continue;
+                }
+                const float distance = glm::distance(transform.position, self->transform.position);
+                if (distance < best) {
+                    best = distance;
+                    nearest = entry.first;
+                }
+            }
+            if (nearest == 0) {
+                showMessage("Nobody close enough to trade with");
+            } else {
+                net->sendTrade(Net::TradeRequestMessage::Invite, nearest);
+            }
+        }
+    }
+
+    void Application::updateTrade() {
+        if (tradePanelId == 0) {
+            return;
+        }
+        auto show = [&](uint32_t id, bool on) {
+            if (Tomulo::GameObject* object = scene->findById(id)) {
+                object->visible = on;
+            }
+        };
+        if (!tradeOpen) {
+            if (tradeShown) {
+                show(tradePanelId, false);
+                for (const TradeSlotObjects& slot : tradeSlots) {
+                    show(slot.frameId, false);
+                    show(slot.iconId, false);
+                    for (uint32_t id : slot.digitIds) show(id, false);
+                }
+                for (uint32_t id : tradeGlyphIds) show(id, false);
+                tradeShown = false;
+            }
+            return;
+        }
+        tradeShown = true;
+        const Tomulo::Terrain::Inventory carrying = carried();
+        const float distance = 0.15f;
+        const float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+        const float screen = 2.0f * halfHeight;
+        const float slotSize = screen * 0.075f;
+        const float gap = slotSize * 0.12f;
+        const int columns = static_cast<int>(TradeKinds);
+        const float gridWidth = columns * slotSize + (columns - 1) * gap;
+        const float rowStep = slotSize * 1.9f;
+        glm::vec3 front = camera->getFront();
+        glm::vec3 right = camera->getRight();
+        glm::vec3 up = glm::normalize(glm::cross(right, front));
+        glm::mat3 facing(right, up, -front);
+        const glm::vec3 eye = camera->getPosition();
+        const glm::vec3 center = eye + front * distance;
+        auto put = [&](uint32_t id, const glm::vec3& point, float forward, float w, float h) {
+            Tomulo::GameObject* object = scene->findById(id);
+            if (object == nullptr) {
+                return;
+            }
+            const float closer = (distance - forward) / distance;
+            object->transform = Tomulo::Transform(eye + (point - eye) * closer, eulerYXZ(facing), glm::vec3(w * closer, h * closer, 1.0f));
+            object->snap();
+            object->visible = true;
+        };
+        put(tradePanelId, center, -0.004f, gridWidth + slotSize * 1.2f, slotSize * 7.4f);
+
+        int windowWidth = 0, windowHeight = 0;
+        glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+        double mouseX = 0.0, mouseY = 0.0;
+        glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+        const float ndcX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) : 0.0f;
+        const float ndcY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+        const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+        const glm::vec3 mouse = eye + front * distance + right * (ndcX * halfHeight * aspect) + up * (ndcY * halfHeight);
+
+        // What each row shows, per kind: their offer, our offer, and what we carry that is not offered yet.
+        auto heldOf = [&](uint8_t kind) { return kind >= Tomulo::Terrain::MaterialCount ? carrying.wood : carrying.items(kind); };
+        std::map<uint8_t, uint32_t> theirs;
+        for (const Net::TradeOffer& entry : tradeState.partnerOffer) {
+            theirs[entry.kind] = entry.items;
+        }
+        auto amount = [&](int row, uint8_t kind) -> uint32_t {
+            if (row == 0) {
+                auto found = theirs.find(kind);
+                return found != theirs.end() ? found->second : 0;
+            }
+            auto mineFound = tradeMine.find(kind);
+            const uint32_t mine = mineFound != tradeMine.end() ? mineFound->second : 0;
+            return row == 1 ? mine : (heldOf(kind) > mine ? heldOf(kind) - mine : 0);
+        };
+        auto spotOf = [&](int row, int column) {
+            return center + up * (rowStep * static_cast<float>(1 - row)) + right * ((static_cast<float>(column) - (columns - 1) * 0.5f) * (slotSize + gap));
+        };
+        int hoverRow = -1, hoverColumn = -1;
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < columns; column++) {
+                const glm::vec3 d = mouse - spotOf(row, column);
+                if (std::fabs(glm::dot(d, right)) <= slotSize * 0.5f && std::fabs(glm::dot(d, up)) <= slotSize * 0.5f) {
+                    hoverRow = row;
+                    hoverColumn = column;
+                }
+            }
+        }
+        // Clicks: left one, right ten, shift all. In the lower row they move items into the offer, in the middle one back.
+        const bool leftClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+        const bool rightClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
+        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        if ((leftClick || rightClick) && hoverRow >= 1 && net != nullptr) {
+            const uint8_t kind = static_cast<uint8_t>(hoverColumn + 1);
+            const uint32_t step = rightClick ? 10 : 1;
+            uint32_t mine = tradeMine.count(kind) != 0 ? tradeMine[kind] : 0;
+            if (hoverRow == 2) {
+                mine = std::min(heldOf(kind), shift ? heldOf(kind) : mine + step);
+            } else {
+                mine = shift || mine <= step ? 0 : mine - step;
+            }
+            if (mine == 0) {
+                tradeMine.erase(kind);
+            } else {
+                tradeMine[kind] = mine;
+            }
+            std::vector<Net::TradeOffer> offer;
+            for (const auto& entry : tradeMine) {
+                offer.push_back({entry.first, entry.second});
+            }
+            net->sendTrade(Net::TradeRequestMessage::Offer, tradeState.partner, offer);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f);
+        }
+
+        tooltipText.clear();
+        const float digitWidth = slotSize * 0.2f;
+        const float digitHeight = slotSize * 0.32f;
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < columns; column++) {
+                const uint8_t kind = static_cast<uint8_t>(column + 1);
+                const uint32_t count = amount(row, kind);
+                const TradeSlotObjects& slot = tradeSlots[static_cast<size_t>(row) * TradeKinds + static_cast<size_t>(column)];
+                const glm::vec3 spot = spotOf(row, column);
+                const bool hovered = row == hoverRow && column == hoverColumn;
+                put(slot.frameId, spot, -0.002f, slotSize, slotSize);
+                if (Tomulo::GameObject* frame = scene->findById(slot.frameId)) {
+                    frame->material = renderer->getAssets()->loadMaterial(hovered && row >= 1 ? HudSelectedMaterial : HudSlotMaterial);
+                }
+                if (Tomulo::GameObject* icon = scene->findById(slot.iconId)) {
+                    icon->visible = count > 0;
+                    if (count > 0) {
+                        const std::string material = kind >= Tomulo::Terrain::MaterialCount ? std::string("textures/wood_planks.png") : std::string(Tomulo::DigEffects::materialTexture(kind));
+                        if (icon->materialName != material) {
+                            icon->materialName = material;
+                            icon->material = renderer->getAssets()->loadMaterial(material);
+                        }
+                        glm::mat3 tilt = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3(1.0f, 0.0f, 0.0f)));
+                        glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(40.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+                        const float closer = (distance - slotSize * 0.5f) / distance;
+                        icon->transform = Tomulo::Transform(eye + ((spot + up * (slotSize * 0.1f)) - eye) * closer, eulerYXZ(facing * tilt * turn), glm::vec3(slotSize * 0.46f) * closer);
+                        icon->snap();
+                    }
+                }
+                const std::string text = count > 0 ? std::to_string(std::min<uint32_t>(count, 999)) : std::string();
+                for (size_t d = 0; d < slot.digitIds.size(); d++) {
+                    Tomulo::GameObject* digit = scene->findById(slot.digitIds[d]);
+                    if (digit == nullptr) {
+                        continue;
+                    }
+                    const int index = static_cast<int>(d) - (3 - static_cast<int>(text.size()));
+                    const bool on = !text.empty() && index >= 0;
+                    digit->visible = on;
+                    if (!on) {
+                        continue;
+                    }
+                    const std::string model = "primitive:digit_" + std::to_string(text[static_cast<size_t>(index)] - '0');
+                    if (digit->modelName != model) {
+                        digit->modelName = model;
+                        digit->model = resolveModel(model);
+                    }
+                    const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
+                    put(slot.digitIds[d], where, 0.002f, digitWidth, digitHeight);
+                }
+                if (hovered && count > 0) {
+                    tooltipText = tradeKindName(kind) + " " + std::to_string(count);
+                }
+            }
+        }
+
+        // Text: title, a label over each row, who is ready, and the keys. Line n uses the glyphs from n * TradeLineGlyphs.
+        auto line = [&](size_t n, const std::string& text, const glm::vec3& at, float height, bool leftAligned) {
+            const float width = height * 0.75f;
+            for (size_t g = 0; g < TradeLineGlyphs; g++) {
+                const uint32_t id = tradeGlyphIds[n * TradeLineGlyphs + g];
+                if (g >= text.size()) {
+                    show(id, false);
+                    continue;
+                }
+                Tomulo::GameObject* glyph = scene->findById(id);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(text[g]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                const float left = leftAligned ? 0.0f : -width * static_cast<float>(text.size()) * 0.5f;
+                put(id, at + right * (left + width * (static_cast<float>(g) + 0.5f)), 0.002f, width, height);
+            }
+        };
+        const glm::vec3 gridLeft = center - right * (gridWidth * 0.5f);
+        const float labelHeight = slotSize * 0.26f;
+        const float labelOffset = slotSize * 0.5f + gap + labelHeight * 0.5f;
+        line(0, "TRADE WITH " + upperCase(tradeState.partnerName), center + up * (slotSize * 3.3f), slotSize * 0.34f, false);
+        line(1, upperCase(tradeState.partnerName) + " OFFERS", gridLeft + up * (rowStep + labelOffset), labelHeight, true);
+        line(2, "YOU OFFER", gridLeft + up * (labelOffset), labelHeight, true);
+        line(3, "YOU CARRY", gridLeft + up * (-rowStep + labelOffset), labelHeight, true);
+        line(4, std::string("YOU: ") + (tradeState.youConfirmed ? "READY" : "NOT READY") + "    " + (tradeState.partnerConfirmed ? "THEY ARE READY" : "THEY ARE NOT READY"),
+             center + up * (-slotSize * 2.85f), slotSize * 0.26f, false);
+        line(5, "CLICK: 1  RIGHT: 10  SHIFT: ALL   ENTER: CONFIRM   B: CANCEL", center + up * (-slotSize * 3.3f), slotSize * 0.2f, false);
+    }
+
     void Application::createHud() {
         for (size_t i = 0; i < hotbar.size(); i++) {
             HudSlot slot;
@@ -2122,7 +2825,35 @@ namespace Tomulo {
             bindRenderResources(glyph);
             coordGlyphIds.push_back(glyph.id);
         }
+        // The name of the item under the mouse.
+        for (size_t i = 0; i < 24; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("hud:tooltip", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            tooltipGlyphIds.push_back(glyph.id);
+        }
+        // The chat lines and the one being typed.
+        auto addGlyphs = [&](std::vector<uint32_t>& ids) {
+            for (size_t i = 0; i < ChatLineGlyphs; i++) {
+                Tomulo::GameObject& glyph = scene->addObject("hud:chat", nullptr, nullptr);
+                glyph.modelName = "primitive:glyph_0";
+                glyph.materialName = FontMaterial;
+                glyph.solid = false;
+                glyph.visible = false;
+                bindRenderResources(glyph);
+                ids.push_back(glyph.id);
+            }
+        };
+        chatLineGlyphIds.resize(ChatLineCount);
+        for (std::vector<uint32_t>& ids : chatLineGlyphIds) {
+            addGlyphs(ids);
+        }
+        addGlyphs(chatInputGlyphIds);
         createInventory();
+        createTrade();
     }
 
     void Application::updateHud(double frameSeconds) {
@@ -2189,8 +2920,9 @@ namespace Tomulo {
                 bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
             }
             bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
-            layoutLine(bagGlyphIds, bag.str(), bagHeight);
-            layoutLine(glyphIds, hudMessage, bagHeight + glyphHeight * 1.25f);
+            // The inventory covers this part of the screen: its own hint is there instead.
+            layoutLine(bagGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bag.str(), bagHeight);
+            layoutLine(glyphIds, (inventoryOpen || tradeOpen) ? std::string() : hudMessage, bagHeight + glyphHeight * 1.25f);
             // Breath (bubbles) and health, only when not full.
             std::string vitals;
             if (net && breath < 0.995f) {
@@ -2242,6 +2974,62 @@ namespace Tomulo {
                 }
                 glyph->transform = Tomulo::Transform(topRight - right * (glyphWidth * (static_cast<float>(length - g) - 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
                 glyph->snap();
+            }
+        }
+        // What players near us said, in the bottom left corner, the line being typed at the bottom of them.
+        {
+            const float glyphWidth = slotSize * 0.26f * 0.8f;
+            const float glyphHeight = glyphWidth * (32.0f / 24.0f);
+            const float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
+            const float margin = 2.0f * halfHeight * 0.025f;
+            const glm::vec3 bottomLeft = camera->getPosition() + front * distance + up * (-halfHeight + margin + glyphHeight * 0.5f) + right * (-halfWidth + margin);
+            const double now = glfwGetTime();
+            auto layout = [&](const std::vector<uint32_t>& ids, const std::string& line, int row) {
+                const size_t length = std::min(line.size(), ids.size());
+                for (size_t g = 0; g < ids.size(); g++) {
+                    Tomulo::GameObject* glyph = scene->findById(ids[g]);
+                    if (glyph == nullptr) {
+                        continue;
+                    }
+                    glyph->visible = g < length;
+                    if (g >= length) {
+                        continue;
+                    }
+                    const size_t cell = HudFontChars.find(line[g]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                    glyph->transform = Tomulo::Transform(bottomLeft + up * (glyphHeight * 1.25f * static_cast<float>(row)) + right * ((static_cast<float>(g) + 0.5f) * glyphWidth),
+                                                         eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                    glyph->snap();
+                }
+            };
+            std::string typing;
+            if (chatOpen) {
+                typing = "> " + chatInput;
+                if (std::fmod(now, 1.0) < 0.5) {
+                    typing += '_';
+                }
+                // The end of a long line, so what is typed stays in view.
+                if (typing.size() > ChatLineGlyphs) {
+                    typing = typing.substr(typing.size() - ChatLineGlyphs);
+                }
+            }
+            layout(chatInputGlyphIds, typing, 0);
+            // Newest line at the bottom (above the typing line while it is open), the rest above it; lines fade after a while,
+            // but all stay while typing.
+            const int base = chatOpen ? 1 : 0;
+            for (size_t i = 0; i < chatLineGlyphIds.size(); i++) {
+                std::string line;
+                if (i < chatLines.size()) {
+                    const ChatLine& entry = chatLines[chatLines.size() - 1 - i];
+                    if (chatOpen || now < entry.until) {
+                        line = entry.text;
+                    }
+                }
+                layout(chatLineGlyphIds[i], line, base + static_cast<int>(i));
             }
         }
         for (size_t i = 0; i < hudSlots.size(); i++) {
@@ -2611,8 +3399,11 @@ namespace Tomulo {
         Tomulo::Terrain::EditKind kind = static_cast<Tomulo::Terrain::EditKind>(message.kind);
         if (kind == Tomulo::Terrain::EditKind::Slump) {
             terrainSecond.slumpEdits++;
-            // A trickle of crumbs where loose material slides.
-            if (!message.changes.empty()) {
+            // A trickle of crumbs where loose material slides: only near us and a few a second, so
+            // ground that keeps settling does not keep them coming forever.
+            double now = glfwGetTime();
+            if (!message.changes.empty() && now - lastSlumpCrumb > 0.4 && glm::distance(message.center, camera->getPosition()) < 25.0f) {
+                lastSlumpCrumb = now;
                 digEffects->burst(message.center, glm::vec3(0.0f, 1.0f, 0.0f), message.material, 1, 0.15f);
             }
         } else if (!ours && (kind == Tomulo::Terrain::EditKind::Dig || kind == Tomulo::Terrain::EditKind::Place) && message.playerId != net->getPlayerId()) {
@@ -2709,10 +3500,19 @@ namespace Tomulo {
         float deltaTime = static_cast<float>(std::min(frameSeconds, 0.1));
         shakeAge += deltaTime;
         swingAge += deltaTime;
+        if (net != nullptr && swingAge < lastSwingAge) {
+            net->sendSwing();
+        }
+        lastSwingAge = swingAge;
         digEffects->update(terrain, deltaTime);
 
         // The tool in our player's right hand (third person), swinging when used.
         const Tomulo::Items::Item& item = hotbar.selected();
+        // Others see what we hold.
+        if (net != nullptr && sentHeldKind != static_cast<int>(item.kind)) {
+            sentHeldKind = static_cast<int>(item.kind);
+            net->sendHeld(static_cast<uint8_t>(item.kind));
+        }
         Tomulo::GameObject* player = ownPlayerObject();
         bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Hammer || item.kind == Tomulo::Items::Kind::Axe
                      || item.kind == Tomulo::Items::Kind::Bucket;

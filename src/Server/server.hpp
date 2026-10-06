@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "Scene/scene.hpp"
 #include "Simulation/simulation.hpp"
@@ -95,11 +96,26 @@ namespace Tomulo {
                 Terrain::Inventory inventory;
                 // Movement state besides the position (World::applyInput).
                 float verticalSpeed = 0.0f;
+                // The shove a hit gave (horizontal, m/s), fading (World::applyInput).
+                glm::vec3 push = glm::vec3(0.0f);
                 // The fastest fall (m/s) since the feet left the ground, for the damage when they land.
                 float fallSpeed = 0.0f;
                 // Ground put onto the player (dirt, stone) pushes it out and hurts: set when it happens, taken by updateVitals.
                 bool buried = false;
                 float crushDamage = 0.0f;
+                // Damage from other players' strikes, taken by updateVitals, and who struck last (for the log).
+                float hitDamage = 0.0f;
+                std::string hitBy;
+                // Players this one has killed since it last died: the name turns red.
+                uint16_t kills = 0;
+                // What the player holds (Items::Kind), shown to the others.
+                uint8_t held = 0;
+                // steady clock seconds of the last swing that was passed on.
+                double lastSwing = 0.0;
+                // steady clock seconds of the last chat message.
+                double lastChat = 0.0;
+                // steady clock seconds of the last strike this player made.
+                double lastStrike = 0.0;
                 // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
                 float breath = 1.0f;
                 float health = 1.0f;
@@ -157,6 +173,31 @@ namespace Tomulo {
             size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId);
             void sendTerrainSync(_ENetPeer* peer);
             void sendInventory(const Player& player);
+            // Trading: two players put items from their bags into offers and both confirm; the server then moves
+            // everything at once, after checking both bags again (nothing is locked, so nothing can be offered twice).
+            struct Trade {
+                uint32_t a = 0;
+                uint32_t b = 0;
+                // false until b accepted the invitation from a.
+                bool open = false;
+                // Offered items per kind (Terrain::Material, MaterialCount for wood), for a and for b.
+                std::map<uint8_t, uint32_t> offer[2];
+                bool confirmed[2] = {false, false};
+            };
+            // Players trade only when this close (meters).
+            static constexpr float TradeRange = Net::TradeRange;
+            std::vector<Trade> trades;
+            Trade* findTrade(uint32_t playerId);
+            void sendKills(const Player& player, uint32_t victim = 0);
+            // Tells the players within Net::ChatRange of the speaker (the speaker too) what it says.
+            void handleChat(Player& player, const std::string& text);
+            void handleAttack(Player& player, const Net::AttackRequestMessage& request);
+            void handleTrade(Player& player, const Net::TradeRequestMessage& request);
+            void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
+            // Ends the trade (the other player is told why), and tells both players.
+            void endTrade(uint32_t playerId, uint8_t eventForOther, uint8_t eventForPlayer);
+            // Moves the offers if both bags still hold them and have room; false (nothing moved) if not.
+            bool executeTrade(Trade& trade);
             bool takeBuildToken(Player& player);
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);

@@ -239,11 +239,45 @@ namespace Tomulo {
             return glm::length(nearestFree(world, feet) - feet);
         }
 
-        void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes) {
-            applyInput(player.transform, verticalSpeed, input, deltaTime, terrain, boxes);
+        void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes,
+                        const std::vector<glm::vec3>* others, glm::vec3* push) {
+            applyInput(player.transform, verticalSpeed, input, deltaTime, terrain, boxes, others, push);
         }
 
-        void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes) {
+        namespace {
+            void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push);
+        }
+
+        void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes,
+                        const std::vector<glm::vec3>* others, glm::vec3* push) {
+            stepBody(player, verticalSpeed, input, deltaTime, terrain, boxes, push);
+            if (others == nullptr || terrain == nullptr) {
+                return;
+            }
+            // Players are solid to each other: one that ended up inside another is pushed out sideways (the other one, in
+            // its own step, does the same, so two that walk into each other share it). Where the push would put the body
+            // into the ground or a box, it stays.
+            const Obstacles world{*terrain, {}};
+            for (const glm::vec3& other : *others) {
+                if (std::fabs(other.y - player.position.y) >= PlayerHeight) {
+                    continue;
+                }
+                glm::vec3 away(player.position.x - other.x, 0.0f, player.position.z - other.z);
+                const float distance = glm::length(away);
+                const float wanted = 2.0f * PlayerRadius;
+                if (distance >= wanted) {
+                    continue;
+                }
+                away = distance > 1e-3f ? away / distance : glm::vec3(1.0f, 0.0f, 0.0f);
+                const glm::vec3 pushed = player.position + away * (wanted - distance);
+                if (bodyFree(world, pushed, 0.0f)) {
+                    player.position = pushed;
+                }
+            }
+        }
+
+        namespace {
+        void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push) {
             float yaw = glm::radians(input.yaw);
             glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
             glm::vec3 right(-std::sin(yaw), 0.0f, std::cos(yaw));
@@ -266,9 +300,21 @@ namespace Tomulo {
             // Out of the water: swimming (or wading) up onto a bank takes a higher step than walking, as high as the
             // water is deep and a little more.
             const float stepUp = waterDepth > 0.0f ? std::max(MaxStepUp, std::min(waterDepth + 0.6f, 2.2f)) : MaxStepUp;
+            glm::vec3 displacement(0.0f);
             if (glm::dot(direction, direction) >= 1e-6f) {
                 direction = glm::normalize(direction);
-                target += direction * speed * deltaTime;
+                displacement += direction * speed * deltaTime;
+            }
+            if (push != nullptr) {
+                // A shove carries the player along and fades.
+                displacement += glm::vec3(push->x, 0.0f, push->z) * deltaTime;
+                *push *= std::exp(-PushDecay * deltaTime);
+                if (glm::dot(*push, *push) < 0.0025f) {
+                    *push = glm::vec3(0.0f);
+                }
+            }
+            if (glm::dot(displacement, displacement) > 0.0f) {
+                target += displacement;
                 target.x = std::clamp(target.x, -PlayerAreaHalfSize, PlayerAreaHalfSize);
                 target.z = std::clamp(target.z, -PlayerAreaHalfSize, PlayerAreaHalfSize);
             }
@@ -368,6 +414,8 @@ namespace Tomulo {
                 verticalSpeed = 0.0f;
             }
             position = moved;
+        }
+
         }
 
         PlayerInput demoInput(double seconds, uint32_t seed) {

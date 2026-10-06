@@ -239,6 +239,7 @@ namespace Tomulo {
                         ownInputAck = state.inputAck;
                         ownTransform = state.transform;
                         ownVerticalSpeed = state.verticalSpeed;
+                        ownPush = glm::vec3(state.pushX, 0.0f, state.pushZ);
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
@@ -310,6 +311,46 @@ namespace Tomulo {
                     WorldEvent event;
                     event.type = WorldEvent::Type::Inventory;
                     event.inventory = message.inventory;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Swing: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.swing)) {
+                    event.type = WorldEvent::Type::Swing;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Chat: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.chat, Net::MessageType::Chat)) {
+                    event.type = WorldEvent::Type::Chat;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Held: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.held)) {
+                    event.type = WorldEvent::Type::Held;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Kills: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.kills)) {
+                    event.type = WorldEvent::Type::Kills;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::TradeState: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.trade)) {
+                    event.type = WorldEvent::Type::Trade;
                     worldEvents.push_back(event);
                 }
                 break;
@@ -422,6 +463,33 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
         return message.requestId;
     }
+    void NetClient::sendTrade(uint8_t action, uint32_t partner, const std::vector<Net::TradeOffer>& offer) {
+        Net::TradeRequestMessage message;
+        message.action = action;
+        message.partner = partner;
+        message.offer = offer;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendAttack(uint32_t target, uint8_t weapon) {
+        Net::AttackRequestMessage message;
+        message.target = target;
+        message.weapon = weapon;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendSwing() {
+        Net::SwingMessage message;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendChat(const std::string& text) {
+        Net::ChatMessage message;
+        message.text = text;
+        send(Net::encode(message, Net::MessageType::ChatRequest), Net::ReliableChannel, true);
+    }
+    void NetClient::sendHeld(uint8_t kind) {
+        Net::HeldMessage message;
+        message.kind = kind;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendLook(const Tomulo::Appearance::Look& look) {
         Net::LookRequestMessage message;
         message.look = look;
@@ -454,7 +522,7 @@ namespace Tomulo {
         events.swap(worldEvents);
         return events;
     }
-    bool NetClient::takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform, float& verticalSpeed) {
+    bool NetClient::takeOwnState(uint32_t& inputAck, Tomulo::Transform& transform, float& verticalSpeed, glm::vec3& push) {
         if (!ownStateFresh) {
             return false;
         }
@@ -462,6 +530,7 @@ namespace Tomulo {
         inputAck = ownInputAck;
         transform = ownTransform;
         verticalSpeed = ownVerticalSpeed;
+        push = ownPush;
         return true;
     }
     void NetClient::disconnect() {

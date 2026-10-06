@@ -214,6 +214,8 @@ namespace Tomulo {
                 w.u32(message.entities[i].inputAck);
                 w.transform(message.entities[i].transform);
                 w.f32(message.entities[i].verticalSpeed);
+                w.f32(message.entities[i].pushX);
+                w.f32(message.entities[i].pushZ);
             }
             return w.data();
         }
@@ -287,6 +289,8 @@ namespace Tomulo {
                 state.inputAck = r.u32();
                 state.transform = r.transform();
                 state.verticalSpeed = r.f32();
+                state.pushX = r.f32();
+                state.pushZ = r.f32();
                 message.entities.push_back(state);
             }
             return finish(r);
@@ -513,6 +517,141 @@ namespace Tomulo {
             return finish(r);
         }
 
+
+        static void writeOffer(Writer& w, const std::vector<TradeOffer>& offer) {
+            const size_t count = std::min(offer.size(), MaxTradeKinds);
+            w.u8(static_cast<uint8_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                w.u8(offer[i].kind);
+                w.u32(offer[i].items);
+            }
+        }
+        static bool readOffer(Reader& r, std::vector<TradeOffer>& offer) {
+            offer.clear();
+            const uint8_t count = r.u8();
+            if (count > MaxTradeKinds) return false;
+            for (uint8_t i = 0; i < count && r.ok(); i++) {
+                TradeOffer entry;
+                entry.kind = r.u8();
+                entry.items = r.u32();
+                if (entry.kind == 0 || entry.kind > Tomulo::Terrain::MaterialCount) return false;
+                offer.push_back(entry);
+            }
+            return true;
+        }
+        std::vector<uint8_t> encode(const TradeRequestMessage& message) {
+            Writer w = begin(MessageType::TradeRequest);
+            w.u8(message.action);
+            w.u32(message.partner);
+            writeOffer(w, message.offer);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, TradeRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::TradeRequest)) return false;
+            message.action = r.u8();
+            message.partner = r.u32();
+            if (!readOffer(r, message.offer)) return false;
+            return finish(r) && message.action >= TradeRequestMessage::Invite && message.action <= TradeRequestMessage::Unconfirm;
+        }
+        std::vector<uint8_t> encode(const TradeStateMessage& message) {
+            Writer w = begin(MessageType::TradeState);
+            w.u8(message.state);
+            w.u8(message.event);
+            w.u32(message.partner);
+            w.str(message.partnerName);
+            w.u8(message.youConfirmed ? 1 : 0);
+            w.u8(message.partnerConfirmed ? 1 : 0);
+            writeOffer(w, message.yourOffer);
+            writeOffer(w, message.partnerOffer);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, TradeStateMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::TradeState)) return false;
+            message.state = r.u8();
+            message.event = r.u8();
+            message.partner = r.u32();
+            message.partnerName = r.str();
+            message.youConfirmed = r.u8() != 0;
+            message.partnerConfirmed = r.u8() != 0;
+            if (!readOffer(r, message.yourOffer) || !readOffer(r, message.partnerOffer)) return false;
+            return finish(r) && message.state <= TradeStateMessage::Open && message.event <= TradeStateMessage::EventBusy;
+        }
+
+        std::vector<uint8_t> encode(const AttackRequestMessage& message) {
+            Writer w = begin(MessageType::AttackRequest);
+            w.u32(message.target);
+            w.u8(message.weapon);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, AttackRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::AttackRequest)) return false;
+            message.target = r.u32();
+            message.weapon = r.u8();
+            return finish(r) && message.weapon < WeaponCount;
+        }
+
+        std::vector<uint8_t> encode(const SwingMessage& message) {
+            Writer w = begin(MessageType::Swing);
+            w.u32(message.id);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SwingMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Swing)) return false;
+            message.id = r.u32();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const ChatMessage& message, MessageType type) {
+            Writer w = begin(type);
+            if (type == MessageType::Chat) {
+                w.u32(message.id);
+                w.str(message.name);
+            }
+            w.str(message.text);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type) {
+            Reader r(data, size);
+            if (!expect(r, type)) return false;
+            if (type == MessageType::Chat) {
+                message.id = r.u32();
+                message.name = r.str();
+            }
+            message.text = r.str();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const HeldMessage& message) {
+            Writer w = begin(MessageType::Held);
+            w.u32(message.id);
+            w.u8(message.kind);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, HeldMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Held)) return false;
+            message.id = r.u32();
+            message.kind = r.u8();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const KillsMessage& message) {
+            Writer w = begin(MessageType::Kills);
+            w.u32(message.id);
+            w.u16(message.kills);
+            w.u32(message.victim);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, KillsMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Kills)) return false;
+            message.id = r.u32();
+            message.kills = r.u16();
+            message.victim = r.u32();
+            return finish(r);
+        }
+
         std::vector<uint8_t> encode(const VitalsMessage& message) {
             Writer w = begin(MessageType::Vitals);
             w.u8(message.breath);
@@ -526,7 +665,7 @@ namespace Tomulo {
             message.breath = r.u8();
             message.health = r.u8();
             message.event = r.u8();
-            return finish(r) && message.event <= 5;
+            return finish(r) && message.event <= 7;
         }
 
         std::vector<uint8_t> encode(const WeatherMessage& message) {
@@ -570,6 +709,19 @@ namespace Tomulo {
 
         uint8_t peekType(const uint8_t* data, size_t size) {
             return size > 0 ? data[0] : 0;
+        }
+        std::string sanitizeChat(const std::string& text) {
+            std::string clean;
+            for (char c : text) {
+                if (c >= 0x20 && c <= 0x7E && clean.size() < MaxChatLength) {
+                    clean += c;
+                }
+            }
+            const size_t first = clean.find_first_not_of(' ');
+            if (first == std::string::npos) {
+                return std::string();
+            }
+            return clean.substr(first, clean.find_last_not_of(' ') - first + 1);
         }
         std::string sanitizeName(const std::string& name) {
             std::string clean;
