@@ -371,7 +371,7 @@ namespace Tomulo {
             // with the real frame time: lowest input latency and smooth mouse look at any refresh rate.
             // The cap avoids a big jump after a stall, e.g. while the window is resized.
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false);
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, inventoryOpen ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -1230,6 +1230,12 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
+        if (inventoryOpen) {
+            // The mouse works the inventory (updateInventory).
+            setHovered(0);
+            hideGhost();
+            return;
+        }
         // Read the inputs every frame, so nothing pressed earlier counts later.
         bool leftPressed = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
         double clickX = 0.0, clickY = 0.0;
@@ -1533,7 +1539,7 @@ namespace Tomulo {
             }
             inventorySlots.push_back(slot);
         }
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 128; i++) {
             Tomulo::GameObject& glyph = scene->addObject("inventory:glyph", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
             glyph.materialName = FontMaterial;
@@ -1542,12 +1548,82 @@ namespace Tomulo {
             bindRenderResources(glyph);
             inventoryGlyphIds.push_back(glyph.id);
         }
+        // The stack on the mouse.
+        {
+            Tomulo::GameObject& icon = scene->addObject("inventory:held", nullptr, nullptr);
+            icon.modelName = "models/cube.obj";
+            icon.materialName = Tomulo::DigEffects::materialTexture(Tomulo::Terrain::Soil);
+            icon.solid = false;
+            icon.visible = false;
+            bindRenderResources(icon);
+            heldIconId = icon.id;
+            for (int d = 0; d < 3; d++) {
+                Tomulo::GameObject& digit = scene->addObject("inventory:helddigit", nullptr, nullptr);
+                digit.modelName = "primitive:digit_0";
+                digit.materialName = DigitsMaterial;
+                digit.solid = false;
+                digit.visible = false;
+                bindRenderResources(digit);
+                heldDigitIds.push_back(digit.id);
+            }
+        }
+    }
+
+    void Application::syncBag(const Tomulo::Terrain::Inventory& carrying) {
+        using Tomulo::Terrain::StackSize;
+        bagCells.resize(Tomulo::Terrain::InventorySlots);
+        const uint8_t kinds[5] = {Tomulo::Terrain::Soil, Tomulo::Terrain::Clay, Tomulo::Terrain::Rock, Tomulo::Terrain::Water, WoodCounter};
+        for (uint8_t kind : kinds) {
+            const uint8_t type = kind == WoodCounter ? 3 : 2;
+            const uint32_t wanted = carrying.items(kind == WoodCounter ? Tomulo::Terrain::MaterialCount : kind);
+            auto matches = [&](const BagCell& c) { return c.type == type && (type == 3 || c.material == kind); };
+            uint32_t have = 0;
+            for (const BagCell& c : bagCells) {
+                if (matches(c)) have += c.count;
+            }
+            if (matches(heldCell)) have += heldCell.count;
+            // Less than we have (put down, used): the held stack and the last slots give.
+            if (have > wanted && matches(heldCell)) {
+                const uint32_t take = std::min(heldCell.count, have - wanted);
+                heldCell.count -= take;
+                have -= take;
+                if (heldCell.count == 0) heldCell = BagCell();
+            }
+            for (size_t n = bagCells.size(); n-- > 0 && have > wanted;) {
+                if (!matches(bagCells[n])) continue;
+                const uint32_t take = std::min(bagCells[n].count, have - wanted);
+                bagCells[n].count -= take;
+                have -= take;
+                if (bagCells[n].count == 0) bagCells[n] = BagCell();
+            }
+            // More (dug, chopped): fill the part full stacks, then the empty slots.
+            for (int pass = 0; pass < 2 && have < wanted; pass++) {
+                for (BagCell& c : bagCells) {
+                    if (have >= wanted) break;
+                    if (pass == 0 ? (!matches(c) || c.count >= StackSize) : c.type != 0) continue;
+                    if (pass == 1) {
+                        c.type = type;
+                        c.material = kind;
+                        c.count = 0;
+                    }
+                    const uint32_t add = std::min(StackSize - c.count, wanted - have);
+                    c.count += add;
+                    have += add;
+                }
+            }
+        }
     }
 
     void Application::updateInventory() {
         if (inventoryPanelId == 0) {
             return;
         }
+        if (!inventoryOpen) {
+            // Closed with a stack on the mouse: it goes back to the bag.
+            heldCell = BagCell();
+        }
+        const Tomulo::Terrain::Inventory carrying = carried();
+        syncBag(carrying);
         auto show = [&](uint32_t id, bool on) {
             if (Tomulo::GameObject* object = scene->findById(id)) {
                 object->visible = on;
@@ -1561,31 +1637,17 @@ namespace Tomulo {
                 for (uint32_t id : slot.digitIds) show(id, false);
             }
             for (uint32_t id : inventoryGlyphIds) show(id, false);
+            show(heldIconId, false);
+            for (uint32_t id : heldDigitIds) show(id, false);
             return;
         }
-        const Tomulo::Terrain::Inventory carrying = carried();
-        // The slots, in order: every kind of item in stacks, the last of a kind part full.
-        struct Stack {
-            uint8_t item;
-            uint32_t count;
-        };
-        std::vector<Stack> stacks;
-        const uint8_t kinds[5] = {Tomulo::Terrain::Soil, Tomulo::Terrain::Clay, Tomulo::Terrain::Rock, Tomulo::Terrain::Water, WoodCounter};
-        for (uint8_t kind : kinds) {
-            uint32_t count = carrying.items(kind == WoodCounter ? Tomulo::Terrain::MaterialCount : kind);
-            while (count > 0 && stacks.size() < inventorySlots.size()) {
-                const uint32_t part = std::min(count, Tomulo::Terrain::StackSize);
-                stacks.push_back({kind, part});
-                count -= part;
-            }
-        }
         // The panel: a grid of 8 x 5 in the middle of the screen, in front of the HUD.
-        const float distance = 0.25f;
+        const float distance = 0.15f;
         const float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
         const float screen = 2.0f * halfHeight;
         const int columns = 8;
         const int rows = static_cast<int>((inventorySlots.size() + columns - 1) / columns);
-        const float slotSize = screen * 0.085f;
+        const float slotSize = screen * 0.1f;
         const float gap = slotSize * 0.12f;
         const float gridWidth = columns * slotSize + (columns - 1) * gap;
         const float gridHeight = rows * slotSize + (rows - 1) * gap;
@@ -1596,7 +1658,7 @@ namespace Tomulo {
         glm::vec3 up = glm::normalize(glm::cross(right, front));
         glm::mat3 facing(right, up, -front);
         const glm::vec3 eye = camera->getPosition();
-        const glm::vec3 center = eye + front * distance + up * (screen * 0.07f);
+        const glm::vec3 center = eye + front * distance;
         // Something drawn at the plane of the panel, `forward` meters nearer to the camera (scaled to look the same size).
         auto put = [&](uint32_t id, const glm::vec3& point, float forward, float w, float h) {
             Tomulo::GameObject* object = scene->findById(id);
@@ -1609,44 +1671,167 @@ namespace Tomulo {
             object->visible = true;
         };
         put(inventoryPanelId, center, -0.004f, panelWidth, panelHeight);
+
+        // The mouse on the plane at a distance from the camera.
+        int windowWidth = 0, windowHeight = 0;
+        glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+        double mouseX = 0.0, mouseY = 0.0;
+        glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+        const float ndcX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) : 0.0f;
+        const float ndcY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+        const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+        auto mouseAt = [&](float planeDistance) {
+            const float half = planeDistance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+            return eye + front * planeDistance + right * (ndcX * half * aspect) + up * (ndcY * half);
+        };
+        auto inside = [&](const glm::vec3& point, const glm::vec3& slotCenter, float size) {
+            const glm::vec3 d = point - slotCenter;
+            return std::fabs(glm::dot(d, right)) <= size * 0.5f && std::fabs(glm::dot(d, up)) <= size * 0.5f;
+        };
+
         const glm::vec3 gridTop = center + up * (gridHeight * 0.5f - slotSize * 0.5f - slotSize * 0.15f) - right * (gridWidth * 0.5f - slotSize * 0.5f);
+        const glm::vec3 mouseOnPanel = mouseAt(distance);
+        int hoverBag = -1;
+        std::vector<glm::vec3> spots(inventorySlots.size());
+        for (size_t i = 0; i < inventorySlots.size(); i++) {
+            spots[i] = gridTop + right * (static_cast<float>(i % columns) * (slotSize + gap)) - up * (static_cast<float>(i / columns) * (slotSize + gap));
+            if (inside(mouseOnPanel, spots[i], slotSize)) {
+                hoverBag = static_cast<int>(i);
+            }
+        }
+        int hoverBar = -1;
+        const glm::vec3 mouseOnBar = mouseAt(hudDistance);
+        for (size_t i = 0; i < hudSlotCenters.size(); i++) {
+            if (inside(mouseOnBar, hudSlotCenters[i], hudSlotSize)) {
+                hoverBar = static_cast<int>(i);
+            }
+        }
+
+        // Clicks: left picks a stack up and puts it down (the same material joins, another is swapped), right takes half
+        // and puts one down. Only tools go on the hotbar.
+        const bool leftClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+        const bool rightClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
+        if ((leftClick || rightClick) && (hoverBag >= 0 || hoverBar >= 0)) {
+            const bool bar = hoverBar >= 0;
+            const size_t at = static_cast<size_t>(bar ? hoverBar : hoverBag);
+            auto getCell = [&]() {
+                if (!bar) {
+                    return bagCells[at];
+                }
+                BagCell cell;
+                const Tomulo::Items::Item& item = hotbar.slot(at);
+                if (item.kind != Tomulo::Items::Kind::Hand) {
+                    cell.type = 1;
+                    cell.tool = item.id;
+                    cell.count = 1;
+                }
+                return cell;
+            };
+            auto setCell = [&](const BagCell& cell) {
+                if (!bar) {
+                    bagCells[at] = cell;
+                    return;
+                }
+                std::vector<std::string> ids;
+                for (size_t n = 0; n < hotbar.size(); n++) {
+                    ids.push_back(n == at ? (cell.type == 1 ? cell.tool : std::string("hand")) : hotbar.slot(n).id);
+                }
+                hotbar.setSlots(ids);
+            };
+            auto sameKind = [](const BagCell& a, const BagCell& b) {
+                return a.type == b.type && (a.type == 1 ? a.tool == b.tool : a.type == 3 || a.material == b.material);
+            };
+            BagCell target = getCell();
+            const uint32_t stack = Tomulo::Terrain::StackSize;
+            bool done = true;
+            if (bar && heldCell.type != 0 && heldCell.type != 1) {
+                done = false;
+            } else if (heldCell.type == 0) {
+                if (target.type == 0) {
+                    done = false;
+                } else {
+                    BagCell taken = target;
+                    if (rightClick && target.type >= 2 && target.count > 1) {
+                        taken.count = (target.count + 1) / 2;
+                        target.count -= taken.count;
+                    } else {
+                        target = BagCell();
+                    }
+                    heldCell = taken;
+                    setCell(target);
+                }
+            } else if (rightClick && heldCell.type >= 2 && (target.type == 0 || sameKind(target, heldCell)) && target.count < stack) {
+                if (target.type == 0) {
+                    target = heldCell;
+                    target.count = 0;
+                }
+                target.count++;
+                heldCell.count--;
+                if (heldCell.count == 0) heldCell = BagCell();
+                setCell(target);
+            } else if (heldCell.type >= 2 && sameKind(target, heldCell)) {
+                const uint32_t move = std::min(stack - target.count, heldCell.count);
+                target.count += move;
+                heldCell.count -= move;
+                if (heldCell.count == 0) heldCell = BagCell();
+                setCell(target);
+            } else {
+                setCell(heldCell);
+                heldCell = target;
+            }
+            if (done) {
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f);
+            }
+        }
+
         const float digitWidth = slotSize * 0.2f;
         const float digitHeight = slotSize * 0.32f;
-        for (size_t i = 0; i < inventorySlots.size(); i++) {
-            const InventorySlotObjects& slot = inventorySlots[i];
-            const glm::vec3 spot = gridTop + right * (static_cast<float>(i % columns) * (slotSize + gap)) - up * (static_cast<float>(i / columns) * (slotSize + gap));
-            put(slot.frameId, spot, -0.002f, slotSize, slotSize);
-            Tomulo::GameObject* frame = scene->findById(slot.frameId);
-            if (frame != nullptr) {
-                // The stacks of the material that is put down (right click, G) are marked.
-                frame->material = renderer->getAssets()->loadMaterial(i < stacks.size() && stacks[i].item == selectedMaterial ? HudSelectedMaterial : HudSlotMaterial);
-            }
-            const bool filled = i < stacks.size();
-            if (Tomulo::GameObject* icon = scene->findById(slot.iconId)) {
+        // A stack in a slot (or on the mouse, `lift` meters nearer): the icon and the count.
+        auto drawCell = [&](const BagCell& cell, uint32_t iconId, const std::vector<uint32_t>& digitIds, const glm::vec3& spot, float lift) {
+            const bool filled = cell.type != 0;
+            if (Tomulo::GameObject* icon = scene->findById(iconId)) {
                 icon->visible = filled;
                 if (filled) {
-                    const std::string material = stacks[i].item == WoodCounter ? "textures/wood_planks.png" : Tomulo::DigEffects::materialTexture(stacks[i].item);
+                    std::string model = "models/cube.obj";
+                    std::string material;
+                    glm::vec3 fit(slotSize * 0.46f);
+                    float lower = slotSize * 0.1f;
+                    if (cell.type == 1) {
+                        glm::vec3 itemScale(1.0f);
+                        const Tomulo::Items::Item* item = Tomulo::Items::find(cell.tool);
+                        if (item != nullptr) {
+                            itemVisual(*item, model, material, itemScale);
+                            fit = itemScale * (slotSize * 0.66f);
+                            lower = 0.0f;
+                        }
+                    } else {
+                        material = cell.type == 3 ? "textures/wood_planks.png" : Tomulo::DigEffects::materialTexture(cell.material);
+                    }
+                    if (icon->modelName != model) {
+                        icon->modelName = model;
+                        icon->model = resolveModel(model);
+                    }
                     if (icon->materialName != material) {
                         icon->materialName = material;
                         icon->material = renderer->getAssets()->loadMaterial(material);
                     }
                     glm::mat3 tilt = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3(1.0f, 0.0f, 0.0f)));
                     glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(40.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
-                    const float closer = (distance - slotSize * 0.5f) / distance;
-                    const glm::vec3 iconCenter = spot + up * (slotSize * 0.1f);
-                    icon->transform = Tomulo::Transform(eye + (iconCenter - eye) * closer, eulerYXZ(facing * tilt * turn), glm::vec3(slotSize * 0.46f * closer));
+                    const float closer = (distance - slotSize * 0.5f - lift) / distance;
+                    const glm::vec3 iconCenter = spot + up * lower;
+                    icon->transform = Tomulo::Transform(eye + (iconCenter - eye) * closer, eulerYXZ(facing * tilt * turn), fit * closer);
                     icon->snap();
                 }
             }
-            const std::string text = filled ? std::to_string(stacks[i].count) : std::string();
-            for (size_t d = 0; d < slot.digitIds.size(); d++) {
-                Tomulo::GameObject* digit = scene->findById(slot.digitIds[d]);
+            const std::string text = cell.type >= 2 ? std::to_string(std::min<uint32_t>(cell.count, 999)) : std::string();
+            for (size_t d = 0; d < digitIds.size(); d++) {
+                Tomulo::GameObject* digit = scene->findById(digitIds[d]);
                 if (digit == nullptr) {
                     continue;
                 }
                 // Right aligned in the lower part of the slot.
                 const int index = static_cast<int>(d) - (3 - static_cast<int>(text.size()));
-                const bool on = filled && index >= 0;
+                const bool on = !text.empty() && index >= 0;
                 digit->visible = on;
                 if (!on) {
                     continue;
@@ -1657,13 +1842,25 @@ namespace Tomulo {
                     digit->model = resolveModel(model);
                 }
                 const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
-                put(slot.digitIds[d], where, 0.002f, digitWidth, digitHeight);
+                put(digitIds[d], where, 0.002f + lift, digitWidth, digitHeight);
             }
+        };
+        for (size_t i = 0; i < inventorySlots.size(); i++) {
+            const InventorySlotObjects& slot = inventorySlots[i];
+            const BagCell& cell = bagCells[i];
+            put(slot.frameId, spots[i], -0.002f, slotSize, slotSize);
+            if (Tomulo::GameObject* frame = scene->findById(slot.frameId)) {
+                // The hovered slot, and the stacks of the material that is put down (right click, G), are marked.
+                const bool marked = static_cast<int>(i) == hoverBag || (cell.type == 2 && cell.material == selectedMaterial);
+                frame->material = renderer->getAssets()->loadMaterial(marked ? HudSelectedMaterial : HudSlotMaterial);
+            }
+            drawCell(cell, slot.iconId, slot.digitIds, spots[i], 0.0f);
         }
+        drawCell(heldCell, heldIconId, heldDigitIds, mouseOnPanel, 0.012f);
         // The title and the hint.
-        auto line = [&](size_t first, const std::string& text, float y, float height, bool centered, float x) {
+        auto line = [&](size_t first, const std::string& text, float y, float height) {
             const float width = height * 0.75f;
-            for (size_t g = 0; g < 32 && first + g < inventoryGlyphIds.size(); g++) {
+            for (size_t g = 0; g < 64 && first + g < inventoryGlyphIds.size(); g++) {
                 if (g >= text.size()) {
                     show(inventoryGlyphIds[first + g], false);
                     continue;
@@ -1678,14 +1875,14 @@ namespace Tomulo {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
                 }
-                const float left = centered ? -width * static_cast<float>(text.size()) * 0.5f : x;
+                const float left = -width * static_cast<float>(text.size()) * 0.5f;
                 put(inventoryGlyphIds[first + g], center + right * (left + width * (static_cast<float>(g) + 0.5f)) + up * y, 0.002f, width, height);
             }
         };
         std::ostringstream title;
         title << "INVENTORY   " << carrying.slotsUsed() << " / " << Tomulo::Terrain::InventorySlots << " SLOTS";
-        line(0, title.str(), gridHeight * 0.5f + slotSize * 0.6f, slotSize * 0.34f, true, 0.0f);
-        line(32, "ONE HIT = ONE ITEM     STACKS OF 256     I: CLOSE", -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.26f, true, 0.0f);
+        line(0, title.str(), gridHeight * 0.5f + slotSize * 0.6f, slotSize * 0.34f);
+        line(64, "LEFT: TAKE OR PUT   RIGHT: HALF OR ONE   I: CLOSE", -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.24f);
     }
 
     void Application::createHud() {
@@ -1864,7 +2061,24 @@ namespace Tomulo {
                 frame->material = renderer->getAssets()->loadMaterial(selected ? HudSelectedMaterial : HudSlotMaterial);
                 frame->snap();
             }
+            hudSlotCenters.resize(hudSlots.size());
+            hudSlotCenters[i] = slotCenter;
+            hudSlotSize = slotSize;
+            hudDistance = distance;
             if (Tomulo::GameObject* icon = scene->findById(hudSlots[i].iconId)) {
+                // What the slot holds can change (the inventory moves items).
+                {
+                    std::string model, material;
+                    itemVisual(hotbar.slot(i), model, material, hudSlots[i].iconScale);
+                    if (icon->modelName != model) {
+                        icon->modelName = model;
+                        icon->model = resolveModel(model);
+                    }
+                    if (icon->materialName != material) {
+                        icon->materialName = material;
+                        icon->material = renderer->getAssets()->loadMaterial(material);
+                    }
+                }
                 // Seen from a little above and turned; the selected item is bigger and turns slowly.
                 float spin = selected ? static_cast<float>(std::fmod(hudTime * 60.0, 360.0)) : 0.0f;
                 // Using a tool swings its icon.

@@ -222,6 +222,24 @@ namespace Tomulo {
             std::vector<InventorySlotObjects> inventorySlots;
             uint32_t inventoryPanelId = 0;
             std::vector<uint32_t> inventoryGlyphIds;
+            // What each slot of the inventory holds, and the stack picked up with the mouse (like in Minecraft). The counts
+            // of materials follow what the server says we carry (syncBag); tools can be moved between the bag and the hotbar.
+            struct BagCell {
+                // 0 empty, 1 tool (tool = item id), 2 material (material), 3 wood
+                uint8_t type = 0;
+                std::string tool;
+                uint8_t material = 0;
+                uint32_t count = 0;
+            };
+            std::vector<BagCell> bagCells;
+            BagCell heldCell;
+            uint32_t heldIconId = 0;
+            std::vector<uint32_t> heldDigitIds;
+            // Where the hotbar slots are this frame (camera space plane), for the mouse.
+            std::vector<glm::vec3> hudSlotCenters;
+            float hudSlotSize = 0.0f;
+            float hudDistance = 0.2f;
+            void syncBag(const Tomulo::Terrain::Inventory& carrying);
             struct TerrainStats {
                 uint64_t localEdits = 0;
                 uint64_t confirmed = 0;
