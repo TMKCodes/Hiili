@@ -11,7 +11,7 @@ namespace Tomulo {
     namespace {
         // The same font as the HUD (see application.cpp), kept in sync by hand: here the one with a
         // transparent background and an outline, so the text sits right on the glass.
-        const std::string FontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~";
+        const std::string FontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~" "\xC5\xC4\xD6\xE5\xE4\xF6";
         const char* FontMaterial = "textures/hud_font_name.png";
         const char* QuadModel = "primitive:hud_quad";
         const char* LoginFile = "terraforge-login.txt";
@@ -252,7 +252,7 @@ namespace Tomulo {
             for (char c : cameraController->takeTypedText()) {
                 std::string& text = *texts[field];
                 bool allowed = field == 0 ? (std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == ':' || c == '-' || c == '_') && text.size() < 40
-                               : field == 1 ? c != ' ' && text.size() < Tomulo::Net::MaxNameLength
+                               : field == 1 ? c != ' ' && static_cast<unsigned char>(c) < 0x80 && text.size() < Tomulo::Net::MaxNameLength
                                             : text.size() < 64;
                 if (allowed) {
                     text += c;

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate the tree texture for the Tomulo engine (CC0).
 
-textures/tree.png  128x128 atlas of 2 x 2 cells (64 px): bark (brown, vertical streaks), leaves
-                   (green speckles), pine needles (dark blue green speckles) and birch bark (pale with dark
-                   marks). The tree meshes (src/Client/terrainview.cpp) sample the middle of a cell, and tint
+textures/tree.png  128x192 atlas of 2 x 3 cells (64 px): bark (brown, vertical streaks), leaves
+                   (green speckles), pine needles (dark blue green speckles), birch bark (pale with dark
+                   marks) and pale speckled leaves (tinted red or pink by the vertex colors: maple, cherry). The tree meshes (src/Client/terrainview.cpp) sample the middle of a cell, and tint
                    it with vertex colors.
 Pure Python, no dependencies. Run: python3 tools/generate_tree_texture.py
 """
@@ -68,9 +68,11 @@ def atlas():
         (1, 0): speckled((70, 140, 52), 0.22, 2),
         (0, 1): speckled((38, 92, 62), 0.2, 3, blob=2),
         (1, 1): birch(4),
+        (0, 2): speckled((222, 222, 222), 0.14, 5),
+        (1, 2): speckled((222, 222, 222), 0.14, 6),
     }
     px = []
-    for y in range(CELL * 2):
+    for y in range(CELL * 3):
         row = []
         for cx in range(2):
             row.extend(cells[(cx, y // CELL)][y % CELL])

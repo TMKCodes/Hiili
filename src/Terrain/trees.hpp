@@ -12,7 +12,8 @@ namespace Tomulo {
         // them is sent or saved. Clients draw them (Client/terrainview.cpp), the shared player movement
         // collides with their trunks (Game/world.cpp).
         namespace Trees {
-            enum Kind : uint8_t { Oak = 0, Pine = 1, Birch = 2 };
+            // The number of a kind is also the number of the wood it gives (Terrain::woodName).
+            enum Kind : uint8_t { Oak = 0, Pine = 1, Birch = 2, Maple = 3, Cherry = 4, Willow = 5 };
             struct Tree {
                 // World position of the trunk, in millimeters (x and z), and where it starts (a little
                 // below the ground) and how tall the bare trunk is.

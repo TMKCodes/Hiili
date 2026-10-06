@@ -33,7 +33,8 @@ namespace Tomulo {
     // oak and birch with layered crowns, pines with tiers. Positions are relative to origin. A tree
     // that is still growing is the same shape, smaller (tree.scale).
     static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& origin) {
-        const glm::vec2 bark(0.25f, 0.25f), leaves(0.75f, 0.25f), needles(0.25f, 0.75f), birchBark(0.75f, 0.75f);
+        // The atlas has 2 x 3 cells (tools/generate_tree_texture.py); these are their middles.
+        const glm::vec2 bark(0.25f, 1.0f / 6.0f), greenLeaves(0.75f, 1.0f / 6.0f), needles(0.25f, 0.5f), birchBark(0.75f, 0.5f), paleLeaves(0.25f, 5.0f / 6.0f);
         const float spread = 0.08f;
         // A few random numbers per tree, from its variant bits.
         uint32_t state = tree.variant | 1u;
@@ -50,6 +51,8 @@ namespace Tomulo {
         const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
         const float top = base + trunk;
         auto box = [&](float cx, float cy, float cz, float sx, float sy, float sz, glm::vec2 uv, glm::vec3 tint) {
+            // shader.frag draws a vertex color with green above 1.5 as water: keep the leaf tints under it.
+            tint.g = std::min(tint.g, 1.4f);
             Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(cx, cy, cz) - origin, glm::vec3(sx, sy, sz), uv, spread, tint);
         };
         auto shade = [&](float low, float high, glm::vec3 color) { return color * (low + (high - low) * random()); };
@@ -62,11 +65,29 @@ namespace Tomulo {
                 box(x, base + trunk * 0.35f + static_cast<float>(tier) * 0.85f * s, z, width, 0.95f * s, width, needles, shade(0.8f, 1.1f, glm::vec3(1.0f)));
             }
         } else {
-            const bool birch = tree.kind == Tomulo::Terrain::Trees::Birch;
-            const float trunkWidth = (birch ? 0.4f : 0.55f) * thick;
-            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, birch ? birchBark : bark, shade(0.9f, 1.0f, glm::vec3(1.0f)));
-            const glm::vec3 tint = birch ? glm::vec3(1.15f, 1.2f, 0.8f) : glm::vec3(1.0f);
-            const float size = (birch ? 0.8f : 1.0f) * s;
+            using namespace Tomulo::Terrain;
+            const bool birch = tree.kind == Trees::Birch;
+            const bool maple = tree.kind == Trees::Maple;
+            const bool cherry = tree.kind == Trees::Cherry;
+            const bool willow = tree.kind == Trees::Willow;
+            const glm::vec2 leaves = maple || cherry ? paleLeaves : greenLeaves;
+            const float trunkWidth = (birch ? 0.4f : cherry ? 0.45f : willow ? 0.65f : 0.55f) * thick;
+            // Bark: birch is pale, cherry reddish, willow dark and thick, the others brown.
+            const glm::vec3 barkTint = cherry ? glm::vec3(1.1f, 0.75f, 0.7f) : willow ? glm::vec3(0.6f, 0.6f, 0.55f) : glm::vec3(1.0f);
+            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, birch ? birchBark : bark, shade(0.9f, 1.0f, barkTint));
+            // Leaves: maple turns red, orange or gold (each tree its own), cherry blossoms pink, willow is a pale yellow green.
+            // (Vertex colors stay under 1.5: the shader takes red above it for the sky, green for water and blue above 2.5 for rain.)
+            glm::vec3 tint(1.0f);
+            if (birch) {
+                tint = glm::vec3(1.15f, 1.2f, 0.8f);
+            } else if (maple) {
+                tint = glm::mix(glm::mix(glm::vec3(0.85f, 0.2f, 0.1f), glm::vec3(0.95f, 0.5f, 0.1f), random()), glm::vec3(0.9f, 0.75f, 0.15f), random() * 0.5f);
+            } else if (cherry) {
+                tint = glm::vec3(1.0f, 0.62f, 0.74f) * (0.92f + 0.16f * random());
+            } else if (willow) {
+                tint = glm::vec3(1.3f, 1.25f, 0.75f);
+            }
+            const float size = (birch ? 0.8f : cherry ? 1.15f : willow ? 1.2f : 1.0f) * s;
             box(x, top - 0.1f * s, z, (3.0f + random() * 0.6f) * size, 1.0f * s, (3.0f + random() * 0.6f) * size, leaves, shade(0.85f, 1.05f, tint));
             box(x, top + 0.9f * s, z, (3.8f + random() * 0.5f) * size, 1.1f * s, (3.8f + random() * 0.5f) * size, leaves, shade(0.9f, 1.1f, tint));
             box(x, top + 1.95f * s, z, (2.4f + random() * 0.4f) * size, 1.0f * s, (2.4f + random() * 0.4f) * size, leaves, shade(1.0f, 1.2f, tint));
@@ -79,6 +100,15 @@ namespace Tomulo {
                 float reach = (1.7f + random() * 0.4f) * size;
                 box(x + std::cos(angle) * reach, top + (0.2f + random() * 1.0f) * s, z + std::sin(angle) * reach, 1.3f * s, 1.3f * s, 1.3f * s, leaves, shade(0.85f, 1.1f, tint));
             }
+            if (willow) {
+                // Long strands hanging from the edge of the crown.
+                for (int strand = 0; strand < 12; strand++) {
+                    const float angle = (static_cast<float>(strand) + random() * 0.5f) * 0.5236f;
+                    const float reach = (1.5f + random() * 0.6f) * size;
+                    const float length = (1.8f + random() * 1.4f) * s;
+                    box(x + std::cos(angle) * reach, top + 0.4f * s - length * 0.5f, z + std::sin(angle) * reach, 0.28f * s, length, 0.28f * s, leaves, shade(0.9f, 1.15f, tint));
+                }
+            }
         }
     }
 
@@ -89,7 +119,8 @@ namespace Tomulo {
     // column is built again after an edit).
     static void appendGrass(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Field& field, int32_t minX, int32_t minZ, int32_t sizeMm) {
         constexpr int32_t cellMm = 1500;
-        const glm::vec2 leaves(0.75f, 0.25f), petals(0.75f, 0.75f);
+        // Cells of the tree atlas (see appendTree).
+        const glm::vec2 leaves(0.75f, 1.0f / 6.0f), petals(0.75f, 0.5f);
         const uint32_t seed = field.getSeed();
         const glm::vec3 up(0.0f, 1.0f, 0.0f);
         auto floorDiv = [](int32_t a, int32_t b) {
@@ -103,12 +134,12 @@ namespace Tomulo {
             const glm::vec3 topSide = side * 0.2f;
             const glm::vec3 top = foot + glm::vec3(-along.y * bend, height, along.x * bend);
             const glm::vec3 corners[4] = {foot - side, foot + side, top + topSide, top - topSide};
-            const glm::vec2 uvs[4] = {{0.74f, 0.26f}, {0.76f, 0.26f}, {0.76f, 0.24f}, {0.74f, 0.24f}};
+            const glm::vec2 uvs[4] = {{0.74f, 0.51f}, {0.76f, 0.51f}, {0.76f, 0.49f}, {0.74f, 0.49f}};
             for (int facing = 0; facing < 2; facing++) {
                 uint32_t base = static_cast<uint32_t>(vertices.size());
                 for (int c = 0; c < 4; c++) {
                     // The tip is lighter than the foot.
-                    vertices.push_back({corners[c], tint * (c < 2 ? 0.75f : 1.0f), uvs[c], up});
+                    vertices.push_back({corners[c], tint * (c < 2 ? 0.88f : 1.1f), uvs[c], up});
                 }
                 const uint32_t order[2][6] = {{0, 1, 2, 0, 2, 3}, {0, 2, 1, 0, 3, 2}};
                 for (uint32_t index : order[facing]) {
@@ -117,53 +148,96 @@ namespace Tomulo {
             }
         };
         const int32_t originX = static_cast<int32_t>(Tomulo::Terrain::OriginX * 1000.0f);
+        const int32_t originY = static_cast<int32_t>(Tomulo::Terrain::OriginY * 1000.0f);
         const int32_t originZ = static_cast<int32_t>(Tomulo::Terrain::OriginZ * 1000.0f);
         const int32_t lake = static_cast<int32_t>(field.lakeLevel() * 1000.0f);
+        // Whether things grow at a spot: soil that is still as generated (no voxel around the surface dug, filled
+        // or built on), gentle, above the lakes, below the tree line. Gives the ground height.
+        auto soilAt = [&](int32_t x, int32_t z, float& ground) {
+            int32_t vx = floorDiv(x - originX, 500);
+            int32_t vz = floorDiv(z - originZ, 500);
+            int32_t surface = 0, rock = 0;
+            if (!field.columnAt(vx, vz, surface, rock) || surface < lake + 150 || surface > 70000 || surface - rock < 600) {
+                return false;
+            }
+            ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
+            if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 150.0f || field.treeBlocked(x, z)) {
+                return false;
+            }
+            int32_t sx = 0, sz = 0, r = 0;
+            if (!field.columnAt(vx + 1, vz, sx, r) || !field.columnAt(vx, vz + 1, sz, r) || std::abs(sx - surface) > 450 || std::abs(sz - surface) > 450) {
+                return false;
+            }
+            const int vy = floorDiv(surface - originY, 500);
+            for (int dy = -2; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        if (!Tomulo::Terrain::Field::inside(vx + dx, vy + dy, vz + dz)) {
+                            return false;
+                        }
+                        Tomulo::Terrain::VoxelIndex index = Tomulo::Terrain::Field::index(vx + dx, vy + dy, vz + dz);
+                        const Tomulo::Terrain::Voxel voxel = field.at(index);
+                        if (voxel != field.base(index)) {
+                            return false;
+                        }
+                        // Only on soil: not on sand, gravel, clay or rock showing at the surface.
+                        if (dy >= -1 && voxel.fill > 0 && voxel.material != Tomulo::Terrain::Soil && voxel.material != Tomulo::Terrain::Air) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        };
+        auto cellSpot = [&](int32_t ix, int32_t iz, int32_t cell, uint32_t salt, uint32_t& h, int32_t& x, int32_t& z) {
+            h = Tomulo::Terrain::cellHash(ix, iz, seed ^ salt);
+            x = ix * cell + static_cast<int32_t>(h % static_cast<uint32_t>(cell));
+            z = iz * cell + static_cast<int32_t>((h >> 11) % static_cast<uint32_t>(cell));
+            return x >= minX && x < minX + sizeMm && z >= minZ && z < minZ + sizeMm;
+        };
+        auto randomOf = [](uint32_t& state) {
+            state = state * 1664525u + 1013904223u;
+            return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
+        };
         for (int32_t iz = floorDiv(minZ, cellMm); iz <= floorDiv(minZ + sizeMm - 1, cellMm); iz++) {
             for (int32_t ix = floorDiv(minX, cellMm); ix <= floorDiv(minX + sizeMm - 1, cellMm); ix++) {
-                uint32_t h = Tomulo::Terrain::cellHash(ix, iz, seed ^ 0x6A55u);
-                int32_t x = ix * cellMm + static_cast<int32_t>(h % static_cast<uint32_t>(cellMm));
-                int32_t z = iz * cellMm + static_cast<int32_t>((h >> 11) % static_cast<uint32_t>(cellMm));
-                if (x < minX || x >= minX + sizeMm || z < minZ || z >= minZ + sizeMm) {
+                uint32_t h;
+                int32_t x, z;
+                if (!cellSpot(ix, iz, cellMm, 0x6A55u, h, x, z)) {
                     continue;
                 }
                 // Thick in meadows (where the grass noise is high), sparse elsewhere.
                 int32_t meadow = Tomulo::Terrain::noiseMm(x, z, 30000, seed + 4141);
-                int32_t chance = 250 + std::max(0, meadow - 300) * 2;
+                int32_t chance = 350 + std::max(0, meadow - 300) * 2;
                 if (static_cast<int32_t>((h >> 22) % 1000u) >= chance) {
                     continue;
                 }
-                // Grass grows on soil that is still as it was generated: gentle, above the lakes, below the tree line.
-                int32_t vx = floorDiv(x - originX, 500);
-                int32_t vz = floorDiv(z - originZ, 500);
-                int32_t surface = 0, rock = 0;
-                if (!field.columnAt(vx, vz, surface, rock) || surface < lake + 150 || surface > 70000 || surface - rock < 600) {
-                    continue;
-                }
-                const float ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
-                if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 350.0f || field.treeBlocked(x, z)) {
-                    continue;
-                }
-                int32_t sx = 0, sz = 0, r = 0;
-                if (!field.columnAt(vx + 1, vz, sx, r) || !field.columnAt(vx, vz + 1, sz, r) || std::abs(sx - surface) > 450 || std::abs(sz - surface) > 450) {
+                float ground = 0.0f;
+                if (!soilAt(x, z, ground)) {
                     continue;
                 }
                 uint32_t state = h * 2654435761u | 1u;
-                auto random = [&state]() {
-                    state = state * 1664525u + 1013904223u;
-                    return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
-                };
+                auto random = [&]() { return randomOf(state); };
                 const glm::vec3 foot(static_cast<float>(x) * 0.001f, ground - 0.04f, static_cast<float>(z) * 0.001f);
-                const float tall = 0.7f + 0.6f * static_cast<float>(meadow) / 1000.0f;
+                const float tall = 0.7f + 0.5f * static_cast<float>(meadow) / 1000.0f;
                 const bool flower = (h >> 4) % 100u < 22u && meadow > 450;
-                const int blades = 5 + static_cast<int>(random() * 4.0f);
+                // A full clump: wide short blades fanning out of one spot.
+                // Bare patches here and there, dry (yellowish) patches in others, clumps of every size.
+                const int32_t patch = Tomulo::Terrain::noiseMm(x, z, 9000, seed + 31);
+                if (patch < 300 && random() < 0.85f) {
+                    continue;
+                }
+                const float dry = std::clamp(static_cast<float>(Tomulo::Terrain::noiseMm(x, z, 14000, seed + 555) - 600) / 300.0f, 0.0f, 1.0f);
+                const float clump = 0.55f + 1.0f * random() * random();
+                const float lean = 0.8f + 0.5f * random();
+                const int blades = 3 + static_cast<int>(random() * 10.0f * clump);
+                const glm::vec3 clumpColor = glm::mix(glm::vec3(0.5f, 0.66f, 0.22f) * (0.8f + 0.45f * random()) * glm::vec3(1.0f, 1.0f, 0.9f + 0.2f * random()), glm::vec3(0.78f, 0.68f, 0.3f), dry * (0.6f + 0.4f * random()));
                 for (int b = 0; b < blades; b++) {
                     float angle = random() * 6.2832f;
-                    float reach = random() * 0.14f;
+                    float reach = random() * 0.12f * clump;
                     glm::vec3 at = foot + glm::vec3(std::cos(angle) * reach, 0.0f, std::sin(angle) * reach);
-                    float green = 0.85f + 0.3f * random();
-                    blade(at, random() * 3.1416f, 0.07f + 0.04f * random(), (0.22f + 0.22f * random()) * tall, (random() - 0.5f) * 0.14f,
-                          glm::vec3(0.72f * green, 0.95f * green, 0.5f * green));
+                    blade(at, angle, (0.08f + 0.08f * random()) * clump, (0.12f + 0.2f * random()) * tall * clump, (0.03f + 0.12f * random()) * lean,
+                          clumpColor * (0.85f + 0.3f * random()));
                 }
                 if (flower) {
                     // A flower in the middle of some grass, in one of a few colors.
@@ -171,9 +245,148 @@ namespace Tomulo {
                     const glm::vec3 color = colors[(h >> 8) % 6u];
                     const float height = (0.32f + 0.2f * random()) * tall;
                     glm::vec3 at = foot + glm::vec3((random() - 0.5f) * 0.2f, 0.0f, (random() - 0.5f) * 0.2f);
-                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height * 0.5f, 0.0f), glm::vec3(0.025f, height, 0.025f), leaves, 0.01f, glm::vec3(0.6f, 0.85f, 0.4f));
-                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height + 0.03f, 0.0f), glm::vec3(0.13f, 0.05f, 0.13f), petals, 0.01f, color);
-                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height + 0.06f, 0.0f), glm::vec3(0.05f, 0.05f, 0.05f), petals, 0.01f, glm::vec3(0.9f, 0.72f, 0.22f));
+                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height * 0.5f, 0.0f), glm::vec3(0.03f, height, 0.03f), leaves, 0.01f, glm::vec3(0.6f, 0.85f, 0.4f));
+                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height + 0.04f, 0.0f), glm::vec3(0.16f, 0.06f, 0.16f), petals, 0.01f, color);
+                    Tomulo::Primitives::coloredBox(vertices, indices, at + glm::vec3(0.0f, height + 0.08f, 0.0f), glm::vec3(0.07f, 0.06f, 0.07f), petals, 0.01f, glm::vec3(0.9f, 0.72f, 0.22f));
+                }
+            }
+        }
+        // Things lying about: pebbles, mushrooms and sticks, one cell in a few (3 m cells).
+        const glm::vec2 bark(0.25f, 1.0f / 6.0f);
+        constexpr int32_t itemCellMm = 3000;
+        for (int32_t iz = floorDiv(minZ, itemCellMm); iz <= floorDiv(minZ + sizeMm - 1, itemCellMm); iz++) {
+            for (int32_t ix = floorDiv(minX, itemCellMm); ix <= floorDiv(minX + sizeMm - 1, itemCellMm); ix++) {
+                uint32_t h;
+                int32_t x, z;
+                if (!cellSpot(ix, iz, itemCellMm, 0x17E5u, h, x, z)) {
+                    continue;
+                }
+                // Clutter gathers in some areas (where the region noise is high) and is thin elsewhere; hay only lies
+                // around in a few farm-like spots.
+                const int32_t region = Tomulo::Terrain::noiseMm(x, z, 25000, seed + 777);
+                const bool farm = Tomulo::Terrain::noiseMm(x, z, 40000, seed + 1313) > 720;
+                if (static_cast<int32_t>((h >> 22) % 1000u) >= (region > 600 ? 330 : 90)) {
+                    continue;
+                }
+                float ground = 0.0f;
+                if (!soilAt(x, z, ground)) {
+                    continue;
+                }
+                uint32_t state = h * 2246822519u | 1u;
+                auto random = [&]() { return randomOf(state); };
+                const glm::vec3 foot(static_cast<float>(x) * 0.001f, ground, static_cast<float>(z) * 0.001f);
+                auto box = [&](glm::vec3 offset, glm::vec3 size, glm::vec2 uv, glm::vec3 tint) {
+                    Tomulo::Primitives::coloredBox(vertices, indices, foot + offset + glm::vec3(0.0f, size.y * 0.5f - 0.03f, 0.0f), size, uv, 0.01f, tint);
+                };
+                const uint32_t roll = (h >> 5) % 100u;
+                uint32_t kind = roll < 22 ? 0 : roll < 36 ? 4 : roll < 46 ? 7 : roll < 54 ? 9 : roll < 61 ? 10 : roll < 63 ? 11 : roll < 77 ? 12 : roll < 87 ? 14 : roll < 91 ? 15 : roll < 95 ? 16 : 0;
+                if (farm && roll % 4 == 0) {
+                    const uint32_t pick = (h >> 14) % 100u;
+                    kind = pick < 50 ? 17 : pick < 85 ? 18 : 19;
+                }
+                const size_t firstVertex = vertices.size();
+                if (kind < 4) {
+                    // A few pebbles in grey, one bigger.
+                    const int count = 2 + static_cast<int>(random() * 3.0f);
+                    for (int i = 0; i < count; i++) {
+                        const float size = (i == 0 ? 0.2f : 0.1f) * (0.7f + 0.6f * random());
+                        const float grey = 0.4f + 0.25f * random();
+                        box(glm::vec3((random() - 0.5f) * 0.5f, 0.0f, (random() - 0.5f) * 0.5f), glm::vec3(size * 1.4f, size, size * 1.1f), petals, glm::vec3(grey, grey, grey * 0.95f));
+                    }
+                } else if (kind < 7) {
+                    // Mushrooms: a pale stem and a red or brown cap.
+                    const int count = 1 + static_cast<int>(random() * 3.0f);
+                    const bool red = random() < 0.5f;
+                    for (int i = 0; i < count; i++) {
+                        const glm::vec3 at((random() - 0.5f) * 0.35f, 0.0f, (random() - 0.5f) * 0.35f);
+                        const float height = 0.09f + 0.1f * random();
+                        const float cap = 0.1f + 0.1f * random();
+                        box(at, glm::vec3(0.04f, height, 0.04f), petals, glm::vec3(0.9f, 0.88f, 0.8f));
+                        box(at + glm::vec3(0.0f, height - 0.02f, 0.0f), glm::vec3(cap, 0.05f, cap), petals, red ? glm::vec3(0.85f, 0.15f, 0.12f) : glm::vec3(0.5f, 0.33f, 0.2f));
+                    }
+                } else if (kind < 9) {
+                    // A fallen stick or two.
+                    const int count = 1 + static_cast<int>(random() * 2.0f);
+                    for (int i = 0; i < count; i++) {
+                        const glm::vec3 at((random() - 0.5f) * 0.3f, 0.0f, (random() - 0.5f) * 0.3f);
+                        const float length = 0.4f + 0.5f * random();
+                        const bool alongX = random() < 0.5f;
+                        box(at, alongX ? glm::vec3(length, 0.04f, 0.04f) : glm::vec3(0.04f, 0.04f, length), bark, glm::vec3(0.8f + 0.2f * random()));
+                    }
+                } else if (kind == 9) {
+                    // Fallen leaves in autumn colors.
+                    const glm::vec3 colors[4] = {{0.85f, 0.45f, 0.12f}, {0.8f, 0.65f, 0.15f}, {0.6f, 0.3f, 0.12f}, {0.7f, 0.2f, 0.1f}};
+                    for (int i = 0; i < 9; i++) {
+                        const float size = 0.08f + 0.06f * random();
+                        box(glm::vec3((random() - 0.5f) * 0.9f, 0.0f, (random() - 0.5f) * 0.9f), glm::vec3(size, 0.012f, size * 0.8f), petals, colors[static_cast<int>(random() * 3.99f)]);
+                    }
+                } else if (kind == 10) {
+                    // A flat stone, with a small one beside it.
+                    box(glm::vec3(0.0f), glm::vec3(0.55f, 0.08f, 0.4f), petals, glm::vec3(0.5f, 0.5f, 0.48f));
+                    box(glm::vec3(0.4f, 0.0f, 0.15f), glm::vec3(0.22f, 0.06f, 0.2f), petals, glm::vec3(0.42f, 0.42f, 0.4f));
+                } else if (kind == 11) {
+                    // A boulder: a few blocks heaped up.
+                    box(glm::vec3(0.0f), glm::vec3(0.8f, 0.45f, 0.65f), petals, glm::vec3(0.46f, 0.46f, 0.44f));
+                    box(glm::vec3(0.1f, 0.4f, 0.0f), glm::vec3(0.5f, 0.3f, 0.45f), petals, glm::vec3(0.52f, 0.52f, 0.5f));
+                    box(glm::vec3(-0.5f, 0.0f, 0.3f), glm::vec3(0.3f, 0.22f, 0.3f), petals, glm::vec3(0.4f, 0.4f, 0.38f));
+                } else if (kind < 14) {
+                    // A bush, with berries on some.
+                    const bool berries = random() < 0.5f;
+                    box(glm::vec3(0.0f), glm::vec3(0.8f, 0.45f, 0.8f), leaves, glm::vec3(0.55f, 0.8f, 0.4f));
+                    box(glm::vec3(0.05f, 0.35f, -0.05f), glm::vec3(0.55f, 0.3f, 0.55f), leaves, glm::vec3(0.65f, 0.9f, 0.45f));
+                    if (berries) {
+                        for (int i = 0; i < 6; i++) {
+                            box(glm::vec3((random() - 0.5f) * 0.8f, 0.2f + 0.3f * random(), (random() - 0.5f) * 0.8f), glm::vec3(0.06f), petals, glm::vec3(0.75f, 0.1f, 0.2f));
+                        }
+                    }
+                } else if (kind == 14) {
+                    // A fern: long dark blades fanning out.
+                    for (int i = 0; i < 9; i++) {
+                        const float angle = static_cast<float>(i) * 0.698f + random() * 0.3f;
+                        blade(foot + glm::vec3(std::cos(angle) * 0.05f, -0.03f, std::sin(angle) * 0.05f), angle, 0.14f, 0.45f + 0.25f * random(), 0.25f + 0.15f * random(), glm::vec3(0.3f, 0.5f, 0.18f));
+                    }
+                } else if (kind == 15) {
+                    // A stump with a pale cut top.
+                    box(glm::vec3(0.0f), glm::vec3(0.42f, 0.32f, 0.42f), bark, glm::vec3(0.9f));
+                    box(glm::vec3(0.0f, 0.3f, 0.0f), glm::vec3(0.36f, 0.03f, 0.36f), petals, glm::vec3(0.8f, 0.65f, 0.45f));
+                } else if (kind == 16) {
+                    // A log lying in the grass.
+                    const bool alongX = random() < 0.5f;
+                    box(glm::vec3(0.0f), alongX ? glm::vec3(1.5f, 0.28f, 0.28f) : glm::vec3(0.28f, 0.28f, 1.5f), bark, glm::vec3(0.85f));
+                } else if (kind == 17) {
+                    // Loose hay: dry, long, yellow blades heaped up.
+                    for (int i = 0; i < 24; i++) {
+                        const float angle = random() * 6.2832f;
+                        const float reach = random() * 0.35f;
+                        const float tone = 0.85f + 0.3f * random();
+                        blade(foot + glm::vec3(std::cos(angle) * reach, -0.03f, std::sin(angle) * reach), random() * 3.1416f, 0.06f, 0.2f + 0.25f * random(), 0.1f + 0.15f * random(),
+                              glm::vec3(0.85f * tone, 0.7f * tone, 0.3f * tone));
+                    }
+                } else {
+                    // A hay bale (a second one on top for some), tied with twine.
+                    const bool alongX = random() < 0.5f;
+                    const int bales = kind == 19 && random() < 0.7f ? 2 : 1;
+                    for (int i = 0; i < bales; i++) {
+                        const glm::vec3 size = alongX ? glm::vec3(1.0f, 0.55f, 0.6f) : glm::vec3(0.6f, 0.55f, 1.0f);
+                        const glm::vec3 at(0.0f, 0.55f * static_cast<float>(i), 0.0f);
+                        box(at, size, petals, glm::vec3(0.9f, 0.72f, 0.3f));
+                        for (float band : {-0.25f, 0.25f}) {
+                            box(at + (alongX ? glm::vec3(band, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, band)),
+                                alongX ? glm::vec3(0.05f, size.y + 0.02f, size.z + 0.02f) : glm::vec3(size.x + 0.02f, size.y + 0.02f, 0.05f), bark, glm::vec3(0.55f));
+                        }
+                    }
+                }
+                // Every item turned a random way, a random size and a bit lighter or darker.
+                const float yaw = random() * 6.2832f;
+                const float scale = (kind >= 17 ? 0.9f : 0.65f) + (kind >= 17 ? 0.25f : 0.8f) * random();
+                const float shade = 0.82f + 0.3f * random();
+                const float sine = std::sin(yaw), cosine = std::cos(yaw);
+                for (size_t i = firstVertex; i < vertices.size(); i++) {
+                    Tomulo::Vertex& v = vertices[i];
+                    glm::vec3 d = v.pos - foot;
+                    v.pos = foot + glm::vec3(d.x * cosine - d.z * sine, d.y, d.x * sine + d.z * cosine) * scale;
+                    v.normal = glm::vec3(v.normal.x * cosine - v.normal.z * sine, v.normal.y, v.normal.x * sine + v.normal.z * cosine);
+                    v.color *= shade;
                 }
             }
         }

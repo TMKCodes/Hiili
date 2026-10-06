@@ -27,6 +27,28 @@ namespace Tomulo {
                     int32_t vz = floorDiv(zMm - OriginZMm, 500);
                     return field.columnAt(vx, vz, surface, rock);
                 }
+                // The species that grows on a spot: pines high up, willows in the low wet land, otherwise a mix of birch, oak,
+                // maple and the odd cherry, with pines among them. pick is 0 to 99.
+                uint8_t speciesFor(int32_t surface, uint32_t pick) {
+                    if (surface > 30000) {
+                        return Pine;
+                    }
+                    if (surface < 4000 && pick >= 78) {
+                        return Willow;
+                    }
+                    return pick < 14 ? Birch : pick < 40 ? Oak : pick < 56 ? Maple : pick < 64 ? Cherry : Pine;
+                }
+                // How tall the bare trunk of a species is, spread 0 to 999 picks within its range.
+                int32_t trunkFor(uint8_t kind, int32_t spread) {
+                    switch (kind) {
+                        case Oak: return 3200 + spread * 18 / 10;
+                        case Birch: return 3800 + spread * 14 / 10;
+                        case Maple: return 3600 + spread * 16 / 10;
+                        case Cherry: return 2600 + spread;
+                        case Willow: return 3000 + spread * 12 / 10;
+                        default: return 5000 + spread * 26 / 10;
+                    }
+                }
                 // The ground rules for a tree (also for the ones that grow later): inside the world, out of the
                 // spawn area, soil on gentle slopes below the tree line.
                 bool groundOk(const Field& field, int32_t x, int32_t z, int32_t& surface) {
@@ -91,10 +113,9 @@ namespace Tomulo {
                     if (!groundOk(field, x, z, surface) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
                         return false;
                     }
-                    uint32_t pick = (h >> 16) % 100u;
-                    tree.kind = surface > 30000 ? Pine : pick < 18 ? Birch : pick < 58 ? Oak : Pine;
+                    tree.kind = speciesFor(surface, (h >> 16) % 100u);
                     int32_t spread = static_cast<int32_t>((h2 >> 8) % 1000u);
-                    int32_t trunk = tree.kind == Oak ? 3200 + spread * 18 / 10 : tree.kind == Birch ? 3800 + spread * 14 / 10 : 5000 + spread * 26 / 10;
+                    int32_t trunk = trunkFor(tree.kind, spread);
                     tree.scale = scale;
                     tree.trunkMm = std::max(600, static_cast<int32_t>(static_cast<float>(trunk) * scale));
                     tree.xMm = x;
@@ -139,12 +160,8 @@ namespace Tomulo {
                             return false;
                         }
                     }
-                    uint32_t pick = (h >> 6) % 100u;
-                    tree.kind = surface > 30000 ? Pine : pick < 18 ? Birch : pick < 58 ? Oak : Pine;
-                    uint32_t spread = (h2 >> 20) % 1000u;
-                    tree.trunkMm = tree.kind == Oak ? 3200 + static_cast<int32_t>(spread) * 18 / 10
-                                   : tree.kind == Birch ? 3800 + static_cast<int32_t>(spread) * 14 / 10
-                                                        : 5000 + static_cast<int32_t>(spread) * 26 / 10;
+                    tree.kind = speciesFor(surface, (h >> 6) % 100u);
+                    tree.trunkMm = trunkFor(tree.kind, static_cast<int32_t>((h2 >> 20) % 1000u));
                     tree.xMm = x;
                     tree.zMm = z;
                     tree.baseMm = surface - 250;

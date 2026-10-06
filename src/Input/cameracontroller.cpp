@@ -12,7 +12,9 @@ namespace Tomulo {
     // Typed characters come through a callback too (they respect the keyboard layout).
     static std::string typedText;
     static void onChar(GLFWwindow*, unsigned int codepoint) {
-        if (codepoint >= 0x20 && codepoint <= 0x7E) {
+        // Printable ASCII, and the Finnish letters as the single bytes of Latin-1 (what the HUD font and chat use).
+        if ((codepoint >= 0x20 && codepoint <= 0x7E) || codepoint == 0xC4 || codepoint == 0xC5 || codepoint == 0xD6 ||
+            codepoint == 0xE4 || codepoint == 0xE5 || codepoint == 0xF6) {
             typedText += static_cast<char>(codepoint);
         }
     }
