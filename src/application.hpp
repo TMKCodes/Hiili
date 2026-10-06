@@ -232,6 +232,14 @@ namespace Tomulo {
                 uint32_t count = 0;
             };
             std::vector<BagCell> bagCells;
+            // Stacks of material in hotbar slots (the slot's tool is then the empty hand).
+            std::vector<BagCell> barCells;
+            // The server told us what we carry (the layout is loaded then), and the layout changed since it was saved.
+            bool inventoryReceived = false;
+            bool bagDirty = false;
+            bool wasInventoryOpen = false;
+            void loadBag();
+            void saveBag() const;
             BagCell heldCell;
             uint32_t heldIconId = 0;
             std::vector<uint32_t> heldDigitIds;
@@ -272,6 +280,8 @@ namespace Tomulo {
                 uint32_t iconId = 0;
                 // Model scale that fits the item into a 1 unit slot.
                 glm::vec3 iconScale = glm::vec3(1.0f);
+                // The count when the slot holds a stack of material.
+                std::vector<uint32_t> digitIds;
             };
             std::vector<HudSlot> hudSlots;
             double hudTime = 0.0;

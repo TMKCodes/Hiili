@@ -1,9 +1,10 @@
-#include "application.hpp"
+﻿#include "application.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
 #include <cctype>
 #include <cmath>
+#include <fstream>
 #include <sstream>
 
 namespace Tomulo {
@@ -141,6 +142,10 @@ namespace Tomulo {
     }
 
     void Application::cleanup() {
+        if (bagDirty) {
+            saveBag();
+            bagDirty = false;
+        }
         Tomulo::Audio::stop();
         if (net) {
             net->disconnect();
@@ -561,6 +566,10 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Inventory:
                     inventory = event.inventory;
+                    if (!inventoryReceived) {
+                        inventoryReceived = true;
+                        loadBag();
+                    }
                     updateTitle();
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Weather:
@@ -839,7 +848,7 @@ namespace Tomulo {
                     }
                 }
             }
-            // A foot lands at the front of its swing (phase π/2, then 3π/2), not when the legs pass
+            // A foot lands at the front of its swing (phase Ï€/2, then 3Ï€/2), not when the legs pass
             // each other. The legs use sin(phase), so the plant is a quarter turn after a zero crossing.
             if (!swimming && air < 0.25f && rig.speed > 0.8f) {
                 const float advanced = dt * rig.speed * (2.0f * pi / 2.4f);
@@ -1569,9 +1578,90 @@ namespace Tomulo {
         }
     }
 
+    // Where the layout of the inventory and hotbar is kept, per player (the amounts are the server's).
+    static std::string bagFile(const std::string& player) {
+        return "terraforge-inventory-" + player + ".txt";
+    }
+
+    void Application::saveBag() const {
+        std::ofstream file(bagFile(config.playerName), std::ios::trunc);
+        if (!file) {
+            return;
+        }
+        file << "hotbar";
+        for (size_t i = 0; i < hotbar.size(); i++) {
+            file << " " << hotbar.slot(i).id;
+        }
+        file << "\n";
+        for (size_t i = 0; i < barCells.size(); i++) {
+            if (barCells[i].type >= 2) {
+                file << "bar " << i << " " << static_cast<int>(barCells[i].type) << " " << static_cast<int>(barCells[i].material) << " " << barCells[i].count << "\n";
+            }
+        }
+        for (size_t i = 0; i < bagCells.size(); i++) {
+            const BagCell& cell = bagCells[i];
+            if (cell.type != 0) {
+                file << "bag " << i << " " << static_cast<int>(cell.type) << " " << (cell.tool.empty() ? "-" : cell.tool) << " " << static_cast<int>(cell.material) << " " << cell.count << "\n";
+            }
+        }
+    }
+
+    void Application::loadBag() {
+        bagCells.assign(Tomulo::Terrain::InventorySlots, BagCell());
+        barCells.assign(hotbar.size(), BagCell());
+        std::ifstream file(bagFile(config.playerName));
+        std::string word;
+        while (file >> word) {
+            if (word == "hotbar") {
+                std::vector<std::string> ids;
+                std::string rest;
+                std::getline(file, rest);
+                std::istringstream line(rest);
+                std::string id;
+                while (line >> id) {
+                    ids.push_back(id);
+                }
+                // Only tools that exist; the number of slots stays.
+                for (size_t i = 0; i < ids.size() && i < hotbar.size(); i++) {
+                    if (Tomulo::Items::find(ids[i]) == nullptr) {
+                        ids[i] = "hand";
+                    }
+                }
+                ids.resize(hotbar.size(), "hand");
+                hotbar.setSlots(ids);
+            } else if (word == "bar" || word == "bag") {
+                size_t index = 0;
+                int type = 0, material = 0;
+                std::string tool;
+                uint32_t count = 0;
+                file >> index >> type;
+                if (word == "bag") {
+                    file >> tool;
+                }
+                file >> material >> count;
+                BagCell cell;
+                cell.type = static_cast<uint8_t>(type);
+                cell.tool = tool == "-" ? std::string() : tool;
+                cell.material = static_cast<uint8_t>(material);
+                cell.count = count;
+                const bool valid = file && type >= 1 && type <= 3 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
+                    && (type != 2 || (material > 0 && material < Tomulo::Terrain::MaterialCount)) && count > 0 && count <= Tomulo::Terrain::StackSize;
+                if (valid && word == "bar" && index < barCells.size() && type >= 2) {
+                    barCells[index] = cell;
+                } else if (valid && word == "bag" && index < bagCells.size()) {
+                    bagCells[index] = cell;
+                }
+            } else {
+                std::string rest;
+                std::getline(file, rest);
+            }
+        }
+    }
+
     void Application::syncBag(const Tomulo::Terrain::Inventory& carrying) {
         using Tomulo::Terrain::StackSize;
         bagCells.resize(Tomulo::Terrain::InventorySlots);
+        barCells.resize(hotbar.size());
         const uint8_t kinds[5] = {Tomulo::Terrain::Soil, Tomulo::Terrain::Clay, Tomulo::Terrain::Rock, Tomulo::Terrain::Water, WoodCounter};
         for (uint8_t kind : kinds) {
             const uint8_t type = kind == WoodCounter ? 3 : 2;
@@ -1579,6 +1669,9 @@ namespace Tomulo {
             auto matches = [&](const BagCell& c) { return c.type == type && (type == 3 || c.material == kind); };
             uint32_t have = 0;
             for (const BagCell& c : bagCells) {
+                if (matches(c)) have += c.count;
+            }
+            for (const BagCell& c : barCells) {
                 if (matches(c)) have += c.count;
             }
             if (matches(heldCell)) have += heldCell.count;
@@ -1595,6 +1688,13 @@ namespace Tomulo {
                 bagCells[n].count -= take;
                 have -= take;
                 if (bagCells[n].count == 0) bagCells[n] = BagCell();
+            }
+            for (size_t n = barCells.size(); n-- > 0 && have > wanted;) {
+                if (!matches(barCells[n])) continue;
+                const uint32_t take = std::min(barCells[n].count, have - wanted);
+                barCells[n].count -= take;
+                have -= take;
+                if (barCells[n].count == 0) barCells[n] = BagCell();
             }
             // More (dug, chopped): fill the part full stacks, then the empty slots.
             for (int pass = 0; pass < 2 && have < wanted; pass++) {
@@ -1615,13 +1715,27 @@ namespace Tomulo {
     }
 
     void Application::updateInventory() {
-        if (inventoryPanelId == 0) {
+        if (inventoryPanelId == 0 || !inventoryReceived) {
             return;
         }
         if (!inventoryOpen) {
-            // Closed with a stack on the mouse: it goes back to the bag.
+            // Closed with a stack on the mouse: a tool goes to the first free slot, material back to the bag (syncBag).
+            if (heldCell.type == 1) {
+                for (BagCell& cell : bagCells) {
+                    if (cell.type == 0) {
+                        cell = heldCell;
+                        bagDirty = true;
+                        break;
+                    }
+                }
+            }
             heldCell = BagCell();
+            if (wasInventoryOpen && bagDirty) {
+                saveBag();
+                bagDirty = false;
+            }
         }
+        wasInventoryOpen = inventoryOpen;
         const Tomulo::Terrain::Inventory carrying = carried();
         syncBag(carrying);
         auto show = [&](uint32_t id, bool on) {
@@ -1718,6 +1832,9 @@ namespace Tomulo {
                 if (!bar) {
                     return bagCells[at];
                 }
+                if (barCells[at].type >= 2) {
+                    return barCells[at];
+                }
                 BagCell cell;
                 const Tomulo::Items::Item& item = hotbar.slot(at);
                 if (item.kind != Tomulo::Items::Kind::Hand) {
@@ -1728,10 +1845,13 @@ namespace Tomulo {
                 return cell;
             };
             auto setCell = [&](const BagCell& cell) {
+                bagDirty = true;
                 if (!bar) {
                     bagCells[at] = cell;
                     return;
                 }
+                // A stack of material on the hotbar leaves the slot's tool the empty hand.
+                barCells[at] = cell.type >= 2 ? cell : BagCell();
                 std::vector<std::string> ids;
                 for (size_t n = 0; n < hotbar.size(); n++) {
                     ids.push_back(n == at ? (cell.type == 1 ? cell.tool : std::string("hand")) : hotbar.slot(n).id);
@@ -1744,9 +1864,7 @@ namespace Tomulo {
             BagCell target = getCell();
             const uint32_t stack = Tomulo::Terrain::StackSize;
             bool done = true;
-            if (bar && heldCell.type != 0 && heldCell.type != 1) {
-                done = false;
-            } else if (heldCell.type == 0) {
+            if (heldCell.type == 0) {
                 if (target.type == 0) {
                     done = false;
                 } else {
@@ -1902,6 +2020,15 @@ namespace Tomulo {
             icon.solid = false;
             bindRenderResources(icon);
             slot.iconId = icon.id;
+            for (int d = 0; d < 3; d++) {
+                Tomulo::GameObject& digit = scene->addObject("hud:slotdigit", nullptr, nullptr);
+                digit.modelName = "primitive:digit_0";
+                digit.materialName = DigitsMaterial;
+                digit.solid = false;
+                digit.visible = false;
+                bindRenderResources(digit);
+                slot.digitIds.push_back(digit.id);
+            }
             hudSlots.push_back(slot);
         }
         // Text lines (how full the bag is, messages): one quad per character, hidden when unused.
@@ -2067,9 +2194,16 @@ namespace Tomulo {
             hudDistance = distance;
             if (Tomulo::GameObject* icon = scene->findById(hudSlots[i].iconId)) {
                 // What the slot holds can change (the inventory moves items).
+                const BagCell stack = i < barCells.size() ? barCells[i] : BagCell();
                 {
                     std::string model, material;
-                    itemVisual(hotbar.slot(i), model, material, hudSlots[i].iconScale);
+                    if (stack.type >= 2) {
+                        model = "models/cube.obj";
+                        material = stack.type == 3 ? "textures/wood_planks.png" : Tomulo::DigEffects::materialTexture(stack.material);
+                        hudSlots[i].iconScale = glm::vec3(0.6f);
+                    } else {
+                        itemVisual(hotbar.slot(i), model, material, hudSlots[i].iconScale);
+                    }
                     if (icon->modelName != model) {
                         icon->modelName = model;
                         icon->model = resolveModel(model);
@@ -2092,6 +2226,34 @@ namespace Tomulo {
                 glm::vec3 eye = camera->getPosition();
                 icon->transform = Tomulo::Transform(eye + (slotCenter - eye) * closer, eulerYXZ(facing * tilt * turn), hudSlots[i].iconScale * fit * closer);
                 icon->snap();
+                // The count of a stack, in the lower right corner of the slot.
+                const std::string text = stack.type >= 2 ? std::to_string(std::min<uint32_t>(stack.count, 999)) : std::string();
+                const float digitWidth = slotSize * 0.2f;
+                const float digitHeight = slotSize * 0.32f;
+                const float nearer = (distance - 0.002f) / distance;
+                for (size_t d = 0; d < hudSlots[i].digitIds.size(); d++) {
+                    Tomulo::GameObject* digit = scene->findById(hudSlots[i].digitIds[d]);
+                    if (digit == nullptr) {
+                        continue;
+                    }
+                    const int index = static_cast<int>(d) - (3 - static_cast<int>(text.size()));
+                    digit->visible = !text.empty() && index >= 0;
+                    if (!digit->visible) {
+                        continue;
+                    }
+                    const std::string digitModel = "primitive:digit_" + std::to_string(text[static_cast<size_t>(index)] - '0');
+                    if (digit->modelName != digitModel) {
+                        digit->modelName = digitModel;
+                        digit->model = resolveModel(digitModel);
+                    }
+                    const glm::vec3 where = slotCenter + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
+                    digit->transform = Tomulo::Transform(eye + (where - eye) * nearer, eulerYXZ(facing), glm::vec3(digitWidth * nearer, digitHeight * nearer, 1.0f));
+                    digit->snap();
+                }
+                // The material of the selected stack is what right click and G put down.
+                if (selected && stack.type == 2) {
+                    selectedMaterial = stack.material;
+                }
             }
         }
     }

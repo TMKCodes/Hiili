@@ -18,3 +18,4 @@ world.terrain
 build-dist/
 dist/
 server-data/
+terraforge-inventory-*.txt
