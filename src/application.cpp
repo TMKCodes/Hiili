@@ -1147,6 +1147,23 @@ namespace Tomulo {
                 eye = target + direction * std::max(0.2f, nearest);
             }
         }
+        // Also not against a wall seen at a slant (the beside of a crevice): a surface closer than the near plane or
+        // the corners of the view cuts away and the sky shows through. Pushed out of everything within 0.45 m.
+        {
+            static const glm::vec3 around[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            for (int pass = 0; pass < 2; pass++) {
+                for (const glm::vec3& side : around) {
+                    glm::vec3 hitPoint, hitNormal;
+                    float hitDistance = 0.0f;
+                    if (terrain.raycast(eye, side, 0.45f, hitPoint, hitNormal, hitDistance)) {
+                        const float away = hitDistance * std::max(0.0f, -glm::dot(side, hitNormal));
+                        if (away < 0.45f) {
+                            eye += hitNormal * (0.45f - away);
+                        }
+                    }
+                }
+            }
+        }
         camera->setPosition(eye);
     }
 

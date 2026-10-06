@@ -941,8 +941,22 @@ namespace Tomulo {
             // The mesh also reads one voxel layer around the chunk.
             int32_t bottom = OriginYMm + VoxelMm * (cy * ChunkVoxels - 1);
             int32_t top = OriginYMm + VoxelMm * ((cy + 1) * ChunkVoxels + 1);
-            bool allAir = bottom >= tile.maxSurface;
-            bool allGround = top <= tile.minSurface;
+            // The mesh also reads the voxels around the chunk sideways, so the ground of the tiles next to it counts too (a
+            // sheer wall, like the side of a crevice, would otherwise leave a hole in the wall at the edge of a tile).
+            int32_t lowest = tile.minSurface;
+            int32_t highest = tile.maxSurface;
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    if ((dx == 0 && dz == 0) || cx + dx < 0 || cz + dz < 0 || cx + dx >= ChunksX || cz + dz >= ChunksZ) {
+                        continue;
+                    }
+                    const Tile& next = tileAt(cx + dx, cz + dz);
+                    lowest = std::min(lowest, next.minSurface);
+                    highest = std::max(highest, next.maxSurface);
+                }
+            }
+            bool allAir = bottom >= highest;
+            bool allGround = top <= lowest;
             if (allAir) {
                 return false;
             }
@@ -2530,6 +2544,8 @@ namespace Tomulo {
                         } else {
                             uv = glm::vec2(position.x, -position.y) * uvScale;
                         }
+                        // The offset in v marks the ground for shader.frag, which maps it from three sides (it does not use uv).
+                        uv.y += 4096.0f;
                         cellVertex[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x] = static_cast<int32_t>(vertices.size());
                         vertices.push_back({position, color, uv, normal});
                     }

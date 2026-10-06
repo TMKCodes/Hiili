@@ -186,7 +186,20 @@ vec3 rainRipples(vec2 p, float t, float rain) {
 }
 
 void main() {
-    vec4 albedo = texture(texSampler, fragTexCoord) * vec4(fragColor, 1.0);
+    // The ground (its texture coordinate is marked with an offset in v) is mapped from three sides by where a point is in
+    // the world and blended by the way the surface faces: a steep wall keeps the texture's size instead of streaking.
+    vec4 texel;
+    if (fragTexCoord.y > 2048.0) {
+        vec3 weights = pow(abs(normalize(fragNormal)), vec3(4.0));
+        weights /= weights.x + weights.y + weights.z;
+        const float groundScale = 0.3;
+        texel = texture(texSampler, fragWorld.zy * groundScale) * weights.x
+              + texture(texSampler, fragWorld.xz * groundScale) * weights.y
+              + texture(texSampler, fragWorld.xy * groundScale) * weights.z;
+    } else {
+        texel = texture(texSampler, fragTexCoord);
+    }
+    vec4 albedo = texel * vec4(fragColor, 1.0);
     // Fully transparent texels (the background of names in the world) draw nothing, not even depth.
     if (albedo.a < 0.1) {
         discard;
