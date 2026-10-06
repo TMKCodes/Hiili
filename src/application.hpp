@@ -239,6 +239,8 @@ namespace Tomulo {
             bool bagDirty = false;
             bool wasInventoryOpen = false;
             void loadBag();
+            // The material of the stack selected on the hotbar (what right click and G put down), 0 if the slot is not one.
+            uint8_t placingMaterial() const;
             void saveBag() const;
             BagCell heldCell;
             uint32_t heldIconId = 0;
