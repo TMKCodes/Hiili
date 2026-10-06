@@ -154,9 +154,29 @@ namespace Tomulo {
                 int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
                 int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
                 int64_t surface = -500 + hills * hillWeight / 1024 + rim;
+                // Crevices: narrow cracks (about 6 m wide, 20 to 50 m deep, with sheer walls) in the mountains, along the lines
+                // where a noise crosses its middle (cells of 140 m), in about half of the mountain country.
+                if (mountain > 200) {
+                    int64_t crack = std::abs(valueNoise(xMm, zMm, 140000, seed + 930) - 500);
+                    int64_t shape = smoothRamp(34 - crack, 0, 8);
+                    if (shape > 0) {
+                        int64_t where = smoothRamp(valueNoise(xMm, zMm, 500000, seed + 931), 420, 520) * smoothRamp(mountain, 200, 500) / 1024;
+                        int64_t depth = 20000 + valueNoise(xMm, zMm, 70000, seed + 932) * 30;
+                        surface -= shape * where / 1024 * depth / 1024;
+                    }
+                }
                 // Lakes: round basins (cells of 400 m) up to 9 m deep, none near spawn.
                 int64_t basin = smoothRamp(valueNoise(xMm, zMm, 400000, seed + 606), 700, 860) * smoothRamp(radius, 150000, 260000) / 1024;
                 surface -= basin * 9000 / 1024;
+                // Rivers: channels about 14 m wide along the lines where a noise crosses its middle (cells of 260 m), cut down
+                // below the lake level in the low country (so the lake water fills them), none near spawn or in the hills.
+                {
+                    int64_t riverDistance = std::abs(valueNoise(xMm, zMm, 260000, seed + 920) - 500);
+                    int64_t river = smoothRamp(36 - riverDistance, 0, 36) * smoothRamp(radius, 150000, 260000) / 1024 * (1024 - smoothRamp(surface, 6000, 20000)) / 1024;
+                    if (river > 0 && surface > -4500) {
+                        surface -= (surface + 4500) * river / 1024;
+                    }
+                }
                 int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
                 // The soil is thin on the mountains: bare rock on the slopes and peaks.
                 soilDepth = std::max<int64_t>(soilDepth - mountain * 1500 / 1024, 150);

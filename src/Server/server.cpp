@@ -773,26 +773,41 @@ namespace {
         } else {
             player.breath = std::min(1.0f, player.breath + deltaTime * 0.5f);
         }
+        // Fall damage: the speed of the fall when the feet land (water on the way down catches the player).
+        bool fell = false;
+        bool hurt = false;
+        const glm::vec3 feet = object.transform.position;
+        if (terrain.waterTopAt(feet.x, feet.y + 0.4f, feet.z) > -1.0e8f) {
+            player.fallSpeed = 0.0f;
+        } else if (player.verticalSpeed < -0.05f) {
+            player.fallSpeed = std::max(player.fallSpeed, -player.verticalSpeed);
+        } else {
+            if (player.fallSpeed > FallSafeSpeed) {
+                player.health = std::max(0.0f, player.health - (player.fallSpeed - FallSafeSpeed) / (FallDeadlySpeed - FallSafeSpeed));
+                hurt = true;
+                fell = player.health <= 0.0f;
+            }
+            player.fallSpeed = 0.0f;
+        }
         if (underwater && player.breath <= 0.0f) {
             player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
-        } else if (!underwater) {
+        } else if (!underwater && !hurt) {
             // Slowly better in the air.
             player.health = std::min(1.0f, player.health + deltaTime * 0.1f);
         }
-        uint8_t event = 0;
+        uint8_t event = hurt ? 3 : 0;
         if (player.health <= 0.0f) {
-            glm::vec3 start;
-            if (!randomStart(start)) {
-                start = glm::vec3(4.0f, terrain.groundHeight(4.0f, 6.0f, 30.0f), 6.0f);
-            }
+            // Dead: back at the middle of the world (0, 0), with what the player carries.
+            const glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
             object.transform.position = start;
             object.snap();
             player.verticalSpeed = 0.0f;
             player.inputQueue.clear();
             player.breath = 1.0f;
             player.health = 1.0f;
-            event = 1;
-            std::cout << "[server] " << player.name << " drowned and starts again at (" << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
+            player.fallSpeed = 0.0f;
+            event = fell ? 2 : 1;
+            std::cout << "[server] " << player.name << (fell ? " fell to death and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
         }
         const int breathByte = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
         const int healthByte = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);

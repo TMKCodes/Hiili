@@ -95,6 +95,8 @@ namespace Tomulo {
                 Terrain::Inventory inventory;
                 // Movement state besides the position (World::applyInput).
                 float verticalSpeed = 0.0f;
+                // The fastest fall (m/s) since the feet left the ground, for the damage when they land.
+                float fallSpeed = 0.0f;
                 // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
                 float breath = 1.0f;
                 float health = 1.0f;
@@ -105,6 +107,9 @@ namespace Tomulo {
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
             static constexpr float DrownSeconds = 6.0f;
+            // Landing faster than FallSafeSpeed hurts (11 m/s is a fall of about 3 m), at FallDeadlySpeed (about 14 m) it kills.
+            static constexpr float FallSafeSpeed = 11.0f;
+            static constexpr float FallDeadlySpeed = 24.0f;
             void updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime);
             void sendVitals(const Player& player, uint8_t event);
             ServerConfig config;

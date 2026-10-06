@@ -584,8 +584,16 @@ namespace Tomulo {
                     breath = static_cast<float>(event.vitals.breath) / 255.0f;
                     health = static_cast<float>(event.vitals.health) / 255.0f;
                     if (event.vitals.event == 1) {
-                        showMessage("You drowned! You are back on dry land", 5.0);
+                        showMessage("You drowned! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Splash, 0.9f);
+                    } else if (event.vitals.event == 2) {
+                        showMessage("You fell to your death! You respawn at the middle of the world (0, 0)", 5.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
+                    } else if (event.vitals.event == 3) {
+                        showMessage("Ouch! A hard landing", 2.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.8f);
+                        shakeAge = 0.0;
+                        shakeStrength = 1.4f;
                     }
                     break;
             }
