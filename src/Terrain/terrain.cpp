@@ -138,7 +138,7 @@ namespace Tomulo {
                 // A flat build area around spawn (radius 60 m: room for a football pitch), then
                 // hills (up to about 14 m) and, further out, uplands and mountains (up to about 150 m).
                 int64_t hillWeight = smoothRamp(radius, 60000, 110000);
-                int64_t hills = (valueNoise(xMm, zMm, 45000, seed) - 350) * 18 + (valueNoise(xMm, zMm, 15000, seed ^ 0x51EDu) - 500) * 5;
+                int64_t hills = (valueNoise(xMm, zMm, 45000, seed) - 350) * 18 + (valueNoise(xMm, zMm, 30000, seed ^ 0x51EDu) - 500) * 3;
                 // Rolling uplands (cells of 800 m, up to 40 m) and mountain ranges (cells of 3 km,
                 // up to 90 m more), gentle enough to walk up.
                 hills += smoothRamp(valueNoise(xMm, zMm, 800000, seed + 404), 520, 900) * 40000 / 1024;
@@ -179,12 +179,14 @@ namespace Tomulo {
                 }
                 int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
                 // The soil is thin on the mountains: bare rock on the slopes and peaks.
-                soilDepth = std::max<int64_t>(soilDepth - mountain * 1500 / 1024, 150);
+                // How thin it gets varies in broad swells, so grass gives way to rock over a stretch of the slope, not in specks.
+                soilDepth = soilDepth - mountain * 1500 / 1024 + valueNoise(xMm, zMm, 24000, seed + 111) * 500 / 1000 * mountain / 1024;
+                soilDepth = std::max<int64_t>(soilDepth, 150);
                 int64_t rock = surface - soilDepth;
-                // Rock outcrops on the hills.
-                int64_t bump = valueNoise(xMm, zMm, 12000, seed + 202);
-                if (bump > 680) {
-                    rock += (bump - 680) * 10 * hillWeight / 1024;
+                // Rock outcrops on the hills: few, broad and low, so they swell out of the ground instead of breaking through it.
+                int64_t bump = valueNoise(xMm, zMm, 24000, seed + 202);
+                if (bump > 740) {
+                    rock += (bump - 740) * 6 * hillWeight / 1024;
                 }
                 // A boulder near spawn to try the pickaxe on.
                 int64_t dx = xMm - BoulderXMm;
@@ -231,7 +233,11 @@ namespace Tomulo {
                 int32_t middle = y0 + filled / 2;
                 uint8_t material = Soil;
                 const int32_t depth = surface - middle;
-                if (middle < column.rock) {
+                // The voxel the surface passes through is rock or soil by how thick the soil is over its column, not by its
+                // layer: otherwise the edge of the rock steps by a whole voxel layer and draws terraces up every slope.
+                const bool surfaceVoxel = surface - y0 <= VoxelMm;
+                const bool rockHere = surfaceVoxel ? surface - column.rock < 300 : middle < column.rock;
+                if (rockHere) {
                     material = rockMaterial(x, y, z, depth);
                 } else if (column.beach && depth < 900) {
                     material = Sand;

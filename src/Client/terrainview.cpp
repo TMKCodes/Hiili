@@ -51,7 +51,8 @@ namespace Tomulo {
         const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
         const float top = base + trunk;
         auto box = [&](float cx, float cy, float cz, float sx, float sy, float sz, glm::vec2 uv, glm::vec3 tint) {
-            // shader.frag draws a vertex color with green above 1.5 as water: keep the leaf tints under it.
+            // shader.frag draws a vertex color with red above 1.5 as sky and green above 1.5 as water: keep the leaf tints under it.
+            tint.r = std::min(tint.r, 1.4f);
             tint.g = std::min(tint.g, 1.4f);
             Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(cx, cy, cz) - origin, glm::vec3(sx, sy, sz), uv, spread, tint);
         };
