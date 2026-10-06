@@ -581,6 +581,21 @@ namespace Tomulo {
             if (!readInventory(r, message.contents)) return false;
             return finish(r);
         }
+        std::vector<uint8_t> encode(const DoorMessage& message) {
+            Writer w = begin(MessageType::Door);
+            w.u32(message.door);
+            w.u8(message.open ? 1 : 0);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, DoorMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Door)) return false;
+            message.door = r.u32();
+            const uint8_t open = r.u8();
+            if (open > 1) return false;
+            message.open = open == 1;
+            return finish(r);
+        }
 
 
         static void writeOffer(Writer& w, const std::vector<TradeOffer>& offer) {

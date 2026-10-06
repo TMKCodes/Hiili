@@ -70,5 +70,13 @@ namespace Tomulo {
             static void craftingTable(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A crafted wooden piece fitted to the unit cube. form is Terrain::WoodPiece. The texture is that wood's picture.
             static void woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A placed door is drawn in two parts: the frame (posts and header, in the door's unit cube) and the leaf (its own
+            // unit cube, scaled to the leaf's size and turned around its hinge by the client). woodForm's door is both, closed.
+            static void doorFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void doorLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // The size of a door's leaf (meters) for a door of the given size, and where its hinge axis is (from the door's
+            // center, in the door's axes).
+            static glm::vec3 doorLeafSize(const glm::vec3& doorSize);
+            static glm::vec3 doorHinge(const glm::vec3& doorSize);
     };
 }

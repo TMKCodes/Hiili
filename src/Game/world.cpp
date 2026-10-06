@@ -46,9 +46,43 @@ namespace Tomulo {
                 if (!object.solid || object.spin != glm::vec3(0.0f) || !Tomulo::Building::occupiesBox(object.modelName)) {
                     continue;
                 }
+                if (Tomulo::Building::isDoorModel(object.modelName)) {
+                    doorBoxes(object.transform, object.open, boxes);
+                    continue;
+                }
                 boxes.push_back({object.transform.position, glm::abs(object.transform.scale) * 0.5f, glm::mat3_cast(object.transform.orientation())});
             }
             return boxes;
+        }
+
+        // A door's parts in its own axes (meters from its center), from its size: posts at the sides, the header above the
+        // opening, the leaf in the opening.
+        static void doorLayout(const glm::vec3& size, glm::vec3 centers[4], glm::vec3 halves[4]) {
+            const float post = std::min(Tomulo::Building::DoorPostWidth, size.x * 0.25f);
+            const float top = std::min(-size.y * 0.5f + Tomulo::Building::DoorOpeningHeight, size.y * 0.5f - 0.05f);
+            const float inner = size.x * 0.5f - post;
+            for (int side = 0; side < 2; side++) {
+                centers[side] = glm::vec3((side == 0 ? -1.0f : 1.0f) * (inner + post * 0.5f), 0.0f, 0.0f);
+                halves[side] = glm::vec3(post * 0.5f, size.y * 0.5f, size.z * 0.5f);
+            }
+            centers[2] = glm::vec3(0.0f, (top + size.y * 0.5f) * 0.5f, 0.0f);
+            halves[2] = glm::vec3(inner, (size.y * 0.5f - top) * 0.5f, size.z * 0.5f);
+            centers[3] = glm::vec3(0.0f, (top - size.y * 0.5f) * 0.5f, 0.0f);
+            halves[3] = glm::vec3(inner, (top + size.y * 0.5f) * 0.5f, std::min(Tomulo::Building::DoorLeafThickness, size.z) * 0.5f);
+        }
+        void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes) {
+            const glm::mat3 axes = glm::mat3_cast(door.orientation());
+            glm::vec3 centers[4], halves[4];
+            doorLayout(glm::abs(door.scale), centers, halves);
+            for (int i = 0; i < (open ? 3 : 4); i++) {
+                boxes.push_back({door.position + axes * centers[i], halves[i], axes});
+            }
+        }
+        Box doorLeafBox(const Tomulo::Transform& door) {
+            const glm::mat3 axes = glm::mat3_cast(door.orientation());
+            glm::vec3 centers[4], halves[4];
+            doorLayout(glm::abs(door.scale), centers, halves);
+            return {door.position + axes * centers[3], halves[3], axes};
         }
 
         bool raycastBoxes(const std::vector<Box>& boxes, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, float& distance) {

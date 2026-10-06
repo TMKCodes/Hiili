@@ -354,6 +354,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Door: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.door)) {
+                    event.type = WorldEvent::Type::Door;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Storage: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.storage)) {
@@ -508,6 +516,12 @@ namespace Tomulo {
         message.toChest = toChest;
         message.kind = kind;
         message.items = items;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendDoor(uint32_t door, bool open) {
+        Net::DoorMessage message;
+        message.door = door;
+        message.open = open;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     const std::vector<Net::ChickenEntry>& NetClient::getChickens() const {

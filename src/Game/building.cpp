@@ -41,11 +41,12 @@ namespace Tomulo {
             const glm::vec3 shapeSize[Tomulo::Terrain::WoodPieceCount] = {
                 glm::vec3(1.0f, 0.12f, 1.0f),
                 glm::vec3(2.0f, 0.28f, 0.28f),
-                // The wall: 2.5 m, so a plank laid on top clears a standing player (1.8 m) with room to spare.
-                glm::vec3(1.0f, 2.5f, 0.16f),
+                // The wall: one storey, 3.25 m, so a plank ceiling on top clears even a jumping player (the head gets to
+                // about 3.2 m). The door is as big (a frame around a 2.5 m opening), so a row of both has a flat top.
+                glm::vec3(1.0f, StoreyHeight, 0.16f),
                 glm::vec3(1.0f, 1.0f, 1.0f),
                 glm::vec3(1.0f, 1.15f, 0.18f),
-                glm::vec3(0.9f, 2.05f, 0.12f),
+                glm::vec3(1.0f, StoreyHeight, 0.16f),
                 glm::vec3(1.0f, 1.0f, 0.4f),
                 glm::vec3(0.5f, 0.48f, 0.5f),
                 glm::vec3(1.0f, 1.0f, 1.0f),
@@ -120,6 +121,13 @@ namespace Tomulo {
         }
         bool occupiesBox(const std::string& model) {
             return model == CubeModel || model == TableModel || model.rfind("primitive:wood_", 0) == 0;
+        }
+        bool isDoor(const std::string& assetId) {
+            const Asset* asset = findAsset(assetId);
+            return asset != nullptr && asset->woodPiece == Tomulo::Terrain::PieceDoor;
+        }
+        bool isDoorModel(const std::string& model) {
+            return model.rfind("primitive:wood_door", 0) == 0;
         }
         bool cutsWithAxe(const std::string& id) {
             if (id == "crate" || id == "pillar" || id == "crafting_table") {
@@ -272,6 +280,8 @@ namespace Tomulo {
                 case Result::NotEmpty: return "the chest is not empty: take everything out first";
                 case Result::NotStorable: return "that can't go in a chest";
                 case Result::NoChest: return "no chest open within reach";
+                case Result::NoDoor: return "no door within reach";
+                case Result::DoorBlocked: return "someone is in the doorway";
                 case Result::RateLimited: return "too fast, slow down";
                 case Result::NotRemovable: return "that object can't be removed";
                 case Result::BadRequest: return "bad request";
@@ -689,6 +699,7 @@ namespace Tomulo {
             Tomulo::GameObject& sceneObject = scene.addObject("placed:" + source.asset, nullptr, nullptr, transform);
             sceneObject.modelName = asset != nullptr ? asset->model : CubeModel;
             sceneObject.materialName = asset != nullptr ? asset->material : "textures/tomulo.png";
+            sceneObject.open = source.open;
             if (asset != nullptr && asset->light) {
                 sceneObject.lightRadius = asset->lightRadius;
                 sceneObject.lightColor = asset->lightColor;
@@ -712,6 +723,21 @@ namespace Tomulo {
             stored = object;
             blockTerrain(stored, 1);
             return stored;
+        }
+
+        bool PlacedObjects::setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open) {
+            auto it = objects.find(id);
+            if (it == objects.end() || !isDoor(it->second.asset)) {
+                return false;
+            }
+            if (it->second.open != open) {
+                it->second.open = open;
+                dirty = true;
+            }
+            if (Tomulo::GameObject* sceneObject = scene.findById(it->second.sceneId)) {
+                sceneObject->open = open;
+            }
+            return true;
         }
 
         bool PlacedObjects::remove(Tomulo::Scene& scene, uint32_t id) {
@@ -818,6 +844,9 @@ namespace Tomulo {
         //   built <piece 0 to 9> <wood 0 to 5> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
+        //   door <uid> 1  (that door stands open)
+        //   storey <meters>  (right after the header: walls and doors are that tall. Files without it are from when a wall
+        //                     was 2 m and a door 2.05 m tall; their walls and doors are raised so their bottoms stay put)
         //   look <skin> <hair style> <hair> <shirt> <trousers> <player name, rest of the line>  (the character they made)
         // Older versions (1: no inventories, 2: yaw only, 3: no player positions) load too. The terrain is in its own file.
         bool PlacedObjects::load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings) {
@@ -843,6 +872,9 @@ namespace Tomulo {
             };
             std::vector<HeldBack> heldBack;
             bool droppedTorch = false;
+            bool storeyKnown = false;
+            bool raised = false;
+            std::vector<uint64_t> openDoors;
             while (std::getline(file, line)) {
                 lineNumber++;
                 if (!line.empty() && line.back() == '\r') {
@@ -889,6 +921,12 @@ namespace Tomulo {
                             result = Result::UnknownAsset;
                         } else {
                             object.rotation = snapRotation(object.rotation);
+                            // A wall or door from before walls were a storey tall: it grows from its bottom.
+                            if (!storeyKnown && (loaded->woodPiece == Tomulo::Terrain::PieceWall || loaded->woodPiece == Tomulo::Terrain::PieceDoor)) {
+                                const float before = loaded->woodPiece == Tomulo::Terrain::PieceWall ? 2.0f : 2.05f;
+                                object.position += cleanAxes(object.rotation)[1] * ((StoreyHeight - before) * 0.5f);
+                                raised = true;
+                            }
                             if (isTorch(*loaded) || !occupiesBox(loaded->model)) {
                                 object.position = snapPlaced(*loaded, object.position, object.rotation);
                             }
@@ -1044,6 +1082,15 @@ namespace Tomulo {
                         continue;
                     }
                     looks[name] = look;
+                } else if (keyword == "storey") {
+                    storeyKnown = true;
+                } else if (keyword == "door") {
+                    uint64_t uid = 0;
+                    int open = 0;
+                    in >> uid >> open;
+                    if (!in.fail() && uid != 0 && open == 1) {
+                        openDoors.push_back(uid);
+                    }
                 } else if (keyword == "chest") {
                     uint64_t uid = 0;
                     int kind = 0;
@@ -1095,6 +1142,13 @@ namespace Tomulo {
                     warnings->push_back("line " + std::to_string(lineNumber) + " skipped: unknown keyword " + keyword);
                 }
             }
+            for (uint64_t uid : openDoors) {
+                for (auto& entry : objects) {
+                    if (entry.second.uid == uid) {
+                        setDoorOpen(scene, entry.first, true);
+                    }
+                }
+            }
             for (const HeldBack& item : heldBack) {
                 if (item.kind >= 0 && item.kind < Tomulo::Terrain::LootKinds) {
                     inventories[item.owner].loot[static_cast<size_t>(item.kind)] += item.count;
@@ -1113,7 +1167,8 @@ namespace Tomulo {
                 geared.insert(name);
                 droppedTorch = true;
             }
-            dirty = droppedTorch;
+            // Raised walls are saved again (with the storey line), so they are raised only once.
+            dirty = droppedTorch || raised;
             return true;
         }
 
@@ -1140,6 +1195,8 @@ namespace Tomulo {
                      << "# gear <shovel> <pickaxe> <axe> <crafting table 0 or 1> <player name>\n"
                      << "# built <piece> <wood> <count> <player name>\n"
                      << "# chest <uid> <item kind> <count>   (what a storage chest holds)\n"
+                     << "# door <uid> 1   (an open door)\n"
+                     << "storey " << StoreyHeight << "\n"
                      << "next-uid " << nextUid << "\n";
                 // 9 significant digits round-trip every float exactly.
                 file << std::setprecision(9);
@@ -1209,6 +1266,11 @@ namespace Tomulo {
                         if (count > 0) {
                             file << "chest " << entry.first << " " << kind << " " << count << "\n";
                         }
+                    }
+                }
+                for (const PlacedObject* object : sorted) {
+                    if (object->open) {
+                        file << "door " << object->uid << " 1\n";
                     }
                 }
                 for (const auto& entry : positions) {

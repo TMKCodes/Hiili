@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "Terrain/terrain.hpp"
+#include "Game/building.hpp"
 
 namespace Tomulo {
     void Primitives::plane(float size, float uvRepeat, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
@@ -533,6 +534,68 @@ namespace Tomulo {
         }
     }
 
+    // The door (Building: a wall-sized frame around a DoorOpeningHeight opening, DoorPostWidth posts, a DoorLeafThickness
+    // leaf), all in its unit cube; the grain repeats once per meter across and per 2 m up, as on the other pieces.
+    static glm::vec3 doorSizeMeters() {
+        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceDoor)) + "_" + Tomulo::Terrain::woodName(0));
+        return asset != nullptr ? asset->size : glm::vec3(1.0f, Tomulo::Building::StoreyHeight, 0.16f);
+    }
+    static const glm::vec3 DoorUv(1.0f, Tomulo::Building::StoreyHeight / 2.0f, 1.0f);
+    static float doorPostUnit() {
+        return std::min(Tomulo::Building::DoorPostWidth, doorSizeMeters().x * 0.25f) / doorSizeMeters().x;
+    }
+    static float doorTopUnit() {
+        const glm::vec3 size = doorSizeMeters();
+        return std::min(-0.5f + Tomulo::Building::DoorOpeningHeight / size.y, 0.5f - 0.05f / size.y);
+    }
+    static glm::vec3 doorLeafCenterUnit() {
+        return glm::vec3(0.0f, (doorTopUnit() - 0.5f) * 0.5f, 0.0f);
+    }
+    static glm::vec3 doorLeafSizeUnit() {
+        const glm::vec3 size = doorSizeMeters();
+        return glm::vec3(1.0f - 2.0f * doorPostUnit(), doorTopUnit() + 0.5f, std::min(Tomulo::Building::DoorLeafThickness, size.z) / size.z);
+    }
+    // The leaf's parts: a slab, stiles and rails around it, a handle through it (on the side away from the hinge, -X),
+    // placed in the box center +- size / 2 of some unit cube.
+    static void doorLeafParts(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec3 uv) {
+        auto part = [&](glm::vec3 c, glm::vec3 s) {
+            addWoodBox(vertices, indices, center + c * size, s * size, uv);
+        };
+        part({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 0.6f});
+        part({-0.44f, 0.0f, 0.0f}, {0.12f, 1.0f, 1.0f});
+        part({0.44f, 0.0f, 0.0f}, {0.12f, 1.0f, 1.0f});
+        part({0.0f, 0.475f, 0.0f}, {0.76f, 0.05f, 1.0f});
+        part({0.0f, -0.475f, 0.0f}, {0.76f, 0.05f, 1.0f});
+        part({0.0f, -0.05f, 0.0f}, {0.76f, 0.04f, 1.0f});
+        part({0.36f, -0.1f, 0.0f}, {0.06f, 0.03f, 2.4f});
+    }
+    void Primitives::doorFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const float post = doorPostUnit();
+        const float top = doorTopUnit();
+        addWoodBox(vertices, indices, {-0.5f + post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, DoorUv);
+        addWoodBox(vertices, indices, {0.5f - post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, DoorUv);
+        // The header over the opening, boarded like a wall, with a lintel along its bottom.
+        addWoodBox(vertices, indices, {0.0f, (top + 0.5f) * 0.5f, 0.0f}, {1.0f - 2.0f * post, 0.5f - top, 0.85f}, DoorUv);
+        addWoodBox(vertices, indices, {0.0f, top + 0.02f, 0.0f}, {1.0f - 2.0f * post, 0.04f, 1.0f}, DoorUv);
+    }
+    void Primitives::doorLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec3 leaf = doorLeafSize(doorSizeMeters());
+        doorLeafParts(vertices, indices, glm::vec3(0.0f), glm::vec3(1.0f), leaf / glm::vec3(1.0f, 2.0f, 0.16f));
+    }
+    glm::vec3 Primitives::doorLeafSize(const glm::vec3& doorSize) {
+        const float post = std::min(Tomulo::Building::DoorPostWidth, doorSize.x * 0.25f);
+        const float top = std::min(-doorSize.y * 0.5f + Tomulo::Building::DoorOpeningHeight, doorSize.y * 0.5f - 0.05f);
+        return glm::vec3(doorSize.x - 2.0f * post, top + doorSize.y * 0.5f, std::min(Tomulo::Building::DoorLeafThickness, doorSize.z));
+    }
+    glm::vec3 Primitives::doorHinge(const glm::vec3& doorSize) {
+        const glm::vec3 leaf = doorLeafSize(doorSize);
+        return glm::vec3(-leaf.x * 0.5f, -doorSize.y * 0.5f + leaf.y * 0.5f, 0.0f);
+    }
+
     void Primitives::woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -551,10 +614,10 @@ namespace Tomulo {
                 box({0.38f, 0.0f, 0.0f}, {0.08f, 0.86f, 0.86f});
                 break;
             case Tomulo::Terrain::PieceWall:
-                // Four upright boards. The wall is 2.5 m tall (1.25 times the 2 m it once was): the grain repeats 1.25
-                // times up the boards so it looks as fine as on the other pieces.
+                // Four upright boards. The wall is a storey tall (Building::StoreyHeight, 3.25 m, where it once was 2 m):
+                // the grain repeats that much more up the boards so it looks as fine as on the other pieces.
                 for (int i = 0; i < 4; i++) {
-                    addWoodBox(vertices, indices, {-0.375f + 0.25f * static_cast<float>(i), 0.0f, 0.0f}, {0.22f, 1.0f, 0.85f}, {1.0f, 1.25f, 1.0f});
+                    addWoodBox(vertices, indices, {-0.375f + 0.25f * static_cast<float>(i), 0.0f, 0.0f}, {0.22f, 1.0f, 0.85f}, {1.0f, Tomulo::Building::StoreyHeight / 2.0f, 1.0f});
                 }
                 break;
             case Tomulo::Terrain::PieceStairs:
@@ -572,13 +635,18 @@ namespace Tomulo {
                 box({0.0f, -0.22f, 0.0f}, {0.76f, 0.12f, 0.42f});
                 break;
             case Tomulo::Terrain::PieceDoor:
-                box({-0.42f, 0.0f, 0.0f}, {0.14f, 1.0f, 0.7f});
-                box({0.42f, 0.0f, 0.0f}, {0.14f, 1.0f, 0.7f});
-                box({0.0f, 0.44f, 0.0f}, {0.72f, 0.12f, 0.7f});
-                box({0.0f, -0.44f, 0.0f}, {0.72f, 0.12f, 0.7f});
-                box({0.0f, 0.0f, 0.0f}, {0.72f, 0.1f, 0.55f});
-                box({0.0f, 0.22f, 0.02f}, {0.62f, 0.32f, 0.4f});
-                box({0.0f, -0.22f, 0.02f}, {0.62f, 0.32f, 0.4f});
+                doorFrame(vertices, indices);
+                {
+                    // The leaf, closed, in the door's unit cube.
+                    std::vector<Vertex> leafVertices;
+                    std::vector<uint32_t> leafIndices;
+                    doorLeafParts(leafVertices, leafIndices, doorLeafCenterUnit(), doorLeafSizeUnit(), DoorUv);
+                    const uint32_t base = static_cast<uint32_t>(vertices.size());
+                    vertices.insert(vertices.end(), leafVertices.begin(), leafVertices.end());
+                    for (uint32_t index : leafIndices) {
+                        indices.push_back(base + index);
+                    }
+                }
                 break;
             case Tomulo::Terrain::PieceShelf:
                 box({0.0f, 0.36f, 0.05f}, {1.0f, 0.08f, 0.9f});

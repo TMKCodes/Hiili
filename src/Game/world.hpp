@@ -67,7 +67,13 @@ namespace Tomulo {
         // The boxes players collide with: solid cube objects that don't spin (a spinning object
         // would differ between a client's prediction and the server). Server and
         // client build this from their scene, so both see the same obstacles.
+        // A door (Building::isDoorModel) is not one box: its two posts and the header above the opening always, and the
+        // leaf only while it is closed.
         std::vector<Box> collectColliders(Tomulo::Scene& scene);
+        // The parts of a door (a scene object scaled to its size) players collide with, open or closed as given.
+        void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes);
+        // The closed leaf of a door: what would hit a player standing in the doorway when it closes.
+        Box doorLeafBox(const Tomulo::Transform& door);
         // Distance along the ray (unit direction) to the nearest box within maxDistance; false if none is hit.
         // A ray that starts inside a box ignores that box. For keeping the camera out of objects.
         bool raycastBoxes(const std::vector<Box>& boxes, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, float& distance);

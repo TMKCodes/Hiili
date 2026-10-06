@@ -34,7 +34,7 @@ namespace Tomulo {
 
             // World edits from the server, in the order they happened.
             struct WorldEvent {
-                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage };
+                enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -48,6 +48,7 @@ namespace Tomulo {
                 Net::ChatMessage chat;
                 // What the chest we have open holds (chest 0: it closed).
                 Net::StorageMessage storage;
+                Net::DoorMessage door;
                 Tomulo::Terrain::Inventory inventory;
                 // Size of the TerrainEdit packet.
                 size_t bytes = 0;
@@ -90,6 +91,8 @@ namespace Tomulo {
             // Storage chests (see Net::StorageRequestMessage): open or close one, or move items between our bag and the open chest.
             // Answered with Storage (and Inventory) events, or a Rejected one.
             void sendStorage(uint8_t action, uint32_t chest, bool toChest = false, uint8_t kind = 0, uint32_t items = 0);
+            // Asks the server to open or close a door (Net::DoorMessage); answered with a Door event to everyone, or Rejected.
+            void sendDoor(uint32_t door, bool open);
             // The chickens near us, as of the latest Chickens message (replaced as a whole each time).
             const std::vector<Net::ChickenEntry>& getChickens() const;
             // Tells the server what our hand holds (Items::Kind), which it shows to everyone.

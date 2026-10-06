@@ -328,6 +328,16 @@ namespace Tomulo {
             uint32_t chestNear();
             void openChest(uint32_t id);
             void closeChest();
+            // Doors (Building::isDoor): drawn as the frame plus a leaf object that swings to the open state the server told
+            // us (placed.setDoorOpen), in about a quarter of a second. Keyed by the door's network id.
+            struct DoorView {
+                uint32_t leafId = 0;
+                float angle = 0.0f;
+            };
+            std::map<uint32_t, DoorView> doorViews;
+            void updateDoors(float deltaTime);
+            // The door we aim at within Building::DoorReach, 0 if none.
+            uint32_t doorAimed();
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
             void applyTradeState(const Net::TradeStateMessage& state);

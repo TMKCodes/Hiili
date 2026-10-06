@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <sstream>
+#include <set>
 
 namespace Tomulo {
     static const char* GhostValidMaterial = "textures/build_valid.png";
@@ -433,6 +434,14 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name == "primitive:wood_door_frame" || name == "primitive:door_leaf") {
+            if (name == "primitive:door_leaf") {
+                Tomulo::Primitives::doorLeaf(vertices, indices);
+            } else {
+                Tomulo::Primitives::doorFrame(vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         static const std::string WoodModelPrefix = "primitive:wood_";
         if (name.rfind(WoodModelPrefix, 0) == 0) {
             const std::string piece = name.substr(WoodModelPrefix.size());
@@ -571,6 +580,7 @@ namespace Tomulo {
                 sky->snap();
             }
             updateRigs(frameSeconds);
+            updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
             walletTick();
             updateHud(frameSeconds);
@@ -805,6 +815,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Trade:
                     applyTradeState(event.trade);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Door:
+                    placed.setDoorOpen(*scene, event.door.door, event.door.open);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Storage:
                     if (event.storage.chest == 0) {
@@ -1642,6 +1655,7 @@ namespace Tomulo {
                     }
                 }
             }
+            const uint32_t aimedDoor = !craftOpen && !storageOpen && aimedChest == 0 ? doorAimed() : 0;
             if (storageOpen) {
                 closeChest();
                 inventoryOpen = false;
@@ -1649,13 +1663,16 @@ namespace Tomulo {
                 craftOpen = false;
             } else if (aimedChest != 0) {
                 openChest(aimedChest);
+            } else if (aimedDoor != 0) {
+                const Tomulo::Building::PlacedObject* door = placed.find(aimedDoor);
+                net->sendDoor(aimedDoor, door == nullptr || !door->open);
             } else if (tableNear() == 0 && chestNear() != 0) {
                 openChest(chestNear());
             } else if (tableNear() != 0) {
                 craftOpen = true;
                 inventoryOpen = false;
             } else {
-                showMessage("Nothing to use within reach: E opens a chest or a crafting table next to you");
+                showMessage("Nothing to use within reach: E opens a door or a chest you aim at, or a crafting table next to you");
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -3578,6 +3595,80 @@ namespace Tomulo {
         itemKindVisual(kind, model, material);
         // The pictures of tools and animal loot are about 0.36 units tall. Cubes, and the workbench, fill the unit cube.
         size = fillsSlot(model) ? 0.09f : 1.0f / 3.0f;
+    }
+
+    uint32_t Application::doorAimed() {
+        glm::vec3 origin, direction;
+        Tomulo::Building::RayHit hit;
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (self == nullptr || !aimRay(origin, direction)) {
+            return 0;
+        }
+        // The third-person camera can sit far behind the player, so the ray reaches past the player by the door reach.
+        const float rayLength = glm::distance(origin, self->transform.position) + Tomulo::Building::DoorReach + 1.0f;
+        if (!Tomulo::Building::raycast(*scene, origin, direction, rayLength, hit, ghostSceneId, &terrain)) {
+            return 0;
+        }
+        const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId);
+        if (object == nullptr || !Tomulo::Building::isDoor(object->asset) || glm::distance(self->transform.position, object->position) > Tomulo::Building::DoorReach) {
+            return 0;
+        }
+        return object->id;
+    }
+
+    void Application::updateDoors(float deltaTime) {
+        std::set<uint32_t> seen;
+        for (const auto& entry : placed.getObjects()) {
+            const Tomulo::Building::PlacedObject& door = entry.second;
+            if (!Tomulo::Building::isDoor(door.asset)) {
+                continue;
+            }
+            Tomulo::GameObject* frame = scene->findById(door.sceneId);
+            if (frame == nullptr) {
+                continue;
+            }
+            seen.insert(entry.first);
+            // The placed door shows only its frame; the leaf is its own object, so it can turn.
+            static const std::string FrameModel = "primitive:wood_door_frame";
+            if (frame->modelName != FrameModel) {
+                frame->modelName = FrameModel;
+                frame->model = resolveModel(FrameModel);
+            }
+            DoorView& view = doorViews[entry.first];
+            Tomulo::GameObject* leaf = view.leafId != 0 ? scene->findById(view.leafId) : nullptr;
+            if (leaf == nullptr) {
+                Tomulo::GameObject& added = scene->addObject("door:leaf", nullptr, nullptr);
+                added.modelName = "primitive:door_leaf";
+                added.materialName = frame->materialName;
+                // Collisions and aiming use the door itself (World::collectColliders), not this picture of the leaf.
+                added.solid = false;
+                bindRenderResources(added);
+                view.leafId = added.id;
+                view.angle = door.open ? Tomulo::Building::DoorSwing : 0.0f;
+                leaf = &added;
+            }
+            const float target = door.open ? Tomulo::Building::DoorSwing : 0.0f;
+            const float step = 360.0f * deltaTime;
+            view.angle = std::fabs(target - view.angle) <= step ? target : view.angle + (target > view.angle ? step : -step);
+            const glm::vec3 size = glm::abs(frame->transform.scale);
+            const glm::vec3 leafSize = Tomulo::Primitives::doorLeafSize(size);
+            const glm::mat3 axes = glm::mat3_cast(frame->transform.orientation());
+            const glm::mat3 swing = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(view.angle), glm::vec3(0.0f, 1.0f, 0.0f)));
+            const glm::vec3 local = Tomulo::Primitives::doorHinge(size) + swing * glm::vec3(leafSize.x * 0.5f, 0.0f, 0.0f);
+            leaf->transform = Tomulo::Transform(frame->transform.position + axes * local, eulerYXZ(axes * swing), leafSize);
+            leaf->visible = frame->visible;
+            leaf->snap();
+        }
+        for (auto it = doorViews.begin(); it != doorViews.end();) {
+            if (seen.count(it->first) == 0) {
+                if (it->second.leafId != 0) {
+                    scene->removeObject(it->second.leafId);
+                }
+                it = doorViews.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     uint32_t Application::chestNear() {

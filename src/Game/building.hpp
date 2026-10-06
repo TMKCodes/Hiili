@@ -46,6 +46,8 @@ namespace Tomulo {
 
         // Building parts snap to a 0.25 m grid and rotate in 15 degree steps (docs/TERRAFORGE_DESIGN.md).
         constexpr float GridSize = 0.25f;
+        // One storey: how tall a wall and a door are (meters).
+        constexpr float StoreyHeight = 3.25f;
         constexpr float RotationStep = 15.0f;
         // Ground level of the flat spawn area; side placement stands on grid levels counted from it.
         constexpr float GroundHeight = -0.5f;
@@ -122,7 +124,9 @@ namespace Tomulo {
             // not open (or out of reach).
             NotEmpty = 21,
             NotStorable = 22,
-            NoChest = 23
+            NoChest = 23,
+            NoDoor = 24,
+            DoorBlocked = 25
         };
         const char* resultText(Result result);
 
@@ -139,7 +143,21 @@ namespace Tomulo {
             glm::vec3 rotation = glm::vec3(0.0f);
             // Name of the player who placed it (later e.g. a wallet address).
             std::string owner;
+            // A door: standing open (saved in the world file; see setDoorOpen).
+            bool open = false;
         };
+        // Doors: a frame as big as a wall panel (posts and a header) around an opening DoorOpeningHeight tall, with a leaf
+        // hinged on one post. E (aimed at it, within DoorReach) opens and closes it; the server decides and tells everyone.
+        // Closed, the leaf is solid; open, the opening lets players through (World::collectColliders).
+        constexpr float DoorOpeningHeight = 2.5f;
+        constexpr float DoorPostWidth = 0.12f;
+        constexpr float DoorLeafThickness = 0.06f;
+        constexpr float DoorReach = 4.0f;
+        // How far an open leaf swings (degrees) around its hinge, toward the door's local -Z.
+        constexpr float DoorSwing = 90.0f;
+        bool isDoor(const std::string& assetId);
+        // The scene model of a door ("primitive:wood_door", and the client's frame-only model after it).
+        bool isDoorModel(const std::string& model);
 
         // The editable part of the world: objects players placed, on top of the static world from
         // World::build. Keeps the scene objects in sync and loads/saves the world file.
@@ -188,6 +206,8 @@ namespace Tomulo {
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);
                 // What is in each storage chest, by the chest's uid (saved in the world file). An empty chest has no entry.
                 Tomulo::Terrain::Inventory getChest(uint64_t uid) const;
+                // Opens or closes a door (also its scene object's open flag, for collisions). False if id is no door.
+                bool setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open);
                 void setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents);
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).

@@ -59,6 +59,9 @@ namespace Tomulo {
     //   StorageRequest client -> server  reliable    action u8 (1 open, 2 close, 3 move), chest u32 (object id), to chest u8 (1: bag to chest,
     //                                                0: chest to bag), kind u8 (item kind), items u32; see Storage::move
     //   Storage        server -> client  reliable    chest u32 (0: no chest is open for us any more), then what it holds as in Inventory
+    //   Door           both ways         reliable    door u32 (object id), open u8 (1 open, 0 closed). From a client: please open or
+    //                                                close it (aimed at, within reach). From the server: it is now so (to everyone,
+    //                                                and to a newcomer for every open door)
     //                                                (sent to everyone who has that chest open whenever it changes)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //
@@ -76,7 +79,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 37;
+        constexpr uint16_t ProtocolVersion = 38;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -128,7 +131,8 @@ namespace Tomulo {
             LootRequest = 30,
             CraftRequest = 31,
             StorageRequest = 32,
-            Storage = 33
+            Storage = 33,
+            Door = 34
         };
 
         // Sent as ENet disconnect data.
@@ -401,6 +405,10 @@ namespace Tomulo {
             uint32_t chest = 0;
             Tomulo::Terrain::Inventory contents;
         };
+        struct DoorMessage {
+            uint32_t door = 0;
+            bool open = false;
+        };
         struct SwingMessage {
             uint32_t id = 0;
         };
@@ -495,6 +503,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const CraftRequestMessage& message);
         std::vector<uint8_t> encode(const StorageRequestMessage& message);
         std::vector<uint8_t> encode(const StorageMessage& message);
+        std::vector<uint8_t> encode(const DoorMessage& message);
         // Both chat types use ChatMessage; the type says which one is built or expected.
         std::vector<uint8_t> encode(const ChatMessage& message, MessageType type);
 
@@ -531,6 +540,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, CraftRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, StorageRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, StorageMessage& message);
+        bool decode(const uint8_t* data, size_t size, DoorMessage& message);
         bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.

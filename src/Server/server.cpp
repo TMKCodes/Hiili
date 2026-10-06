@@ -320,6 +320,14 @@ namespace {
                 for (const auto& entry : world.getObjects()) {
                     send(peer, Net::encode(objectAddMessage(entry.second)), Net::ReliableChannel, true);
                 }
+                for (const auto& entry : world.getObjects()) {
+                    if (entry.second.open) {
+                        Net::DoorMessage door;
+                        door.door = entry.first;
+                        door.open = true;
+                        send(peer, Net::encode(door), Net::ReliableChannel, true);
+                    }
+                }
                 sendTerrainSync(peer);
                 sendTreesSync(peer);
                 // ... and everyone (the newcomer included); addPlayer already told the others.
@@ -471,6 +479,19 @@ namespace {
                     break;
                 }
                 handleCraft(it->second, message);
+                break;
+            }
+            case Net::MessageType::Door: {
+                Net::DoorMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleDoor(it->second, message);
                 break;
             }
             case Net::MessageType::StorageRequest: {
@@ -1535,6 +1556,48 @@ namespace {
             }
         }
     }
+    void Server::handleDoor(Player& player, const Net::DoorMessage& request) {
+        const Building::PlacedObject* door = world.find(request.door);
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        // A little more reach than the client allows: the player may have moved on.
+        if (door == nullptr || !Building::isDoor(door->asset) || self == nullptr
+            || glm::distance(self->transform.position, door->position) > Building::DoorReach + 1.5f) {
+            reject(player, 0, Building::Result::NoDoor);
+            return;
+        }
+        if (player.digTokens < 1.0) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        if (!request.open && door->open) {
+            // It does not close onto anyone standing in the doorway.
+            const Tomulo::GameObject* object = scene.findById(door->sceneId);
+            if (object != nullptr) {
+                const World::Box leaf = World::doorLeafBox(object->transform);
+                for (const auto& entry : players) {
+                    const Tomulo::GameObject* body = scene.findById(entry.second.id);
+                    if (body == nullptr) {
+                        continue;
+                    }
+                    const glm::vec3 middle = body->transform.position + glm::vec3(0.0f, World::PlayerHeight * 0.5f, 0.0f);
+                    const glm::vec3 local = glm::transpose(leaf.axes) * (middle - leaf.center);
+                    const float reach = World::PlayerRadius * 1.42f;
+                    if (std::fabs(local.x) < leaf.half.x + reach && std::fabs(local.y) < leaf.half.y + World::PlayerHeight * 0.5f && std::fabs(local.z) < leaf.half.z + reach) {
+                        reject(player, 0, Building::Result::DoorBlocked);
+                        return;
+                    }
+                }
+            }
+        }
+        world.setDoorOpen(scene, door->id, request.open);
+        std::cout << "[server] " << player.name << (request.open ? " opened" : " closed") << " door " << door->id << std::endl;
+        Net::DoorMessage state;
+        state.door = door->id;
+        state.open = request.open;
+        broadcast(Net::encode(state), Net::ReliableChannel, true);
+    }
+
     void Server::handleStorage(Player& player, const Net::StorageRequestMessage& request) {
         auto closeFor = [&]() {
             player.openChest = 0;

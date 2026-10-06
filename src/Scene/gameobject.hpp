@@ -46,6 +46,8 @@ namespace Tomulo {
             bool overlay = false;
             // Constant rotation speed in degrees per second around each axis.
             glm::vec3 spin = glm::vec3(0.0f);
+            // A door standing open (Building::PlacedObjects::setDoorOpen): players walk through its opening.
+            bool open = false;
             // A point light, for a torch. 0 means this object gives none. The light sits at
             // position + orientation * lightOffset and reaches lightRadius meters, in lightColor.
             float lightRadius = 0.0f;

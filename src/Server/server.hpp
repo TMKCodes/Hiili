@@ -208,6 +208,8 @@ namespace Tomulo {
             void handleStorage(Player& player, const Net::StorageRequestMessage& request);
             // Sends what a chest holds to everyone who has it open (chest 0 / closed when it is gone).
             void sendChest(uint32_t chestId);
+            // Opens or closes a door for a player (within reach; it does not close onto anyone) and tells everyone.
+            void handleDoor(Player& player, const Net::DoorMessage& request);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.
