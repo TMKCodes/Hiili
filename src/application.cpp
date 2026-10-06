@@ -1640,39 +1640,31 @@ namespace Tomulo {
             craftOpen = false;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
-        // E opens the chest we aim at (or the nearest one) or uses the crafting table within reach, and closes the window again.
+        // E works on the nearest chest, crafting table or door under the crosshair (an open door's leaf too); aiming at none of
+        // them, the nearest chest or the crafting table within reach. E again closes the window.
         if (cameraController->keyPressed(GLFW_KEY_E) && !tradeOpen && net != nullptr) {
-            uint32_t aimedChest = 0;
-            if (!craftOpen && !storageOpen) {
-                glm::vec3 origin, direction;
-                Tomulo::Building::RayHit hit;
-                if (aimRay(origin, direction) && Tomulo::Building::raycast(*scene, origin, direction, Tomulo::Terrain::Reach + 4.0f, hit, ghostSceneId, &terrain)) {
-                    const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId);
-                    const Tomulo::GameObject* self = ownPlayerObject();
-                    if (object != nullptr && self != nullptr && Tomulo::Storage::isChest(object->asset)
-                        && glm::distance(self->transform.position, object->position) <= Tomulo::Storage::ChestReach) {
-                        aimedChest = object->id;
-                    }
-                }
-            }
-            const uint32_t aimedDoor = !craftOpen && !storageOpen && aimedChest == 0 ? doorAimed() : 0;
+            uint32_t aimedId = 0;
+            const Aimed aimed = !craftOpen && !storageOpen ? interactAimed(aimedId) : Aimed::Nothing;
             if (storageOpen) {
                 closeChest();
                 inventoryOpen = false;
             } else if (craftOpen) {
                 craftOpen = false;
-            } else if (aimedChest != 0) {
-                openChest(aimedChest);
-            } else if (aimedDoor != 0) {
-                const Tomulo::Building::PlacedObject* door = placed.find(aimedDoor);
-                net->sendDoor(aimedDoor, door == nullptr || !door->open);
+            } else if (aimed == Aimed::Chest) {
+                openChest(aimedId);
+            } else if (aimed == Aimed::Door) {
+                const Tomulo::Building::PlacedObject* door = placed.find(aimedId);
+                net->sendDoor(aimedId, door == nullptr || !door->open);
+            } else if (aimed == Aimed::Table) {
+                craftOpen = true;
+                inventoryOpen = false;
             } else if (tableNear() == 0 && chestNear() != 0) {
                 openChest(chestNear());
             } else if (tableNear() != 0) {
                 craftOpen = true;
                 inventoryOpen = false;
             } else {
-                showMessage("Nothing to use within reach: E opens a door or a chest you aim at, or a crafting table next to you");
+                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at, or the one next to you");
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -3597,23 +3589,72 @@ namespace Tomulo {
         size = fillsSlot(model) ? 0.09f : 1.0f / 3.0f;
     }
 
-    uint32_t Application::doorAimed() {
+    Application::Aimed Application::interactAimed(uint32_t& id) {
+        id = 0;
         glm::vec3 origin, direction;
-        Tomulo::Building::RayHit hit;
         const Tomulo::GameObject* self = ownPlayerObject();
         if (self == nullptr || !aimRay(origin, direction)) {
-            return 0;
+            return Aimed::Nothing;
         }
-        // The third-person camera can sit far behind the player, so the ray reaches past the player by the door reach.
-        const float rayLength = glm::distance(origin, self->transform.position) + Tomulo::Building::DoorReach + 1.0f;
-        if (!Tomulo::Building::raycast(*scene, origin, direction, rayLength, hit, ghostSceneId, &terrain)) {
-            return 0;
+        const glm::vec3 feet = self->transform.position;
+        const glm::vec3 eye = feet + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        // The third-person camera can sit far behind the player, so the ray reaches past the player by the reach.
+        const float rayLength = glm::distance(origin, eye) + Tomulo::Building::DoorReach + 1.5f;
+        Aimed kind = Aimed::Nothing;
+        float best = rayLength;
+        Tomulo::Building::RayHit hit;
+        if (Tomulo::Building::raycast(*scene, origin, direction, rayLength, hit, ghostSceneId, &terrain)) {
+            // Whatever the ray hits first (a wall, the ground) hides what is behind it.
+            best = hit.distance;
+            if (const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId)) {
+                const float reach = glm::distance(feet, object->position);
+                if (Tomulo::Storage::isChest(object->asset) && reach <= Tomulo::Storage::ChestReach) {
+                    kind = Aimed::Chest;
+                    id = object->id;
+                } else if (object->asset == Tomulo::Crafting::TableAsset && reach <= Tomulo::Crafting::TableReach) {
+                    kind = Aimed::Table;
+                    id = object->id;
+                } else if (Tomulo::Building::isDoor(object->asset) && glm::distance(eye, hit.point) <= Tomulo::Building::DoorReach) {
+                    // The frame, the closed leaf or the open doorway.
+                    kind = Aimed::Door;
+                    id = object->id;
+                }
+            }
         }
-        const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId);
-        if (object == nullptr || !Tomulo::Building::isDoor(object->asset) || glm::distance(self->transform.position, object->position) > Tomulo::Building::DoorReach) {
-            return 0;
+        // A swung leaf is only a picture (not solid, the raycast skips it): test its box, a little bigger, here.
+        for (const auto& entry : doorViews) {
+            const Tomulo::GameObject* leaf = entry.second.leafId != 0 ? scene->findById(entry.second.leafId) : nullptr;
+            if (leaf == nullptr || !leaf->visible || std::fabs(entry.second.angle) < 1.0f) {
+                continue;
+            }
+            Tomulo::Transform box = leaf->transform;
+            box.scale += glm::vec3(0.08f);
+            const glm::mat4 inverse = glm::inverse(box.matrix());
+            const glm::vec3 o = glm::vec3(inverse * glm::vec4(origin, 1.0f));
+            const glm::vec3 d = glm::vec3(inverse * glm::vec4(direction, 0.0f));
+            float tMin = 0.0f, tMax = best;
+            bool miss = false;
+            for (int axis = 0; axis < 3 && !miss; axis++) {
+                if (std::fabs(d[axis]) < 1e-8f) {
+                    miss = std::fabs(o[axis]) > 0.5f;
+                    continue;
+                }
+                float t1 = (-0.5f - o[axis]) / d[axis];
+                float t2 = (0.5f - o[axis]) / d[axis];
+                if (t1 > t2) {
+                    std::swap(t1, t2);
+                }
+                tMin = std::max(tMin, t1);
+                tMax = std::min(tMax, t2);
+                miss = tMin > tMax;
+            }
+            if (!miss && tMin < best && glm::distance(eye, origin + direction * tMin) <= Tomulo::Building::DoorReach) {
+                best = tMin;
+                kind = Aimed::Door;
+                id = entry.first;
+            }
         }
-        return object->id;
+        return kind;
     }
 
     void Application::updateDoors(float deltaTime) {

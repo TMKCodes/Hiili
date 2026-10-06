@@ -158,6 +158,9 @@ namespace Tomulo {
         bool isDoor(const std::string& assetId);
         // The scene model of a door ("primitive:wood_door", and the client's frame-only model after it).
         bool isDoorModel(const std::string& model);
+        // Furniture (the crafting table, a chest, a shelf, a stool): the build assist does not line other pieces up with
+        // it, so a floor goes on along its planks and walls, under or beside the furniture.
+        bool isFurniture(const Asset& asset);
 
         // The editable part of the world: objects players placed, on top of the static world from
         // World::build. Keeps the scene objects in sync and loads/saves the world file.
@@ -177,8 +180,11 @@ namespace Tomulo {
                 // it touches when position is one of those spots (see placementSnapped), else on the 0.25 m grid.
                 // canPlace and place use this, so the server keeps exactly what a client's snapping chose.
                 glm::vec3 snappedPosition(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const;
+                bool flushWithAnother(const glm::vec3& raw, const Asset& asset, const glm::mat3& mine, const glm::vec3& axis, const PlacedObject& base,
+                                      uint32_t skip, float& along) const;
                 // True when a box of this asset there would cut into a placed box (by more than a hair).
-                bool overlapsBox(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const;
+                // ignoreFurniture: only the structure counts (walls, planks, beams, ...), not a table, chest, shelf or stool.
+                bool overlapsBox(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, bool ignoreFurniture = false) const;
                 // Placed torches whose floor or wall is gone. Ids are network ids.
                 void looseTorches(std::vector<uint32_t>& ids) const;
                 // Validates, then adds the object to the scene. id 0 = use the new scene object's id.
@@ -288,12 +294,17 @@ namespace Tomulo {
         // - When the ray hits no placed box (the ground, or nothing within reach) but passes through the free spot beside
         //   a placed piece (same level, flush, lined up) on the way, it goes there: look past the edge of the last plank
         //   to lay the next one, even out over a drop.
-        // - A flat piece (a plank) goes on top of a placed box whose top is about at eye level or higher (a wall, a
-        //   stack of crates) when the aim is on the box's top face, on the upper part of a side (TopZone, at least the
-        //   top 30%; for a box at most ThinTop thick, like a wall, wherever the eye is), or in the air just above its
-        //   top edge (TopAirReach). It rests on the top, lined up with the
-        //   box's edges; across a box thinner than itself (a wall) it lies with its far edge flush with the far face,
-        //   reaching over toward the player: the first board of a ceiling or a floor over the wall.
+        // - A flat piece (a plank) aimed at the upper part of a side (TopZone, at least the top 30%; for a box at most
+        //   ThinTop thick, like a wall, wherever the eye is) of a placed box whose top is about at eye level or higher (a
+        //   wall, a stack of crates) goes against that side with its top level with the box's top: a ceiling between
+        //   walls. If it would cut into another piece (the other wall of a corner) it slides along to be flush with it.
+        // - A flat piece aimed at such a box's top face, or in the air just above its top edge (TopAirReach), rests on
+        //   the top, lined up with the box's edges; across a box thinner than itself (a wall) it lies with its far edge
+        //   flush with the far face, reaching over toward the player: the first board of a floor over the wall.
+        // - A wall, door or fence aimed at the top of a piece next to (within 0.5 m) the top of a wall or door at the same
+        //   height goes on that wall, right above it: the next storey over a ceiling between the walls.
+        // - Furniture (isFurniture) is no neighbour for the build assist of other pieces, and the assist's free spots may
+        //   reach into furniture: a floor goes on under and beside it. Aiming at it still puts a piece against it.
         // - Otherwise as placementFor (the ground, on the grid). hit may be null (the ray hit nothing within reach).
         // previous is where the preview was last frame (or null): it is kept while the aim is still close to it, so the
         // preview does not flicker between two spots. rotation is the player's turn in, the piece's turn out.

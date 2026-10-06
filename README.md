@@ -147,7 +147,7 @@ at the same time.
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand highlights the placed object a right click would pick up (orange). The axe highlights a wooden piece it would cut |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
-| E | Open the storage chest you aim at, else open or close the door you aim at (within 4 m), else the nearest chest when no crafting table is near, else use the crafting table within reach (see Crafting); E or Esc closes the window |
+| E | Use the nearest storage chest, door (open or close, within 4 m) or crafting table under the crosshair (see Crafting); aiming at none, the nearest chest when no crafting table is near, else the crafting table within reach; E or Esc closes the window |
 | I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it: left click puts it down, right click dumps a pile |
 | G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
@@ -158,16 +158,22 @@ Pieces go on the ground or on top of other objects, or next to a side you point 
 grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). A wall is one storey, 3.25 m tall
 (1 x 3.25 x 0.16 m; a jump does not reach the ceiling), and a door has the very same outer size: a frame
 with posts and a header around a 0.76 x 2.5 m opening and a hinged leaf in it. So a row of walls and
-doors has a flat top, planks laid on it make a ceiling, and the walls of the next storey go on the planks
-right above the ones below (an apartment house). E on a door opens or closes it for everyone (the server
-decides and the world file keeps it); the leaf swings 90 degrees, an open door lets you through, a closed
-one does not, and a door does not close on someone standing in it. Worlds saved before this keep loading:
+doors has a flat top and a plank ceiling between the walls is flush with it; a wall of the next storey
+aimed at the ceiling next to a wall top goes right on that wall (an apartment house). E on a door opens
+or closes it for everyone (the server decides and the world file keeps it); the leaf swings 90 degrees,
+an open door lets you through, a closed one does not, and a door does not close on someone standing in
+it. E works on the nearest door, chest or crafting table under the crosshair (an open door's leaf and
+its doorway count as the door), and only when you aim at none of them on the nearest chest or table. Worlds saved before this keep loading:
 their walls and doors get the new height and keep their bottom where it was. There is no way up to the
 next storey yet: the stairs piece is a solid 1 m block (too high to step on) and there is no ladder.
-To lay a plank (any flat piece) on top of a wall, aim at
-the upper part of the wall's side (the top 0.75 m) or just over its top edge: the preview goes on top,
-lined up with the wall and reaching over toward you, and the next planks snap beside it. The same works
-for any box whose top is above your eyes (a stack of crates). A piece may go partly into the
+For a ceiling, aim a plank (any flat piece) at
+the upper part of a wall's side (the top 0.75 m): it goes against that side with its top level with the
+wall's top, lined up with the wall; in a corner it slides over to fit against the other wall too, and the
+next planks snap beside it at the same level. To lay a plank on top of a wall instead, aim at the wall's
+top face or just over its top edge: the preview goes on top, reaching over toward you. The same works for
+any box whose top is above your eyes (a stack of crates). The build assist does not line pieces up with
+furniture (a crafting table, a chest, a shelf, a stool), so a plank floor goes on along its planks and
+walls, partly under the furniture; aim at the furniture itself to put a piece right against it. A piece may go partly into the
 ground or into other pieces (only the very same piece at the very same spot is refused); soil, clay,
 stone and the other materials put down never fill the space of a placed piece (and only what is
 really put down leaves the bag). Placed pieces, tree trunks and the bigger things lying on the ground

@@ -336,8 +336,10 @@ namespace Tomulo {
             };
             std::map<uint32_t, DoorView> doorViews;
             void updateDoors(float deltaTime);
-            // The door we aim at within Building::DoorReach, 0 if none.
-            uint32_t doorAimed();
+            // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
+            // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
+            enum class Aimed { Nothing, Chest, Table, Door };
+            Aimed interactAimed(uint32_t& id);
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
             void applyTradeState(const Net::TradeStateMessage& state);

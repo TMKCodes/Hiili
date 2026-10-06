@@ -1561,7 +1561,7 @@ namespace {
         const Tomulo::GameObject* self = scene.findById(player.id);
         // A little more reach than the client allows: the player may have moved on.
         if (door == nullptr || !Building::isDoor(door->asset) || self == nullptr
-            || glm::distance(self->transform.position, door->position) > Building::DoorReach + 1.5f) {
+            || glm::distance(self->transform.position, door->position) > Building::DoorReach + 2.5f) {
             reject(player, 0, Building::Result::NoDoor);
             return;
         }

@@ -126,6 +126,10 @@ namespace Tomulo {
             const Asset* asset = findAsset(assetId);
             return asset != nullptr && asset->woodPiece == Tomulo::Terrain::PieceDoor;
         }
+        bool isFurniture(const Asset& asset) {
+            return asset.model == TableModel || asset.woodPiece == Tomulo::Terrain::PieceChest || asset.woodPiece == Tomulo::Terrain::PieceShelf
+                   || asset.woodPiece == Tomulo::Terrain::PieceStool;
+        }
         bool isDoorModel(const std::string& model) {
             return model.rfind("primitive:wood_door", 0) == 0;
         }
@@ -469,6 +473,41 @@ namespace Tomulo {
             return true;
         }
 
+        // Along axis, is a new piece at raw (half size along it from mine) flush with a face of a parallel piece other than
+        // base (base's key skip)? Then along is that spot, measured from base's center.
+        bool PlacedObjects::flushWithAnother(const glm::vec3& raw, const Asset& asset, const glm::mat3& mine, const glm::vec3& axis, const PlacedObject& base,
+                                             uint32_t skip, float& along) const {
+            const float ha = halfAlong(asset, mine, axis);
+            for (const auto& entry : objects) {
+                if (entry.first == skip) {
+                    continue;
+                }
+                const PlacedObject& other = entry.second;
+                const Asset* otherAsset = findAsset(other.asset);
+                if (otherAsset == nullptr || !occupiesBox(otherAsset->model) || isFurniture(*otherAsset)) {
+                    continue;
+                }
+                const float reach = 0.5f * (glm::length(otherAsset->size) + glm::length(asset.size)) + 0.1f;
+                const glm::vec3 offset = raw - other.position;
+                if (glm::dot(offset, offset) > reach * reach) {
+                    continue;
+                }
+                const glm::mat3 axes = cleanAxes(other.rotation);
+                if (!parallelBoxes(axes, mine)) {
+                    continue;
+                }
+                const float flush = halfAlong(*otherAsset, axes, axis) + ha;
+                const float c = glm::dot(offset, axis);
+                for (float side = -1.0f; side <= 1.0f; side += 2.0f) {
+                    if (std::fabs(c - side * flush) <= AlignTolerance) {
+                        along = glm::dot(other.position - base.position, axis) + side * flush;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         glm::vec3 PlacedObjects::snappedPosition(const Asset& asset, const glm::vec3& raw, const glm::vec3& rotation) const {
             const glm::vec3 turned = snapRotation(rotation);
             if (isTorch(asset) || !occupiesBox(asset.model)) {
@@ -503,6 +542,10 @@ namespace Tomulo {
                         continue;
                     }
                     lined = alignedCoordinate(c, halfAlong(*other, axes, axes[i]), halfAlong(asset, mine, axes[i]), local[i]);
+                    if (!lined) {
+                        // Or flush with a face of another piece it touches: a plank in the corner of two walls, against both.
+                        lined = flushWithAnother(raw, asset, mine, axes[i], neighbour, entry.first, local[i]);
+                    }
                 }
                 if (!lined) {
                     continue;
@@ -516,7 +559,7 @@ namespace Tomulo {
             return snapPlaced(asset, raw, turned);
         }
 
-        bool PlacedObjects::overlapsBox(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const {
+        bool PlacedObjects::overlapsBox(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, bool ignoreFurniture) const {
             if (isTorch(asset) || !occupiesBox(asset.model)) {
                 return false;
             }
@@ -524,7 +567,7 @@ namespace Tomulo {
             const glm::vec3 half = glm::max(asset.size * 0.5f - glm::vec3(OverlapSlack), glm::vec3(0.001f));
             for (const auto& entry : objects) {
                 const Asset* other = findAsset(entry.second.asset);
-                if (other == nullptr || !occupiesBox(other->model)) {
+                if (other == nullptr || !occupiesBox(other->model) || (ignoreFurniture && isFurniture(*other))) {
                     continue;
                 }
                 const float reach = 0.5f * (glm::length(other->size) + glm::length(asset.size));
@@ -1532,6 +1575,149 @@ namespace Tomulo {
             height = 2.0f * hn[up];
             return true;
         }
+        // The spot against the side of a placed box that the aim hit, for a flat piece: flush against that face with its
+        // top level with the box's top (a ceiling between walls, its boards' tops level with the walls' tops), lined up
+        // along the face like snapToFace. If it would cut into another piece of the structure (the other wall in a corner),
+        // it slides along the face until it is flush with that piece instead. False when the piece is not flat as turned.
+        static bool insideTopSpot(const PlacedObjects& world, const PlacedObject& neighbour, const Asset& other, const Asset& asset, const glm::vec3& playerTurn,
+                                  const RayHit& hit, const glm::vec3* previous, glm::vec3& rotation, glm::vec3& position) {
+            const glm::vec3 turned = turnBeside(neighbour, playerTurn);
+            const glm::mat3 axes = cleanAxes(neighbour.rotation);
+            const glm::mat3 mine = cleanAxes(turned);
+            if (!parallelBoxes(axes, mine)) {
+                return false;
+            }
+            int up = -1;
+            int face = -1;
+            float facing = -1.0f;
+            for (int i = 0; i < 3; i++) {
+                if (std::fabs(axes[i].y) == 1.0f) {
+                    up = i;
+                    continue;
+                }
+                const float d = std::fabs(glm::dot(hit.normal, axes[i]));
+                if (d > facing) {
+                    facing = d;
+                    face = i;
+                }
+            }
+            if (up < 0 || face < 0) {
+                return false;
+            }
+            glm::vec3 hn, ha;
+            for (int i = 0; i < 3; i++) {
+                hn[i] = halfAlong(other, axes, axes[i]);
+                ha[i] = halfAlong(asset, mine, axes[i]);
+            }
+            if (2.0f * ha[up] > FlatPieceHeight + 1e-4f || ha[up] > hn[up]) {
+                return false;
+            }
+            const int along = 3 - up - face;
+            const float side = glm::dot(hit.normal, axes[face]) >= 0.0f ? 1.0f : -1.0f;
+            glm::vec3 local(0.0f);
+            local[up] = axes[up].y * (hn[up] - ha[up]);
+            local[face] = side * (hn[face] + ha[face]);
+            float before = 0.0f;
+            const float* last = nullptr;
+            if (previous != nullptr) {
+                before = glm::dot(*previous - neighbour.position, axes[along]);
+                last = &before;
+            }
+            local[along] = spotAlong(glm::dot(hit.point - neighbour.position, axes[along]), hn[along], ha[along], false, last);
+            auto at = [&](float a) {
+                glm::vec3 l = local;
+                l[along] = a;
+                return neighbour.position + axes[0] * l[0] + axes[1] * l[1] + axes[2] * l[2];
+            };
+            const glm::vec3 snapped = snapRotation(turned);
+            if (world.overlapsBox(asset, at(local[along]), snapped, true)) {
+                // Slide along the face to be flush with a piece it cuts into (both faces of each), the nearest free spot.
+                const glm::vec3 dir = axes[along];
+                float best = 1e9f;
+                bool found = false;
+                for (const auto& entry : world.getObjects()) {
+                    const PlacedObject& piece = entry.second;
+                    const Asset* pieceAsset = findAsset(piece.asset);
+                    if (&piece == &neighbour || pieceAsset == nullptr || !occupiesBox(pieceAsset->model) || isFurniture(*pieceAsset)) {
+                        continue;
+                    }
+                    const glm::mat3 pieceAxes = cleanAxes(piece.rotation);
+                    if (!parallelBoxes(pieceAxes, mine) || glm::distance(piece.position, at(local[along])) > 0.5f * (glm::length(pieceAsset->size) + glm::length(asset.size))) {
+                        continue;
+                    }
+                    const float center = glm::dot(piece.position - neighbour.position, dir);
+                    const float half = halfAlong(*pieceAsset, pieceAxes, dir);
+                    for (float s = -1.0f; s <= 1.0f; s += 2.0f) {
+                        const float a = center + s * (half + ha[along]);
+                        if (std::fabs(a - local[along]) < std::fabs(best - local[along]) && std::fabs(a - local[along]) <= 2.0f * ha[along] + 1e-3f
+                            && !world.overlapsBox(asset, at(a), snapped, true)) {
+                            best = a;
+                            found = true;
+                        }
+                    }
+                }
+                if (!found) {
+                    return false;
+                }
+                local[along] = best;
+            }
+            position = at(local[along]);
+            rotation = turned;
+            return true;
+        }
+        // A wall, door or fence aimed at the top of a flat piece (a ceiling plank) right beside the top of a wall: it goes
+        // on that wall's top, right above it, so the walls of the next storey stand over the ones below.
+        static bool aboveWallSpot(const PlacedObjects& world, const Asset& asset, const RayHit& hit, const glm::vec3& playerTurn, const glm::vec3* previous,
+                                  glm::vec3& rotation, glm::vec3& position) {
+            const int piece = asset.woodPiece;
+            if (piece != Tomulo::Terrain::PieceWall && piece != Tomulo::Terrain::PieceDoor && piece != Tomulo::Terrain::PieceFence) {
+                return false;
+            }
+            const PlacedObject* best = nullptr;
+            float bestDistance = 0.5f;
+            for (const auto& entry : world.getObjects()) {
+                const PlacedObject& below = entry.second;
+                const Asset* belowAsset = findAsset(below.asset);
+                if (belowAsset == nullptr || (belowAsset->woodPiece != Tomulo::Terrain::PieceWall && belowAsset->woodPiece != Tomulo::Terrain::PieceDoor)) {
+                    continue;
+                }
+                const glm::mat3 axes = cleanAxes(below.rotation);
+                int up = -1;
+                for (int i = 0; i < 3; i++) {
+                    if (std::fabs(axes[i].y) == 1.0f) {
+                        up = i;
+                    }
+                }
+                if (up < 0 || std::fabs(below.position.y + halfAlong(*belowAsset, axes, axes[up]) - hit.point.y) > 0.01f) {
+                    continue;
+                }
+                // How far the aim is from the wall's top, sideways (0 on the top itself).
+                float outside = 0.0f;
+                for (int i = 0; i < 3; i++) {
+                    if (i != up) {
+                        const float d = std::fabs(glm::dot(hit.point - below.position, axes[i])) - halfAlong(*belowAsset, axes, axes[i]);
+                        outside = std::max(outside, d);
+                    }
+                }
+                if (outside < bestDistance) {
+                    bestDistance = outside;
+                    best = &below;
+                }
+            }
+            if (best == nullptr) {
+                return false;
+            }
+            const Asset* belowAsset = findAsset(best->asset);
+            RayHit onTop = hit;
+            onTop.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            onTop.sceneId = best->sceneId;
+            glm::vec3 turned = playerTurn;
+            if (!snapToFace(*best, *belowAsset, asset, onTop, turned, position, previous)) {
+                return false;
+            }
+            rotation = turned;
+            return true;
+        }
         static float distanceToSegment(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& a, const glm::vec3& b, float& along);
         // Where a ray enters a turned box, false when it misses or starts inside.
         static bool rayEntersBox(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& center, const glm::mat3& axes, const glm::vec3& half, float& t) {
@@ -1595,6 +1781,10 @@ namespace Tomulo {
                 }
                 const Asset* other = findAsset(neighbour.asset);
                 if (other == nullptr || !occupiesBox(other->model) || glm::distance(neighbour.position, origin) > AssistReach + glm::length(other->size)) {
+                    continue;
+                }
+                // Not lined up with furniture: a floor goes on along its planks, under or beside a table or a chest.
+                if (isFurniture(*other) && !isFurniture(asset)) {
                     continue;
                 }
                 // Just above the top edge of a high box: the spot on top (flat pieces).
@@ -1673,7 +1863,7 @@ namespace Tomulo {
             std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.t < b.t; });
             for (const Spot& spot : spots) {
                 // Placing into another piece is allowed, but the assist only offers spots that are free.
-                if (world.canPlace(asset.id, spot.position, spot.rotation) == Result::Ok && !world.overlapsBox(asset, spot.position, snapRotation(spot.rotation))) {
+                if (world.canPlace(asset.id, spot.position, spot.rotation) == Result::Ok && !world.overlapsBox(asset, spot.position, snapRotation(spot.rotation), true)) {
                     position = spot.position;
                     rotation = spot.rotation;
                     return true;
@@ -1692,11 +1882,29 @@ namespace Tomulo {
                     const float thinnest = std::min(level.x < 0.5f ? aimedAsset->size.x : 1e9f, std::min(level.y < 0.5f ? aimedAsset->size.y : 1e9f, level.z < 0.5f ? aimedAsset->size.z : 1e9f));
                     const bool high = top > origin.y - TopBelowEye || thinnest <= ThinTop;
                     const bool upperSide = std::fabs(hit->normal.y) < 0.5f && high && top - hit->point.y <= zone;
-                    if ((onTop || upperSide) && world.canPlace(asset.id, topPosition, topTurn) == Result::Ok) {
+                    // The upper part of a side: against that side, its top level with the box's top (between walls, a
+                    // ceiling flush with their tops). The top face itself, or the air just over the edge (step 1): on top.
+                    glm::vec3 insideTurn, insidePosition;
+                    if (upperSide && insideTopSpot(world, *aimed, *aimedAsset, asset, rotation, *hit, previous, insideTurn, insidePosition)
+                        && world.canPlace(asset.id, insidePosition, insideTurn) == Result::Ok) {
+                        position = insidePosition;
+                        rotation = insideTurn;
+                        return true;
+                    }
+                    if (onTop && world.canPlace(asset.id, topPosition, topTurn) == Result::Ok) {
                         position = topPosition;
                         rotation = topTurn;
                         return true;
                     }
+                }
+            }
+            // The next storey: a wall aimed at the ceiling beside the top of a wall below goes right over that wall.
+            if (aimed != nullptr && hit->normal.y > 0.5f) {
+                glm::vec3 aboveTurn, abovePosition;
+                if (aboveWallSpot(world, asset, *hit, rotation, previous, aboveTurn, abovePosition) && world.canPlace(asset.id, abovePosition, aboveTurn) == Result::Ok) {
+                    position = abovePosition;
+                    rotation = aboveTurn;
+                    return true;
                 }
             }
             // 3. Flush against the face of the piece that was hit.
