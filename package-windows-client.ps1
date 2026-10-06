@@ -80,7 +80,21 @@ Invoke-Checked 'cmake' @('--build', $buildDir, '--target', 'TerraForge', '-j', "
 
 # ---- Package folder
 Write-Host '== Collecting the game into dist\TerraForge' -ForegroundColor Cyan
-if (Test-Path $packageDir) { Remove-Item -Recurse -Force $packageDir }
+# A copy of the game running from dist\ locks its exe: stop it (the build in build-dist\ and in build\ are left alone).
+$running = Get-Process -Name 'TerraForge' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($packageDir, [StringComparison]::OrdinalIgnoreCase) }
+foreach ($p in $running) {
+    Write-Host "Stopping TerraForge running from dist\ (pid $($p.Id))" -ForegroundColor Yellow
+    Stop-Process -Id $p.Id -Force
+    $p.WaitForExit(5000) | Out-Null
+}
+if (Test-Path $packageDir) {
+    try {
+        Remove-Item -Recurse -Force $packageDir
+    } catch {
+        throw "Cannot replace dist\TerraForge (is the game or a folder window open there? close it and run again): $($_.Exception.Message)"
+    }
+}
 New-Item -ItemType Directory -Force (Join-Path $packageDir 'shaders') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $packageDir 'textures') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $packageDir 'models') | Out-Null
