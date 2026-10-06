@@ -144,7 +144,7 @@ at the same time.
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand or hammer highlights the placed object they would remove (orange) |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
-| Tab | Choose which carried material right click and G put down (soil, clay or stone; the selected counter is framed on the HUD) |
+| I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it to put it down with right click and G |
 | G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
 | X or Delete | Remove the placed object you aim at, whatever you hold |
@@ -162,7 +162,7 @@ how many liters of soil, clay and stone you carry and, above them, the bag line 
 L`; also in the window title). You carry at most 100 m3 (100000 liters) in total, about 250 scoops,
 so dig, dump it somewhere else, dig again. Hold the left button with the shovel (slot 6) to dig a
 scoop every 0.2 s (soil and clay, about 400 liters each: the real volume of ground in a 0.5 m radius ball where you aim; a pickaxe hit takes about 200 liters from a 0.4 m ball). Right click puts a small mound (0.2 m radius)
-of the chosen material (Tab) back where you aim (hold the right button still to keep putting, every 0.15 s), and holding G
+of the stack selected on the hotbar back where you aim (hold the right button still to keep putting, every 0.15 s), and holding G
 dumps a small pile (0.4 m radius) at a time of what you carry most of. Rock is too hard for the shovel: it lies 0.7-2.7 m under the
 soil, on the hills, in the boulder next to the spawn points and all the way down. The pickaxe
 (slot 7) breaks rock, and anything else too, in smaller bites (0.7 m radius) every 0.3 s. You can dig about 40 m

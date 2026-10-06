@@ -342,7 +342,7 @@ namespace Tomulo {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
         }
         std::cout << "). Left click: place / use, right click: pick up (hand) or knock down (hammer), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation." << std::endl;
-        std::cout << "Shovel: hold left button to dig soil and clay, right click (or hold the right button still) puts the chosen material back. Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water, right click (or G) pours it. Tab picks which carried material right click and G put down (with the shovel or the pickaxe), Z / C make the G pile smaller / larger. You carry up to "
+        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water. Put a stack of material on the hotbar (move it there in the inventory, I) and select it: right click (or hold the right button still) puts some down, G dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
         while(!renderer->shouldClose()) {
