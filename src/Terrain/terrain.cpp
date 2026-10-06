@@ -1841,8 +1841,9 @@ namespace Tomulo {
                 Voxel voxel = readIndex(candidate.index);
                 // Soil, clay and stone push water out of the way (the water is lost).
                 int present = (voxel.material == Water && material != Water) ? 0 : voxel.fill;
-                bool sameMaterial = present == 0 || voxel.material == material;
-                if (!sameMaterial || placed >= available) {
+                // A part full voxel of another material (soil under stone you put on it) takes the new material: the
+                // ground keeps its height, the voxel changes what it is made of.
+                if (placed >= available) {
                     continue;
                 }
                 int add = std::min<int>({FullFill - present, candidate.want, static_cast<int>(available - placed)});
