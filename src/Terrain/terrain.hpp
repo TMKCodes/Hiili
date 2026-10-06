@@ -167,9 +167,11 @@ namespace Tomulo {
             PieceShelf = 6,
             PieceStool = 7,
             PieceCrate = 8,
-            PiecePillar = 9
+            PiecePillar = 9,
+            // A storage chest: placed like the rest, and E opens it (Game/storage.hpp). The server keeps what is in it.
+            PieceChest = 10
         };
-        constexpr int WoodPieceCount = 10;
+        constexpr int WoodPieceCount = 11;
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
         // The first tools: a shovel, a pickaxe and an axe. They are items (a count in the bag) and they can be traded.
@@ -404,6 +406,12 @@ namespace Tomulo {
                 // coming up). Set by whoever knows them; none by default.
                 void setTreeBlocker(std::function<bool(int32_t xMm, int32_t zMm)> blocker);
                 bool treeBlocked(int32_t xMm, int32_t zMm) const;
+                // Placed objects keep placed ground out of their boxes: place() and slumping leave a blocked voxel as it is
+                // (Building::PlacedObjects counts the voxels under each object it adds or removes). Counted, so objects that
+                // overlap add up. Not touched by generate(): the objects stay when the terrain is made again.
+                void blockVoxel(VoxelIndex index, int delta);
+                bool voxelBlocked(VoxelIndex index) const;
+                size_t blockedVoxelCount() const;
 
                 static bool inside(int x, int y, int z);
                 static VoxelIndex index(int x, int y, int z);
@@ -492,6 +500,7 @@ namespace Tomulo {
                 std::unordered_map<uint64_t, std::vector<uint64_t>> felledCells;
                 double treeClock = 0.0;
                 std::function<bool(int32_t, int32_t)> treeBlocker;
+                std::unordered_map<VoxelIndex, uint32_t> blockedVoxels;
                 void addFelled(uint64_t key, double at);
                 std::deque<uint32_t> markedColumns;
                 const Tile& tileAt(int tileX, int tileZ) const;

@@ -1,0 +1,61 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+#include <glm/glm.hpp>
+
+#include "Terrain/terrain.hpp"
+
+namespace Tomulo {
+    namespace Terrain {
+        // Things lying about on untouched soil (pebbles, mushrooms, sticks, leaves, stones, boulders, bushes, ferns, stumps,
+        // logs, hay and hay bales): one spot in a few 3 m cells, chosen from the terrain seed alone. The client draws them
+        // (TerrainView); the bigger ones are solid (solidsAround), on the server and in the client's prediction alike.
+        // No rendering code.
+        namespace Clutter {
+            constexpr int32_t ItemCellMm = 3000;
+            // Kinds of item (what Item::kind holds; values in between are the smaller things).
+            constexpr uint32_t Boulder = 11;
+            constexpr uint32_t Stump = 15;
+            constexpr uint32_t Log = 16;
+            constexpr uint32_t LooseHay = 17;
+            constexpr uint32_t HayBale = 18;
+            constexpr uint32_t HayStack = 19;
+            struct Item {
+                uint32_t kind = 0;
+                // The cell's hash: the item's random numbers start from it.
+                uint32_t hash = 0;
+                int32_t xMm = 0;
+                int32_t zMm = 0;
+                // Height of the drawn ground at the spot (meters).
+                float ground = 0.0f;
+            };
+            // Whether things grow at a spot (millimeters): soil that is still as generated (no voxel around the surface
+            // dug, filled or built on), gentle, above the lakes, below the tree line, not near placed objects. Gives the
+            // ground height. Grass uses it too.
+            // lakeMm: the lake level it must stand above (millimeters).
+            bool growsAt(const Field& field, int32_t xMm, int32_t zMm, float& ground, int32_t lakeMm);
+            // Items lie only above the highest the lakes rise (Server::updateWeather keeps them within -3.2 to -0.9 m), so
+            // the weather never changes which items are there: the server and the clients always agree on what is solid.
+            constexpr int32_t ItemLakeMm = -900;
+            // The item of one 3 m cell, if there is one.
+            bool itemInCell(const Field& field, int32_t cellX, int32_t cellZ, Item& item);
+            // A solid part of an item: a box turned by yaw (radians) around the vertical, local X along (cos, 0, sin).
+            struct Solid {
+                glm::vec3 center = glm::vec3(0.0f);
+                glm::vec3 half = glm::vec3(0.0f);
+                float yaw = 0.0f;
+            };
+            // The solid boxes of an item, exactly where TerrainView draws it: boulders, stumps, logs and hay bales. The small
+            // things (and bushes, ferns, loose hay) are walked through.
+            void solidsOf(const Item& item, std::vector<Solid>& solids);
+            // The solid boxes of every item within `radius` meters (in x and z) of a point.
+            void solidsAround(const Field& field, float x, float z, float radius, std::vector<Solid>& solids);
+            // The random numbers of an item, in the order TerrainView takes them (0 to 1).
+            inline float random(uint32_t& state) {
+                state = state * 1664525u + 1013904223u;
+                return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
+            }
+        }
+    }
+}

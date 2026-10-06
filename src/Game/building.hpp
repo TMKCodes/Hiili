@@ -117,7 +117,12 @@ namespace Tomulo {
             // A torch with nothing under it and nothing behind it.
             NeedsSupport = 19,
             // Digging or chopping without the tool in the bag.
-            NeedTool = 20
+            NeedTool = 20,
+            // Storage chests: taking down one that still holds items, an item a chest does not take, and a chest that is
+            // not open (or out of reach).
+            NotEmpty = 21,
+            NotStorable = 22,
+            NoChest = 23
         };
         const char* resultText(Result result);
 
@@ -141,8 +146,12 @@ namespace Tomulo {
         class PlacedObjects {
             public:
                 PlacedObjects(size_t maxObjects = DefaultMaxObjects);
-                // With terrain, objects can't be placed with their center inside the ground.
-                void setTerrain(const Tomulo::Terrain::Field* terrain);
+                // The terrain the objects stand on. Objects may go into the ground, but ground put down later does not go
+                // into them: every object added or removed marks the voxels under its box in the field (Field::blockVoxel).
+                void setTerrain(Tomulo::Terrain::Field* terrain);
+                // How far (meters) around an object's box placed ground keeps away: a voxel whose middle is this close
+                // to the box is left alone, so even a thin plank keeps a layer of voxels out.
+                static constexpr float TerrainMargin = 0.2f;
                 // Checks an asset, position and yaw without changing anything. Besides the free spot, a new box
                 // may not overlap a placed box (touching faces is fine).
                 Result canPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) const;
@@ -177,6 +186,9 @@ namespace Tomulo {
                 // Material each player carries, by player name (saved in the world file).
                 Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);
+                // What is in each storage chest, by the chest's uid (saved in the world file). An empty chest has no entry.
+                Tomulo::Terrain::Inventory getChest(uint64_t uid) const;
+                void setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents);
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
@@ -198,9 +210,12 @@ namespace Tomulo {
                 size_t maxObjects;
                 uint64_t nextUid = 1;
                 bool dirty = false;
-                const Tomulo::Terrain::Field* terrain = nullptr;
+                Tomulo::Terrain::Field* terrain = nullptr;
+                // Marks (delta 1) or clears (-1) the voxels under an object's box in the terrain.
+                void blockTerrain(const PlacedObject& object, int delta);
                 std::map<uint32_t, PlacedObject> objects;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
+                std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;

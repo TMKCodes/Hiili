@@ -317,6 +317,17 @@ namespace Tomulo {
             void updateCraft();
             // Network id of the crafting table nearest to our player within Crafting::TableReach, 0 if there is none.
             uint32_t tableNear();
+            // Storage chests (Game/storage.hpp): E at a chest opens it, and the inventory shows with the chest's slots above it.
+            // The server keeps what is in it and tells us (Storage events) while it is open; clicks ask it to move items.
+            bool storageOpen = false;
+            uint32_t storageId = 0;
+            // What the server last said the open chest holds (storageReceived: it has said something since we opened it).
+            Tomulo::Terrain::Inventory storageContents;
+            bool storageReceived = false;
+            // The chest we aim at within Storage::ChestReach, else the nearest one within it; 0 if there is none.
+            uint32_t chestNear();
+            void openChest(uint32_t id);
+            void closeChest();
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
             void applyTradeState(const Net::TradeStateMessage& state);
@@ -326,6 +337,10 @@ namespace Tomulo {
                 std::vector<uint32_t> digitIds;
             };
             std::vector<InventorySlotObjects> inventorySlots;
+            // The chest's panel, slots and title (shown with the inventory while a chest is open).
+            uint32_t chestPanelId = 0;
+            std::vector<InventorySlotObjects> chestSlots;
+            std::vector<uint32_t> chestGlyphIds;
             uint32_t inventoryPanelId = 0;
             std::vector<uint32_t> inventoryGlyphIds;
             // What each slot of the inventory holds, and the stack picked up with the mouse (like in Minecraft). The counts

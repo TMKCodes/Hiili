@@ -9,6 +9,7 @@
 #include <enet/enet.h>
 
 #include "server.hpp"
+#include "Game/storage.hpp"
 #include "Terrain/trees.hpp"
 #include "Game/crafting.hpp"
 
@@ -470,6 +471,19 @@ namespace {
                     break;
                 }
                 handleCraft(it->second, message);
+                break;
+            }
+            case Net::MessageType::StorageRequest: {
+                Net::StorageRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleStorage(it->second, message);
                 break;
             }
             case Net::MessageType::TradeRequest: {
@@ -1500,6 +1514,91 @@ namespace {
         const Crafting::Stack output = Crafting::product(Crafting::recipes()[static_cast<size_t>(made)], request.cells);
         std::cout << "[server] " << player.name << " crafted " << output.items << " " << Crafting::kindName(output.kind) << std::endl;
     }
+    void Server::sendChest(uint32_t chestId) {
+        const Building::PlacedObject* chest = world.find(chestId);
+        Net::StorageMessage message;
+        if (chest != nullptr) {
+            message.chest = chestId;
+            message.contents = world.getChest(chest->uid);
+        }
+        const std::vector<uint8_t> bytes = Net::encode(message);
+        for (auto& entry : players) {
+            Player& viewer = entry.second;
+            if (viewer.openChest != chestId) {
+                continue;
+            }
+            if (chest == nullptr) {
+                viewer.openChest = 0;
+            }
+            if (viewer.peer != nullptr) {
+                send(viewer.peer, bytes, Net::ReliableChannel, true);
+            }
+        }
+    }
+    void Server::handleStorage(Player& player, const Net::StorageRequestMessage& request) {
+        auto closeFor = [&]() {
+            player.openChest = 0;
+            if (player.peer != nullptr) {
+                send(player.peer, Net::encode(Net::StorageMessage()), Net::ReliableChannel, true);
+            }
+        };
+        if (request.action == Net::StorageRequestMessage::Close) {
+            player.openChest = 0;
+            return;
+        }
+        // A chest within reach (a little more than the client asks for: the player may have moved on).
+        const Building::PlacedObject* chest = world.find(request.chest);
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (chest == nullptr || !Storage::isChest(chest->asset) || self == nullptr
+            || glm::distance(self->transform.position, chest->position) > Storage::ChestReach + 1.5f) {
+            reject(player, 0, Building::Result::NoChest);
+            closeFor();
+            return;
+        }
+        if (request.action == Net::StorageRequestMessage::Open) {
+            player.openChest = chest->id;
+            std::cout << "[server] " << player.name << " opened chest " << chest->id << " (placed by " << chest->owner << ")" << std::endl;
+            sendChest(chest->id);
+            return;
+        }
+        // Moving: only into or out of the chest that is open.
+        if (player.openChest != chest->id) {
+            reject(player, 0, Building::Result::NoChest);
+            return;
+        }
+        if (player.digTokens < 1.0) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        Terrain::Inventory contents = world.getChest(chest->uid);
+        uint32_t moved = 0;
+        const Storage::Outcome outcome = request.toChest
+            ? Storage::move(player.inventory, contents, Storage::ChestSlots, request.kind, request.items, &moved)
+            : Storage::move(contents, player.inventory, Terrain::InventorySlots, request.kind, request.items, &moved);
+        switch (outcome) {
+            case Storage::Outcome::Ok:
+                break;
+            case Storage::Outcome::NotStorable:
+                reject(player, 0, Building::Result::NotStorable);
+                return;
+            case Storage::Outcome::Nothing:
+                reject(player, 0, Building::Result::NeedIngredients);
+                sendChest(chest->id);
+                sendInventory(player);
+                return;
+            case Storage::Outcome::NoRoom:
+                reject(player, 0, Building::Result::NoRoom);
+                return;
+        }
+        const uint32_t chestId = chest->id;
+        world.setChest(chest->uid, contents);
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        sendChest(chestId);
+        std::cout << "[server] " << player.name << (request.toChest ? " stored " : " took ") << moved << " " << Crafting::kindName(request.kind)
+                  << (request.toChest ? " in" : " from") << " chest " << chestId << std::endl;
+    }
     void Server::handleChop(Player& player, const Net::ChopRequestMessage& request) {
         if (player.inventory.tools[Terrain::ToolAxe] < 1) {
             reject(player, request.requestId, Building::Result::NeedTool);
@@ -1558,6 +1657,11 @@ namespace {
             reject(player, request.requestId, Building::Result::NotRemovable);
             return;
         }
+        // A chest that still holds something stays: nothing in it can be lost (take it out first).
+        if (Storage::isChest(object->asset) && !Storage::empty(world.getChest(object->uid))) {
+            reject(player, request.requestId, Building::Result::NotEmpty);
+            return;
+        }
         // A wooden piece comes down only with an axe. Taking a piece down gives it back. If the bag cannot hold it, it stays put.
         const bool wood = Building::cutsWithAxe(object->asset);
         if (wood && player.inventory.tools[Terrain::ToolAxe] < 1) {
@@ -1604,6 +1708,8 @@ namespace {
         std::cout << "[server] " << player.name << " removed " << object->asset << " (object " << object->id << ", placed by " << object->owner << ")" << std::endl;
         woodHits.erase(request.objectId);
         world.remove(scene, request.objectId);
+        // Whoever had this (empty) chest open sees it close.
+        sendChest(request.objectId);
         if (refund > 0 || (lootKind >= 0 && lootRefund > 0) || table || pieceItem != 0) {
             player.inventory.woods[0] += refund;
             if (lootKind >= 0) {

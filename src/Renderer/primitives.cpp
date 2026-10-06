@@ -600,6 +600,19 @@ namespace Tomulo {
                     box({side * 0.42f, 0.0f, -0.42f}, {0.12f, 0.9f, 0.12f});
                 }
                 break;
+            case Tomulo::Terrain::PieceChest:
+                // A body, a lid that sticks out a little over it, corner posts, and a latch at the front (+z).
+                box({0.0f, -0.12f, 0.0f}, {0.94f, 0.74f, 0.92f});
+                box({0.0f, 0.36f, 0.0f}, {1.0f, 0.26f, 1.0f});
+                box({0.0f, 0.22f, 0.0f}, {0.96f, 0.035f, 0.95f});
+                for (float sideX : {-1.0f, 1.0f}) {
+                    for (float sideZ : {-1.0f, 1.0f}) {
+                        box({sideX * 0.46f, -0.08f, sideZ * 0.45f}, {0.09f, 0.84f, 0.11f});
+                    }
+                }
+                box({0.0f, 0.18f, 0.51f}, {0.14f, 0.22f, 0.04f});
+                box({0.0f, -0.44f, 0.0f}, {0.98f, 0.1f, 0.98f});
+                break;
             case Tomulo::Terrain::PiecePillar:
                 box({0.0f, -0.42f, 0.0f}, {0.95f, 0.16f, 0.95f});
                 box({0.0f, 0.42f, 0.0f}, {0.85f, 0.16f, 0.85f});

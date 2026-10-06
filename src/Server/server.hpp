@@ -125,6 +125,8 @@ namespace Tomulo {
                 // What the client was last told (0 to 255).
                 int sentBreath = 255;
                 int sentHealth = 255;
+                // The storage chest this player has open (object id), 0 for none.
+                uint32_t openChest = 0;
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
@@ -202,6 +204,10 @@ namespace Tomulo {
             void handleLoot(Player& player, const Net::LootRequestMessage& request);
             // Makes what the items in the crafting grid are a recipe of from the player's bag, if a crafting table is within reach.
             void handleCraft(Player& player, const Net::CraftRequestMessage& request);
+            // Storage chests: open, close, and moving items between the bag and the chest that is open (Storage::move).
+            void handleStorage(Player& player, const Net::StorageRequestMessage& request);
+            // Sends what a chest holds to everyone who has it open (chest 0 / closed when it is gone).
+            void sendChest(uint32_t chestId);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.

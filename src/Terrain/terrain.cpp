@@ -616,7 +616,7 @@ namespace Tomulo {
         }
         const char* woodPieceName(int piece) {
             static const char* names[WoodPieceCount] = {
-                "plank", "beam", "wall", "stairs", "fence", "door", "shelf", "stool", "crate", "pillar"
+                "plank", "beam", "wall", "stairs", "fence", "door", "shelf", "stool", "crate", "pillar", "chest"
             };
             return piece >= 0 && piece < WoodPieceCount ? names[piece] : "piece";
         }
@@ -836,6 +836,29 @@ namespace Tomulo {
         }
         bool Field::treeBlocked(int32_t xMm, int32_t zMm) const {
             return treeBlocker && treeBlocker(xMm, zMm);
+        }
+        void Field::blockVoxel(VoxelIndex index, int delta) {
+            auto it = blockedVoxels.find(index);
+            if (delta > 0) {
+                if (it == blockedVoxels.end()) {
+                    blockedVoxels[index] = static_cast<uint32_t>(delta);
+                } else {
+                    it->second += static_cast<uint32_t>(delta);
+                }
+            } else if (delta < 0 && it != blockedVoxels.end()) {
+                const uint32_t less = static_cast<uint32_t>(-delta);
+                if (it->second <= less) {
+                    blockedVoxels.erase(it);
+                } else {
+                    it->second -= less;
+                }
+            }
+        }
+        bool Field::voxelBlocked(VoxelIndex index) const {
+            return !blockedVoxels.empty() && blockedVoxels.count(index) != 0;
+        }
+        size_t Field::blockedVoxelCount() const {
+            return blockedVoxels.size();
         }
 
         void Field::evictTiles() const {
@@ -2146,6 +2169,10 @@ namespace Tomulo {
             available /= ItemsPerFill;
             uint32_t placed = 0;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
+                // Not into a placed object: only the voxels outside it are filled (and paid for).
+                if (voxelBlocked(candidate.index)) {
+                    continue;
+                }
                 Voxel voxel = readIndex(candidate.index);
                 // Soil, clay and stone push water out of the way (the water is lost).
                 int present = (voxel.material == Water && material != Water) ? 0 : voxel.fill;
@@ -2249,7 +2276,8 @@ namespace Tomulo {
                     }
                     VoxelIndex b = index(x, y - 1, z);
                     Voxel below = readIndex(b);
-                    if (below.fill >= FullFill || (below.fill > 0 && below.material != voxel.material)) {
+                    // Loose ground does not fall into a placed object either (it rests on it).
+                    if (below.fill >= FullFill || (below.fill > 0 && below.material != voxel.material) || voxelBlocked(b)) {
                         continue;
                     }
                     int move = std::min<int>(voxel.fill, FullFill - below.fill);
@@ -2314,7 +2342,7 @@ namespace Tomulo {
                                     remaining -= add;
                                 }
                             }
-                            if (remaining > 0 && bestTop + 1 < SizeY) {
+                            if (remaining > 0 && bestTop + 1 < SizeY && !voxelBlocked(index(bestX, bestTop + 1, bestZ))) {
                                 VoxelIndex ni = index(bestX, bestTop + 1, bestZ);
                                 Voxel target = readIndex(ni);
                                 change(ni, Voxel{static_cast<uint8_t>(target.fill + remaining), voxel.material}, edit);

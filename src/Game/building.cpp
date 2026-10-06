@@ -49,6 +49,8 @@ namespace Tomulo {
                 glm::vec3(0.5f, 0.48f, 0.5f),
                 glm::vec3(1.0f, 1.0f, 1.0f),
                 glm::vec3(0.45f, 2.6f, 0.45f),
+                // The chest: as wide as a crate, a little lower and shallower.
+                glm::vec3(1.0f, 0.8f, 0.7f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -265,7 +267,10 @@ namespace Tomulo {
                 case Result::UnknownAsset: return "unknown asset";
                 case Result::OutOfBounds: return "outside the build area";
                 case Result::TooManyObjects: return "too many objects in the world";
-                case Result::Occupied: return "something is already there";
+                case Result::Occupied: return "the same piece is already there";
+                case Result::NotEmpty: return "the chest is not empty: take everything out first";
+                case Result::NotStorable: return "that can't go in a chest";
+                case Result::NoChest: return "no chest open within reach";
                 case Result::RateLimited: return "too fast, slow down";
                 case Result::NotRemovable: return "that object can't be removed";
                 case Result::BadRequest: return "bad request";
@@ -288,8 +293,17 @@ namespace Tomulo {
 
         PlacedObjects::PlacedObjects(size_t maxObjects) : maxObjects{maxObjects} {
         }
-        void PlacedObjects::setTerrain(const Tomulo::Terrain::Field* field) {
+        void PlacedObjects::setTerrain(Tomulo::Terrain::Field* field) {
+            if (field == terrain) {
+                return;
+            }
+            for (const auto& entry : objects) {
+                blockTerrain(entry.second, -1);
+            }
             terrain = field;
+            for (const auto& entry : objects) {
+                blockTerrain(entry.second, 1);
+            }
         }
 
         // ---- Snapping to placed pieces (shared by the client's preview and the server's check) ----
@@ -536,19 +550,17 @@ namespace Tomulo {
             if (std::fabs(position.x) > AreaHalfSize || std::fabs(position.z) > AreaHalfSize || bottom < lowest || top > MaxHeight) {
                 return Result::OutOfBounds;
             }
-            if (terrain != nullptr && terrain->sample(position) >= 0.5f) {
-                return Result::InsideTerrain;
-            }
+            // Pieces may go into the ground and into each other (players build freely). The only refusal is the very same
+            // piece at the very same spot and turn, which would be a duplicate nobody can see or aim at.
+            (void)checkOverlap;
             if (objects.size() >= maxObjects) {
                 return Result::TooManyObjects;
             }
             for (const auto& entry : objects) {
-                if (glm::distance(entry.second.position, position) < 0.05f) {
+                if (entry.second.asset == asset->id && glm::distance(entry.second.position, position) < 0.01f
+                    && glm::distance(entry.second.rotation, turned) < 0.01f) {
                     return Result::Occupied;
                 }
-            }
-            if (checkOverlap && overlapsBox(*asset, position, turned)) {
-                return Result::Occupied;
             }
             if (isTorch(*asset) && !torchSupported(*asset, position, turned)) {
                 return Result::NeedsSupport;
@@ -637,6 +649,39 @@ namespace Tomulo {
             return Result::Ok;
         }
 
+        void PlacedObjects::blockTerrain(const PlacedObject& object, int delta) {
+            const Asset* asset = findAsset(object.asset);
+            if (terrain == nullptr || asset == nullptr || !finiteVec(object.position)) {
+                return;
+            }
+            using Tomulo::Terrain::Field;
+            using Tomulo::Terrain::VoxelSize;
+            const glm::mat3 axes = cleanAxes(snapRotation(object.rotation));
+            const glm::vec3 half = asset->size * 0.5f + glm::vec3(TerrainMargin);
+            const glm::vec3 extent = glm::abs(axes[0]) * half.x + glm::abs(axes[1]) * half.y + glm::abs(axes[2]) * half.z;
+            const glm::vec3 low = object.position - extent;
+            const glm::vec3 high = object.position + extent;
+            const int x0 = static_cast<int>(std::floor((low.x - Tomulo::Terrain::OriginX) / VoxelSize));
+            const int x1 = static_cast<int>(std::floor((high.x - Tomulo::Terrain::OriginX) / VoxelSize));
+            const int y0 = static_cast<int>(std::floor((low.y - Tomulo::Terrain::OriginY) / VoxelSize));
+            const int y1 = static_cast<int>(std::floor((high.y - Tomulo::Terrain::OriginY) / VoxelSize));
+            const int z0 = static_cast<int>(std::floor((low.z - Tomulo::Terrain::OriginZ) / VoxelSize));
+            const int z1 = static_cast<int>(std::floor((high.z - Tomulo::Terrain::OriginZ) / VoxelSize));
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    for (int x = x0; x <= x1; x++) {
+                        if (!Field::inside(x, y, z)) {
+                            continue;
+                        }
+                        const glm::vec3 d = Field::voxelCenter(x, y, z) - object.position;
+                        if (std::fabs(glm::dot(d, axes[0])) <= half.x && std::fabs(glm::dot(d, axes[1])) <= half.y && std::fabs(glm::dot(d, axes[2])) <= half.z) {
+                            terrain->blockVoxel(Field::index(x, y, z), delta);
+                        }
+                    }
+                }
+            }
+        }
+
         PlacedObject& PlacedObjects::add(Tomulo::Scene& scene, const PlacedObject& source) {
             const Asset* asset = findAsset(source.asset);
             Tomulo::Transform transform = asset != nullptr ? transformFor(*asset, source.position, source.rotation) : Tomulo::Transform(source.position);
@@ -658,8 +703,13 @@ namespace Tomulo {
             }
             nextUid = std::max(nextUid, object.uid + 1);
             dirty = true;
+            auto existing = objects.find(object.id);
+            if (existing != objects.end()) {
+                blockTerrain(existing->second, -1);
+            }
             PlacedObject& stored = objects[object.id];
             stored = object;
+            blockTerrain(stored, 1);
             return stored;
         }
 
@@ -669,6 +719,7 @@ namespace Tomulo {
                 return false;
             }
             scene.removeObject(it->second.sceneId);
+            blockTerrain(it->second, -1);
             objects.erase(it);
             dirty = true;
             return true;
@@ -676,6 +727,7 @@ namespace Tomulo {
         void PlacedObjects::clear(Tomulo::Scene& scene) {
             for (const auto& entry : objects) {
                 scene.removeObject(entry.second.sceneId);
+                blockTerrain(entry.second, -1);
             }
             objects.clear();
             dirty = true;
@@ -737,6 +789,18 @@ namespace Tomulo {
             positions[name] = position;
             dirty = dirty || markDirty;
         }
+        Tomulo::Terrain::Inventory PlacedObjects::getChest(uint64_t uid) const {
+            auto found = chests.find(uid);
+            return found != chests.end() ? found->second : Tomulo::Terrain::Inventory();
+        }
+        void PlacedObjects::setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents) {
+            if (contents.slotsUsed() == 0) {
+                chests.erase(uid);
+            } else {
+                chests[uid] = contents;
+            }
+            dirty = true;
+        }
         bool PlacedObjects::isDirty() const {
             return dirty;
         }
@@ -752,6 +816,7 @@ namespace Tomulo {
         //   wood <kind 1 to 5> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow)
         //   built <piece 0 to 9> <wood 0 to 5> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
+        //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
         //   look <skin> <hair style> <hair> <shirt> <trousers> <player name, rest of the line>  (the character they made)
         // Older versions (1: no inventories, 2: yaw only, 3: no player positions) load too. The terrain is in its own file.
         bool PlacedObjects::load(const std::string& path, Tomulo::Scene& scene, std::string& error, std::vector<std::string>* warnings) {
@@ -978,6 +1043,39 @@ namespace Tomulo {
                         continue;
                     }
                     looks[name] = look;
+                } else if (keyword == "chest") {
+                    uint64_t uid = 0;
+                    int kind = 0;
+                    uint32_t count = 0;
+                    in >> uid >> kind >> count;
+                    Tomulo::Terrain::Inventory one;
+                    bool known = !in.fail() && uid != 0 && kind > 0 && kind < 256;
+                    const uint8_t k = static_cast<uint8_t>(kind);
+                    if (known && k < Tomulo::Terrain::MaterialCount) {
+                        one.units[k] = count;
+                    } else if (known && k < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) {
+                        one.woods[static_cast<size_t>(k - Tomulo::Terrain::MaterialCount)] = count;
+                    } else if (known && k >= Tomulo::Terrain::lootItem(0) && k < Tomulo::Terrain::lootItem(Tomulo::Terrain::LootKinds)) {
+                        one.loot[static_cast<size_t>(k - Tomulo::Terrain::lootItem(0))] = count;
+                    } else if (known && Tomulo::Terrain::isTool(k)) {
+                        one.tools[static_cast<size_t>(k - Tomulo::Terrain::toolItem(0))] = count;
+                    } else if (known && Tomulo::Terrain::isWoodPiece(k)) {
+                        one.built[static_cast<size_t>(k - Tomulo::Terrain::WoodPieceBase)] = count;
+                    } else {
+                        known = false;
+                    }
+                    if (!known) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad chest line");
+                        }
+                        continue;
+                    }
+                    Tomulo::Terrain::Inventory& contents = chests[uid];
+                    for (size_t i = 0; i < contents.units.size(); i++) contents.units[i] += one.units[i];
+                    for (size_t i = 0; i < contents.woods.size(); i++) contents.woods[i] += one.woods[i];
+                    for (size_t i = 0; i < contents.loot.size(); i++) contents.loot[i] += one.loot[i];
+                    for (size_t i = 0; i < contents.tools.size(); i++) contents.tools[i] += one.tools[i];
+                    for (size_t i = 0; i < contents.built.size(); i++) contents.built[i] += one.built[i];
                 } else if (keyword == "player") {
                     glm::vec3 position;
                     in >> position.x >> position.y >> position.z;
@@ -1040,6 +1138,7 @@ namespace Tomulo {
                      << "# player <x> <y> <z> <player name>   (where they were last)\n"
                      << "# gear <shovel> <pickaxe> <axe> <crafting table 0 or 1> <player name>\n"
                      << "# built <piece> <wood> <count> <player name>\n"
+                     << "# chest <uid> <item kind> <count>   (what a storage chest holds)\n"
                      << "next-uid " << nextUid << "\n";
                 // 9 significant digits round-trip every float exactly.
                 file << std::setprecision(9);
@@ -1092,6 +1191,24 @@ namespace Tomulo {
                 for (const auto& entry : looks) {
                     file << "look " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)
                          << " " << static_cast<int>(entry.second.shirt) << " " << static_cast<int>(entry.second.trousers) << " " << entry.first << "\n";
+                }
+                for (const auto& entry : chests) {
+                    const Tomulo::Terrain::Inventory& contents = entry.second;
+                    for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                        if (contents.units[static_cast<size_t>(m)] > 0) {
+                            file << "chest " << entry.first << " " << m << " " << contents.units[static_cast<size_t>(m)] << "\n";
+                        }
+                    }
+                    for (int kind = Tomulo::Terrain::MaterialCount; kind < 256; kind++) {
+                        const uint8_t k = static_cast<uint8_t>(kind);
+                        if (k == Tomulo::Terrain::TableItem) {
+                            continue;
+                        }
+                        const uint32_t count = contents.items(k);
+                        if (count > 0) {
+                            file << "chest " << entry.first << " " << kind << " " << count << "\n";
+                        }
+                    }
                 }
                 for (const auto& entry : positions) {
                     file << "player " << entry.second.x << " " << entry.second.y << " " << entry.second.z << " " << entry.first << "\n";
@@ -1409,7 +1526,8 @@ namespace Tomulo {
             }
             std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.t < b.t; });
             for (const Spot& spot : spots) {
-                if (world.canPlace(asset.id, spot.position, spot.rotation) == Result::Ok) {
+                // Placing into another piece is allowed, but the assist only offers spots that are free.
+                if (world.canPlace(asset.id, spot.position, spot.rotation) == Result::Ok && !world.overlapsBox(asset, spot.position, snapRotation(spot.rotation))) {
                     position = spot.position;
                     rotation = spot.rotation;
                     return true;

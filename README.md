@@ -147,15 +147,20 @@ at the same time.
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand highlights the placed object a right click would pick up (orange). The axe highlights a wooden piece it would cut |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
-| E | Use the crafting table within reach (see Crafting); E or Esc closes its window |
+| E | Open the storage chest you aim at (or the nearest one when no crafting table is near), else use the crafting table within reach (see Crafting); E or Esc closes the window |
 | I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it: left click puts it down, right click dumps a pile |
 | G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
-| X or Delete | Remove the placed object you aim at. A crate, a pillar or a crafting table needs an axe, and four chops unless you placed it |
+| X or Delete | Remove the placed object you aim at. A crate, a pillar or a crafting table needs an axe, and four chops unless you placed it. A storage chest with something in it stays: empty it first |
 | Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead; with the shovel or pickaxe, holding it still puts material down again and again |
 
 Pieces go on the ground or on top of other objects, or next to a side you point at, on a 0.25 m
-grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). Only placed objects can be
+grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). A piece may go partly into the
+ground or into other pieces (only the very same piece at the very same spot is refused); soil, clay,
+stone and the other materials put down never fill the space of a placed piece (and only what is
+really put down leaves the bag). Placed pieces, tree trunks and the bigger things lying on the ground
+(boulders, stumps, logs, hay bales) are solid: you stand on them and walk into them; grass, bushes,
+loose hay and torches are not. Only placed objects can be
 removed, not the built-in world. Items are defined in `src/Game/items.cpp` (shared with the server).
 
 ## Digging
@@ -202,6 +207,13 @@ is carried like what animals drop and is saved with the player.
 | 4 torches | coal / wood (any kind) |
 | 1 crate | wood wood / wood wood (any kind) |
 | 1 pillar | wood / wood / wood (any kind) |
+| 1 storage chest | wood wood wood / wood (empty) wood / wood wood wood (one kind) |
+
+A storage chest is placed like the other pieces. E opens it next to your inventory: click a chest stack to take
+it (right click: half), click the chest with a stack on the mouse to store it (right click: one), shift + click a
+bag stack to store all of it. It holds 24 stacks; anything but the crafting table goes in. The server keeps the
+contents (in the world file), checks every move (the chest must be open and within 4 m, the items must be there and
+fit) and shows the change to everyone who has the chest open. Taking a chest down needs it empty.
 
 Recipes are in `src/Game/crafting.cpp` (shared with the server); a new product is another loot kind in
 `src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp` (crates and pillars use their own textures).

@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "Terrain/clutter.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -220,6 +221,18 @@ namespace Tomulo {
             }
         }
 
+        namespace {
+            // The bigger things lying about on the ground (boulders, stumps, logs, hay bales) as boxes, near a point.
+            void addClutter(const Tomulo::Terrain::Field& terrain, float x, float z, float radius, std::vector<Box>& boxes) {
+                std::vector<Tomulo::Terrain::Clutter::Solid> solids;
+                Tomulo::Terrain::Clutter::solidsAround(terrain, x, z, radius, solids);
+                for (const Tomulo::Terrain::Clutter::Solid& solid : solids) {
+                    const float c = std::cos(solid.yaw), s = std::sin(solid.yaw);
+                    boxes.push_back({solid.center, solid.half, glm::mat3(glm::vec3(c, 0.0f, s), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(-s, 0.0f, c))});
+                }
+            }
+        }
+
         bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::vec3& feet, float reach) {
             Obstacles world{terrain, {}};
             if (boxes != nullptr) {
@@ -230,6 +243,7 @@ namespace Tomulo {
                     }
                 }
             }
+            addClutter(terrain, feet.x, feet.z, 2.0f, world.boxes);
             return !feetFree(world, feet - glm::vec3(0.0f, reach, 0.0f));
         }
 
@@ -365,6 +379,8 @@ namespace Tomulo {
                 world.boxes.push_back({glm::vec3(static_cast<float>(tree.xMm) * 0.001f, static_cast<float>(tree.baseMm) * 0.001f + height * 0.5f, static_cast<float>(tree.zMm) * 0.001f),
                                        glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});
             }
+            // So are the bigger things lying about: hay bales, logs, stumps and boulders (Terrain::Clutter, also from the seed).
+            addClutter(*terrain, start.x, start.z, 3.5f, world.boxes);
             // Collide with the terrain and boxes as a box (walls, floors and ceilings, so tunnels, caves and
             // overhangs work): move sideways if the body fits there, else up a step of at most
             // MaxStepUp, else slide along one axis; then move vertically with gravity until

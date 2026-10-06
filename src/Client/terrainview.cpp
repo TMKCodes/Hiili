@@ -1,4 +1,5 @@
 #include "terrainview.hpp"
+#include "Terrain/clutter.hpp"
 
 #include <unordered_set>
 
@@ -115,7 +116,7 @@ namespace Tomulo {
 
     // Grass tufts and flowers over the untouched soil of a column (the green ground of
     // Terrain::buildChunkMesh), part of the column's tree mesh. Like the trees they follow from the terrain
-    // seed alone and are only drawn, nothing collides with them. Tufts are tapered blades drawn from both
+    // seed alone and are only drawn (the bigger things lying about are solid: Terrain::Clutter). Tufts are tapered blades drawn from both
     // sides; flowers a thin stem with a small colored head. Dug, filled or built-on ground has none (the
     // column is built again after an edit).
     static void appendGrass(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Field& field, int32_t minX, int32_t minZ, int32_t sizeMm) {
@@ -148,47 +149,10 @@ namespace Tomulo {
                 }
             }
         };
-        const int32_t originX = static_cast<int32_t>(Tomulo::Terrain::OriginX * 1000.0f);
-        const int32_t originY = static_cast<int32_t>(Tomulo::Terrain::OriginY * 1000.0f);
-        const int32_t originZ = static_cast<int32_t>(Tomulo::Terrain::OriginZ * 1000.0f);
+        // Whether things grow at a spot (shared with the server, which needs the same items to collide with).
         const int32_t lake = static_cast<int32_t>(field.lakeLevel() * 1000.0f);
-        // Whether things grow at a spot: soil that is still as generated (no voxel around the surface dug, filled
-        // or built on), gentle, above the lakes, below the tree line. Gives the ground height.
         auto soilAt = [&](int32_t x, int32_t z, float& ground) {
-            int32_t vx = floorDiv(x - originX, 500);
-            int32_t vz = floorDiv(z - originZ, 500);
-            int32_t surface = 0, rock = 0;
-            if (!field.columnAt(vx, vz, surface, rock) || surface < lake + 150 || surface > 70000 || surface - rock < 600) {
-                return false;
-            }
-            ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
-            if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 150.0f || field.treeBlocked(x, z)) {
-                return false;
-            }
-            int32_t sx = 0, sz = 0, r = 0;
-            if (!field.columnAt(vx + 1, vz, sx, r) || !field.columnAt(vx, vz + 1, sz, r) || std::abs(sx - surface) > 450 || std::abs(sz - surface) > 450) {
-                return false;
-            }
-            const int vy = floorDiv(surface - originY, 500);
-            for (int dy = -2; dy <= 1; dy++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    for (int dx = -1; dx <= 1; dx++) {
-                        if (!Tomulo::Terrain::Field::inside(vx + dx, vy + dy, vz + dz)) {
-                            return false;
-                        }
-                        Tomulo::Terrain::VoxelIndex index = Tomulo::Terrain::Field::index(vx + dx, vy + dy, vz + dz);
-                        const Tomulo::Terrain::Voxel voxel = field.at(index);
-                        if (voxel != field.base(index)) {
-                            return false;
-                        }
-                        // Only on soil: not on sand, gravel, clay or rock showing at the surface.
-                        if (dy >= -1 && voxel.fill > 0 && voxel.material != Tomulo::Terrain::Soil && voxel.material != Tomulo::Terrain::Air) {
-                            return false;
-                        }
-                    }
-                }
-            }
-            return true;
+            return Tomulo::Terrain::Clutter::growsAt(field, x, z, ground, lake);
         };
         auto cellSpot = [&](int32_t ix, int32_t iz, int32_t cell, uint32_t salt, uint32_t& h, int32_t& x, int32_t& z) {
             h = Tomulo::Terrain::cellHash(ix, iz, seed ^ salt);
@@ -254,37 +218,27 @@ namespace Tomulo {
         }
         // Things lying about: pebbles, mushrooms and sticks, one cell in a few (3 m cells).
         const glm::vec2 bark(0.25f, 1.0f / 6.0f);
-        constexpr int32_t itemCellMm = 3000;
+        constexpr int32_t itemCellMm = Tomulo::Terrain::Clutter::ItemCellMm;
         for (int32_t iz = floorDiv(minZ, itemCellMm); iz <= floorDiv(minZ + sizeMm - 1, itemCellMm); iz++) {
             for (int32_t ix = floorDiv(minX, itemCellMm); ix <= floorDiv(minX + sizeMm - 1, itemCellMm); ix++) {
-                uint32_t h;
-                int32_t x, z;
-                if (!cellSpot(ix, iz, itemCellMm, 0x17E5u, h, x, z)) {
+                // Which item lies in the cell (shared: the bigger ones are solid, see Clutter::solidsOf).
+                Tomulo::Terrain::Clutter::Item item;
+                if (!Tomulo::Terrain::Clutter::itemInCell(field, ix, iz, item)) {
                     continue;
                 }
-                // Clutter gathers in some areas (where the region noise is high) and is thin elsewhere; hay only lies
-                // around in a few farm-like spots.
-                const int32_t region = Tomulo::Terrain::noiseMm(x, z, 25000, seed + 777);
-                const bool farm = Tomulo::Terrain::noiseMm(x, z, 40000, seed + 1313) > 720;
-                if (static_cast<int32_t>((h >> 22) % 1000u) >= (region > 600 ? 330 : 90)) {
+                const int32_t x = item.xMm, z = item.zMm;
+                if (x < minX || x >= minX + sizeMm || z < minZ || z >= minZ + sizeMm) {
                     continue;
                 }
-                float ground = 0.0f;
-                if (!soilAt(x, z, ground)) {
-                    continue;
-                }
+                const uint32_t h = item.hash;
+                const float ground = item.ground;
                 uint32_t state = h * 2246822519u | 1u;
                 auto random = [&]() { return randomOf(state); };
                 const glm::vec3 foot(static_cast<float>(x) * 0.001f, ground, static_cast<float>(z) * 0.001f);
                 auto box = [&](glm::vec3 offset, glm::vec3 size, glm::vec2 uv, glm::vec3 tint) {
                     Tomulo::Primitives::coloredBox(vertices, indices, foot + offset + glm::vec3(0.0f, size.y * 0.5f - 0.03f, 0.0f), size, uv, 0.01f, tint);
                 };
-                const uint32_t roll = (h >> 5) % 100u;
-                uint32_t kind = roll < 22 ? 0 : roll < 36 ? 4 : roll < 46 ? 7 : roll < 54 ? 9 : roll < 61 ? 10 : roll < 63 ? 11 : roll < 77 ? 12 : roll < 87 ? 14 : roll < 91 ? 15 : roll < 95 ? 16 : 0;
-                if (farm && roll % 4 == 0) {
-                    const uint32_t pick = (h >> 14) % 100u;
-                    kind = pick < 50 ? 17 : pick < 85 ? 18 : 19;
-                }
+                const uint32_t kind = item.kind;
                 const size_t firstVertex = vertices.size();
                 if (kind < 4) {
                     // A few pebbles in grey, one bigger.

@@ -56,6 +56,10 @@ namespace Tomulo {
     //   LootRequest    client -> server  reliable    target u32 (id of a dead chicken): take what it dropped
     //   CraftRequest   client -> server  reliable    9 x u8: the item kind in each cell of the 3 x 3 crafting grid (0 empty), row by row; the server makes what the
     //                                                arrangement is a recipe of from the bag (Crafting::craft), at a crafting table within reach
+    //   StorageRequest client -> server  reliable    action u8 (1 open, 2 close, 3 move), chest u32 (object id), to chest u8 (1: bag to chest,
+    //                                                0: chest to bag), kind u8 (item kind), items u32; see Storage::move
+    //   Storage        server -> client  reliable    chest u32 (0: no chest is open for us any more), then what it holds as in Inventory
+    //                                                (sent to everyone who has that chest open whenever it changes)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //
     // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
@@ -72,7 +76,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 36;
+        constexpr uint16_t ProtocolVersion = 37;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -122,7 +126,9 @@ namespace Tomulo {
             Chat = 28,
             Chickens = 29,
             LootRequest = 30,
-            CraftRequest = 31
+            CraftRequest = 31,
+            StorageRequest = 32,
+            Storage = 33
         };
 
         // Sent as ENet disconnect data.
@@ -381,6 +387,20 @@ namespace Tomulo {
         struct CraftRequestMessage {
             Tomulo::Crafting::Grid cells{};
         };
+        struct StorageRequestMessage {
+            static constexpr uint8_t Open = 1;
+            static constexpr uint8_t Close = 2;
+            static constexpr uint8_t Move = 3;
+            uint8_t action = Open;
+            uint32_t chest = 0;
+            bool toChest = false;
+            uint8_t kind = 0;
+            uint32_t items = 0;
+        };
+        struct StorageMessage {
+            uint32_t chest = 0;
+            Tomulo::Terrain::Inventory contents;
+        };
         struct SwingMessage {
             uint32_t id = 0;
         };
@@ -473,6 +493,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const ChickensMessage& message);
         std::vector<uint8_t> encode(const LootRequestMessage& message);
         std::vector<uint8_t> encode(const CraftRequestMessage& message);
+        std::vector<uint8_t> encode(const StorageRequestMessage& message);
+        std::vector<uint8_t> encode(const StorageMessage& message);
         // Both chat types use ChatMessage; the type says which one is built or expected.
         std::vector<uint8_t> encode(const ChatMessage& message, MessageType type);
 
@@ -507,6 +529,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, ChickensMessage& message);
         bool decode(const uint8_t* data, size_t size, LootRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, CraftRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, StorageRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, StorageMessage& message);
         bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.

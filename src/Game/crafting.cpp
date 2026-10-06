@@ -151,6 +151,8 @@ namespace Tomulo {
                 {"stool", "Stool", {" W ", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceStool},
                 {"crate", "Crate", {"WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceCrate},
                 {"pillar", "Pillar", {"W", "W", "W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PiecePillar},
+                // A storage chest: a ring of eight pieces of one wood around an empty middle. E opens it.
+                {"chest", "Chest", {"WWW", "W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceChest},
             };
             return all;
         }

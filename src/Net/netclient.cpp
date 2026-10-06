@@ -354,6 +354,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Storage: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.storage)) {
+                    event.type = WorldEvent::Type::Storage;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::TradeState: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.trade)) {
@@ -491,6 +499,15 @@ namespace Tomulo {
     void NetClient::sendCraft(const Tomulo::Crafting::Grid& cells) {
         Net::CraftRequestMessage message;
         message.cells = cells;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendStorage(uint8_t action, uint32_t chest, bool toChest, uint8_t kind, uint32_t items) {
+        Net::StorageRequestMessage message;
+        message.action = action;
+        message.chest = chest;
+        message.toChest = toChest;
+        message.kind = kind;
+        message.items = items;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     const std::vector<Net::ChickenEntry>& NetClient::getChickens() const {

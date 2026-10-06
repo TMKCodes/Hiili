@@ -1,4 +1,5 @@
 ﻿#include "application.hpp"
+#include "Game/storage.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -804,6 +805,21 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Trade:
                     applyTradeState(event.trade);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Storage:
+                    if (event.storage.chest == 0) {
+                        // The chest went away (taken down) or we are too far: the server closed it for us.
+                        if (storageOpen) {
+                            storageOpen = false;
+                            storageId = 0;
+                            storageReceived = false;
+                            inventoryOpen = false;
+                            showMessage("The chest closed");
+                        }
+                    } else if (storageOpen && event.storage.chest == storageId) {
+                        storageContents = event.storage.contents;
+                        storageReceived = true;
+                    }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Weather:
                     rainTarget = static_cast<float>(event.weather.rain) / 255.0f;
@@ -1611,15 +1627,35 @@ namespace Tomulo {
             craftOpen = false;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
-        // E uses the crafting table within reach (and closes its window again).
+        // E opens the chest we aim at (or the nearest one) or uses the crafting table within reach, and closes the window again.
         if (cameraController->keyPressed(GLFW_KEY_E) && !tradeOpen && net != nullptr) {
-            if (craftOpen) {
+            uint32_t aimedChest = 0;
+            if (!craftOpen && !storageOpen) {
+                glm::vec3 origin, direction;
+                Tomulo::Building::RayHit hit;
+                if (aimRay(origin, direction) && Tomulo::Building::raycast(*scene, origin, direction, Tomulo::Terrain::Reach + 4.0f, hit, ghostSceneId, &terrain)) {
+                    const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId);
+                    const Tomulo::GameObject* self = ownPlayerObject();
+                    if (object != nullptr && self != nullptr && Tomulo::Storage::isChest(object->asset)
+                        && glm::distance(self->transform.position, object->position) <= Tomulo::Storage::ChestReach) {
+                        aimedChest = object->id;
+                    }
+                }
+            }
+            if (storageOpen) {
+                closeChest();
+                inventoryOpen = false;
+            } else if (craftOpen) {
                 craftOpen = false;
+            } else if (aimedChest != 0) {
+                openChest(aimedChest);
+            } else if (tableNear() == 0 && chestNear() != 0) {
+                openChest(chestNear());
             } else if (tableNear() != 0) {
                 craftOpen = true;
                 inventoryOpen = false;
             } else {
-                showMessage("No crafting table within reach: place one (it costs wood) and stand next to it");
+                showMessage("Nothing to use within reach: E opens a chest or a crafting table next to you");
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -2175,6 +2211,52 @@ namespace Tomulo {
             }
             inventorySlots.push_back(slot);
         }
+        // The chest's panel and slots (while a chest is open), and its title.
+        {
+            Tomulo::GameObject& chestPanel = scene->addObject("inventory:chest_panel", nullptr, nullptr);
+            chestPanel.modelName = HudQuadModel;
+            chestPanel.materialName = "textures/ui_panel.png";
+            chestPanel.solid = false;
+            chestPanel.visible = false;
+            bindRenderResources(chestPanel);
+            chestPanelId = chestPanel.id;
+        }
+        for (uint32_t i = 0; i < Tomulo::Storage::ChestSlots; i++) {
+            InventorySlotObjects slot;
+            Tomulo::GameObject& frame = scene->addObject("inventory:chest_slot", nullptr, nullptr);
+            frame.modelName = HudQuadModel;
+            frame.materialName = slotMaterial;
+            frame.solid = false;
+            frame.visible = false;
+            bindRenderResources(frame);
+            slot.frameId = frame.id;
+            Tomulo::GameObject& icon = scene->addObject("inventory:chest_icon", nullptr, nullptr);
+            icon.modelName = "models/cube.obj";
+            icon.materialName = Tomulo::DigEffects::materialTexture(Tomulo::Terrain::Soil);
+            icon.solid = false;
+            icon.visible = false;
+            bindRenderResources(icon);
+            slot.iconId = icon.id;
+            for (int d = 0; d < 3; d++) {
+                Tomulo::GameObject& digit = scene->addObject("inventory:chest_digit", nullptr, nullptr);
+                digit.modelName = "primitive:digit_0";
+                digit.materialName = DigitsMaterial;
+                digit.solid = false;
+                digit.visible = false;
+                bindRenderResources(digit);
+                slot.digitIds.push_back(digit.id);
+            }
+            chestSlots.push_back(slot);
+        }
+        for (int i = 0; i < 64; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("inventory:chest_glyph", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            chestGlyphIds.push_back(glyph.id);
+        }
         for (int i = 0; i < 128; i++) {
             Tomulo::GameObject& glyph = scene->addObject("inventory:glyph", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
@@ -2634,9 +2716,56 @@ namespace Tomulo {
         }
     }
 
+    // Every kind of item in the order the bag lists them, and the kind of bag cell each is (see BagCell::type).
+    static std::vector<uint8_t> storageKinds() {
+        std::vector<uint8_t> kinds;
+        for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) kinds.push_back(static_cast<uint8_t>(m));
+        for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodItem(wood));
+        for (int loot = 0; loot < Tomulo::Terrain::LootKinds; loot++) kinds.push_back(Tomulo::Terrain::lootItem(loot));
+        for (int tool = 0; tool < Tomulo::Terrain::ToolKinds; tool++) kinds.push_back(Tomulo::Terrain::toolItem(tool));
+        for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
+            for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodPieceItem(piece, wood));
+        }
+        return kinds;
+    }
+    static uint8_t bagCellType(uint8_t kind) {
+        return Tomulo::Terrain::isWoodPiece(kind) ? 7
+            : kind == Tomulo::Terrain::TableItem ? 6
+            : Tomulo::Terrain::isTool(kind) ? 5
+            : kind >= Tomulo::Terrain::lootItem(0) ? 4
+            : kind >= Tomulo::Terrain::MaterialCount ? 3 : 2;
+    }
+
     void Application::updateInventory() {
         if (inventoryPanelId == 0 || !inventoryReceived) {
             return;
+        }
+        // The inventory closed (Esc, I) with a chest open closes the chest; so does walking away from it.
+        if (storageOpen) {
+            const Tomulo::Building::PlacedObject* chest = placed.find(storageId);
+            const Tomulo::GameObject* self = ownPlayerObject();
+            const bool far = chest == nullptr || self == nullptr || glm::distance(self->transform.position, chest->position) > Tomulo::Storage::ChestReach + 0.75f;
+            if (!inventoryOpen || far) {
+                closeChest();
+                if (far && inventoryOpen) {
+                    inventoryOpen = false;
+                    showMessage("Too far from the chest");
+                }
+            }
+        }
+        if (!storageOpen) {
+            auto hide = [&](uint32_t id) {
+                if (Tomulo::GameObject* object = scene->findById(id)) {
+                    object->visible = false;
+                }
+            };
+            hide(chestPanelId);
+            for (const InventorySlotObjects& slot : chestSlots) {
+                hide(slot.frameId);
+                hide(slot.iconId);
+                for (uint32_t id : slot.digitIds) hide(id);
+            }
+            for (uint32_t id : chestGlyphIds) hide(id);
         }
         if (!inventoryOpen) {
             // Closed with a stack on the mouse: a tool goes to the first free slot, material back to the bag (syncBag).
@@ -2681,18 +2810,26 @@ namespace Tomulo {
         const float screen = 2.0f * halfHeight;
         const int columns = 8;
         const int rows = static_cast<int>((inventorySlots.size() + columns - 1) / columns);
-        const float slotSize = screen * 0.1f;
+        // With a chest open its slots go above the bag's, so both are smaller.
+        const float slotSize = screen * (storageOpen ? 0.068f : 0.1f);
         const float gap = slotSize * 0.12f;
         const float gridWidth = columns * slotSize + (columns - 1) * gap;
         const float gridHeight = rows * slotSize + (rows - 1) * gap;
         const float panelWidth = gridWidth + slotSize * 1.0f;
         const float panelHeight = gridHeight + slotSize * 2.1f;
+        const int chestRows = static_cast<int>((Tomulo::Storage::ChestSlots + columns - 1) / columns);
+        const float chestGridHeight = chestRows * slotSize + (chestRows - 1) * gap;
+        const float chestPanelHeight = chestGridHeight + slotSize * 1.5f;
+        const float stackGap = slotSize * 0.25f;
         glm::vec3 front = camera->getFront();
         glm::vec3 right = camera->getRight();
         glm::vec3 up = glm::normalize(glm::cross(right, front));
         glm::mat3 facing(right, up, -front);
         const glm::vec3 eye = glm::vec3(0.0f);
-        const glm::vec3 center = eye + front * distance;
+        // The two panels stacked, a little above the middle (the hotbar is below).
+        const float stackTop = (panelHeight + stackGap + chestPanelHeight) * 0.5f + screen * 0.05f;
+        const glm::vec3 chestCenter = eye + front * distance + up * (stackTop - chestPanelHeight * 0.5f);
+        const glm::vec3 center = eye + front * distance + (storageOpen ? up * (stackTop - chestPanelHeight - stackGap - panelHeight * 0.5f) : glm::vec3(0.0f));
         // Something drawn at the plane of the panel, `forward` meters nearer to the camera (scaled to look the same size).
         auto put = [&](uint32_t id, const glm::vec3& point, float forward, float w, float h) {
             Tomulo::GameObject* object = scene->findById(id);
@@ -2741,11 +2878,74 @@ namespace Tomulo {
             }
         }
 
+        // The open chest: its stacks (the server's word) in slots above the bag.
+        std::vector<BagCell> chestCells(storageOpen ? chestSlots.size() : 0);
+        std::vector<glm::vec3> chestSpots(chestCells.size());
+        int hoverChest = -1;
+        if (storageOpen) {
+            size_t next = 0;
+            for (uint8_t kind : storageKinds()) {
+                uint32_t left = storageContents.items(kind);
+                while (left > 0 && next < chestCells.size()) {
+                    BagCell& cell = chestCells[next++];
+                    cell.type = bagCellType(kind);
+                    cell.material = kind;
+                    cell.count = std::min(left, Tomulo::Terrain::StackSize);
+                    left -= cell.count;
+                }
+            }
+            const glm::vec3 chestTop = chestCenter + up * (chestGridHeight * 0.5f - slotSize * 0.5f - slotSize * 0.2f) - right * (gridWidth * 0.5f - slotSize * 0.5f);
+            for (size_t i = 0; i < chestCells.size(); i++) {
+                chestSpots[i] = chestTop + right * (static_cast<float>(i % columns) * (slotSize + gap)) - up * (static_cast<float>(i / columns) * (slotSize + gap));
+                if (inside(mouseOnPanel, chestSpots[i], slotSize)) {
+                    hoverChest = static_cast<int>(i);
+                }
+            }
+        }
+
         // Clicks: left picks a stack up and puts it down (the same material joins, another is swapped), right takes half
         // and puts one down. A stack on the hotbar leaves that slot's tool as the empty hand. The bucket stays a hotbar tool.
+        // With a chest open: a click on a chest stack takes it (right: half), a click on the chest with a stack on the mouse
+        // stores it (right: one), and shift + click on a bag stack stores all of it. The server moves the items; the bag
+        // follows what it says.
         const bool leftClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
         const bool rightClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
-        if ((leftClick || rightClick) && (hoverBag >= 0 || hoverBar >= 0)) {
+        const bool shiftDown = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        bool chestHandled = false;
+        if (storageOpen && net != nullptr && (leftClick || rightClick)) {
+            if (hoverChest >= 0) {
+                chestHandled = true;
+                const BagCell& cell = chestCells[static_cast<size_t>(hoverChest)];
+                if (heldCell.type >= 2) {
+                    if (!Tomulo::Storage::storable(heldCell.material)) {
+                        showMessage("The crafting table can't go in a chest");
+                    } else {
+                        net->sendStorage(Net::StorageRequestMessage::Move, storageId, true, heldCell.material, leftClick ? heldCell.count : 1u);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f);
+                    }
+                } else if (heldCell.type == 1) {
+                    showMessage("Only items go in a chest (the bucket stays on the hotbar)");
+                } else if (cell.type != 0) {
+                    net->sendStorage(Net::StorageRequestMessage::Move, storageId, false, cell.material, leftClick ? cell.count : (cell.count + 1) / 2);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f);
+                }
+            } else if (leftClick && shiftDown && hoverBag >= 0 && heldCell.type == 0) {
+                chestHandled = true;
+                BagCell& cell = bagCells[static_cast<size_t>(hoverBag)];
+                if (cell.type >= 2 && Tomulo::Storage::storable(cell.material)) {
+                    // The stack goes onto the mouse while it is on its way: it is gone when the server has moved it, and
+                    // still there to put back if the chest had no room.
+                    heldCell = cell;
+                    cell = BagCell();
+                    bagDirty = true;
+                    net->sendStorage(Net::StorageRequestMessage::Move, storageId, true, heldCell.material, heldCell.count);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f);
+                } else if (cell.type == 6) {
+                    showMessage("The crafting table can't go in a chest");
+                }
+            }
+        }
+        if (!chestHandled && (leftClick || rightClick) && (hoverBag >= 0 || hoverBar >= 0)) {
             const bool bar = hoverBar >= 0;
             const size_t at = static_cast<size_t>(bar ? hoverBar : hoverBag);
             auto getCell = [&]() {
@@ -2832,6 +3032,15 @@ namespace Tomulo {
                 tooltipText = hovered != nullptr && hovered->type >= 2 ? cellName(*hovered) : hotbarName(static_cast<size_t>(hoverBar));
             } else if (hovered != nullptr) {
                 tooltipText = cellName(*hovered);
+            } else if (hoverChest >= 0 && chestCells[static_cast<size_t>(hoverChest)].type != 0) {
+                const BagCell& cell = chestCells[static_cast<size_t>(hoverChest)];
+                if (cell.type == 2) {
+                    std::ostringstream text;
+                    text << upperCase(Tomulo::Terrain::carriedName(cell.material)) << " " << cell.count;
+                    tooltipText = text.str();
+                } else {
+                    tooltipText = cellName(cell);
+                }
             }
         }
 
@@ -2917,6 +3126,47 @@ namespace Tomulo {
             }
             drawCell(cell, slot.iconId, slot.digitIds, spots[i], 0.0f);
         }
+        if (storageOpen) {
+            put(chestPanelId, chestCenter, -0.004f, panelWidth, chestPanelHeight);
+            for (size_t i = 0; i < chestCells.size(); i++) {
+                const InventorySlotObjects& slot = chestSlots[i];
+                put(slot.frameId, chestSpots[i], -0.002f, slotSize, slotSize);
+                if (Tomulo::GameObject* frame = scene->findById(slot.frameId)) {
+                    frame->material = renderer->getAssets()->loadMaterial(static_cast<int>(i) == hoverChest ? HudSelectedMaterial : HudSlotMaterial);
+                }
+                drawCell(chestCells[i], slot.iconId, slot.digitIds, chestSpots[i], 0.0f);
+            }
+            std::ostringstream chestTitle;
+            const Tomulo::Building::PlacedObject* chest = placed.find(storageId);
+            const Tomulo::Building::Asset* chestAsset = chest != nullptr ? Tomulo::Building::findAsset(chest->asset) : nullptr;
+            chestTitle << upperCase(chestAsset != nullptr ? chestAsset->displayName : std::string("chest")) << "   ";
+            if (storageReceived) {
+                chestTitle << storageContents.slotsUsed() << " / " << Tomulo::Storage::ChestSlots << " SLOTS";
+            } else {
+                chestTitle << "OPENING...";
+            }
+            const std::string titleText = chestTitle.str();
+            const float titleHeight = slotSize * 0.34f;
+            const float titleWidth = titleHeight * 0.75f;
+            for (size_t g = 0; g < chestGlyphIds.size(); g++) {
+                if (g >= titleText.size()) {
+                    show(chestGlyphIds[g], false);
+                    continue;
+                }
+                Tomulo::GameObject* glyph = scene->findById(chestGlyphIds[g]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                const size_t at = HudFontChars.find(titleText[g]);
+                const std::string model = "primitive:glyph_" + std::to_string(at == std::string::npos ? 0 : at);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                const float left = -titleWidth * static_cast<float>(titleText.size()) * 0.5f;
+                put(chestGlyphIds[g], chestCenter + right * (left + titleWidth * (static_cast<float>(g) + 0.5f)) + up * (chestGridHeight * 0.5f + slotSize * 0.38f), 0.002f, titleWidth, titleHeight);
+            }
+        }
         drawCell(heldCell, heldIconId, heldDigitIds, mouseOnPanel, 0.012f);
         // The title and the hint.
         auto line = [&](size_t first, const std::string& text, float y, float height) {
@@ -2943,7 +3193,8 @@ namespace Tomulo {
         std::ostringstream title;
         title << "INVENTORY   " << carrying.slotsUsed() << " / " << Tomulo::Terrain::InventorySlots << " SLOTS";
         line(0, title.str(), gridHeight * 0.5f + slotSize * 0.6f, slotSize * 0.34f);
-        line(64, "LEFT: TAKE OR PUT   RIGHT: HALF OR ONE   I: CLOSE", -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.24f);
+        line(64, storageOpen ? "CLICK CHEST: TAKE OR STORE   SHIFT+CLICK BAG: STORE   E: CLOSE" : "LEFT: TAKE OR PUT   RIGHT: HALF OR ONE   I: CLOSE",
+             -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.24f);
     }
 
 
@@ -3327,6 +3578,48 @@ namespace Tomulo {
         itemKindVisual(kind, model, material);
         // The pictures of tools and animal loot are about 0.36 units tall. Cubes, and the workbench, fill the unit cube.
         size = fillsSlot(model) ? 0.09f : 1.0f / 3.0f;
+    }
+
+    uint32_t Application::chestNear() {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (self == nullptr) {
+            return 0;
+        }
+        uint32_t nearest = 0;
+        float best = Tomulo::Storage::ChestReach;
+        for (const auto& entry : placed.getObjects()) {
+            if (!Tomulo::Storage::isChest(entry.second.asset)) {
+                continue;
+            }
+            const float distance = glm::distance(self->transform.position, entry.second.position);
+            if (distance <= best) {
+                best = distance;
+                nearest = entry.first;
+            }
+        }
+        return nearest;
+    }
+
+    void Application::openChest(uint32_t id) {
+        if (net == nullptr || id == 0) {
+            return;
+        }
+        craftOpen = false;
+        storageOpen = true;
+        storageId = id;
+        storageReceived = false;
+        storageContents = Tomulo::Terrain::Inventory();
+        inventoryOpen = true;
+        net->sendStorage(Net::StorageRequestMessage::Open, id);
+    }
+
+    void Application::closeChest() {
+        if (storageOpen && net != nullptr && storageId != 0) {
+            net->sendStorage(Net::StorageRequestMessage::Close, storageId);
+        }
+        storageOpen = false;
+        storageId = 0;
+        storageReceived = false;
     }
 
     uint32_t Application::tableNear() {

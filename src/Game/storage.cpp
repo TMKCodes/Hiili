@@ -1,0 +1,97 @@
+#include "storage.hpp"
+
+#include <algorithm>
+
+namespace Tomulo {
+    namespace Storage {
+        namespace {
+            using Tomulo::Terrain::Inventory;
+
+            bool validKind(uint8_t kind) {
+                if (kind == 0) {
+                    return false;
+                }
+                return kind < Tomulo::Terrain::lootItem(Tomulo::Terrain::LootKinds) || Tomulo::Terrain::isTool(kind) || Tomulo::Terrain::isWoodPiece(kind);
+            }
+            // The counter of a kind that is not a material (a material is kept in units).
+            uint32_t* counter(Inventory& inventory, uint8_t kind) {
+                if (Tomulo::Terrain::isTool(kind)) {
+                    return &inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))];
+                }
+                if (Tomulo::Terrain::isWoodPiece(kind)) {
+                    return &inventory.built[static_cast<size_t>(kind - Tomulo::Terrain::WoodPieceBase)];
+                }
+                if (kind >= Tomulo::Terrain::lootItem(0) && kind < Tomulo::Terrain::lootItem(Tomulo::Terrain::LootKinds)) {
+                    return &inventory.loot[static_cast<size_t>(kind - Tomulo::Terrain::lootItem(0))];
+                }
+                if (kind >= Tomulo::Terrain::MaterialCount && kind < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) {
+                    return &inventory.woods[static_cast<size_t>(kind - Tomulo::Terrain::MaterialCount)];
+                }
+                return nullptr;
+            }
+            // Moves n items (exactly; the caller checked there are that many). Materials move in units.
+            void shift(Inventory& from, Inventory& to, uint8_t kind, uint32_t n) {
+                if (kind < Tomulo::Terrain::MaterialCount) {
+                    const uint32_t all = from.units[kind];
+                    const uint32_t units = n >= from.items(kind) ? all : std::min(all, n * Tomulo::Terrain::itemUnits(kind));
+                    from.units[kind] -= units;
+                    to.units[kind] += units;
+                    return;
+                }
+                *counter(from, kind) -= n;
+                *counter(to, kind) += n;
+            }
+            bool fits(const Inventory& before, const Inventory& after, uint32_t slots) {
+                const uint32_t used = after.slotsUsed();
+                // A bag already over its limit may still take what joins a stack it has.
+                return used <= slots || used <= before.slotsUsed();
+            }
+        }
+
+        bool isChest(const std::string& assetId) {
+            return assetId.rfind(std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceChest)) + "_", 0) == 0;
+        }
+
+        bool storable(uint8_t kind) {
+            return validKind(kind) && kind != Tomulo::Terrain::TableItem;
+        }
+
+        bool empty(const Inventory& contents) {
+            return contents.slotsUsed() == 0;
+        }
+
+        Outcome move(Inventory& from, Inventory& to, uint32_t toSlots, uint8_t kind, uint32_t items, uint32_t* moved) {
+            if (moved != nullptr) {
+                *moved = 0;
+            }
+            if (!storable(kind)) {
+                return Outcome::NotStorable;
+            }
+            const uint32_t have = std::min(items, from.items(kind));
+            if (have == 0) {
+                return Outcome::Nothing;
+            }
+            // The most that fits: slots only grow with the count, so search for it.
+            uint32_t low = 0, high = have;
+            while (low < high) {
+                const uint32_t mid = low + (high - low + 1) / 2;
+                Inventory tryFrom = from;
+                Inventory tryTo = to;
+                shift(tryFrom, tryTo, kind, mid);
+                if (fits(to, tryTo, toSlots)) {
+                    low = mid;
+                } else {
+                    high = mid - 1;
+                }
+            }
+            if (low == 0) {
+                return Outcome::NoRoom;
+            }
+            shift(from, to, kind, low);
+            if (moved != nullptr) {
+                *moved = low;
+            }
+            return Outcome::Ok;
+        }
+    }
+}

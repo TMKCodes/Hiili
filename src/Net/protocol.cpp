@@ -486,58 +486,99 @@ namespace Tomulo {
             }
             return finish(r) && message.animate <= 1;
         }
-        std::vector<uint8_t> encode(const InventoryMessage& message) {
-            Writer w = begin(MessageType::Inventory);
+        static void writeInventory(Writer& w, const Tomulo::Terrain::Inventory& inventory) {
             uint8_t kinds = 0;
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-                kinds += message.inventory.units[static_cast<size_t>(m)] > 0 ? 1 : 0;
+                kinds += inventory.units[static_cast<size_t>(m)] > 0 ? 1 : 0;
             }
             w.u8(kinds);
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-                if (message.inventory.units[static_cast<size_t>(m)] > 0) {
+                if (inventory.units[static_cast<size_t>(m)] > 0) {
                     w.u8(static_cast<uint8_t>(m));
-                    w.u32(message.inventory.units[static_cast<size_t>(m)]);
+                    w.u32(inventory.units[static_cast<size_t>(m)]);
                 }
             }
-            for (uint32_t pieces : message.inventory.woods) {
+            for (uint32_t pieces : inventory.woods) {
                 w.u32(pieces);
             }
-            for (uint32_t pieces : message.inventory.loot) {
+            for (uint32_t pieces : inventory.loot) {
                 w.u32(pieces);
             }
-            for (uint32_t count : message.inventory.tools) {
+            for (uint32_t count : inventory.tools) {
                 w.u32(count);
             }
-            w.u32(message.inventory.table > 0 ? 1u : 0u);
-            for (uint32_t pieces : message.inventory.built) {
+            w.u32(inventory.table > 0 ? 1u : 0u);
+            for (uint32_t pieces : inventory.built) {
                 w.u32(pieces);
             }
-            return w.data();
         }
-        bool decode(const uint8_t* data, size_t size, InventoryMessage& message) {
-            Reader r(data, size);
-            if (!expect(r, MessageType::Inventory)) return false;
-            message.inventory = Tomulo::Terrain::Inventory();
+        static bool readInventory(Reader& r, Tomulo::Terrain::Inventory& inventory) {
+            inventory = Tomulo::Terrain::Inventory();
             const uint8_t kinds = r.u8();
             for (uint8_t i = 0; i < kinds && r.ok(); i++) {
                 const uint8_t material = r.u8();
                 const uint32_t units = r.u32();
                 if (material == 0 || material >= Tomulo::Terrain::MaterialCount) return false;
-                message.inventory.units[material] = units;
+                inventory.units[material] = units;
             }
-            for (uint32_t& pieces : message.inventory.woods) {
+            for (uint32_t& pieces : inventory.woods) {
                 pieces = r.u32();
             }
-            for (uint32_t& pieces : message.inventory.loot) {
+            for (uint32_t& pieces : inventory.loot) {
                 pieces = r.u32();
             }
-            for (uint32_t& count : message.inventory.tools) {
+            for (uint32_t& count : inventory.tools) {
                 count = r.u32();
             }
-            message.inventory.table = r.u32() > 0 ? 1u : 0u;
-            for (uint32_t& pieces : message.inventory.built) {
+            inventory.table = r.u32() > 0 ? 1u : 0u;
+            for (uint32_t& pieces : inventory.built) {
                 pieces = r.u32();
             }
+            return true;
+        }
+        std::vector<uint8_t> encode(const InventoryMessage& message) {
+            Writer w = begin(MessageType::Inventory);
+            writeInventory(w, message.inventory);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, InventoryMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Inventory)) return false;
+            if (!readInventory(r, message.inventory)) return false;
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const StorageRequestMessage& message) {
+            Writer w = begin(MessageType::StorageRequest);
+            w.u8(message.action);
+            w.u32(message.chest);
+            w.u8(message.toChest ? 1 : 0);
+            w.u8(message.kind);
+            w.u32(message.items);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, StorageRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::StorageRequest)) return false;
+            message.action = r.u8();
+            message.chest = r.u32();
+            const uint8_t toChest = r.u8();
+            message.kind = r.u8();
+            message.items = r.u32();
+            if (message.action < StorageRequestMessage::Open || message.action > StorageRequestMessage::Move || toChest > 1) return false;
+            message.toChest = toChest == 1;
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const StorageMessage& message) {
+            Writer w = begin(MessageType::Storage);
+            w.u32(message.chest);
+            writeInventory(w, message.contents);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, StorageMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Storage)) return false;
+            message.chest = r.u32();
+            if (!readInventory(r, message.contents)) return false;
             return finish(r);
         }
 
