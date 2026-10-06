@@ -1,0 +1,573 @@
+#include "application.hpp"
+#include "Audio/audio.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace Tomulo {
+namespace {
+
+const std::string WalletFontChars =
+    " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~"
+    "\xC5\xC4\xD6\xE5\xE4\xF6";
+const char* Bech32Chars = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+
+std::string walletUpper(std::string text) {
+    for (char& c : text) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+glm::vec3 walletEuler(const glm::mat3& m) {
+    const float pitch = std::asin(std::clamp(-m[2][1], -1.0f, 1.0f));
+    const float yaw = std::atan2(m[2][0], m[2][2]);
+    const float roll = std::atan2(m[0][1], m[1][1]);
+    return glm::degrees(glm::vec3(pitch, yaw, roll));
+}
+
+void wipeSecret(std::string& text) {
+    if (!text.empty()) {
+        volatile char* bytes = &text[0];
+        for (size_t i = 0; i < text.size(); i++) bytes[i] = 0;
+    }
+    text.clear();
+}
+
+std::string clipStatus(std::string text) {
+    for (char& c : text) {
+        if (c == '\n' || c == '\r') c = ' ';
+    }
+    if (text.size() > 70) text.resize(70);
+    return text;
+}
+
+// Page 2 is the wallet home, 3 the new password, 4 the new phrase, 5 import, 6 send.
+bool allowWalletChar(int page, int field, char c, const std::string& text) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (page == 6 && field == 1) {
+        if (text.size() >= 20) return false;
+        if (c >= '0' && c <= '9') return text.find_first_of("aAlL") == std::string::npos;
+        if (c == '.' && text.find('.') == std::string::npos && text.find_first_of("aAlL") == std::string::npos) return true;
+        const char lower = static_cast<char>(std::tolower(u));
+        if (lower == 'a' || lower == 'l') {
+            std::string next;
+            for (char ch : text) next.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+            next.push_back(lower);
+            return next == "a" || next == "al" || next == "all";
+        }
+        return false;
+    }
+    if (page == 6 && field == 0) {
+        if (text.size() >= 90) return false;
+        if (c == ':') return true;
+        return std::strchr(Bech32Chars, static_cast<char>(std::tolower(u))) != nullptr;
+    }
+    if (page == 5 && field == 0) {
+        return (std::isalpha(u) || c == ' ') && text.size() < 400;
+    }
+    return u >= 32 && u < 127 && text.size() < 64;
+}
+
+std::vector<std::string> phraseLines(const std::string& phrase) {
+    std::vector<std::string> words;
+    std::string word;
+    for (char c : phrase) {
+        if (c == ' ') {
+            if (!word.empty()) {
+                words.push_back(word);
+                word.clear();
+            }
+        } else {
+            word.push_back(c);
+        }
+    }
+    if (!word.empty()) words.push_back(word);
+    std::vector<std::string> lines;
+    for (size_t i = 0; i < words.size(); i += 4) {
+        std::string line;
+        for (size_t j = i; j < words.size() && j < i + 4; j++) {
+            if (!line.empty()) line.push_back(' ');
+            line += words[j];
+        }
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+std::vector<std::string> wrapTail(const std::string& text, size_t width, size_t maxLines) {
+    std::vector<std::string> lines;
+    if (text.empty()) {
+        lines.emplace_back();
+        return lines;
+    }
+    for (size_t i = 0; i < text.size(); i += width) lines.push_back(text.substr(i, width));
+    if (lines.size() > maxLines) lines.erase(lines.begin(), lines.end() - static_cast<std::ptrdiff_t>(maxLines));
+    return lines;
+}
+
+void splitHalf(const std::string& text, std::string& first, std::string& second) {
+    if (text.size() <= 36) {
+        first = text;
+        second.clear();
+        return;
+    }
+    const size_t mid = text.size() / 2;
+    first = text.substr(0, mid);
+    second = text.substr(mid);
+}
+
+} // namespace
+
+void Application::wipeWalletEntry() {
+    wipeSecret(walletPassword);
+    wipeSecret(walletPassword2);
+    wipeSecret(walletWords);
+}
+
+void Application::noteWallet(const std::string& text, bool error, bool toast) {
+    walletStatus = clipStatus(text);
+    walletStatusError = error;
+    if (toast && !walletStatus.empty()) showMessage(walletStatus);
+}
+
+void Application::walletTick() {
+    const double now = glfwGetTime();
+    const HtnWallet::Event event = htnWallet.tick();
+    if (event == HtnWallet::Failed) {
+        noteWallet(htnWallet.status().empty() ? "the wallet could not finish" : htnWallet.status(), true, !walletQuietRefresh);
+        walletQuietRefresh = false;
+        walletNextRefresh = now + 20.0;
+    } else if (event == HtnWallet::Saved) {
+        wipeWalletEntry();
+        menuPage = 2;
+        walletField = 0;
+        walletStatus = "saved on this computer";
+        walletStatusError = false;
+        walletQuietRefresh = false;
+        showMessage("Wallet saved on this computer");
+        if (htnWallet.startRefresh().empty()) walletNextRefresh = now + 15.0;
+    } else if (event == HtnWallet::Unlocked) {
+        wipeWalletEntry();
+        menuPage = 2;
+        walletField = 0;
+        walletStatus = "unlocked";
+        walletStatusError = false;
+        walletQuietRefresh = false;
+        showMessage("Wallet unlocked");
+        if (htnWallet.startRefresh().empty()) walletNextRefresh = now + 15.0;
+    } else if (event == HtnWallet::Refreshed) {
+        walletQuietRefresh = false;
+        if (walletStatusError) {
+            walletStatus.clear();
+            walletStatusError = false;
+        }
+        walletNextRefresh = now + 15.0;
+    } else if (event == HtnWallet::Sent) {
+        walletAmount.clear();
+        walletStatus = "sent";
+        if (!htnWallet.txid().empty()) {
+            std::string id = htnWallet.txid();
+            if (id.size() > 18) id.resize(18);
+            walletStatus = "sent " + id;
+        }
+        walletStatusError = false;
+        walletQuietRefresh = false;
+        showMessage("HTN sent");
+        if (htnWallet.startRefresh().empty()) {
+            walletQuietRefresh = true;
+            walletNextRefresh = now + 15.0;
+        }
+    }
+    if (htnWallet.unlocked() && !htnWallet.busy() && now >= walletNextRefresh) {
+        if (htnWallet.startRefresh().empty()) {
+            walletQuietRefresh = true;
+            walletNextRefresh = now + 15.0;
+        } else {
+            walletNextRefresh = now + 5.0;
+        }
+    }
+}
+
+void Application::updateWalletMenu() {
+    auto show = [&](uint32_t id, bool on) {
+        if (Tomulo::GameObject* object = scene->findById(id)) object->visible = on;
+    };
+    // Typed keys belong to the wallet fields. Pages 0 and 1 discard them instead.
+    const std::string typed = cameraController->takeTypedText();
+
+    const float distance = 0.15f;
+    const float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+    const glm::vec3 front = camera->getFront();
+    const glm::vec3 right = camera->getRight();
+    const glm::vec3 up = glm::normalize(glm::cross(right, front));
+    const glm::mat3 facing(right, up, -front);
+    const glm::vec3 eye = glm::vec3(0.0f);
+    auto put = [&](uint32_t id, float x, float y, float w, float h, float forward) {
+        Tomulo::GameObject* object = scene->findById(id);
+        if (object == nullptr) return;
+        const glm::vec3 point = eye + front * distance + right * (x * halfHeight) + up * (y * halfHeight);
+        const float closer = (distance - forward) / distance;
+        object->transform = Tomulo::Transform(eye + (point - eye) * closer, walletEuler(facing), glm::vec3(w * halfHeight * closer, h * halfHeight * closer, 1.0f));
+        object->snap();
+        object->visible = true;
+    };
+
+    int windowWidth = 0, windowHeight = 0;
+    glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+    double mouseX = 0.0, mouseY = 0.0;
+    glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+    const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+    const float pointerX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) * aspect : 0.0f;
+    const float pointerY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+    const bool clicked = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+
+    size_t quads = 0, glyphs = 0;
+    auto over = [&](float x, float y, float w, float h) {
+        return std::fabs(pointerX - x) <= w * 0.5f && std::fabs(pointerY - y) <= h * 0.5f;
+    };
+    auto quad = [&](float x, float y, float w, float h, const char* material) {
+        if (quads >= menuQuadIds.size()) return;
+        const uint32_t id = menuQuadIds[quads++];
+        if (Tomulo::GameObject* object = scene->findById(id)) {
+            if (object->materialName != material) {
+                object->materialName = material;
+                object->material = renderer->getAssets()->loadMaterial(material);
+            }
+        }
+        put(id, x, y, w, h, -0.01f);
+    };
+    auto button = [&](float x, float y, float w, float h, const std::string& text, float textHeight) {
+        const bool hot = over(x, y, w, h);
+        quad(x, y, w, h, hot ? "textures/ui_button_hot.png" : "textures/ui_button.png");
+        const std::string line = walletUpper(text);
+        const float glyphWidth = textHeight * 0.75f;
+        for (size_t g = 0; g < line.size() && glyphs < menuGlyphIds.size(); g++) {
+            const uint32_t id = menuGlyphIds[glyphs++];
+            if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                const size_t cell = WalletFontChars.find(line[g]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+            }
+            put(id, x + glyphWidth * (static_cast<float>(g) + 0.5f - static_cast<float>(line.size()) * 0.5f), y, glyphWidth, textHeight, 0.01f);
+        }
+        return hot && clicked;
+    };
+    auto label = [&](float x, float y, float textHeight, const std::string& text, bool centered) {
+        const std::string line = walletUpper(text);
+        const float glyphWidth = textHeight * 0.75f;
+        for (size_t g = 0; g < line.size() && glyphs < menuGlyphIds.size(); g++) {
+            const uint32_t id = menuGlyphIds[glyphs++];
+            if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                const size_t cell = WalletFontChars.find(line[g]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+            }
+            const float left = centered ? -glyphWidth * static_cast<float>(line.size()) * 0.5f : 0.0f;
+            put(id, x + left + glyphWidth * (static_cast<float>(g) + 0.5f), y, glyphWidth, textHeight, 0.01f);
+        }
+    };
+
+    std::string* field = nullptr;
+    if (menuPage == 2 && htnWallet.fileExists() && !htnWallet.unlocked()) field = &walletPassword;
+    else if (menuPage == 3) field = walletField == 0 ? &walletPassword : &walletPassword2;
+    else if (menuPage == 5) field = walletField == 0 ? &walletWords : &walletPassword;
+    else if (menuPage == 6) field = walletField == 0 ? &walletTo : &walletAmount;
+
+    if (field != nullptr) {
+        for (char c : typed) {
+            if (!allowWalletChar(menuPage, walletField, c, *field)) continue;
+            if (menuPage == 6 && walletField == 0) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            field->push_back(c);
+        }
+    }
+    const double now = glfwGetTime();
+    if (field != nullptr && cameraController->keyDown(GLFW_KEY_BACKSPACE)) {
+        if (walletBackspaceHeld == 0.0) {
+            walletBackspaceHeld = now;
+            walletBackspaceNext = now + 0.4;
+            if (!field->empty()) field->pop_back();
+        } else if (now >= walletBackspaceNext) {
+            walletBackspaceNext = now + 0.04;
+            if (!field->empty()) field->pop_back();
+        }
+    } else {
+        walletBackspaceHeld = 0.0;
+    }
+
+    auto focusField = [&](int index, float x, float y, float w, float h) {
+        quad(x, y, w, h, walletField == index ? "textures/ui_field_focus.png" : "textures/ui_field.png");
+        if (clicked && over(x, y, w, h)) walletField = index;
+        return clicked && over(x, y, w, h);
+    };
+    auto pasteInto = [&](std::string& dest) {
+        const char* clip = glfwGetClipboardString(renderer->getWindow());
+        if (clip == nullptr || clip[0] == '\0') {
+            noteWallet("the clipboard is empty", true, false);
+            return;
+        }
+        for (const char* p = clip; *p != '\0'; p++) {
+            char c = *p;
+            if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+            if (!allowWalletChar(menuPage, walletField, c, dest)) continue;
+            if (menuPage == 6 && walletField == 0) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            dest.push_back(c);
+        }
+    };
+
+    auto beginSave = [&](const std::string& words) {
+        if (htnWallet.busy()) {
+            walletStatus = "still working";
+            return;
+        }
+        if (menuPage == 3 && walletPassword != walletPassword2) {
+            noteWallet("the passwords do not match", true, true);
+            return;
+        }
+        std::string phrase = words;
+        const std::string err = htnWallet.startSave(phrase, walletPassword);
+        wipeSecret(phrase);
+        if (!err.empty()) noteWallet(err, true, true);
+        else {
+            walletStatus = "checking password";
+            walletStatusError = false;
+        }
+    };
+    auto beginUnlock = [&]() {
+        if (htnWallet.busy()) {
+            walletStatus = "still working";
+            return;
+        }
+        const std::string err = htnWallet.startUnlock(walletPassword);
+        if (!err.empty()) noteWallet(err, true, true);
+        else {
+            walletStatus = "checking password";
+            walletStatusError = false;
+        }
+    };
+    auto beginSend = [&](bool everything) {
+        if (everything) walletAmount = "all";
+        if (htnWallet.busy()) {
+            noteWallet("still working", true, true);
+            return;
+        }
+        const std::string err = htnWallet.send(walletTo, walletAmount);
+        if (!err.empty()) noteWallet(err, true, true);
+        else {
+            walletStatus = "sending";
+            walletStatusError = false;
+        }
+    };
+
+    bool mouseActed = false;
+    put(menuPanelId, 0.0f, 0.0f, 1.7f, 1.7f, -0.02f);
+
+    if (menuPage == 4) {
+        label(0.0f, 0.72f, 0.055f, "WRITE THESE 24 WORDS DOWN", true);
+        label(0.0f, 0.62f, 0.03f, "THEY OPEN THE WALLET. THIS SCREEN SHOWS THEM ONCE.", true);
+        const std::vector<std::string> lines = phraseLines(htnWallet.mnemonic());
+        for (size_t i = 0; i < lines.size() && i < 6; i++) {
+            label(0.0f, 0.46f - 0.11f * static_cast<float>(i), 0.04f, lines[i], true);
+        }
+        if (button(0.0f, -0.32f, 0.7f, 0.1f, "NEXT", 0.05f)) {
+            mouseActed = true;
+            menuPage = 3;
+            walletField = 0;
+            walletStatus = "choose a password of at least 8 characters";
+            walletStatusError = false;
+        }
+        label(0.0f, -0.58f, 0.028f, "ESC: BACK, AND THE PHRASE IS DISCARDED", true);
+    } else if (menuPage == 3) {
+        label(0.0f, 0.68f, 0.06f, "CHOOSE A PASSWORD", true);
+        label(0.0f, 0.52f, 0.03f, "IT STAYS ON THIS COMPUTER WITH THE PHRASE", true);
+        label(-0.62f, 0.32f, 0.035f, "PASSWORD", false);
+        if (focusField(0, 0.15f, 0.32f, 0.95f, 0.09f)) mouseActed = true;
+        label(0.15f, 0.32f, 0.04f, std::string(std::min(walletPassword.size(), size_t{28}), '*'), true);
+        label(-0.62f, 0.12f, 0.035f, "CONFIRM", false);
+        if (focusField(1, 0.15f, 0.12f, 0.95f, 0.09f)) mouseActed = true;
+        label(0.15f, 0.12f, 0.04f, std::string(std::min(walletPassword2.size(), size_t{28}), '*'), true);
+        if (button(0.0f, -0.16f, 0.7f, 0.1f, "SAVE", 0.05f)) {
+            mouseActed = true;
+            beginSave(htnWallet.mnemonic());
+        }
+        if (button(0.0f, -0.34f, 0.7f, 0.1f, "BACK", 0.05f)) {
+            mouseActed = true;
+            menuPage = htnWallet.mnemonic().empty() ? 2 : 4;
+        }
+        label(0.0f, -0.58f, 0.028f, "ESC: BACK TO THE WORDS", true);
+    } else if (menuPage == 5) {
+        label(0.0f, 0.72f, 0.06f, "IMPORT A PHRASE", true);
+        label(-0.72f, 0.56f, 0.032f, "24 WORDS", false);
+        if (focusField(0, 0.0f, 0.28f, 1.45f, 0.42f)) mouseActed = true;
+        const std::vector<std::string> lines = wrapTail(walletWords, 36, 5);
+        for (size_t i = 0; i < lines.size(); i++) {
+            label(0.0f, 0.42f - 0.07f * static_cast<float>(i), 0.032f, lines[i], true);
+        }
+        if (button(0.55f, 0.56f, 0.4f, 0.08f, "PASTE", 0.04f)) {
+            mouseActed = true;
+            walletField = 0;
+            pasteInto(walletWords);
+        }
+        label(-0.72f, -0.02f, 0.032f, "PASSWORD", false);
+        if (focusField(1, 0.15f, -0.02f, 0.95f, 0.09f)) mouseActed = true;
+        label(0.15f, -0.02f, 0.04f, std::string(std::min(walletPassword.size(), size_t{28}), '*'), true);
+        if (button(0.0f, -0.24f, 0.7f, 0.1f, "IMPORT", 0.05f)) {
+            mouseActed = true;
+            beginSave(walletWords);
+        }
+        if (button(0.0f, -0.42f, 0.7f, 0.1f, "BACK", 0.05f)) {
+            mouseActed = true;
+            wipeWalletEntry();
+            menuPage = 2;
+        }
+        label(0.0f, -0.62f, 0.028f, "ESC: BACK", true);
+    } else if (menuPage == 6) {
+        label(0.0f, 0.72f, 0.06f, "SEND HTN", true);
+        const std::string balance = htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() : "BALANCE ...";
+        label(0.0f, 0.58f, 0.04f, balance, true);
+        label(-0.72f, 0.42f, 0.032f, "TO", false);
+        if (focusField(0, 0.0f, 0.24f, 1.45f, 0.2f)) mouseActed = true;
+        std::string first, second;
+        splitHalf(walletTo, first, second);
+        label(0.0f, 0.28f, 0.03f, first, true);
+        label(0.0f, 0.20f, 0.03f, second, true);
+        if (button(0.0f, 0.06f, 0.45f, 0.08f, "PASTE", 0.04f)) {
+            mouseActed = true;
+            walletField = 0;
+            pasteInto(walletTo);
+        }
+        label(-0.72f, -0.10f, 0.032f, "AMOUNT", false);
+        if (focusField(1, 0.15f, -0.10f, 0.7f, 0.09f)) mouseActed = true;
+        label(0.15f, -0.10f, 0.04f, walletAmount, true);
+        if (button(-0.38f, -0.30f, 0.6f, 0.1f, "SEND", 0.05f)) {
+            mouseActed = true;
+            beginSend(false);
+        }
+        if (button(0.38f, -0.30f, 0.6f, 0.1f, "SEND ALL", 0.045f)) {
+            mouseActed = true;
+            beginSend(true);
+        }
+        if (button(0.0f, -0.46f, 0.5f, 0.09f, "BACK", 0.045f)) {
+            mouseActed = true;
+            menuPage = 2;
+        }
+        label(0.0f, -0.64f, 0.028f, "ESC: BACK", true);
+    } else {
+        label(0.0f, 0.72f, 0.06f, "HOOSAT WALLET", true);
+        label(0.0f, 0.60f, 0.028f, "KEYS STAY ON THIS COMPUTER", true);
+        label(0.0f, 0.54f, 0.028f, "THE GAME NEVER HOLDS THE COINS", true);
+        if (htnWallet.unlocked()) {
+            const std::string balance = htnWallet.balanceKnown() ? htnWallet.balanceText() + " HTN" : "HTN ...";
+            label(0.0f, 0.38f, 0.07f, balance, true);
+            std::string first, second;
+            splitHalf(htnWallet.address(), first, second);
+            label(0.0f, 0.22f, 0.03f, first, true);
+            label(0.0f, 0.14f, 0.03f, second, true);
+            if (button(-0.38f, -0.02f, 0.55f, 0.09f, "COPY", 0.045f)) {
+                mouseActed = true;
+                if (!htnWallet.address().empty()) {
+                    glfwSetClipboardString(renderer->getWindow(), htnWallet.address().c_str());
+                    walletStatus = "address copied";
+                    walletStatusError = false;
+                }
+            }
+            if (button(0.38f, -0.02f, 0.55f, 0.09f, "SEND", 0.045f)) {
+                mouseActed = true;
+                menuPage = 6;
+                walletField = 0;
+            }
+            if (button(-0.38f, -0.18f, 0.55f, 0.09f, "REFRESH", 0.04f)) {
+                mouseActed = true;
+                const std::string err = htnWallet.startRefresh();
+                if (!err.empty()) noteWallet(err, true, true);
+                else {
+                    walletQuietRefresh = false;
+                    walletStatus = "checking the balance";
+                    walletStatusError = false;
+                    walletNextRefresh = now + 15.0;
+                }
+            }
+            if (button(0.38f, -0.18f, 0.55f, 0.09f, "LOCK", 0.045f)) {
+                mouseActed = true;
+                if (htnWallet.busy()) walletStatus = "still working";
+                else {
+                    htnWallet.lock();
+                    wipeWalletEntry();
+                    walletField = 0;
+                    walletStatus = "locked";
+                    walletStatusError = false;
+                }
+            }
+        } else if (htnWallet.fileExists()) {
+            label(0.0f, 0.34f, 0.04f, "PASSWORD", true);
+            if (focusField(0, 0.0f, 0.18f, 1.1f, 0.1f)) mouseActed = true;
+            label(0.0f, 0.18f, 0.045f, std::string(std::min(walletPassword.size(), size_t{32}), '*'), true);
+            if (button(0.0f, -0.02f, 0.7f, 0.1f, "UNLOCK", 0.05f)) {
+                mouseActed = true;
+                beginUnlock();
+            }
+        } else {
+            if (button(0.0f, 0.22f, 0.9f, 0.11f, "CREATE WALLET", 0.05f)) {
+                mouseActed = true;
+                std::string made = htnWallet.makeMnemonic();
+                if (made.empty()) noteWallet(htnWallet.status().empty() ? "could not make a phrase" : htnWallet.status(), true, true);
+                else {
+                    wipeSecret(made);
+                    wipeWalletEntry();
+                    menuPage = 4;
+                    walletField = 0;
+                    walletStatus = "write the words down";
+                    walletStatusError = false;
+                }
+            }
+            if (button(0.0f, 0.04f, 0.9f, 0.11f, "IMPORT PHRASE", 0.05f)) {
+                mouseActed = true;
+                wipeWalletEntry();
+                menuPage = 5;
+                walletField = 0;
+                walletStatus.clear();
+                walletStatusError = false;
+            }
+        }
+        if (button(0.0f, -0.38f, 0.6f, 0.09f, "BACK", 0.045f)) {
+            mouseActed = true;
+            wipeWalletEntry();
+            menuPage = 0;
+        }
+        label(0.0f, -0.58f, 0.028f, "ESC: BACK TO THE MENU", true);
+    }
+    if (!walletStatus.empty()) label(0.0f, -0.70f, 0.026f, walletStatus, true);
+
+    const bool twoFields = menuPage == 3 || menuPage == 5 || menuPage == 6;
+    const bool enter = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
+    const bool tab = cameraController->keyPressed(GLFW_KEY_TAB);
+    if (!mouseActed && tab && twoFields) walletField = walletField == 0 ? 1 : 0;
+    if (!mouseActed && enter) {
+        if (menuPage == 4) {
+            menuPage = 3;
+            walletField = 0;
+            walletStatus = "choose a password of at least 8 characters";
+            walletStatusError = false;
+        } else if (menuPage == 3) beginSave(htnWallet.mnemonic());
+        else if (menuPage == 5) beginSave(walletWords);
+        else if (menuPage == 6) beginSend(false);
+        else if (menuPage == 2 && htnWallet.fileExists() && !htnWallet.unlocked()) beginUnlock();
+    }
+    if (mouseActed) Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+
+    for (size_t i = quads; i < menuQuadIds.size(); i++) show(menuQuadIds[i], false);
+    for (size_t i = glyphs; i < menuGlyphIds.size(); i++) show(menuGlyphIds[i], false);
+}
+
+} // namespace Tomulo
