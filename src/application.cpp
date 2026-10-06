@@ -1227,6 +1227,36 @@ namespace Tomulo {
         }
         // Read the inputs every frame, so nothing pressed earlier counts later.
         bool leftPressed = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+        // A click on a hotbar slot selects it (and is not a dig).
+        bool overHotbar = false;
+        if (!cameraController->isLooking() && !hudSlotCenters.empty()) {
+            int windowWidth = 0, windowHeight = 0;
+            glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+            double mouseX = 0.0, mouseY = 0.0;
+            glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+            if (windowWidth > 0 && windowHeight > 0) {
+                const float half = hudDistance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+                const float u = static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) * half * static_cast<float>(windowWidth) / static_cast<float>(windowHeight);
+                const float v = static_cast<float>(1.0 - mouseY / windowHeight * 2.0) * half;
+                const glm::vec3 right = camera->getRight();
+                const glm::vec3 up = glm::normalize(glm::cross(right, camera->getFront()));
+                const glm::vec3 point = camera->getPosition() + camera->getFront() * hudDistance + right * u + up * v;
+                for (size_t i = 0; i < hudSlotCenters.size(); i++) {
+                    const glm::vec3 d = point - hudSlotCenters[i];
+                    if (std::fabs(glm::dot(d, right)) <= hudSlotSize * 0.5f && std::fabs(glm::dot(d, up)) <= hudSlotSize * 0.5f) {
+                        overHotbar = true;
+                        if (leftPressed && hotbar.select(i)) {
+                            updateTitle();
+                            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (overHotbar) {
+            leftPressed = false;
+        }
         double clickX = 0.0, clickY = 0.0;
         bool rightClicked = cameraController->takeLookClick(clickX, clickY);
         bool removeKey = cameraController->keyPressed(GLFW_KEY_X);
@@ -1302,7 +1332,7 @@ namespace Tomulo {
         // click while the tool is still busy is done as soon as it's ready. Refused tries wait
         // too, so they don't repeat every frame.
         double now = glfwGetTime();
-        bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT);
+        bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
         // With a stack selected the left button puts a small mound down, the right button dumps a pile.
         double stillX = 0.0, stillY = 0.0;
         bool dumpHeld = placing && cameraController->lookHeldStill(stillX, stillY);
