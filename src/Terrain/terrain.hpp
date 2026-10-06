@@ -57,14 +57,13 @@ namespace Tomulo {
 
         // ---- Digging tuning: every gameplay number for digging in one place. Shared, so the
         // server enforces exactly what the client predicts. ----
-        // The inventory has InventorySlots slots, each holding one kind of item up to StackSize of it (units of material, 255 of
-        // them are one voxel, 125 liters; pieces of wood). A player carries at most that much.
+        // The inventory has InventorySlots slots, each holding one kind of item up to StackSize of them. One dig, scoop or
+        // pickaxe hit gives one item: an item is as much as one action takes (itemFill below); pieces of wood are items too.
         constexpr uint32_t InventorySlots = 40;
-        constexpr uint32_t WoodStackSize = 256;
-        // Carried material is counted in items, ItemsPerFill of them to one unit of fill (so 255 fill units, one voxel,
-        // are 3060 items, 125 liters): a stack of 252 items is 21 fill units, about 10 liters.
+        // Carried material is measured in finer units (Inventory::units), ItemsPerFill of them to one unit of fill (255 fill
+        // units are one voxel, 125 liters), so that a part used item is exact.
         constexpr uint32_t ItemsPerFill = 12;
-        constexpr uint32_t StackSize = 21 * ItemsPerFill;
+        constexpr uint32_t StackSize = 256;
         constexpr uint32_t CarryCapacity = InventorySlots * StackSize;
         // How far from the eyes a player can dig or place, in meters.
         constexpr float Reach = 5.5f;
@@ -169,17 +168,23 @@ namespace Tomulo {
             uint32_t column = 0;
             uint32_t depth = 0;
         };
-        // Material a player carries, in units (255 = one voxel = 125 liters). Index = Material.
+        // Fill units in one item of a material: what one action takes (soil and clay a shovel hit, stone a pickaxe hit, water
+        // a bucket), and the same in Inventory::units.
+        uint32_t itemFill(uint8_t material);
+        uint32_t itemUnits(uint8_t material);
+        // Material a player carries, in units of 1/ItemsPerFill fill (itemUnits make one item). Index = Material.
         struct Inventory {
             std::array<uint32_t, MaterialCount> units{};
+            // Whole and part items of a material (a part item counts as one), or the wood (material = MaterialCount).
+            uint32_t items(uint8_t material) const;
             // Pieces of wood from chopping trees (not material: it does not count for total(), the bag).
             uint32_t wood = 0;
             uint32_t total() const;
             // Slots taken: every kind of item (the materials and the wood) in stacks of StackSize, the last one part full.
             uint32_t slotsUsed() const;
             uint32_t freeSlots() const;
-            // How much more of a material (or of wood, material = MaterialCount) fits: free slots, and the room left in its
-            // last stack.
+            // How much more of a material (in units, or of wood in pieces, material = MaterialCount) fits: free slots, and the
+            // room left in its last stack and item.
             uint32_t roomFor(uint8_t material) const;
             // How much more a dig can take, whatever it is (free slots, and the most room in a part full stack).
             uint32_t roomAny() const;
@@ -361,9 +366,9 @@ namespace Tomulo {
                 uint8_t materialAt(const glm::vec3& point, const glm::vec3& normal) const;
 
                 // Digs with a tool at a ray hit: takes fill from the voxels in the tool's sphere that
-                // the tool can work, at most capacityLeft units in total. Applies the change and
+                // the tool can work, one item of each material at most and what fits the inventory. Applies the change and
                 // returns false if nothing could be dug.
-                bool dig(Tool tool, const glm::vec3& point, const glm::vec3& normal, uint32_t capacityLeft, Edit& edit);
+                bool dig(Tool tool, const glm::vec3& point, const glm::vec3& normal, const Inventory& carrying, Edit& edit);
                 // Places up to `available` units of a material at a ray hit, into empty voxels or ones
                 // of the same material (water is poured onto the columns there). Returns false if nothing could be placed.
                 bool place(uint8_t material, float radius, const glm::vec3& point, const glm::vec3& normal, uint32_t available, Edit& edit);

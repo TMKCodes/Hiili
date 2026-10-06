@@ -338,7 +338,7 @@ namespace Tomulo {
                     std::getline(in, name);
                     size_t start = name.find_first_not_of(" \t");
                     name = start == std::string::npos ? std::string() : name.substr(start);
-                    if (in.fail() || name.empty() || inventory.slotsUsed() > Tomulo::Terrain::InventorySlots) {
+                    if (in.fail() || name.empty()) {
                         if (warnings != nullptr) {
                             warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad inventory");
                         }

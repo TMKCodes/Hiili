@@ -419,14 +419,25 @@ namespace Tomulo {
             uint32_t stacksOf(uint32_t count) {
                 return (count + StackSize - 1) / StackSize;
             }
-            uint32_t woodStacksOf(uint32_t count) {
-                return (count + WoodStackSize - 1) / WoodStackSize;
+        }
+        uint32_t itemFill(uint8_t material) {
+            switch (material) {
+                // A shovel hit (about 217 liters), a pickaxe hit in rock (about 1490), a bucket (20).
+                case Rock: return 3040;
+                case Water: return 41;
+                default: return 440;
             }
         }
+        uint32_t itemUnits(uint8_t material) {
+            return itemFill(material) * ItemsPerFill;
+        }
+        uint32_t Inventory::items(uint8_t material) const {
+            return material < MaterialCount ? (units[material] + itemUnits(material) - 1) / itemUnits(material) : wood;
+        }
         uint32_t Inventory::slotsUsed() const {
-            uint32_t slots = woodStacksOf(wood);
-            for (uint32_t value : units) {
-                slots += stacksOf(value);
+            uint32_t slots = stacksOf(wood);
+            for (uint8_t m = 1; m < MaterialCount; m++) {
+                slots += stacksOf(items(m));
             }
             return slots;
         }
@@ -435,17 +446,21 @@ namespace Tomulo {
             return used < InventorySlots ? InventorySlots - used : 0;
         }
         uint32_t Inventory::roomFor(uint8_t material) const {
-            const uint32_t size = material < MaterialCount ? StackSize : WoodStackSize;
-            const uint32_t count = material < MaterialCount ? units[material] : wood;
-            const uint32_t slack = count % size == 0 ? 0 : size - count % size;
-            return freeSlots() * size + slack;
+            const uint32_t count = items(material);
+            const uint32_t slack = count % StackSize == 0 ? 0 : StackSize - count % StackSize;
+            const uint32_t room = freeSlots() * StackSize + slack;
+            if (material >= MaterialCount) {
+                return room;
+            }
+            // In units: the whole items that fit, and what is left of the part item.
+            return (count + room) * itemUnits(material) - units[material];
         }
         uint32_t Inventory::roomAny() const {
-            uint32_t slack = 0;
-            for (uint32_t value : units) {
-                slack = std::max(slack, value % StackSize == 0 ? 0u : StackSize - value % StackSize);
+            uint32_t most = 0;
+            for (uint8_t m = 1; m < MaterialCount; m++) {
+                most = std::max(most, roomFor(m));
             }
-            return freeSlots() * StackSize + slack;
+            return most;
         }
 
         const char* materialName(uint8_t material) {
@@ -1748,7 +1763,7 @@ namespace Tomulo {
             return static_cast<uint32_t>(taken / WaterFine);
         }
 
-        bool Field::dig(Tool tool, const glm::vec3& point, const glm::vec3& surfaceNormal, uint32_t capacityLeft, Edit& edit) {
+        bool Field::dig(Tool tool, const glm::vec3& point, const glm::vec3& surfaceNormal, const Inventory& carrying, Edit& edit) {
             edit.clear();
             edit.kind = EditKind::Dig;
             if (!validVector(point) || !validVector(surfaceNormal)) {
@@ -1757,39 +1772,44 @@ namespace Tomulo {
             float radius = toolRadius(tool);
             glm::vec3 center = point - surfaceNormal * (radius * 0.4f);
             edit.center = center;
-            // (The capacity is in items, the digging is in units of fill.)
-            capacityLeft /= ItemsPerFill;
+            // One action gives at most one item of a material, and only as much as fits in the inventory (in units of fill).
+            uint32_t room[MaterialCount];
+            for (uint8_t m = 0; m < MaterialCount; m++) {
+                room[m] = m == Air ? 0 : std::min(carrying.roomFor(m) / ItemsPerFill, itemFill(m));
+            }
+            uint32_t takenBy[MaterialCount] = {};
             const int32_t perFill = static_cast<int32_t>(ItemsPerFill);
-            uint32_t taken = 0;
-            // A lake never runs dry: the bucket at its surface takes a few voxels of water.
+            // A lake never runs dry: the bucket at its surface takes a bucket of water.
             bool scooped = false;
             // The bucket takes only water (at the surface it is aimed at), never the ground.
             const float surfaceTop = waterTopAt(point.x, point.y - 0.05f, point.z);
             const bool waterOnly = tool == Tool::Bucket;
             if (waterOnly && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - lakeLevel()) < 0.35f) {
-                uint32_t scoop = std::min<uint32_t>(capacityLeft, 3 * FullFill);
-                if (scoop > 0) {
-                    edit.units[Water] += static_cast<int32_t>(scoop) * perFill;
-                    taken += scoop;
+                if (room[Water] > 0) {
+                    edit.units[Water] += static_cast<int32_t>(room[Water]) * perFill;
+                    takenBy[Water] = room[Water];
                     scooped = true;
                 }
             }
-            if (waterOnly && !scooped && taken < capacityLeft && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.3f) {
-                const uint32_t got = takeWater(point, radius, capacityLeft - taken, edit);
+            if (waterOnly && !scooped && room[Water] > 0 && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.3f) {
+                const uint32_t got = takeWater(point, radius, room[Water], edit);
                 edit.units[Water] += static_cast<int32_t>(got) * perFill;
-                taken += got;
+                takenBy[Water] += got;
             }
+            // One action, one item: the nearest material that can be worked is the one taken.
+            uint8_t chosen = Air;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
                 Voxel voxel = readIndex(candidate.index);
-                if (waterOnly || voxel.fill == 0 || !toolWorks(tool, voxel.material) || taken >= capacityLeft) {
+                if (waterOnly || voxel.fill == 0 || !toolWorks(tool, voxel.material) || takenBy[voxel.material] >= room[voxel.material] || (chosen != Air && voxel.material != chosen)) {
                     continue;
                 }
-                int take = std::min<int>({voxel.fill, candidate.want, static_cast<int>(capacityLeft - taken)});
+                chosen = voxel.material;
+                int take = std::min<int>({voxel.fill, candidate.want, static_cast<int>(room[voxel.material] - takenBy[voxel.material])});
                 if (take <= 0) {
                     continue;
                 }
                 edit.units[voxel.material] += take * perFill;
-                taken += static_cast<uint32_t>(take);
+                takenBy[voxel.material] += static_cast<uint32_t>(take);
                 change(candidate.index, Voxel{static_cast<uint8_t>(voxel.fill - take), voxel.material}, edit);
             }
             edit.material = mostMoved(edit.units);

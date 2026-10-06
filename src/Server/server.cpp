@@ -596,7 +596,7 @@ namespace {
                 reject(player, request.requestId, Building::Result::InventoryFull);
                 return;
             }
-            if (!terrain.dig(tool, point, normal, capacityLeft, edit)) {
+            if (!terrain.dig(tool, point, normal, player.inventory, edit)) {
                 reject(player, request.requestId, Building::Result::WrongTool);
                 return;
             }

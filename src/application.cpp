@@ -1572,9 +1572,9 @@ namespace Tomulo {
         std::vector<Stack> stacks;
         const uint8_t kinds[5] = {Tomulo::Terrain::Soil, Tomulo::Terrain::Clay, Tomulo::Terrain::Rock, Tomulo::Terrain::Water, WoodCounter};
         for (uint8_t kind : kinds) {
-            uint32_t count = kind == WoodCounter ? carrying.wood : carrying.units[kind];
+            uint32_t count = carrying.items(kind == WoodCounter ? Tomulo::Terrain::MaterialCount : kind);
             while (count > 0 && stacks.size() < inventorySlots.size()) {
-                const uint32_t part = std::min(count, kind == WoodCounter ? Tomulo::Terrain::WoodStackSize : Tomulo::Terrain::StackSize);
+                const uint32_t part = std::min(count, Tomulo::Terrain::StackSize);
                 stacks.push_back({kind, part});
                 count -= part;
             }
@@ -1685,7 +1685,7 @@ namespace Tomulo {
         std::ostringstream title;
         title << "INVENTORY   " << carrying.slotsUsed() << " / " << Tomulo::Terrain::InventorySlots << " SLOTS";
         line(0, title.str(), gridHeight * 0.5f + slotSize * 0.6f, slotSize * 0.34f, true, 0.0f);
-        line(32, "STACKS OF 252 = 10 LITERS     I: CLOSE", -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.26f, true, 0.0f);
+        line(32, "ONE HIT = ONE ITEM     STACKS OF 256     I: CLOSE", -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.26f, true, 0.0f);
     }
 
     void Application::createHud() {
@@ -2008,7 +2008,7 @@ namespace Tomulo {
         uint8_t material = 0;
         if (action == Net::TerrainRequestMessage::Dig) {
             uint32_t capacityLeft = tool == Tomulo::Terrain::Tool::Bucket ? carrying.roomFor(Tomulo::Terrain::Water) : carrying.roomAny();
-            if (capacityLeft == 0 || !terrain.dig(tool, hit.point, hit.normal, capacityLeft, edit)) {
+            if (capacityLeft == 0 || !terrain.dig(tool, hit.point, hit.normal, carrying, edit)) {
                 // A dull knock: the bag is full or the tool can't work this material.
                 shakeAge = 0.0;
                 shakeStrength = 0.35f;
@@ -2114,8 +2114,7 @@ namespace Tomulo {
         Tomulo::Terrain::Inventory carrying = inventory;
         for (PendingTerrainEdit& pending : pendingTerrain) {
             if (pending.action == Net::TerrainRequestMessage::Dig) {
-                uint32_t capacityLeft = pending.tool == Tomulo::Terrain::Tool::Bucket ? carrying.roomFor(Tomulo::Terrain::Water) : carrying.roomAny();
-                terrain.dig(pending.tool, pending.point, pending.normal, capacityLeft, pending.edit);
+                terrain.dig(pending.tool, pending.point, pending.normal, carrying, pending.edit);
             } else {
                 terrain.place(pending.material, pending.action == Net::TerrainRequestMessage::Dump ? Tomulo::Terrain::dumpRadius(pending.dumpTenths) : Tomulo::Terrain::PlaceRadius, pending.point, pending.normal, carrying.units[pending.material], pending.edit);
             }
