@@ -370,6 +370,15 @@ namespace Tomulo {
             Tomulo::Primitives::humanoid(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
+        const std::string handArmPrefix = "primitive:fp_arm#";
+        if (name.compare(0, handArmPrefix.size(), handArmPrefix) == 0) {
+            Tomulo::Appearance::Look look = Tomulo::Appearance::unpack(static_cast<uint32_t>(std::strtoul(name.c_str() + handArmPrefix.size(), nullptr, 16)));
+            if (!Tomulo::Appearance::valid(look)) {
+                look = Tomulo::Appearance::defaultLook(0);
+            }
+            Tomulo::Primitives::firstPersonArm(look, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         for (int part = 0; part < 4; part++) {
             // One mesh per kind of part, shared by the arms and by the legs.
             // A part is named "primitive:player_head#<look code>": the character it is made for.
@@ -584,6 +593,7 @@ namespace Tomulo {
             updateChickens(frameSeconds);
             walletTick();
             updateHud(frameSeconds);
+            updateHands(frameSeconds);
             updateInventory();
             updateTrade();
             updateCraft();
@@ -4678,6 +4688,11 @@ namespace Tomulo {
                         icon->materialName = material;
                         icon->material = renderer->getAssets()->loadMaterial(material);
                     }
+                    if (selected) {
+                        handIconModel = model;
+                        handIconMaterial = material;
+                        handIconScale = hudSlots[i].iconScale;
+                    }
                 }
                 // Seen from a little above and turned; the selected item is bigger and turns slowly.
                 float spin = selected ? static_cast<float>(std::fmod(hudTime * 60.0, 360.0)) : 0.0f;
@@ -5112,6 +5127,142 @@ namespace Tomulo {
                     }
                 }
             }
+        }
+    }
+
+    void Application::updateHands(double frameSeconds) {
+        const float deltaTime = static_cast<float>(std::min(frameSeconds, 0.1));
+        for (uint32_t* id : {&handArmId, &handItemId}) {
+            if (*id == 0 || scene->findById(*id) == nullptr) {
+                Tomulo::GameObject& added = scene->addObject(id == &handArmId ? "hud:hand arm" : "hud:hand item", nullptr, nullptr);
+                added.solid = false;
+                *id = added.id;
+            }
+        }
+        Tomulo::GameObject* arm = scene->findById(handArmId);
+        Tomulo::GameObject* item = scene->findById(handItemId);
+        arm->visible = false;
+        item->visible = false;
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (self == nullptr || net == nullptr || cameraMode != CameraMode::FirstPerson || inventoryOpen || tradeOpen || menuOpen || craftOpen || storageOpen) {
+            if (self != nullptr) {
+                handLastPosition = self->transform.position;
+            }
+            return;
+        }
+        // Walking sways the arm, standing still it only breathes.
+        const glm::vec3 position = self->transform.position;
+        const float moved = glm::length(glm::vec2(position.x - handLastPosition.x, position.z - handLastPosition.z));
+        handLastPosition = position;
+        const float speed = deltaTime > 0.0f ? moved / deltaTime : 0.0f;
+        const float walking = speed > 20.0f ? 0.0f : std::clamp(speed / 4.0f, 0.0f, 1.0f);
+        handWalk += (walking - handWalk) * std::min(1.0f, deltaTime * 8.0f);
+        handBobPhase = std::fmod(handBobPhase + deltaTime * (1.6 + 7.4 * handWalk), 2.0 * 3.14159265358979);
+        const float phase = static_cast<float>(handBobPhase);
+        // Laid out in a frame of the view: x forward, y up, z right (meters from the eye).
+        const glm::vec3 bob(0.0f, 0.004f * std::sin(phase) * (1.0f - handWalk) - 0.012f * handWalk * std::fabs(std::sin(phase)), 0.009f * handWalk * std::sin(phase));
+
+        // What the hand holds: a tool as its model (as in third person), anything else as a small copy of its icon.
+        const Tomulo::Items::Item& held = heldItem();
+        const Tomulo::Items::Kind kind = held.kind;
+        const bool bucket = kind == Tomulo::Items::Kind::Bucket;
+        const bool tool = kind == Tomulo::Items::Kind::Shovel || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe || bucket;
+        const bool pickaxe = tool && kind != Tomulo::Items::Kind::Shovel && !bucket;
+        // The swing when digging, chopping or putting something down: the third-person tool angle (updateFeel), milder.
+        float swing = 0.0f;
+        float push = 0.0f;
+        const float rest = bucket ? 0.0f : pickaxe ? -55.0f : 30.0f;
+        float angle = rest;
+        if (tool && swingAge < 0.35) {
+            const float t = static_cast<float>(swingAge / 0.35);
+            if (bucket) {
+                angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
+            } else if (pickaxe) {
+                angle = t < 0.3f ? glm::mix(rest, 5.0f, t / 0.3f) : t < 0.55f ? glm::mix(5.0f, -125.0f, (t - 0.3f) / 0.25f) : glm::mix(-125.0f, rest, (t - 0.55f) / 0.45f);
+            } else {
+                angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
+            }
+            // Pickaxe and axe: raised, then struck down; shovel: pushed in, then lifted.
+            swing = (angle - rest) * (pickaxe ? 0.45f : -0.35f);
+        } else if (!tool && swingAge < 0.3) {
+            const float s = std::sin(3.14159265f * static_cast<float>(swingAge / 0.3));
+            swing = -28.0f * s;
+            push = 0.05f * s;
+        }
+        // The arm (Primitives::firstPersonArm, in the body's shirt and skin colours), from the shoulder below and right of
+        // the eye toward the hand, low on the right.
+        const float armScale = 0.34f;
+        const glm::vec3 restHand(0.36f, -0.17f, 0.19f);
+        const glm::vec3 reach = glm::normalize(glm::vec3(0.62f, 0.26f, -0.55f));
+        const glm::vec3 shoulder = restHand - reach * (0.64f * armScale);
+        const glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f)));
+        const glm::vec3 lift = bob + glm::vec3(push, 0.0f, 0.0f);
+        const glm::vec3 hand = shoulder + turn * (restHand - shoulder) + lift;
+        const glm::vec3 along = turn * reach;
+        const glm::vec3 armY = -along;
+        const glm::vec3 armZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), armY));
+        const glm::mat3 armAxes(glm::cross(armY, armZ), armY, armZ);
+        // From the view frame to the camera's: forward, up, right (a proper rotation: forward x up = right).
+        const glm::vec3 front = camera->getFront();
+        const glm::vec3 right = camera->getRight();
+        const glm::vec3 up = glm::normalize(glm::cross(right, front));
+        const glm::mat3 view(front, up, right);
+
+        std::string lookCode = Tomulo::Appearance::code(Tomulo::Appearance::defaultLook(0));
+        const auto& entities = net->getEntities();
+        auto entity = entities.find(net->getPlayerId());
+        if (entity != entities.end()) {
+            lookCode = Tomulo::Appearance::code(entity->second.look);
+        }
+        const std::string armModel = "primitive:fp_arm#" + lookCode;
+        if (arm->modelName != armModel) {
+            arm->modelName = armModel;
+            arm->model = resolveModel(armModel);
+        }
+        if (arm->materialName != PlayerMaterial) {
+            arm->materialName = PlayerMaterial;
+            arm->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+        }
+        arm->transform = Tomulo::Transform(view * (shoulder + lift), eulerYXZ(view * armAxes), glm::vec3(armScale));
+        arm->snap();
+        arm->visible = true;
+
+        std::string model, material;
+        glm::vec3 size(1.0f);
+        glm::mat3 itemTurn(1.0f);
+        glm::vec3 itemCenter = hand;
+        auto rotation = [](float degrees, const glm::vec3& axis) { return glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axis)); };
+        if (tool) {
+            model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
+                  : kind == Tomulo::Items::Kind::Shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
+            material = ItemsMaterial;
+            // As big as in the third-person hand, for an arm of this size.
+            const float scale = (bucket ? 1.35f : kind == Tomulo::Items::Kind::Shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f) * armScale * 0.8f;
+            size = glm::vec3(scale);
+            // Turned a little across the view so the head shows from the side; held up and forward.
+            const float tilt = bucket ? 0.0f : pickaxe ? -35.0f : 120.0f;
+            itemTurn = turn * rotation(kind == Tomulo::Items::Kind::Shovel ? -20.0f : -60.0f, glm::vec3(0.0f, 1.0f, 0.0f)) * rotation(tilt + (angle - rest) * 0.25f, glm::vec3(0.0f, 0.0f, 1.0f));
+            const glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : 0.1f, 0.0f);
+            itemCenter = hand + itemTurn * (-grip * scale);
+        } else if (!handIconModel.empty() && handIconModel != HandModel) {
+            model = handIconModel;
+            material = handIconMaterial;
+            size = handIconScale * 0.11f;
+            itemTurn = turn * rotation(-25.0f, glm::vec3(0.0f, 1.0f, 0.0f)) * rotation(10.0f, glm::vec3(1.0f, 0.0f, 0.0f));
+            itemCenter = hand + turn * glm::vec3(0.02f, 0.045f, -0.02f);
+        }
+        if (!model.empty()) {
+            if (item->modelName != model) {
+                item->modelName = model;
+                item->model = resolveModel(model);
+            }
+            if (item->materialName != material) {
+                item->materialName = material;
+                item->material = renderer->getAssets()->loadMaterial(material);
+            }
+            item->transform = Tomulo::Transform(view * itemCenter, eulerYXZ(view * itemTurn), size);
+            item->snap();
+            item->visible = true;
         }
     }
 

@@ -238,6 +238,17 @@ namespace Tomulo {
             float shakeStrength = 0.0f;
             double swingAge = 10.0;
             uint32_t heldToolId = 0;
+            // First person: our right arm and what it holds, low on the right of the view. They are "hud:" objects, drawn
+            // after the depth buffer is cleared, so they never cut into a wall or the ground. The selected hotbar icon
+            // (updateHud) says what the hand holds when it is not a tool.
+            uint32_t handArmId = 0;
+            uint32_t handItemId = 0;
+            std::string handIconModel;
+            std::string handIconMaterial;
+            glm::vec3 handIconScale = glm::vec3(1.0f);
+            glm::vec3 handLastPosition = glm::vec3(0.0f);
+            float handWalk = 0.0f;
+            double handBobPhase = 0.0;
             uint32_t markerId = 0;
             bool inventoryOpen = false;
             // The menu (Esc): resume, character, wallet, sound, quit.
@@ -517,6 +528,8 @@ namespace Tomulo {
             glm::vec3 updateFeel(double frameSeconds);
             // Places the hotbar icons in front of the camera; call after the camera moved.
             void updateHud(double frameSeconds);
+            // The first-person arm and held item (see handArmId); call after updateHud.
+            void updateHands(double frameSeconds);
             // Model and material names showing an item (its hotbar icon and preview).
             // fitScale: model scale that fits its longest side into 1 unit.
             static void itemVisual(const Tomulo::Items::Item& item, std::string& model, std::string& material, glm::vec3& fitScale);

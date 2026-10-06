@@ -151,6 +151,17 @@ namespace Tomulo {
                 break;
         }
     }
+    void Primitives::firstPersonArm(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // The same atlas cells and tints as playerPart.
+        auto cell = [](int column, int row) { return glm::vec2((static_cast<float>(column) + 0.5f) / 4.0f, (static_cast<float>(row) + 0.5f) / 4.0f); };
+        const glm::vec3 skinTint = Tomulo::Appearance::skinColor(look.skin);
+        const glm::vec3 sleeveTint = Tomulo::Appearance::shirtColor(look.shirt) * 0.85f;
+        addBox(vertices, indices, {0.0f, -0.25f, 0.0f}, {0.15f, 0.50f, 0.15f}, cell(0, 1), nullptr, 0.06f, sleeveTint);
+        addBox(vertices, indices, {0.0f, -0.505f, 0.0f}, {0.155f, 0.03f, 0.155f}, cell(0, 1), nullptr, 0.06f, sleeveTint * 0.8f);
+        addBox(vertices, indices, {0.0f, -0.575f, 0.0f}, {0.12f, 0.13f, 0.12f}, cell(1, 0), nullptr, 0.06f, skinTint);
+    }
     void Primitives::flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         glm::vec3 white(1.0f);
         glm::vec3 noNormal(0.0f);

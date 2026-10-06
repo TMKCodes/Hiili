@@ -122,7 +122,9 @@ TerraForge is played on a server (see Multiplayer; `run-multiplayer.ps1` starts 
 Online (see Multiplayer) the camera follows your player and W/A/S/D walk it, relative to where the
 camera looks; Space jumps (about 1.2 m, when you stand on the ground) and you fall with gravity, e.g.
 into a hole you dug. Hold the right mouse button to look around, V switches between third and first person
-(your own body is hidden in first person) and Ctrl + mouse wheel zooms the third person camera.
+(your own body is hidden in first person; instead your arm, in your shirt and skin colours, holds the selected
+item low on the right: a tool as a small model, anything else as a small block, swaying as you walk and swinging
+when you dig, chop or put something down) and Ctrl + mouse wheel zooms the third person camera.
 
 ## Hotbar and building
 
