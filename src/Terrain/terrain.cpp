@@ -143,6 +143,13 @@ namespace Tomulo {
                 // up to 90 m more), gentle enough to walk up.
                 hills += smoothRamp(valueNoise(xMm, zMm, 800000, seed + 404), 520, 900) * 40000 / 1024;
                 hills += smoothRamp(valueNoise(xMm, zMm, 3000000, seed + 505), 560, 900) * 90000 / 1024;
+                // Mountains: ridged ranges (the ridges follow the lines where a noise crosses its middle, cells of 1.5 km),
+                // up to about 110 m high with steep sides, from 250 m out from spawn, in about half of the area.
+                int64_t ridgeNoise = valueNoise(xMm, zMm, 1500000, seed + 909);
+                int64_t ridge = 1000 - 2 * std::abs(ridgeNoise - 500);
+                int64_t range = smoothRamp(valueNoise(xMm, zMm, 5000000, seed + 910), 400, 600);
+                int64_t mountain = smoothRamp(ridge, 450, 950) * range / 1024 * smoothRamp(radius, 250000, 450000) / 1024;
+                hills += mountain * (90000 + (valueNoise(xMm, zMm, 180000, seed + 911) - 500) * 60) / 1024;
                 // A rim of higher ground along the edges of the area.
                 int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
                 int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
@@ -151,6 +158,8 @@ namespace Tomulo {
                 int64_t basin = smoothRamp(valueNoise(xMm, zMm, 400000, seed + 606), 700, 860) * smoothRamp(radius, 150000, 260000) / 1024;
                 surface -= basin * 9000 / 1024;
                 int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
+                // The soil is thin on the mountains: bare rock on the slopes and peaks.
+                soilDepth = std::max<int64_t>(soilDepth - mountain * 1500 / 1024, 150);
                 int64_t rock = surface - soilDepth;
                 // Rock outcrops on the hills.
                 int64_t bump = valueNoise(xMm, zMm, 12000, seed + 202);
