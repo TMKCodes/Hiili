@@ -5239,11 +5239,35 @@ namespace Tomulo {
             // As big as in the third-person hand, for an arm of this size.
             const float scale = (bucket ? 1.35f : kind == Tomulo::Items::Kind::Shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f) * armScale * 0.8f;
             size = glm::vec3(scale);
-            // Turned a little across the view so the head shows from the side; held up and forward.
-            const float tilt = bucket ? 0.0f : pickaxe ? -35.0f : 120.0f;
-            itemTurn = turn * rotation(kind == Tomulo::Items::Kind::Shovel ? -20.0f : -60.0f, glm::vec3(0.0f, 1.0f, 0.0f)) * rotation(tilt + (angle - rest) * 0.25f, glm::vec3(0.0f, 0.0f, 1.0f));
-            const glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : 0.1f, 0.0f);
+            // Built from where its parts should point (view frame: x forward, y up, z right). The handle rises from the
+            // hand forward, up and a little toward the middle of the view; the working end (pick, axe head, shovel blade)
+            // points away into the scene, toward the crosshair.
+            const glm::vec3 handle = glm::normalize(glm::vec3(0.55f, 0.75f, -0.35f));
+            glm::mat3 pose(1.0f);
+            if (bucket) {
+                // Hangs from the hand, turned a little so its side shows.
+                pose = rotation(-30.0f, glm::vec3(0.0f, 1.0f, 0.0f));
+            } else if (kind == Tomulo::Items::Kind::Shovel) {
+                // The model's blade is at its -y end, its flat face across z: blade up and forward from the hand, face
+                // turned back toward the eye.
+                const glm::vec3 y = -glm::normalize(glm::vec3(0.75f, 0.55f, -0.38f));
+                const glm::vec3 back = glm::vec3(-1.0f, 0.35f, 0.3f);
+                const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
+                pose = glm::mat3(glm::cross(y, z), y, z);
+            } else {
+                // Pickaxe and axe: the head at the model's +y end, the axe's blade (and one pick) along +x: forward.
+                const glm::vec3 ahead = glm::vec3(0.8f, -0.1f, -0.8f);
+                const glm::vec3 x = glm::normalize(ahead - handle * glm::dot(ahead, handle));
+                pose = glm::mat3(x, handle, glm::cross(x, handle));
+            }
+            // The swing tips it a little more than the arm: back when raised, forward and down on the strike.
+            itemTurn = turn * rotation((angle - rest) * 0.25f, glm::vec3(0.0f, 0.0f, 1.0f)) * pose;
+            const glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : 0.12f, 0.0f);
             itemCenter = hand + itemTurn * (-grip * scale);
+            if (bucket) {
+                // Held up a little, so it shows above the hotbar.
+                itemCenter += turn * glm::vec3(0.02f, 0.06f, -0.03f);
+            }
         } else if (!handIconModel.empty() && handIconModel != HandModel) {
             model = handIconModel;
             material = handIconMaterial;
