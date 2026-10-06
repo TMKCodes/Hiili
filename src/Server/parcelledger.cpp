@@ -229,15 +229,18 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
                 list.push_back(radius);
             }
             radii = list;
-        } else if (key == "confirmations" || key == "invoice-minutes" || key == "claim-hours") {
+        } else if (key == "confirmations" || key == "invoice-minutes" || key == "claim-pending-minutes" || key == "claim-hours") {
             if (!one(text)) return false;
             const uint64_t low = key == "confirmations" ? 1 : (key == "invoice-minutes" ? 5 : 1);
-            const uint64_t high = key == "confirmations" ? 1000000 : (key == "invoice-minutes" ? 1440 : 720);
+            const uint64_t high = key == "confirmations" ? 1000000 : (key == "claim-hours" ? 720 : 1440);
             if (!parseU64(text, number64) || number64 < low || number64 > high) {
                 error = where + key + " is a whole number from " + std::to_string(low) + " to " + std::to_string(high);
                 return false;
             }
-            (key == "confirmations" ? confirmations : (key == "invoice-minutes" ? invoiceMinutes : claimHours)) = static_cast<uint32_t>(number64);
+            if (key == "confirmations") confirmations = static_cast<uint32_t>(number64);
+            else if (key == "invoice-minutes") invoiceMinutes = static_cast<uint32_t>(number64);
+            else if (key == "claim-pending-minutes") claimPendingMinutes = static_cast<uint32_t>(number64);
+            else claimHours = static_cast<uint32_t>(number64);
         } else if (key == "api") {
             if (!one(text)) return false;
             if ((text.compare(0, 7, "http://") != 0 && text.compare(0, 8, "https://") != 0) || text.size() > 400) {
@@ -356,9 +359,11 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "confirmations " << defaults.confirmations << "\n"
            "# The Hoosat REST API the server reads (the public proxy, or your own node with the same API).\n"
            "api " << defaults.api << "\n"
-           "# Minutes an invoice (the price quote) holds, and hours a claimed payment is looked for before the purchase fails. A\n"
-           "# payment the server accepted before it was sent only has to reach the price of its invoice.\n"
+           "# Minutes an invoice (the price quote) holds. claim-pending-minutes: drop a claim that was never seen on the chain\n"
+           "# (broadcast failed) and free its payment id so a retry works. claim-hours: how long a seen payment is looked for.\n"
+           "# A payment the server accepted before it was sent only has to reach the price of its invoice.\n"
            "invoice-minutes " << defaults.invoiceMinutes << "\n"
+           "claim-pending-minutes " << defaults.claimPendingMinutes << "\n"
            "claim-hours " << defaults.claimHours << "\n"
            "# No parcel within this many meters of the middle of the world (where players start and come back after dying).\n"
            "spawn-exclusion 48\n"
@@ -457,20 +462,22 @@ bool ParcelLedger::load(std::string& error) {
                     ok = true;
                 }
             }
-        } else if (v[0] == "claim" && v.size() == 12) {
+        } else if (v[0] == "claim" && (v.size() == 12 || v.size() == 13)) {
             Claim claim;
             uint64_t invoiceId = 0, tier = 0, index = 0;
             ok = parseU64(v[1], invoiceId) && invoiceId > 0 && invoiceId < 0xffffffffull && parseU64(v[2], tier) && tier < 256 &&
                  parseFloat(v[3], claim.radius) && claim.radius >= Parcels::MinRadius && claim.radius <= Parcels::MaxRadius &&
                  parseU64(v[4], claim.price) && claim.price > 0 && validTxid(v[5]) && parseU64(v[6], index) && index < 0xffffffffull &&
                  parseU64(v[7], claim.amount) && claim.amount >= claim.price && parseU64(v[8], claim.floorDaa) &&
-                 parseI64(v[9], claim.created) && parseI64(v[10], claim.deadline) && validName(v[11]);
+                 parseI64(v[9], claim.created) && parseI64(v[10], claim.deadline) && validName(v[11]) &&
+                 (v.size() == 12 || v[12] == "seen" || v[12] == "pending");
             if (ok) {
                 claim.invoice = static_cast<uint32_t>(invoiceId);
                 claim.tier = static_cast<uint8_t>(tier);
                 claim.txid = v[5];
                 claim.index = static_cast<uint32_t>(index);
                 claim.owner = v[11];
+                claim.sighted = v.size() == 13 && v[12] == "seen";
                 claims.push_back(claim);
                 nextInvoice = std::max(nextInvoice, claim.invoice + 1);
             }
@@ -502,7 +509,7 @@ bool ParcelLedger::save(std::string& error) {
                "# Land parcels bought with HTN (see parcels.cfg). Written by the server: don't edit it while the server runs.\n"
                "# parcel <id> <tier> <radius> <active> <x> <z> <granted> <shirt> <txid> <owner>, spent <txid> (a payment that\n"
                "# counted), link <receive> <change> <player>, claim <invoice> <tier> <radius> <price> <txid> <output> <amount>\n"
-               "# <floor daa> <created> <deadline> <player> (a payment being checked), merged <parcel> <into> (a parcel used up\n"
+               "# <floor daa> <created> <deadline> <player> [seen|pending] (a payment being checked), merged <parcel> <into> (a\n"
                "# extending the active parcel into: its area is in that one's radius), rate <usd per htn> <unix time> (the last\n"
                "# good HTN price, for usd-per-m2).\n";
         out << "next-parcel " << nextParcel << "\n";
@@ -524,7 +531,8 @@ bool ParcelLedger::save(std::string& error) {
         for (const std::string& id : spentIds) out << "spent " << id << "\n";
         for (const Claim& c : claims) {
             out << "claim " << c.invoice << " " << static_cast<int>(c.tier) << " " << floatText(c.radius) << " " << c.price << " " << c.txid
-                << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created << " " << c.deadline << " " << c.owner << "\n";
+                << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created << " " << c.deadline << " " << c.owner
+                << (c.sighted ? " seen" : " pending") << "\n";
         }
         out.flush();
         if (!out) {
@@ -676,7 +684,7 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         return false;
     }
     for (const Claim& claim : claims) {
-        if (claim.txid == txid) {
+        if (claim.txid == txid && claim.sighted) {
             error = "that payment was claimed already";
             return false;
         }
@@ -708,6 +716,21 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
     if (!bound) {
         error = "the payment must send at least " + Parcels::formatHtn(config.bindingChange) + " HTN back to your linked wallet";
         return false;
+    }
+    // Only after the payment checks out: drop this owner's never-seen claims (failed broadcast) and any unsighted claim
+    // of this tx id so a fresh invoice can always retry. Sighted claims were refused above; spent ids stay spent.
+    {
+        std::vector<Claim> kept;
+        kept.reserve(claims.size());
+        for (const Claim& existing : claims) {
+            if (existing.owner == owner && !existing.sighted) continue;
+            if (existing.txid == txid && !existing.sighted) continue;
+            kept.push_back(existing);
+        }
+        if (kept.size() != claims.size()) {
+            claims.swap(kept);
+            changed = true;
+        }
     }
     Claim claim;
     claim.invoice = invoice.id;
@@ -767,6 +790,12 @@ void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double 
         return;
     }
     claim->errors = 0;
+    if (lookup.answer == Chain::Answer::Found || lookup.answer == Chain::Answer::Mempool) {
+        if (!claim->sighted) {
+            claim->sighted = true;
+            changed = true;
+        }
+    }
     if (lookup.answer == Chain::Answer::Found) {
         const Chain::Output* output = nullptr;
         for (const Chain::Output& candidate : lookup.outputs) {
@@ -842,9 +871,22 @@ void ParcelLedger::grant(const Claim& claim, int64_t now, std::vector<Notice>& n
 void ParcelLedger::expire(int64_t now, std::vector<Notice>& notices) {
     size_t before = invoices.size();
     invoices.erase(std::remove_if(invoices.begin(), invoices.end(), [&](const Invoice& invoice) { return invoice.expires <= now; }), invoices.end());
-    (void)before;
-    // A claim past its deadline fails on its next "not found" answer (never while the node can't be asked).
-    (void)notices;
+    if (invoices.size() != before) changed = true;
+    // Never-seen claims (broadcast failed / nothing paid): free the tx id after claim-pending-minutes so retries work.
+    // Sighted claims keep looking until claim-hours (handled in answer on "not found").
+    const int64_t pending = static_cast<int64_t>(config.claimPendingMinutes) * 60;
+    std::vector<Claim> kept;
+    kept.reserve(claims.size());
+    for (const Claim& claim : claims) {
+        if (!claim.sighted && pending > 0 && now >= claim.created + pending) {
+            notices.push_back(notice(claim, Net::ParcelStatusMessage::Failed,
+                                     "the payment was not sent in time (nothing was paid; try again)"));
+            changed = true;
+            continue;
+        }
+        kept.push_back(claim);
+    }
+    claims.swap(kept);
 }
 
 std::vector<Net::ParcelStatusMessage> ParcelLedger::pending(const std::string& owner) const {

@@ -483,7 +483,8 @@ radii 8 16 32          # 1 to 6 sizes
 confirmations 200      # DAA score a payment must be deep (about 40 s)
 api https://proxy.hoosat.net/api/v1
 invoice-minutes 10     # how long a quoted price holds
-claim-hours 24
+claim-pending-minutes 5  # drop a claim never seen on the chain (failed broadcast) so a retry works
+claim-hours 24         # how long a seen payment is looked for
 spawn-exclusion 48     # no parcel this close to the middle of the world
 binding-change 0.1     # HTN a payment sends back to the payer (ties it to the player)
 require-accounts 1
@@ -509,7 +510,8 @@ it only reads the chain through the Hoosat REST API):
 4. The server watches the payment address on the chain until the payment's output is there and 200 DAA deep, then
    gives the parcel and keeps the transaction id as used. The node being down only delays it (it asks again,
    waiting longer each time); a payment that disappears (a reorg) goes back to waiting; one that never shows up
-   fails after `claim-hours`. The server's owner should not spend from the payment address while purchases
+   fails after `claim-hours`. A claim that was never seen on the chain (broadcast failed) is dropped after
+   `claim-pending-minutes` so a retry always works; only a confirmed payment marks the transaction id spent. The server's owner should not spend from the payment address while purchases
    are being checked (it looks for the unspent output).
 
 All digging numbers (bag size, reach, tool sizes and pace, the server's rate limit, slumping)

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -242,7 +243,7 @@ bool oneBalance(const Site& site, const std::string& address, uint64_t& balance,
     Json json;
     std::string parseError;
     if (!parseJson(body, json, parseError)) {
-        error = "the Hoosat network sent an unexpected answer";
+        error = clip("the Hoosat network sent an unexpected answer" + (body.empty() ? "" : ": " + body));
         return false;
     }
     if (rejected(json, error)) return false;
@@ -302,7 +303,7 @@ bool oneUtxoCall(const std::string& url, const wchar_t* method, const std::strin
     Json json;
     std::string parseError;
     if (!parseJson(response, json, parseError)) {
-        error = "the Hoosat network sent an unexpected answer";
+        error = clip("the Hoosat network sent an unexpected answer" + (response.empty() ? "" : ": " + response));
         return false;
     }
     if (rejected(json, error)) return false;
@@ -414,20 +415,24 @@ bool submitTransaction(const std::string& transactionJson, std::string& txid, st
         std::string body;
         if (!httpRequest(url, L"POST", &transactionJson, status, body, error)) {
             last = error;
+            std::cout << "[htn] submit " << url << " failed: " << error << std::endl;
             continue;
         }
         if (status < 200 || status >= 300) {
-            last = clip("the Hoosat network answered " + std::to_string(status));
+            last = clip("the Hoosat network answered " + std::to_string(status) + (body.empty() ? "" : ": " + body));
+            std::cout << "[htn] submit " << url << " HTTP " << status << ": " << clip(body) << std::endl;
             continue;
         }
         Json json;
         std::string parseError;
         if (!parseJson(body, json, parseError)) {
-            last = "the Hoosat network sent an unexpected answer";
+            last = clip("the Hoosat network sent an unexpected answer" + (body.empty() ? "" : ": " + body));
+            std::cout << "[htn] submit " << url << " bad JSON (" << parseError << "): " << clip(body) << std::endl;
             continue;
         }
         if (rejected(json, error)) {
             last = error;
+            std::cout << "[htn] submit " << url << " refused: " << error << std::endl;
             continue;
         }
         txid = nestedId(json);

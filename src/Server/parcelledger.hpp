@@ -63,6 +63,9 @@ namespace Tomulo {
         // An invoice is also the price quote: its price holds this long, and once the claim is accepted the payment only has
         // to reach that price, whatever the rate does meanwhile.
         uint32_t invoiceMinutes = 10;
+        // Minutes a claimed payment may sit with no sighting on the chain (broadcast failed, or not yet relayed)
+        // before the claim is dropped and its tx id freed. claim-hours still covers payments that were seen.
+        uint32_t claimPendingMinutes = 5;
         uint32_t claimHours = 24;
         // No parcel within this many meters of the middle of the world (players start and come back there).
         float spawnExclusion = 48.0f;
@@ -124,6 +127,9 @@ namespace Tomulo {
                 int64_t created = 0;
                 int64_t deadline = 0;
                 std::string owner;
+                // True once the node has seen this payment (mempool or a block). Saved so a restart does not treat a
+                // mid-confirmation payment as abandoned.
+                bool sighted = false;
                 // Not saved: Waiting, Seen or Confirming (Net::ParcelStatusMessage), confirmations, when to look next (steady
                 // clock seconds) and errors in a row.
                 uint8_t state = Net::ParcelStatusMessage::Waiting;

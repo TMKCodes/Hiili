@@ -47,7 +47,10 @@ class HtnWallet {
                              uint8_t receiveSignature[64], uint8_t changeSignature[64]);
         // Builds and signs a parcel payment (exactly sompi to address, at least minChange back to our change address) without
         // sending it: the server checks the claim first. parts is what the transaction id covers.
-        std::string prepareParcelPayment(const std::string& address, uint64_t sompi, uint64_t minChange, std::string& txid, Net::ParcelTx& parts);
+        // uniqueSompi is added to the payment (still accepted: the server wants at least sompi) so two invoices never share a
+        // transaction id when the inputs are the same.
+        std::string prepareParcelPayment(const std::string& address, uint64_t sompi, uint64_t minChange, uint64_t uniqueSompi,
+                                         std::string& txid, Net::ParcelTx& parts);
         // Sends the prepared payment (a Sent or Failed event follows, as for send()), or forgets it.
         std::string submitPrepared();
         void discardPrepared();

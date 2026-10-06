@@ -848,12 +848,20 @@ namespace {
 // change address, which is never dropped (the server ties the payment to the player by that output). parts, if given, gets
 // what the transaction id covers.
 bool buildPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa, const std::string& toAddress,
-                  bool sendAll, uint64_t amountSompi, uint64_t minChange, SignedTransaction& signedTx, Net::ParcelTx* parts,
-                  std::string& error) {
+                  bool sendAll, uint64_t amountSompi, uint64_t minChange, uint64_t uniqueSompi, SignedTransaction& signedTx,
+                  Net::ParcelTx* parts, std::string& error) {
     if (!contextReady(error)) return false;
     if (!account.isPrivate) {
         error = "the wallet is locked";
         return false;
+    }
+    if (!sendAll && uniqueSompi > 0) {
+        if (amountSompi > UINT64_MAX - uniqueSompi) {
+            error = "could not build the payment";
+            return false;
+        }
+        amountSompi += uniqueSompi;
+        uniqueSompi = 0; // already folded in
     }
     std::vector<uint8_t> payScript;
     uint16_t payVersion = 0;
@@ -998,13 +1006,14 @@ bool signDigest(const ExtendedKey& account, const char* path, const uint8_t dige
 
 bool signPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa, const std::string& toAddress,
                  bool sendAll, uint64_t amountSompi, SignedTransaction& signedTx, std::string& error) {
-    return buildPayment(account, coins, virtualDaa, toAddress, sendAll, amountSompi, 0, signedTx, nullptr, error);
+    return buildPayment(account, coins, virtualDaa, toAddress, sendAll, amountSompi, 0, 0, signedTx, nullptr, error);
 }
 
 bool signParcelPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa, const std::string& toAddress,
-                       uint64_t amountSompi, uint64_t minChange, SignedTransaction& signedTx, Net::ParcelTx& parts, std::string& error) {
+                       uint64_t amountSompi, uint64_t minChange, uint64_t uniqueSompi, SignedTransaction& signedTx, Net::ParcelTx& parts,
+                       std::string& error) {
     if (minChange == 0) minChange = 1;
-    return buildPayment(account, coins, virtualDaa, toAddress, false, amountSompi, minChange, signedTx, &parts, error);
+    return buildPayment(account, coins, virtualDaa, toAddress, false, amountSompi, minChange, uniqueSompi, signedTx, &parts, error);
 }
 
 bool signParcelLink(const ExtendedKey& account, const uint8_t challenge[32], const std::string& playerName, std::string& receive,

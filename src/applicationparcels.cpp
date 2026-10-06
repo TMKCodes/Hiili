@@ -112,7 +112,11 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
             }
             std::string txid;
             Net::ParcelClaimMessage claim;
-            const std::string error = htnWallet.prepareParcelPayment(invoice.address, invoice.price, std::max<uint64_t>(parcelOffer.bindingChange, 1), txid, claim.tx);
+            // invoice id as unique sompi: same coins + same price would otherwise rebuild the same transaction id, and a
+            // failed broadcast would stick the server on "claimed already" for every retry.
+            const uint64_t unique = invoice.invoice == 0 ? 1ull : static_cast<uint64_t>(invoice.invoice);
+            const std::string error = htnWallet.prepareParcelPayment(invoice.address, invoice.price, std::max<uint64_t>(parcelOffer.bindingChange, 1),
+                                                                    unique, txid, claim.tx);
             if (!error.empty()) {
                 parcelStep = ParcelStep::Idle;
                 noteParcel("can't pay: " + error, true, true);
@@ -225,7 +229,10 @@ void Application::parcelWalletEvent(HtnWallet::Event event) {
         noteParcel("payment sent. Waiting for the chain (" + std::to_string(parcelOffer.confirmations) + " DAA)", false, true);
     } else if (event == HtnWallet::Failed) {
         parcelStep = ParcelStep::Idle;
-        noteParcel("the payment may not have gone out: " + htnWallet.status(), true, true);
+        // Claim stays on the server until claim-pending-minutes; a new buy drops that unsighted claim. Show the raw reason.
+        const std::string why = htnWallet.status();
+        std::cout << "Parcel: payment submit failed: " << why << std::endl;
+        noteParcel("the payment may not have gone out: " + why + " (try again; nothing was paid)", true, true);
     }
 }
 

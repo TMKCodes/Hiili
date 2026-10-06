@@ -388,13 +388,15 @@ std::string HtnWallet::signLink(const uint8_t challenge[32], const std::string& 
     return std::string();
 }
 
-std::string HtnWallet::prepareParcelPayment(const std::string& address, uint64_t sompi, uint64_t minChange, std::string& txid, Net::ParcelTx& parts) {
+std::string HtnWallet::prepareParcelPayment(const std::string& address, uint64_t sompi, uint64_t minChange, uint64_t uniqueSompi,
+                                            std::string& txid, Net::ParcelTx& parts) {
     if (!core->isUnlocked) return "the wallet is locked";
     if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
     if (!core->known) return "the balance is not known yet (refresh)";
     Htn::SignedTransaction transaction;
     std::string error;
-    if (!Htn::signParcelPayment(core->secret, core->coins, core->virtualDaa, address, sompi, minChange, transaction, parts, error)) return error;
+    if (!Htn::signParcelPayment(core->secret, core->coins, core->virtualDaa, address, sompi, minChange, uniqueSompi, transaction, parts, error))
+        return error;
     core->preparedJson = transaction.json;
     core->preparedTxid = transaction.txid;
     core->preparedSpends.clear();
