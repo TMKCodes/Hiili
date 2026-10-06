@@ -415,6 +415,35 @@ namespace Tomulo {
             return sum;
         }
 
+        namespace {
+            uint32_t stacksOf(uint32_t count) {
+                return (count + StackSize - 1) / StackSize;
+            }
+        }
+        uint32_t Inventory::slotsUsed() const {
+            uint32_t slots = stacksOf(wood);
+            for (uint32_t value : units) {
+                slots += stacksOf(value);
+            }
+            return slots;
+        }
+        uint32_t Inventory::freeSlots() const {
+            const uint32_t used = slotsUsed();
+            return used < InventorySlots ? InventorySlots - used : 0;
+        }
+        uint32_t Inventory::roomFor(uint8_t material) const {
+            const uint32_t count = material < MaterialCount ? units[material] : wood;
+            const uint32_t slack = count % StackSize == 0 ? 0 : StackSize - count % StackSize;
+            return freeSlots() * StackSize + slack;
+        }
+        uint32_t Inventory::roomAny() const {
+            uint32_t slack = 0;
+            for (uint32_t value : units) {
+                slack = std::max(slack, value % StackSize == 0 ? 0u : StackSize - value % StackSize);
+            }
+            return freeSlots() * StackSize + slack;
+        }
+
         const char* materialName(uint8_t material) {
             switch (material) {
                 case Air: return "air";

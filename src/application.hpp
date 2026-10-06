@@ -220,6 +220,15 @@ namespace Tomulo {
                 std::vector<uint32_t> digitIds;
             };
             std::vector<HudCounter> hudCounters;
+            bool inventoryOpen = false;
+            struct InventorySlotObjects {
+                uint32_t frameId = 0;
+                uint32_t iconId = 0;
+                std::vector<uint32_t> digitIds;
+            };
+            std::vector<InventorySlotObjects> inventorySlots;
+            uint32_t inventoryPanelId = 0;
+            std::vector<uint32_t> inventoryGlyphIds;
             struct TerrainStats {
                 uint64_t localEdits = 0;
                 uint64_t confirmed = 0;
@@ -296,6 +305,9 @@ namespace Tomulo {
             // Ray from the camera through a window position in pixels.
             bool rayThrough(double x, double y, glm::vec3& origin, glm::vec3& direction);
             void createHud();
+            // The inventory (I): the carried items in slots of stacks of at most Terrain::StackSize.
+            void createInventory();
+            void updateInventory();
             // Material carried, including our digs the server hasn't confirmed yet.
             Tomulo::Terrain::Inventory carried() const;
             // Digs (primary) or places (secondary) terrain with the selected shovel or pickaxe at a

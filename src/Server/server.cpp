@@ -591,7 +591,7 @@ namespace {
         Terrain::Edit edit;
         const char* verb = "dug";
         if (request.action == Net::TerrainRequestMessage::Dig) {
-            uint32_t capacityLeft = Terrain::CarryCapacity - std::min(Terrain::CarryCapacity, player.inventory.total());
+            uint32_t capacityLeft = tool == Terrain::Tool::Bucket ? player.inventory.roomFor(Terrain::Water) : player.inventory.roomAny();
             if (capacityLeft == 0) {
                 reject(player, request.requestId, Building::Result::InventoryFull);
                 return;
@@ -884,7 +884,8 @@ namespace {
         const uint32_t total = Terrain::Trees::woodFor(tree);
         const uint32_t share = total / static_cast<uint32_t>(needed);
         const bool last = hits >= needed;
-        player.inventory.wood += last ? total - share * static_cast<uint32_t>(needed - 1) : share;
+        // (Wood that does not fit in the inventory is lost.)
+        player.inventory.wood += std::min(last ? total - share * static_cast<uint32_t>(needed - 1) : share, player.inventory.roomFor(Terrain::MaterialCount));
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         if (last) {

@@ -332,7 +332,7 @@ namespace Tomulo {
                     std::getline(in, name);
                     size_t start = name.find_first_not_of(" \t");
                     name = start == std::string::npos ? std::string() : name.substr(start);
-                    if (in.fail() || name.empty() || inventory.total() > Tomulo::Terrain::CarryCapacity) {
+                    if (in.fail() || name.empty() || inventory.slotsUsed() > Tomulo::Terrain::InventorySlots) {
                         if (warnings != nullptr) {
                             warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad inventory");
                         }
@@ -351,8 +351,10 @@ namespace Tomulo {
                         continue;
                     }
                     Tomulo::Terrain::Inventory& inventory = inventories[name];
-                    if (inventory.total() + units <= Tomulo::Terrain::CarryCapacity) {
-                        inventory.units[Tomulo::Terrain::Water] = units;
+                    Tomulo::Terrain::Inventory withWater = inventory;
+                    withWater.units[Tomulo::Terrain::Water] = units;
+                    if (withWater.slotsUsed() <= Tomulo::Terrain::InventorySlots) {
+                        inventory = withWater;
                     }
                 } else if (keyword == "look") {
                     int skin = 0, style = 0, hair = 0, shirt = 0, trousers = 0;

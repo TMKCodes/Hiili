@@ -57,8 +57,11 @@ namespace Tomulo {
 
         // ---- Digging tuning: every gameplay number for digging in one place. Shared, so the
         // server enforces exactly what the client predicts. ----
-        // A player carries at most 100 m3 (100000 liters, 800 voxels) of material in total.
-        constexpr uint32_t CarryCapacity = 800 * FullFill;
+        // The inventory has InventorySlots slots, each holding one kind of item up to StackSize of it (units of material, 255 of
+        // them are one voxel, 125 liters; pieces of wood). A player carries at most that much.
+        constexpr uint32_t InventorySlots = 40;
+        constexpr uint32_t StackSize = 256;
+        constexpr uint32_t CarryCapacity = InventorySlots * StackSize;
         // How far from the eyes a player can dig or place, in meters.
         constexpr float Reach = 5.5f;
         // Radius of the sphere one dig or place works in (a bit over half of it is in the ground). What
@@ -168,6 +171,14 @@ namespace Tomulo {
             // Pieces of wood from chopping trees (not material: it does not count for total(), the bag).
             uint32_t wood = 0;
             uint32_t total() const;
+            // Slots taken: every kind of item (the materials and the wood) in stacks of StackSize, the last one part full.
+            uint32_t slotsUsed() const;
+            uint32_t freeSlots() const;
+            // How much more of a material (or of wood, material = MaterialCount) fits: free slots, and the room left in its
+            // last stack.
+            uint32_t roomFor(uint8_t material) const;
+            // How much more a dig can take, whatever it is (free slots, and the most room in a part full stack).
+            uint32_t roomAny() const;
         };
 
         // The generator's noise, for things that grow on the generated ground (Terrain/trees.hpp): a hash
