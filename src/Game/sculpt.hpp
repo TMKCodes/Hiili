@@ -99,9 +99,18 @@ namespace Tomulo {
             // E sets it spinning slowly, or stops it.
             SpinOnE = 3,
             // Always spinning slowly (not while someone with a chisel is near: they could not aim).
-            AlwaysSpin = 4
+            AlwaysSpin = 4,
+            // E swings a statue open like a door, a quarter round the middle of one side (Building::statueHinge), and shut
+            // again. Its box swings too, so an open one lets you through.
+            SwingOnE = 5,
+            // E (or a sculpture next to it passing E on) also wakes the sculptures right next to it, a moment later: chains.
+            PassOn = 6
         };
-        constexpr int BehaviorCount = 5;
+        constexpr int BehaviorCount = 7;
+        // How long (seconds) a sculpture passing E on takes to wake the ones next to it, and how close (metres, middle to
+        // middle) they must be: touching boxes, diagonals too.
+        constexpr double PassDelay = 0.25;
+        constexpr float PassReach = 1.5f;
         const char* behaviorName(uint8_t behavior);
         // How fast a spinning sculpture turns, and how far its light reaches (metres) and its colour.
         constexpr float SpinDegreesPerSecond = 30.0f;
@@ -113,7 +122,7 @@ namespace Tomulo {
             bool any() const { return behaviors[0] != NoBehavior || behaviors[1] != NoBehavior || lit || spinning; }
             bool has(uint8_t behavior) const { return behaviors[0] == behavior || behaviors[1] == behavior; }
             // Does E do anything to it?
-            bool usesE() const { return has(TurnOnE) || has(LightOnE) || has(SpinOnE); }
+            bool usesE() const { return has(TurnOnE) || has(LightOnE) || has(SpinOnE) || has(SwingOnE) || has(PassOn); }
             bool spins() const { return has(AlwaysSpin) || spinning; }
         };
         // A finished sculpture lifted off its table: carried by a player (the server keeps it, not the bag) until it is put

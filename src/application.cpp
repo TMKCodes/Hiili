@@ -2706,10 +2706,21 @@ namespace Tomulo {
                 } else {
                     view.spin = 0.0f;
                 }
-                const glm::vec3 rotation = table->rotation + glm::vec3(0.0f, view.spin, 0.0f);
+                glm::vec3 rotation = table->rotation + glm::vec3(0.0f, view.spin, 0.0f);
                 const glm::vec3 half(Tomulo::Sculpt::BlockSize * 0.5f, 0.0f, Tomulo::Sculpt::BlockSize * 0.5f);
                 const glm::vec3 middle = frame.toWorld(half);
-                object->transform = Tomulo::Transform(middle - Tomulo::Building::pieceAxes(rotation) * half, rotation, glm::vec3(1.0f));
+                glm::vec3 corner = middle - Tomulo::Building::pieceAxes(rotation) * half;
+                // A statue that swings like a door turns round its hinge (Building::swingStatue), easing open and shut.
+                const float swingTo = table->open && Tomulo::Building::isStatue(table->asset) ? Tomulo::Building::StatueSwing : 0.0f;
+                view.swing += (swingTo - view.swing) * std::min(1.0f, static_cast<float>(frameSeconds) * 6.0f);
+                if (std::fabs(view.swing) > 0.01f) {
+                    const glm::mat3 axes = Tomulo::Building::pieceAxes(table->rotation);
+                    const glm::vec3 hinge = table->position - axes[0] * (Tomulo::Sculpt::BlockSize * 0.5f);
+                    const glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(view.swing), axes[1]));
+                    corner = hinge + turn * (corner - hinge);
+                    rotation.y += view.swing;
+                }
+                object->transform = Tomulo::Transform(corner, rotation, glm::vec3(1.0f));
                 object->snap();
                 // Lit: a warm light in the middle of the block, like a lantern.
                 object->lightRadius = view.state.lit ? Tomulo::Sculpt::LightRadius : 0.0f;

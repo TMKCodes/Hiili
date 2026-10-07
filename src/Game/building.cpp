@@ -1,5 +1,7 @@
 #include "building.hpp"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -818,7 +820,8 @@ namespace Tomulo {
 
         bool PlacedObjects::setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open) {
             auto it = objects.find(id);
-            if (it == objects.end() || !isDoor(it->second.asset)) {
+            // Doors, and statues that swing like one.
+            if (it == objects.end() || (!isDoor(it->second.asset) && !isStatue(it->second.asset))) {
                 return false;
             }
             if (it->second.open != open) {
@@ -2368,6 +2371,16 @@ namespace Tomulo {
 
         bool isStatue(const std::string& assetId) {
             return assetId == StatueAsset;
+        }
+        bool isStatueModel(const std::string& model) {
+            return model == StatueModel;
+        }
+        void swingStatue(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& swungCenter, glm::mat3& swungAxes) {
+            const glm::vec3 hinge = center - axes[0] * (size.x * 0.5f);
+            // Round the statue's own up axis: its local +X turns toward its local -Z.
+            const glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axes[1]));
+            swungCenter = hinge + turn * (center - hinge);
+            swungAxes = turn * axes;
         }
         int statuePlaceOf(const std::string& assetId) {
             const std::string prefix = std::string(StatueAsset) + ":";

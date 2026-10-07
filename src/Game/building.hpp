@@ -184,6 +184,12 @@ namespace Tomulo {
         // How far over the bottom of a statue's box its cells start (nothing: it stands on the ground).
         constexpr float StatueBase = 0.0f;
         bool isStatue(const std::string& assetId);
+        // The scene model of a statue (it draws nothing; World::collectColliders swings its box when it is open).
+        bool isStatueModel(const std::string& model);
+        // A statue swung open (Sculpt::SwingOnE) is turned this far round its hinge: the middle of its box's local -X side,
+        // toward its local -Z, like a door. The box (center and axes) of a statue swung by that many degrees.
+        constexpr float StatueSwing = 90.0f;
+        void swingStatue(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& swungCenter, glm::mat3& swungAxes);
         // Where the block of cells is for a placed sculpting table or statue. False for anything else (or a table that
         // does not stand upright).
         bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame);

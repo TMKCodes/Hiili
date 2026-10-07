@@ -5,6 +5,7 @@
 #include <deque>
 #include <memory>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -239,6 +240,17 @@ namespace Tomulo {
             // The chisel sets a behaviour of a sculpture (J, K); E at one does its "on E" behaviours. Both tell everyone.
             void handleSculptConfig(Player& player, const Net::SculptConfigMessage& request);
             void handleSculptUse(Player& player, const Net::SculptUseMessage& request);
+            // Does a sculpture's "on E" behaviours (a table's or a statue's, by object id); one that passes E on wakes the
+            // ones next to it a moment later (pendingPasses). visited: those this chain has woken, so it never loops.
+            void activateSculpture(uint32_t objectId, const std::shared_ptr<std::set<uint32_t>>& visited);
+            struct PendingPass {
+                uint32_t object = 0;
+                double at = 0.0;
+                std::shared_ptr<std::set<uint32_t>> visited;
+            };
+            std::vector<PendingPass> pendingPasses;
+            // Seconds of simulation, for the chains.
+            double chainClock = 0.0;
             // The sculpting table the player asks about, if it is one within reach and not in someone else's parcel (else
             // rejected and null).
             const Building::PlacedObject* sculptTableFor(Player& player, uint32_t table, bool statueToo = false);

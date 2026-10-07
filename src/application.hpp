@@ -124,8 +124,9 @@ namespace Tomulo {
             struct SculptView {
                 Tomulo::Sculpt::Block block;
                 Tomulo::Sculpt::State state;
-                // How far it has spun (degrees), while it spins.
+                // How far it has spun (degrees), while it spins, and how far a statue has swung open (0 to Building::StatueSwing).
                 float spin = 0.0f;
+                float swing = 0.0f;
                 uint32_t sceneId = 0;
                 Tomulo::Model* model = nullptr;
                 bool dirty = true;

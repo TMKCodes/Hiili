@@ -821,6 +821,22 @@ namespace {
     }
 
     void Server::step(float deltaTime) {
+        // Sculptures woken by a neighbour passing E on.
+        chainClock += deltaTime;
+        if (!pendingPasses.empty()) {
+            std::vector<PendingPass> due;
+            for (auto it = pendingPasses.begin(); it != pendingPasses.end();) {
+                if (it->at <= chainClock) {
+                    due.push_back(*it);
+                    it = pendingPasses.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            for (const PendingPass& pass : due) {
+                activateSculpture(pass.object, pass.visited);
+            }
+        }
         // Trees that fell grow with the real time.
         terrain.setTreeClock(unixSeconds());
         double time = simulation.getTick() * simulation.getStepSeconds();
@@ -2033,25 +2049,58 @@ namespace {
         if (table == nullptr) {
             return;
         }
-        Sculpt::State state = world.getSculptState(table->uid);
-        if (!state.usesE()) {
+        if (!world.getSculptState(table->uid).usesE()) {
             return;
         }
-        const Sculpt::Block* stored = world.getSculpt(table->uid);
+        auto visited = std::make_shared<std::set<uint32_t>>();
+        visited->insert(table->id);
+        activateSculpture(table->id, visited);
+    }
+    void Server::activateSculpture(uint32_t objectId, const std::shared_ptr<std::set<uint32_t>>& visited) {
+        const Building::PlacedObject* object = world.find(objectId);
+        if (object == nullptr) {
+            return;
+        }
+        const uint64_t uid = object->uid;
+        const glm::vec3 position = object->position;
+        const bool statue = Building::isStatue(object->asset);
+        const bool wasOpen = object->open;
+        Sculpt::State state = world.getSculptState(uid);
+        const Sculpt::Block* stored = world.getSculpt(uid);
         Sculpt::Block block = stored != nullptr ? *stored : Sculpt::Block();
         if (Sculpt::use(state, block)) {
-            world.setSculpt(table->uid, block);
+            world.setSculpt(uid, block);
             Net::SculptMessage whole;
-            whole.table = table->id;
+            whole.table = objectId;
             whole.whole = true;
             Sculpt::runs(block, whole.runs);
             broadcast(Net::encode(whole), Net::ReliableChannel, true);
         }
-        world.setSculptState(table->uid, state);
+        // A statue swings open or shut like a door (the door state: saved, and its box swings for everyone).
+        if (state.has(Sculpt::SwingOnE) && statue && world.setDoorOpen(scene, objectId, !wasOpen)) {
+            Net::DoorMessage door;
+            door.door = objectId;
+            door.open = !wasOpen;
+            broadcast(Net::encode(door), Net::ReliableChannel, true);
+        }
+        world.setSculptState(uid, state);
         Net::SculptStateMessage message;
-        message.table = table->id;
+        message.table = objectId;
         message.state = state;
         broadcast(Net::encode(message), Net::ReliableChannel, true);
+        // Passing E on: the sculptures right next to it wake a moment later (each once in a chain).
+        if (state.has(Sculpt::PassOn)) {
+            for (const auto& entry : world.getObjects()) {
+                const Building::PlacedObject& other = entry.second;
+                const Building::Asset* asset = Building::findAsset(other.asset);
+                const bool sculpture = asset != nullptr && (Building::isStatue(asset->id) || asset->woodPiece == Terrain::PieceSculptTable);
+                if (!sculpture || visited->count(entry.first) != 0 || glm::distance(other.position, position) > Sculpt::PassReach) {
+                    continue;
+                }
+                visited->insert(entry.first);
+                pendingPasses.push_back({entry.first, chainClock + Sculpt::PassDelay, visited});
+            }
+        }
     }
 
     void Server::broadcastSculpt(const Building::PlacedObject& object) {

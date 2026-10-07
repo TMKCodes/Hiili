@@ -54,6 +54,15 @@ namespace Tomulo {
                     stairBoxes(object.transform, boxes);
                     continue;
                 }
+                if (Tomulo::Building::isStatueModel(object.modelName) && object.open) {
+                    // Swung open like a door (Sculpt::SwingOnE): the box turned round its hinge.
+                    glm::vec3 center;
+                    glm::mat3 axes;
+                    Tomulo::Building::swingStatue(object.transform.position, glm::mat3_cast(object.transform.orientation()), glm::abs(object.transform.scale),
+                                                  Tomulo::Building::StatueSwing, center, axes);
+                    boxes.push_back({center, glm::abs(object.transform.scale) * 0.5f, axes});
+                    continue;
+                }
                 boxes.push_back({object.transform.position, glm::abs(object.transform.scale) * 0.5f, glm::mat3_cast(object.transform.orientation())});
             }
             return boxes;

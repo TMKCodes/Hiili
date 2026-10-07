@@ -274,6 +274,8 @@ namespace Tomulo {
                 case LightOnE: return "light on E";
                 case SpinOnE: return "spin on E";
                 case AlwaysSpin: return "always spin";
+                case SwingOnE: return "swing on E";
+                case PassOn: return "pass E on";
                 default: return "nothing";
             }
         }

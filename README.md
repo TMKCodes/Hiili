@@ -283,7 +283,10 @@ everyone. A table with something on it can't be taken down: carve it away first.
 
 A sculpture can do things. With the chisel, aim at it and press J for its first behaviour and K for its second; each
 press steps to the next one: turn on E (the whole sculpture turns a quarter round), light on E (it glows like a lantern,
-E again puts it out), spin on E (it starts or stops turning slowly) and always spin. Anyone who aims at the sculpture and
+E again puts it out), spin on E (it starts or stops turning slowly), always spin, swing on E (a statue swings open a
+quarter round the middle of one side, like a door, and shut again; its box swings too, so an open one lets you through)
+and pass E on (a moment later it wakes the sculptures right next to it, diagonals too, which do their own "on E"
+behaviours and pass it on if they have it too: chains of statues, each woken once). Anyone who aims at the sculpture and
 presses E does its "on E" behaviours. Only ready-made behaviours, no code; the server keeps them in the world file and
 everyone sees the same. A spinning sculpture holds still while someone with a chisel is near it, so they can work on it.
 
