@@ -1845,8 +1845,8 @@ namespace Tomulo {
                 changed = true;
             }
         }
-        // Z and C make the G dump pile smaller and larger.
-        {
+        // Z and C make the G dump pile smaller and larger (with the chisel they choose its material: updateChisel).
+        if (heldItem().kind != Tomulo::Items::Kind::Chisel) {
             int tenths = dumpTenths;
             if (cameraController->keyPressed(GLFW_KEY_Z)) {
                 tenths -= Tomulo::Terrain::DumpTenthsStep;
@@ -2686,6 +2686,41 @@ namespace Tomulo {
     void Application::updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed) {
         int bestFilled = -1, bestEmpty = -1;
         const uint32_t bestTable = sculptAimed(origin, direction, bestFilled, bestEmpty);
+        // The material it adds: Z and C step through what we carry, a middle click takes the one of the cell aimed at.
+        {
+            const Tomulo::Terrain::Inventory bag = carried();
+            std::vector<uint8_t> choices;
+            for (uint8_t m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                if (Tomulo::Sculpt::placeable(m) && bag.units[m] >= Tomulo::Sculpt::UnitsPerCell) {
+                    choices.push_back(m);
+                }
+            }
+            const int step = (cameraController->keyPressed(GLFW_KEY_C) ? 1 : 0) - (cameraController->keyPressed(GLFW_KEY_Z) ? 1 : 0);
+            if (step != 0) {
+                if (choices.empty()) {
+                    showMessage("You carry nothing to sculpt with: dig some soil, clay, stone, sand, ... first");
+                } else {
+                    const uint8_t now = chiselMaterial();
+                    auto at = std::find(choices.begin(), choices.end(), now);
+                    int index = at == choices.end() ? 0 : static_cast<int>(at - choices.begin()) + step;
+                    index = (index % static_cast<int>(choices.size()) + static_cast<int>(choices.size())) % static_cast<int>(choices.size());
+                    sculptMaterial = choices[static_cast<size_t>(index)];
+                    showMessage(std::string("Sculpting with ") + Tomulo::Terrain::carriedName(sculptMaterial) + " (" + std::to_string(choices.size())
+                                + " to choose from: Z, C)");
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
+                }
+            }
+            if (cameraController->mousePressed(GLFW_MOUSE_BUTTON_MIDDLE) && bestTable != 0 && bestFilled >= 0) {
+                const uint8_t picked = sculpts[bestTable].block.cells[static_cast<size_t>(bestFilled)];
+                if (bag.units[picked] >= Tomulo::Sculpt::UnitsPerCell) {
+                    sculptMaterial = picked;
+                    showMessage(std::string("Sculpting with ") + Tomulo::Terrain::carriedName(picked));
+                } else {
+                    showMessage(std::string("You carry no ") + Tomulo::Terrain::carriedName(picked) + " to add");
+                }
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
+            }
+        }
         // J and K step the sculpture's two behaviours through the list (Sculpt::Behavior).
         for (int slot = 0; slot < 2; slot++) {
             if (!cameraController->keyPressed(slot == 0 ? GLFW_KEY_J : GLFW_KEY_K)) {
@@ -5056,12 +5091,20 @@ namespace Tomulo {
             };
             float bagHeight = slotSize * 0.5f + gap + digitHeight + slotSize * 0.14f + glyphHeight * 0.5f;
             std::ostringstream bag;
-            if (selectedMaterial != 0) {
+            if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
+                // The chisel's own line: what it adds and how to change it.
+                const uint8_t material = chiselMaterial();
+                std::string name = material != 0 ? Tomulo::Terrain::carriedName(material) : "nothing";
+                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                bag << "CHISEL: " << name << "   Z C: MATERIAL   LEFT: ADD   X: CARVE";
+            } else if (selectedMaterial != 0) {
                 std::string name = Tomulo::Terrain::materialName(selectedMaterial);
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
             }
-            bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
+            if (heldItem().kind != Tomulo::Items::Kind::Chisel) {
+                bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
+            }
             // The inventory covers this part of the screen: its own hint is there instead.
             layoutLine(bagGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bag.str(), bagHeight);
             layoutLine(glyphIds, (inventoryOpen || tradeOpen) ? std::string() : hudMessage, bagHeight + glyphHeight * 1.25f);

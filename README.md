@@ -275,9 +275,9 @@ top (1 x 1 m, all of it) stands an invisible 1 m block of 32 x 32 x 32 cells (3 
 new player, or the last free slot) and aim at the block within 4 m: the left button adds cells of material from your
 bag (hold to keep adding), X (or Delete) carves (hold to keep carving). The brush is a cube: one cell and the cells
 round it, 3 cells across, or 7 across with Shift. A green box shows where the left button adds, a red one what X
-carves. What is added
-is the last material stack you picked on the hotbar (pick a stone stack, then the chisel), or else what you carry most
-of. Material is conserved: each cell costs a little of the bag's material and carving gives it back. Cells only go on
+carves. The line over the hotbar shows the
+material the chisel adds: Z and C step through the materials you carry, a middle click on the sculpture takes the
+material of the cell you aim at, and picking a material stack on the hotbar chooses it too. Material is conserved: each cell costs a little of the bag's material and carving gives it back. Cells only go on
 the table's top or against other cells. The server keeps the blocks in the world file and shows every change to
 everyone. A table with something on it can't be taken down: carve it away first.
 
