@@ -295,6 +295,9 @@ namespace Tomulo {
             float handWalk = 0.0f;
             double handBobPhase = 0.0;
             uint32_t markerId = 0;
+            // The small box where a tool aims (green within reach and where it works, red otherwise).
+            Tomulo::GameObject* aimMarker();
+            void showAimMarker(const glm::vec3& point, bool valid, bool inReach);
             bool inventoryOpen = false;
             // The menu (Esc): resume, character, wallet, sound, quit.
             // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels.

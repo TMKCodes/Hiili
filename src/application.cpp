@@ -2029,6 +2029,9 @@ namespace Tomulo {
             // The mouse works the inventory (updateInventory).
             setHovered(0);
             hideGhost();
+            if (markerId != 0) {
+                aimMarker()->visible = false;
+            }
             return;
         }
         // Read the inputs every frame, so nothing pressed earlier counts later.
@@ -2075,8 +2078,16 @@ namespace Tomulo {
         if (item.kind == Tomulo::Items::Kind::Chisel) {
             hideGhost();
             setHovered(0);
+            aimMarker()->visible = false;
             if (aiming && net != nullptr) {
                 updateChisel(origin, direction, leftPressed, removeKey);
+                // No brush box or statue to show: the marker shows where it aims, like the other tools.
+                const Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
+                Tomulo::Building::RayHit aimHit;
+                if ((ghost == nullptr || !ghost->visible) && toolRaycast(origin, direction, Tomulo::Building::MaxReach, aimHit, false)) {
+                    const bool inReach = glm::distance(reachOrigin(), aimHit.point) <= Tomulo::Terrain::Reach;
+                    showAimMarker(aimHit.point, inReach, inReach);
+                }
             }
             return;
         }
@@ -2167,14 +2178,7 @@ namespace Tomulo {
         // A stack of material selected on the hotbar is put down with the right button (G dumps a pile).
         const uint8_t placingMat = placingMaterial();
         const bool placing = placingMat != 0;
-        Tomulo::GameObject* marker = markerId != 0 ? scene->findById(markerId) : nullptr;
-        if (marker == nullptr) {
-            marker = &scene->addObject("dig marker", nullptr, nullptr);
-            marker->modelName = "models/cube.obj";
-            marker->solid = false;
-            bindRenderResources(*marker);
-            markerId = marker->id;
-        }
+        Tomulo::GameObject* marker = aimMarker();
         marker->visible = false;
         if (placing && hasHit && hit.terrain) {
             bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
@@ -2186,10 +2190,11 @@ namespace Tomulo {
             Tomulo::Terrain::Tool tool = terrainTool(item);
             bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
             bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::toolWorks(tool, terrain.materialAt(hit.point, hit.normal))) && carried().roomAny() > 0;
-            marker->material = renderer->getAssets()->loadMaterial(inReach && works ? GhostValidMaterial : GhostInvalidMaterial);
-            marker->transform = Tomulo::Transform(hit.point, glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(inReach ? 0.14f : 0.09f));
-            marker->snap();
-            marker->visible = true;
+            showAimMarker(hit.point, inReach && works, inReach);
+        } else if (hasHit && (item.kind == Tomulo::Items::Kind::Hand || item.kind == Tomulo::Items::Kind::Axe) && !torchStack && asset == nullptr) {
+            // The empty hand and the axe show where they aim too (green within reach).
+            const bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
+            showAimMarker(hit.point, inReach, inReach);
         }
         // Shovel and pickaxe work at their own pace: holding the left button digs, a right click or
         // holding the right button still puts material down, holding G dumps small piles, and a
@@ -2506,6 +2511,25 @@ namespace Tomulo {
             hoveredMaterial = current->material;
             current->material = renderer->getAssets()->loadMaterial(TargetMaterial);
         }
+    }
+
+    Tomulo::GameObject* Application::aimMarker() {
+        Tomulo::GameObject* marker = markerId != 0 ? scene->findById(markerId) : nullptr;
+        if (marker == nullptr) {
+            marker = &scene->addObject("dig marker", nullptr, nullptr);
+            marker->modelName = "models/cube.obj";
+            marker->solid = false;
+            bindRenderResources(*marker);
+            markerId = marker->id;
+        }
+        return marker;
+    }
+    void Application::showAimMarker(const glm::vec3& point, bool valid, bool inReach) {
+        Tomulo::GameObject* marker = aimMarker();
+        marker->material = renderer->getAssets()->loadMaterial(valid ? GhostValidMaterial : GhostInvalidMaterial);
+        marker->transform = Tomulo::Transform(point, glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(inReach ? 0.14f : 0.09f));
+        marker->snap();
+        marker->visible = true;
     }
 
     void Application::hideGhost() {
