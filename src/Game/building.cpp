@@ -1265,6 +1265,12 @@ namespace Tomulo {
                         }
                         continue;
                     }
+                    // Armour lines may come before this one (saves made before they moved after it): what is worn stays.
+                    if (auto known = inventories.find(name); known != inventories.end()) {
+                        inventory.worn = known->second.worn;
+                        inventory.wornLeft = known->second.wornLeft;
+                        inventory.wear = known->second.wear;
+                    }
                     inventories[name] = inventory;
                 } else if (keyword == "water") {
                     // Water a player carries (a line of its own, so older files and programs read the rest).
@@ -1674,16 +1680,6 @@ namespace Tomulo {
                 }
                 for (const auto& entry : inventories) {
                     const Tomulo::Terrain::Inventory& inventory = entry.second;
-                    for (size_t piece = 0; piece < inventory.worn.size(); piece++) {
-                        if (inventory.worn[piece] != 0) {
-                            file << "armour " << piece << " " << inventory.worn[piece] << " " << inventory.wornLeft[piece] << " " << entry.first << "\n";
-                        }
-                    }
-                    for (size_t index = 0; index < inventory.wear.size(); index++) {
-                        if (inventory.wear[index] != 0) {
-                            file << "armour-wear " << index << " " << inventory.wear[index] << " " << entry.first << "\n";
-                        }
-                    }
                     if (inventory.total() > 0 || inventory.totalWood() > 0 || inventory.totalLoot() > 0 || inventory.totalBuilt() > 0) {
                         file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
                              << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.woods[0] << " " << entry.first << "\n";
@@ -1712,6 +1708,17 @@ namespace Tomulo {
                                     file << "built " << piece << " " << wood << " " << count << " " << entry.first << "\n";
                                 }
                             }
+                        }
+                    }
+                    // After the inventory line, which sets the whole bag: what is worn on top of it.
+                    for (size_t piece = 0; piece < inventory.worn.size(); piece++) {
+                        if (inventory.worn[piece] != 0) {
+                            file << "armour " << piece << " " << inventory.worn[piece] << " " << inventory.wornLeft[piece] << " " << entry.first << "\n";
+                        }
+                    }
+                    for (size_t index = 0; index < inventory.wear.size(); index++) {
+                        if (inventory.wear[index] != 0) {
+                            file << "armour-wear " << index << " " << inventory.wear[index] << " " << entry.first << "\n";
                         }
                     }
                 }
