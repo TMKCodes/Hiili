@@ -290,7 +290,7 @@ everyone sees the same. A spinning sculpture holds still while someone with a ch
 A finished sculpture becomes an item. With the chisel, aim at it and press P: it comes off the table (the table is
 empty again) and goes in your bag as a sculpture, with a small picture of itself, its behaviours and a name
 ("Sculpture 1" until you name it). Put it on the hotbar and select it: a preview shows where it would stand, and a left
-click puts it down there as a statue on a thin wooden base (R turns it, like a building piece; with the chisel, L puts
+click puts it down there as a statue, standing on the ground (R turns it, like a building piece; with the chisel, L puts
 down your first sculpture where you aim). To name one, select it on the hotbar, open the chat and type /name and the
 name. A statue is solid, and E does its behaviours as on the table. Taking it down (empty hand, right click, or X)
 puts it back in the bag of whoever took it down, name and all. You can carry 32 sculptures; each takes a bag slot.

@@ -23,6 +23,7 @@ namespace Tomulo {
     static const char* PickaxeModel = "primitive:pickaxe";
     static const char* AxeModel = "primitive:axe";
     static const char* ChiselModel = "primitive:chisel";
+    // A statue's own model: draws nothing (Building's statue asset).
     static const char* StatueBaseModel = "primitive:statue";
     static const char* BucketModel = "primitive:bucket";
     static const char* FullBucketModel = "primitive:bucket_full";
@@ -463,7 +464,9 @@ namespace Tomulo {
             } else if (name == ChiselModel) {
                 Tomulo::Primitives::chisel(vertices, indices);
             } else if (name == StatueBaseModel) {
-                Tomulo::Primitives::statueBase(Tomulo::Building::StatueBase / (Tomulo::Sculpt::BlockSize + Tomulo::Building::StatueBase), vertices, indices);
+                // Nothing to draw: one triangle with no area (a model needs some vertices). The sculpture is its cells.
+                vertices.assign(3, Tomulo::Vertex{glm::vec3(0.0f), glm::vec3(1.0f), glm::vec2(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)});
+                indices = {0, 1, 2};
             } else if (name == ShovelModel) {
                 Tomulo::Primitives::shovel(vertices, indices);
             } else if (name == DrumstickModel) {

@@ -26,7 +26,7 @@ namespace Tomulo {
         static const char* TorchModel = "primitive:torch_placed";
         // The workbench mesh fills the unit cube too, so its asset size is the box the ray and a torch's foot use.
         static const char* TableModel = "primitive:crafting_table";
-        // A statue's base: a thin board at the bottom of its box (the sculpture is drawn over it from its cells).
+        // A statue's own model: nothing to see (the sculpture is drawn from its cells), but a box to aim at and bump into.
         static const char* StatueModel = "primitive:statue";
 
         static std::vector<Asset> makePalette() {
@@ -38,7 +38,7 @@ namespace Tomulo {
                 {"crafting_table", "crafting table", TableModel, "textures/crafting_table.png", glm::vec3(1.0f, 0.9f, 0.6f), 0},
                 // A torch from the bag (made at the crafting table): a thin box for the model of Primitives::torch fitted to it.
                 // The light sits at the flame, about 12 m out, warm.
-                // A sculpture put down in the world (Game/sculpt.hpp): the 1 m block over a thin base, solid as a box.
+                // A sculpture put down in the world (Game/sculpt.hpp): its 1 m block, solid as a box.
                 {StatueAsset, "statue", StatueModel, "textures/wood_oak.png", glm::vec3(Tomulo::Sculpt::BlockSize, Tomulo::Sculpt::BlockSize + StatueBase, Tomulo::Sculpt::BlockSize), 0},
                 {TorchAsset, "torch", TorchModel, "textures/items.png", glm::vec3(0.14f, 0.7f, 0.14f), 0, TorchLoot, 1, true, 12.0f, glm::vec3(1.15f, 0.62f, 0.24f), glm::vec3(0.0f, 0.26f, 0.0f)},
             };

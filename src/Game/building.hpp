@@ -175,13 +175,14 @@ namespace Tomulo {
         // assist does not line other pieces up with it, so a floor goes on along its planks and walls, under or beside it.
         bool isFurniture(const Asset& asset);
 
-        // Statues: a sculpture (Game/sculpt.hpp) put down in the world on a thin wooden base. The placed object is the
-        // base and the block over it (a solid box); the cells are kept like a sculpting table's, by the object's uid.
+        // Statues: a sculpture (Game/sculpt.hpp) put down in the world, standing on what is under it. The placed object is
+        // its 1 m block (a solid box that draws nothing itself); the cells are kept like a sculpting table's, by its uid.
         constexpr const char* StatueAsset = "statue";
         // A place request for "statue:<n>" puts down the sculpture in the player's place n (Terrain::StatueItemBase + n);
         // findAsset gives the statue asset for it. -1 for any other id (plain "statue": the first one there is).
         int statuePlaceOf(const std::string& assetId);
-        constexpr float StatueBase = 0.05f;
+        // How far over the bottom of a statue's box its cells start (nothing: it stands on the ground).
+        constexpr float StatueBase = 0.0f;
         bool isStatue(const std::string& assetId);
         // Where the block of cells is for a placed sculpting table or statue. False for anything else (or a table that
         // does not stand upright).
