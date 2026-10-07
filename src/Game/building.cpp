@@ -315,7 +315,7 @@ namespace Tomulo {
                 case Result::OutOfBounds: return "outside the build area";
                 case Result::TooManyObjects: return "too many objects in the world";
                 case Result::Occupied: return "the same piece is already there";
-                case Result::NotEmpty: return "the chest is not empty: take everything out first";
+                case Result::NotEmpty: return "it is not empty: take everything out of the chest, or carve the sculpting table clear, first";
                 case Result::NotStorable: return "that can't go in a chest";
                 case Result::NoChest: return "no chest open within reach";
                 case Result::NoDoor: return "no door within reach";

@@ -1800,6 +1800,7 @@ namespace {
             return;
         }
         world.setSculpt(table->uid, block);
+        world.setInventory(player.name, player.inventory);
         sendInventory(player);
         Net::SculptMessage message;
         message.table = table->id;
