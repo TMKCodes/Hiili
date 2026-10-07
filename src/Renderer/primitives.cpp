@@ -784,6 +784,37 @@ namespace Tomulo {
         return glm::vec3(-leaf.x * 0.5f, -doorSize.y * 0.5f + leaf.y * 0.5f, 0.0f);
     }
 
+    // A rowing boat along X in the unit cube (the boat asset scales it): a thick bottom whose top is over the waterline
+    // (World::BoatDraft), two sides, ends narrowing to the bow (+X) and the stern, and a seat across the middle.
+    static void addBoatHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        auto box = [&](glm::vec3 center, glm::vec3 size) {
+            addWoodBox(vertices, indices, center, size);
+        };
+        box({0.0f, -0.32f, 0.0f}, {0.74f, 0.36f, 0.8f});
+        for (float side : {-1.0f, 1.0f}) {
+            box({0.0f, 0.0f, side * 0.44f}, {0.74f, 1.0f, 0.12f});
+            // The ends: the sides close in, step by step.
+            box({side * 0.4f, -0.05f, 0.0f}, {0.08f, 0.9f, 0.8f});
+            box({side * 0.45f, 0.0f, 0.0f}, {0.06f, 0.95f, 0.5f});
+            box({side * 0.49f, 0.05f, 0.0f}, {0.03f, 0.9f, 0.22f});
+            // The oarlocks on the sides, by the seat.
+            box({0.0f, 0.55f, side * 0.44f}, {0.04f, 0.1f, 0.1f});
+        }
+        box({0.0f, 0.12f, 0.0f}, {0.1f, 0.12f, 0.8f});
+    }
+    void Primitives::boatHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        addBoatHull(vertices, indices);
+    }
+    void Primitives::boatOar(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // In meters, from the oarlock at the origin out along +Z: the handle inboard, the shaft, and the flat blade at the end.
+        addWoodBox(vertices, indices, {0.0f, 0.0f, -0.25f}, {0.045f, 0.045f, 0.5f});
+        addWoodBox(vertices, indices, {0.0f, 0.0f, 0.55f}, {0.04f, 0.04f, 1.1f});
+        addWoodBox(vertices, indices, {0.0f, 0.0f, 1.25f}, {0.16f, 0.025f, 0.4f});
+    }
     void Primitives::woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -958,19 +989,12 @@ namespace Tomulo {
                 box({0.0f, -0.32f, 0.0f}, {0.9f, 0.06f, 0.9f});
                 break;
             case Tomulo::Terrain::PieceBoat:
-                // A rowing boat along X: a flat bottom, two sides, ends narrowing to the bow (+X) and the stern, a seat across
-                // the middle, and two oars resting along the sides.
-                box({0.0f, -0.4f, 0.0f}, {0.72f, 0.2f, 0.7f});
+                // The hull (boatHull), and its two oars lying inside along the bottom, blades to the bow.
+                addBoatHull(vertices, indices);
                 for (float side : {-1.0f, 1.0f}) {
-                    box({0.0f, 0.0f, side * 0.44f}, {0.74f, 1.0f, 0.12f});
-                    // The ends: the sides close in, step by step.
-                    box({side * 0.4f, -0.05f, 0.0f}, {0.08f, 0.9f, 0.8f});
-                    box({side * 0.45f, 0.0f, 0.0f}, {0.06f, 0.95f, 0.5f});
-                    box({side * 0.49f, 0.05f, 0.0f}, {0.03f, 0.9f, 0.22f});
-                    tinted({0.05f, 0.48f, side * 0.53f}, {0.6f, 0.08f, 0.05f}, glm::vec3(0.8f));
-                    tinted({0.32f, 0.48f, side * 0.53f}, {0.1f, 0.06f, 0.12f}, glm::vec3(0.8f));
+                    box({-0.05f, -0.08f, side * 0.22f}, {0.8f, 0.06f, 0.07f});
+                    box({0.38f, -0.08f, side * 0.22f}, {0.14f, 0.05f, 0.2f});
                 }
-                box({0.0f, 0.02f, 0.0f}, {0.1f, 0.12f, 0.8f});
                 break;
             case Tomulo::Terrain::PieceLantern:
                 // A wooden base and roof on four corner posts, an iron cap with a ring, and a flame inside (the glass is clear).

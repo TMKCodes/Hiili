@@ -559,6 +559,14 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name == "primitive:boat_hull" || name == "primitive:boat_oar") {
+            if (name == "primitive:boat_hull") {
+                Tomulo::Primitives::boatHull(vertices, indices);
+            } else {
+                Tomulo::Primitives::boatOar(vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == FishingRodModel || name == BobberModel || name == FishingLineModel || name.rfind(FishModelPrefix, 0) == 0) {
             if (name == FishingRodModel) {
                 Tomulo::Primitives::fishingRod(vertices, indices);
@@ -6345,7 +6353,8 @@ namespace Tomulo {
     }
 
     void Application::updateBoats() {
-        // Every player rowing a boat sits in it: the boat floats under the body (its middle), turned the way the body faces.
+        // Every player rowing a boat sits in it: the hull floats under the body (its middle), turned the way the body faces,
+        // and the oars stroke while it moves.
         std::map<uint32_t, int> rowing;
         if (net != nullptr) {
             for (const auto& entry : net->getEntities()) {
@@ -6355,47 +6364,83 @@ namespace Tomulo {
                 }
             }
         }
+        auto drop = [&](const BoatView& view) {
+            for (uint32_t id : {view.hull, view.oars[0], view.oars[1]}) {
+                if (id != 0) {
+                    scene->removeObject(id);
+                }
+            }
+        };
         for (auto it = boatViews.begin(); it != boatViews.end();) {
             if (rowing.count(it->first) == 0) {
-                scene->removeObject(it->second);
+                drop(it->second);
                 it = boatViews.erase(it);
             } else {
                 ++it;
             }
         }
+        const double now = glfwGetTime();
+        const float deltaTime = static_cast<float>(std::clamp(now - boatClock, 0.0, 0.1));
+        boatClock = now;
         for (const auto& entry : rowing) {
             auto found = netObjects.find(entry.first);
             const Tomulo::GameObject* body = found != netObjects.end() ? scene->findById(found->second) : nullptr;
-            if (body == nullptr) {
-                continue;
-            }
             const std::string assetId = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceBoat)) + "_" + Tomulo::Terrain::woodName(entry.second);
             const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(assetId);
-            if (asset == nullptr) {
+            if (body == nullptr || asset == nullptr) {
                 continue;
             }
-            uint32_t& id = boatViews[entry.first];
-            Tomulo::GameObject* boat = id != 0 ? scene->findById(id) : nullptr;
-            if (boat == nullptr || boat->materialName != asset->material) {
-                if (boat != nullptr) {
-                    scene->removeObject(boat->id);
+            BoatView& view = boatViews[entry.first];
+            Tomulo::GameObject* hull = view.hull != 0 ? scene->findById(view.hull) : nullptr;
+            if (hull == nullptr || hull->materialName != asset->material) {
+                drop(view);
+                view = BoatView();
+                const char* models[3] = {"primitive:boat_hull", "primitive:boat_oar", "primitive:boat_oar"};
+                uint32_t* ids[3] = {&view.hull, &view.oars[0], &view.oars[1]};
+                for (int i = 0; i < 3; i++) {
+                    Tomulo::GameObject& added = scene->addObject("rowed boat", resolveModel(models[i]), renderer->getAssets()->loadMaterial(asset->material));
+                    added.modelName = models[i];
+                    added.materialName = asset->material;
+                    added.solid = false;
+                    *ids[i] = added.id;
                 }
-                Tomulo::GameObject& added = scene->addObject("rowed boat", resolveModel(asset->model), renderer->getAssets()->loadMaterial(asset->material));
-                added.modelName = asset->model;
-                added.materialName = asset->material;
-                added.solid = false;
-                id = added.id;
-                boat = &added;
+                hull = scene->findById(view.hull);
+                view.last = body->transform.position;
             }
             const float alpha = simulation != nullptr ? static_cast<float>(simulation->interpolationAlpha()) : 1.0f;
             const glm::vec3 feet = glm::mix(body->previous.position, body->transform.position, alpha);
             const float surface = feet.y - Tomulo::World::BoatBodyOffset;
             const glm::vec3 center(feet.x, surface - Tomulo::World::BoatDraft + asset->size.y * 0.5f, feet.z);
             // A gentle rock on the water.
-            const float rock = 1.5f * std::sin(static_cast<float>(glfwGetTime()) * 1.3f + static_cast<float>(entry.first));
-            boat->transform = Tomulo::Transform(center, glm::vec3(rock, body->transform.rotation.y, 0.0f), asset->size);
-            boat->previous = boat->transform;
-            boat->visible = true;
+            const float rock = 1.5f * std::sin(static_cast<float>(now) * 1.3f + static_cast<float>(entry.first));
+            const float yaw = body->transform.rotation.y;
+            hull->transform = Tomulo::Transform(center, glm::vec3(rock, yaw, 0.0f), asset->size);
+            hull->previous = hull->transform;
+            hull->visible = true;
+            // The stroke goes on while the boat moves (about one a second at full speed) and the oars come to rest level
+            // and square to the boat when it stops.
+            const float moved = deltaTime > 0.0f ? glm::length(glm::vec2(feet.x - view.last.x, feet.z - view.last.z)) / deltaTime : 0.0f;
+            view.last = feet;
+            const float pulling = std::clamp(moved / Tomulo::World::BoatSpeed, 0.0f, 1.0f);
+            view.stroke += deltaTime * 6.0f * pulling;
+            const float sweep = 28.0f * std::sin(view.stroke) * pulling;
+            // Blade in the water on the pull (the oar tips down), lifted on the way back.
+            const float dip = (std::cos(view.stroke) > 0.0f ? -14.0f : 6.0f) * pulling - 4.0f;
+            const glm::mat3 axes = glm::mat3_cast(Tomulo::Transform(glm::vec3(0.0f), glm::vec3(0.0f, yaw, 0.0f)).orientation());
+            for (int side = 0; side < 2; side++) {
+                Tomulo::GameObject* oar = scene->findById(view.oars[side]);
+                if (oar == nullptr) {
+                    continue;
+                }
+                const float out = side == 0 ? 1.0f : -1.0f;
+                // The oarlock on this side of the seat, a little over the gunwale.
+                const glm::vec3 lock = center + axes * glm::vec3(0.0f, asset->size.y * 0.55f, out * asset->size.z * 0.44f);
+                // The oar points out of this side (+Z turned half round for the other), sweeping fore and aft.
+                const float oarYaw = yaw + (side == 0 ? 0.0f : 180.0f) + sweep * out;
+                oar->transform = Tomulo::Transform(lock, glm::vec3(dip, oarYaw, 0.0f), glm::vec3(1.0f));
+                oar->previous = oar->transform;
+                oar->visible = true;
+            }
         }
     }
 

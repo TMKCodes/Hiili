@@ -113,8 +113,16 @@ namespace Tomulo {
             std::string baseTitle;
             // Server entity id -> id of the object mirroring it in our scene.
             std::map<uint32_t, uint32_t> netObjects;
-            // The boats players are rowing (Net::EntityState::Boat), drawn under them: player id -> scene object.
-            std::map<uint32_t, uint32_t> boatViews;
+            // The boats players are rowing (Net::EntityState::Boat), drawn under them: the hull and two oars that sweep while
+            // it moves (the stroke's phase), by player id.
+            struct BoatView {
+                uint32_t hull = 0;
+                uint32_t oars[2] = {0, 0};
+                float stroke = 0.0f;
+                glm::vec3 last = glm::vec3(0.0f);
+            };
+            std::map<uint32_t, BoatView> boatViews;
+            double boatClock = 0.0;
             void updateBoats();
             double demoTime = 0.0;
 

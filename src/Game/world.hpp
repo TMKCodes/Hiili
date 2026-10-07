@@ -127,8 +127,8 @@ namespace Tomulo {
         constexpr float BoatSpeed = 2.6f;
         constexpr float BoatTurnSpeed = 120.0f;
         constexpr float BoatMinDepth = 0.35f;
-        constexpr float BoatDraft = 0.15f;
-        constexpr float BoatSeat = 0.12f;
+        constexpr float BoatDraft = 0.05f;
+        constexpr float BoatSeat = 0.24f;
         constexpr float BoatHalfLength = 1.1f;
         // The player's origin over the surface while sitting in a boat (the hips on the seat; Building::HipHeight is 0.76).
         constexpr float BoatBodyOffset = BoatSeat - 0.76f;
