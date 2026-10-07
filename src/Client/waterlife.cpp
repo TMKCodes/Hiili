@@ -1,6 +1,7 @@
 #include "waterlife.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string>
 
@@ -45,10 +46,54 @@ namespace Tomulo {
 
     WaterLife::WaterLife(Tomulo::Assets* assets, Tomulo::Scene* scene) : assets(assets), scene(scene) {
         material = assets->loadMaterial(LifeMaterial);
+        random = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
     }
     WaterLife::~WaterLife() {
         for (auto& entry : cells) {
             empty(entry.second);
+        }
+        for (const Fish& one : fish) {
+            scene->removeObject(one.object);
+        }
+    }
+
+    void WaterLife::spawnSchool(const Tomulo::Terrain::Field& field, const glm::vec3& center) {
+        // A few random spots round the player; the first deep enough gets a school.
+        for (int attempt = 0; attempt < 12; attempt++) {
+            const float angle = unit(random) * 2.0f * Pi;
+            const float distance = FishNear + std::sqrt(unit(random)) * (FishFar - FishNear);
+            const glm::vec3 at = center + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * distance;
+            float ground = 0.0f;
+            const float depth = lakeDepth(field, at, ground);
+            if (depth <= FishDepth + 0.1f) {
+                continue;
+            }
+            const int32_t xMm = static_cast<int32_t>(at.x * 1000.0f);
+            const int32_t zMm = static_cast<int32_t>(at.z * 1000.0f);
+            if (Tomulo::Terrain::coldness(xMm, zMm, field.getSeed()) > 600) {
+                return;
+            }
+            // Two to five of one kind (pike alone or in pairs), close together.
+            const int kind = static_cast<int>(nextRandom(random) % 3);
+            const int count = kind == 2 ? 1 + static_cast<int>(nextRandom(random) % 2) : 2 + static_cast<int>(nextRandom(random) % 4);
+            const float heading = unit(random) * 360.0f;
+            for (int i = 0; i < count; i++) {
+                Fish one;
+                one.random = nextRandom(random) | 1u;
+                one.position = at + glm::vec3(unit(random) - 0.5f, 0.0f, unit(random) - 0.5f) * 0.8f;
+                one.level = 0.3f + unit(random) * 0.5f;
+                one.position.y = ground + FishMargin + (depth - 2.0f * FishMargin) * one.level;
+                one.yaw = heading + (unit(random) - 0.5f) * 40.0f;
+                one.speed = (kind == 2 ? 0.35f : 0.5f) + unit(random) * 0.3f;
+                one.phase = unit(random) * 2.0f * Pi;
+                one.turnIn = 1.0f + unit(random) * 3.0f;
+                Tomulo::GameObject& object = scene->addObject("fish", model("water:fish_" + std::to_string(kind)), material);
+                object.materialName = LifeMaterial;
+                object.solid = false;
+                one.object = object.id;
+                fish.push_back(one);
+            }
+            return;
         }
     }
 
@@ -78,36 +123,13 @@ namespace Tomulo {
         }
         const float lake = field.lakeLevel();
         int pads = 0, reeds = 0;
-        bool school = false;
         // A few spots in the cell, each tried for what fits its water.
         for (int spot = 0; spot < 10; spot++) {
             glm::vec3 at = corner + glm::vec3(unit(random) * CellSize, 0.0f, unit(random) * CellSize);
             const float roll = unit(random);
             float ground = 0.0f;
             const float depth = lakeDepth(field, at, ground);
-            if (!school && depth > FishDepth + 0.1f && roll < 0.45f) {
-                // A school: two to five of one kind (pike alone or in pairs), close together.
-                school = true;
-                const int kind = static_cast<int>(nextRandom(random) % 3);
-                const int count = kind == 2 ? 1 + static_cast<int>(nextRandom(random) % 2) : 2 + static_cast<int>(nextRandom(random) % 4);
-                const float heading = unit(random) * 360.0f;
-                for (int i = 0; i < count; i++) {
-                    Fish fish;
-                    fish.random = nextRandom(random) | 1u;
-                    fish.position = at + glm::vec3(unit(random) - 0.5f, 0.0f, unit(random) - 0.5f) * 0.8f;
-                    fish.level = 0.3f + unit(random) * 0.5f;
-                    fish.position.y = ground + FishMargin + (depth - 2.0f * FishMargin) * fish.level;
-                    fish.yaw = heading + (unit(random) - 0.5f) * 40.0f;
-                    fish.speed = (kind == 2 ? 0.35f : 0.5f) + unit(random) * 0.3f;
-                    fish.phase = unit(random) * 2.0f * Pi;
-                    fish.turnIn = 1.0f + unit(random) * 3.0f;
-                    Tomulo::GameObject& object = scene->addObject("fish", model("water:fish_" + std::to_string(kind)), material);
-                    object.materialName = LifeMaterial;
-                    object.solid = false;
-                    fish.object = object.id;
-                    cell.fish.push_back(fish);
-                }
-            } else if (pads < 2 && depth > 0.12f && depth < 1.4f && roll < 0.12f) {
+            if (pads < 2 && depth > 0.12f && depth < 1.4f && roll < 0.12f) {
                 // A lily pad on shallow water (now and then with a flower), sometimes a second one by it.
                 for (int i = 0; i < (roll < 0.05f ? 2 : 1) && pads < 2; i++, pads++) {
                     Pad pad;
@@ -144,9 +166,6 @@ namespace Tomulo {
     }
 
     void WaterLife::empty(Cell& cell) {
-        for (const Fish& fish : cell.fish) {
-            scene->removeObject(fish.object);
-        }
         for (const Pad& pad : cell.pads) {
             scene->removeObject(pad.object);
         }
@@ -207,7 +226,7 @@ namespace Tomulo {
                 }
             }
         }
-        // The lily pads ride on the lake as it rises and falls; the fish swim, their tails beating.
+        // The lily pads ride on the lake as it rises and falls.
         const float lake = field.lakeLevel();
         const bool lakeMoved = std::fabs(lake - padLevel) > 0.002f;
         padLevel = lake;
@@ -221,12 +240,29 @@ namespace Tomulo {
                     }
                 }
             }
-            for (Fish& fish : cell.fish) {
-                swim(field, fish, deltaTime);
-                if (Tomulo::GameObject* object = scene->findById(fish.object)) {
-                    const float wag = std::sin(fish.phase) * 9.0f;
-                    object->transform = Tomulo::Transform(fish.position, glm::vec3(0.0f, fish.yaw + wag, std::sin(fish.phase * 0.5f) * 2.0f), glm::vec3(1.0f));
-                }
+        }
+        // Fish far behind go; new schools come while there is room, a few times a second (quickly when the water is new).
+        for (auto it = fish.begin(); it != fish.end();) {
+            const glm::vec2 offset(it->position.x - center.x, it->position.z - center.z);
+            if (glm::dot(offset, offset) > FishGone * FishGone) {
+                scene->removeObject(it->object);
+                it = fish.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        spawnIn -= deltaTime;
+        if (spawnIn <= 0.0f) {
+            spawnIn = 0.25f + unit(random) * 0.5f;
+            if (fish.size() < MaxFish) {
+                spawnSchool(field, center);
+            }
+        }
+        for (Fish& one : fish) {
+            swim(field, one, deltaTime);
+            if (Tomulo::GameObject* object = scene->findById(one.object)) {
+                const float wag = std::sin(one.phase) * 9.0f;
+                object->transform = Tomulo::Transform(one.position, glm::vec3(0.0f, one.yaw + wag, std::sin(one.phase * 0.5f) * 2.0f), glm::vec3(1.0f));
             }
         }
     }
