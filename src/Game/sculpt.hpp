@@ -28,8 +28,8 @@ namespace Tomulo {
         constexpr int MaxBrush = 4;
         // Bag units (Terrain::Inventory::units, 3060 a voxel of 125 litres) per cell: a cell is about 30 millilitres.
         constexpr uint32_t UnitsPerCell = 1;
-        // Seconds between strokes while a button is held.
-        constexpr double StrokeSeconds = 0.12;
+        // Seconds between strokes while a button is held: under the server's 8 requests a second (Terrain::RequestsPerSecond).
+        constexpr double StrokeSeconds = 0.15;
 
         // What each cell holds: 0 empty, else a Terrain::Material. Index = (y * Side + z) * Side + x.
         struct Block {
