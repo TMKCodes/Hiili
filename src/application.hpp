@@ -590,6 +590,26 @@ namespace Tomulo {
             void applySkill(const Net::SkillMessage& message);
             double skillReadyAt[Tomulo::Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
             double guardShownUntil = 0.0;
+            // Archery (Game/combat.hpp's): the bow held is drawn while the left button is down (bowDrawStart, glfwGetTime
+            // seconds; negative: not drawing) and looses an arrow when it comes up (updateBow). bowDraw: how far it is drawn
+            // now (0 to 1). The arrows about (from the server's Arrow messages, and our own shots until the server's comes):
+            // flown here the same way, drawn, stuck where they landed.
+            void updateBow(const glm::vec3& origin, const glm::vec3& direction, bool aiming, bool leftPressed, bool overHotbar);
+            float bowDraw() const;
+            void applyArrow(const Net::ArrowMessage& message);
+            void updateArrows(float deltaTime);
+            double bowDrawStart = -1.0;
+            struct ShownArrow {
+                uint32_t shooter = 0;
+                glm::vec3 position{0.0f};
+                glm::vec3 velocity{1.0f, 0.0f, 0.0f};
+                bool flying = true;
+                float age = 0.0f;
+                uint32_t objectId = 0;
+            };
+            std::map<uint32_t, ShownArrow> shownArrows;
+            // Our own shots shown before the server's Arrow message for them arrives (keys from OwnArrowBase on).
+            uint32_t nextOwnArrow = 0;
             // Pieces the player has of what an asset costs besides wood (true if there are enough).
             bool hasLootFor(const Tomulo::Building::Asset& asset) const;
             void saveBag() const;

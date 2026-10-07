@@ -930,6 +930,39 @@ namespace Tomulo {
             message.kind = r.u16();
             return finish(r) && message.piece < Tomulo::Terrain::ArmourPieces;
         }
+        std::vector<uint8_t> encode(const ShootRequestMessage& message) {
+            Writer w = begin(MessageType::ShootRequest);
+            w.f32(message.draw);
+            w.vec3(message.direction);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, ShootRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ShootRequest)) return false;
+            message.draw = r.f32();
+            message.direction = r.vec3();
+            return finish(r) && std::isfinite(message.draw) && std::isfinite(message.direction.x) && std::isfinite(message.direction.y)
+                   && std::isfinite(message.direction.z) && glm::length(message.direction) > 0.5f;
+        }
+        std::vector<uint8_t> encode(const ArrowMessage& message) {
+            Writer w = begin(MessageType::Arrow);
+            w.u32(message.id);
+            w.u32(message.shooter);
+            w.u8(message.state);
+            w.vec3(message.position);
+            w.vec3(message.velocity);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, ArrowMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Arrow)) return false;
+            message.id = r.u32();
+            message.shooter = r.u32();
+            message.state = r.u8();
+            message.position = r.vec3();
+            message.velocity = r.vec3();
+            return finish(r) && message.state <= ArrowMessage::Gone;
+        }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Destroy)) return false;

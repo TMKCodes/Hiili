@@ -130,6 +130,8 @@ namespace Tomulo {
                 double lastChat = 0.0;
                 // steady clock seconds of the last strike this player made.
                 double lastStrike = 0.0;
+                // Steady clock seconds of the last arrow shot.
+                double lastShot = 0.0;
                 // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
                 float breath = 1.0f;
                 float health = 1.0f;
@@ -250,6 +252,26 @@ namespace Tomulo {
             // Puts armour on or takes it off (the inventory's armour slots), and wears what a player wears down for a hit
             // taken (a piece that breaks is gone; its owner is told).
             void handleEquip(Player& player, const Net::EquipMessage& request);
+            // Archery (Game/combat.hpp): an arrow loosed from the bow held, the arrows' flight (step), and the stuck ones
+            // picked up by walking over them.
+            void handleShoot(Player& player, const Net::ShootRequestMessage& request);
+            void stepArrows(float deltaTime);
+            struct FlyingArrow {
+                uint32_t id = 0;
+                uint32_t shooter = 0;
+                glm::vec3 position{0.0f};
+                glm::vec3 velocity{0.0f};
+                float damage = 0.0f;
+                float throwSpeed = 0.0f;
+                float age = 0.0f;
+                // Shot from inside a parcel: it hurts no player (nobody fights in a parcel).
+                bool peaceful = false;
+                bool stuck = false;
+                double stuckUntil = 0.0;
+            };
+            std::vector<FlyingArrow> arrows;
+            uint32_t nextArrowId = 1;
+            Net::ArrowMessage arrowMessage(const FlyingArrow& arrow, uint8_t state) const;
             void wearArmour(Player& player);
             bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed);
             // A strike at a chicken (the target is a Net::ChickenIdBase id), and taking what a dead one dropped.

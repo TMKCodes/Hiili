@@ -85,6 +85,9 @@ namespace Tomulo {
     //   Skill          server -> client  reliable    id u32, skill u8: someone used one (to those near; to the user: its cooldown runs)
     //   Equip          client -> server  reliable    piece u8, kind u16: put on that armour from the bag, or take the piece's off (kind 0);
     //                                                the Inventory message says how it went (it carries what is worn)
+    //   ShootRequest   client -> server  reliable    draw f32 (0 to 1), direction vec3: looses an arrow from the bow held (Combat's archery)
+    //   Arrow          server -> client  reliable    id u32, shooter u32, state u8 (ArrowMessage::Flying ...), position vec3 (the tip),
+    //                                                velocity vec3: an arrow shot (the client flies it the same), stuck, struck or gone
     //   NoticeRequest  client -> server  reliable    action u8 (open, close, post, fill, cancel, collect), board u32, notice u32, want kind u16,
     //                                                want count u32, pay kind u16, pay count u32, text str (write: a note; remove: take one
     //                                                down): a notice board within reach (Game/notices.hpp)
@@ -117,7 +120,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 63;
+        constexpr uint16_t ProtocolVersion = 64;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -197,7 +200,9 @@ namespace Tomulo {
             Notices = 57,
             SkillRequest = 58,
             Skill = 59,
-            Equip = 60
+            Equip = 60,
+            ShootRequest = 61,
+            Arrow = 62
         };
 
         // Sent as ENet disconnect data.
@@ -446,6 +451,21 @@ namespace Tomulo {
         struct EquipMessage {
             uint8_t piece = 0;
             Tomulo::Terrain::ItemKind kind = 0;
+        };
+        // Looses an arrow (the bow and an arrow in the bag), drawn this far (0 to 1), toward direction (from the eye).
+        struct ShootRequestMessage {
+            float draw = 0.0f;
+            glm::vec3 direction{1.0f, 0.0f, 0.0f};
+        };
+        // An arrow: shot (flying from position with velocity), stuck at position (velocity: how it flew in), struck someone
+        // there, or gone (picked up, or its time ran out).
+        struct ArrowMessage {
+            enum State : uint8_t { Flying = 0, Stuck = 1, Struck = 2, Gone = 3 };
+            uint32_t id = 0;
+            uint32_t shooter = 0;
+            uint8_t state = Flying;
+            glm::vec3 position{0.0f};
+            glm::vec3 velocity{0.0f};
         };
         // Someone used a skill (to everyone near, for the looks and sounds; to the user: the cooldown starts).
         struct SkillMessage {
@@ -737,6 +757,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const SkillRequestMessage& message);
         std::vector<uint8_t> encode(const SkillMessage& message);
         std::vector<uint8_t> encode(const EquipMessage& message);
+        std::vector<uint8_t> encode(const ShootRequestMessage& message);
+        std::vector<uint8_t> encode(const ArrowMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
@@ -791,6 +813,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, SkillMessage& message);
         bool decode(const uint8_t* data, size_t size, EquipMessage& message);
+        bool decode(const uint8_t* data, size_t size, ShootRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, ArrowMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);

@@ -412,6 +412,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Arrow: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.arrow)) {
+                    event.type = WorldEvent::Type::Arrow;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Notices: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.notices)) {
@@ -669,6 +677,12 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendSkill(const Net::SkillRequestMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendShoot(float draw, const glm::vec3& direction) {
+        Net::ShootRequestMessage message;
+        message.draw = draw;
+        message.direction = direction;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNotice(const Net::NoticeRequestMessage& message) {

@@ -45,7 +45,7 @@ namespace Tomulo {
             // World edits from the server, in the order they happened.
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
-                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill };
+                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -66,6 +66,8 @@ namespace Tomulo {
                 Net::NoticesMessage notices;
                 // Someone used a sword skill.
                 Net::SkillMessage skill;
+                // An arrow shot, stuck, striking or gone.
+                Net::ArrowMessage arrow;
                 // Cells of a sculpting table's block (whole, or what changed).
                 Net::SculptMessage sculpt;
                 // A sculpture's behaviours, and whether it is lit or spinning.
@@ -135,6 +137,8 @@ namespace Tomulo {
             void sendNotice(const Net::NoticeRequestMessage& message);
             // Uses a sword skill (Net::SkillRequestMessage); answered with a Skill event when it was used.
             void sendSkill(const Net::SkillRequestMessage& message);
+            // Looses an arrow (Net::ShootRequestMessage); every client near gets an Arrow event when it flies.
+            void sendShoot(float draw, const glm::vec3& direction);
             // Puts armour on or takes it off (Net::EquipMessage); the Inventory event shows what is worn.
             void sendEquip(const Net::EquipMessage& message);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.

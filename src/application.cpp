@@ -42,6 +42,14 @@ namespace Tomulo {
     static const char* BobberModel = "primitive:bobber";
     static const char* FishingLineModel = "primitive:fishing_line";
     static const char* FishModelPrefix = "primitive:fish_";
+    // Archery: "primitive:bow_0" (at rest) to "primitive:bow_4" (fully drawn, an arrow on the string), an arrow in flight (in
+    // meters) and its picture. On the item atlas.
+    static const char* BowModelPrefix = "primitive:bow_";
+    static const char* ArrowModel = "primitive:arrow";
+    static const char* ArrowIconModel = "primitive:arrowicon";
+    static constexpr int BowDrawSteps = 4;
+    // Keys of our own arrows shown before the server's message for them (its ids are counted from 1).
+    static constexpr uint32_t OwnArrowBase = 0x80000000u;
     static const char* CraftingTableModel = "primitive:crafting_table";
     // "primitive:ingot_0" to "primitive:ingot_2": iron, copper and gold.
     static const char* IngotModelPrefix = "primitive:ingot_";
@@ -140,6 +148,11 @@ namespace Tomulo {
         }
         if (kind == Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot)) {
             model = FishingRodModel;
+            material = ItemsMaterial;
+            return;
+        }
+        if (kind == Tomulo::Combat::bowItem() || kind == Tomulo::Combat::arrowItem()) {
+            model = kind == Tomulo::Combat::bowItem() ? std::string(BowModelPrefix) + "0" : std::string(ArrowIconModel);
             material = ItemsMaterial;
             return;
         }
@@ -564,6 +577,14 @@ namespace Tomulo {
         static const std::string SwordPrefix = "primitive:sword_";
         static const std::string ArmourPrefix = "primitive:armour_";
         static const std::string ArmourIconPrefix = "primitive:armouricon_";
+        if (name.rfind(BowModelPrefix, 0) == 0) {
+            Tomulo::Primitives::bow(static_cast<float>(std::atoi(name.c_str() + std::strlen(BowModelPrefix))) / BowDrawSteps, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name == ArrowModel || name == ArrowIconModel) {
+            Tomulo::Primitives::arrow(name == ArrowIconModel, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         if (name.rfind(SwordPrefix, 0) == 0) {
             Tomulo::Primitives::sword(std::atoi(name.c_str() + SwordPrefix.size()), vertices, indices);
             return assets->createModel(name, vertices, indices);
@@ -749,6 +770,7 @@ namespace Tomulo {
             }
             updateRigs(frameSeconds);
             updateHeldTool();
+            updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
@@ -986,6 +1008,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Held:
                     heldKinds[event.held.id] = event.held.kind;
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Arrow:
+                    applyArrow(event.arrow);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Kills:
                     killCounts[event.kills.id] = event.kills.kills;
@@ -1588,6 +1613,15 @@ namespace Tomulo {
                 float t = armSwingAge / 0.35f;
                 armR = 115.0f * std::sin(pi * t);
             }
+            // A bow is held out in front, raised level to aim while it is drawn.
+            {
+                auto held = heldKinds.find(entry.first);
+                const int code = own ? (heldItem().kind == Tomulo::Items::Kind::Bow ? static_cast<int>(Tomulo::Items::Kind::Bow) | (bowDraw() > 0.0f ? 16 : 0) : 0)
+                                     : held != heldKinds.end() ? held->second : 0;
+                if ((code & 15) == static_cast<int>(Tomulo::Items::Kind::Bow) && swimming01 < 0.5f) {
+                    armR = glm::mix(armR, (code >> 4) != 0 ? 84.0f : 28.0f, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
+                }
+            }
             // The upper body leans into a climb, back on the way down, and forward into a landing; it
             // bobs with each step, breathes at rest and sinks when landing hard.
             // In the water the whole body lies almost flat, face down, and the hips ride a little higher so the back is at the
@@ -1665,19 +1699,23 @@ namespace Tomulo {
                 const bool shovel = kind == Tomulo::Items::Kind::Shovel;
                 const bool chisel = kind == Tomulo::Items::Kind::Chisel;
                 const bool rod = kind == Tomulo::Items::Kind::FishingRod;
-                const bool known = shovel || bucket || chisel || rod || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe
+                const bool bow = kind == Tomulo::Items::Kind::Bow;
+                const bool known = shovel || bucket || chisel || rod || bow || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe
                                    || kind == Tomulo::Items::Kind::Sword;
                 if (known && otherHandValid && swimming01 < 0.5f) {
+                    // (A bow says how far it is drawn where a sword says its metal.)
+                    const int bowStep = held != heldKinds.end() ? std::min((held->second >> 4) & 7, BowDrawSteps) : 0;
                     const std::string model = bucket ? BucketModel : chisel ? ChiselModel : rod ? FishingRodModel
+                                              : bow ? BowModelPrefix + std::to_string(bowStep)
                                               : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(swordMetal) : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
                         tool->modelName = model;
                         tool->model = resolveModel(model);
                     }
                     // The same pose and swing as our own tool (updateFeel).
-                    const float rest = bucket ? 0.0f : shovel ? 30.0f : chisel ? 160.0f : rod ? -50.0f : -55.0f;
+                    const float rest = bucket || bow ? 0.0f : shovel ? 30.0f : chisel ? 160.0f : rod ? -50.0f : -55.0f;
                     float angle = rest;
-                    if (rig.swingAge < 0.35f && !chisel && !rod) {
+                    if (rig.swingAge < 0.35f && !chisel && !rod && !bow) {
                         const float t = rig.swingAge / 0.35f;
                         if (bucket) {
                             angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -1687,8 +1725,8 @@ namespace Tomulo {
                             angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                         }
                     }
-                    const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
-                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : -0.12f, 0.0f);
+                    const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
+                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow ? 0.0f : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
                     const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)), 0.0f));
                     tool->transform = Tomulo::Transform(otherHand + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
@@ -2281,6 +2319,17 @@ namespace Tomulo {
         glm::vec3 origin, direction;
         Tomulo::Building::RayHit hit;
         bool aiming = aimRay(origin, direction);
+        if (item.kind == Tomulo::Items::Kind::Bow) {
+            hideGhost();
+            setHovered(0);
+            aimMarker()->visible = false;
+            updateBow(origin, direction, aiming, leftPressed, overHotbar);
+            return;
+        }
+        if (bowDrawStart >= 0.0) {
+            // The bow was put away while drawn.
+            bowDrawStart = -1.0;
+        }
         if (item.kind == Tomulo::Items::Kind::Chisel) {
             hideGhost();
             setHovered(0);
@@ -3390,6 +3439,183 @@ namespace Tomulo {
         playSound(message.skill == Tomulo::Combat::Guard ? Tomulo::Sfx::Ram : Tomulo::Sfx::Chop, at, own, 0.8f, pitch);
     }
 
+    float Application::bowDraw() const {
+        if (bowDrawStart < 0.0) {
+            return 0.0f;
+        }
+        return std::min(1.0f, static_cast<float>((glfwGetTime() - bowDrawStart) / Tomulo::Combat::BowDrawSeconds));
+    }
+
+    void Application::updateBow(const glm::vec3& origin, const glm::vec3& direction, bool aiming, bool leftPressed, bool overHotbar) {
+        const bool down = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
+        const double now = glfwGetTime();
+        if (net == nullptr) {
+            bowDrawStart = -1.0;
+            return;
+        }
+        if (bowDrawStart < 0.0) {
+            if (!down || now < attackReadyTime) {
+                return;
+            }
+            if (carried().items(Tomulo::Combat::arrowItem()) < 1) {
+                if (leftPressed) {
+                    showMessage("You have no arrows: make them at a crafting table (stone, wood and a feather)");
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                }
+                return;
+            }
+            // The string creaks back.
+            bowDrawStart = now;
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f, 0.5f);
+            return;
+        }
+        if (down) {
+            return;
+        }
+        // Let go: loosed, unless it was hardly drawn.
+        const float draw = bowDraw();
+        bowDrawStart = -1.0;
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (draw < Tomulo::Combat::MinDraw || !aiming || self == nullptr) {
+            return;
+        }
+        // From the eye toward what the view's ray meets (in third person the camera is behind the body).
+        const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        glm::vec3 target = origin + direction * 300.0f;
+        glm::vec3 point, normal;
+        float distance = 0.0f;
+        if (terrain.raycast(origin, direction, 300.0f, point, normal, distance)) {
+            target = point;
+        }
+        if (const uint32_t someone = playerUnderRay(origin, direction, distance > 0.0f ? distance : 300.0f); someone != 0) {
+            if (auto found = netObjects.find(someone); found != netObjects.end()) {
+                if (const Tomulo::GameObject* body = scene->findById(found->second)) {
+                    target = body->transform.position + glm::vec3(0.0f, 1.2f, 0.0f);
+                }
+            }
+        }
+        glm::vec3 aim = target - eye;
+        aim = glm::length(aim) > 0.5f ? glm::normalize(aim) : direction;
+        net->sendShoot(draw, aim);
+        attackReadyTime = now + Tomulo::Combat::ShotSeconds;
+        // Shown flying at once; the server's message for it takes it over.
+        ShownArrow shown;
+        shown.shooter = net->getPlayerId();
+        shown.position = eye + aim * 0.6f;
+        shown.velocity = aim * Tomulo::Combat::arrowSpeed(draw);
+        shownArrows[OwnArrowBase + (nextOwnArrow++ % 0x10000u)] = shown;
+        Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, 0.6f, 1.9f);
+    }
+
+    void Application::applyArrow(const Net::ArrowMessage& message) {
+        const bool own = net != nullptr && message.shooter == net->getPlayerId();
+        auto found = shownArrows.find(message.id);
+        switch (message.state) {
+            case Net::ArrowMessage::Flying: {
+                if (found != shownArrows.end()) {
+                    break;
+                }
+                if (own) {
+                    // Ours, already flying here: the oldest one shown before the server knew it.
+                    auto ours = shownArrows.lower_bound(OwnArrowBase);
+                    if (ours != shownArrows.end()) {
+                        ShownArrow taken = ours->second;
+                        shownArrows.erase(ours);
+                        shownArrows[message.id] = taken;
+                        break;
+                    }
+                }
+                ShownArrow shown;
+                shown.shooter = message.shooter;
+                shown.position = message.position;
+                shown.velocity = message.velocity;
+                shownArrows[message.id] = shown;
+                if (!own) {
+                    playSound(Tomulo::Sfx::Stroke, message.position, false, 0.5f, 1.9f);
+                }
+                break;
+            }
+            case Net::ArrowMessage::Stuck: {
+                const bool known = found != shownArrows.end();
+                ShownArrow& shown = shownArrows[message.id];
+                shown.shooter = message.shooter;
+                shown.position = message.position;
+                if (glm::length(message.velocity) > 0.01f) {
+                    shown.velocity = message.velocity;
+                }
+                shown.flying = false;
+                if (known) {
+                    playSound(Tomulo::Sfx::Chop, message.position, false, 0.45f, 1.8f);
+                }
+                break;
+            }
+            default: {
+                if (message.state == Net::ArrowMessage::Struck) {
+                    playSound(Tomulo::Sfx::Dull, message.position, false, 0.75f, 1.2f);
+                    if (own) {
+                        showMessage("Hit!", 0.8);
+                    }
+                }
+                if (found != shownArrows.end()) {
+                    if (found->second.objectId != 0) {
+                        scene->removeObject(found->second.objectId);
+                    }
+                    shownArrows.erase(found);
+                }
+                break;
+            }
+        }
+    }
+
+    void Application::updateArrows(float deltaTime) {
+        for (auto it = shownArrows.begin(); it != shownArrows.end();) {
+            ShownArrow& arrow = it->second;
+            arrow.age += deltaTime;
+            // Ours the server never took (it had no arrow for it), and arrows whose end we never heard of.
+            const bool stale = (it->first >= OwnArrowBase && arrow.age > 2.0f) || (arrow.flying && arrow.age > Tomulo::Combat::ArrowFlightSeconds + 3.0f);
+            if (stale) {
+                if (arrow.objectId != 0) {
+                    scene->removeObject(arrow.objectId);
+                }
+                it = shownArrows.erase(it);
+                continue;
+            }
+            if (arrow.flying) {
+                const glm::vec3 from = arrow.position;
+                glm::vec3 velocity = arrow.velocity;
+                glm::vec3 to = from;
+                Tomulo::Combat::stepArrow(to, velocity, deltaTime);
+                const float length = glm::length(to - from);
+                glm::vec3 point, normal;
+                float distance = 0.0f;
+                if (length > 1e-5f && terrain.raycast(from, (to - from) / length, length, point, normal, distance)) {
+                    // Stops in the ground here; the server says where it stuck.
+                    arrow.position = point;
+                    arrow.flying = false;
+                } else {
+                    arrow.position = to;
+                    arrow.velocity = velocity;
+                }
+            }
+            Tomulo::GameObject* object = arrow.objectId != 0 ? scene->findById(arrow.objectId) : nullptr;
+            if (object == nullptr) {
+                object = &scene->addObject("arrow", resolveModel(ArrowModel), renderer->getAssets()->loadMaterial(ItemsMaterial));
+                object->modelName = ArrowModel;
+                object->solid = false;
+                arrow.objectId = object->id;
+            }
+            // Along its flight, the tip at its position.
+            const glm::vec3 x = glm::length(arrow.velocity) > 1e-4f ? glm::normalize(arrow.velocity) : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 reference = std::fabs(x.y) > 0.99f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+            const glm::vec3 z = glm::normalize(glm::cross(x, reference));
+            const glm::vec3 y = glm::cross(z, x);
+            object->transform = Tomulo::Transform(arrow.position, eulerYXZ(glm::mat3(x, y, z)), glm::vec3(1.0f));
+            object->snap();
+            object->visible = true;
+            ++it;
+        }
+    }
+
     const Tomulo::Items::Item& Application::heldItem() const {
         const size_t at = hotbar.getSelectedIndex();
         if (at < barCells.size() && barCells[at].count > 0) {
@@ -3402,6 +3628,8 @@ namespace Tomulo {
                 id = "fishing_rod";
             } else if (barCells[at].type == 4 && Tomulo::Combat::swordMetal(barCells[at].material) >= 0) {
                 id = "sword";
+            } else if (barCells[at].type == 4 && barCells[at].material == Tomulo::Combat::bowItem()) {
+                id = "bow";
             }
             if (id != nullptr) {
                 if (const Tomulo::Items::Item* found = Tomulo::Items::find(id)) {
@@ -5840,6 +6068,15 @@ namespace Tomulo {
                 if (worn > 0.0f) {
                     bag << "   ARMOUR " << static_cast<int>(std::lround(worn * 100.0f)) << "%";
                 }
+            } else if (heldItem().kind == Tomulo::Items::Kind::Bow) {
+                // The arrows carried, and while drawing how far (a full draw shoots farthest and hardest).
+                bag << "BOW   ARROWS " << carried().items(Tomulo::Combat::arrowItem());
+                if (bowDrawStart >= 0.0) {
+                    const int steps = static_cast<int>(std::lround(bowDraw() * 10.0f));
+                    bag << "   DRAW [" << std::string(static_cast<size_t>(steps), '#') << std::string(static_cast<size_t>(10 - steps), '_') << "]";
+                } else {
+                    bag << "   HOLD LEFT: DRAW   LET GO: SHOOT";
+                }
             } else if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
                 // The chisel's own line: what it adds and how to change it.
                 const uint8_t material = chiselMaterial();
@@ -5851,7 +6088,7 @@ namespace Tomulo {
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
             }
-            if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword) {
+            if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword && heldItem().kind != Tomulo::Items::Kind::Bow) {
                 bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
             }
             // The inventory covers this part of the screen: its own hint is there instead.
@@ -6539,7 +6776,13 @@ namespace Tomulo {
         // the eye toward the hand, low on the right.
         const float armScale = 0.34f;
         // A bucket hangs below the fist, so the hand holds it higher, to keep it in view above the hotbar.
-        const glm::vec3 restHand = bucket ? glm::vec3(0.42f, -0.045f, 0.18f) : glm::vec3(0.36f, -0.17f, 0.19f);
+        // A bow is held out in front, and drawn it comes in toward the middle of the view, level with the eye, to aim.
+        const bool bow = kind == Tomulo::Items::Kind::Bow;
+        const float drawn = bow ? bowDraw() : 0.0f;
+        const float aimed = bow && bowDrawStart >= 0.0 ? std::min(1.0f, static_cast<float>((glfwGetTime() - bowDrawStart) / 0.2)) : 0.0f;
+        const glm::vec3 restHand = bucket ? glm::vec3(0.42f, -0.045f, 0.18f)
+                                   : bow ? glm::mix(glm::vec3(0.42f, -0.13f, 0.17f), glm::vec3(0.46f, -0.05f, 0.05f), aimed)
+                                   : glm::vec3(0.36f, -0.17f, 0.19f);
         const glm::vec3 reach = glm::normalize(glm::vec3(0.62f, 0.26f, -0.55f));
         const glm::vec3 shoulder = restHand - reach * (0.64f * armScale);
         const glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f)));
@@ -6618,6 +6861,18 @@ namespace Tomulo {
             // The bucket's grip goes in the middle of the fist (the arm's hand ends at hand), the tools' at its end.
             const glm::vec3 gripPoint = bucket ? hand - along * (0.065f * armScale) : hand;
             itemCenter = gripPoint + itemTurn * (-grip * scale);
+        } else if (bow) {
+            // Upright in the fist, tipped a little toward the middle of the view, the string toward the eye; drawn, the string
+            // and the arrow come back toward the eye, the arrow pointing at the crosshair.
+            model = BowModelPrefix + std::to_string(static_cast<int>(std::lround(drawn * BowDrawSteps)));
+            material = ItemsMaterial;
+            const float scale = 2.0f * armScale * 0.8f;
+            size = glm::vec3(scale);
+            const glm::vec3 x = glm::normalize(glm::vec3(1.0f, 0.0f, -0.12f * (1.0f - aimed)));
+            const glm::vec3 lean = glm::vec3(0.0f, 1.0f, glm::mix(-0.35f, -0.2f, aimed));
+            const glm::vec3 y = glm::normalize(lean - x * glm::dot(lean, x));
+            itemTurn = glm::mat3(x, y, glm::cross(x, y));
+            itemCenter = hand;
         } else if (kind == Tomulo::Items::Kind::Chisel) {
             // Gripped by the handle in the fist, the blade (the model's -y end) up and forward, toward the middle of the
             // view; its flat face turned back toward the eye.
@@ -7571,7 +7826,9 @@ namespace Tomulo {
         const Tomulo::Items::Item& item = heldItem();
         // Others see what we hold.
         // (A sword says its metal in the high bits: Items::Kind in the low four, metal + 1 above.)
-        const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0);
+        // (A bow says how far it is drawn there, in steps.)
+        const int bowStep = item.kind == Tomulo::Items::Kind::Bow ? static_cast<int>(std::lround(bowDraw() * BowDrawSteps)) : 0;
+        const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0) | (bowStep << 4);
         if (net != nullptr && sentHeldKind != heldCode) {
             sentHeldKind = heldCode;
             net->sendHeld(static_cast<uint8_t>(heldCode));
@@ -7579,7 +7836,7 @@ namespace Tomulo {
         Tomulo::GameObject* player = ownPlayerObject();
         bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Axe
                      || item.kind == Tomulo::Items::Kind::Bucket || item.kind == Tomulo::Items::Kind::Chisel || item.kind == Tomulo::Items::Kind::FishingRod
-                     || item.kind == Tomulo::Items::Kind::Sword;
+                     || item.kind == Tomulo::Items::Kind::Sword || item.kind == Tomulo::Items::Kind::Bow;
         Tomulo::GameObject* held = heldToolId != 0 ? scene->findById(heldToolId) : nullptr;
         if (held == nullptr) {
             held = &scene->addObject("held tool", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
@@ -7591,8 +7848,9 @@ namespace Tomulo {
             const bool bucket = item.kind == Tomulo::Items::Kind::Bucket;
             const bool chisel = item.kind == Tomulo::Items::Kind::Chisel;
             const bool rod = item.kind == Tomulo::Items::Kind::FishingRod;
+            const bool bow = item.kind == Tomulo::Items::Kind::Bow;
             std::string model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
-                              : chisel ? ChiselModel : rod ? FishingRodModel
+                              : chisel ? ChiselModel : rod ? FishingRodModel : bow ? BowModelPrefix + std::to_string(bowStep)
                               : item.kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
             if (held->modelName != model) {
@@ -7602,10 +7860,10 @@ namespace Tomulo {
             // Angle around the body's side axis (local Z): positive tips the top backwards.
             // Shovel: blade forward and down, a stab then a scoop. Pickaxe: raised, then a strike.
             // Bucket: hangs from the hand, tips forward to scoop or pour and swings back.
-            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket && !chisel && !rod;
+            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket && !chisel && !rod && !bow;
             // The chisel stands up in the fist, its blade (the model's -y end) up and a little forward. The rod points
             // forward and up, flicked forward when cast.
-            float rest = bucket ? 0.0f : pickaxe ? -55.0f : chisel ? 160.0f : rod ? -50.0f : 30.0f;
+            float rest = bucket || bow ? 0.0f : pickaxe ? -55.0f : chisel ? 160.0f : rod ? -50.0f : 30.0f;
             float angle = rest;
             if (rod && fishState == 4) {
                 // Fighting a fish: the rod rises as the line tightens, rocking gently while the reel turns.
@@ -7613,7 +7871,7 @@ namespace Tomulo {
             } else if (rod && swingAge < 0.4) {
                 const float t = static_cast<float>(swingAge / 0.4);
                 angle = t < 0.35f ? glm::mix(rest, 15.0f, t / 0.35f) : glm::mix(15.0f, rest - 10.0f, std::min(1.0f, (t - 0.35f) / 0.3f));
-            } else if (swingAge < 0.35 && !chisel && !rod) {
+            } else if (swingAge < 0.35 && !chisel && !rod && !bow) {
                 float t = static_cast<float>(swingAge / 0.35);
                 if (bucket) {
                     angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -7623,9 +7881,9 @@ namespace Tomulo {
                     angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                 }
             }
-            float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
+            float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
-            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : rod ? -0.07f : 0.1f, 0.0f);
+            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : rod ? -0.07f : bow ? 0.0f : 0.1f, 0.0f);
             float yaw = ownYaw;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));

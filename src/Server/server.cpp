@@ -386,6 +386,12 @@ namespace {
                 }
                 sendTerrainSync(peer);
                 sendTreesSync(peer);
+                // The arrows stuck about (the flying ones land before long).
+                for (const FlyingArrow& arrow : arrows) {
+                    if (arrow.stuck) {
+                        send(peer, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Stuck)), Net::ReliableChannel, true);
+                    }
+                }
                 // ... and everyone (the newcomer included); addPlayer already told the others.
                 for (const auto& entry : players) {
                     send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
@@ -575,6 +581,15 @@ namespace {
                     break;
                 }
                 handleEquip(it->second, message);
+                break;
+            }
+            case Net::MessageType::ShootRequest: {
+                Net::ShootRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleShoot(it->second, message);
                 break;
             }
             case Net::MessageType::SkillRequest: {
@@ -996,6 +1011,7 @@ namespace {
         }
         // Passengers ride along with the boats their rowers moved this tick.
         carryPassengers();
+        stepArrows(deltaTime);
         // Loose soil and clay settle and slide down slopes steeper than their angle of repose.
         Terrain::Edit slump;
         if (terrain.slump(SlumpBudget, slump)) {
@@ -1543,6 +1559,198 @@ namespace {
                 chat.text = "Your " + Crafting::kindName(kind) + " broke";
                 send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
             }
+        }
+    }
+    Net::ArrowMessage Server::arrowMessage(const FlyingArrow& arrow, uint8_t state) const {
+        Net::ArrowMessage message;
+        message.id = arrow.id;
+        message.shooter = arrow.shooter;
+        message.state = state;
+        message.position = arrow.position;
+        message.velocity = arrow.velocity;
+        return message;
+    }
+    void Server::handleShoot(Player& player, const Net::ShootRequestMessage& request) {
+        Tomulo::GameObject* self = scene.findById(player.id);
+        const double now = steadySeconds();
+        if (self == nullptr || now - player.lastShot < Combat::ShotSeconds * 0.8 || request.draw < Combat::MinDraw * 0.9f
+            || player.inventory.items(Combat::bowItem()) < 1) {
+            return;
+        }
+        if (player.inventory.items(Combat::arrowItem()) < 1) {
+            reject(player, 0, Building::Result::NeedIngredients);
+            return;
+        }
+        player.lastShot = now;
+        player.inventory.loot[static_cast<size_t>(Terrain::ArrowLoot)] -= 1;
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        const float draw = std::min(request.draw, 1.0f);
+        const glm::vec3 direction = glm::normalize(request.direction);
+        const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
+        FlyingArrow arrow;
+        arrow.id = nextArrowId++;
+        arrow.shooter = player.id;
+        // From in front of the eye (the tip a little past the bow).
+        arrow.position = eye + direction * 0.6f;
+        arrow.velocity = direction * Combat::arrowSpeed(draw);
+        arrow.damage = Combat::arrowDamage(draw);
+        arrow.throwSpeed = Combat::arrowThrow(draw);
+        arrow.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
+        arrows.push_back(arrow);
+        broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Flying)), Net::ReliableChannel, true);
+    }
+    namespace {
+        // Where along the segment a to b (0 to 1) it comes nearest the upright segment from low to high (the same x and z),
+        // and how near: for an arrow meeting a body.
+        float nearestToUpright(const glm::vec3& a, const glm::vec3& b, const glm::vec3& low, float height, float& distance) {
+            float best = 0.0f;
+            distance = 1.0e9f;
+            // A few samples along the step are plenty: it is under a meter at the speed of an arrow and a tick.
+            constexpr int Samples = 8;
+            for (int i = 0; i <= Samples; i++) {
+                const float t = static_cast<float>(i) / Samples;
+                const glm::vec3 p = glm::mix(a, b, t);
+                const float y = std::clamp(p.y, low.y, low.y + height);
+                const float d = glm::length(p - glm::vec3(low.x, y, low.z));
+                if (d < distance) {
+                    distance = d;
+                    best = t;
+                }
+            }
+            return best;
+        }
+    }
+    void Server::stepArrows(float deltaTime) {
+        if (arrows.empty()) {
+            return;
+        }
+        const double now = steadySeconds();
+        std::vector<Tomulo::World::Box> boxes;
+        bool boxesCollected = false;
+        for (auto it = arrows.begin(); it != arrows.end();) {
+            FlyingArrow& arrow = *it;
+            if (arrow.stuck) {
+                // Picked up by a player walking over it (when the bag has room), or gone when its time is up.
+                bool gone = now > arrow.stuckUntil;
+                for (auto& entry : players) {
+                    const Tomulo::GameObject* body = gone || entry.second.bot ? nullptr : scene.findById(entry.first);
+                    if (body == nullptr) {
+                        continue;
+                    }
+                    const glm::vec3 to = arrow.position - body->transform.position;
+                    if (glm::length(glm::vec2(to.x, to.z)) < Combat::ArrowPickupReach && to.y > -0.8f && to.y < Tomulo::World::PlayerHeight + 0.3f
+                        && entry.second.inventory.roomFor(Combat::arrowItem()) > 0) {
+                        entry.second.inventory.loot[static_cast<size_t>(Terrain::ArrowLoot)] += 1;
+                        world.setInventory(entry.second.name, entry.second.inventory);
+                        sendInventory(entry.second);
+                        gone = true;
+                        break;
+                    }
+                }
+                if (gone) {
+                    broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)), Net::ReliableChannel, true);
+                    it = arrows.erase(it);
+                } else {
+                    ++it;
+                }
+                continue;
+            }
+            if (!boxesCollected) {
+                boxes = Tomulo::World::collectColliders(scene);
+                boxesCollected = true;
+            }
+            const glm::vec3 from = arrow.position;
+            glm::vec3 to = from;
+            glm::vec3 velocity = arrow.velocity;
+            Combat::stepArrow(to, velocity, deltaTime);
+            arrow.age += deltaTime;
+            const glm::vec3 step = to - from;
+            const float length = glm::length(step);
+            if (arrow.age > Combat::ArrowFlightSeconds || to.y < -500.0f || length < 1e-5f) {
+                broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)), Net::ReliableChannel, true);
+                it = arrows.erase(it);
+                continue;
+            }
+            const glm::vec3 direction = step / length;
+            // The nearest thing along this step (a share of it): the ground, a tree, a placed piece, a player, an animal.
+            float nearest = 1.0f;
+            int what = 0;  // 0 nothing, 1 sticks, 2 a player, 3 an animal
+            uint32_t victim = 0;
+            {
+                glm::vec3 point, normal;
+                float distance = 0.0f;
+                if (terrain.raycast(from, direction, length, point, normal, distance) && distance / length < nearest) {
+                    nearest = distance / length;
+                    what = 1;
+                }
+                Terrain::Trees::Tree tree;
+                if (Terrain::Trees::raycast(terrain, from, direction, length, tree, distance) && distance / length < nearest) {
+                    nearest = distance / length;
+                    what = 1;
+                }
+                if (Tomulo::World::raycastBoxes(boxes, from, direction, length, distance) && distance / length < nearest) {
+                    nearest = distance / length;
+                    what = 1;
+                }
+            }
+            for (const auto& entry : players) {
+                const Tomulo::GameObject* body = entry.first != arrow.shooter ? scene.findById(entry.first) : nullptr;
+                if (body == nullptr) {
+                    continue;
+                }
+                float distance = 0.0f;
+                const float t = nearestToUpright(from, to, body->transform.position + glm::vec3(0.0f, 0.1f, 0.0f), Tomulo::World::PlayerHeight - 0.15f, distance);
+                if (distance < Tomulo::World::PlayerRadius + 0.08f && t < nearest) {
+                    nearest = t;
+                    what = 2;
+                    victim = entry.first;
+                }
+            }
+            for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
+                if (animal.dead) {
+                    continue;
+                }
+                float distance = 0.0f;
+                const float height = Tomulo::Chickens::bodyHeight(animal.species);
+                const float t = nearestToUpright(from, to, animal.position + glm::vec3(0.0f, height * 0.15f, 0.0f), height * 0.7f, distance);
+                if (distance < Tomulo::Chickens::bodyRadius(animal.species) + 0.1f && t < nearest) {
+                    nearest = t;
+                    what = 3;
+                    victim = animal.id;
+                }
+            }
+            if (what == 0) {
+                arrow.position = to;
+                arrow.velocity = velocity;
+                ++it;
+                continue;
+            }
+            arrow.position = from + step * nearest;
+            arrow.velocity = velocity;
+            auto shooter = players.find(arrow.shooter);
+            const glm::vec3 cameFrom = arrow.position - direction * 2.0f;
+            if (what == 1) {
+                arrow.stuck = true;
+                arrow.stuckUntil = now + Combat::ArrowStuckSeconds;
+                broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Stuck)), Net::ReliableChannel, true);
+                ++it;
+                continue;
+            }
+            if (what == 2) {
+                auto target = players.find(victim);
+                Tomulo::GameObject* body = scene.findById(victim);
+                if (target != players.end() && body != nullptr && shooter != players.end() && !arrow.peaceful) {
+                    strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed);
+                    std::cout << "[server] " << shooter->second.name << "'s arrow hit " << target->second.name << std::endl;
+                }
+            } else if (Tomulo::Chickens::Chicken* animal = flock.find(victim)) {
+                if (flock.hit(*animal, arrow.damage, {arrow.shooter, cameFrom}) && shooter != players.end()) {
+                    std::cout << "[server] " << shooter->second.name << " shot an animal" << std::endl;
+                }
+            }
+            broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Struck)), Net::ReliableChannel, true);
+            it = arrows.erase(it);
         }
     }
     void Server::handleSkill(Player& player, const Net::SkillRequestMessage& request) {

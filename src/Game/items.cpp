@@ -13,6 +13,7 @@ namespace Tomulo {
                 {"chisel", "Chisel", Kind::Chisel, ""},
                 {"fishing_rod", "Fishing rod", Kind::FishingRod, ""},
                 {"sword", "Sword", Kind::Sword, ""},
+                {"bow", "Bow", Kind::Bow, ""},
             };
             return items;
         }

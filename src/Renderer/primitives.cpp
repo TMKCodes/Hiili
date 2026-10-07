@@ -539,6 +539,83 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.06f, 0.28f, 0.022f}, MetalUV, nullptr, 0.1f, tint);
         addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.035f, 0.04f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
     }
+    namespace {
+        // A box from a to b (its length along the line, thickness across it), for the bent and slanted parts.
+        void addRod(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& a, const glm::vec3& b, glm::vec2 thickness, glm::vec2 uv,
+                    const glm::vec3& tint = glm::vec3(1.0f)) {
+            const float length = glm::length(b - a);
+            if (length < 1e-6f) {
+                return;
+            }
+            const glm::vec3 y = (b - a) / length;
+            glm::vec3 z = std::fabs(y.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 x = glm::normalize(glm::cross(y, z));
+            z = glm::cross(x, y);
+            const glm::mat3 turn(x, y, z);
+            const size_t first = vertices.size();
+            addBox(vertices, indices, glm::vec3(0.0f), {thickness.x, length, thickness.y}, uv, nullptr, 0.1f, tint);
+            for (size_t i = first; i < vertices.size(); i++) {
+                vertices[i].pos = (a + b) * 0.5f + turn * vertices[i].pos;
+                vertices[i].normal = turn * vertices[i].normal;
+            }
+        }
+        // An arrow from its tip back to its nock: a stone head, a wooden shaft, white feathers in a cross at the back.
+        void addArrow(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& tip, const glm::vec3& nock, float thickness) {
+            const glm::vec3 along = glm::normalize(tip - nock);
+            const float length = glm::length(tip - nock);
+            const glm::vec3 stone(0.55f, 0.55f, 0.58f);
+            addRod(vertices, indices, nock, tip - along * (length * 0.07f), glm::vec2(thickness), WoodUV, glm::vec3(0.95f, 0.8f, 0.6f));
+            addRod(vertices, indices, tip - along * (length * 0.1f), tip, glm::vec2(thickness * 2.4f, thickness * 1.2f), MetalUV, stone);
+            const glm::vec3 side = std::fabs(along.z) < 0.9f ? glm::normalize(glm::cross(along, glm::vec3(0.0f, 0.0f, 1.0f))) : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 other = glm::cross(along, side);
+            for (const glm::vec3& out : {side, other}) {
+                addRod(vertices, indices, nock + along * (length * 0.03f) + out * 0.0001f, nock + along * (length * 0.2f), glm::vec2(thickness * 0.3f, thickness * 3.6f),
+                       SleeveUV, glm::vec3(1.25f));
+            }
+        }
+    }
+    void Primitives::bow(float draw, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        draw = std::clamp(draw, 0.0f, 1.0f);
+        // A leather-wrapped grip, and above and below it a limb bending back toward the archer, the more the further drawn.
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.032f, 0.075f, 0.03f}, SleeveUV, nullptr, 0.1f, glm::vec3(0.75f, 0.5f, 0.32f));
+        const float half = 0.26f * (1.0f - 0.07f * draw);
+        const float bend = 0.035f + 0.055f * draw;
+        constexpr int Segments = 6;
+        glm::vec3 tips[2];
+        for (int side = -1; side <= 1; side += 2) {
+            glm::vec3 last(0.0f, 0.03f * side, 0.0f);
+            for (int i = 1; i <= Segments; i++) {
+                const float f = static_cast<float>(i) / Segments;
+                const glm::vec3 point(-bend * f * f, side * (0.03f + (half - 0.03f) * f), 0.0f);
+                const float thick = 0.026f - 0.012f * f;
+                addRod(vertices, indices, last, point, glm::vec2(thick, 0.02f), WoodUV, glm::vec3(0.85f, 0.62f, 0.42f));
+                last = point;
+            }
+            tips[side < 0 ? 0 : 1] = last;
+            // A dark tip where the string is tied.
+            addBox(vertices, indices, last, glm::vec3(0.018f), WoodUV, nullptr, 0.1f, glm::vec3(0.45f, 0.3f, 0.2f));
+        }
+        // The string, straight between the tips, or pulled back to the nock.
+        const glm::vec3 nock(-bend - 0.2f * draw, 0.0f, 0.0f);
+        const glm::vec3 cord(1.1f, 1.05f, 0.95f);
+        addRod(vertices, indices, tips[0], nock, glm::vec2(0.005f), SleeveUV, cord);
+        addRod(vertices, indices, nock, tips[1], glm::vec2(0.005f), SleeveUV, cord);
+        if (draw > 0.0f) {
+            // The arrow on the string, resting on the grip's side.
+            addArrow(vertices, indices, nock + glm::vec3(0.37f, 0.0f, 0.018f), nock + glm::vec3(0.0f, 0.0f, 0.018f), 0.009f);
+        }
+    }
+    void Primitives::arrow(bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        if (icon) {
+            addArrow(vertices, indices, glm::vec3(0.16f, 0.16f, 0.0f), glm::vec3(-0.16f, -0.16f, 0.0f), 0.022f);
+        } else {
+            addArrow(vertices, indices, glm::vec3(0.0f), glm::vec3(-0.75f, 0.0f, 0.0f), 0.014f);
+        }
+    }
     void Primitives::armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

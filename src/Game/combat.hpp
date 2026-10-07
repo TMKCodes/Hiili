@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
+
+#include <glm/glm.hpp>
 
 #include "Terrain/terrain.hpp"
 
@@ -69,5 +72,37 @@ namespace Tomulo {
         constexpr float LungeSpeed = 13.0f;
         // Ahead: within this angle (degrees) of where the player looks.
         constexpr float AheadAngle = 40.0f;
+
+        // ---- Archery: a bow (crafted of wood and leather) shoots arrows (a stone tip, a shaft and a feather) carried in the
+        // bag. Holding the left button draws it (up to BowDrawSeconds), letting go looses an arrow, the farther and harder
+        // the longer it was drawn. The server flies every arrow (stepArrow, the clients the same to draw it): one that meets
+        // a player or an animal strikes it and is gone; one that meets the ground, a tree or a placed piece sticks there
+        // until someone walks over it (back in the bag) or ArrowStuckSeconds pass. ----
+        inline Tomulo::Terrain::ItemKind bowItem() { return Tomulo::Terrain::lootItem(Tomulo::Terrain::BowLoot); }
+        inline Tomulo::Terrain::ItemKind arrowItem() { return Tomulo::Terrain::lootItem(Tomulo::Terrain::ArrowLoot); }
+        constexpr double BowDrawSeconds = 0.9;
+        // Drawn less than this (a share of a full draw), letting go shoots nothing.
+        constexpr float MinDraw = 0.2f;
+        // The server allows a shot this often (a short draw is as fast as one can shoot).
+        constexpr double ShotSeconds = 0.25;
+        // Meters per second an arrow leaves the bow with, by how far it was drawn (0 to 1): 14 to 44.
+        inline float arrowSpeed(float draw) { return 14.0f + 30.0f * std::clamp(draw, 0.0f, 1.0f); }
+        // How much of the health it takes (before armour): 0.1 to 0.38 (a full draw strikes about like a gold sword).
+        inline float arrowDamage(float draw) { return 0.1f + 0.28f * std::clamp(draw, 0.0f, 1.0f); }
+        // How hard a hit throws (m/s).
+        inline float arrowThrow(float draw) { return 2.0f + 5.0f * std::clamp(draw, 0.0f, 1.0f); }
+        constexpr float ArrowGravity = 9.81f;
+        // An arrow in flight this long (or this far below everything) is gone.
+        constexpr float ArrowFlightSeconds = 12.0f;
+        constexpr double ArrowStuckSeconds = 90.0;
+        // Walking this close (meters, to the feet) to a stuck arrow picks it up.
+        constexpr float ArrowPickupReach = 1.4f;
+        // The arrow's length (m): the tip at its position, the feathers this far back along its flight.
+        constexpr float ArrowLength = 0.75f;
+        // One step of an arrow's flight (the server's and the clients' alike).
+        inline void stepArrow(glm::vec3& position, glm::vec3& velocity, float deltaTime) {
+            velocity.y -= ArrowGravity * deltaTime;
+            position += velocity * deltaTime;
+        }
     }
 }

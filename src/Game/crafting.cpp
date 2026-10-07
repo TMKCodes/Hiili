@@ -187,6 +187,10 @@ namespace Tomulo {
                 {"gold_chestplate", "Gold chestplate", {"M M", "MMM", "MMM"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Chestplate), 1}},
                 {"gold_leggings", "Gold leggings", {"MMM", "M M", "M M"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Leggings), 1}},
                 {"gold_boots", "Gold boots", {"M M", "M M"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Boots), 1}},
+                // A bow: a bent stave of wood strung with a strip of leather. Arrows: a stone tip on a shaft, a feather at the
+                // end; four at once.
+                {"bow", "Bow", {" WL", "W L", " WL"}, {{'W', AnyWood}, {'L', Leather}}, {Tomulo::Combat::bowItem(), 1}},
+                {"arrows", "Arrows", {"S", "W", "F"}, {{'S', Tomulo::Terrain::Rock}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(), 4}},
                 // A board on two posts, and a feather (a quill) to write the notices with.
                 {"noticeboard", "Notice board", {"WWW", "WFW", "W W"}, {{'W', AnyWood}, {'F', Feather}}, {0, 1}, Tomulo::Terrain::PieceNoticeBoard},
                 // A hull: two sides on a bottom (a shelf upside down). One kind of wood.
