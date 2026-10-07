@@ -714,7 +714,7 @@ namespace Tomulo {
         uint32_t itemUnits(uint8_t material) {
             return itemFill(material) * ItemsPerFill;
         }
-        uint32_t Inventory::items(uint8_t material) const {
+        uint32_t Inventory::items(ItemKind material) const {
             if (material == TableItem) {
                 return table > 0 ? 1u : 0u;
             }
@@ -722,7 +722,7 @@ namespace Tomulo {
                 return tools[static_cast<size_t>(material - toolItem(0))];
             }
             if (isWoodPiece(material)) {
-                return built[static_cast<size_t>(material - WoodPieceBase)];
+                return built[static_cast<size_t>(pieceSlot(material))];
             }
             if (isStatueItem(material)) {
                 return statues[static_cast<size_t>(material - StatueItemBase)] > 0 ? 1u : 0u;
@@ -765,7 +765,7 @@ namespace Tomulo {
         const char* woodPieceName(int piece) {
             static const char* names[WoodPieceCount] = {
                 "plank", "beam", "wall", "stairs", "fence", "door", "shelf", "stool", "crate", "pillar", "chest",
-                "table", "bench", "bed", "window", "barrel", "lantern", "plinth", "boat"
+                "table", "bench", "bed", "window", "barrel", "lantern", "plinth", "boat", "noticeboard"
             };
             return piece >= 0 && piece < WoodPieceCount ? names[piece] : "piece";
         }
@@ -834,7 +834,7 @@ namespace Tomulo {
             const uint32_t used = slotsUsed();
             return used < InventorySlots ? InventorySlots - used : 0;
         }
-        uint32_t Inventory::roomFor(uint8_t material) const {
+        uint32_t Inventory::roomFor(ItemKind material) const {
             if (material == TableItem) {
                 return table > 0 || freeSlots() == 0 ? 0u : 1u;
             }

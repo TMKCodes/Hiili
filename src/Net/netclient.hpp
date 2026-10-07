@@ -114,14 +114,14 @@ namespace Tomulo {
             void sendCraft(const Tomulo::Crafting::Grid& cells);
             // Storage chests (see Net::StorageRequestMessage): open or close one, or move items between our bag and the open chest.
             // Answered with Storage (and Inventory) events, or a Rejected one.
-            void sendStorage(uint8_t action, uint32_t chest, bool toChest = false, uint8_t kind = 0, uint32_t items = 0);
+            void sendStorage(uint8_t action, uint32_t chest, bool toChest = false, Tomulo::Terrain::ItemKind kind = 0, uint32_t items = 0);
             // Asks the server to open or close a door (Net::DoorMessage); answered with a Door event to everyone, or Rejected.
             void sendDoor(uint32_t door, bool open);
             // Asks to sit on (or lie in) a bench, stool or bed (Net::SeatMessage), or to get up (object 0). The snapshots tell
             // how it went (ownPose), or a Rejected event.
             void sendSeat(uint32_t object);
             // Destroys items we carry, for good (Net::DestroyMessage); the Inventory event shows what is left.
-            void sendDestroy(uint8_t kind, uint32_t items);
+            void sendDestroy(Tomulo::Terrain::ItemKind kind, uint32_t items);
             // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.
             void sendFish(uint8_t action, const glm::vec3& point);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.

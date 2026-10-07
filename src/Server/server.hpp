@@ -224,7 +224,7 @@ namespace Tomulo {
                 // false until b accepted the invitation from a.
                 bool open = false;
                 // Offered items per kind (Terrain::Material, MaterialCount for wood), for a and for b.
-                std::map<uint8_t, uint32_t> offer[2];
+                std::map<Terrain::ItemKind, uint32_t> offer[2];
                 bool confirmed[2] = {false, false};
             };
             // Players trade only when this close (meters).
@@ -278,7 +278,7 @@ namespace Tomulo {
             // What a sculpture is, for a player to draw and name: from a bag, a chest or a trade offer (StatueInfoMessage source).
             void sendStatueTo(const Player& player, uint8_t source, int place, const Sculpt::Carried* statue);
             // Moves a sculpture between the bag and an open chest (it takes a free place where it goes).
-            void moveChestStatue(Player& player, const Building::PlacedObject& chest, bool toChest, uint8_t kind);
+            void moveChestStatue(Player& player, const Building::PlacedObject& chest, bool toChest, Terrain::ItemKind kind);
             void handleStatueName(Player& player, const Net::StatueNameMessage& request);
             // Destroys items the player carries, for good (not the crafting table).
             void handleDestroy(Player& player, const Net::DestroyMessage& request);

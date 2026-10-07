@@ -23,17 +23,17 @@ namespace Tomulo {
         constexpr int GridCells = GridSide * GridSide;
         // What is in each cell, row by row from the top left: an item kind (a Terrain::Material, Terrain::woodItem(kind) or
         // Terrain::lootItem(kind)), 0 for an empty cell.
-        using Grid = std::array<uint8_t, GridCells>;
+        using Grid = std::array<Tomulo::Terrain::ItemKind, GridCells>;
         // In a recipe a cell can ask for pieces of wood of any kind.
-        constexpr uint8_t AnyWood = 255;
+        constexpr Tomulo::Terrain::ItemKind AnyWood = 0xFFFF;
 
         struct Stack {
-            uint8_t kind = 0;
+            Tomulo::Terrain::ItemKind kind = 0;
             uint32_t items = 0;
         };
         struct Key {
             char symbol = ' ';
-            uint8_t kind = 0;
+            Tomulo::Terrain::ItemKind kind = 0;
         };
         // A shape: rows of symbols (a space is an empty cell), each symbol standing for an item kind through the keys. The shape
         // can stand anywhere in the grid and be mirrored left to right.
@@ -57,11 +57,11 @@ namespace Tomulo {
         // The shape is a wooden recipe, but the cells are more than one kind of wood.
         bool mixedWood(const Grid& grid);
         // How many items of a kind the inventory holds.
-        uint32_t held(const Tomulo::Terrain::Inventory& inventory, uint8_t kind);
+        uint32_t held(const Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind kind);
         // Name of an item kind for the player ("clay", "oak wood", "iron ingot"; "wood" for AnyWood).
-        std::string kindName(uint8_t kind);
+        std::string kindName(Tomulo::Terrain::ItemKind kind);
         // Whether a number is an item kind that can be in a grid cell.
-        bool validKind(uint8_t kind);
+        bool validKind(Tomulo::Terrain::ItemKind kind);
 
         enum class Outcome : uint8_t {
             Ok = 0,

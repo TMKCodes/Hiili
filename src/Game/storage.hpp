@@ -18,7 +18,7 @@ namespace Tomulo {
         bool isChest(const std::string& assetId);
         // What can go into a chest: every item except the one crafting table (it is 0 or 1 and handed out once). A sculpture
         // too, but move() does not move one: it changes its place (Terrain::StatueItemBase + place) on the way.
-        bool storable(uint8_t kind);
+        bool storable(Tomulo::Terrain::ItemKind kind);
         // Whether a chest (or a bag) holds nothing at all.
         bool empty(const Tomulo::Terrain::Inventory& contents);
 
@@ -34,6 +34,6 @@ namespace Tomulo {
         // Moves up to `items` items of a kind from one inventory to another whose limit is toSlots stacks: as many as are
         // there and fit (a material's part used item goes along when everything of it moves). Nothing is created or lost:
         // what leaves `from` arrives in `to`. moved: the items that moved.
-        Outcome move(Tomulo::Terrain::Inventory& from, Tomulo::Terrain::Inventory& to, uint32_t toSlots, uint8_t kind, uint32_t items, uint32_t* moved = nullptr);
+        Outcome move(Tomulo::Terrain::Inventory& from, Tomulo::Terrain::Inventory& to, uint32_t toSlots, Tomulo::Terrain::ItemKind kind, uint32_t items, uint32_t* moved = nullptr);
     }
 }

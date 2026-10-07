@@ -1531,12 +1531,12 @@ namespace {
     }
 
     // How much a player holds of an offered kind, in items (a part used item counts as one).
-    static uint32_t heldItems(const Terrain::Inventory& inventory, uint8_t kind) {
+    static uint32_t heldItems(const Terrain::Inventory& inventory, Terrain::ItemKind kind) {
         return inventory.items(kind);
     }
     // Takes `items` of a kind out of an inventory; false if it holds less. A part used item goes first (what is left of
     // a stack never grows from this), so what moves is exactly the units that are there.
-    static bool takeItems(Terrain::Inventory& inventory, uint8_t kind, uint32_t items, uint32_t& unitsTaken) {
+    static bool takeItems(Terrain::Inventory& inventory, Terrain::ItemKind kind, uint32_t items, uint32_t& unitsTaken) {
         if (Terrain::isTool(kind)) {
             uint32_t& count = inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))];
             if (count < items) return false;
@@ -1557,7 +1557,7 @@ namespace {
         inventory.units[kind] -= unitsTaken;
         return true;
     }
-    static bool giveUnits(Terrain::Inventory& inventory, uint8_t kind, uint32_t units) {
+    static bool giveUnits(Terrain::Inventory& inventory, Terrain::ItemKind kind, uint32_t units) {
         if (units > inventory.roomFor(kind)) return false;
         if (Terrain::isTool(kind)) {
             inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))] += units;
@@ -1586,7 +1586,7 @@ namespace {
         }
         Terrain::Inventory bag[2] = {first->second.inventory, second->second.inventory};
         const std::string names[2] = {first->second.name, second->second.name};
-        std::map<uint8_t, uint32_t> moved[2];
+        std::map<Terrain::ItemKind, uint32_t> moved[2];
         // Sculptures: each leaves its place in the giver's bag and takes a free place in the other bag (one freed by a
         // sculpture going the other way counts as free). arrive[side]: (the giver's place, the new place) going to side.
         std::vector<std::pair<int, int>> arrive[2];
@@ -1723,7 +1723,7 @@ namespace {
                     break;
                 }
                 const int side = trade->a == player.id ? 0 : 1;
-                std::map<uint8_t, uint32_t> offer;
+                std::map<Terrain::ItemKind, uint32_t> offer;
                 for (const Net::TradeOffer& entry : request.offer) {
                     // Only what is carried right now; the same kind twice counts once (the last).
                     const uint32_t items = std::min(entry.items, heldItems(player.inventory, entry.kind));
@@ -1798,7 +1798,7 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedIngredients);
             return;
         }
-        const uint8_t pieceItem = Building::pieceItemOf(request.asset);
+        const Terrain::ItemKind pieceItem = Building::pieceItemOf(request.asset);
         if (pieceItem != 0 && player.inventory.items(pieceItem) < 1) {
             reject(player, request.requestId, Building::Result::NeedIngredients);
             return;
@@ -1838,7 +1838,7 @@ namespace {
                 player.inventory.loot[static_cast<size_t>(lootKind)] -= lootCost;
             }
             if (pieceItem != 0) {
-                player.inventory.built[static_cast<size_t>(pieceItem - Terrain::WoodPieceBase)] -= 1;
+                player.inventory.built[static_cast<size_t>(Terrain::pieceSlot(pieceItem))] -= 1;
             }
             if (table) {
                 player.inventory.table = 0;
@@ -2205,7 +2205,7 @@ namespace {
         }
         sendStatues(player);
     }
-    void Server::moveChestStatue(Player& player, const Building::PlacedObject& chest, bool toChest, uint8_t kind) {
+    void Server::moveChestStatue(Player& player, const Building::PlacedObject& chest, bool toChest, Terrain::ItemKind kind) {
         const int from = kind - Terrain::StatueItemBase;
         Sculpt::Carried statue;
         if (toChest) {
@@ -2323,7 +2323,7 @@ namespace {
         }
         reply.action = Net::FishMessage::Missed;
         reply.kind = Net::FishMessage::NoCast;
-        const uint8_t fish = Terrain::lootItem(Terrain::FirstFishLoot + player.fishKind);
+        const Terrain::ItemKind fish = Terrain::lootItem(Terrain::FirstFishLoot + player.fishKind);
         if (player.fishing && !player.hooked && request.action == Net::FishMessage::Reel) {
             if (now < player.biteAt) {
                 reply.kind = Net::FishMessage::TooEarly;
@@ -2520,7 +2520,7 @@ namespace {
             && world.place(scene, assetId, center, glm::vec3(0.0f, body.transform.rotation.y, 0.0f), owner, &added) == Building::Result::Ok) {
             broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
         } else {
-            player.inventory.built[static_cast<size_t>(Terrain::woodPieceItem(Terrain::PieceBoat, wood) - Terrain::WoodPieceBase)] += 1;
+            player.inventory.built[static_cast<size_t>(Terrain::pieceSlot(Terrain::woodPieceItem(Terrain::PieceBoat, wood)))] += 1;
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
         }
@@ -2711,7 +2711,7 @@ namespace {
         const bool last = hits >= needed;
         // (Wood that does not fit in the inventory is lost.)
         // Each species gives its own wood.
-        const uint8_t woodKind = Terrain::woodItem(tree.kind);
+        const Terrain::ItemKind woodKind = Terrain::woodItem(tree.kind);
         player.inventory.woods[tree.kind] += std::min(last ? total - share * static_cast<uint32_t>(needed - 1) : share, player.inventory.roomFor(woodKind));
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
@@ -2787,7 +2787,7 @@ namespace {
         const uint32_t refund = Building::woodCostOf(object->asset);
         const int lootKind = Building::lootKindOf(object->asset);
         const uint32_t lootRefund = Building::lootCostOf(object->asset);
-        const uint8_t pieceItem = Building::pieceItemOf(object->asset);
+        const Terrain::ItemKind pieceItem = Building::pieceItemOf(object->asset);
         const bool table = object->asset == Crafting::TableAsset;
         if (lootKind >= 0 && lootRefund > 0 && player.inventory.roomFor(Terrain::lootItem(lootKind)) < lootRefund) {
             reject(player, request.requestId, Building::Result::NoRoom);
@@ -2841,7 +2841,7 @@ namespace {
                 player.inventory.loot[static_cast<size_t>(lootKind)] += lootRefund;
             }
             if (pieceItem != 0) {
-                player.inventory.built[static_cast<size_t>(pieceItem - Terrain::WoodPieceBase)] += 1;
+                player.inventory.built[static_cast<size_t>(Terrain::pieceSlot(pieceItem))] += 1;
             }
             if (table) {
                 player.inventory.table = 1;

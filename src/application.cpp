@@ -46,7 +46,7 @@ namespace Tomulo {
     static const char* IngotModelPrefix = "primitive:ingot_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
-        switch (Tomulo::Terrain::lootOf(static_cast<uint8_t>(kind))) {
+        switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
             case 1: return FeatherModel;
             case 2: return SteakModel;
             case 3: return LeatherModel;
@@ -59,7 +59,7 @@ namespace Tomulo {
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
             default: break;
         }
-        const int caught = Tomulo::Terrain::lootOf(static_cast<uint8_t>(kind)) - Tomulo::Terrain::FirstFishLoot;
+        const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
         if (caught >= 0 && caught < Tomulo::Terrain::FishKinds) {
             static std::vector<std::string> names;
             if (names.empty()) {
@@ -72,7 +72,7 @@ namespace Tomulo {
         return DrumstickModel;
     }
     // The planks texture of a kind of wood (Terrain::woodItem(kind) as an item kind, or the number of the wood).
-    static std::string woodTexture(uint8_t kind) {
+    static std::string woodTexture(Tomulo::Terrain::ItemKind kind) {
         const int wood = kind >= Tomulo::Terrain::MaterialCount ? kind - Tomulo::Terrain::MaterialCount : kind;
         return std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
     }
@@ -96,7 +96,7 @@ namespace Tomulo {
         void sculptMesh(const Tomulo::Sculpt::Block& block, std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices);
     }
     // How a bag item kind is drawn. Cubes keep their own texture; tools and animal loot use the item pictures.
-    static void itemKindVisual(uint8_t kind, std::string& model, std::string& material, uint8_t source = 0) {
+    static void itemKindVisual(Tomulo::Terrain::ItemKind kind, std::string& model, std::string& material, uint8_t source = 0) {
         if (Tomulo::Terrain::isStatueItem(kind)) {
             // A small copy of the sculpture itself (a block until we know what it is).
             const int place = kind - Tomulo::Terrain::StatueItemBase;
@@ -907,7 +907,7 @@ namespace Tomulo {
                         for (int index = 0; index < Tomulo::Terrain::WoodPieceKinds && inventoryReceived && craftAwaiting; index++) {
                             const size_t slot = static_cast<size_t>(index);
                             if (event.inventory.built[slot] > inventory.built[slot]) {
-                                const uint8_t kind = static_cast<uint8_t>(Tomulo::Terrain::WoodPieceBase + index);
+                                const Tomulo::Terrain::ItemKind kind = Tomulo::Terrain::woodPieceItem(index / Tomulo::Terrain::WoodKinds, index % Tomulo::Terrain::WoodKinds);
                                 text << (gained ? ", " : "Crafted: ") << (event.inventory.built[slot] - inventory.built[slot]) << " " << Tomulo::Crafting::kindName(kind);
                                 gained = true;
                             }
@@ -2230,7 +2230,7 @@ namespace Tomulo {
             const size_t at = hotbar.getSelectedIndex();
             if (Tomulo::Building::isStatue(asset->id)) {
                 std::string ghostMaterial;
-                const uint8_t kind = at < barCells.size() && barCells[at].type == 8 ? barCells[at].material : static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase);
+                const Tomulo::Terrain::ItemKind kind = at < barCells.size() && barCells[at].type == 8 ? barCells[at].material : static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase);
                 itemKindVisual(kind, ghostModel, ghostMaterial);
             }
             if (ghost->modelName != ghostModel) {
@@ -3085,8 +3085,8 @@ namespace Tomulo {
                 }
                 // The first sculpture we carry (the one L puts down), as on the hotbar.
                 std::string ghostMaterial;
-                const uint8_t first = CarriedStatues.empty() ? static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase)
-                                                             : static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase + CarriedStatues.begin()->first);
+                const Tomulo::Terrain::ItemKind first = CarriedStatues.empty() ? static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase)
+                                                             : static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase + CarriedStatues.begin()->first);
                 itemKindVisual(first, ghost->modelName, ghostMaterial);
                 ghost->model = resolveModel(ghost->modelName);
                 ghost->material = renderer->getAssets()->loadMaterial(valid ? GhostValidMaterial : GhostInvalidMaterial);
@@ -3199,7 +3199,7 @@ namespace Tomulo {
         if (asset.id == Tomulo::Crafting::TableAsset) {
             return carried().table >= 1;
         }
-        const uint8_t piece = Tomulo::Building::pieceItemOf(asset.id);
+        const Tomulo::Terrain::ItemKind piece = Tomulo::Building::pieceItemOf(asset.id);
         if (piece != 0) {
             return carried().items(piece) >= 1;
         }
@@ -3319,16 +3319,16 @@ namespace Tomulo {
                 BagCell cell;
                 cell.type = static_cast<uint8_t>(type);
                 cell.tool = tool == "-" ? std::string() : tool;
-                cell.material = static_cast<uint8_t>(material);
+                cell.material = static_cast<Tomulo::Terrain::ItemKind>(material);
                 if (type == 3 && (material < Tomulo::Terrain::MaterialCount || material >= Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds)) {
                     // Saved before there were kinds of wood: it was oak.
                     cell.material = Tomulo::Terrain::woodItem(0);
                 }
                 cell.count = count;
-                if (type == 4 && !Tomulo::Terrain::isLoot(static_cast<uint8_t>(material))) {
+                if (type == 4 && !Tomulo::Terrain::isLoot(static_cast<Tomulo::Terrain::ItemKind>(material))) {
                     type = 0;
                 }
-                if (type == 5 && !Tomulo::Terrain::isTool(static_cast<uint8_t>(material))) {
+                if (type == 5 && !Tomulo::Terrain::isTool(static_cast<Tomulo::Terrain::ItemKind>(material))) {
                     type = 0;
                 }
                 if (type == 6) {
@@ -3336,10 +3336,10 @@ namespace Tomulo {
                     cell.count = 1;
                     count = 1;
                 }
-                if (type == 7 && !Tomulo::Terrain::isWoodPiece(static_cast<uint8_t>(material))) {
+                if (type == 7 && !Tomulo::Terrain::isWoodPiece(static_cast<Tomulo::Terrain::ItemKind>(material))) {
                     type = 0;
                 }
-                if (type == 8 && !Tomulo::Terrain::isStatueItem(static_cast<uint8_t>(material))) {
+                if (type == 8 && !Tomulo::Terrain::isStatueItem(static_cast<Tomulo::Terrain::ItemKind>(material))) {
                     type = 0;
                 }
                 const bool valid = file && type >= 1 && type <= 8 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
@@ -3361,7 +3361,7 @@ namespace Tomulo {
         auto spareGear = [&](int kind) {
             BagCell cell;
             cell.type = kind == Tomulo::Terrain::TableItem ? 6 : 5;
-            cell.material = static_cast<uint8_t>(kind);
+            cell.material = static_cast<Tomulo::Terrain::ItemKind>(kind);
             cell.count = 1;
             for (BagCell& slot : bagCells) {
                 if (slot.type == 0) {
@@ -3382,7 +3382,7 @@ namespace Tomulo {
             hotbarChanged = true;
             if (i < barCells.size() && barCells[i].type == 0) {
                 barCells[i].type = kind == Tomulo::Terrain::TableItem ? 6 : 5;
-                barCells[i].material = static_cast<uint8_t>(kind);
+                barCells[i].material = static_cast<Tomulo::Terrain::ItemKind>(kind);
                 barCells[i].count = 1;
             } else {
                 spareGear(kind);
@@ -3403,7 +3403,7 @@ namespace Tomulo {
             }
             bagHadGear = true;
             cell.type = kind == Tomulo::Terrain::TableItem ? 6 : 5;
-            cell.material = static_cast<uint8_t>(kind);
+            cell.material = static_cast<Tomulo::Terrain::ItemKind>(kind);
             cell.tool.clear();
             cell.count = cell.type == 6 ? 1 : std::max(cell.count, 1u);
             bagDirty = true;
@@ -3413,7 +3413,7 @@ namespace Tomulo {
     void Application::layStarterBar() {
         struct Want {
             uint8_t type;
-            uint8_t material;
+            Tomulo::Terrain::ItemKind material;
             size_t slot;
         };
         const Want wants[] = {
@@ -3443,9 +3443,9 @@ namespace Tomulo {
         using Tomulo::Terrain::StackSize;
         bagCells.resize(Tomulo::Terrain::InventorySlots);
         barCells.resize(hotbar.size());
-        std::vector<uint8_t> kinds;
+        std::vector<Tomulo::Terrain::ItemKind> kinds;
         for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-            kinds.push_back(static_cast<uint8_t>(m));
+            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
         }
         for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
             kinds.push_back(Tomulo::Terrain::woodItem(wood));
@@ -3463,9 +3463,9 @@ namespace Tomulo {
             }
         }
         for (int place = 0; place < Tomulo::Terrain::StatueSlots; place++) {
-            kinds.push_back(static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase + place));
+            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase + place));
         }
-        for (uint8_t kind : kinds) {
+        for (Tomulo::Terrain::ItemKind kind : kinds) {
             const uint8_t type = Tomulo::Terrain::isStatueItem(kind) ? 8
                 : Tomulo::Terrain::isWoodPiece(kind) ? 7
                 : kind == Tomulo::Terrain::TableItem ? 6
@@ -3639,19 +3639,19 @@ namespace Tomulo {
     }
 
     // Every kind of item in the order the bag lists them, and the kind of bag cell each is (see BagCell::type).
-    static std::vector<uint8_t> storageKinds() {
-        std::vector<uint8_t> kinds;
-        for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) kinds.push_back(static_cast<uint8_t>(m));
+    static std::vector<Tomulo::Terrain::ItemKind> storageKinds() {
+        std::vector<Tomulo::Terrain::ItemKind> kinds;
+        for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
         for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodItem(wood));
         for (int loot = 0; loot < Tomulo::Terrain::LootKinds; loot++) kinds.push_back(Tomulo::Terrain::lootItem(loot));
         for (int tool = 0; tool < Tomulo::Terrain::ToolKinds; tool++) kinds.push_back(Tomulo::Terrain::toolItem(tool));
         for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
             for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodPieceItem(piece, wood));
         }
-        for (int place = 0; place < Tomulo::Terrain::StatueSlots; place++) kinds.push_back(static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase + place));
+        for (int place = 0; place < Tomulo::Terrain::StatueSlots; place++) kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase + place));
         return kinds;
     }
-    static uint8_t bagCellType(uint8_t kind) {
+    static uint8_t bagCellType(Tomulo::Terrain::ItemKind kind) {
         return Tomulo::Terrain::isStatueItem(kind) ? 8
             : Tomulo::Terrain::isWoodPiece(kind) ? 7
             : kind == Tomulo::Terrain::TableItem ? 6
@@ -3808,7 +3808,7 @@ namespace Tomulo {
         int hoverChest = -1;
         if (storageOpen) {
             size_t next = 0;
-            for (uint8_t kind : storageKinds()) {
+            for (Tomulo::Terrain::ItemKind kind : storageKinds()) {
                 uint32_t left = storageContents.items(kind);
                 while (left > 0 && next < chestCells.size()) {
                     BagCell& cell = chestCells[next++];
@@ -4162,21 +4162,21 @@ namespace Tomulo {
     static const size_t TradeKinds = Net::MaxTradeKinds;
     // One more column after the kinds: the sculptures (each its own item kind), counted together.
     static const size_t TradeColumns = TradeKinds + 1;
-    static const uint8_t SculptureColumn = 255;
+    static const Tomulo::Terrain::ItemKind SculptureColumn = 0xFFFF;
     static const size_t TradeLineGlyphs = 64;
 
-    static uint8_t tradeKindAt(int column) {
+    static Tomulo::Terrain::ItemKind tradeKindAt(int column) {
         if (column == static_cast<int>(TradeKinds)) {
             return SculptureColumn;
         }
         const int goods = Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds;
         if (column < goods) {
-            return static_cast<uint8_t>(column + 1);
+            return static_cast<Tomulo::Terrain::ItemKind>(column + 1);
         }
         return Tomulo::Terrain::toolItem(column - goods);
     }
 
-    static std::string tradeKindName(uint8_t kind) {
+    static std::string tradeKindName(Tomulo::Terrain::ItemKind kind) {
         if (kind == SculptureColumn) {
             return "SCULPTURES";
         }
@@ -4380,16 +4380,16 @@ namespace Tomulo {
         const glm::vec3 mouse = eye + front * distance + right * (ndcX * halfHeight * aspect) + up * (ndcY * halfHeight);
 
         // What each row shows, per kind: their offer, our offer, and what we carry that is not offered yet.
-        auto heldOf = [&](uint8_t kind) { return carrying.items(kind); };
-        std::map<uint8_t, uint32_t> theirs;
+        auto heldOf = [&](Tomulo::Terrain::ItemKind kind) { return carrying.items(kind); };
+        std::map<Tomulo::Terrain::ItemKind, uint32_t> theirs;
         for (const Net::TradeOffer& entry : tradeState.partnerOffer) {
             theirs[entry.kind] = entry.items;
         }
         // The sculptures: theirs offered, ours offered, ours not offered yet (by item kind, place order).
         auto sculptures = [&](int row) {
-            std::vector<uint8_t> kinds;
+            std::vector<Tomulo::Terrain::ItemKind> kinds;
             for (int place = 0; place < Tomulo::Terrain::StatueSlots; place++) {
-                const uint8_t kind = static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase + place);
+                const Tomulo::Terrain::ItemKind kind = static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase + place);
                 const bool offered = tradeMine.count(kind) != 0;
                 if (row == 0 ? theirs.count(kind) != 0 : row == 1 ? offered : (heldOf(kind) > 0 && !offered)) {
                     kinds.push_back(kind);
@@ -4397,7 +4397,7 @@ namespace Tomulo {
             }
             return kinds;
         };
-        auto amount = [&](int row, uint8_t kind) -> uint32_t {
+        auto amount = [&](int row, Tomulo::Terrain::ItemKind kind) -> uint32_t {
             if (kind == SculptureColumn) {
                 return static_cast<uint32_t>(sculptures(row).size());
             }
@@ -4427,11 +4427,11 @@ namespace Tomulo {
         const bool rightClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         if ((leftClick || rightClick) && hoverRow >= 1 && net != nullptr) {
-            const uint8_t kind = tradeKindAt(hoverColumn);
+            const Tomulo::Terrain::ItemKind kind = tradeKindAt(hoverColumn);
             const uint32_t step = rightClick ? 10 : 1;
             if (kind == SculptureColumn) {
                 // Sculptures go into the offer one at a time (shift: all), the first one first, and come back the last first.
-                std::vector<uint8_t> from = sculptures(hoverRow == 2 ? 2 : 1);
+                std::vector<Tomulo::Terrain::ItemKind> from = sculptures(hoverRow == 2 ? 2 : 1);
                 if (hoverRow == 1) {
                     std::reverse(from.begin(), from.end());
                 }
@@ -4469,7 +4469,7 @@ namespace Tomulo {
         const float digitHeight = slotSize * 0.32f;
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < columns; column++) {
-                const uint8_t kind = tradeKindAt(column);
+                const Tomulo::Terrain::ItemKind kind = tradeKindAt(column);
                 const uint32_t count = amount(row, kind);
                 const TradeSlotObjects& slot = tradeSlots[static_cast<size_t>(row) * TradeColumns + static_cast<size_t>(column)];
                 const glm::vec3 spot = spotOf(row, column);
@@ -4484,8 +4484,8 @@ namespace Tomulo {
                         std::string model;
                         std::string material;
                         if (kind == SculptureColumn) {
-                            const std::vector<uint8_t> shown = sculptures(row);
-                            itemKindVisual(shown.empty() ? static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase) : shown.front(), model, material,
+                            const std::vector<Tomulo::Terrain::ItemKind> shown = sculptures(row);
+                            itemKindVisual(shown.empty() ? static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase) : shown.front(), model, material,
                                            row == 0 ? Net::StatueInfoMessage::InPartnerOffer : Net::StatueInfoMessage::InBag);
                         } else {
                             itemKindVisual(kind, model, material);
@@ -4534,7 +4534,7 @@ namespace Tomulo {
                         // Their names.
                         const std::map<int, Tomulo::Sculpt::Carried>& list = StatueLists[row == 0 ? 2 : 0];
                         std::string names;
-                        for (uint8_t shown : sculptures(row)) {
+                        for (Tomulo::Terrain::ItemKind shown : sculptures(row)) {
                             auto found = list.find(shown - Tomulo::Terrain::StatueItemBase);
                             const std::string name = found != list.end() && !found->second.name.empty() ? found->second.name : std::string("sculpture");
                             names += (names.empty() ? ": " : ", ") + upperCase(name);
@@ -4590,7 +4590,7 @@ namespace Tomulo {
     static const size_t CraftPaletteColumns = 13;
 
     // How an item kind is drawn: a model and a material, and its size as a fraction of the half height of the screen.
-    static void kindVisual(uint8_t kind, std::string& model, std::string& material, float& size) {
+    static void kindVisual(Tomulo::Terrain::ItemKind kind, std::string& model, std::string& material, float& size) {
         itemKindVisual(kind, model, material);
         // The pictures of tools and animal loot are about 0.36 units tall. Cubes, and the workbench, fill the unit cube.
         size = fillsSlot(model) ? 0.09f : 1.0f / 3.0f;
@@ -4913,7 +4913,7 @@ namespace Tomulo {
         const glm::mat3 tilt = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(25.0f), glm::vec3(1.0f, 0.0f, 0.0f)));
         const glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(40.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
         // A slot: its frame (selected: the yellow one) and the item in it (kind 0: none), `fit` times its usual size.
-        auto slot = [&](size_t index, float x, float y, float size, uint8_t kind, float fit, bool selected) {
+        auto slot = [&](size_t index, float x, float y, float size, Tomulo::Terrain::ItemKind kind, float fit, bool selected) {
             if (Tomulo::GameObject* frame = scene->findById(craftQuadIds[index])) {
                 const char* material = selected ? HudSelectedMaterial : HudSlotMaterial;
                 if (frame->materialName != material) {
@@ -4949,14 +4949,14 @@ namespace Tomulo {
 
         const Tomulo::Terrain::Inventory carrying = carried();
         // Cells that hold more than we carry (something was used up, traded or put down) are emptied.
-        std::map<uint8_t, uint32_t> inGrid;
-        for (uint8_t& cell : craftGrid) {
+        std::map<Tomulo::Terrain::ItemKind, uint32_t> inGrid;
+        for (Tomulo::Terrain::ItemKind& cell : craftGrid) {
             if (cell != 0 && ++inGrid[cell] > Tomulo::Crafting::held(carrying, cell)) {
                 inGrid[cell]--;
                 cell = 0;
             }
         }
-        auto spare = [&](uint8_t kind) {
+        auto spare = [&](Tomulo::Terrain::ItemKind kind) {
             const uint32_t have = Tomulo::Crafting::held(carrying, kind);
             const uint32_t used = inGrid.count(kind) != 0 ? inGrid[kind] : 0;
             return have > used ? have - used : 0u;
@@ -4973,7 +4973,7 @@ namespace Tomulo {
             for (int column = 0; column < Tomulo::Crafting::GridSide; column++) {
                 const size_t index = static_cast<size_t>(row * Tomulo::Crafting::GridSide + column);
                 const float x = -0.55f + cellPitch * static_cast<float>(column), y = 0.45f - cellPitch * static_cast<float>(row);
-                uint8_t& cell = craftGrid[index];
+                Tomulo::Terrain::ItemKind& cell = craftGrid[index];
                 const bool hovered = over(x, y, cellSize);
                 if (hovered && leftClick && craftPick != 0 && (cell == craftPick || spare(craftPick) > 0)) {
                     if (cell != craftPick) {
@@ -5032,9 +5032,9 @@ namespace Tomulo {
 
         // What we carry, to pick from.
         {
-            std::vector<uint8_t> kinds;
+            std::vector<Tomulo::Terrain::ItemKind> kinds;
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-                kinds.push_back(static_cast<uint8_t>(m));
+                kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
             }
             for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
                 kinds.push_back(Tomulo::Terrain::woodItem(wood));
@@ -5048,7 +5048,7 @@ namespace Tomulo {
             kinds.push_back(Tomulo::Terrain::TableItem);
             const size_t first = static_cast<size_t>(Tomulo::Crafting::GridCells) + 1;
             size_t shown = 0;
-            for (uint8_t kind : kinds) {
+            for (Tomulo::Terrain::ItemKind kind : kinds) {
                 if (Tomulo::Crafting::held(carrying, kind) == 0 || shown >= CraftPaletteSlots) {
                     continue;
                 }

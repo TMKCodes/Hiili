@@ -133,7 +133,7 @@ namespace Tomulo {
             float predictedVerticalSpeed = 0.0f;
             bool predictedCrouched = false;
             // Destroying items: the stack asked about (kind and count) and until when a second Delete (or X) confirms it.
-            uint8_t destroyKind = 0;
+            Tomulo::Terrain::ItemKind destroyKind = 0;
             uint32_t destroyCount = 0;
             double destroyUntil = 0.0;
             std::string destroyText;
@@ -441,7 +441,7 @@ namespace Tomulo {
             bool tradeOpen = false;
             bool tradeShown = false;
             Net::TradeStateMessage tradeState;
-            std::map<uint8_t, uint32_t> tradeMine;
+            std::map<Tomulo::Terrain::ItemKind, uint32_t> tradeMine;
             std::vector<TradeSlotObjects> tradeSlots;
             uint32_t tradePanelId = 0;
             std::vector<uint32_t> tradeGlyphIds;
@@ -465,7 +465,7 @@ namespace Tomulo {
             uint32_t craftPanelId = 0;
             // What is in the cells of the grid (Crafting::Grid), and the kind of item picked below it to put in them (0: none).
             Tomulo::Crafting::Grid craftGrid{};
-            uint8_t craftPick = 0;
+            Tomulo::Terrain::ItemKind craftPick = 0;
             std::vector<uint32_t> craftQuadIds;
             std::vector<uint32_t> craftIconIds;
             // Three digits of the count for each slot of what we carry, like the trade window.
@@ -521,7 +521,8 @@ namespace Tomulo {
                 // 7 a crafted wood piece (material = Terrain::woodPieceItem), 8 a sculpture (material = Terrain::StatueItemBase + its place).
                 uint8_t type = 0;
                 std::string tool;
-                uint8_t material = 0;
+                // The item kind.
+                Tomulo::Terrain::ItemKind material = 0;
                 uint32_t count = 0;
                 // Where a sculpture's cell is (Net::StatueInfoMessage source): 0 our bag, 1 the open chest.
                 uint8_t source = 0;

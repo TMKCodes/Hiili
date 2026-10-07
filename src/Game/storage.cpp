@@ -7,19 +7,19 @@ namespace Tomulo {
         namespace {
             using Tomulo::Terrain::Inventory;
 
-            bool validKind(uint8_t kind) {
+            bool validKind(Tomulo::Terrain::ItemKind kind) {
                 if (kind == 0) {
                     return false;
                 }
                 return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind) || Tomulo::Terrain::isWoodPiece(kind);
             }
             // The counter of a kind that is not a material (a material is kept in units).
-            uint32_t* counter(Inventory& inventory, uint8_t kind) {
+            uint32_t* counter(Inventory& inventory, Tomulo::Terrain::ItemKind kind) {
                 if (Tomulo::Terrain::isTool(kind)) {
                     return &inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))];
                 }
                 if (Tomulo::Terrain::isWoodPiece(kind)) {
-                    return &inventory.built[static_cast<size_t>(kind - Tomulo::Terrain::WoodPieceBase)];
+                    return &inventory.built[static_cast<size_t>(Tomulo::Terrain::pieceSlot(kind))];
                 }
                 if (Tomulo::Terrain::isLoot(kind)) {
                     return &inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))];
@@ -30,7 +30,7 @@ namespace Tomulo {
                 return nullptr;
             }
             // Moves n items (exactly; the caller checked there are that many). Materials move in units.
-            void shift(Inventory& from, Inventory& to, uint8_t kind, uint32_t n) {
+            void shift(Inventory& from, Inventory& to, Tomulo::Terrain::ItemKind kind, uint32_t n) {
                 if (kind < Tomulo::Terrain::MaterialCount) {
                     const uint32_t all = from.units[kind];
                     const uint32_t units = n >= from.items(kind) ? all : std::min(all, n * Tomulo::Terrain::itemUnits(kind));
@@ -52,7 +52,7 @@ namespace Tomulo {
             return assetId.rfind(std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceChest)) + "_", 0) == 0;
         }
 
-        bool storable(uint8_t kind) {
+        bool storable(Tomulo::Terrain::ItemKind kind) {
             return (validKind(kind) && kind != Tomulo::Terrain::TableItem) || Tomulo::Terrain::isStatueItem(kind);
         }
 
@@ -60,7 +60,7 @@ namespace Tomulo {
             return contents.slotsUsed() == 0;
         }
 
-        Outcome move(Inventory& from, Inventory& to, uint32_t toSlots, uint8_t kind, uint32_t items, uint32_t* moved) {
+        Outcome move(Inventory& from, Inventory& to, uint32_t toSlots, Tomulo::Terrain::ItemKind kind, uint32_t items, uint32_t* moved) {
             if (moved != nullptr) {
                 *moved = 0;
             }

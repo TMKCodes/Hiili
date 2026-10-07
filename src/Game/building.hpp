@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include "Game/appearance.hpp"
+#include "Game/notices.hpp"
 #include "Game/sculpt.hpp"
 #include "Scene/scene.hpp"
 #include "Terrain/terrain.hpp"
@@ -79,9 +80,9 @@ namespace Tomulo {
         int lootKindOf(const std::string& id);
         uint32_t lootCostOf(const std::string& id);
         // The placed asset a bag item places (a torch, a crafted wood piece, or the crafting table). Null otherwise.
-        const Asset* assetForItem(uint8_t kind);
+        const Asset* assetForItem(Tomulo::Terrain::ItemKind kind);
         // The bag item a crafted wood piece costs (Terrain::woodPieceItem), or 0 when the asset is not one.
-        uint8_t pieceItemOf(const std::string& id);
+        Tomulo::Terrain::ItemKind pieceItemOf(const std::string& id);
         // A model that fills its scaled box, so aim and walking treat it as that box. A torch does not.
         bool occupiesBox(const std::string& model);
         // Wooden pieces (crate, pillar, crafting table, and anything made of one wood): the axe cuts them down. A torch is picked up by hand.
@@ -289,6 +290,9 @@ namespace Tomulo {
                 // whole block): call when its cells change.
                 void fitStatue(Tomulo::Scene& scene, uint32_t id, const Tomulo::Sculpt::Block* block);
                 void setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents);
+                // The notices on each notice board (Game/notices.hpp), by the board's uid (saved in the world file).
+                const std::vector<Tomulo::Notices::Notice>& getNotices(uint64_t uid) const;
+                void setNotices(uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list);
                 // The block over each sculpting table (Game/sculpt.hpp), by the table's uid (saved in the world file). An
                 // empty block has no entry; null for none.
                 const Tomulo::Sculpt::Block* getSculpt(uint64_t uid) const;
@@ -340,6 +344,7 @@ namespace Tomulo {
                 std::map<uint32_t, PlacedObject> objects;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
                 std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
+                std::map<uint64_t, std::vector<Tomulo::Notices::Notice>> notices;
                 std::map<uint64_t, Tomulo::Sculpt::Block> sculpts;
                 std::map<uint64_t, Tomulo::Sculpt::State> sculptStates;
                 std::map<std::string, std::map<int, Tomulo::Sculpt::Carried>> carried;

@@ -604,7 +604,7 @@ namespace Tomulo {
         message.cells = cells;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendStorage(uint8_t action, uint32_t chest, bool toChest, uint8_t kind, uint32_t items) {
+    void NetClient::sendStorage(uint8_t action, uint32_t chest, bool toChest, Tomulo::Terrain::ItemKind kind, uint32_t items) {
         Net::StorageRequestMessage message;
         message.action = action;
         message.chest = chest;
@@ -652,7 +652,7 @@ namespace Tomulo {
         message.point = point;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendDestroy(uint8_t kind, uint32_t items) {
+    void NetClient::sendDestroy(Tomulo::Terrain::ItemKind kind, uint32_t items) {
         Net::DestroyMessage message;
         message.kind = kind;
         message.items = items;

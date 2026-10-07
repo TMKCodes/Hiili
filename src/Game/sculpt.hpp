@@ -55,7 +55,7 @@ namespace Tomulo {
         // The block over a table of this size placed here (a table must stand upright). False otherwise.
         bool frameOf(const glm::vec3& tableSize, const glm::vec3& position, const glm::mat3& axes, Frame& frame);
         // Materials that can be put in a block: anything carried but air and water.
-        bool placeable(uint8_t material);
+        bool placeable(Tomulo::Terrain::ItemKind material);
 
         // The first filled cell along the ray (and the empty cell before it, where an added cell goes), or, through empty
         // cells, the table's top under the block (filled = -1, empty = the cell on it). False if the ray misses the block.

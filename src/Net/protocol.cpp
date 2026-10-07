@@ -576,7 +576,7 @@ namespace Tomulo {
             w.u8(message.action);
             w.u32(message.chest);
             w.u8(message.toChest ? 1 : 0);
-            w.u8(message.kind);
+            w.u16(message.kind);
             w.u32(message.items);
             return w.data();
         }
@@ -586,7 +586,7 @@ namespace Tomulo {
             message.action = r.u8();
             message.chest = r.u32();
             const uint8_t toChest = r.u8();
-            message.kind = r.u8();
+            message.kind = r.u16();
             message.items = r.u32();
             if (message.action < StorageRequestMessage::Open || message.action > StorageRequestMessage::Move || toChest > 1) return false;
             message.toChest = toChest == 1;
@@ -791,7 +791,7 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const DestroyMessage& message) {
             Writer w = begin(MessageType::Destroy);
-            w.u8(message.kind);
+            w.u16(message.kind);
             w.u32(message.items);
             return w.data();
         }
@@ -816,7 +816,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Destroy)) return false;
-            message.kind = r.u8();
+            message.kind = r.u16();
             message.items = r.u32();
             return finish(r);
         }
@@ -832,7 +832,7 @@ namespace Tomulo {
             const size_t count = std::min(offer.size(), MaxTradeOffers);
             w.u8(static_cast<uint8_t>(count));
             for (size_t i = 0; i < count; i++) {
-                w.u8(offer[i].kind);
+                w.u16(offer[i].kind);
                 w.u32(offer[i].items);
             }
         }
@@ -842,7 +842,7 @@ namespace Tomulo {
             if (count > MaxTradeOffers) return false;
             for (uint8_t i = 0; i < count && r.ok(); i++) {
                 TradeOffer entry;
-                entry.kind = r.u8();
+                entry.kind = r.u16();
                 entry.items = r.u32();
                 if (!Tomulo::Terrain::tradeable(entry.kind)) return false;
                 offer.push_back(entry);
@@ -949,16 +949,16 @@ namespace Tomulo {
 
         std::vector<uint8_t> encode(const CraftRequestMessage& message) {
             Writer w = begin(MessageType::CraftRequest);
-            for (uint8_t kind : message.cells) {
-                w.u8(kind);
+            for (Tomulo::Terrain::ItemKind kind : message.cells) {
+                w.u16(kind);
             }
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, CraftRequestMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::CraftRequest)) return false;
-            for (uint8_t& kind : message.cells) {
-                kind = r.u8();
+            for (Tomulo::Terrain::ItemKind& kind : message.cells) {
+                kind = r.u16();
                 if (kind != 0 && !Tomulo::Crafting::validKind(kind)) return false;
             }
             return finish(r);

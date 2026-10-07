@@ -103,7 +103,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 57;
+        constexpr uint16_t ProtocolVersion = 58;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -344,7 +344,7 @@ namespace Tomulo {
         // Kind of an offered stack: a Terrain::Material, Terrain::woodItem(kind) for a kind of wood, or Terrain::toolItem
         // for a shovel, pickaxe or axe (the first tools). Amounts are whole items. Loot and the crafting table are not traded.
         struct TradeOffer {
-            uint8_t kind = 0;
+            Tomulo::Terrain::ItemKind kind = 0;
             uint32_t items = 0;
         };
         // Players trade only when this close (meters).
@@ -462,7 +462,7 @@ namespace Tomulo {
             uint8_t action = Open;
             uint32_t chest = 0;
             bool toChest = false;
-            uint8_t kind = 0;
+            Tomulo::Terrain::ItemKind kind = 0;
             uint32_t items = 0;
         };
         struct StorageMessage {
@@ -549,7 +549,7 @@ namespace Tomulo {
             uint8_t kind = 0;
         };
         struct DestroyMessage {
-            uint8_t kind = 0;
+            Tomulo::Terrain::ItemKind kind = 0;
             uint32_t items = 0;
         };
         struct SeatMessage {

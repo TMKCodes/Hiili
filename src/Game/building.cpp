@@ -75,6 +75,8 @@ namespace Tomulo {
                 glm::vec3(Tomulo::Sculpt::BlockSize, 0.9f, Tomulo::Sculpt::BlockSize),
                 // The boat: long along its local X (the way it goes), low, and wide enough for one to sit in.
                 glm::vec3(2.2f, 0.5f, 0.9f),
+                // The notice board: two posts with a wide board between them, a little roof on top.
+                glm::vec3(1.4f, 2.0f, 0.3f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -125,7 +127,7 @@ namespace Tomulo {
             const Asset* asset = findAsset(id);
             return asset != nullptr ? asset->woodCost : 0;
         }
-        const Asset* assetForItem(uint8_t kind) {
+        const Asset* assetForItem(Tomulo::Terrain::ItemKind kind) {
             if (Tomulo::Terrain::isStatueItem(kind)) {
                 return findAsset(StatueAsset);
             }
@@ -147,7 +149,7 @@ namespace Tomulo {
             }
             return nullptr;
         }
-        uint8_t pieceItemOf(const std::string& id) {
+        Tomulo::Terrain::ItemKind pieceItemOf(const std::string& id) {
             const Asset* asset = findAsset(id);
             if (asset == nullptr || asset->woodPiece < 0 || asset->wood < 0) {
                 return 0;
@@ -1081,6 +1083,19 @@ namespace Tomulo {
             }
             dirty = true;
         }
+        const std::vector<Tomulo::Notices::Notice>& PlacedObjects::getNotices(uint64_t uid) const {
+            static const std::vector<Tomulo::Notices::Notice> none;
+            auto found = notices.find(uid);
+            return found != notices.end() ? found->second : none;
+        }
+        void PlacedObjects::setNotices(uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list) {
+            if (list.empty()) {
+                notices.erase(uid);
+            } else {
+                notices[uid] = list;
+            }
+            dirty = true;
+        }
         bool PlacedObjects::isDirty() const {
             return dirty;
         }
@@ -1097,6 +1112,8 @@ namespace Tomulo {
         //   built <piece 0 to 9> <wood 0 to 5> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
+        //   notice <board uid> <id> <filled 0/1> <want kind> <want count> <pay kind> <pay count><TAB><poster><TAB><filler>  (a notice
+        //          on a notice board, Game/notices.hpp: its payment is held on the board, and when filled the wanted items too)
         //   door <uid> 1  (that door stands open)
         //   storey <meters>  (right after the header: walls and doors are that tall. Files without it are from when a wall
         //                     was 2 m and a door 2.05 m tall; their walls and doors are raised so their bottoms stay put)
@@ -1467,6 +1484,30 @@ namespace Tomulo {
                     if (!block.empty()) {
                         sculpts[uid] = block;
                     }
+                } else if (keyword == "notice") {
+                    // notice <board uid> <id> <filled> <want kind> <want count> <pay kind> <pay count>\t<poster>\t<filler>
+                    uint64_t uid = 0;
+                    Tomulo::Notices::Notice notice;
+                    int filled = 0, wantKind = 0, payKind = 0;
+                    in >> uid >> notice.id >> filled >> wantKind >> notice.wantCount >> payKind >> notice.payCount;
+                    std::string rest;
+                    std::getline(in, rest);
+                    const size_t first = rest.find('\t');
+                    const size_t second = first == std::string::npos ? std::string::npos : rest.find('\t', first + 1);
+                    if (in.fail() || uid == 0 || second == std::string::npos || wantKind <= 0 || wantKind >= Tomulo::Terrain::ItemKindEnd || payKind <= 0
+                        || payKind >= Tomulo::Terrain::ItemKindEnd || !Tomulo::Notices::tradable(static_cast<Tomulo::Terrain::ItemKind>(wantKind))
+                        || !Tomulo::Notices::tradable(static_cast<Tomulo::Terrain::ItemKind>(payKind))) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: a notice that cannot be read");
+                        }
+                        continue;
+                    }
+                    notice.poster = rest.substr(first + 1, second - first - 1);
+                    notice.filler = rest.substr(second + 1);
+                    notice.filled = filled != 0;
+                    notice.wantKind = static_cast<Tomulo::Terrain::ItemKind>(wantKind);
+                    notice.payKind = static_cast<Tomulo::Terrain::ItemKind>(payKind);
+                    notices[uid].push_back(notice);
                 } else if (keyword == "chest") {
                     uint64_t uid = 0;
                     int kind = 0;
@@ -1476,8 +1517,8 @@ namespace Tomulo {
                         kind += kindShift;
                     }
                     Tomulo::Terrain::Inventory one;
-                    bool known = !in.fail() && uid != 0 && kind > 0 && kind < 256;
-                    const uint8_t k = static_cast<uint8_t>(kind);
+                    bool known = !in.fail() && uid != 0 && kind > 0 && kind < Tomulo::Terrain::ItemKindEnd;
+                    const Tomulo::Terrain::ItemKind k = static_cast<Tomulo::Terrain::ItemKind>(kind);
                     if (known && k < Tomulo::Terrain::MaterialCount) {
                         one.units[k] = count;
                     } else if (known && k < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) {
@@ -1487,7 +1528,7 @@ namespace Tomulo {
                     } else if (known && Tomulo::Terrain::isTool(k)) {
                         one.tools[static_cast<size_t>(k - Tomulo::Terrain::toolItem(0))] = count;
                     } else if (known && Tomulo::Terrain::isWoodPiece(k)) {
-                        one.built[static_cast<size_t>(k - Tomulo::Terrain::WoodPieceBase)] = count;
+                        one.built[static_cast<size_t>(Tomulo::Terrain::pieceSlot(k))] = count;
                     } else {
                         known = false;
                     }
@@ -1675,8 +1716,8 @@ namespace Tomulo {
                             file << "chest " << entry.first << " " << m << " " << contents.units[static_cast<size_t>(m)] << "\n";
                         }
                     }
-                    for (int kind = Tomulo::Terrain::MaterialCount; kind < 256; kind++) {
-                        const uint8_t k = static_cast<uint8_t>(kind);
+                    for (int kind = Tomulo::Terrain::MaterialCount; kind < Tomulo::Terrain::ItemKindEnd; kind++) {
+                        const Tomulo::Terrain::ItemKind k = static_cast<Tomulo::Terrain::ItemKind>(kind);
                         if (k == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(k)) {
                             continue;
                         }
@@ -1684,6 +1725,13 @@ namespace Tomulo {
                         if (count > 0) {
                             file << "chest " << entry.first << " " << kind << " " << count << "\n";
                         }
+                    }
+                }
+                for (const auto& entry : notices) {
+                    for (const Tomulo::Notices::Notice& notice : entry.second) {
+                        file << "notice " << entry.first << " " << notice.id << " " << (notice.filled ? 1 : 0) << " " << static_cast<int>(notice.wantKind) << " "
+                             << notice.wantCount << " " << static_cast<int>(notice.payKind) << " " << notice.payCount << "\t" << notice.poster << "\t"
+                             << notice.filler << "\n";
                     }
                 }
                 for (const PlacedObject* object : sorted) {

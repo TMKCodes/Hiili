@@ -22,7 +22,7 @@ namespace Tomulo {
             return true;
         }
 
-        bool placeable(uint8_t material) {
+        bool placeable(Tomulo::Terrain::ItemKind material) {
             return material != Tomulo::Terrain::Air && material != Tomulo::Terrain::Water && material < Tomulo::Terrain::MaterialCount;
         }
 
