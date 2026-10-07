@@ -1,0 +1,60 @@
+# Changelog
+
+## 0.26.0 (7.10.2026)
+
+Network protocol 65: clients and servers of 0.25.0 do not talk to this one. Worlds saved by 0.25.0 load as they are.
+
+### Combat
+- Swords of copper, iron and gold (two ingots on a wooden grip). Left click swings, holding it keeps swinging; F1 to F4 use the sword's skills: lunge, whirlwind, heavy blow and guard, each with its own cooldown.
+- Armour: a helmet, chestplate, leggings and boots of each metal. Put them on in the armour slots beside the bag; a full set takes 20 % (copper), 35 % (iron) or 50 % (gold) off every hit, and every hit wears the pieces down until they break. Others see the plates on your body.
+- Bow and arrows. Hold the left button to draw, let go to shoot; the longer the draw, the farther and harder. Arrows drop as they fly, stick in the ground, trees and buildings, and walking over a stuck arrow picks it back up.
+- Aiming the bow: while drawing, the mouse turns the view and you aim with a crosshair; the view zooms in, a dotted arc shows the arrow's flight and a marker where it lands. In third person the camera moves in over your right shoulder.
+- Shields, wooden and iron, in their own slot under the armour. Hold Q (or the middle mouse button) to raise one: hits from in front take 60 % or 80 % less, arrows from in front are stopped, and you walk slower. Shields wear down and break like armour.
+
+### Fishing and water
+- Fishing rods: cast the float onto water, strike when a fish bites (not at a nibble) and fight it in: hold to reel, ease off when it runs. Drawn gauges show the line's tension and the reeling.
+- Twelve catches: roach, carp, pike, perch, bream, trout (more in the rain), eels (at night), catfish, golden carp, the rare sturgeon of deep water, old boots and pearls.
+- Life in the water: schools of fish, lily pads, reeds, dragonflies by day, fireflies at night, fish leaping. Fish, ducks and frogs come near water the way other animals come on land.
+- Ducks and frogs are animals: hit them and they flee, kill them for raw duck, feathers and frog legs.
+- Rowing boats: crafted from wood, put down on water, E gets in, W A S D row, and you can fish from one. Two can sit in a boat: the rower and a passenger at the bow.
+
+### Building and crafting
+- New furniture and fittings in every wood: table, bench, bed, window, barrel and lantern (which gives light).
+- Sit on benches and stools, lie in beds.
+- Storage chests; storey-high walls and doors that open and close with E; stairs that climb a storey.
+- Notice boards: pin written notes for passers-by, or post trade requests that others fill and you collect, even while you are away.
+- Item numbers widened to two bytes: room for many more items and pieces.
+
+### Sculpting
+- A sculpting table and a chisel: the left button adds the chosen material (Z / C or a middle click picks it), X carves.
+- Sculptures can turn, light up, spin, swing open like doors, or pass E on to their neighbours.
+- Lift a finished sculpture off its table, carry it as a named item (in chests and trades too), and put it up as a statue; a pickaxe takes it down again.
+
+### World
+- New terrain generator for new worlds: hot spots, long rivers, lakes raised over the sand flats of the plains.
+- Snow and ice in the north and on high peaks; more trees, no clutter on water.
+- Floating water rests on the voxels below it; chips of ground with nothing under them fall.
+
+### Land parcels
+- Land parcels bought with HTN from your own wallet: the server checks the payment on the chain, and only the owner digs and builds inside. Nobody fights in a parcel.
+- Parcels are priced in USD (following the HTN/USDT price, can be turned off in parcels.cfg); a bought parcel can extend your active one, and your own circles can be joined into one area.
+
+### Controls and feel
+- Crouch on Left Ctrl, sprint on Shift while moving.
+- A first-person hand that holds the selected item; tools point toward the crosshair, the bucket hangs from its bail.
+- Aim markers for the empty hand, the axe and the chisel.
+- Destroy items in the inventory with Delete (or X), twice to confirm.
+- The held tool stays in the hand while walking sideways.
+
+### Fixes
+- Worn armour is no longer lost when the server restarts.
+- Fishing rods and fish no longer turned into other items (desks, oak plinths) after new items were added.
+- Parcel buying: a failed broadcast no longer blocks the payment.
+- Stairs, doors and placed pieces: fixes to snapping and collision.
+
+## 0.25.0 (6.10.2026)
+
+- Non-custodial HTN wallet (keys, BIP39, chain and network client).
+- Crafting, with new textures (crafting table, pillar).
+- Face-to-face placement snapping.
+- Smoother terrain: softer small hills, rock outcrops, broad soil swells.
