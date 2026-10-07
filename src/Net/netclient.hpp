@@ -40,7 +40,7 @@ namespace Tomulo {
             // World edits from the server, in the order they happened.
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
-                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt };
+                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -57,6 +57,8 @@ namespace Tomulo {
                 Net::DoorMessage door;
                 // Cells of a sculpting table's block (whole, or what changed).
                 Net::SculptMessage sculpt;
+                // A sculpture's behaviours, and whether it is lit or spinning.
+                Net::SculptStateMessage sculptState;
                 // Land parcels (Net/parcelprotocol.hpp).
                 Net::ParcelOfferMessage parcelOffer;
                 Net::ParcelInvoiceMessage parcelInvoice;
@@ -112,6 +114,9 @@ namespace Tomulo {
             void sendSeat(uint32_t object);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.
             void sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material);
+            // Sets a behaviour slot (0 or 1) of a sculpture, and E at one (Net::SculptConfigMessage, SculptUseMessage).
+            void sendSculptConfig(uint32_t table, uint8_t slot, uint8_t behavior);
+            void sendSculptUse(uint32_t table);
             // Our own pose in the newest snapshot: 0 standing, 1 sitting, 2 lying (Building::SeatPose), and where the server
             // holds the body then.
             uint8_t ownPose() const;

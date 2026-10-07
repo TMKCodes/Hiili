@@ -345,7 +345,7 @@ namespace {
                         send(peer, Net::encode(door), Net::ReliableChannel, true);
                     }
                 }
-                // The blocks on the sculpting tables, whole.
+                // The blocks on the sculpting tables, whole, and their behaviours.
                 for (const auto& entry : world.getObjects()) {
                     if (const Sculpt::Block* block = world.getSculpt(entry.second.uid)) {
                         Net::SculptMessage sculpt;
@@ -353,6 +353,13 @@ namespace {
                         sculpt.whole = true;
                         Sculpt::runs(*block, sculpt.runs);
                         send(peer, Net::encode(sculpt), Net::ReliableChannel, true);
+                    }
+                    const Sculpt::State state = world.getSculptState(entry.second.uid);
+                    if (state.any()) {
+                        Net::SculptStateMessage message;
+                        message.table = entry.first;
+                        message.state = state;
+                        send(peer, Net::encode(message), Net::ReliableChannel, true);
                     }
                 }
                 sendTerrainSync(peer);
@@ -581,6 +588,32 @@ namespace {
                     break;
                 }
                 handleSculpt(it->second, message);
+                break;
+            }
+            case Net::MessageType::SculptConfig: {
+                Net::SculptConfigMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleSculptConfig(it->second, message);
+                break;
+            }
+            case Net::MessageType::SculptUse: {
+                Net::SculptUseMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleSculptUse(it->second, message);
                 break;
             }
             case Net::MessageType::Seat: {
@@ -1814,6 +1847,68 @@ namespace {
         for (const Sculpt::Change& change : changes) {
             message.changes.push_back({change.cell, change.material});
         }
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+
+    const Building::PlacedObject* Server::sculptTableFor(Player& player, uint32_t tableId) {
+        const Building::PlacedObject* table = world.find(tableId);
+        const Building::Asset* asset = table != nullptr ? Building::findAsset(table->asset) : nullptr;
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (asset == nullptr || asset->woodPiece != Terrain::PieceSculptTable || self == nullptr
+            || glm::distance(self->transform.position, table->position) > Sculpt::Reach + 2.5f) {
+            reject(player, 0, Building::Result::OutOfReach);
+            return nullptr;
+        }
+        if (foreignParcel(player, table->position) != nullptr) {
+            reject(player, 0, Building::Result::ParcelProtected);
+            return nullptr;
+        }
+        if (player.digTokens < 1.0) {
+            reject(player, 0, Building::Result::RateLimited);
+            return nullptr;
+        }
+        player.digTokens -= 1.0;
+        return table;
+    }
+    void Server::handleSculptConfig(Player& player, const Net::SculptConfigMessage& request) {
+        const Building::PlacedObject* table = sculptTableFor(player, request.table);
+        if (table == nullptr) {
+            return;
+        }
+        Sculpt::State state = world.getSculptState(table->uid);
+        state.behaviors[request.slot] = request.behavior;
+        // What the behaviours no longer have stops: the light without "light on E", the spinning without "spin on E".
+        state.lit = state.lit && state.has(Sculpt::LightOnE);
+        state.spinning = state.spinning && state.has(Sculpt::SpinOnE);
+        world.setSculptState(table->uid, state);
+        Net::SculptStateMessage message;
+        message.table = table->id;
+        message.state = state;
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void Server::handleSculptUse(Player& player, const Net::SculptUseMessage& request) {
+        const Building::PlacedObject* table = sculptTableFor(player, request.table);
+        if (table == nullptr) {
+            return;
+        }
+        Sculpt::State state = world.getSculptState(table->uid);
+        if (!state.usesE()) {
+            return;
+        }
+        const Sculpt::Block* stored = world.getSculpt(table->uid);
+        Sculpt::Block block = stored != nullptr ? *stored : Sculpt::Block();
+        if (Sculpt::use(state, block)) {
+            world.setSculpt(table->uid, block);
+            Net::SculptMessage whole;
+            whole.table = table->id;
+            whole.whole = true;
+            Sculpt::runs(block, whole.runs);
+            broadcast(Net::encode(whole), Net::ReliableChannel, true);
+        }
+        world.setSculptState(table->uid, state);
+        Net::SculptStateMessage message;
+        message.table = table->id;
+        message.state = state;
         broadcast(Net::encode(message), Net::ReliableChannel, true);
     }
 

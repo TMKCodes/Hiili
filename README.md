@@ -281,6 +281,12 @@ of. Material is conserved: each cell costs a little of the bag's material and ca
 the table's top or against other cells. The server keeps the blocks in the world file and shows every change to
 everyone. A table with something on it can't be taken down: carve it away first.
 
+A sculpture can do things. With the chisel, aim at it and press J for its first behaviour and K for its second; each
+press steps to the next one: turn on E (the whole sculpture turns a quarter round), light on E (it glows like a lantern,
+E again puts it out), spin on E (it starts or stops turning slowly) and always spin. Anyone who aims at the sculpture and
+presses E does its "on E" behaviours. Only ready-made behaviours, no code; the server keeps them in the world file and
+everyone sees the same. A spinning sculpture holds still while someone with a chisel is near it, so they can work on it.
+
 Recipes are in `src/Game/crafting.cpp` (shared with the server). A new material product is another loot kind in
 `src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp`. A new wooden piece is another
 `Terrain::WoodPiece` (added at the end, so saved item kinds stay put) with a size in `Building::palette()` and a mesh

@@ -236,6 +236,12 @@ namespace Tomulo {
             void handleSeat(Player& player, const Net::SeatMessage& request);
             // The chisel on the block over a sculpting table: carves or adds cells, and tells everyone what changed.
             void handleSculpt(Player& player, const Net::SculptRequestMessage& request);
+            // The chisel sets a behaviour of a sculpture (J, K); E at one does its "on E" behaviours. Both tell everyone.
+            void handleSculptConfig(Player& player, const Net::SculptConfigMessage& request);
+            void handleSculptUse(Player& player, const Net::SculptUseMessage& request);
+            // The sculpting table the player asks about, if it is one within reach and not in someone else's parcel (else
+            // rejected and null).
+            const Building::PlacedObject* sculptTableFor(Player& player, uint32_t table);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.
             void standUp(Player& player, Tomulo::GameObject& body);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);

@@ -87,6 +87,39 @@ namespace Tomulo {
         // Runs of cells as text for the world file: "<count>:<material>,..." in index order. decode checks it all.
         std::string encode(const Block& block);
         bool decode(const std::string& text, Block& block);
+
+        // Behaviours: a sculpture has two slots, each one of these (the chisel sets them: J the first, K the second).
+        // Ready-made actions only, no player code: E at the sculpture does the "on E" ones for everyone.
+        enum Behavior : uint8_t {
+            NoBehavior = 0,
+            // E turns the sculpture a quarter round its upright middle (the cells themselves turn, so the chisel still fits).
+            TurnOnE = 1,
+            // E lights it up like a lantern, or puts the light out.
+            LightOnE = 2,
+            // E sets it spinning slowly, or stops it.
+            SpinOnE = 3,
+            // Always spinning slowly (not while someone with a chisel is near: they could not aim).
+            AlwaysSpin = 4
+        };
+        constexpr int BehaviorCount = 5;
+        const char* behaviorName(uint8_t behavior);
+        // How fast a spinning sculpture turns, and how far its light reaches (metres) and its colour.
+        constexpr float SpinDegreesPerSecond = 30.0f;
+        constexpr float LightRadius = 10.0f;
+        struct State {
+            uint8_t behaviors[2] = {NoBehavior, NoBehavior};
+            bool lit = false;
+            bool spinning = false;
+            bool any() const { return behaviors[0] != NoBehavior || behaviors[1] != NoBehavior || lit || spinning; }
+            bool has(uint8_t behavior) const { return behaviors[0] == behavior || behaviors[1] == behavior; }
+            // Does E do anything to it?
+            bool usesE() const { return has(TurnOnE) || has(LightOnE) || has(SpinOnE); }
+            bool spins() const { return has(AlwaysSpin) || spinning; }
+        };
+        // What E does: turns the cells (true: the block changed), toggles the light and the spinning.
+        bool use(State& state, Block& block);
+        // A quarter turn of the cells round the block's upright middle.
+        void turnQuarter(Block& block);
         // The same runs as pairs (count, material) for the network.
         void runs(const Block& block, std::vector<std::pair<uint16_t, uint8_t>>& out);
         bool fromRuns(const std::vector<std::pair<uint16_t, uint8_t>>& in, Block& block);

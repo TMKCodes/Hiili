@@ -577,7 +577,7 @@ namespace Tomulo {
             updateNetwork(frameSeconds);
             updatePlayerCamera();
             updateInteraction();
-            updateSculpts();
+            updateSculpts(frameSeconds);
             // Edits from the server, our own digs and slumping all just marked chunks; rebuild them
             // once per frame.
             // Until the ground around you is there (just started, or teleported) meshing gets more time.
@@ -846,6 +846,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Sculpt:
                     applySculpt(event.sculpt);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::SculptState:
+                    sculpts[event.sculptState.table].state = event.sculptState.state;
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::ParcelOffer:
                 case Tomulo::NetClient::WorldEvent::Type::ParcelInvoice:
@@ -1768,9 +1771,24 @@ namespace Tomulo {
         if (cameraController->keyPressed(GLFW_KEY_E) && !tradeOpen && net != nullptr) {
             uint32_t aimedId = 0;
             const Aimed aimed = !craftOpen && !storageOpen && net->ownPose() == 0 ? interactAimed(aimedId) : Aimed::Nothing;
+            // A sculpture under the crosshair whose behaviours use E.
+            uint32_t sculpture = 0;
+            if (aimed == Aimed::Nothing || aimed == Aimed::Seat) {
+                glm::vec3 origin, direction;
+                int filled = -1, empty = -1;
+                if (!craftOpen && !storageOpen && net->ownPose() == 0 && aimRay(origin, direction)) {
+                    const uint32_t table = sculptAimed(origin, direction, filled, empty);
+                    auto found = sculpts.find(table);
+                    if (table != 0 && filled >= 0 && found != sculpts.end() && found->second.state.usesE()) {
+                        sculpture = table;
+                    }
+                }
+            }
             if (net->ownPose() != 0 && !craftOpen && !storageOpen) {
                 // On a bench or in a bed: E gets up.
                 net->sendSeat(0);
+            } else if (sculpture != 0) {
+                net->sendSculptUse(sculpture);
             } else if (storageOpen) {
                 closeChest();
                 inventoryOpen = false;
@@ -2540,7 +2558,7 @@ namespace Tomulo {
         view.dirty = true;
     }
 
-    void Application::updateSculpts() {
+    void Application::updateSculpts(double frameSeconds) {
         Tomulo::Assets* assets = renderer->getAssets();
         for (auto it = sculpts.begin(); it != sculpts.end();) {
             SculptView& view = it->second;
@@ -2587,8 +2605,24 @@ namespace Tomulo {
                 }
             }
             if (Tomulo::GameObject* object = view.sceneId != 0 ? scene->findById(view.sceneId) : nullptr) {
-                object->transform = Tomulo::Transform(frame.corner, table->rotation, glm::vec3(1.0f));
+                // Spinning round the block's upright middle; held still while we have a chisel near it, so we can aim.
+                const Tomulo::GameObject* self = ownPlayerObject();
+                const bool chiselNear = heldItem().kind == Tomulo::Items::Kind::Chisel && self != nullptr
+                    && glm::distance(self->transform.position, table->position) < Tomulo::Sculpt::Reach + 1.0f;
+                if (view.state.spins() && !chiselNear) {
+                    view.spin = std::fmod(view.spin + Tomulo::Sculpt::SpinDegreesPerSecond * static_cast<float>(frameSeconds), 360.0f);
+                } else {
+                    view.spin = 0.0f;
+                }
+                const glm::vec3 rotation = table->rotation + glm::vec3(0.0f, view.spin, 0.0f);
+                const glm::vec3 half(Tomulo::Sculpt::BlockSize * 0.5f, 0.0f, Tomulo::Sculpt::BlockSize * 0.5f);
+                const glm::vec3 middle = frame.toWorld(half);
+                object->transform = Tomulo::Transform(middle - Tomulo::Building::pieceAxes(rotation) * half, rotation, glm::vec3(1.0f));
                 object->snap();
+                // Lit: a warm light in the middle of the block, like a lantern.
+                object->lightRadius = view.state.lit ? Tomulo::Sculpt::LightRadius : 0.0f;
+                object->lightColor = glm::vec3(1.15f, 0.62f, 0.24f);
+                object->lightOffset = glm::vec3(Tomulo::Sculpt::BlockSize * 0.5f);
             }
             ++it;
         }
@@ -2608,11 +2642,11 @@ namespace Tomulo {
         return best;
     }
 
-    void Application::updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed) {
-        // The nearest block under the crosshair, of a table within reach.
+    uint32_t Application::sculptAimed(const glm::vec3& origin, const glm::vec3& direction, int& bestFilled, int& bestEmpty) {
         const Tomulo::GameObject* self = ownPlayerObject();
         uint32_t bestTable = 0;
-        int bestFilled = -1, bestEmpty = -1;
+        bestFilled = -1;
+        bestEmpty = -1;
         float bestDistance = Tomulo::Building::MaxReach;
         for (const auto& entry : placed.getObjects()) {
             const Tomulo::Building::PlacedObject& table = entry.second;
@@ -2636,6 +2670,28 @@ namespace Tomulo {
                 bestFilled = filled;
                 bestEmpty = empty;
             }
+        }
+        return bestTable;
+    }
+
+    void Application::updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed) {
+        int bestFilled = -1, bestEmpty = -1;
+        const uint32_t bestTable = sculptAimed(origin, direction, bestFilled, bestEmpty);
+        // J and K step the sculpture's two behaviours through the list (Sculpt::Behavior).
+        for (int slot = 0; slot < 2; slot++) {
+            if (!cameraController->keyPressed(slot == 0 ? GLFW_KEY_J : GLFW_KEY_K)) {
+                continue;
+            }
+            if (bestTable == 0) {
+                showMessage("Aim the chisel at a sculpture within reach: J and K choose what it does");
+                continue;
+            }
+            const Tomulo::Sculpt::State state = sculpts[bestTable].state;
+            const uint8_t next = static_cast<uint8_t>((state.behaviors[slot] + 1) % Tomulo::Sculpt::BehaviorCount);
+            net->sendSculptConfig(bestTable, static_cast<uint8_t>(slot), next);
+            const uint8_t other = state.behaviors[1 - slot];
+            showMessage(std::string("Sculpture: ") + Tomulo::Sculpt::behaviorName(slot == 0 ? next : other) + ", " + Tomulo::Sculpt::behaviorName(slot == 0 ? other : next)
+                        + " (J, K change; E uses)");
         }
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);

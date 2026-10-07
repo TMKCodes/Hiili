@@ -363,6 +363,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::SculptState: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.sculptState)) {
+                    event.type = WorldEvent::Type::SculptState;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Sculpt: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.sculpt)) {
@@ -583,6 +591,18 @@ namespace Tomulo {
         message.empty = empty >= 0 ? static_cast<uint16_t>(empty) : Net::SculptRequestMessage::NoCell;
         message.radius = radius;
         message.material = material;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendSculptConfig(uint32_t table, uint8_t slot, uint8_t behavior) {
+        Net::SculptConfigMessage message;
+        message.table = table;
+        message.slot = slot;
+        message.behavior = behavior;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendSculptUse(uint32_t table) {
+        Net::SculptUseMessage message;
+        message.table = table;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendSeat(uint32_t object) {

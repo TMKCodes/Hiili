@@ -912,6 +912,18 @@ namespace Tomulo {
             }
             dirty = true;
         }
+        Tomulo::Sculpt::State PlacedObjects::getSculptState(uint64_t uid) const {
+            auto found = sculptStates.find(uid);
+            return found != sculptStates.end() ? found->second : Tomulo::Sculpt::State();
+        }
+        void PlacedObjects::setSculptState(uint64_t uid, const Tomulo::Sculpt::State& state) {
+            if (state.any()) {
+                sculptStates[uid] = state;
+            } else {
+                sculptStates.erase(uid);
+            }
+            dirty = true;
+        }
         void PlacedObjects::setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents) {
             if (contents.slotsUsed() == 0) {
                 chests.erase(uid);
@@ -1199,6 +1211,25 @@ namespace Tomulo {
                     if (!in.fail() && uid != 0 && open == 1) {
                         openDoors.push_back(uid);
                     }
+                } else if (keyword == "sculpt-state") {
+                    // sculpt-state <uid> <behaviour 1> <behaviour 2> <lit 0 or 1> <spinning 0 or 1>
+                    uint64_t uid = 0;
+                    int first = 0, second = 0, lit = 0, spinning = 0;
+                    in >> uid >> first >> second >> lit >> spinning;
+                    if (in.fail() || uid == 0 || first < 0 || first >= Tomulo::Sculpt::BehaviorCount || second < 0 || second >= Tomulo::Sculpt::BehaviorCount) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad sculpt-state line");
+                        }
+                        continue;
+                    }
+                    Tomulo::Sculpt::State state;
+                    state.behaviors[0] = static_cast<uint8_t>(first);
+                    state.behaviors[1] = static_cast<uint8_t>(second);
+                    state.lit = lit != 0;
+                    state.spinning = spinning != 0;
+                    if (state.any()) {
+                        sculptStates[uid] = state;
+                    }
                 } else if (keyword == "sculpt") {
                     // A sculpting table's block: sculpt <uid> <runs> (Sculpt::encode).
                     uint64_t uid = 0;
@@ -1380,6 +1411,11 @@ namespace Tomulo {
                 }
                 for (const auto& entry : sculpts) {
                     file << "sculpt " << entry.first << " " << Tomulo::Sculpt::encode(entry.second) << "\n";
+                }
+                for (const auto& entry : sculptStates) {
+                    const Tomulo::Sculpt::State& state = entry.second;
+                    file << "sculpt-state " << entry.first << " " << static_cast<int>(state.behaviors[0]) << " " << static_cast<int>(state.behaviors[1]) << " "
+                         << (state.lit ? 1 : 0) << " " << (state.spinning ? 1 : 0) << "\n";
                 }
                 for (const auto& entry : chests) {
                     const Tomulo::Terrain::Inventory& contents = entry.second;

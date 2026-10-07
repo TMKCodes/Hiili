@@ -254,6 +254,9 @@ namespace Tomulo {
                 const Tomulo::Sculpt::Block* getSculpt(uint64_t uid) const;
                 void setSculpt(uint64_t uid, const Tomulo::Sculpt::Block& block);
                 const std::map<uint64_t, Tomulo::Sculpt::Block>& getSculpts() const { return sculpts; }
+                // The behaviours of each sculpture and whether it is lit or spinning, by the table's uid (saved too).
+                Tomulo::Sculpt::State getSculptState(uint64_t uid) const;
+                void setSculptState(uint64_t uid, const Tomulo::Sculpt::State& state);
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
@@ -282,6 +285,7 @@ namespace Tomulo {
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
                 std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
                 std::map<uint64_t, Tomulo::Sculpt::Block> sculpts;
+                std::map<uint64_t, Tomulo::Sculpt::State> sculptStates;
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;

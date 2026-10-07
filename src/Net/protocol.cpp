@@ -665,6 +665,51 @@ namespace Tomulo {
             }
             return finish(r);
         }
+        std::vector<uint8_t> encode(const SculptConfigMessage& message) {
+            Writer w = begin(MessageType::SculptConfig);
+            w.u32(message.table);
+            w.u8(message.slot);
+            w.u8(message.behavior);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SculptConfigMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::SculptConfig)) return false;
+            message.table = r.u32();
+            message.slot = r.u8();
+            message.behavior = r.u8();
+            return finish(r) && message.slot <= 1 && message.behavior < Tomulo::Sculpt::BehaviorCount;
+        }
+        std::vector<uint8_t> encode(const SculptUseMessage& message) {
+            Writer w = begin(MessageType::SculptUse);
+            w.u32(message.table);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SculptUseMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::SculptUse)) return false;
+            message.table = r.u32();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const SculptStateMessage& message) {
+            Writer w = begin(MessageType::SculptState);
+            w.u32(message.table);
+            w.u8(message.state.behaviors[0]);
+            w.u8(message.state.behaviors[1]);
+            w.u8(message.state.lit ? 1 : 0);
+            w.u8(message.state.spinning ? 1 : 0);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SculptStateMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::SculptState)) return false;
+            message.table = r.u32();
+            message.state.behaviors[0] = r.u8();
+            message.state.behaviors[1] = r.u8();
+            message.state.lit = r.u8() != 0;
+            message.state.spinning = r.u8() != 0;
+            return finish(r) && message.state.behaviors[0] < Tomulo::Sculpt::BehaviorCount && message.state.behaviors[1] < Tomulo::Sculpt::BehaviorCount;
+        }
         bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Seat)) return false;

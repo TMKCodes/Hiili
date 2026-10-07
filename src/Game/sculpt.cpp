@@ -250,6 +250,44 @@ namespace Tomulo {
             }
             return text.str();
         }
+        const char* behaviorName(uint8_t behavior) {
+            switch (behavior) {
+                case TurnOnE: return "turn on E";
+                case LightOnE: return "light on E";
+                case SpinOnE: return "spin on E";
+                case AlwaysSpin: return "always spin";
+                default: return "nothing";
+            }
+        }
+
+        void turnQuarter(Block& block) {
+            Block turned;
+            for (int y = 0; y < Side; y++) {
+                for (int z = 0; z < Side; z++) {
+                    for (int x = 0; x < Side; x++) {
+                        // (x, z) goes to (Side - 1 - z, x): a quarter turn round the vertical axis through the middle.
+                        turned.cells[static_cast<size_t>(index(Side - 1 - z, y, x))] = block.cells[static_cast<size_t>(index(x, y, z))];
+                    }
+                }
+            }
+            block = std::move(turned);
+        }
+
+        bool use(State& state, Block& block) {
+            bool changed = false;
+            if (state.has(TurnOnE)) {
+                turnQuarter(block);
+                changed = true;
+            }
+            if (state.has(LightOnE)) {
+                state.lit = !state.lit;
+            }
+            if (state.has(SpinOnE)) {
+                state.spinning = !state.spinning;
+            }
+            return changed;
+        }
+
         bool decode(const std::string& text, Block& block) {
             std::vector<std::pair<uint16_t, uint8_t>> list;
             std::istringstream in(text);

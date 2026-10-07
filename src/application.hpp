@@ -123,6 +123,9 @@ namespace Tomulo {
             // Sculpting (Game/sculpt.hpp): the block over each sculpting table, by the table's object id, with the mesh drawn for it.
             struct SculptView {
                 Tomulo::Sculpt::Block block;
+                Tomulo::Sculpt::State state;
+                // How far it has spun (degrees), while it spins.
+                float spin = 0.0f;
                 uint32_t sceneId = 0;
                 Tomulo::Model* model = nullptr;
                 bool dirty = true;
@@ -134,10 +137,13 @@ namespace Tomulo {
             uint8_t sculptMaterial = 0;
             void applySculpt(const Net::SculptMessage& message);
             // Builds the meshes of changed blocks and keeps them on their tables; drops the ones whose table is gone.
-            void updateSculpts();
+            void updateSculpts(double frameSeconds);
             // The chisel in the hand: aims at the nearest block within reach, adds (left button) or carves (X or Delete).
             void updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed);
             uint8_t chiselMaterial() const;
+            // The nearest sculpting table's block under the crosshair within reach (0 if none), and the cell hit (and the
+            // empty one before it), as Sculpt::raycast gives them.
+            uint32_t sculptAimed(const glm::vec3& origin, const glm::vec3& direction, int& filled, int& empty);
             // Puts the chisel on the hotbar (or in the bag) of a layout saved before there was one. True if it did.
             bool ensureChisel();
             // Our pose when we last looked (Building::SeatPose), to say how to get up when we sit or lie down.
