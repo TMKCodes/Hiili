@@ -822,6 +822,7 @@ namespace Tomulo {
             w.u32(message.wantCount);
             w.u16(message.payKind);
             w.u32(message.payCount);
+            w.str(message.text);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message) {
@@ -834,7 +835,8 @@ namespace Tomulo {
             message.wantCount = r.u32();
             message.payKind = r.u16();
             message.payCount = r.u32();
-            return finish(r) && message.action <= NoticeRequestMessage::Collect;
+            message.text = r.str();
+            return finish(r) && message.action <= NoticeRequestMessage::Remove;
         }
         std::vector<uint8_t> encode(const NoticesMessage& message) {
             Writer w = begin(MessageType::Notices);
@@ -851,6 +853,7 @@ namespace Tomulo {
                 w.u32(notice.payCount);
                 w.u8(notice.filled ? 1 : 0);
                 w.str(notice.filler);
+                w.str(notice.text);
             }
             return w.data();
         }
@@ -870,6 +873,7 @@ namespace Tomulo {
                 notice.payCount = r.u32();
                 notice.filled = r.u8() != 0;
                 notice.filler = r.str();
+                notice.text = r.str();
                 message.notices.push_back(notice);
             }
             return finish(r);

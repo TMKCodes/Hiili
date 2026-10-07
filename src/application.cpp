@@ -1790,7 +1790,7 @@ namespace Tomulo {
         if (config.demoInput) {
             return Tomulo::World::demoInput(demoTime, net->getPlayerId());
         }
-        if (chatOpen || menuOpen) {
+        if (chatOpen || menuOpen || noticeTyping) {
             return input;
         }
         if (cameraController->keyDown(GLFW_KEY_W)) input.buttons |= Tomulo::PlayerInput::Forward;
@@ -2144,7 +2144,7 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen) {
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping) {
             // The mouse works the inventory (updateInventory).
             setHovered(0);
             hideGhost();
@@ -6431,6 +6431,8 @@ namespace Tomulo {
         }
         noticeOpen = false;
         noticeComposing = false;
+        noticeTyping = false;
+        noticeText.clear();
         noticeBoardId = 0;
     }
 
@@ -6448,6 +6450,10 @@ namespace Tomulo {
         const Tomulo::GameObject* self = ownPlayerObject();
         if (board == nullptr || self == nullptr || glm::distance(self->transform.position, board->position) > Tomulo::Notices::Reach + 1.5f) {
             closeBoard();
+            return;
+        }
+        if (noticeTyping) {
+            handleNoticeTyping();
             return;
         }
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
@@ -6499,23 +6505,52 @@ namespace Tomulo {
             closeBoard();
             return;
         }
-        const int count = static_cast<int>(boardNotices.size());
+        const std::vector<size_t> order = noticeOrder();
+        const int count = static_cast<int>(order.size());
         if (count > 0) {
             if (cameraController->keyPressed(GLFW_KEY_DOWN)) noticeSelected = (noticeSelected + 1) % count;
             if (cameraController->keyPressed(GLFW_KEY_UP)) noticeSelected = (noticeSelected + count - 1) % count;
         }
+        size_t trades = 0;
+        for (const Tomulo::Notices::Notice& notice : boardNotices) {
+            trades += notice.isMessage() ? 0 : 1;
+        }
         if (cameraController->keyPressed(GLFW_KEY_N)) {
-            if (count >= static_cast<int>(Tomulo::Notices::MaxNotices)) {
-                showMessage("The board is full");
+            if (trades >= Tomulo::Notices::MaxNotices) {
+                showMessage("The board has no room for another trade notice");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else {
                 noticeComposing = true;
             }
             return;
         }
+        if (cameraController->keyPressed(GLFW_KEY_T)) {
+            if (boardNotices.size() - trades >= Tomulo::Notices::MaxMessages) {
+                showMessage("The board has no room for another note");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else {
+                // Typing a note: everything typed goes into it until Enter or Esc (handleNoticeTyping).
+                noticeTyping = true;
+                noticeText.clear();
+                cameraController->takeTypedText();
+            }
+            return;
+        }
         if (enter && count > 0) {
-            const Tomulo::Notices::Notice& notice = boardNotices[static_cast<size_t>(std::clamp(noticeSelected, 0, count - 1))];
+            const Tomulo::Notices::Notice& notice = boardNotices[order[static_cast<size_t>(std::clamp(noticeSelected, 0, count - 1))]];
             const bool mine = notice.poster == config.playerName;
+            if (notice.isMessage()) {
+                const Tomulo::Building::PlacedObject* shown = placed.find(noticeBoardId);
+                if (!mine && (shown == nullptr || shown->owner != config.playerName)) {
+                    showMessage("Only its writer or whoever put up the board can take a note down");
+                    return;
+                }
+                request.action = Net::NoticeRequestMessage::Remove;
+                request.notice = notice.id;
+                net->sendNotice(request);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Remove, 0.4f);
+                return;
+            }
             if (!mine && notice.filled) {
                 showMessage("That notice is filled already");
                 return;
@@ -6532,9 +6567,53 @@ namespace Tomulo {
         }
     }
 
+    std::vector<size_t> Application::noticeOrder() const {
+        // Trade notices first, then the notes, each in the order they were put up.
+        std::vector<size_t> order;
+        for (int pass = 0; pass < 2; pass++) {
+            for (size_t i = 0; i < boardNotices.size(); i++) {
+                if (boardNotices[i].isMessage() == (pass == 1)) {
+                    order.push_back(i);
+                }
+            }
+        }
+        return order;
+    }
+
+    void Application::handleNoticeTyping() {
+        const bool enter = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
+        const bool escape = cameraController->keyPressed(GLFW_KEY_ESCAPE);
+        if (cameraController->keyPressed(GLFW_KEY_BACKSPACE) && !noticeText.empty()) {
+            noticeText.pop_back();
+        }
+        noticeText += cameraController->takeTypedText();
+        if (noticeText.size() > Tomulo::Notices::MessageLength) {
+            noticeText.resize(Tomulo::Notices::MessageLength);
+        }
+        // Everything else pressed while typing (the letters) must do nothing in the game afterwards.
+        for (int key = GLFW_KEY_SPACE; key <= GLFW_KEY_LAST; key++) {
+            cameraController->keyPressed(key);
+        }
+        if (enter) {
+            const std::string text = Tomulo::Notices::cleanMessage(noticeText);
+            if (!text.empty() && net != nullptr) {
+                Net::NoticeRequestMessage request;
+                request.action = Net::NoticeRequestMessage::Write;
+                request.board = noticeBoardId;
+                request.text = text;
+                net->sendNotice(request);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.5f, 1.2f);
+            }
+        }
+        if (enter || escape) {
+            noticeTyping = false;
+            noticeText.clear();
+        }
+    }
+
     void Application::updateNoticeBoard(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
-        constexpr size_t Columns = 66;
-        constexpr size_t Rows = 13;
+        constexpr size_t Columns = 70;
+        constexpr size_t Rows = 23;
         if (noticePanelId == 0) {
             Tomulo::GameObject& panel = scene->addObject("hud:notice panel", nullptr, nullptr);
             panel.modelName = HudQuadModel;
@@ -6562,7 +6641,12 @@ namespace Tomulo {
                     title = upperName(Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood));
                 }
             }
-            lines.push_back(title + "   " + std::to_string(boardNotices.size()) + " OF " + std::to_string(Tomulo::Notices::MaxNotices) + " NOTICES");
+            size_t notes = 0;
+            for (const Tomulo::Notices::Notice& notice : boardNotices) {
+                notes += notice.isMessage() ? 1 : 0;
+            }
+            lines.push_back(title + "   " + std::to_string(notes) + " OF " + std::to_string(Tomulo::Notices::MaxMessages) + " NOTES, "
+                            + std::to_string(boardNotices.size() - notes) + " OF " + std::to_string(Tomulo::Notices::MaxNotices) + " TRADES");
             lines.push_back("");
             if (noticeComposing) {
                 const std::vector<Tomulo::Terrain::ItemKind>& kinds = noticeKinds();
@@ -6579,32 +6663,54 @@ namespace Tomulo {
                 lines.push_back("");
                 lines.push_back("ENTER: POST IT   BACKSPACE: BACK");
             } else {
+                const std::vector<size_t> order = noticeOrder();
+                const Tomulo::Building::PlacedObject* shown = placed.find(noticeBoardId);
+                const bool boardMine = shown != nullptr && shown->owner == config.playerName;
                 if (boardNotices.empty()) {
-                    lines.push_back("  NO NOTICES YET. N WRITES ONE.");
+                    lines.push_back("  NOTHING ON THE BOARD YET. T PINS A NOTE, N POSTS A TRADE.");
                 }
-                for (size_t i = 0; i < boardNotices.size(); i++) {
-                    const Tomulo::Notices::Notice& notice = boardNotices[i];
+                bool notesShown = false;
+                for (size_t at = 0; at < order.size(); at++) {
+                    const Tomulo::Notices::Notice& notice = boardNotices[order[at]];
                     const bool mine = notice.poster == config.playerName;
-                    std::string text = (static_cast<int>(i) == noticeSelected ? "> " : "  ");
-                    text += "WANTED " + std::to_string(notice.wantCount) + " " + upperName(notice.wantKind) + ", PAYS " + std::to_string(notice.payCount) + " "
-                            + upperName(notice.payKind);
-                    if (notice.filled) {
-                        text += mine ? " - FILLED, COLLECT!" : " - FILLED";
+                    std::string text = (static_cast<int>(at) == noticeSelected ? "> " : "  ");
+                    if (notice.isMessage()) {
+                        if (!notesShown) {
+                            lines.push_back("NOTES");
+                            notesShown = true;
+                        }
+                        // As written (the font has small letters too), signed.
+                        text += "\"" + notice.text + "\" - " + (mine ? std::string("YOU") : notice.poster);
                     } else {
-                        text += mine ? " - YOURS" : " - " + notice.poster;
+                        text += "WANTED " + std::to_string(notice.wantCount) + " " + upperName(notice.wantKind) + ", PAYS " + std::to_string(notice.payCount) + " "
+                                + upperName(notice.payKind);
+                        if (notice.filled) {
+                            text += mine ? " - FILLED, COLLECT!" : " - FILLED";
+                        } else {
+                            text += mine ? " - YOURS" : " - " + notice.poster;
+                        }
                     }
                     lines.push_back(text);
                 }
-                while (lines.size() < Rows - 2) {
+                while (lines.size() < Rows - 3) {
                     lines.push_back("");
                 }
-                std::string help = "UP DOWN: CHOOSE   N: NEW NOTICE   E: CLOSE";
-                if (!boardNotices.empty()) {
-                    const Tomulo::Notices::Notice& chosen = boardNotices[static_cast<size_t>(std::clamp(noticeSelected, 0, static_cast<int>(boardNotices.size()) - 1))];
-                    const bool mine = chosen.poster == config.playerName;
-                    help = std::string("ENTER: ") + (mine ? (chosen.filled ? "COLLECT" : "TAKE BACK") : (chosen.filled ? "-" : "FILL IT")) + "   " + help;
+                if (noticeTyping) {
+                    lines.push_back("YOUR NOTE: " + noticeText + "_");
+                    lines.push_back("");
+                    lines.push_back("TYPE IT, ENTER: PIN IT   ESC: CANCEL");
+                } else {
+                    lines.push_back("");
+                    std::string help = "T: PIN A NOTE   N: TRADE   UP DOWN: CHOOSE   E: CLOSE";
+                    if (!order.empty()) {
+                        const Tomulo::Notices::Notice& chosen = boardNotices[order[static_cast<size_t>(std::clamp(noticeSelected, 0, static_cast<int>(order.size()) - 1))]];
+                        const bool mine = chosen.poster == config.playerName;
+                        const char* act = chosen.isMessage() ? (mine || boardMine ? "TAKE DOWN" : "-")
+                                                              : (mine ? (chosen.filled ? "COLLECT" : "TAKE BACK") : (chosen.filled ? "-" : "FILL IT"));
+                        help = std::string("ENTER: ") + act + "   " + help;
+                    }
+                    lines.push_back(help);
                 }
-                lines.push_back(help);
             }
         }
         const float glyphHeight = glyphWidth * (32.0f / 24.0f);

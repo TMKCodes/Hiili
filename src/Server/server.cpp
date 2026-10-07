@@ -1990,8 +1990,44 @@ namespace {
             world.setInventory(who.name, who.inventory);
             sendInventory(who);
         };
-        if (request.action == Request::Post) {
-            if (list.size() >= Notices::MaxNotices) {
+        const size_t messages = static_cast<size_t>(std::count_if(list.begin(), list.end(), [](const Notices::Notice& notice) { return notice.isMessage(); }));
+        auto nextId = [&]() {
+            uint32_t id = 0;
+            for (const Notices::Notice& other : list) {
+                id = std::max(id, other.id);
+            }
+            return id + 1;
+        };
+        if (request.action == Request::Write) {
+            const std::string text = Notices::cleanMessage(request.text);
+            if (text.empty()) {
+                reject(player, 0, Building::Result::BadRequest);
+                return;
+            }
+            if (messages >= Notices::MaxMessages) {
+                reject(player, 0, Building::Result::NoRoom);
+                return;
+            }
+            Notices::Notice note;
+            note.id = nextId();
+            note.poster = player.name;
+            note.text = text;
+            list.push_back(note);
+            std::cout << "[server] " << player.name << " pinned a note: " << Notices::describe(note) << std::endl;
+        } else if (request.action == Request::Remove) {
+            // A note comes down by its writer, or by whoever put the board up.
+            if (found == list.end() || !found->isMessage() || (found->poster != player.name && board->owner != player.name)) {
+                reject(player, 0, Building::Result::BadRequest);
+                return;
+            }
+            std::cout << "[server] " << player.name << " took down a note: " << Notices::describe(*found) << std::endl;
+            list.erase(found);
+        } else if (found != list.end() && found->isMessage()) {
+            // Trading actions are for trade notices only.
+            reject(player, 0, Building::Result::BadRequest);
+            return;
+        } else if (request.action == Request::Post) {
+            if (list.size() - messages >= Notices::MaxNotices) {
                 reject(player, 0, Building::Result::NoRoom);
                 return;
             }
@@ -2007,10 +2043,7 @@ namespace {
                 return;
             }
             Notices::Notice notice;
-            for (const Notices::Notice& other : list) {
-                notice.id = std::max(notice.id, other.id);
-            }
-            notice.id += 1;
+            notice.id = nextId();
             notice.poster = player.name;
             notice.wantKind = request.wantKind;
             notice.wantCount = request.wantCount;

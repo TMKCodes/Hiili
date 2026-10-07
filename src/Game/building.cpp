@@ -1112,6 +1112,7 @@ namespace Tomulo {
         //   built <piece 0 to 9> <wood 0 to 5> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
+        //   message <board uid> <id><TAB><writer><TAB><text>  (a written note pinned to a notice board)
         //   notice <board uid> <id> <filled 0/1> <want kind> <want count> <pay kind> <pay count><TAB><poster><TAB><filler>  (a notice
         //          on a notice board, Game/notices.hpp: its payment is held on the board, and when filled the wanted items too)
         //   door <uid> 1  (that door stands open)
@@ -1484,6 +1485,26 @@ namespace Tomulo {
                     if (!block.empty()) {
                         sculpts[uid] = block;
                     }
+                } else if (keyword == "message") {
+                    // message <board uid> <id><TAB><writer><TAB><text>
+                    uint64_t uid = 0;
+                    Tomulo::Notices::Notice notice;
+                    in >> uid >> notice.id;
+                    std::string rest;
+                    std::getline(in, rest);
+                    const size_t first = rest.find('\t');
+                    const size_t second = first == std::string::npos ? std::string::npos : rest.find('\t', first + 1);
+                    if (in.fail() || uid == 0 || second == std::string::npos) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: a note that cannot be read");
+                        }
+                        continue;
+                    }
+                    notice.poster = rest.substr(first + 1, second - first - 1);
+                    notice.text = Tomulo::Notices::cleanMessage(rest.substr(second + 1));
+                    if (!notice.text.empty()) {
+                        notices[uid].push_back(notice);
+                    }
                 } else if (keyword == "notice") {
                     // notice <board uid> <id> <filled> <want kind> <want count> <pay kind> <pay count>\t<poster>\t<filler>
                     uint64_t uid = 0;
@@ -1729,6 +1750,10 @@ namespace Tomulo {
                 }
                 for (const auto& entry : notices) {
                     for (const Tomulo::Notices::Notice& notice : entry.second) {
+                        if (notice.isMessage()) {
+                            file << "message " << entry.first << " " << notice.id << "\t" << notice.poster << "\t" << notice.text << "\n";
+                            continue;
+                        }
                         file << "notice " << entry.first << " " << notice.id << " " << (notice.filled ? 1 : 0) << " " << static_cast<int>(notice.wantKind) << " "
                              << notice.wantCount << " " << static_cast<int>(notice.payKind) << " " << notice.payCount << "\t" << notice.poster << "\t"
                              << notice.filler << "\n";

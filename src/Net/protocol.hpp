@@ -80,9 +80,11 @@ namespace Tomulo {
     //   StatueName     client -> server  reliable    place u8, name str: names the sculpture in that place (Sculpt::cleanName)
     //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
     //   NoticeRequest  client -> server  reliable    action u8 (open, close, post, fill, cancel, collect), board u32, notice u32, want kind u16,
-    //                                                want count u32, pay kind u16, pay count u32: a notice board within reach (Game/notices.hpp)
+    //                                                want count u32, pay kind u16, pay count u32, text str (write: a note; remove: take one
+    //                                                down): a notice board within reach (Game/notices.hpp)
     //   Notices        server -> client  reliable    board u32 (0: closed), count u8, count x (id u32, poster str, want kind u16, want count
-    //                                                u32, pay kind u16, pay count u32, filled u8, filler str); to everyone with that board open
+    //                                                u32, pay kind u16, pay count u32, filled u8, filler str, text str: a note when not empty);
+    //                                                to everyone with that board open
     //   Fish           both ways         reliable    action u8 (FishMessage::Cast ...), point vec3, seconds f32, kind u8. From a client: cast
     //                                                the float to point, or reel in. From the server: the cast holds and a fish bites in
     //                                                seconds; a fish of kind is hooked (the fight is on); caught it (it is in the bag); or
@@ -109,7 +111,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 60;
+        constexpr uint16_t ProtocolVersion = 61;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -566,6 +568,9 @@ namespace Tomulo {
             static constexpr uint8_t Fill = 3;
             static constexpr uint8_t Cancel = 4;
             static constexpr uint8_t Collect = 5;
+            // A written note: pin one (text), or take one down (notice; its writer or the board's owner).
+            static constexpr uint8_t Write = 6;
+            static constexpr uint8_t Remove = 7;
             uint8_t action = Open;
             uint32_t board = 0;
             uint32_t notice = 0;
@@ -573,6 +578,7 @@ namespace Tomulo {
             uint32_t wantCount = 0;
             Tomulo::Terrain::ItemKind payKind = 0;
             uint32_t payCount = 0;
+            std::string text;
         };
         struct NoticesMessage {
             // 0: the board we had open is closed (gone, or out of reach).

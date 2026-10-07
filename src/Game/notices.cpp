@@ -66,7 +66,28 @@ namespace Tomulo {
             return true;
         }
 
+        std::string cleanMessage(const std::string& text) {
+            std::string out;
+            for (char c : text) {
+                const unsigned char u = static_cast<unsigned char>(c);
+                if (u < 32 || u > 126 || (c == ' ' && (out.empty() || out.back() == ' '))) {
+                    continue;
+                }
+                out += c;
+                if (out.size() >= MessageLength) {
+                    break;
+                }
+            }
+            while (!out.empty() && out.back() == ' ') {
+                out.pop_back();
+            }
+            return out;
+        }
+
         std::string describe(const Notice& notice) {
+            if (notice.isMessage()) {
+                return "\"" + notice.text + "\"";
+            }
             std::ostringstream text;
             text << notice.wantCount << " " << Tomulo::Crafting::kindName(notice.wantKind) << " for " << notice.payCount << " "
                  << Tomulo::Crafting::kindName(notice.payKind);

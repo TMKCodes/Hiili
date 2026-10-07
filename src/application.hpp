@@ -510,6 +510,12 @@ namespace Tomulo {
             std::vector<Tomulo::Notices::Notice> boardNotices;
             int noticeSelected = 0;
             bool noticeComposing = false;
+            // Typing a note (T): what is typed so far.
+            bool noticeTyping = false;
+            std::string noticeText;
+            void handleNoticeTyping();
+            // Where each notice is shown: the trades, then the notes (indices into boardNotices).
+            std::vector<size_t> noticeOrder() const;
             size_t composeWant = 0;
             uint32_t composeWantCount = 1;
             uint32_t composePayCount = 1;
