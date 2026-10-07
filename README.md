@@ -271,7 +271,7 @@ fit) and shows the change to everyone who has the chest open. Taking a chest dow
 ## Sculpting
 
 Craft a sculpting table (wood wood wood / wood wood wood / wood (empty) wood, one kind of wood) and place it. Over its
-top stands an invisible 1 m block of 32 x 32 x 32 cells (3 cm each). Hold the chisel (it is on the hotbar, slot 5 for a
+top (1 x 1 m, all of it) stands an invisible 1 m block of 32 x 32 x 32 cells (3 cm each). Hold the chisel (it is on the hotbar, slot 5 for a
 new player, or the last free slot) and aim at the block within 4 m: the left button adds cells of material from your
 bag (hold to keep adding), X (or Delete) carves (hold to keep carving). The brush is a cube: one cell and the cells
 round it, 3 cells across, or 7 across with Shift. A green box shows where the left button adds, a red one what X

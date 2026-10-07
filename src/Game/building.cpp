@@ -63,8 +63,8 @@ namespace Tomulo {
                 glm::vec3(1.0f, StoreyHeight, 0.16f),
                 glm::vec3(0.7f, 0.9f, 0.7f),
                 glm::vec3(0.3f, 0.45f, 0.3f),
-                // The sculpting table: wide enough round the 1 m block it carries (Sculpt::BlockSize), at working height.
-                glm::vec3(1.4f, 0.9f, 1.4f),
+                // The sculpting table: its top is the 1 m block it carries (Sculpt::BlockSize), edge to edge, at working height.
+                glm::vec3(Tomulo::Sculpt::BlockSize, 0.9f, Tomulo::Sculpt::BlockSize),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
