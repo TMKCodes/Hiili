@@ -6475,6 +6475,7 @@ namespace Tomulo {
                 fightRun = !fightRun && fishUnit() < fight.runs;
                 fightRunLeft = fightRun ? 0.6f + 1.0f * fishUnit() : 0.8f + 1.7f * fishUnit();
                 if (fightRun) {
+                    fightTension += Tomulo::Fishing::RunJolt * fight.strength;
                     Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.5f, 1.4f);
                 }
             }
@@ -6487,7 +6488,7 @@ namespace Tomulo {
                 }
             } else {
                 fightTension -= std::max(0.12f, 0.55f - 0.3f * pull) * deltaTime;
-                fightProgress -= 0.12f * pull * deltaTime;
+                fightProgress -= Tomulo::Fishing::LineTaken * pull * deltaTime;
             }
             fightTension = std::max(fightTension, 0.0f);
             fightProgress = std::max(fightProgress, 0.0f);

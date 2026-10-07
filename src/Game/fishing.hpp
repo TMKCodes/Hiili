@@ -42,7 +42,7 @@ namespace Tomulo {
         inline Fight fightOf(int kind) {
             switch (kind) {
                 case 1: return {0.85f, 0.45f, 4.0f};
-                case 2: return {1.2f, 0.6f, 6.0f};
+                case 2: return {1.2f, 0.55f, 5.0f};
                 default: return {0.55f, 0.3f, 2.5f};
             }
         }
@@ -51,5 +51,9 @@ namespace Tomulo {
         // Slack this long and the fish is off; tension builds this fast plus the pull while reeling.
         constexpr float SlackSeconds = 1.2f;
         constexpr float SlackTension = 0.05f;
+        // A run starts with a jolt on the line (times the strength): a line kept too tight snaps there.
+        constexpr float RunJolt = 0.3f;
+        // How much line the fish takes back while the reel is let go (per second, times its pull).
+        constexpr float LineTaken = 0.06f;
     }
 }
