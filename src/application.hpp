@@ -120,6 +120,12 @@ namespace Tomulo {
             Tomulo::Transform predicted;
             float predictedVerticalSpeed = 0.0f;
             bool predictedCrouched = false;
+            // Destroying items: the stack asked about (kind and count) and until when a second Delete (or X) confirms it.
+            uint8_t destroyKind = 0;
+            uint32_t destroyCount = 0;
+            double destroyUntil = 0.0;
+            std::string destroyText;
+            double destroyTextUntil = 0.0;
             // Sculpting (Game/sculpt.hpp): the block over each sculpting table, by the table's object id, with the mesh drawn for it.
             struct SculptView {
                 Tomulo::Sculpt::Block block;

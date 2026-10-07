@@ -77,6 +77,7 @@ namespace Tomulo {
     //                                                forget that source's), present u8, name str, behaviour u8 x 2, runs u16, runs x (count u16, material u8):
     //                                                a sculpture we carry as an item (Terrain::StatueItemBase + place), to draw and name it
     //   StatueName     client -> server  reliable    place u8, name str: names the sculpture in that place (Sculpt::cleanName)
+    //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
@@ -98,7 +99,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 52;
+        constexpr uint16_t ProtocolVersion = 53;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -171,7 +172,8 @@ namespace Tomulo {
             StatuePack = 50,
             Statues = 51,
             StatueInfo = 52,
-            StatueName = 53
+            StatueName = 53,
+            Destroy = 54
         };
 
         // Sent as ENet disconnect data.
@@ -509,6 +511,10 @@ namespace Tomulo {
             uint8_t place = 0;
             std::string name;
         };
+        struct DestroyMessage {
+            uint8_t kind = 0;
+            uint32_t items = 0;
+        };
         struct SeatMessage {
             // The placed object (a bench, a stool or a bed), 0 to get up.
             uint32_t object = 0;
@@ -613,6 +619,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StorageMessage& message);
         std::vector<uint8_t> encode(const DoorMessage& message);
         std::vector<uint8_t> encode(const SeatMessage& message);
+        std::vector<uint8_t> encode(const DestroyMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
@@ -660,6 +667,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StorageMessage& message);
         bool decode(const uint8_t* data, size_t size, DoorMessage& message);
         bool decode(const uint8_t* data, size_t size, SeatMessage& message);
+        bool decode(const uint8_t* data, size_t size, DestroyMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);

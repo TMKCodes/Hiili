@@ -116,6 +116,8 @@ namespace Tomulo {
             // Asks to sit on (or lie in) a bench, stool or bed (Net::SeatMessage), or to get up (object 0). The snapshots tell
             // how it went (ownPose), or a Rejected event.
             void sendSeat(uint32_t object);
+            // Destroys items we carry, for good (Net::DestroyMessage); the Inventory event shows what is left.
+            void sendDestroy(uint8_t kind, uint32_t items);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.
             void sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material);
             // Sets a behaviour slot (0 or 1) of a sculpture, and E at one (Net::SculptConfigMessage, SculptUseMessage).

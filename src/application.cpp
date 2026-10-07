@@ -3714,6 +3714,37 @@ namespace Tomulo {
             }
         }
 
+        // Delete (or X) destroys the stack on the mouse, or the one under it: once asks, a second time within 3 s does it.
+        // What it says shows in the tooltip line for a moment (the message line is behind the inventory).
+        auto destroyNote = [&](const std::string& text) {
+            destroyText = upperCase(text);
+            destroyTextUntil = glfwGetTime() + 3.0;
+        };
+        if (net != nullptr && (cameraController->keyPressed(GLFW_KEY_DELETE) || cameraController->keyPressed(GLFW_KEY_X))) {
+            const BagCell* target = heldCell.type >= 2 ? &heldCell
+                : hoverBag >= 0 ? &bagCells[static_cast<size_t>(hoverBag)]
+                : hoverBar >= 0 && static_cast<size_t>(hoverBar) < barCells.size() ? &barCells[static_cast<size_t>(hoverBar)] : nullptr;
+            const double now = glfwGetTime();
+            if (target == nullptr || target->type < 2 || target->count == 0) {
+                destroyNote("Point at a stack in the bag (or pick it up) and press Delete to destroy it");
+            } else if (target->type == 6) {
+                destroyNote("The crafting table can't be destroyed");
+            } else if (target->material == destroyKind && target->count == destroyCount && now < destroyUntil) {
+                net->sendDestroy(target->material, target->count);
+                destroyNote("Destroyed " + cellName(*target));
+                destroyUntil = 0.0;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Remove, 0.4f);
+            } else {
+                destroyKind = target->material;
+                destroyCount = target->count;
+                destroyUntil = now + 3.0;
+                const std::string what = target->type == 2 ? upperCase(Tomulo::Terrain::carriedName(target->material)) + " " + std::to_string(target->count)
+                                                           : cellName(*target) + (target->count > 1 ? " x" + std::to_string(target->count) : std::string());
+                destroyNote("Destroy " + what + " for good? Press Delete (or X) again");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            }
+        }
+
         // The name of what is under the mouse (nothing while a stack is carried).
         tooltipText.clear();
         if (heldCell.type == 0) {
@@ -3733,6 +3764,9 @@ namespace Tomulo {
                     tooltipText = cellName(cell);
                 }
             }
+        }
+        if (glfwGetTime() < destroyTextUntil) {
+            tooltipText = destroyText;
         }
 
         const float digitWidth = slotSize * 0.2f;

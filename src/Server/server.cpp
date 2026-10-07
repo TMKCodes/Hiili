@@ -9,6 +9,8 @@
 #include <enet/enet.h>
 
 #include "server.hpp"
+
+#include <limits>
 #include "Game/sculpt.hpp"
 #include "Game/storage.hpp"
 #include "Terrain/trees.hpp"
@@ -606,6 +608,19 @@ namespace {
                     break;
                 }
                 handleSculpt(it->second, message);
+                break;
+            }
+            case Net::MessageType::Destroy: {
+                Net::DestroyMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleDestroy(it->second, message);
                 break;
             }
             case Net::MessageType::StatueName: {
@@ -2198,6 +2213,45 @@ namespace {
         sendChest(chest.id);
         std::cout << "[server] " << player.name << (toChest ? " stored" : " took") << " the sculpture \"" << statue.name << "\"" << (toChest ? " in" : " from")
                   << " chest " << chest.id << std::endl;
+    }
+    void Server::handleDestroy(Player& player, const Net::DestroyMessage& request) {
+        if (request.items == 0) {
+            return;
+        }
+        if (Terrain::isStatueItem(request.kind)) {
+            // A sculpture is gone with what it was.
+            int place = request.kind - Terrain::StatueItemBase;
+            Sculpt::Carried statue;
+            if (!world.takeStatue(player.name, place, statue)) {
+                reject(player, 0, Building::Result::NeedIngredients);
+                sendInventory(player);
+                return;
+            }
+            player.inventory.statues[static_cast<size_t>(place)] = 0;
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+            sendStatueInfo(player, place);
+            sendStatues(player);
+            std::cout << "[server] " << player.name << " destroyed the sculpture \"" << statue.name << "\"" << std::endl;
+            return;
+        }
+        // The rest leaves the bag the way it would go into a chest (a material's part used item with the last of it),
+        // into nothing. The crafting table is not destroyed: there is only ever the one.
+        Terrain::Inventory gone;
+        uint32_t moved = 0;
+        const Storage::Outcome outcome = Storage::move(player.inventory, gone, std::numeric_limits<uint32_t>::max(), request.kind, request.items, &moved);
+        if (outcome == Storage::Outcome::NotStorable) {
+            reject(player, 0, Building::Result::NotRemovable);
+            return;
+        }
+        if (outcome != Storage::Outcome::Ok) {
+            reject(player, 0, Building::Result::NeedIngredients);
+            sendInventory(player);
+            return;
+        }
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        std::cout << "[server] " << player.name << " destroyed " << moved << " " << Crafting::kindName(request.kind) << std::endl;
     }
     void Server::handleStatueName(Player& player, const Net::StatueNameMessage& request) {
         if (!world.renameStatue(player.name, request.place, Sculpt::cleanName(request.name))) {

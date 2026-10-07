@@ -267,6 +267,8 @@ namespace Tomulo {
             // Moves a sculpture between the bag and an open chest (it takes a free place where it goes).
             void moveChestStatue(Player& player, const Building::PlacedObject& chest, bool toChest, uint8_t kind);
             void handleStatueName(Player& player, const Net::StatueNameMessage& request);
+            // Destroys items the player carries, for good (not the crafting table).
+            void handleDestroy(Player& player, const Net::DestroyMessage& request);
             // Tells everyone the cells and behaviours of a table's or statue's block (object id) as they are now.
             void broadcastSculpt(const Building::PlacedObject& object);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.

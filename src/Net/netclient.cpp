@@ -632,6 +632,12 @@ namespace Tomulo {
         message.table = table;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendDestroy(uint8_t kind, uint32_t items) {
+        Net::DestroyMessage message;
+        message.kind = kind;
+        message.items = items;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendSeat(uint32_t object) {
         Net::SeatMessage message;
         message.object = object;

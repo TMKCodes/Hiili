@@ -789,6 +789,19 @@ namespace Tomulo {
             message.name = r.str();
             return finish(r) && message.place < Tomulo::Terrain::StatueSlots;
         }
+        std::vector<uint8_t> encode(const DestroyMessage& message) {
+            Writer w = begin(MessageType::Destroy);
+            w.u8(message.kind);
+            w.u32(message.items);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Destroy)) return false;
+            message.kind = r.u8();
+            message.items = r.u32();
+            return finish(r);
+        }
         bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Seat)) return false;
