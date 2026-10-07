@@ -35,13 +35,87 @@ namespace Tomulo {
         Worn wornArmour(const Tomulo::Terrain::Inventory& bag) {
             Worn worn;
             for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
-                for (int metal = Tomulo::Terrain::MetalKinds - 1; metal >= 0 && worn.metal[piece] < 0; metal--) {
-                    if (bag.items(armourItem(metal, piece)) > 0) {
-                        worn.metal[piece] = metal;
-                    }
+                int metal = -1, kindPiece = -1;
+                if (bag.worn[static_cast<size_t>(piece)] != 0 && armourOf(bag.worn[static_cast<size_t>(piece)], metal, kindPiece) && kindPiece == piece) {
+                    worn.metal[piece] = metal;
                 }
             }
             return worn;
+        }
+
+        bool armourOf(Tomulo::Terrain::ItemKind kind, int& metal, int& piece) {
+            if (!Tomulo::Terrain::isLoot(kind)) {
+                return false;
+            }
+            const int index = Tomulo::Terrain::lootOf(kind) - Tomulo::Terrain::FirstArmourLoot;
+            if (index < 0 || index >= Tomulo::Terrain::MetalKinds * Tomulo::Terrain::ArmourPieces) {
+                return false;
+            }
+            metal = index / Tomulo::Terrain::ArmourPieces;
+            piece = index % Tomulo::Terrain::ArmourPieces;
+            return true;
+        }
+
+        uint16_t durability(int metal) {
+            switch (metal) {
+                case Copper: return 40;
+                case Gold: return 60;
+                default: return 80;
+            }
+        }
+
+        bool takeOff(Tomulo::Terrain::Inventory& bag, int piece) {
+            if (piece < 0 || piece >= Tomulo::Terrain::ArmourPieces) {
+                return false;
+            }
+            const Tomulo::Terrain::ItemKind kind = bag.worn[static_cast<size_t>(piece)];
+            int metal = -1, kindPiece = -1;
+            if (kind == 0 || !armourOf(kind, metal, kindPiece) || bag.roomFor(kind) < 1) {
+                return false;
+            }
+            // Back in the bag, with the hits it took (the worst one kept, when there are more of that kind).
+            const size_t index = static_cast<size_t>(metal * Tomulo::Terrain::ArmourPieces + piece);
+            const uint16_t used = static_cast<uint16_t>(durability(metal) - std::min(bag.wornLeft[static_cast<size_t>(piece)], durability(metal)));
+            bag.wear[index] = std::max(bag.wear[index], used);
+            bag.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))] += 1;
+            bag.worn[static_cast<size_t>(piece)] = 0;
+            bag.wornLeft[static_cast<size_t>(piece)] = 0;
+            return true;
+        }
+
+        bool putOn(Tomulo::Terrain::Inventory& bag, Tomulo::Terrain::ItemKind kind) {
+            int metal = -1, piece = -1;
+            if (!armourOf(kind, metal, piece) || bag.items(kind) < 1) {
+                return false;
+            }
+            // Whatever is worn there comes off first (it needs room in the bag, unless it is the same kind: then they swap).
+            const Tomulo::Terrain::ItemKind before = bag.worn[static_cast<size_t>(piece)];
+            if (before != 0 && before != kind && !takeOff(bag, piece)) {
+                return false;
+            }
+            if (before == kind) {
+                return true;
+            }
+            bag.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))] -= 1;
+            const size_t index = static_cast<size_t>(metal * Tomulo::Terrain::ArmourPieces + piece);
+            bag.worn[static_cast<size_t>(piece)] = kind;
+            bag.wornLeft[static_cast<size_t>(piece)] = static_cast<uint16_t>(std::max(1, durability(metal) - bag.wear[index]));
+            bag.wear[index] = 0;
+            return true;
+        }
+
+        void wearDown(Tomulo::Terrain::Inventory& bag, std::vector<Tomulo::Terrain::ItemKind>& broken) {
+            for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
+                if (bag.worn[static_cast<size_t>(piece)] == 0) {
+                    continue;
+                }
+                uint16_t& left = bag.wornLeft[static_cast<size_t>(piece)];
+                left = left > 0 ? static_cast<uint16_t>(left - 1) : 0;
+                if (left == 0) {
+                    broken.push_back(bag.worn[static_cast<size_t>(piece)]);
+                    bag.worn[static_cast<size_t>(piece)] = 0;
+                }
+            }
         }
 
         float protection(const Worn& worn) {

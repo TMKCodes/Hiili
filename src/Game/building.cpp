@@ -1298,6 +1298,27 @@ namespace Tomulo {
                         continue;
                     }
                     inventories[name].woods[static_cast<size_t>(kind)] = pieces;
+                } else if (keyword == "armour" || keyword == "armour-wear") {
+                    // armour <piece> <item kind> <hits left> <name>: worn. armour-wear <index> <hits used> <name>: on a spare.
+                    int first = 0, second = 0, third = 0;
+                    in >> first >> second;
+                    if (keyword == "armour") {
+                        in >> third;
+                    }
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || first < 0) {
+                        continue;
+                    }
+                    Tomulo::Terrain::Inventory& bag = inventories[name];
+                    if (keyword == "armour" && first < Tomulo::Terrain::ArmourPieces && second > 0 && second < Tomulo::Terrain::ItemKindEnd && third > 0) {
+                        bag.worn[static_cast<size_t>(first)] = static_cast<Tomulo::Terrain::ItemKind>(second);
+                        bag.wornLeft[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(third, 65535));
+                    } else if (keyword == "armour-wear" && first < static_cast<int>(bag.wear.size()) && second >= 0) {
+                        bag.wear[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(second, 65535));
+                    }
                 } else if (keyword == "loot") {
                     // What animals dropped: loot <kind> <pieces> <name>.
                     int kind = 0;
@@ -1653,6 +1674,16 @@ namespace Tomulo {
                 }
                 for (const auto& entry : inventories) {
                     const Tomulo::Terrain::Inventory& inventory = entry.second;
+                    for (size_t piece = 0; piece < inventory.worn.size(); piece++) {
+                        if (inventory.worn[piece] != 0) {
+                            file << "armour " << piece << " " << inventory.worn[piece] << " " << inventory.wornLeft[piece] << " " << entry.first << "\n";
+                        }
+                    }
+                    for (size_t index = 0; index < inventory.wear.size(); index++) {
+                        if (inventory.wear[index] != 0) {
+                            file << "armour-wear " << index << " " << inventory.wear[index] << " " << entry.first << "\n";
+                        }
+                    }
                     if (inventory.total() > 0 || inventory.totalWood() > 0 || inventory.totalLoot() > 0 || inventory.totalBuilt() > 0) {
                         file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
                              << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.woods[0] << " " << entry.first << "\n";

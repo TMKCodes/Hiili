@@ -344,6 +344,12 @@ namespace Tomulo {
             std::array<uint32_t, WoodPieceKinds> built{};
             // Sculptures, by place (StatueItemBase + place is the item kind): 0 or 1 each.
             std::array<uint32_t, StatueSlots> statues{};
+            // Armour worn (Game/combat.hpp), out of the bag: the item kind on each piece (helmet, chestplate, leggings,
+            // boots; 0 none) and the hits it still takes before it breaks. wear: the hits used up on a piece of each kind that
+            // was taken off and lies in the bag (the next one put on carries them; index metal * ArmourPieces + piece).
+            std::array<ItemKind, ArmourPieces> worn{};
+            std::array<uint16_t, ArmourPieces> wornLeft{};
+            std::array<uint16_t, MetalKinds * ArmourPieces> wear{};
             // Gives one of each tool and the crafting table when a count is still zero.
             void giveStarterTools();
             uint32_t totalLoot() const;

@@ -135,6 +135,8 @@ namespace Tomulo {
             void sendNotice(const Net::NoticeRequestMessage& message);
             // Uses a sword skill (Net::SkillRequestMessage); answered with a Skill event when it was used.
             void sendSkill(const Net::SkillRequestMessage& message);
+            // Puts armour on or takes it off (Net::EquipMessage); the Inventory event shows what is worn.
+            void sendEquip(const Net::EquipMessage& message);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.
             void sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material);
             // Sets a behaviour slot (0 or 1) of a sculpture, and E at one (Net::SculptConfigMessage, SculptUseMessage).

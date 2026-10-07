@@ -2787,6 +2787,42 @@ namespace Tomulo {
         panel.visible = false;
         bindRenderResources(panel);
         inventoryPanelId = panel.id;
+        {
+            Tomulo::GameObject& armourPanel = scene->addObject("inventory:armour_panel", nullptr, nullptr);
+            armourPanel.modelName = HudQuadModel;
+            armourPanel.materialName = "textures/ui_panel.png";
+            armourPanel.solid = false;
+            armourPanel.visible = false;
+            bindRenderResources(armourPanel);
+            armourPanelId = armourPanel.id;
+        }
+        for (int i = 0; i < Tomulo::Terrain::ArmourPieces; i++) {
+            InventorySlotObjects slot;
+            Tomulo::GameObject& frame = scene->addObject("inventory:armour_slot", nullptr, nullptr);
+            frame.modelName = HudQuadModel;
+            frame.materialName = slotMaterial;
+            frame.solid = false;
+            frame.visible = false;
+            bindRenderResources(frame);
+            slot.frameId = frame.id;
+            Tomulo::GameObject& icon = scene->addObject("inventory:armour_icon", nullptr, nullptr);
+            icon.modelName = "models/cube.obj";
+            icon.materialName = PlayerMaterial;
+            icon.solid = false;
+            icon.visible = false;
+            bindRenderResources(icon);
+            slot.iconId = icon.id;
+            for (int d = 0; d < 3; d++) {
+                Tomulo::GameObject& digit = scene->addObject("inventory:armour_digit", nullptr, nullptr);
+                digit.modelName = "primitive:digit_0";
+                digit.materialName = DigitsMaterial;
+                digit.solid = false;
+                digit.visible = false;
+                bindRenderResources(digit);
+                slot.digitIds.push_back(digit.id);
+            }
+            armourSlots.push_back(slot);
+        }
         for (uint32_t i = 0; i < InventorySlots; i++) {
             InventorySlotObjects slot;
             Tomulo::GameObject& frame = scene->addObject("inventory:slot", nullptr, nullptr);
@@ -3905,6 +3941,12 @@ namespace Tomulo {
                 for (uint32_t id : slot.digitIds) show(id, false);
             }
             for (uint32_t id : inventoryGlyphIds) show(id, false);
+            show(armourPanelId, false);
+            for (const InventorySlotObjects& slot : armourSlots) {
+                show(slot.frameId, false);
+                show(slot.iconId, false);
+                for (uint32_t id : slot.digitIds) show(id, false);
+            }
             show(heldIconId, false);
             for (uint32_t id : heldDigitIds) show(id, false);
             return;
@@ -3975,6 +4017,16 @@ namespace Tomulo {
                 hoverBag = static_cast<int>(i);
             }
         }
+        // The armour slots: a column left of the bag.
+        const glm::vec3 armourTop = center - right * (panelWidth * 0.5f + slotSize * 0.9f) + up * (slotSize * 1.5f + gap * 1.5f);
+        std::array<glm::vec3, Tomulo::Terrain::ArmourPieces> armourSpots;
+        int hoverArmour = -1;
+        for (int i = 0; i < Tomulo::Terrain::ArmourPieces; i++) {
+            armourSpots[static_cast<size_t>(i)] = armourTop - up * (static_cast<float>(i) * (slotSize + gap));
+            if (inside(mouseOnPanel, armourSpots[static_cast<size_t>(i)], slotSize)) {
+                hoverArmour = i;
+            }
+        }
         int hoverBar = -1;
         const glm::vec3 mouseOnBar = mouseAt(hudDistance);
         for (size_t i = 0; i < hudSlotCenters.size(); i++) {
@@ -4018,7 +4070,33 @@ namespace Tomulo {
         const bool rightClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
         const bool shiftDown = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         bool chestHandled = false;
-        if (storageOpen && net != nullptr && (leftClick || rightClick)) {
+        // A click on an armour slot: with a piece on the mouse puts it on (its own slot), with nothing takes the worn one off.
+        // The server decides; the bag follows what it says.
+        static const char* PieceNames[Tomulo::Terrain::ArmourPieces] = {"helmet", "chestplate", "leggings", "boots"};
+        if (net != nullptr && hoverArmour >= 0 && (leftClick || rightClick)) {
+            chestHandled = true;
+            int metal = -1, piece = -1;
+            if (heldCell.type >= 2 && Tomulo::Combat::armourOf(heldCell.material, metal, piece)) {
+                if (piece != hoverArmour) {
+                    showMessage(std::string("That goes in the ") + PieceNames[piece] + " slot");
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                } else {
+                    Net::EquipMessage equip;
+                    equip.piece = static_cast<uint8_t>(piece);
+                    equip.kind = heldCell.material;
+                    net->sendEquip(equip);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.4f, 1.3f);
+                }
+            } else if (heldCell.type == 0 && carrying.worn[static_cast<size_t>(hoverArmour)] != 0) {
+                Net::EquipMessage equip;
+                equip.piece = static_cast<uint8_t>(hoverArmour);
+                net->sendEquip(equip);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+            } else if (heldCell.type != 0) {
+                showMessage(std::string("That slot is for ") + PieceNames[hoverArmour]);
+            }
+        }
+        if (!chestHandled && storageOpen && net != nullptr && (leftClick || rightClick)) {
             if (hoverChest >= 0) {
                 chestHandled = true;
                 const BagCell& cell = chestCells[static_cast<size_t>(hoverChest)];
@@ -4180,6 +4258,16 @@ namespace Tomulo {
                 }
             }
         }
+        if (hoverArmour >= 0 && heldCell.type == 0) {
+            const Tomulo::Terrain::ItemKind wornKind = carrying.worn[static_cast<size_t>(hoverArmour)];
+            int metal = -1, piece = -1;
+            if (wornKind != 0 && Tomulo::Combat::armourOf(wornKind, metal, piece)) {
+                tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + "  " + std::to_string(carrying.wornLeft[static_cast<size_t>(hoverArmour)]) + " / "
+                              + std::to_string(Tomulo::Combat::durability(metal)) + " HITS LEFT   CLICK: TAKE OFF";
+            } else {
+                tooltipText = upperCase(std::string(PieceNames[hoverArmour])) + ": PUT ONE ON HERE";
+            }
+        }
         if (glfwGetTime() < destroyTextUntil) {
             tooltipText = destroyText;
         }
@@ -4255,6 +4343,24 @@ namespace Tomulo {
                 put(digitIds[d], where, 0.002f + lift, digitWidth, digitHeight);
             }
         };
+        // The armour slots: what is worn, with the share of its hits it still takes (percent).
+        put(armourPanelId, armourTop - up * ((slotSize + gap) * 1.5f), -0.004f, slotSize * 1.4f, (slotSize + gap) * 4.0f + slotSize * 0.3f);
+        for (int i = 0; i < Tomulo::Terrain::ArmourPieces; i++) {
+            const InventorySlotObjects& slot = armourSlots[static_cast<size_t>(i)];
+            put(slot.frameId, armourSpots[static_cast<size_t>(i)], -0.002f, slotSize, slotSize);
+            if (Tomulo::GameObject* frame = scene->findById(slot.frameId)) {
+                frame->material = renderer->getAssets()->loadMaterial(i == hoverArmour ? HudSelectedMaterial : HudSlotMaterial);
+            }
+            BagCell worn;
+            int metal = -1, piece = -1;
+            const Tomulo::Terrain::ItemKind wornKind = carrying.worn[static_cast<size_t>(i)];
+            if (wornKind != 0 && Tomulo::Combat::armourOf(wornKind, metal, piece)) {
+                worn.type = 4;
+                worn.material = wornKind;
+                worn.count = std::max<uint32_t>(1, carrying.wornLeft[static_cast<size_t>(i)] * 100u / Tomulo::Combat::durability(metal));
+            }
+            drawCell(worn, slot.iconId, slot.digitIds, armourSpots[static_cast<size_t>(i)], 0.0f);
+        }
         for (size_t i = 0; i < inventorySlots.size(); i++) {
             const InventorySlotObjects& slot = inventorySlots[i];
             const BagCell& cell = bagCells[i];

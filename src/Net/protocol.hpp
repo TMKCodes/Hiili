@@ -83,6 +83,8 @@ namespace Tomulo {
     //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
     //   SkillRequest   client -> server  reliable    skill u8 (Combat::Skill), weapon u8 (the sword held), yaw f32: a sword skill (F1 to F4)
     //   Skill          server -> client  reliable    id u32, skill u8: someone used one (to those near; to the user: its cooldown runs)
+    //   Equip          client -> server  reliable    piece u8, kind u16: put on that armour from the bag, or take the piece's off (kind 0);
+    //                                                the Inventory message says how it went (it carries what is worn)
     //   NoticeRequest  client -> server  reliable    action u8 (open, close, post, fill, cancel, collect), board u32, notice u32, want kind u16,
     //                                                want count u32, pay kind u16, pay count u32, text str (write: a note; remove: take one
     //                                                down): a notice board within reach (Game/notices.hpp)
@@ -115,7 +117,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 62;
+        constexpr uint16_t ProtocolVersion = 63;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -194,7 +196,8 @@ namespace Tomulo {
             NoticeRequest = 56,
             Notices = 57,
             SkillRequest = 58,
-            Skill = 59
+            Skill = 59,
+            Equip = 60
         };
 
         // Sent as ENet disconnect data.
@@ -438,6 +441,11 @@ namespace Tomulo {
             uint8_t skill = 0;
             uint8_t weapon = 0;
             float yaw = 0.0f;
+        };
+        // Puts on a piece of armour from the bag (kind, into its own slot), or takes the one on a slot off (kind 0).
+        struct EquipMessage {
+            uint8_t piece = 0;
+            Tomulo::Terrain::ItemKind kind = 0;
         };
         // Someone used a skill (to everyone near, for the looks and sounds; to the user: the cooldown starts).
         struct SkillMessage {
@@ -728,6 +736,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const NoticesMessage& message);
         std::vector<uint8_t> encode(const SkillRequestMessage& message);
         std::vector<uint8_t> encode(const SkillMessage& message);
+        std::vector<uint8_t> encode(const EquipMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
@@ -781,6 +790,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);
         bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, SkillMessage& message);
+        bool decode(const uint8_t* data, size_t size, EquipMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);

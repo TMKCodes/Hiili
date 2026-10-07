@@ -533,6 +533,11 @@ namespace Tomulo {
                 statues |= inventory.statues[i] > 0 ? (1u << i) : 0u;
             }
             w.u32(statues);
+            // The armour worn: the kind on each piece and the hits it still takes.
+            for (size_t i = 0; i < inventory.worn.size(); i++) {
+                w.u16(inventory.worn[i]);
+                w.u16(inventory.wornLeft[i]);
+            }
         }
         static bool readInventory(Reader& r, Tomulo::Terrain::Inventory& inventory) {
             inventory = Tomulo::Terrain::Inventory();
@@ -559,6 +564,10 @@ namespace Tomulo {
             const uint32_t statues = r.u32();
             for (size_t i = 0; i < inventory.statues.size(); i++) {
                 inventory.statues[i] = (statues >> i) & 1u;
+            }
+            for (size_t i = 0; i < inventory.worn.size(); i++) {
+                inventory.worn[i] = r.u16();
+                inventory.wornLeft[i] = r.u16();
             }
             return true;
         }
@@ -907,6 +916,19 @@ namespace Tomulo {
             message.id = r.u32();
             message.skill = r.u8();
             return finish(r) && message.skill < Tomulo::Combat::SkillCount;
+        }
+        std::vector<uint8_t> encode(const EquipMessage& message) {
+            Writer w = begin(MessageType::Equip);
+            w.u8(message.piece);
+            w.u16(message.kind);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, EquipMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Equip)) return false;
+            message.piece = r.u8();
+            message.kind = r.u16();
+            return finish(r) && message.piece < Tomulo::Terrain::ArmourPieces;
         }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);

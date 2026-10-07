@@ -665,6 +665,9 @@ namespace Tomulo {
         message.table = table;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendEquip(const Net::EquipMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendSkill(const Net::SkillRequestMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }

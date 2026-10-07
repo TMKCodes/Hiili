@@ -545,6 +545,9 @@ namespace Tomulo {
             // The chest's panel, slots and title (shown with the inventory while a chest is open).
             uint32_t chestPanelId = 0;
             std::vector<InventorySlotObjects> chestSlots;
+            // The armour slots beside the bag (helmet, chestplate, leggings, boots: Combat::Piece), and their panel.
+            std::vector<InventorySlotObjects> armourSlots;
+            uint32_t armourPanelId = 0;
             std::vector<uint32_t> chestGlyphIds;
             uint32_t inventoryPanelId = 0;
             std::vector<uint32_t> inventoryGlyphIds;

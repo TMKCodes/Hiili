@@ -247,6 +247,10 @@ namespace Tomulo {
             // thrown away from where the hit came from (a guarding one throws the striker back instead). False: nothing landed
             // (a parcel keeps the peace).
             void handleSkill(Player& player, const Net::SkillRequestMessage& request);
+            // Puts armour on or takes it off (the inventory's armour slots), and wears what a player wears down for a hit
+            // taken (a piece that breaks is gone; its owner is told).
+            void handleEquip(Player& player, const Net::EquipMessage& request);
+            void wearArmour(Player& player);
             bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed);
             // A strike at a chicken (the target is a Net::ChickenIdBase id), and taking what a dead one dropped.
             void handleChickenStrike(Player& player, const Net::AttackRequestMessage& request);

@@ -568,6 +568,15 @@ namespace {
                 handleAttack(it->second, message);
                 break;
             }
+            case Net::MessageType::Equip: {
+                Net::EquipMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleEquip(it->second, message);
+                break;
+            }
             case Net::MessageType::SkillRequest: {
                 Net::SkillRequestMessage message;
                 auto it = players.find(id);
@@ -1017,8 +1026,11 @@ namespace {
                 }
                 // Armour and a guard take their share of a ram too.
                 const double rammedAt = steadySeconds();
-                victim->second.hitDamage += Net::CowRamDamage * (1.0f - Combat::protection(Combat::wornArmour(victim->second.inventory)))
-                                            * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
+                const float armour = Combat::protection(Combat::wornArmour(victim->second.inventory));
+                victim->second.hitDamage += Net::CowRamDamage * (1.0f - armour) * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
+                if (armour > 0.0f) {
+                    wearArmour(victim->second);
+                }
                 victim->second.hitBy = "a cow";
                 victim->second.hitByAnimal = true;
                 glm::vec3 away(body->transform.position.x - cow->position.x, 0.0f, body->transform.position.z - cow->position.z);
@@ -1491,8 +1503,12 @@ namespace {
             who.verticalSpeed = std::max(who.verticalSpeed, 2.5f);
         };
         const bool guarding = now < victim.guardUntil;
-        // The armour worn takes its share, a guard most of the rest.
-        victim.hitDamage += damage * (1.0f - Combat::protection(Combat::wornArmour(victim.inventory))) * (guarding ? Combat::GuardShare : 1.0f);
+        // The armour worn takes its share (and wears down for it), a guard most of the rest.
+        const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
+        victim.hitDamage += damage * (1.0f - armour) * (guarding ? Combat::GuardShare : 1.0f);
+        if (armour > 0.0f && damage > 0.0f) {
+            wearArmour(victim);
+        }
         victim.hitBy = striker.name;
         victim.hitByAnimal = false;
         if (guarding) {
@@ -1505,6 +1521,30 @@ namespace {
         return true;
     }
 
+    void Server::handleEquip(Player& player, const Net::EquipMessage& request) {
+        const bool done = request.kind == 0 ? Combat::takeOff(player.inventory, request.piece) : Combat::putOn(player.inventory, request.kind);
+        if (!done) {
+            reject(player, 0, request.kind == 0 ? Building::Result::NoRoom : Building::Result::NeedIngredients);
+        } else {
+            world.setInventory(player.name, player.inventory);
+        }
+        sendInventory(player);
+    }
+    void Server::wearArmour(Player& player) {
+        std::vector<Terrain::ItemKind> broken;
+        Combat::wearDown(player.inventory, broken);
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        for (Terrain::ItemKind kind : broken) {
+            std::cout << "[server] " << player.name << "'s " << Crafting::kindName(kind) << " broke" << std::endl;
+            if (player.peer != nullptr) {
+                Net::ChatMessage chat;
+                chat.name = "Armour";
+                chat.text = "Your " + Crafting::kindName(kind) + " broke";
+                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+            }
+        }
+    }
     void Server::handleSkill(Player& player, const Net::SkillRequestMessage& request) {
         Tomulo::GameObject* self = scene.findById(player.id);
         const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
