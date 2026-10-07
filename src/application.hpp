@@ -73,7 +73,7 @@ namespace Tomulo {
             // How hard it rains now (eased towards what the server says), and the lake level the sheets were built at.
             float rain = 0.0f;
             float rainTarget = 0.0f;
-            float builtLakeLevel = -2.0f;
+            float builtLakeLevel = Tomulo::Terrain::LakeRestMm * 0.001f;
             uint32_t rainId = 0;
             // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,
             // log in or register. Sets net on success (quitRequested if the window was closed instead).

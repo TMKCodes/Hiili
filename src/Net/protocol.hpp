@@ -290,7 +290,7 @@ namespace Tomulo {
         // The weather: how hard it rains (0 to 255) and the level of the lakes in meters.
         struct WeatherMessage {
             uint8_t rain = 0;
-            float lakeLevel = -2.0f;
+            float lakeLevel = Tomulo::Terrain::LakeRestMm * 0.001f;
         };
         struct LookRequestMessage {
             Tomulo::Appearance::Look look;

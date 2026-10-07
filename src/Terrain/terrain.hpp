@@ -56,6 +56,13 @@ namespace Tomulo {
         // is lower, and digging doesn't make it flow.
         constexpr float WaterLevel = -2.0f;
         constexpr int32_t WaterLevelMm = -2000;
+        // The lakes as they are: they fall in the sun and rise in the rain (the server moves them), from LakeRestMm
+        // (where a server starts) down to LakeLowMm and up to LakeHighMm. All of it is over the low plains the hotspot
+        // generator lays at WaterLevelMm + 500, so those flats are shallow ponds and never dry beds of sand. The top
+        // stays under the beach's edge (WaterLevelMm + 1400) and the spawn area (-0.5 m).
+        constexpr int32_t LakeLowMm = -1350;
+        constexpr int32_t LakeRestMm = -1300;
+        constexpr int32_t LakeHighMm = -900;
         constexpr int32_t BoulderXMm = 4500;
         constexpr int32_t BoulderZMm = 1500;
 
@@ -410,7 +417,7 @@ namespace Tomulo {
                 // generated ground there is above the water level (no lake).
                 float waterLevelAt(float x, float z) const;
                 // The level of the lakes in meters (it falls in the sun and rises in the rain; the server sets it, the
-                // clients follow). Starts at WaterLevel.
+                // clients follow). Starts at LakeRestMm.
                 void setLakeLevel(float meters);
                 float lakeLevel() const;
                 // The 2 m squares (their middles, x and z in meters) of a tile of 16 x 16 m that have water over them
@@ -562,7 +569,7 @@ namespace Tomulo {
                 Chunk& materialize(int chunk);
                 void markColumn(int x, int z);
                 bool waterFlow = false;
-                int32_t lakeLevelMm = WaterLevelMm;
+                int32_t lakeLevelMm = LakeRestMm;
                 // Poured water: depth per column (only wet columns are in it), and how many wet columns each tile has.
                 std::unordered_map<uint32_t, uint32_t> water;
                 std::unordered_map<int, int> waterTiles;

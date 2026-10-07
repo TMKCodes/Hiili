@@ -363,11 +363,11 @@ namespace Tomulo {
                 column.sandBottom = NoClay;
                 column.beach = column.surface < WaterLevelMm + 1400 && valueNoise(xMm, zMm, 9000, seed + 808) > 380 && cold < 400;
                 if (hot) {
-                    // Water freezes in the cold north: the lake bed is filled with ice to just over the lake level, so the
-                    // lake is solid to walk on and has no water sheet (isLakeColumn reads the raised surface).
-                    if (cold > 600 && column.surface < WaterLevelMm + 150) {
-                        column.iceMm = static_cast<int16_t>(std::min<int64_t>(30000, WaterLevelMm + 150 - column.surface));
-                        column.surface = WaterLevelMm + 150;
+                    // Water freezes in the cold north: the lake bed is filled with ice to just over the highest the lakes rise,
+                    // so the lake is solid to walk on and has no water sheet (isLakeColumn reads the raised surface).
+                    if (cold > 600 && column.surface < LakeHighMm + 150) {
+                        column.iceMm = static_cast<int16_t>(std::min<int64_t>(30000, LakeHighMm + 150 - column.surface));
+                        column.surface = LakeHighMm + 150;
                         column.beach = false;
                     } else if (glacier > 300) {
                         column.iceMm = static_cast<int16_t>(std::min<int64_t>(30000, glacier));

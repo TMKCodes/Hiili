@@ -1023,7 +1023,7 @@ namespace {
         } else if (sunUp) {
             level -= 0.0004f * deltaTime;
         }
-        level = std::clamp(level, -3.2f, -0.9f);
+        level = std::clamp(level, Terrain::LakeLowMm * 0.001f, Terrain::LakeHighMm * 0.001f);
         terrain.setLakeLevel(level);
         // When the lake has come up or gone down 2 cm, the holes near it follow (the ground water fills them to its level).
         if (std::fabs(level - seededLake) > 0.02f) {
