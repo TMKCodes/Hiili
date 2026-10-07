@@ -2516,7 +2516,8 @@ namespace Tomulo {
                     vertices.push_back({base + face.u * s, tint, white, face.normal});
                     vertices.push_back({base + (face.u + face.v) * s, tint, white, face.normal});
                     vertices.push_back({base + face.v * s, tint, white, face.normal});
-                    for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) {
+                    // Here cross(u, v) is minus the normal, so the corners go the other way round to face out.
+                    for (uint32_t i : {0u, 2u, 1u, 0u, 3u, 2u}) {
                         indices.push_back(first + i);
                     }
                 }
@@ -2635,6 +2636,33 @@ namespace Tomulo {
                 bestEmpty = empty;
             }
         }
+        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);
+        // The brush under the crosshair: red over the cells the left button carves, green where a right click adds.
+        if (bestTable != 0 && (bestFilled >= 0 || bestEmpty >= 0)) {
+            const Tomulo::Building::PlacedObject* table = placed.find(bestTable);
+            const Tomulo::Building::Asset* asset = table != nullptr ? Tomulo::Building::findAsset(table->asset) : nullptr;
+            Tomulo::Sculpt::Frame frame;
+            if (asset != nullptr && Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
+                const int cell = bestFilled >= 0 ? bestFilled : bestEmpty;
+                int x, y, z;
+                Tomulo::Sculpt::coords(cell, x, y, z);
+                const glm::vec3 center = frame.toWorld((glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) + 0.5f) * Tomulo::Sculpt::CellSize);
+                Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
+                if (ghost == nullptr) {
+                    ghost = &scene->addObject("preview", nullptr, nullptr);
+                    ghost->solid = false;
+                    ghostSceneId = ghost->id;
+                }
+                ghost->modelName = "models/cube.obj";
+                ghost->model = resolveModel(ghost->modelName);
+                ghost->material = renderer->getAssets()->loadMaterial(bestFilled >= 0 ? GhostInvalidMaterial : GhostValidMaterial);
+                ghost->transform = Tomulo::Transform(center, table->rotation, glm::vec3(Tomulo::Sculpt::CellSize * (2.0f * radius + 1.0f) * 1.04f));
+                ghost->lightRadius = 0.0f;
+                ghost->snap();
+                ghost->visible = true;
+            }
+        }
         const double now = glfwGetTime();
         const bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT);
         const bool rightHeld = cameraMode == CameraMode::FirstPerson && cameraController->mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
@@ -2649,8 +2677,6 @@ namespace Tomulo {
             }
             return;
         }
-        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
-        const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);
         if (carve && bestFilled >= 0) {
             net->sendSculpt(bestTable, Net::SculptRequestMessage::Carve, static_cast<uint16_t>(bestFilled), radius, 0);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.6f);
