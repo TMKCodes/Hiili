@@ -916,7 +916,14 @@ namespace Tomulo {
         }
         Tomulo::Terrain::Inventory PlacedObjects::getChest(uint64_t uid) const {
             auto found = chests.find(uid);
-            return found != chests.end() ? found->second : Tomulo::Terrain::Inventory();
+            Tomulo::Terrain::Inventory contents = found != chests.end() ? found->second : Tomulo::Terrain::Inventory();
+            contents.statues.fill(0);
+            if (const std::map<int, Tomulo::Sculpt::Carried>* inside = chestStatuesOf(uid)) {
+                for (const auto& entry : *inside) {
+                    contents.statues[static_cast<size_t>(entry.first)] = 1;
+                }
+            }
+            return contents;
         }
         const Tomulo::Sculpt::Block* PlacedObjects::getSculpt(uint64_t uid) const {
             auto found = sculpts.find(uid);
@@ -979,6 +986,38 @@ namespace Tomulo {
             dirty = true;
             return true;
         }
+        const std::map<int, Tomulo::Sculpt::Carried>* PlacedObjects::chestStatuesOf(uint64_t uid) const {
+            auto found = chestStatues.find(uid);
+            return found != chestStatues.end() ? &found->second : nullptr;
+        }
+        int PlacedObjects::freeChestStatuePlace(uint64_t uid) const {
+            const std::map<int, Tomulo::Sculpt::Carried>* inside = chestStatuesOf(uid);
+            for (int place = 0; place < Tomulo::Terrain::StatueSlots; place++) {
+                if (inside == nullptr || inside->count(place) == 0) {
+                    return place;
+                }
+            }
+            return -1;
+        }
+        void PlacedObjects::putChestStatue(uint64_t uid, int place, const Tomulo::Sculpt::Carried& statue) {
+            if (place >= 0 && place < Tomulo::Terrain::StatueSlots) {
+                chestStatues[uid][place] = statue;
+                dirty = true;
+            }
+        }
+        bool PlacedObjects::takeChestStatue(uint64_t uid, int place, Tomulo::Sculpt::Carried& statue) {
+            auto found = chestStatues.find(uid);
+            if (found == chestStatues.end() || found->second.count(place) == 0) {
+                return false;
+            }
+            statue = found->second[place];
+            found->second.erase(place);
+            if (found->second.empty()) {
+                chestStatues.erase(found);
+            }
+            dirty = true;
+            return true;
+        }
         bool PlacedObjects::renameStatue(const std::string& name, int place, const std::string& statueName) {
             auto found = carried.find(name);
             if (found == carried.end() || found->second.count(place) == 0) {
@@ -988,7 +1027,9 @@ namespace Tomulo {
             dirty = true;
             return true;
         }
-        void PlacedObjects::setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents) {
+        void PlacedObjects::setChest(uint64_t uid, const Tomulo::Terrain::Inventory& given) {
+            Tomulo::Terrain::Inventory contents = given;
+            contents.statues.fill(0);
             if (contents.slotsUsed() == 0) {
                 chests.erase(uid);
             } else {
@@ -1310,6 +1351,25 @@ namespace Tomulo {
                     std::replace(statueName.begin(), statueName.end(), '_', ' ');
                     statue.name = statueName == "-" ? std::string() : Tomulo::Sculpt::cleanName(statueName);
                     carried[name][place] = statue;
+                } else if (keyword == "chest-statue") {
+                    // chest-statue <chest uid> <place> <behaviour 1> <behaviour 2> <name, spaces as _> <runs>: a sculpture in a chest.
+                    uint64_t uid = 0;
+                    int place = -1, first = 0, second = 0;
+                    std::string statueName, runs;
+                    in >> uid >> place >> first >> second >> statueName >> runs;
+                    Tomulo::Sculpt::Carried statue;
+                    if (in.fail() || uid == 0 || place < 0 || place >= Tomulo::Terrain::StatueSlots || first < 0 || first >= Tomulo::Sculpt::BehaviorCount
+                        || second < 0 || second >= Tomulo::Sculpt::BehaviorCount || !Tomulo::Sculpt::decode(runs, statue.block)) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad chest-statue line");
+                        }
+                        continue;
+                    }
+                    statue.state.behaviors[0] = static_cast<uint8_t>(first);
+                    statue.state.behaviors[1] = static_cast<uint8_t>(second);
+                    std::replace(statueName.begin(), statueName.end(), '_', ' ');
+                    statue.name = statueName == "-" ? std::string() : Tomulo::Sculpt::cleanName(statueName);
+                    chestStatues[uid][place] = statue;
                 } else if (keyword == "statue-name") {
                     // statue-name <uid> <name, spaces as _>: what a placed statue is called.
                     uint64_t uid = 0;
@@ -1529,6 +1589,15 @@ namespace Tomulo {
                              << statueName << " " << Tomulo::Sculpt::encode(statue.block) << " " << entry.first << "\n";
                     }
                 }
+                for (const auto& entry : chestStatues) {
+                    for (const auto& held : entry.second) {
+                        const Tomulo::Sculpt::Carried& statue = held.second;
+                        std::string statueName = statue.name.empty() ? std::string("-") : statue.name;
+                        std::replace(statueName.begin(), statueName.end(), ' ', '_');
+                        file << "chest-statue " << entry.first << " " << held.first << " " << static_cast<int>(statue.state.behaviors[0]) << " "
+                             << static_cast<int>(statue.state.behaviors[1]) << " " << statueName << " " << Tomulo::Sculpt::encode(statue.block) << "\n";
+                    }
+                }
                 for (const auto& entry : statueNames) {
                     if (!entry.second.empty()) {
                         std::string statueName = entry.second;
@@ -1550,7 +1619,7 @@ namespace Tomulo {
                     }
                     for (int kind = Tomulo::Terrain::MaterialCount; kind < 256; kind++) {
                         const uint8_t k = static_cast<uint8_t>(kind);
-                        if (k == Tomulo::Terrain::TableItem) {
+                        if (k == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(k)) {
                             continue;
                         }
                         const uint32_t count = contents.items(k);

@@ -73,7 +73,8 @@ namespace Tomulo {
     //   SculptState    server -> client  reliable    table u32, behaviour u8 x 2, lit u8, spinning u8 (to everyone on a change, and a newcomer)
     //   StatuePack     client -> server  reliable    table u32: lift the sculpture off a sculpting table within reach, to carry it
     //   Statues        server -> client  reliable    count u16: how many sculptures we carry (put one down: PlaceRequest of Building::StatueAsset)
-    //   StatueInfo     server -> client  reliable    place u8, present u8, name str, behaviour u8 x 2, runs u16, runs x (count u16, material u8):
+    //   StatueInfo     server -> client  reliable    source u8 (0 our bag, 1 the open chest, 2 the partner's trade offer), place u8 (255:
+    //                                                forget that source's), present u8, name str, behaviour u8 x 2, runs u16, runs x (count u16, material u8):
     //                                                a sculpture we carry as an item (Terrain::StatueItemBase + place), to draw and name it
     //   StatueName     client -> server  reliable    place u8, name str: names the sculpture in that place (Sculpt::cleanName)
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
@@ -97,7 +98,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 51;
+        constexpr uint16_t ProtocolVersion = 52;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -337,6 +338,8 @@ namespace Tomulo {
         // Players trade only when this close (meters).
         constexpr float TradeRange = 10.0f;
         constexpr size_t MaxTradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds + Tomulo::Terrain::ToolKinds);
+        // Entries in an offer: every kind, and every sculpture (each one its own kind).
+        constexpr size_t MaxTradeOffers = MaxTradeKinds + static_cast<size_t>(Tomulo::Terrain::StatueSlots);
         struct TradeRequestMessage {
             static constexpr uint8_t Invite = 1;
             // Accept the invitation of partner.
@@ -489,6 +492,13 @@ namespace Tomulo {
             uint16_t count = 0;
         };
         struct StatueInfoMessage {
+            // Where it is: in our bag, in the chest we have open, or in our trade partner's offer.
+            static constexpr uint8_t InBag = 0;
+            static constexpr uint8_t InChest = 1;
+            static constexpr uint8_t InPartnerOffer = 2;
+            // place ClearAll: forget every sculpture of that source (the full list follows).
+            static constexpr uint8_t ClearAll = 255;
+            uint8_t source = InBag;
             uint8_t place = 0;
             bool present = false;
             std::string name;

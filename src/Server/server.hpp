@@ -248,6 +248,12 @@ namespace Tomulo {
             void sendStatues(const Player& player);
             // Tells the player what is in a place of its sculptures (or that it is empty now).
             void sendStatueInfo(const Player& player, int place);
+            // All of a player's sculptures again (after a trade).
+            void sendAllStatues(const Player& player);
+            // What a sculpture is, for a player to draw and name: from a bag, a chest or a trade offer (StatueInfoMessage source).
+            void sendStatueTo(const Player& player, uint8_t source, int place, const Sculpt::Carried* statue);
+            // Moves a sculpture between the bag and an open chest (it takes a free place where it goes).
+            void moveChestStatue(Player& player, const Building::PlacedObject& chest, bool toChest, uint8_t kind);
             void handleStatueName(Player& player, const Net::StatueNameMessage& request);
             // Tells everyone the cells and behaviours of a table's or statue's block (object id) as they are now.
             void broadcastSculpt(const Building::PlacedObject& object);

@@ -294,7 +294,9 @@ click puts it down there as a statue on a thin wooden base (R turns it, like a b
 down your first sculpture where you aim). To name one, select it on the hotbar, open the chat and type /name and the
 name. A statue is solid, and E does its behaviours as on the table. Taking it down (empty hand, right click, or X)
 puts it back in the bag of whoever took it down, name and all. You can carry 32 sculptures; each takes a bag slot.
-Sculptures can't go in chests or be traded yet.
+Sculptures go in chests (a chest holds up to 32, each taking one of its 24 slots) and can be traded: in the trade
+window the last column is SCULPTURES (click to offer the next one, hover to see their names). A sculpture moves whole,
+with its name and behaviours: it is never copied.
 
 Recipes are in `src/Game/crafting.cpp` (shared with the server). A new material product is another loot kind in
 `src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp`. A new wooden piece is another

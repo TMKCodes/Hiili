@@ -278,6 +278,11 @@ namespace Tomulo {
                 // Takes the one in that place (-1: the first there is); false if there is none.
                 bool takeStatue(const std::string& name, int& place, Tomulo::Sculpt::Carried& statue);
                 bool renameStatue(const std::string& name, int place, const std::string& statueName);
+                // The sculptures in each chest, by the chest's uid and place (saved). getChest fills Inventory::statues from them.
+                const std::map<int, Tomulo::Sculpt::Carried>* chestStatuesOf(uint64_t uid) const;
+                int freeChestStatuePlace(uint64_t uid) const;
+                void putChestStatue(uint64_t uid, int place, const Tomulo::Sculpt::Carried& statue);
+                bool takeChestStatue(uint64_t uid, int place, Tomulo::Sculpt::Carried& statue);
                 // What a placed statue is called (by its uid), kept while it stands.
                 std::map<uint64_t, std::string> statueNames;
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
@@ -310,6 +315,7 @@ namespace Tomulo {
                 std::map<uint64_t, Tomulo::Sculpt::Block> sculpts;
                 std::map<uint64_t, Tomulo::Sculpt::State> sculptStates;
                 std::map<std::string, std::map<int, Tomulo::Sculpt::Carried>> carried;
+                std::map<uint64_t, std::map<int, Tomulo::Sculpt::Carried>> chestStatues;
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;

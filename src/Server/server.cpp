@@ -1432,6 +1432,18 @@ namespace {
             for (const auto& entry : trade.offer[1 - side]) {
                 message.partnerOffer.push_back({entry.first, entry.second});
             }
+            // What the sculptures the partner offers are, so the window can show them.
+            sendStatueTo(me->second, Net::StatueInfoMessage::InPartnerOffer, Net::StatueInfoMessage::ClearAll, nullptr);
+            const std::map<int, Sculpt::Carried>* theirs = partner != players.end() ? world.statuesOf(partner->second.name) : nullptr;
+            for (const auto& entry : trade.offer[1 - side]) {
+                if (theirs == nullptr || !Terrain::isStatueItem(entry.first)) {
+                    continue;
+                }
+                auto found = theirs->find(entry.first - Terrain::StatueItemBase);
+                if (found != theirs->end()) {
+                    sendStatueTo(me->second, Net::StatueInfoMessage::InPartnerOffer, found->first, &found->second);
+                }
+            }
         }
         send(me->second.peer, Net::encode(message), Net::ReliableChannel, true);
     }
@@ -1513,11 +1525,41 @@ namespace {
             return false;
         }
         Terrain::Inventory bag[2] = {first->second.inventory, second->second.inventory};
+        const std::string names[2] = {first->second.name, second->second.name};
         std::map<uint8_t, uint32_t> moved[2];
-        // Everything offered leaves its owner's bag (so what is not there fails) ...
+        // Sculptures: each leaves its place in the giver's bag and takes a free place in the other bag (one freed by a
+        // sculpture going the other way counts as free). arrive[side]: (the giver's place, the new place) going to side.
+        std::vector<std::pair<int, int>> arrive[2];
         for (int side = 0; side < 2; side++) {
             for (const auto& entry : trade.offer[side]) {
-                if (entry.second == 0) continue;
+                if (entry.second == 0 || !Terrain::isStatueItem(entry.first)) continue;
+                const size_t place = static_cast<size_t>(entry.first - Terrain::StatueItemBase);
+                if (bag[side].statues[place] == 0) {
+                    return false;
+                }
+                bag[side].statues[place] = 0;
+            }
+        }
+        for (int side = 0; side < 2; side++) {
+            for (const auto& entry : trade.offer[side]) {
+                if (entry.second == 0 || !Terrain::isStatueItem(entry.first)) continue;
+                int free = -1;
+                for (int place = 0; place < Terrain::StatueSlots && free < 0; place++) {
+                    if (bag[1 - side].statues[static_cast<size_t>(place)] == 0) {
+                        free = place;
+                    }
+                }
+                if (free < 0) {
+                    return false;
+                }
+                bag[1 - side].statues[static_cast<size_t>(free)] = 1;
+                arrive[1 - side].push_back({entry.first - Terrain::StatueItemBase, free});
+            }
+        }
+        // Everything else offered leaves its owner's bag (so what is not there fails) ...
+        for (int side = 0; side < 2; side++) {
+            for (const auto& entry : trade.offer[side]) {
+                if (entry.second == 0 || Terrain::isStatueItem(entry.first)) continue;
                 if (!takeItems(bag[side], entry.first, entry.second, moved[side][entry.first])) {
                     return false;
                 }
@@ -1526,7 +1568,7 @@ namespace {
         // ... and goes into the other bag, which must have the room for it.
         for (int side = 0; side < 2; side++) {
             for (const auto& entry : trade.offer[side]) {
-                if (entry.second == 0) continue;
+                if (entry.second == 0 || Terrain::isStatueItem(entry.first)) continue;
                 if (!giveUnits(bag[1 - side], entry.first, moved[side][entry.first])) {
                     return false;
                 }
@@ -1537,8 +1579,28 @@ namespace {
                 return false;
             }
         }
+        // The sculptures change hands: all of them out first, then into their new places.
+        std::vector<std::pair<int, Sculpt::Carried>> travelling[2];
+        for (int side = 0; side < 2; side++) {
+            for (const auto& move : arrive[side]) {
+                int place = move.first;
+                Sculpt::Carried statue;
+                if (world.takeStatue(names[1 - side], place, statue)) {
+                    travelling[side].push_back({move.second, statue});
+                }
+            }
+        }
+        for (int side = 0; side < 2; side++) {
+            for (const auto& entry : travelling[side]) {
+                world.putStatue(names[side], entry.first, entry.second);
+            }
+        }
         first->second.inventory = bag[0];
         second->second.inventory = bag[1];
+        if (!arrive[0].empty() || !arrive[1].empty()) {
+            sendAllStatues(first->second);
+            sendAllStatues(second->second);
+        }
         world.setInventory(first->second.name, first->second.inventory);
         world.setInventory(second->second.name, second->second.inventory);
         sendInventory(first->second);
@@ -1790,6 +1852,7 @@ namespace {
             message.contents = world.getChest(chest->uid);
         }
         const std::vector<uint8_t> bytes = Net::encode(message);
+        const std::map<int, Sculpt::Carried>* statues = chest != nullptr ? world.chestStatuesOf(chest->uid) : nullptr;
         for (auto& entry : players) {
             Player& viewer = entry.second;
             if (viewer.openChest != chestId) {
@@ -1797,6 +1860,13 @@ namespace {
             }
             if (chest == nullptr) {
                 viewer.openChest = 0;
+            }
+            // The sculptures in it first, so the chest's cells can show them.
+            sendStatueTo(viewer, Net::StatueInfoMessage::InChest, Net::StatueInfoMessage::ClearAll, nullptr);
+            if (statues != nullptr) {
+                for (const auto& held : *statues) {
+                    sendStatueTo(viewer, Net::StatueInfoMessage::InChest, held.first, &held.second);
+                }
             }
             if (viewer.peer != nullptr) {
                 send(viewer.peer, bytes, Net::ReliableChannel, true);
@@ -2005,22 +2075,80 @@ namespace {
         message.count = static_cast<uint16_t>(mine != nullptr ? mine->size() : 0);
         send(player.peer, Net::encode(message), Net::ReliableChannel, true);
     }
-    void Server::sendStatueInfo(const Player& player, int place) {
-        if (player.peer == nullptr || place < 0 || place >= Terrain::StatueSlots) {
+    void Server::sendStatueTo(const Player& player, uint8_t source, int place, const Sculpt::Carried* statue) {
+        if (player.peer == nullptr) {
             return;
         }
         Net::StatueInfoMessage info;
+        info.source = source;
         info.place = static_cast<uint8_t>(place);
-        const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name);
-        auto found = mine != nullptr ? mine->find(place) : std::map<int, Sculpt::Carried>::const_iterator();
-        if (mine != nullptr && found != mine->end()) {
+        if (statue != nullptr) {
             info.present = true;
-            info.name = found->second.name;
-            info.behaviors[0] = found->second.state.behaviors[0];
-            info.behaviors[1] = found->second.state.behaviors[1];
-            Sculpt::runs(found->second.block, info.runs);
+            info.name = statue->name;
+            info.behaviors[0] = statue->state.behaviors[0];
+            info.behaviors[1] = statue->state.behaviors[1];
+            Sculpt::runs(statue->block, info.runs);
         }
         send(player.peer, Net::encode(info), Net::ReliableChannel, true);
+    }
+    void Server::sendStatueInfo(const Player& player, int place) {
+        if (place < 0 || place >= Terrain::StatueSlots) {
+            return;
+        }
+        const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name);
+        auto found = mine != nullptr ? mine->find(place) : std::map<int, Sculpt::Carried>::const_iterator();
+        sendStatueTo(player, Net::StatueInfoMessage::InBag, place, mine != nullptr && found != mine->end() ? &found->second : nullptr);
+    }
+    void Server::sendAllStatues(const Player& player) {
+        sendStatueTo(player, Net::StatueInfoMessage::InBag, Net::StatueInfoMessage::ClearAll, nullptr);
+        if (const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name)) {
+            for (const auto& entry : *mine) {
+                sendStatueTo(player, Net::StatueInfoMessage::InBag, entry.first, &entry.second);
+            }
+        }
+        sendStatues(player);
+    }
+    void Server::moveChestStatue(Player& player, const Building::PlacedObject& chest, bool toChest, uint8_t kind) {
+        const int from = kind - Terrain::StatueItemBase;
+        Sculpt::Carried statue;
+        if (toChest) {
+            const int place = world.freeChestStatuePlace(chest.uid);
+            if (place < 0 || world.getChest(chest.uid).slotsUsed() >= Storage::ChestSlots) {
+                reject(player, 0, Building::Result::NoRoom);
+                return;
+            }
+            int taken = from;
+            if (!world.takeStatue(player.name, taken, statue)) {
+                reject(player, 0, Building::Result::NeedIngredients);
+                sendInventory(player);
+                return;
+            }
+            world.putChestStatue(chest.uid, place, statue);
+            player.inventory.statues[static_cast<size_t>(from)] = 0;
+        } else {
+            const int place = world.freeStatuePlace(player.name);
+            if (place < 0 || player.inventory.roomFor(static_cast<uint8_t>(Terrain::StatueItemBase + place)) < 1) {
+                reject(player, 0, Building::Result::NoRoom);
+                return;
+            }
+            if (!world.takeChestStatue(chest.uid, from, statue)) {
+                reject(player, 0, Building::Result::NeedIngredients);
+                sendChest(chest.id);
+                return;
+            }
+            world.putStatue(player.name, place, statue);
+            player.inventory.statues[static_cast<size_t>(place)] = 1;
+            sendStatueInfo(player, place);
+        }
+        if (toChest) {
+            sendStatueInfo(player, from);
+        }
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        sendStatues(player);
+        sendChest(chest.id);
+        std::cout << "[server] " << player.name << (toChest ? " stored" : " took") << " the sculpture \"" << statue.name << "\"" << (toChest ? " in" : " from")
+                  << " chest " << chest.id << std::endl;
     }
     void Server::handleStatueName(Player& player, const Net::StatueNameMessage& request) {
         if (!world.renameStatue(player.name, request.place, Sculpt::cleanName(request.name))) {
@@ -2202,6 +2330,10 @@ namespace {
             return;
         }
         player.digTokens -= 1.0;
+        if (Terrain::isStatueItem(request.kind)) {
+            moveChestStatue(player, *chest, request.toChest, request.kind);
+            return;
+        }
         Terrain::Inventory contents = world.getChest(chest->uid);
         uint32_t moved = 0;
         const Storage::Outcome outcome = request.toChest

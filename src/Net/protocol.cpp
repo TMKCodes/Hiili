@@ -744,6 +744,7 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const StatueInfoMessage& message) {
             Writer w = begin(MessageType::StatueInfo);
+            w.u8(message.source);
             w.u8(message.place);
             w.u8(message.present ? 1 : 0);
             w.str(message.name);
@@ -759,6 +760,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::StatueInfo)) return false;
+            message.source = r.u8();
             message.place = r.u8();
             message.present = r.u8() != 0;
             message.name = r.str();
@@ -771,7 +773,8 @@ namespace Tomulo {
                 const uint8_t second = r.u8();
                 message.runs.push_back({first, second});
             }
-            return finish(r) && message.place < Tomulo::Terrain::StatueSlots;
+            return finish(r) && message.source <= StatueInfoMessage::InPartnerOffer
+                && (message.place < Tomulo::Terrain::StatueSlots || message.place == StatueInfoMessage::ClearAll);
         }
         std::vector<uint8_t> encode(const StatueNameMessage& message) {
             Writer w = begin(MessageType::StatueName);
@@ -795,7 +798,7 @@ namespace Tomulo {
 
 
         static void writeOffer(Writer& w, const std::vector<TradeOffer>& offer) {
-            const size_t count = std::min(offer.size(), MaxTradeKinds);
+            const size_t count = std::min(offer.size(), MaxTradeOffers);
             w.u8(static_cast<uint8_t>(count));
             for (size_t i = 0; i < count; i++) {
                 w.u8(offer[i].kind);
@@ -805,7 +808,7 @@ namespace Tomulo {
         static bool readOffer(Reader& r, std::vector<TradeOffer>& offer) {
             offer.clear();
             const uint8_t count = r.u8();
-            if (count > MaxTradeKinds) return false;
+            if (count > MaxTradeOffers) return false;
             for (uint8_t i = 0; i < count && r.ok(); i++) {
                 TradeOffer entry;
                 entry.kind = r.u8();

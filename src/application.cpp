@@ -66,25 +66,28 @@ namespace Tomulo {
     }
     // The material of every player: white, the parts are tinted with the colours of the character (see Primitives::playerPart).
     static const char* PlayerMaterial = "textures/player_base.png";
-    // The sculptures we carry as items (by place) and how often each changed, for their pictures in the bag.
-    static std::map<int, Tomulo::Sculpt::Carried> CarriedStatues;
-    static std::map<int, int> StatueRevisions;
+    // The sculptures the server told us about (Net::StatueInfoMessage source: 0 our bag, 1 the open chest, 2 the trade
+    // partner's offer), by place, and how often each changed, for their pictures and names.
+    static std::map<int, Tomulo::Sculpt::Carried> StatueLists[3];
+    static std::map<int, int> StatueRevisions[3];
+    static std::map<int, Tomulo::Sculpt::Carried>& CarriedStatues = StatueLists[0];
     static const char* StatueIconPrefix = "sculpt-item:";
     namespace {
         void sculptMesh(const Tomulo::Sculpt::Block& block, std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices);
     }
     // How a bag item kind is drawn. Cubes keep their own texture; tools and animal loot use the item pictures.
-    static void itemKindVisual(uint8_t kind, std::string& model, std::string& material) {
+    static void itemKindVisual(uint8_t kind, std::string& model, std::string& material, uint8_t source = 0) {
         if (Tomulo::Terrain::isStatueItem(kind)) {
             // A small copy of the sculpture itself (a block until we know what it is).
             const int place = kind - Tomulo::Terrain::StatueItemBase;
-            auto found = CarriedStatues.find(place);
-            if (found == CarriedStatues.end() || found->second.block.empty()) {
+            source = std::min<uint8_t>(source, 2);
+            auto found = StatueLists[source].find(place);
+            if (found == StatueLists[source].end() || found->second.block.empty()) {
                 model = "models/cube.obj";
                 material = "textures/mat_rock.png";
                 return;
             }
-            model = std::string(StatueIconPrefix) + std::to_string(place) + ":" + std::to_string(StatueRevisions[place]);
+            model = std::string(StatueIconPrefix) + std::to_string(source) + ":" + std::to_string(place) + ":" + std::to_string(StatueRevisions[source][place]);
             material = PlayerMaterial;
             return;
         }
@@ -380,10 +383,13 @@ namespace Tomulo {
         std::vector<Tomulo::Vertex> vertices;
         std::vector<uint32_t> indices;
         if (name.rfind(StatueIconPrefix, 0) == 0) {
-            // "sculpt-item:<place>:<revision>": the sculpture in the unit cube around the origin, like a block in a slot.
-            const int place = std::atoi(name.c_str() + std::strlen(StatueIconPrefix));
-            auto found = CarriedStatues.find(place);
-            if (found != CarriedStatues.end()) {
+            // "sculpt-item:<source>:<place>:<revision>": the sculpture in the unit cube around the origin, like a block in a slot.
+            const char* rest = name.c_str() + std::strlen(StatueIconPrefix);
+            const int source = std::clamp(std::atoi(rest), 0, 2);
+            const char* colon = std::strchr(rest, ':');
+            const int place = colon != nullptr ? std::atoi(colon + 1) : -1;
+            auto found = StatueLists[source].find(place);
+            if (found != StatueLists[source].end()) {
                 sculptMesh(found->second.block, vertices, indices);
             }
             if (indices.empty()) {
@@ -886,17 +892,26 @@ namespace Tomulo {
                     applySculpt(event.sculpt);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::StatueInfo: {
+                    const int source = std::min<int>(event.statueInfo.source, 2);
                     const int place = event.statueInfo.place;
-                    if (event.statueInfo.present) {
-                        Tomulo::Sculpt::Carried& statue = CarriedStatues[place];
+                    std::map<int, Tomulo::Sculpt::Carried>& list = StatueLists[source];
+                    if (place == Net::StatueInfoMessage::ClearAll) {
+                        for (const auto& entry : list) {
+                            StatueRevisions[source][entry.first]++;
+                        }
+                        list.clear();
+                    } else if (event.statueInfo.present) {
+                        Tomulo::Sculpt::Carried& statue = list[place];
                         Tomulo::Sculpt::fromRuns(event.statueInfo.runs, statue.block);
                         statue.name = event.statueInfo.name;
                         statue.state.behaviors[0] = event.statueInfo.behaviors[0];
                         statue.state.behaviors[1] = event.statueInfo.behaviors[1];
                     } else {
-                        CarriedStatues.erase(place);
+                        list.erase(place);
                     }
-                    StatueRevisions[place]++;
+                    if (place != Net::StatueInfoMessage::ClearAll) {
+                        StatueRevisions[source][place]++;
+                    }
                     break;
                 }
                 case Tomulo::NetClient::WorldEvent::Type::Statues:
@@ -3304,8 +3319,9 @@ namespace Tomulo {
             return upperCase(Tomulo::Crafting::kindName(cell.material));
         }
         if (cell.type == 8 && Tomulo::Terrain::isStatueItem(cell.material)) {
-            auto found = CarriedStatues.find(cell.material - Tomulo::Terrain::StatueItemBase);
-            return found != CarriedStatues.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
+            const std::map<int, Tomulo::Sculpt::Carried>& list = StatueLists[std::min<int>(cell.source, 2)];
+            auto found = list.find(cell.material - Tomulo::Terrain::StatueItemBase);
+            return found != list.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
         }
         return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(cell.material - Tomulo::Terrain::MaterialCount)) + " WOOD" : std::string();
     }
@@ -3384,10 +3400,12 @@ namespace Tomulo {
         for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
             for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodPieceItem(piece, wood));
         }
+        for (int place = 0; place < Tomulo::Terrain::StatueSlots; place++) kinds.push_back(static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase + place));
         return kinds;
     }
     static uint8_t bagCellType(uint8_t kind) {
-        return Tomulo::Terrain::isWoodPiece(kind) ? 7
+        return Tomulo::Terrain::isStatueItem(kind) ? 8
+            : Tomulo::Terrain::isWoodPiece(kind) ? 7
             : kind == Tomulo::Terrain::TableItem ? 6
             : Tomulo::Terrain::isTool(kind) ? 5
             : kind >= Tomulo::Terrain::lootItem(0) ? 4
@@ -3548,6 +3566,7 @@ namespace Tomulo {
                     BagCell& cell = chestCells[next++];
                     cell.type = bagCellType(kind);
                     cell.material = kind;
+                    cell.source = 1;
                     cell.count = std::min(left, Tomulo::Terrain::StackSize);
                     left -= cell.count;
                 }
@@ -3724,7 +3743,7 @@ namespace Tomulo {
                         }
                     } else if (cell.type >= 4) {
                         // Loot, a tool or the crafting table. Cubes keep their texture; the pictures stand upright.
-                        itemKindVisual(cell.material, model, material);
+                        itemKindVisual(cell.material, model, material, cell.source);
                         if (fillsSlot(model)) {
                             fit = glm::vec3(slotSize * 0.46f);
                             lower = slotSize * 0.1f;
@@ -3859,9 +3878,15 @@ namespace Tomulo {
     // ---- Trading ----
     // Kinds in a trade: the materials 1 to 10, the kinds of wood, then the shovel, pickaxe and axe. Loot and the crafting table are not traded.
     static const size_t TradeKinds = Net::MaxTradeKinds;
+    // One more column after the kinds: the sculptures (each its own item kind), counted together.
+    static const size_t TradeColumns = TradeKinds + 1;
+    static const uint8_t SculptureColumn = 255;
     static const size_t TradeLineGlyphs = 64;
 
     static uint8_t tradeKindAt(int column) {
+        if (column == static_cast<int>(TradeKinds)) {
+            return SculptureColumn;
+        }
         const int goods = Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds;
         if (column < goods) {
             return static_cast<uint8_t>(column + 1);
@@ -3870,6 +3895,9 @@ namespace Tomulo {
     }
 
     static std::string tradeKindName(uint8_t kind) {
+        if (kind == SculptureColumn) {
+            return "SCULPTURES";
+        }
         if (Tomulo::Terrain::isTool(kind)) {
             return upperCase(Tomulo::Terrain::toolName(static_cast<int>(kind - Tomulo::Terrain::toolItem(0))));
         }
@@ -3884,7 +3912,7 @@ namespace Tomulo {
         panel.visible = false;
         bindRenderResources(panel);
         tradePanelId = panel.id;
-        for (size_t i = 0; i < 3 * TradeKinds; i++) {
+        for (size_t i = 0; i < 3 * TradeColumns; i++) {
             TradeSlotObjects slot;
             Tomulo::GameObject& frame = scene->addObject("trade:slot", nullptr, nullptr);
             frame.modelName = HudQuadModel;
@@ -4037,9 +4065,9 @@ namespace Tomulo {
         const float distance = 0.15f;
         const float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
         const float screen = 2.0f * halfHeight;
-        const float slotSize = screen * 0.075f * 11.0f / static_cast<float>(TradeKinds);
+        const float slotSize = screen * 0.075f * 11.0f / static_cast<float>(TradeColumns);
         const float gap = slotSize * 0.12f;
-        const int columns = static_cast<int>(TradeKinds);
+        const int columns = static_cast<int>(TradeColumns);
         const float gridWidth = columns * slotSize + (columns - 1) * gap;
         const float rowStep = slotSize * 1.9f;
         glm::vec3 front = camera->getFront();
@@ -4075,7 +4103,22 @@ namespace Tomulo {
         for (const Net::TradeOffer& entry : tradeState.partnerOffer) {
             theirs[entry.kind] = entry.items;
         }
+        // The sculptures: theirs offered, ours offered, ours not offered yet (by item kind, place order).
+        auto sculptures = [&](int row) {
+            std::vector<uint8_t> kinds;
+            for (int place = 0; place < Tomulo::Terrain::StatueSlots; place++) {
+                const uint8_t kind = static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase + place);
+                const bool offered = tradeMine.count(kind) != 0;
+                if (row == 0 ? theirs.count(kind) != 0 : row == 1 ? offered : (heldOf(kind) > 0 && !offered)) {
+                    kinds.push_back(kind);
+                }
+            }
+            return kinds;
+        };
         auto amount = [&](int row, uint8_t kind) -> uint32_t {
+            if (kind == SculptureColumn) {
+                return static_cast<uint32_t>(sculptures(row).size());
+            }
             if (row == 0) {
                 auto found = theirs.find(kind);
                 return found != theirs.end() ? found->second : 0;
@@ -4104,16 +4147,32 @@ namespace Tomulo {
         if ((leftClick || rightClick) && hoverRow >= 1 && net != nullptr) {
             const uint8_t kind = tradeKindAt(hoverColumn);
             const uint32_t step = rightClick ? 10 : 1;
-            uint32_t mine = tradeMine.count(kind) != 0 ? tradeMine[kind] : 0;
-            if (hoverRow == 2) {
-                mine = std::min(heldOf(kind), shift ? heldOf(kind) : mine + step);
+            if (kind == SculptureColumn) {
+                // Sculptures go into the offer one at a time (shift: all), the first one first, and come back the last first.
+                std::vector<uint8_t> from = sculptures(hoverRow == 2 ? 2 : 1);
+                if (hoverRow == 1) {
+                    std::reverse(from.begin(), from.end());
+                }
+                const size_t count = shift ? from.size() : std::min<size_t>(from.size(), step);
+                for (size_t i = 0; i < count; i++) {
+                    if (hoverRow == 2) {
+                        tradeMine[from[i]] = 1;
+                    } else {
+                        tradeMine.erase(from[i]);
+                    }
+                }
             } else {
-                mine = shift || mine <= step ? 0 : mine - step;
-            }
-            if (mine == 0) {
-                tradeMine.erase(kind);
-            } else {
-                tradeMine[kind] = mine;
+                uint32_t mine = tradeMine.count(kind) != 0 ? tradeMine[kind] : 0;
+                if (hoverRow == 2) {
+                    mine = std::min(heldOf(kind), shift ? heldOf(kind) : mine + step);
+                } else {
+                    mine = shift || mine <= step ? 0 : mine - step;
+                }
+                if (mine == 0) {
+                    tradeMine.erase(kind);
+                } else {
+                    tradeMine[kind] = mine;
+                }
             }
             std::vector<Net::TradeOffer> offer;
             for (const auto& entry : tradeMine) {
@@ -4130,7 +4189,7 @@ namespace Tomulo {
             for (int column = 0; column < columns; column++) {
                 const uint8_t kind = tradeKindAt(column);
                 const uint32_t count = amount(row, kind);
-                const TradeSlotObjects& slot = tradeSlots[static_cast<size_t>(row) * TradeKinds + static_cast<size_t>(column)];
+                const TradeSlotObjects& slot = tradeSlots[static_cast<size_t>(row) * TradeColumns + static_cast<size_t>(column)];
                 const glm::vec3 spot = spotOf(row, column);
                 const bool hovered = row == hoverRow && column == hoverColumn;
                 put(slot.frameId, spot, -0.002f, slotSize, slotSize);
@@ -4142,7 +4201,13 @@ namespace Tomulo {
                     if (count > 0) {
                         std::string model;
                         std::string material;
-                        itemKindVisual(kind, model, material);
+                        if (kind == SculptureColumn) {
+                            const std::vector<uint8_t> shown = sculptures(row);
+                            itemKindVisual(shown.empty() ? static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase) : shown.front(), model, material,
+                                           row == 0 ? Net::StatueInfoMessage::InPartnerOffer : Net::StatueInfoMessage::InBag);
+                        } else {
+                            itemKindVisual(kind, model, material);
+                        }
                         if (icon->modelName != model) {
                             icon->modelName = model;
                             icon->model = resolveModel(model);
@@ -4183,6 +4248,17 @@ namespace Tomulo {
                 }
                 if (hovered && count > 0) {
                     tooltipText = tradeKindName(kind) + " " + std::to_string(count);
+                    if (kind == SculptureColumn) {
+                        // Their names.
+                        const std::map<int, Tomulo::Sculpt::Carried>& list = StatueLists[row == 0 ? 2 : 0];
+                        std::string names;
+                        for (uint8_t shown : sculptures(row)) {
+                            auto found = list.find(shown - Tomulo::Terrain::StatueItemBase);
+                            const std::string name = found != list.end() && !found->second.name.empty() ? found->second.name : std::string("sculpture");
+                            names += (names.empty() ? ": " : ", ") + upperCase(name);
+                        }
+                        tooltipText += names;
+                    }
                 }
             }
         }

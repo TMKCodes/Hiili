@@ -462,6 +462,8 @@ namespace Tomulo {
                 std::string tool;
                 uint8_t material = 0;
                 uint32_t count = 0;
+                // Where a sculpture's cell is (Net::StatueInfoMessage source): 0 our bag, 1 the open chest.
+                uint8_t source = 0;
             };
             std::vector<BagCell> bagCells;
             // Stacks in hotbar slots (material, wood, loot, a tool or the crafting table). The slot's tool is then the empty hand.

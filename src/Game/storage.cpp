@@ -53,7 +53,7 @@ namespace Tomulo {
         }
 
         bool storable(uint8_t kind) {
-            return validKind(kind) && kind != Tomulo::Terrain::TableItem;
+            return (validKind(kind) && kind != Tomulo::Terrain::TableItem) || Tomulo::Terrain::isStatueItem(kind);
         }
 
         bool empty(const Inventory& contents) {
@@ -64,7 +64,8 @@ namespace Tomulo {
             if (moved != nullptr) {
                 *moved = 0;
             }
-            if (!storable(kind)) {
+            // A sculpture is one of a kind: the server moves it with what it is (its place changes), not by count.
+            if (!storable(kind) || Tomulo::Terrain::isStatueItem(kind)) {
                 return Outcome::NotStorable;
             }
             const uint32_t have = std::min(items, from.items(kind));

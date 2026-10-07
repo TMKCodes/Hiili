@@ -229,13 +229,13 @@ namespace Tomulo {
         inline bool isTool(uint8_t kind) { return kind >= toolItem(0) && kind < toolItem(ToolKinds); }
         // Sculptures carried as items (Game/sculpt.hpp): each player has StatueSlots places for them, and a sculpture in
         // place n is the item kind StatueItemBase + n (0 or 1 of it, one bag slot). The server keeps what each one is.
-        // Not traded and not put in chests.
+        // A chest has as many places of its own; a sculpture moved into a chest or traded takes a free place there.
         constexpr int StatueSlots = 32;
         constexpr uint8_t StatueItemBase = 200;
         inline bool isStatueItem(uint8_t kind) { return kind >= StatueItemBase && kind < StatueItemBase + StatueSlots; }
-        // Materials (except air), every kind of wood, and the tools. Not loot, and not the crafting table.
+        // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(uint8_t kind) {
-            return (kind >= 1 && kind < static_cast<uint8_t>(MaterialCount + WoodKinds)) || isTool(kind);
+            return (kind >= 1 && kind < static_cast<uint8_t>(MaterialCount + WoodKinds)) || isTool(kind) || isStatueItem(kind);
         }
         const char* toolName(int tool);
         enum class Tool : uint8_t {

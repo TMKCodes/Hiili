@@ -16,7 +16,8 @@ namespace Tomulo {
         constexpr float ChestReach = 4.0f;
         // Whether a placed asset is a storage chest.
         bool isChest(const std::string& assetId);
-        // What can go into a chest: every item except the one crafting table (it is 0 or 1 and handed out once).
+        // What can go into a chest: every item except the one crafting table (it is 0 or 1 and handed out once). A sculpture
+        // too, but move() does not move one: it changes its place (Terrain::StatueItemBase + place) on the way.
         bool storable(uint8_t kind);
         // Whether a chest (or a bag) holds nothing at all.
         bool empty(const Tomulo::Terrain::Inventory& contents);
