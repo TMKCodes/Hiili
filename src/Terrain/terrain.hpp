@@ -173,13 +173,14 @@ namespace Tomulo {
         // untyped crate (10) and pillar (11). A crate or pillar made now is a wood piece (woodPieceItem), one per species.
         // As an item kind (bag) a loot is MaterialCount + WoodKinds + its number.
         // Loot added later sits at item kinds from LaterLootBase (after the wood pieces), so the older numbers stay: the
-        // fishing rod (12), and the fish it catches (13 roach, 14 carp, 15 pike; Client/waterlife.hpp's kinds 0 to 2).
-        constexpr int LootKinds = 16;
+        // fishing rod (12), and what it catches from 13 on (Game/fishing.hpp's catches: roach, carp, pike, perch, bream,
+        // trout, eel, catfish, golden carp, sturgeon, an old boot and a pearl).
+        constexpr int LootKinds = 25;
         constexpr int FirstLaterLoot = 12;
         constexpr uint8_t LaterLootBase = 150;
         constexpr int FishingRodLoot = 12;
         constexpr int FirstFishLoot = 13;
-        constexpr int FishKinds = 3;
+        constexpr int FishKinds = 12;
         constexpr uint8_t lootItem(int loot) {
             return loot < FirstLaterLoot ? static_cast<uint8_t>(MaterialCount + WoodKinds + loot) : static_cast<uint8_t>(LaterLootBase + loot - FirstLaterLoot);
         }

@@ -19,8 +19,69 @@ namespace Tomulo {
             return Tomulo::Terrain::coldness(xMm, zMm, field.getSeed()) <= 600;
         }
 
-        int fishFor(float roll) {
-            return roll < 0.55f ? 0 : roll < 0.88f ? 1 : 2;
+        namespace {
+            struct Catch {
+                Rarity rarity;
+                // How often it bites, the water it needs (meters), and more at night or in the rain.
+                float weight;
+                float minDepth;
+                float night;
+                float rain;
+                Fight fight;
+            };
+            const Catch catches[CatchKinds] = {
+                {Common, 30.0f, 0.0f, 1.0f, 1.0f, {0.55f, 0.3f, 2.5f}},      // roach
+                {Common, 18.0f, 0.0f, 1.0f, 1.0f, {0.85f, 0.45f, 4.0f}},     // carp
+                {Uncommon, 8.0f, 0.8f, 1.0f, 1.0f, {1.2f, 0.55f, 5.0f}},     // pike
+                {Common, 24.0f, 0.0f, 1.0f, 1.0f, {0.6f, 0.35f, 2.8f}},      // perch
+                {Common, 16.0f, 0.0f, 1.0f, 1.0f, {0.75f, 0.3f, 3.5f}},      // bream
+                {Uncommon, 6.0f, 0.4f, 1.0f, 2.5f, {0.9f, 0.6f, 4.0f}},      // trout
+                {Uncommon, 2.0f, 0.0f, 4.0f, 1.0f, {0.8f, 0.7f, 4.5f}},      // eel
+                {Rare, 0.7f, 1.0f, 3.0f, 1.0f, {1.3f, 0.5f, 7.0f}},          // catfish
+                {Rare, 0.8f, 0.0f, 1.0f, 1.0f, {0.9f, 0.45f, 4.5f}},         // golden carp
+                {Legendary, 0.25f, 1.5f, 1.0f, 1.0f, {1.4f, 0.6f, 8.0f}},    // sturgeon
+                {Junk, 5.0f, 0.0f, 1.0f, 1.0f, {0.2f, 0.0f, 1.6f}},          // old boot
+                {Rare, 0.6f, 0.0f, 1.0f, 1.0f, {0.3f, 0.0f, 2.0f}},          // pearl
+            };
+        }
+
+        Rarity rarityOf(int kind) {
+            return kind >= 0 && kind < CatchKinds ? catches[kind].rarity : Common;
+        }
+        const char* rarityName(Rarity rarity) {
+            switch (rarity) {
+                case Uncommon: return "uncommon";
+                case Rare: return "rare";
+                case Legendary: return "legendary";
+                case Junk: return "junk";
+                default: return "common";
+            }
+        }
+        Fight fightOf(int kind) {
+            return kind >= 0 && kind < CatchKinds ? catches[kind].fight : catches[0].fight;
+        }
+
+        int fishFor(float roll, float depth, bool night, bool rain) {
+            float weights[CatchKinds];
+            float total = 0.0f;
+            for (int i = 0; i < CatchKinds; i++) {
+                const Catch& c = catches[i];
+                weights[i] = depth < c.minDepth ? 0.0f : c.weight * (night ? c.night : 1.0f) * (rain ? c.rain : 1.0f);
+                total += weights[i];
+            }
+            float at = roll * total;
+            for (int i = 0; i < CatchKinds; i++) {
+                if (at < weights[i]) {
+                    return i;
+                }
+                at -= weights[i];
+            }
+            return Roach;
+        }
+
+        bool nightAt(double unixSeconds) {
+            const double day = std::fmod(unixSeconds, DayLengthSeconds) / DayLengthSeconds;
+            return day < 0.24 || day > 0.76;
         }
     }
 }

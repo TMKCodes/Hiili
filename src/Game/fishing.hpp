@@ -24,8 +24,22 @@ namespace Tomulo {
         constexpr float ReelSlack = 0.4f;
         // Water this deep (meters) at least, and not frozen (the cold north): false elsewhere. surface: the water's top.
         bool waterAt(const Tomulo::Terrain::Field& field, const glm::vec3& point, float& surface);
-        // The fish that bites for a roll in 0..1 (0 roach, 1 carp, 2 pike): roach most often, pike seldom.
-        int fishFor(float roll);
+        // What can be caught (Terrain::FirstFishLoot + its number): the common roach, perch, bream and carp, the pike
+        // of deeper water, trout (more in the rain), eels (mostly at night), the rare catfish (deep, at night), golden
+        // carp and pearls, the legendary sturgeon of the deepest water, and now and then an old boot.
+        enum Rarity : int { Common = 0, Uncommon = 1, Rare = 2, Legendary = 3, Junk = 4 };
+        constexpr int Roach = 0, Carp = 1, Pike = 2, Perch = 3, Bream = 4, Trout = 5, Eel = 6, Catfish = 7, GoldenCarp = 8,
+                      Sturgeon = 9, OldBoot = 10, Pearl = 11;
+        constexpr int CatchKinds = 12;
+        // Is it a fish (one that swims in Client/waterlife, drawn by Primitives::fish)?
+        inline bool isFish(int kind) { return kind >= 0 && kind < OldBoot; }
+        Rarity rarityOf(int kind);
+        const char* rarityName(Rarity rarity);
+        // What bites for a roll in 0..1, by the water under the float (meters deep), the night and the rain.
+        int fishFor(float roll, float depth, bool night, bool rain);
+        // The day and night of the wall clock (unix seconds): a day lasts DayLengthSeconds, as on the clients.
+        constexpr double DayLengthSeconds = 1200.0;
+        bool nightAt(double unixSeconds);
         constexpr float MinDepth = 0.3f;
 
         // The fight once a fish is hooked (a click while it bites). Holding the button reels it in but tightens the line;
@@ -39,13 +53,7 @@ namespace Tomulo {
             float runs = 0.3f;
             float reelSeconds = 3.0f;
         };
-        inline Fight fightOf(int kind) {
-            switch (kind) {
-                case 1: return {0.85f, 0.45f, 4.0f};
-                case 2: return {1.2f, 0.55f, 5.0f};
-                default: return {0.55f, 0.3f, 2.5f};
-            }
-        }
+        Fight fightOf(int kind);
         // Reeling without a break the whole time is the fastest anyone can land it; a little under that, for the clocks.
         inline float minFightSeconds(int kind) { return fightOf(kind).reelSeconds * 0.8f; }
         // Slack this long and the fish is off; tension builds this fast plus the pull while reeling.

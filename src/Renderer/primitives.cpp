@@ -498,28 +498,144 @@ namespace Tomulo {
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
-        // Back, belly and fins of each kind.
-        const glm::vec3 backs[3] = {glm::vec3(0.42f, 0.50f, 0.58f), glm::vec3(0.86f, 0.52f, 0.16f), glm::vec3(0.30f, 0.40f, 0.22f)};
-        const glm::vec3 bellies[3] = {glm::vec3(0.84f, 0.86f, 0.88f), glm::vec3(0.96f, 0.78f, 0.38f), glm::vec3(0.78f, 0.80f, 0.60f)};
-        const glm::vec3 fins[3] = {glm::vec3(0.80f, 0.36f, 0.30f), glm::vec3(0.90f, 0.40f, 0.12f), glm::vec3(0.46f, 0.50f, 0.30f)};
-        kind = std::clamp(kind, 0, 2);
-        // A pike is long and thin, a carp deep: the body is a few slices narrowing to the tail.
-        const float length = kind == 2 ? 0.36f : kind == 1 ? 0.26f : 0.2f;
-        const float depth = kind == 2 ? 0.05f : kind == 1 ? 0.09f : 0.06f;
-        const float width = kind == 2 ? 0.04f : 0.045f;
-        const float slices[4] = {0.75f, 1.0f, 0.85f, 0.5f};
+        if (kind == 10) {
+            // An old boot: a sole, the foot and the shaft, a little bent, in tired leather.
+            const glm::vec3 leather(0.32f, 0.22f, 0.14f), sole(0.16f, 0.12f, 0.1f);
+            addBox(vertices, indices, {0.02f, -0.1f, 0.0f}, {0.24f, 0.025f, 0.09f}, white, nullptr, spread, sole);
+            addBox(vertices, indices, {0.04f, -0.06f, 0.0f}, {0.2f, 0.06f, 0.085f}, white, nullptr, spread, leather);
+            addBox(vertices, indices, {-0.05f, 0.04f, 0.0f}, {0.085f, 0.18f, 0.09f}, white, nullptr, spread, leather * 1.1f);
+            addBox(vertices, indices, {-0.05f, 0.135f, 0.0f}, {0.095f, 0.02f, 0.1f}, white, nullptr, spread, leather * 0.8f);
+            addBox(vertices, indices, {0.12f, -0.07f, 0.0f}, {0.03f, 0.03f, 0.05f}, white, nullptr, spread, glm::vec3(0.6f, 0.62f, 0.5f));
+            return;
+        }
+        if (kind == 11) {
+            // A pearl in an opened mussel shell.
+            const glm::vec3 shell(0.2f, 0.2f, 0.28f), inner(0.82f, 0.8f, 0.88f);
+            addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.2f, 0.03f, 0.13f}, white, nullptr, spread, shell);
+            addBox(vertices, indices, {0.0f, -0.012f, 0.0f}, {0.17f, 0.01f, 0.1f}, white, nullptr, spread, inner);
+            addBox(vertices, indices, {-0.07f, 0.05f, 0.0f}, {0.03f, 0.16f, 0.13f}, white, nullptr, spread, shell);
+            addBox(vertices, indices, {0.01f, 0.01f, 0.0f}, {0.05f, 0.05f, 0.05f}, white, nullptr, spread, glm::vec3(0.98f, 0.97f, 0.94f));
+            addBox(vertices, indices, {0.01f, 0.01f, 0.0f}, {0.06f, 0.035f, 0.035f}, white, nullptr, spread, glm::vec3(0.95f, 0.93f, 0.92f));
+            return;
+        }
+        // Per kind (Fishing's numbers): back, belly and fins; length, depth and width (meters).
+        struct Look {
+            glm::vec3 back, belly, fin;
+            float length, depth, width;
+        };
+        static const Look looks[10] = {
+            {{0.42f, 0.50f, 0.58f}, {0.84f, 0.86f, 0.88f}, {0.80f, 0.36f, 0.30f}, 0.2f, 0.06f, 0.045f},    // roach
+            {{0.86f, 0.52f, 0.16f}, {0.96f, 0.78f, 0.38f}, {0.90f, 0.40f, 0.12f}, 0.26f, 0.09f, 0.045f},   // carp
+            {{0.30f, 0.40f, 0.22f}, {0.78f, 0.80f, 0.60f}, {0.46f, 0.50f, 0.30f}, 0.36f, 0.05f, 0.04f},    // pike
+            {{0.42f, 0.52f, 0.22f}, {0.88f, 0.84f, 0.62f}, {0.92f, 0.36f, 0.14f}, 0.18f, 0.065f, 0.04f},   // perch
+            {{0.48f, 0.46f, 0.36f}, {0.82f, 0.78f, 0.62f}, {0.36f, 0.34f, 0.30f}, 0.24f, 0.11f, 0.03f},    // bream
+            {{0.40f, 0.46f, 0.40f}, {0.92f, 0.78f, 0.74f}, {0.56f, 0.52f, 0.44f}, 0.26f, 0.06f, 0.04f},    // trout
+            {{0.26f, 0.24f, 0.16f}, {0.62f, 0.60f, 0.40f}, {0.30f, 0.28f, 0.18f}, 0.42f, 0.03f, 0.03f},    // eel
+            {{0.30f, 0.28f, 0.26f}, {0.70f, 0.68f, 0.62f}, {0.24f, 0.22f, 0.20f}, 0.42f, 0.08f, 0.07f},    // catfish
+            {{1.0f, 0.78f, 0.14f}, {1.0f, 0.92f, 0.5f}, {1.0f, 0.62f, 0.12f}, 0.26f, 0.09f, 0.045f},      // golden carp
+            {{0.36f, 0.40f, 0.44f}, {0.80f, 0.80f, 0.78f}, {0.30f, 0.32f, 0.34f}, 0.6f, 0.07f, 0.065f},    // sturgeon
+        };
+        kind = std::clamp(kind, 0, 9);
+        const Look& look = looks[kind];
+        const float length = look.length, depth = look.depth, width = look.width;
+        // The body: a few slices narrowing to the tail (an eel stays round its whole length).
+        const float slices[4] = {0.75f, 1.0f, 0.85f, kind == 6 ? 0.75f : 0.5f};
         for (int i = 0; i < 4; i++) {
             const float x = length * (0.36f - 0.22f * static_cast<float>(i));
             const float h = depth * slices[i];
-            addBox(vertices, indices, {x, h * 0.18f, 0.0f}, {length * 0.24f, h * 0.62f, width * slices[i]}, white, nullptr, spread, backs[kind]);
-            addBox(vertices, indices, {x, -h * 0.3f, 0.0f}, {length * 0.22f, h * 0.42f, width * slices[i] * 0.9f}, white, nullptr, spread, bellies[kind]);
+            addBox(vertices, indices, {x, h * 0.18f, 0.0f}, {length * 0.24f, h * 0.62f, width * slices[i]}, white, nullptr, spread, look.back);
+            addBox(vertices, indices, {x, -h * 0.3f, 0.0f}, {length * 0.22f, h * 0.42f, width * slices[i] * 0.9f}, white, nullptr, spread, look.belly);
         }
         // The tail fin, a fin on the back, and the eyes.
-        addBox(vertices, indices, {-length * 0.52f, 0.0f, 0.0f}, {length * 0.14f, depth * 1.1f, 0.008f}, white, nullptr, spread, fins[kind]);
-        addBox(vertices, indices, {length * 0.05f, depth * 0.62f, 0.0f}, {length * 0.22f, depth * 0.3f, 0.006f}, white, nullptr, spread, fins[kind]);
+        addBox(vertices, indices, {-length * 0.52f, 0.0f, 0.0f}, {length * (kind == 6 ? 0.08f : 0.14f), depth * 1.1f, 0.008f}, white, nullptr, spread, look.fin);
+        if (kind != 6) {
+            addBox(vertices, indices, {length * 0.05f, depth * 0.62f, 0.0f}, {length * 0.22f, depth * 0.3f, 0.006f}, white, nullptr, spread, look.fin);
+        }
         for (float side : {-1.0f, 1.0f}) {
             addBox(vertices, indices, {length * 0.4f, depth * 0.15f, side * width * 0.38f}, {0.012f, 0.012f, 0.01f}, white, nullptr, spread, glm::vec3(0.05f));
         }
+        if (kind == 3) {
+            // Perch: dark bands down the sides.
+            for (int i = 0; i < 4; i++) {
+                addBox(vertices, indices, {length * (0.24f - 0.13f * static_cast<float>(i)), depth * 0.12f, 0.0f}, {0.012f, depth * 0.75f, width * 1.06f}, white, nullptr, spread, glm::vec3(0.16f, 0.2f, 0.1f));
+            }
+        } else if (kind == 5) {
+            // Trout: a pink stripe along the side.
+            addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {length * 0.8f, depth * 0.16f, width * 1.06f}, white, nullptr, spread, glm::vec3(0.86f, 0.46f, 0.52f));
+        } else if (kind == 7) {
+            // Catfish: long whiskers by the mouth.
+            for (float side : {-1.0f, 1.0f}) {
+                addBox(vertices, indices, {length * 0.58f, -depth * 0.2f, side * width * 0.6f}, {length * 0.22f, 0.006f, 0.006f}, white, nullptr, spread, look.fin);
+            }
+        } else if (kind == 9) {
+            // Sturgeon: a pointed snout and a row of bony plates on the back.
+            addBox(vertices, indices, {length * 0.56f, -depth * 0.1f, 0.0f}, {length * 0.12f, depth * 0.4f, width * 0.4f}, white, nullptr, spread, look.back);
+            for (int i = 0; i < 5; i++) {
+                addBox(vertices, indices, {length * (0.36f - 0.15f * static_cast<float>(i)), depth * 0.55f, 0.0f}, {0.025f, 0.02f, 0.02f}, white, nullptr, spread, glm::vec3(0.82f, 0.8f, 0.72f));
+            }
+        }
+    }
+    void Primitives::duck(bool young, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // Faces +X, the waterline at y = 0. A mallard: a brown body, grey wings, a green head and a yellow bill; a duckling is
+        // small, yellow and fluffy.
+        const float k = young ? 0.45f : 1.0f;
+        const glm::vec3 body = young ? glm::vec3(0.92f, 0.82f, 0.36f) : glm::vec3(0.52f, 0.42f, 0.32f);
+        const glm::vec3 head = young ? glm::vec3(0.94f, 0.86f, 0.42f) : glm::vec3(0.12f, 0.42f, 0.24f);
+        addBox(vertices, indices, glm::vec3(0.0f, 0.04f, 0.0f) * k, glm::vec3(0.3f, 0.12f, 0.16f) * k, white, nullptr, spread, body);
+        addBox(vertices, indices, glm::vec3(-0.17f, 0.08f, 0.0f) * k, glm::vec3(0.07f, 0.06f, 0.08f) * k, white, nullptr, spread, body * 0.8f);
+        if (!young) {
+            for (float side : {-1.0f, 1.0f}) {
+                addBox(vertices, indices, glm::vec3(-0.02f, 0.07f, side * 0.075f), glm::vec3(0.2f, 0.07f, 0.02f), white, nullptr, spread, glm::vec3(0.55f, 0.56f, 0.58f));
+            }
+            addBox(vertices, indices, {0.1f, 0.13f, 0.0f}, {0.05f, 0.04f, 0.065f}, white, nullptr, spread, glm::vec3(0.95f, 0.95f, 0.92f));
+        }
+        addBox(vertices, indices, glm::vec3(0.12f, 0.17f, 0.0f) * k, glm::vec3(0.09f, 0.08f, 0.07f) * k, white, nullptr, spread, head);
+        addBox(vertices, indices, glm::vec3(0.19f, 0.155f, 0.0f) * k, glm::vec3(0.06f, 0.02f, 0.04f) * k, white, nullptr, spread, glm::vec3(0.96f, 0.7f, 0.12f));
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, glm::vec3(0.15f, 0.185f, side * 0.036f) * k, glm::vec3(0.012f, 0.012f, 0.008f), white, nullptr, spread, glm::vec3(0.04f));
+        }
+    }
+    void Primitives::frog(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // Sitting, facing +X, the feet at y = 0.
+        const glm::vec3 green(0.3f, 0.55f, 0.2f), pale(0.78f, 0.82f, 0.5f);
+        addBox(vertices, indices, {0.0f, 0.03f, 0.0f}, {0.09f, 0.04f, 0.075f}, white, nullptr, spread, green);
+        addBox(vertices, indices, {0.0f, 0.015f, 0.0f}, {0.08f, 0.02f, 0.065f}, white, nullptr, spread, pale);
+        addBox(vertices, indices, {0.045f, 0.05f, 0.0f}, {0.04f, 0.03f, 0.06f}, white, nullptr, spread, green);
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {0.05f, 0.07f, side * 0.022f}, {0.018f, 0.018f, 0.018f}, white, nullptr, spread, glm::vec3(0.86f, 0.74f, 0.2f));
+            addBox(vertices, indices, {0.056f, 0.072f, side * 0.022f}, {0.008f, 0.01f, 0.01f}, white, nullptr, spread, glm::vec3(0.03f));
+            addBox(vertices, indices, {-0.03f, 0.012f, side * 0.05f}, {0.06f, 0.024f, 0.025f}, white, nullptr, spread, green * 0.85f);
+            addBox(vertices, indices, {0.035f, 0.008f, side * 0.035f}, {0.015f, 0.016f, 0.015f}, white, nullptr, spread, green * 0.85f);
+        }
+    }
+    void Primitives::dragonfly(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.04f;
+        // Facing +X: a slender body (blue, green or red), two pairs of glassy wings.
+        const glm::vec3 colours[3] = {glm::vec3(0.2f, 0.45f, 0.9f), glm::vec3(0.25f, 0.7f, 0.35f), glm::vec3(0.85f, 0.2f, 0.12f)};
+        const glm::vec3 body = colours[std::clamp(variant, 0, 2)];
+        addBox(vertices, indices, {-0.02f, 0.0f, 0.0f}, {0.09f, 0.008f, 0.008f}, white, nullptr, spread, body);
+        addBox(vertices, indices, {0.03f, 0.0f, 0.0f}, {0.02f, 0.012f, 0.012f}, white, nullptr, spread, body * 0.7f);
+        addBox(vertices, indices, {0.045f, 0.0f, 0.0f}, {0.012f, 0.012f, 0.016f}, white, nullptr, spread, glm::vec3(0.1f));
+        for (float x : {0.035f, 0.018f}) {
+            addBox(vertices, indices, {x, 0.006f, 0.0f}, {0.012f, 0.002f, 0.1f}, white, nullptr, spread, glm::vec3(0.85f, 0.9f, 0.95f));
+        }
+    }
+    void Primitives::firefly(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // A speck of light: red in (1.42, 1.5) marks it glowing like a flame (shader.frag).
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.02f, 0.02f, 0.02f}, glm::vec2(0.375f, 0.125f), nullptr, 0.0f, glm::vec3(1.46f, 0.95f, 0.35f));
     }
     void Primitives::lilyPad(bool flower, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();

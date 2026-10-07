@@ -771,7 +771,8 @@ namespace Tomulo {
         }
         const char* lootName(int kind) {
             static const char* names[LootKinds] = {"raw chicken", "feather", "raw beef", "leather", "brick", "glass", "iron ingot", "copper ingot", "gold ingot", "torch", "crate", "pillar",
-                                                    "fishing rod", "roach", "carp", "pike"};
+                                                    "fishing rod", "roach", "carp", "pike", "perch", "bream", "trout", "eel", "catfish",
+                                                    "golden carp", "sturgeon", "old boot", "pearl"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

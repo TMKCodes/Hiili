@@ -2293,7 +2293,10 @@ namespace {
             player.bobber = glm::vec3(request.point.x, surface, request.point.z);
             const float wait = Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait);
             player.biteAt = now + wait;
-            player.fishKind = Fishing::fishFor(unit(random));
+            // What bites depends on the water under the float, the night and the rain.
+            const double wallClock = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+            const float depth = surface - terrain.drawnGround(request.point.x, request.point.z);
+            player.fishKind = Fishing::fishFor(unit(random), depth, Fishing::nightAt(wallClock), raining);
             reply.action = Net::FishMessage::Cast;
             reply.point = player.bobber;
             reply.seconds = wait;
@@ -2336,7 +2339,8 @@ namespace {
                 sendInventory(player);
                 reply.action = Net::FishMessage::Caught;
                 reply.kind = static_cast<uint8_t>(player.fishKind);
-                std::cout << "[server] " << player.name << " caught a " << Terrain::lootName(Terrain::FirstFishLoot + player.fishKind) << std::endl;
+                std::cout << "[server] " << player.name << " caught a " << Terrain::lootName(Terrain::FirstFishLoot + player.fishKind) << " ("
+                          << Fishing::rarityName(Fishing::rarityOf(player.fishKind)) << ")" << std::endl;
             }
         }
         player.fishing = false;

@@ -57,7 +57,15 @@ namespace Tomulo {
             // (textures/player_base.png) with vertex colours. A fish faces +X, its middle at the origin: kind 0 a silvery
             // roach, 1 a golden carp, 2 a green pike. A lily pad lies flat round the origin (a flower on it, or not). Reeds
             // stand up from the origin (variant: which clump).
+            // Kinds 0 to 9 are the fish of Game/fishing.hpp (roach, carp, pike, perch, bream, trout, eel, catfish, golden
+            // carp, sturgeon); 10 is an old boot and 11 a pearl in a mussel shell (things the rod catches).
             static void fish(int kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // More life by the water: a swimming duck or duckling (facing +X, the waterline at y = 0), a frog sitting
+            // (facing +X, feet at y = 0), a dragonfly (variant: its colour, facing +X) and a glowing firefly.
+            static void duck(bool young, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void frog(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void dragonfly(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void firefly(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Fishing (Game/fishing.hpp). The rod, on the item atlas like the tools: a cork handle with a reel from y -0.14
             // to 0, then a thin rod up to its tip at (0, 0.42, 0). The float, on the player atlas: red over white, the
             // waterline at the origin. The line: a light box of 1 x 1 x 1 from y 0 to 1 (scaled along its length).

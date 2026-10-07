@@ -35,8 +35,8 @@ namespace Tomulo {
     static const char* BrickModel = "primitive:brick";
     static const char* GlassModel = "primitive:glass";
     static const char* TorchModel = "primitive:torch";
-    // The fishing rod (on the item atlas, like the tools), its float and line, and the fish caught ("primitive:fish_0" to
-    // "primitive:fish_2", on the player atlas).
+    // The fishing rod (on the item atlas, like the tools), its float and line, and what it catches ("primitive:fish_0" to
+    // "primitive:fish_11", Fishing's catches, on the player atlas).
     static const char* FishingRodModel = "primitive:fishing_rod";
     static const char* BobberModel = "primitive:bobber";
     static const char* FishingLineModel = "primitive:fishing_line";
@@ -57,11 +57,19 @@ namespace Tomulo {
             case 8: return "primitive:ingot_2";
             case 9: return TorchModel;
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
-            case Tomulo::Terrain::FirstFishLoot: return "primitive:fish_0";
-            case Tomulo::Terrain::FirstFishLoot + 1: return "primitive:fish_1";
-            case Tomulo::Terrain::FirstFishLoot + 2: return "primitive:fish_2";
-            default: return DrumstickModel;
+            default: break;
         }
+        const int caught = Tomulo::Terrain::lootOf(static_cast<uint8_t>(kind)) - Tomulo::Terrain::FirstFishLoot;
+        if (caught >= 0 && caught < Tomulo::Terrain::FishKinds) {
+            static std::vector<std::string> names;
+            if (names.empty()) {
+                for (int i = 0; i < Tomulo::Terrain::FishKinds; i++) {
+                    names.push_back(std::string(FishModelPrefix) + std::to_string(i));
+                }
+            }
+            return names[static_cast<size_t>(caught)].c_str();
+        }
+        return DrumstickModel;
     }
     // The planks texture of a kind of wood (Terrain::woodItem(kind) as an item kind, or the number of the wood).
     static std::string woodTexture(uint8_t kind) {
@@ -335,7 +343,7 @@ namespace Tomulo {
         terrainView->create();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
-        waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene);
+        waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
         {
             Tomulo::GameObject& sky = scene->addObject("sky", nullptr, nullptr);
             sky.modelName = SkyModel;
@@ -683,7 +691,10 @@ namespace Tomulo {
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
             if (waterLife != nullptr) {
-                waterLife->update(terrain, camera->getPosition(), static_cast<float>(frameSeconds));
+                const Tomulo::GameObject* self = ownPlayerObject();
+                const float day = dayFraction();
+                waterLife->update(terrain, camera->getPosition(), self != nullptr ? self->transform.position : camera->getPosition(), day < 0.24f || day > 0.76f,
+                                  static_cast<float>(frameSeconds));
             }
             walletTick();
             parcelTick();
@@ -6415,7 +6426,17 @@ namespace Tomulo {
         }
         if (message.action == FishMessage::Caught) {
             const int kind = std::clamp<int>(message.kind, 0, Tomulo::Terrain::FishKinds - 1);
-            showMessage(std::string("You caught a ") + Tomulo::Terrain::lootName(Tomulo::Terrain::FirstFishLoot + kind) + "!", 3.0);
+            const Tomulo::Fishing::Rarity rarity = Tomulo::Fishing::rarityOf(kind);
+            const std::string name = Tomulo::Terrain::lootName(Tomulo::Terrain::FirstFishLoot + kind);
+            if (rarity == Tomulo::Fishing::Junk) {
+                showMessage("You reeled in an " + name + ". Junk!", 3.0);
+            } else if (rarity == Tomulo::Fishing::Common) {
+                showMessage("You caught a " + name + "!", 3.0);
+            } else {
+                showMessage(std::string(rarity == Tomulo::Fishing::Legendary ? "Legendary! " : rarity == Tomulo::Fishing::Rare ? "Rare! " : "")
+                            + "You caught a " + name + (rarity == Tomulo::Fishing::Uncommon ? " (uncommon)!" : "!"), 5.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Build, 0.7f, rarity == Tomulo::Fishing::Legendary ? 0.7f : 1.0f);
+            }
             digEffects->burst(fishFloat, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 14, 0.8f);
             Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.8f, 1.2f);
             Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f, 1.3f);
