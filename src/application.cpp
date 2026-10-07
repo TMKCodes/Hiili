@@ -1924,7 +1924,7 @@ namespace Tomulo {
             hideGhost();
             setHovered(0);
             if (aiming && net != nullptr) {
-                updateChisel(origin, direction, leftPressed, rightClicked);
+                updateChisel(origin, direction, leftPressed, removeKey);
             }
             return;
         }
@@ -2607,7 +2607,7 @@ namespace Tomulo {
         return best;
     }
 
-    void Application::updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool rightClicked) {
+    void Application::updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed) {
         // The nearest block under the crosshair, of a table within reach.
         const Tomulo::GameObject* self = ownPlayerObject();
         uint32_t bestTable = 0;
@@ -2638,13 +2638,16 @@ namespace Tomulo {
         }
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);
-        // The brush under the crosshair: red over the cells the left button carves, green where a right click adds.
+        const bool carveHeld = cameraController->keyDown(GLFW_KEY_X) || cameraController->keyDown(GLFW_KEY_DELETE);
+        // The brush under the crosshair: green where the left button adds, red over the cells X carves (while it is held,
+        // or when there is no room to add).
         if (bestTable != 0 && (bestFilled >= 0 || bestEmpty >= 0)) {
             const Tomulo::Building::PlacedObject* table = placed.find(bestTable);
             const Tomulo::Building::Asset* asset = table != nullptr ? Tomulo::Building::findAsset(table->asset) : nullptr;
             Tomulo::Sculpt::Frame frame;
             if (asset != nullptr && Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
-                const int cell = bestFilled >= 0 ? bestFilled : bestEmpty;
+                const bool showCarve = bestFilled >= 0 && (carveHeld || bestEmpty < 0);
+                const int cell = showCarve ? bestFilled : bestEmpty;
                 int x, y, z;
                 Tomulo::Sculpt::coords(cell, x, y, z);
                 const glm::vec3 center = frame.toWorld((glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) + 0.5f) * Tomulo::Sculpt::CellSize);
@@ -2656,7 +2659,7 @@ namespace Tomulo {
                 }
                 ghost->modelName = "models/cube.obj";
                 ghost->model = resolveModel(ghost->modelName);
-                ghost->material = renderer->getAssets()->loadMaterial(bestFilled >= 0 ? GhostInvalidMaterial : GhostValidMaterial);
+                ghost->material = renderer->getAssets()->loadMaterial(showCarve ? GhostInvalidMaterial : GhostValidMaterial);
                 ghost->transform = Tomulo::Transform(center, table->rotation, glm::vec3(Tomulo::Sculpt::CellSize * (2.0f * radius + 1.0f) * 1.04f));
                 ghost->lightRadius = 0.0f;
                 ghost->snap();
@@ -2665,15 +2668,14 @@ namespace Tomulo {
         }
         const double now = glfwGetTime();
         const bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT);
-        const bool rightHeld = cameraMode == CameraMode::FirstPerson && cameraController->mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
-        const bool carve = leftPressed || (leftHeld && now >= chiselReadyTime);
-        const bool add = rightClicked || (rightHeld && now >= chiselReadyTime);
+        const bool carve = carvePressed || (carveHeld && now >= chiselReadyTime);
+        const bool add = !carve && (leftPressed || (leftHeld && now >= chiselReadyTime));
         if (!carve && !add) {
             return;
         }
         if (bestTable == 0) {
-            if (leftPressed || rightClicked) {
-                showMessage("Aim the chisel at the block over a sculpting table within reach: left button carves, right click adds");
+            if (leftPressed || carvePressed) {
+                showMessage("Aim the chisel at the block over a sculpting table within reach: the left button adds, X carves");
             }
             return;
         }

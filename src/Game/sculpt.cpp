@@ -97,7 +97,7 @@ namespace Tomulo {
             return false;
         }
 
-        void ball(int center, int radius, std::vector<int>& cells) {
+        void brush(int center, int radius, std::vector<int>& cells) {
             cells.clear();
             int cx, cy, cz;
             coords(center, cx, cy, cz);
@@ -107,7 +107,7 @@ namespace Tomulo {
                 for (int dz = -radius; dz <= radius; dz++) {
                     for (int dx = -radius; dx <= radius; dx++) {
                         const int d2 = dx * dx + dy * dy + dz * dz;
-                        if (d2 > radius * radius + radius || !inside(cx + dx, cy + dy, cz + dz)) {
+                        if (!inside(cx + dx, cy + dy, cz + dz)) {
                             continue;
                         }
                         found.push_back({d2, index(cx + dx, cy + dy, cz + dz)});
@@ -122,7 +122,7 @@ namespace Tomulo {
 
         void carve(Block& block, int center, int radius, std::vector<Change>& changes, std::array<uint32_t, Tomulo::Terrain::MaterialCount>& gained) {
             std::vector<int> cells;
-            ball(center, radius, cells);
+            brush(center, radius, cells);
             for (int cell : cells) {
                 uint8_t& value = block.cells[static_cast<size_t>(cell)];
                 if (value != 0) {
@@ -140,7 +140,7 @@ namespace Tomulo {
                 return;
             }
             std::vector<int> cells;
-            ball(center, radius, cells);
+            brush(center, radius, cells);
             auto supported = [&](int cell) {
                 int x, y, z;
                 coords(cell, x, y, z);

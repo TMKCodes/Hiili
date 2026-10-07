@@ -10,8 +10,8 @@
 
 namespace Tomulo {
     // Sculpting: a block of fine cells over a sculpting table (the wood piece Terrain::PieceSculptTable). The chisel
-    // (Items::Kind::Chisel) carves cells away (left button) and adds the material picked for putting down from the bag
-    // (right click), so a player shapes something out of soil, clay, stone, sand, ... The cells are much finer than the
+    // (Items::Kind::Chisel) adds the material picked for putting down from the bag (left button) and carves cells away
+    // (X or Delete), so a player shapes something out of soil, clay, stone, sand, ... The cells are much finer than the
     // ground's half-metre voxels: Side x Side x Side of them fill a cube of BlockSize metres standing on the table's top.
     // The server keeps the blocks (saved with the placed objects) and checks every edit; material is conserved: a cell
     // added costs UnitsPerCell of the bag's units, a cell carved gives them back. No rendering or networking code.
@@ -66,11 +66,12 @@ namespace Tomulo {
             uint16_t cell = 0;
             uint8_t material = 0;
         };
-        // The cells of a ball of the radius (in cells) around the center cell, nearest first.
-        void ball(int center, int radius, std::vector<int>& cells);
-        // Carves the filled cells of the ball; gained gets the units per material.
+        // The cells of the brush: a cube reaching radius cells out from the center cell on every side (2 * radius + 1 across,
+        // in the block's axes), nearest first.
+        void brush(int center, int radius, std::vector<int>& cells);
+        // Carves the filled cells of the brush; gained gets the units per material.
         void carve(Block& block, int center, int radius, std::vector<Change>& changes, std::array<uint32_t, Tomulo::Terrain::MaterialCount>& gained);
-        // Fills empty cells of the ball with the material, at most maxCells of them. A cell only goes on the table's top or
+        // Fills empty cells of the brush with the material, at most maxCells of them. A cell only goes on the table's top or
         // next to a filled cell (or one added in this stroke), so nothing floats.
         void add(Block& block, int center, int radius, uint8_t material, uint32_t maxCells, std::vector<Change>& changes);
         void apply(Block& block, const std::vector<Change>& changes);

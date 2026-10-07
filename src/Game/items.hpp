@@ -27,8 +27,8 @@ namespace Tomulo {
             Axe,
             // Bucket: left button scoops water (a lake or poured water), a right click pours it, G pours a lot.
             Bucket,
-            // Chisel: on the block over a sculpting table (Game/sculpt.hpp) the left button carves, a right click adds the
-            // material picked for putting down from the bag; Shift makes the brush bigger. Always on the hotbar, like the bucket.
+            // Chisel: on the block over a sculpting table (Game/sculpt.hpp) the left button adds the material picked for putting
+            // down from the bag, X (or Delete) carves; Shift makes the brush bigger. Always on the hotbar, like the bucket.
             Chisel,
             // Later: scripted tools.
         };

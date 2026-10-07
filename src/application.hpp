@@ -135,8 +135,8 @@ namespace Tomulo {
             void applySculpt(const Net::SculptMessage& message);
             // Builds the meshes of changed blocks and keeps them on their tables; drops the ones whose table is gone.
             void updateSculpts();
-            // The chisel in the hand: aims at the nearest block within reach and carves (left) or adds (right).
-            void updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool rightClicked);
+            // The chisel in the hand: aims at the nearest block within reach, adds (left button) or carves (X or Delete).
+            void updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed);
             uint8_t chiselMaterial() const;
             // Puts the chisel on the hotbar (or in the bag) of a layout saved before there was one. True if it did.
             bool ensureChisel();
