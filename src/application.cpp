@@ -2645,9 +2645,9 @@ namespace Tomulo {
             const Tomulo::Building::PlacedObject* table = placed.find(bestTable);
             const Tomulo::Building::Asset* asset = table != nullptr ? Tomulo::Building::findAsset(table->asset) : nullptr;
             Tomulo::Sculpt::Frame frame;
-            if (asset != nullptr && Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
-                const bool showCarve = bestFilled >= 0 && (carveHeld || bestEmpty < 0);
-                const int cell = showCarve ? bestFilled : bestEmpty;
+            const bool showCarve = bestFilled >= 0 && (carveHeld || bestEmpty < 0);
+            const int cell = Tomulo::Sculpt::brushCenter(bestFilled, bestEmpty, radius, !showCarve);
+            if (asset != nullptr && cell >= 0 && Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
                 int x, y, z;
                 Tomulo::Sculpt::coords(cell, x, y, z);
                 const glm::vec3 center = frame.toWorld((glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) + 0.5f) * Tomulo::Sculpt::CellSize);
@@ -2679,17 +2679,19 @@ namespace Tomulo {
             }
             return;
         }
-        if (carve && bestFilled >= 0) {
-            net->sendSculpt(bestTable, Net::SculptRequestMessage::Carve, static_cast<uint16_t>(bestFilled), radius, 0);
+        const int carveCenter = Tomulo::Sculpt::brushCenter(bestFilled, bestEmpty, radius, false);
+        const int addCenter = Tomulo::Sculpt::brushCenter(bestFilled, bestEmpty, radius, true);
+        if (carve && carveCenter >= 0) {
+            net->sendSculpt(bestTable, Net::SculptRequestMessage::Carve, static_cast<uint16_t>(carveCenter), radius, 0);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.6f);
-        } else if (add && bestEmpty >= 0) {
+        } else if (add && addCenter >= 0) {
             const uint8_t material = chiselMaterial();
             if (material == 0) {
                 showMessage("Nothing to add: carry some soil, clay, stone, sand, ... (pick a stack on the hotbar to choose which)");
                 chiselReadyTime = now + 0.5;
                 return;
             }
-            net->sendSculpt(bestTable, Net::SculptRequestMessage::Add, static_cast<uint16_t>(bestEmpty), radius, material);
+            net->sendSculpt(bestTable, Net::SculptRequestMessage::Add, static_cast<uint16_t>(addCenter), radius, material);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.2f, 0.8f);
         }
         chiselReadyTime = now + Tomulo::Sculpt::StrokeSeconds;

@@ -75,6 +75,9 @@ namespace Tomulo {
         // next to a filled cell (or one added in this stroke), so nothing floats.
         void add(Block& block, int center, int radius, uint8_t material, uint32_t maxCells, std::vector<Change>& changes);
         void apply(Block& block, const std::vector<Change>& changes);
+        // The middle cell of the brush for an aim (Sculpt::raycast's filled and empty cells): adding, the cube rests on the
+        // face that was aimed at and reaches out from it; carving, it sinks in from that face. -1 if there is nothing to do.
+        int brushCenter(int filled, int empty, int radius, bool adding);
 
         // Runs of cells as text for the world file: "<count>:<material>,..." in index order. decode checks it all.
         std::string encode(const Block& block);

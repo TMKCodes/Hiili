@@ -155,19 +155,63 @@ namespace Tomulo {
                 }
                 return false;
             };
-            // Nearest first, so each cell can lean on the ones added before it.
+            // Pass after pass, so each cell can lean on the ones added before it (a brush resting on a surface fills
+            // outward from that surface), until a pass adds nothing.
             uint32_t added = 0;
-            for (int cell : cells) {
-                if (added >= maxCells) {
-                    break;
-                }
-                uint8_t& value = block.cells[static_cast<size_t>(cell)];
-                if (value == 0 && supported(cell)) {
-                    value = material;
-                    changes.push_back({static_cast<uint16_t>(cell), material});
-                    added++;
+            bool grew = true;
+            while (grew && added < maxCells) {
+                grew = false;
+                for (int cell : cells) {
+                    if (added >= maxCells) {
+                        break;
+                    }
+                    uint8_t& value = block.cells[static_cast<size_t>(cell)];
+                    if (value == 0 && supported(cell)) {
+                        value = material;
+                        changes.push_back({static_cast<uint16_t>(cell), material});
+                        added++;
+                        grew = true;
+                    }
                 }
             }
+        }
+
+        int brushCenter(int filled, int empty, int radius, bool adding) {
+            int fx = 0, fy = 0, fz = 0, ex = 0, ey = 0, ez = 0;
+            // The face the aim crossed: from the filled cell to the empty one before it, or up off the table's top.
+            int nx = 0, ny = 0, nz = 0;
+            if (filled >= 0 && empty >= 0) {
+                coords(filled, fx, fy, fz);
+                coords(empty, ex, ey, ez);
+                nx = ex - fx;
+                ny = ey - fy;
+                nz = ez - fz;
+            } else if (empty >= 0) {
+                coords(empty, ex, ey, ez);
+                ny = 1;
+            }
+            int x, y, z;
+            if (adding) {
+                if (empty < 0) {
+                    return -1;
+                }
+                // Resting on the face: its near side is the empty cell, it reaches out away from the surface.
+                x = ex + nx * radius;
+                y = ey + ny * radius;
+                z = ez + nz * radius;
+            } else {
+                if (filled < 0) {
+                    return -1;
+                }
+                // Sunk into the face: its outer side is the filled cell's, it reaches in.
+                coords(filled, fx, fy, fz);
+                x = fx - nx * radius;
+                y = fy - ny * radius;
+                z = fz - nz * radius;
+            }
+            // The whole cube stays in the block (never under the table's top).
+            radius = std::clamp(radius, 0, MaxBrush);
+            return index(std::clamp(x, radius, Side - 1 - radius), std::clamp(y, radius, Side - 1 - radius), std::clamp(z, radius, Side - 1 - radius));
         }
 
         void apply(Block& block, const std::vector<Change>& changes) {
