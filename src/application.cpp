@@ -712,6 +712,7 @@ namespace Tomulo {
                 sky->snap();
             }
             updateRigs(frameSeconds);
+            updateHeldTool();
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
@@ -7274,16 +7275,9 @@ namespace Tomulo {
         }
     }
 
-    glm::vec3 Application::updateFeel(double frameSeconds) {
-        float deltaTime = static_cast<float>(std::min(frameSeconds, 0.1));
-        shakeAge += deltaTime;
-        swingAge += deltaTime;
-        if (net != nullptr && swingAge < lastSwingAge) {
-            net->sendSwing();
-        }
-        lastSwingAge = swingAge;
-        digEffects->update(terrain, deltaTime);
-
+    void Application::updateHeldTool() {
+        // After updateRigs: the hand is where this frame's body has it (placed before the body, the tool trailed a frame
+        // behind the hand, which showed walking sideways).
         // The tool in our player's right hand (third person), swinging when used.
         const Tomulo::Items::Item& item = heldItem();
         // Others see what we hold.
@@ -7352,6 +7346,17 @@ namespace Tomulo {
                 rodTipValid = true;
             }
         }
+    }
+
+    glm::vec3 Application::updateFeel(double frameSeconds) {
+        float deltaTime = static_cast<float>(std::min(frameSeconds, 0.1));
+        shakeAge += deltaTime;
+        swingAge += deltaTime;
+        if (net != nullptr && swingAge < lastSwingAge) {
+            net->sendSwing();
+        }
+        lastSwingAge = swingAge;
+        digEffects->update(terrain, deltaTime);
 
         // Camera: a quick dip and a little sideways jolt after each dig.
         const double shakeSeconds = 0.2;

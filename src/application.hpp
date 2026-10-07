@@ -124,6 +124,8 @@ namespace Tomulo {
             std::map<uint32_t, BoatView> boatViews;
             double boatClock = 0.0;
             void updateBoats();
+            // The tool in our own hand (third person), at this frame's hand.
+            void updateHeldTool();
             // The player rowing a boat whose middle is within reach of us, with the passenger's seat free (0: none).
             uint32_t rowedBoatNear();
             double demoTime = 0.0;
