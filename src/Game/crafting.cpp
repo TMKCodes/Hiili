@@ -169,6 +169,8 @@ namespace Tomulo {
                 // A sculpting table: a heavy top on legs; the chisel shapes what is put on it (Game/sculpt.hpp).
                 {"sculpting_table", "Sculpting table", {"WWW", "WWW", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceSculptTable},
                 // A thin rod of wood, slanting, and a feather for the float at the end of its line (Game/fishing.hpp).
+                // A board on two posts, and a feather (a quill) to write the notices with.
+                {"noticeboard", "Notice board", {"WWW", "WFW", "W W"}, {{'W', AnyWood}, {'F', Feather}}, {0, 1}, Tomulo::Terrain::PieceNoticeBoard},
                 // A hull: two sides on a bottom (a shelf upside down). One kind of wood.
                 {"boat", "Boat", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBoat},
                 {"fishing_rod", "Fishing rod", {"  W", " WF", "W  "}, {{'W', AnyWood}, {'F', Feather}}, {FishingRod, 1}},

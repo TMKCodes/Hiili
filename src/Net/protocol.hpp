@@ -8,6 +8,7 @@
 #include "Scene/transform.hpp"
 #include "Game/appearance.hpp"
 #include "Game/crafting.hpp"
+#include "Game/notices.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 #include "Game/sculpt.hpp"
@@ -78,6 +79,10 @@ namespace Tomulo {
     //                                                a sculpture we carry as an item (Terrain::StatueItemBase + place), to draw and name it
     //   StatueName     client -> server  reliable    place u8, name str: names the sculpture in that place (Sculpt::cleanName)
     //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
+    //   NoticeRequest  client -> server  reliable    action u8 (open, close, post, fill, cancel, collect), board u32, notice u32, want kind u16,
+    //                                                want count u32, pay kind u16, pay count u32: a notice board within reach (Game/notices.hpp)
+    //   Notices        server -> client  reliable    board u32 (0: closed), count u8, count x (id u32, poster str, want kind u16, want count
+    //                                                u32, pay kind u16, pay count u32, filled u8, filler str); to everyone with that board open
     //   Fish           both ways         reliable    action u8 (FishMessage::Cast ...), point vec3, seconds f32, kind u8. From a client: cast
     //                                                the float to point, or reel in. From the server: the cast holds and a fish bites in
     //                                                seconds; a fish of kind is hooked (the fight is on); caught it (it is in the bag); or
@@ -103,7 +108,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 58;
+        constexpr uint16_t ProtocolVersion = 59;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -178,7 +183,9 @@ namespace Tomulo {
             StatueInfo = 52,
             StatueName = 53,
             Destroy = 54,
-            Fish = 55
+            Fish = 55,
+            NoticeRequest = 56,
+            Notices = 57
         };
 
         // Sent as ENet disconnect data.
@@ -548,6 +555,27 @@ namespace Tomulo {
             float seconds = 0.0f;
             uint8_t kind = 0;
         };
+        // Notice boards (Game/notices.hpp).
+        struct NoticeRequestMessage {
+            static constexpr uint8_t Open = 0;
+            static constexpr uint8_t Close = 1;
+            static constexpr uint8_t Post = 2;
+            static constexpr uint8_t Fill = 3;
+            static constexpr uint8_t Cancel = 4;
+            static constexpr uint8_t Collect = 5;
+            uint8_t action = Open;
+            uint32_t board = 0;
+            uint32_t notice = 0;
+            Tomulo::Terrain::ItemKind wantKind = 0;
+            uint32_t wantCount = 0;
+            Tomulo::Terrain::ItemKind payKind = 0;
+            uint32_t payCount = 0;
+        };
+        struct NoticesMessage {
+            // 0: the board we had open is closed (gone, or out of reach).
+            uint32_t board = 0;
+            std::vector<Tomulo::Notices::Notice> notices;
+        };
         struct DestroyMessage {
             Tomulo::Terrain::ItemKind kind = 0;
             uint32_t items = 0;
@@ -658,6 +686,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const SeatMessage& message);
         std::vector<uint8_t> encode(const DestroyMessage& message);
         std::vector<uint8_t> encode(const FishMessage& message);
+        std::vector<uint8_t> encode(const NoticeRequestMessage& message);
+        std::vector<uint8_t> encode(const NoticesMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
@@ -707,6 +737,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, SeatMessage& message);
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message);
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
+        bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, NoticesMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);

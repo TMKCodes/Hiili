@@ -42,7 +42,7 @@ namespace Tomulo {
             // World edits from the server, in the order they happened.
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
-                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish };
+                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -59,6 +59,8 @@ namespace Tomulo {
                 Net::DoorMessage door;
                 // How our fishing goes (a bite coming, a catch, an empty hook).
                 Net::FishMessage fish;
+                // The notices on the board we have open (board 0: it closed).
+                Net::NoticesMessage notices;
                 // Cells of a sculpting table's block (whole, or what changed).
                 Net::SculptMessage sculpt;
                 // A sculpture's behaviours, and whether it is lit or spinning.
@@ -124,6 +126,8 @@ namespace Tomulo {
             void sendDestroy(Tomulo::Terrain::ItemKind kind, uint32_t items);
             // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.
             void sendFish(uint8_t action, const glm::vec3& point);
+            // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.
+            void sendNotice(const Net::NoticeRequestMessage& message);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.
             void sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material);
             // Sets a behaviour slot (0 or 1) of a sculpture, and E at one (Net::SculptConfigMessage, SculptUseMessage).

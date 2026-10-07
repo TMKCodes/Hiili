@@ -138,6 +138,8 @@ namespace Tomulo {
                 int sentHealth = 255;
                 // The storage chest this player has open (object id), 0 for none.
                 uint32_t openChest = 0;
+                // The notice board this player has open (object id), 0 for none.
+                uint32_t openBoard = 0;
                 // The bench, stool or bed the player is on (object id), 0 for none; which place, the side faced and the pose.
                 // While on it, the body is held there; a fresh press of a walking key or jump gets up (handleSeat).
                 uint32_t seat = 0;
@@ -244,6 +246,9 @@ namespace Tomulo {
             void handleStorage(Player& player, const Net::StorageRequestMessage& request);
             // Sends what a chest holds to everyone who has it open (chest 0 / closed when it is gone).
             void sendChest(uint32_t chestId);
+            // Notice boards (Game/notices.hpp): the requests, and the notices of a board to everyone who has it open.
+            void handleNotice(Player& player, const Net::NoticeRequestMessage& request);
+            void sendNotices(uint32_t boardId);
             // Opens or closes a door for a player (within reach; it does not close onto anyone) and tells everyone.
             void handleDoor(Player& player, const Net::DoorMessage& request);
             // Sits down on (or lies down in) the piece asked for, or gets up (object 0).

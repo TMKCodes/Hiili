@@ -988,6 +988,17 @@ namespace Tomulo {
                 }
                 box({0.0f, -0.32f, 0.0f}, {0.9f, 0.06f, 0.9f});
                 break;
+            case Tomulo::Terrain::PieceNoticeBoard:
+                // Two posts, a board between them under a little roof, and three notices pinned to its front (+Z).
+                for (float side : {-1.0f, 1.0f}) {
+                    box({side * 0.45f, 0.0f, 0.0f}, {0.1f, 1.0f, 0.5f});
+                }
+                box({0.0f, 0.18f, 0.0f}, {0.82f, 0.5f, 0.35f});
+                box({0.0f, 0.47f, 0.0f}, {1.0f, 0.06f, 1.0f});
+                tinted({-0.22f, 0.26f, 0.19f}, {0.2f, 0.16f, 0.02f}, glm::vec3(0.96f, 0.93f, 0.84f));
+                tinted({0.04f, 0.12f, 0.19f}, {0.18f, 0.14f, 0.02f}, glm::vec3(0.93f, 0.9f, 0.8f));
+                tinted({0.25f, 0.27f, 0.19f}, {0.16f, 0.18f, 0.02f}, glm::vec3(0.97f, 0.95f, 0.88f));
+                break;
             case Tomulo::Terrain::PieceBoat:
                 // The hull (boatHull), and its two oars lying inside along the bottom, blades to the bow.
                 addBoatHull(vertices, indices);

@@ -813,6 +813,67 @@ namespace Tomulo {
             return finish(r) && message.action <= FishMessage::Land && std::isfinite(message.point.x) && std::isfinite(message.point.y)
                    && std::isfinite(message.point.z) && std::isfinite(message.seconds);
         }
+        std::vector<uint8_t> encode(const NoticeRequestMessage& message) {
+            Writer w = begin(MessageType::NoticeRequest);
+            w.u8(message.action);
+            w.u32(message.board);
+            w.u32(message.notice);
+            w.u16(message.wantKind);
+            w.u32(message.wantCount);
+            w.u16(message.payKind);
+            w.u32(message.payCount);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::NoticeRequest)) return false;
+            message.action = r.u8();
+            message.board = r.u32();
+            message.notice = r.u32();
+            message.wantKind = r.u16();
+            message.wantCount = r.u32();
+            message.payKind = r.u16();
+            message.payCount = r.u32();
+            return finish(r) && message.action <= NoticeRequestMessage::Collect;
+        }
+        std::vector<uint8_t> encode(const NoticesMessage& message) {
+            Writer w = begin(MessageType::Notices);
+            w.u32(message.board);
+            const size_t count = std::min<size_t>(message.notices.size(), 255);
+            w.u8(static_cast<uint8_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                const Tomulo::Notices::Notice& notice = message.notices[i];
+                w.u32(notice.id);
+                w.str(notice.poster);
+                w.u16(notice.wantKind);
+                w.u32(notice.wantCount);
+                w.u16(notice.payKind);
+                w.u32(notice.payCount);
+                w.u8(notice.filled ? 1 : 0);
+                w.str(notice.filler);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, NoticesMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Notices)) return false;
+            message.board = r.u32();
+            const uint8_t count = r.u8();
+            message.notices.clear();
+            for (uint8_t i = 0; i < count && r.ok(); i++) {
+                Tomulo::Notices::Notice notice;
+                notice.id = r.u32();
+                notice.poster = r.str();
+                notice.wantKind = r.u16();
+                notice.wantCount = r.u32();
+                notice.payKind = r.u16();
+                notice.payCount = r.u32();
+                notice.filled = r.u8() != 0;
+                notice.filler = r.str();
+                message.notices.push_back(notice);
+            }
+            return finish(r);
+        }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Destroy)) return false;

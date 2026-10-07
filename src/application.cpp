@@ -658,6 +658,10 @@ namespace Tomulo {
             // Before the simulation steps, so they continue from the corrected prediction.
             processWorldEvents();
             reconcile();
+            // An open notice board takes Enter and Esc before the chat and the menu do.
+            if (noticeOpen && !chatOpen && !menuOpen) {
+                handleNoticeKeys();
+            }
             handleChatKeys();
             // V: first/third person.
             if (cameraController->keyPressed(GLFW_KEY_V)) {
@@ -962,6 +966,17 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Fish:
                     applyFish(event.fish);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Notices:
+                    if (event.notices.board == 0) {
+                        if (noticeOpen) {
+                            noticeOpen = false;
+                            noticeBoardId = 0;
+                        }
+                    } else if (noticeOpen && event.notices.board == noticeBoardId) {
+                        boardNotices = event.notices.notices;
+                        noticeSelected = std::clamp(noticeSelected, 0, std::max(0, static_cast<int>(boardNotices.size()) - 1));
+                    }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Sculpt:
                     applySculpt(event.sculpt);
@@ -2012,7 +2027,9 @@ namespace Tomulo {
                     }
                 }
             }
-            if (net->ownPose() != 0 && !craftOpen && !storageOpen) {
+            if (noticeOpen) {
+                closeBoard();
+            } else if (net->ownPose() != 0 && !craftOpen && !storageOpen) {
                 // On a bench or in a bed: E gets up.
                 net->sendSeat(0);
             } else if (sculpture != 0) {
@@ -2034,6 +2051,8 @@ namespace Tomulo {
                 inventoryOpen = false;
             } else if (aimed == Aimed::Seat) {
                 net->sendSeat(aimedId);
+            } else if (aimed == Aimed::Board) {
+                openBoard(aimedId);
             } else if (tableNear() == 0 && chestNear() != 0) {
                 openChest(chestNear());
             } else if (tableNear() != 0) {
@@ -4618,6 +4637,9 @@ namespace Tomulo {
                 if (Tomulo::Storage::isChest(object->asset) && reach <= Tomulo::Storage::ChestReach) {
                     kind = Aimed::Chest;
                     id = object->id;
+                } else if (Tomulo::Notices::isBoard(object->asset) && reach <= Tomulo::Notices::Reach) {
+                    kind = Aimed::Board;
+                    id = object->id;
                 } else if (object->asset == Tomulo::Crafting::TableAsset && reach <= Tomulo::Crafting::TableReach) {
                     kind = Aimed::Table;
                     id = object->id;
@@ -5552,6 +5574,7 @@ namespace Tomulo {
             }
             layoutLine(vitalsGlyphIds, vitals, bagHeight + glyphHeight * 2.6f);
             updateFishMeters(center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, slotSize);
+            updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
         {
@@ -6349,6 +6372,270 @@ namespace Tomulo {
             item->transform = Tomulo::Transform(view * itemCenter, eulerYXZ(view * itemTurn), size);
             item->snap();
             item->visible = true;
+        }
+    }
+
+    // ---- Notice boards ----
+    // Every kind a notice can ask for, in bag order: materials, woods, loot, tools, then the wood pieces.
+    static const std::vector<Tomulo::Terrain::ItemKind>& noticeKinds() {
+        static std::vector<Tomulo::Terrain::ItemKind> kinds;
+        if (kinds.empty()) {
+            for (int kind = 1; kind < Tomulo::Terrain::ItemKindEnd; kind++) {
+                const Tomulo::Terrain::ItemKind k = static_cast<Tomulo::Terrain::ItemKind>(kind);
+                if (Tomulo::Notices::tradable(k) && !Tomulo::Terrain::isWoodPiece(k)) {
+                    kinds.push_back(k);
+                }
+            }
+            for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
+                for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
+                    kinds.push_back(Tomulo::Terrain::woodPieceItem(piece, wood));
+                }
+            }
+        }
+        return kinds;
+    }
+    static std::string upperName(Tomulo::Terrain::ItemKind kind) {
+        std::string name = Tomulo::Crafting::kindName(kind);
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        return name;
+    }
+
+    void Application::openBoard(uint32_t id) {
+        if (net == nullptr) {
+            return;
+        }
+        noticeOpen = true;
+        noticeBoardId = id;
+        noticeComposing = false;
+        noticeSelected = 0;
+        boardNotices.clear();
+        inventoryOpen = craftOpen = false;
+        Net::NoticeRequestMessage request;
+        request.action = Net::NoticeRequestMessage::Open;
+        request.board = id;
+        net->sendNotice(request);
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+    }
+
+    void Application::closeBoard() {
+        if (noticeOpen && net != nullptr) {
+            Net::NoticeRequestMessage request;
+            request.action = Net::NoticeRequestMessage::Close;
+            request.board = noticeBoardId;
+            net->sendNotice(request);
+        }
+        noticeOpen = false;
+        noticeComposing = false;
+        noticeBoardId = 0;
+    }
+
+    Tomulo::Terrain::ItemKind Application::noticePayKind() const {
+        const size_t at = hotbar.getSelectedIndex();
+        if (at >= barCells.size() || barCells[at].count == 0 || barCells[at].type < 2 || barCells[at].type == 6 || barCells[at].type == 8) {
+            return 0;
+        }
+        return Tomulo::Notices::tradable(barCells[at].material) ? barCells[at].material : 0;
+    }
+
+    void Application::handleNoticeKeys() {
+        // Walked off: the board closes.
+        const Tomulo::Building::PlacedObject* board = placed.find(noticeBoardId);
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (board == nullptr || self == nullptr || glm::distance(self->transform.position, board->position) > Tomulo::Notices::Reach + 1.5f) {
+            closeBoard();
+            return;
+        }
+        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        const bool enter = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
+        const bool escape = cameraController->keyPressed(GLFW_KEY_ESCAPE);
+        auto step = [&](uint32_t value, int by) {
+            return static_cast<uint32_t>(std::clamp<int64_t>(static_cast<int64_t>(value) + by * (shift ? 10 : 1), 1, Tomulo::Notices::MaxCount));
+        };
+        Net::NoticeRequestMessage request;
+        request.board = noticeBoardId;
+        if (noticeComposing) {
+            const std::vector<Tomulo::Terrain::ItemKind>& kinds = noticeKinds();
+            // Left and right: the kind wanted (Shift: a whole row of kinds at a time); up and down: how many; - and =: how many to pay.
+            const int jump = shift ? Tomulo::Terrain::WoodKinds : 1;
+            if (cameraController->keyPressed(GLFW_KEY_RIGHT)) composeWant = (composeWant + static_cast<size_t>(jump)) % kinds.size();
+            if (cameraController->keyPressed(GLFW_KEY_LEFT)) composeWant = (composeWant + kinds.size() * 2 - static_cast<size_t>(jump)) % kinds.size();
+            if (cameraController->keyPressed(GLFW_KEY_UP)) composeWantCount = step(composeWantCount, 1);
+            if (cameraController->keyPressed(GLFW_KEY_DOWN)) composeWantCount = step(composeWantCount, -1);
+            if (cameraController->keyPressed(GLFW_KEY_EQUAL) || cameraController->keyPressed(GLFW_KEY_KP_ADD)) composePayCount = step(composePayCount, 1);
+            if (cameraController->keyPressed(GLFW_KEY_MINUS) || cameraController->keyPressed(GLFW_KEY_KP_SUBTRACT)) composePayCount = step(composePayCount, -1);
+            if (cameraController->keyPressed(GLFW_KEY_BACKSPACE) || escape) {
+                noticeComposing = false;
+                return;
+            }
+            if (enter) {
+                const Tomulo::Terrain::ItemKind pay = noticePayKind();
+                if (pay == 0) {
+                    showMessage("Pick the stack to pay with on the hotbar (1 to 9, or the mouse wheel)");
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                    return;
+                }
+                if (carried().items(pay) < composePayCount) {
+                    showMessage("You have only " + std::to_string(carried().items(pay)) + " " + Tomulo::Crafting::kindName(pay));
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                    return;
+                }
+                request.action = Net::NoticeRequestMessage::Post;
+                request.wantKind = kinds[composeWant % kinds.size()];
+                request.wantCount = composeWantCount;
+                request.payKind = pay;
+                request.payCount = composePayCount;
+                net->sendNotice(request);
+                noticeComposing = false;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.5f, 1.2f);
+            }
+            return;
+        }
+        if (escape) {
+            closeBoard();
+            return;
+        }
+        const int count = static_cast<int>(boardNotices.size());
+        if (count > 0) {
+            if (cameraController->keyPressed(GLFW_KEY_DOWN)) noticeSelected = (noticeSelected + 1) % count;
+            if (cameraController->keyPressed(GLFW_KEY_UP)) noticeSelected = (noticeSelected + count - 1) % count;
+        }
+        if (cameraController->keyPressed(GLFW_KEY_N)) {
+            if (count >= static_cast<int>(Tomulo::Notices::MaxNotices)) {
+                showMessage("The board is full");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else {
+                noticeComposing = true;
+            }
+            return;
+        }
+        if (enter && count > 0) {
+            const Tomulo::Notices::Notice& notice = boardNotices[static_cast<size_t>(std::clamp(noticeSelected, 0, count - 1))];
+            const bool mine = notice.poster == config.playerName;
+            if (!mine && notice.filled) {
+                showMessage("That notice is filled already");
+                return;
+            }
+            if (!mine && carried().items(notice.wantKind) < notice.wantCount) {
+                showMessage("You need " + std::to_string(notice.wantCount) + " " + Tomulo::Crafting::kindName(notice.wantKind) + " to fill it");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                return;
+            }
+            request.action = mine ? (notice.filled ? Net::NoticeRequestMessage::Collect : Net::NoticeRequestMessage::Cancel) : Net::NoticeRequestMessage::Fill;
+            request.notice = notice.id;
+            net->sendNotice(request);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.5f);
+        }
+    }
+
+    void Application::updateNoticeBoard(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+        constexpr size_t Columns = 66;
+        constexpr size_t Rows = 13;
+        if (noticePanelId == 0) {
+            Tomulo::GameObject& panel = scene->addObject("hud:notice panel", nullptr, nullptr);
+            panel.modelName = HudQuadModel;
+            panel.materialName = "textures/ui_panel.png";
+            panel.solid = false;
+            panel.visible = false;
+            bindRenderResources(panel);
+            noticePanelId = panel.id;
+            for (size_t i = 0; i < Columns * Rows; i++) {
+                Tomulo::GameObject& glyph = scene->addObject("hud:notice glyph", nullptr, nullptr);
+                glyph.modelName = "primitive:glyph_0";
+                glyph.materialName = FontMaterial;
+                glyph.solid = false;
+                glyph.visible = false;
+                bindRenderResources(glyph);
+                noticeGlyphIds.push_back(glyph.id);
+            }
+        }
+        std::vector<std::string> lines;
+        if (noticeOpen && !menuOpen) {
+            const Tomulo::Building::PlacedObject* board = placed.find(noticeBoardId);
+            std::string title = "NOTICE BOARD";
+            if (board != nullptr) {
+                if (const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(board->asset)) {
+                    title = upperName(Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood));
+                }
+            }
+            lines.push_back(title + "   " + std::to_string(boardNotices.size()) + " OF " + std::to_string(Tomulo::Notices::MaxNotices) + " NOTICES");
+            lines.push_back("");
+            if (noticeComposing) {
+                const std::vector<Tomulo::Terrain::ItemKind>& kinds = noticeKinds();
+                const Tomulo::Terrain::ItemKind pay = noticePayKind();
+                lines.push_back("A NEW NOTICE");
+                lines.push_back("");
+                lines.push_back("WANTED:  < " + std::to_string(composeWantCount) + " " + upperName(kinds[composeWant % kinds.size()]) + " >");
+                lines.push_back("PAYING:  " + std::to_string(composePayCount) + " " + (pay != 0 ? upperName(pay) : std::string("(PICK A STACK ON THE HOTBAR)")));
+                lines.push_back("");
+                lines.push_back("LEFT RIGHT: WHAT YOU WANT (SHIFT: FASTER)");
+                lines.push_back("UP DOWN: HOW MANY YOU WANT (SHIFT: 10 AT A TIME)");
+                lines.push_back("- =: HOW MANY YOU PAY, OF THE HOTBAR STACK (1 TO 9 PICKS IT)");
+                lines.push_back("THE PAYMENT STAYS ON THE BOARD UNTIL SOMEONE FILLS IT");
+                lines.push_back("");
+                lines.push_back("ENTER: POST IT   BACKSPACE: BACK");
+            } else {
+                if (boardNotices.empty()) {
+                    lines.push_back("  NO NOTICES YET. N WRITES ONE.");
+                }
+                for (size_t i = 0; i < boardNotices.size(); i++) {
+                    const Tomulo::Notices::Notice& notice = boardNotices[i];
+                    const bool mine = notice.poster == config.playerName;
+                    std::string text = (static_cast<int>(i) == noticeSelected ? "> " : "  ");
+                    text += "WANTED " + std::to_string(notice.wantCount) + " " + upperName(notice.wantKind) + ", PAYS " + std::to_string(notice.payCount) + " "
+                            + upperName(notice.payKind);
+                    if (notice.filled) {
+                        text += mine ? " - FILLED, COLLECT!" : " - FILLED";
+                    } else {
+                        text += mine ? " - YOURS" : " - " + notice.poster;
+                    }
+                    lines.push_back(text);
+                }
+                while (lines.size() < Rows - 2) {
+                    lines.push_back("");
+                }
+                std::string help = "UP DOWN: CHOOSE   N: NEW NOTICE   E: CLOSE";
+                if (!boardNotices.empty()) {
+                    const Tomulo::Notices::Notice& chosen = boardNotices[static_cast<size_t>(std::clamp(noticeSelected, 0, static_cast<int>(boardNotices.size()) - 1))];
+                    const bool mine = chosen.poster == config.playerName;
+                    help = std::string("ENTER: ") + (mine ? (chosen.filled ? "COLLECT" : "TAKE BACK") : (chosen.filled ? "-" : "FILL IT")) + "   " + help;
+                }
+                lines.push_back(help);
+            }
+        }
+        const float glyphHeight = glyphWidth * (32.0f / 24.0f);
+        const float lineHeight = glyphHeight * 1.3f;
+        const glm::mat3 facing(right, up, -front);
+        if (Tomulo::GameObject* panel = scene->findById(noticePanelId)) {
+            panel->visible = !lines.empty();
+            if (panel->visible) {
+                // Behind the text (a little farther from the eye).
+                panel->transform = Tomulo::Transform(center + front * 0.0005f, eulerYXZ(facing),
+                                                     glm::vec3(glyphWidth * (Columns + 3), lineHeight * (Rows + 1.5f), 1.0f));
+                panel->snap();
+            }
+        }
+        const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
+        for (size_t row = 0; row < Rows; row++) {
+            const std::string text = row < lines.size() ? lines[row].substr(0, Columns) : std::string();
+            for (size_t column = 0; column < Columns; column++) {
+                Tomulo::GameObject* glyph = scene->findById(noticeGlyphIds[row * Columns + column]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = column < text.size() && text[column] != ' ';
+                if (!glyph->visible) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(text[column]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(topLeft + right * ((static_cast<float>(column) + 0.5f) * glyphWidth) - up * (static_cast<float>(row) * lineHeight)
+                                                     - front * 0.0005f, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
+            }
         }
     }
 

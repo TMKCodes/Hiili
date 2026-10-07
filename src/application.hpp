@@ -496,10 +496,29 @@ namespace Tomulo {
             void updateDoors(float deltaTime);
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
-            enum class Aimed { Nothing, Chest, Table, Door, Seat };
+            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board };
             Aimed interactAimed(uint32_t& id);
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
+            // Notice boards (Game/notices.hpp): the one we have open, its notices as the server last told, the one chosen,
+            // and a notice being written (the kind wanted, from noticeKinds, how many, and how many of the selected hotbar
+            // stack it pays). Drawn as a panel of text over the middle of the view (updateNoticeBoard).
+            bool noticeOpen = false;
+            uint32_t noticeBoardId = 0;
+            std::vector<Tomulo::Notices::Notice> boardNotices;
+            int noticeSelected = 0;
+            bool noticeComposing = false;
+            size_t composeWant = 0;
+            uint32_t composeWantCount = 1;
+            uint32_t composePayCount = 1;
+            uint32_t noticePanelId = 0;
+            std::vector<uint32_t> noticeGlyphIds;
+            void openBoard(uint32_t id);
+            void closeBoard();
+            void handleNoticeKeys();
+            // The kind of the selected hotbar stack when it can pay for a notice, 0 otherwise.
+            Tomulo::Terrain::ItemKind noticePayKind() const;
+            void updateNoticeBoard(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
             void applyTradeState(const Net::TradeStateMessage& state);
             struct InventorySlotObjects {
                 uint32_t frameId = 0;

@@ -611,6 +611,19 @@ namespace {
                 handleSculpt(it->second, message);
                 break;
             }
+            case Net::MessageType::NoticeRequest: {
+                Net::NoticeRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleNotice(it->second, message);
+                break;
+            }
             case Net::MessageType::Fish: {
                 Net::FishMessage message;
                 auto it = players.find(id);
@@ -1907,6 +1920,150 @@ namespace {
         const Crafting::Stack output = Crafting::product(Crafting::recipes()[static_cast<size_t>(made)], request.cells);
         std::cout << "[server] " << player.name << " crafted " << output.items << " " << Crafting::kindName(output.kind) << std::endl;
     }
+    void Server::sendNotices(uint32_t boardId) {
+        const Building::PlacedObject* board = world.find(boardId);
+        Net::NoticesMessage message;
+        if (board != nullptr) {
+            message.board = boardId;
+            message.notices = world.getNotices(board->uid);
+        }
+        const std::vector<uint8_t> bytes = Net::encode(message);
+        for (auto& entry : players) {
+            Player& viewer = entry.second;
+            if (viewer.openBoard != boardId) {
+                continue;
+            }
+            if (board == nullptr) {
+                viewer.openBoard = 0;
+            }
+            if (viewer.peer != nullptr) {
+                send(viewer.peer, bytes, Net::ReliableChannel, true);
+            }
+        }
+    }
+    void Server::handleNotice(Player& player, const Net::NoticeRequestMessage& request) {
+        using Request = Net::NoticeRequestMessage;
+        if (request.action == Request::Close) {
+            player.openBoard = 0;
+            return;
+        }
+        const Building::PlacedObject* board = world.find(request.board);
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        // A little more reach than the client allows: the player may have moved on.
+        if (board == nullptr || !Notices::isBoard(board->asset) || self == nullptr
+            || glm::distance(self->transform.position, board->position) > Notices::Reach + 2.5f) {
+            if (player.openBoard == request.board) {
+                player.openBoard = 0;
+                Net::NoticesMessage closed;
+                send(player.peer, Net::encode(closed), Net::ReliableChannel, true);
+            }
+            reject(player, 0, Building::Result::OutOfReach);
+            return;
+        }
+        if (request.action == Request::Open) {
+            player.openBoard = board->id;
+            Net::NoticesMessage message;
+            message.board = board->id;
+            message.notices = world.getNotices(board->uid);
+            send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+            return;
+        }
+        if (player.digTokens < 1.0) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        const uint64_t uid = board->uid;
+        const uint32_t boardId = board->id;
+        std::vector<Notices::Notice> list = world.getNotices(uid);
+        auto found = std::find_if(list.begin(), list.end(), [&](const Notices::Notice& notice) { return notice.id == request.notice; });
+        auto saveBag = [&](Player& who) {
+            world.setInventory(who.name, who.inventory);
+            sendInventory(who);
+        };
+        if (request.action == Request::Post) {
+            if (list.size() >= Notices::MaxNotices) {
+                reject(player, 0, Building::Result::NoRoom);
+                return;
+            }
+            if (!Notices::tradable(request.wantKind) || !Notices::tradable(request.payKind) || request.wantCount < 1 || request.payCount < 1
+                || request.wantCount > Notices::MaxCount || request.payCount > Notices::MaxCount) {
+                reject(player, 0, Building::Result::BadRequest);
+                return;
+            }
+            // The payment goes onto the board.
+            if (!Notices::take(player.inventory, request.payKind, request.payCount)) {
+                reject(player, 0, Building::Result::NeedIngredients);
+                sendInventory(player);
+                return;
+            }
+            Notices::Notice notice;
+            for (const Notices::Notice& other : list) {
+                notice.id = std::max(notice.id, other.id);
+            }
+            notice.id += 1;
+            notice.poster = player.name;
+            notice.wantKind = request.wantKind;
+            notice.wantCount = request.wantCount;
+            notice.payKind = request.payKind;
+            notice.payCount = request.payCount;
+            list.push_back(notice);
+            saveBag(player);
+            std::cout << "[server] " << player.name << " posted a notice: " << Notices::describe(notice) << std::endl;
+        } else if (found == list.end()) {
+            reject(player, 0, Building::Result::NothingToPlace);
+            sendNotices(boardId);
+            return;
+        } else if (request.action == Request::Fill) {
+            Notices::Notice& notice = *found;
+            if (notice.filled || notice.poster == player.name) {
+                reject(player, 0, Building::Result::BadRequest);
+                return;
+            }
+            // The wanted items go onto the board for the poster, the payment into the filler's bag.
+            if (!Notices::take(player.inventory, notice.wantKind, notice.wantCount)) {
+                reject(player, 0, Building::Result::NeedIngredients);
+                sendInventory(player);
+                return;
+            }
+            if (!Notices::give(player.inventory, notice.payKind, notice.payCount)) {
+                Notices::give(player.inventory, notice.wantKind, notice.wantCount);
+                reject(player, 0, Building::Result::NoRoom);
+                return;
+            }
+            notice.filled = true;
+            notice.filler = player.name;
+            saveBag(player);
+            std::cout << "[server] " << player.name << " filled " << notice.poster << "'s notice: " << Notices::describe(notice) << std::endl;
+            // The poster hears of it, wherever they are.
+            for (auto& entry : players) {
+                if (entry.second.name == notice.poster && entry.second.peer != nullptr) {
+                    Net::ChatMessage chat;
+                    chat.name = "Notice board";
+                    chat.text = player.name + " filled your notice (" + Notices::describe(notice) + "): collect it at the board";
+                    send(entry.second.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+                }
+            }
+        } else if (request.action == Request::Cancel || request.action == Request::Collect) {
+            Notices::Notice notice = *found;
+            if (notice.poster != player.name || notice.filled != (request.action == Request::Collect)) {
+                reject(player, 0, Building::Result::BadRequest);
+                return;
+            }
+            // An open notice gives the payment back; a filled one what was brought.
+            const Terrain::ItemKind kind = notice.filled ? notice.wantKind : notice.payKind;
+            const uint32_t count = notice.filled ? notice.wantCount : notice.payCount;
+            if (!Notices::give(player.inventory, kind, count)) {
+                reject(player, 0, Building::Result::NoRoom);
+                return;
+            }
+            list.erase(found);
+            saveBag(player);
+            std::cout << "[server] " << player.name << (notice.filled ? " collected " : " took back ") << "a notice: " << Notices::describe(notice) << std::endl;
+        }
+        world.setNotices(uid, list);
+        sendNotices(boardId);
+    }
     void Server::sendChest(uint32_t chestId) {
         const Building::PlacedObject* chest = world.find(chestId);
         Net::StorageMessage message;
@@ -2748,6 +2905,11 @@ namespace {
             return;
         }
         if (!statue && world.getSculpt(object->uid) != nullptr) {
+            reject(player, request.requestId, Building::Result::NotEmpty);
+            return;
+        }
+        // A notice board with notices on it stays: their payments and deliveries are held there.
+        if (Notices::isBoard(object->asset) && !world.getNotices(object->uid).empty()) {
             reject(player, request.requestId, Building::Result::NotEmpty);
             return;
         }
