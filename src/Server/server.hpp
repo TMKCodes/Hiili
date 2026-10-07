@@ -241,7 +241,13 @@ namespace Tomulo {
             void handleSculptUse(Player& player, const Net::SculptUseMessage& request);
             // The sculpting table the player asks about, if it is one within reach and not in someone else's parcel (else
             // rejected and null).
-            const Building::PlacedObject* sculptTableFor(Player& player, uint32_t table);
+            const Building::PlacedObject* sculptTableFor(Player& player, uint32_t table, bool statueToo = false);
+            // Lifts a finished sculpture off its table: the player carries it (Building::PlacedObjects::carryStatue).
+            void handleStatuePack(Player& player, const Net::StatuePackMessage& request);
+            // Tells the player how many sculptures it carries.
+            void sendStatues(const Player& player);
+            // Tells everyone the cells and behaviours of a table's or statue's block (object id) as they are now.
+            void broadcastSculpt(const Building::PlacedObject& object);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.
             void standUp(Player& player, Tomulo::GameObject& body);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);

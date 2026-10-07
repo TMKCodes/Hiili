@@ -53,6 +53,9 @@ namespace Tomulo {
             static void axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wooden handle with a metal ferrule and a flat metal blade pointing down (-Y).
             static void chisel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A statue's base in its unit cube: a board of the given thickness (a fraction of the box's height) at the
+            // bottom, with a chamfer-like lip. The texture is a wood picture.
+            static void statueBase(float thickness, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17); with water in
             // it when full.
             static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool full);

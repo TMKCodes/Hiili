@@ -143,7 +143,9 @@ namespace Tomulo {
             uint8_t chiselMaterial() const;
             // The nearest sculpting table's block under the crosshair within reach (0 if none), and the cell hit (and the
             // empty one before it), as Sculpt::raycast gives them.
-            uint32_t sculptAimed(const glm::vec3& origin, const glm::vec3& direction, int& filled, int& empty);
+            uint32_t sculptAimed(const glm::vec3& origin, const glm::vec3& direction, int& filled, int& empty, bool statuesToo = false);
+            // How many sculptures we carry (the server says), to put down as statues with L.
+            uint16_t carriedStatues = 0;
             // Puts the chisel on the hotbar (or in the bag) of a layout saved before there was one. True if it did.
             bool ensureChisel();
             // Our pose when we last looked (Building::SeatPose), to say how to get up when we sit or lie down.

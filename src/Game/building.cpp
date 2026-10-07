@@ -25,6 +25,8 @@ namespace Tomulo {
         static const char* TorchModel = "primitive:torch_placed";
         // The workbench mesh fills the unit cube too, so its asset size is the box the ray and a torch's foot use.
         static const char* TableModel = "primitive:crafting_table";
+        // A statue's base: a thin board at the bottom of its box (the sculpture is drawn over it from its cells).
+        static const char* StatueModel = "primitive:statue";
 
         static std::vector<Asset> makePalette() {
             std::vector<Asset> assets = {
@@ -35,6 +37,8 @@ namespace Tomulo {
                 {"crafting_table", "crafting table", TableModel, "textures/crafting_table.png", glm::vec3(1.0f, 0.9f, 0.6f), 0},
                 // A torch from the bag (made at the crafting table): a thin box for the model of Primitives::torch fitted to it.
                 // The light sits at the flame, about 12 m out, warm.
+                // A sculpture put down in the world (Game/sculpt.hpp): the 1 m block over a thin base, solid as a box.
+                {StatueAsset, "statue", StatueModel, "textures/wood_oak.png", glm::vec3(Tomulo::Sculpt::BlockSize, Tomulo::Sculpt::BlockSize + StatueBase, Tomulo::Sculpt::BlockSize), 0},
                 {TorchAsset, "torch", TorchModel, "textures/items.png", glm::vec3(0.14f, 0.7f, 0.14f), 0, TorchLoot, 1, true, 12.0f, glm::vec3(1.15f, 0.62f, 0.24f), glm::vec3(0.0f, 0.26f, 0.0f)},
             };
             // Same order as Terrain::WoodPiece. The mesh fills the unit cube; size is the placed box.
@@ -139,7 +143,7 @@ namespace Tomulo {
             return Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood);
         }
         bool occupiesBox(const std::string& model) {
-            return model == CubeModel || model == TableModel || model.rfind("primitive:wood_", 0) == 0;
+            return model == CubeModel || model == TableModel || model == StatueModel || model.rfind("primitive:wood_", 0) == 0;
         }
         bool isDoor(const std::string& assetId) {
             const Asset* asset = findAsset(assetId);
@@ -924,6 +928,27 @@ namespace Tomulo {
             }
             dirty = true;
         }
+        size_t PlacedObjects::carriedStatues(const std::string& name) const {
+            auto found = carried.find(name);
+            return found != carried.end() ? found->second.size() : 0;
+        }
+        void PlacedObjects::carryStatue(const std::string& name, const Tomulo::Sculpt::Carried& statue) {
+            carried[name].push_back(statue);
+            dirty = true;
+        }
+        bool PlacedObjects::takeStatue(const std::string& name, Tomulo::Sculpt::Carried& statue) {
+            auto found = carried.find(name);
+            if (found == carried.end() || found->second.empty()) {
+                return false;
+            }
+            statue = found->second.front();
+            found->second.erase(found->second.begin());
+            if (found->second.empty()) {
+                carried.erase(found);
+            }
+            dirty = true;
+            return true;
+        }
         void PlacedObjects::setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents) {
             if (contents.slotsUsed() == 0) {
                 chests.erase(uid);
@@ -1211,6 +1236,26 @@ namespace Tomulo {
                     if (!in.fail() && uid != 0 && open == 1) {
                         openDoors.push_back(uid);
                     }
+                } else if (keyword == "carried-statue") {
+                    // carried-statue <behaviour 1> <behaviour 2> <runs> <player name>: a sculpture a player carries.
+                    int first = 0, second = 0;
+                    std::string runs;
+                    in >> first >> second >> runs;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    Tomulo::Sculpt::Carried statue;
+                    if (in.fail() || name.empty() || first < 0 || first >= Tomulo::Sculpt::BehaviorCount || second < 0 || second >= Tomulo::Sculpt::BehaviorCount
+                        || !Tomulo::Sculpt::decode(runs, statue.block)) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad carried-statue line");
+                        }
+                        continue;
+                    }
+                    statue.state.behaviors[0] = static_cast<uint8_t>(first);
+                    statue.state.behaviors[1] = static_cast<uint8_t>(second);
+                    carried[name].push_back(statue);
                 } else if (keyword == "sculpt-state") {
                     // sculpt-state <uid> <behaviour 1> <behaviour 2> <lit 0 or 1> <spinning 0 or 1>
                     uint64_t uid = 0;
@@ -1411,6 +1456,12 @@ namespace Tomulo {
                 }
                 for (const auto& entry : sculpts) {
                     file << "sculpt " << entry.first << " " << Tomulo::Sculpt::encode(entry.second) << "\n";
+                }
+                for (const auto& entry : carried) {
+                    for (const Tomulo::Sculpt::Carried& statue : entry.second) {
+                        file << "carried-statue " << static_cast<int>(statue.state.behaviors[0]) << " " << static_cast<int>(statue.state.behaviors[1]) << " "
+                             << Tomulo::Sculpt::encode(statue.block) << " " << entry.first << "\n";
+                    }
                 }
                 for (const auto& entry : sculptStates) {
                     const Tomulo::Sculpt::State& state = entry.second;
@@ -2173,6 +2224,27 @@ namespace Tomulo {
             return best;
         }
 
+        bool isStatue(const std::string& assetId) {
+            return assetId == StatueAsset;
+        }
+        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame) {
+            const Asset* asset = findAsset(assetId);
+            if (asset == nullptr) {
+                return false;
+            }
+            const glm::mat3 axes = cleanAxes(rotation);
+            if (asset->woodPiece == Tomulo::Terrain::PieceSculptTable) {
+                return Tomulo::Sculpt::frameOf(asset->size, position, axes, frame);
+            }
+            if (!isStatue(assetId)) {
+                return false;
+            }
+            // The block stands on the base: its bottom is the base's top.
+            frame.axes = axes;
+            frame.corner = position - axes[1] * (asset->size.y * 0.5f - StatueBase) - axes[0] * (Tomulo::Sculpt::BlockSize * 0.5f)
+                - axes[2] * (Tomulo::Sculpt::BlockSize * 0.5f);
+            return true;
+        }
         glm::mat3 pieceAxes(const glm::vec3& rotation) {
             return cleanAxes(rotation);
         }

@@ -363,6 +363,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Statues: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.statues)) {
+                    event.type = WorldEvent::Type::Statues;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::SculptState: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.sculptState)) {
@@ -598,6 +606,11 @@ namespace Tomulo {
         message.table = table;
         message.slot = slot;
         message.behavior = behavior;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendStatuePack(uint32_t table) {
+        Net::StatuePackMessage message;
+        message.table = table;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendSculptUse(uint32_t table) {

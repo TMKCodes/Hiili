@@ -116,6 +116,12 @@ namespace Tomulo {
             bool usesE() const { return has(TurnOnE) || has(LightOnE) || has(SpinOnE); }
             bool spins() const { return has(AlwaysSpin) || spinning; }
         };
+        // A finished sculpture lifted off its table: carried by a player (the server keeps it, not the bag) until it is put
+        // down in the world as a statue (Building::StatueAsset), with its behaviours.
+        struct Carried {
+            Block block;
+            State state;
+        };
         // What E does: turns the cells (true: the block changed), toggles the light and the spinning.
         bool use(State& state, Block& block);
         // A quarter turn of the cells round the block's upright middle.

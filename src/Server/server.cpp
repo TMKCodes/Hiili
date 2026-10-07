@@ -362,6 +362,11 @@ namespace {
                         send(peer, Net::encode(message), Net::ReliableChannel, true);
                     }
                 }
+                {
+                    Net::StatuesMessage statues;
+                    statues.count = static_cast<uint16_t>(std::min<size_t>(world.carriedStatues(playerName), 65535));
+                    send(peer, Net::encode(statues), Net::ReliableChannel, true);
+                }
                 sendTerrainSync(peer);
                 sendTreesSync(peer);
                 // ... and everyone (the newcomer included); addPlayer already told the others.
@@ -588,6 +593,19 @@ namespace {
                     break;
                 }
                 handleSculpt(it->second, message);
+                break;
+            }
+            case Net::MessageType::StatuePack: {
+                Net::StatuePackMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleStatuePack(it->second, message);
                 break;
             }
             case Net::MessageType::SculptConfig: {
@@ -1642,6 +1660,11 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedIngredients);
             return;
         }
+        const bool statue = Building::isStatue(request.asset);
+        if (statue && world.carriedStatues(player.name) == 0) {
+            reject(player, request.requestId, Building::Result::NothingToPlace);
+            return;
+        }
         if (const Building::Asset* asset = Building::findAsset(request.asset)) {
             if (foreignParcel(player, request.position, 0.5f * glm::length(asset->size)) != nullptr) {
                 reject(player, request.requestId, Building::Result::ParcelProtected);
@@ -1671,6 +1694,16 @@ namespace {
         std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
                   << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
         broadcast(Net::encode(objectAddMessage(placed)), Net::ReliableChannel, true);
+        if (statue) {
+            // The oldest sculpture the player carries stands on the new base.
+            Sculpt::Carried carried;
+            if (world.takeStatue(player.name, carried)) {
+                world.setSculpt(placed.uid, carried.block);
+                world.setSculptState(placed.uid, carried.state);
+            }
+            broadcastSculpt(placed);
+            sendStatues(player);
+        }
     }
     void Server::handleCraft(Player& player, const Net::CraftRequestMessage& request) {
         if (!takeBuildToken(player)) {
@@ -1850,11 +1883,12 @@ namespace {
         broadcast(Net::encode(message), Net::ReliableChannel, true);
     }
 
-    const Building::PlacedObject* Server::sculptTableFor(Player& player, uint32_t tableId) {
+    const Building::PlacedObject* Server::sculptTableFor(Player& player, uint32_t tableId, bool statueToo) {
         const Building::PlacedObject* table = world.find(tableId);
         const Building::Asset* asset = table != nullptr ? Building::findAsset(table->asset) : nullptr;
         const Tomulo::GameObject* self = scene.findById(player.id);
-        if (asset == nullptr || asset->woodPiece != Terrain::PieceSculptTable || self == nullptr
+        const bool kind = asset != nullptr && (asset->woodPiece == Terrain::PieceSculptTable || (statueToo && Building::isStatue(asset->id)));
+        if (!kind || self == nullptr
             || glm::distance(self->transform.position, table->position) > Sculpt::Reach + 2.5f) {
             reject(player, 0, Building::Result::OutOfReach);
             return nullptr;
@@ -1887,7 +1921,7 @@ namespace {
         broadcast(Net::encode(message), Net::ReliableChannel, true);
     }
     void Server::handleSculptUse(Player& player, const Net::SculptUseMessage& request) {
-        const Building::PlacedObject* table = sculptTableFor(player, request.table);
+        const Building::PlacedObject* table = sculptTableFor(player, request.table, true);
         if (table == nullptr) {
             return;
         }
@@ -1910,6 +1944,50 @@ namespace {
         message.table = table->id;
         message.state = state;
         broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+
+    void Server::broadcastSculpt(const Building::PlacedObject& object) {
+        const Sculpt::Block* stored = world.getSculpt(object.uid);
+        Net::SculptMessage whole;
+        whole.table = object.id;
+        whole.whole = true;
+        Sculpt::runs(stored != nullptr ? *stored : Sculpt::Block(), whole.runs);
+        broadcast(Net::encode(whole), Net::ReliableChannel, true);
+        Net::SculptStateMessage state;
+        state.table = object.id;
+        state.state = world.getSculptState(object.uid);
+        broadcast(Net::encode(state), Net::ReliableChannel, true);
+    }
+    void Server::sendStatues(const Player& player) {
+        if (player.peer == nullptr) {
+            return;
+        }
+        Net::StatuesMessage message;
+        message.count = static_cast<uint16_t>(std::min<size_t>(world.carriedStatues(player.name), 65535));
+        send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+    }
+    void Server::handleStatuePack(Player& player, const Net::StatuePackMessage& request) {
+        const Building::PlacedObject* table = sculptTableFor(player, request.table);
+        if (table == nullptr) {
+            return;
+        }
+        const Sculpt::Block* stored = world.getSculpt(table->uid);
+        if (stored == nullptr) {
+            reject(player, 0, Building::Result::NothingToPlace);
+            return;
+        }
+        Sculpt::Carried statue;
+        statue.block = *stored;
+        statue.state = world.getSculptState(table->uid);
+        // It is not lit or spinning while carried; its behaviours go with it.
+        statue.state.lit = false;
+        statue.state.spinning = false;
+        world.carryStatue(player.name, statue);
+        world.setSculpt(table->uid, Sculpt::Block());
+        world.setSculptState(table->uid, Sculpt::State());
+        broadcastSculpt(*table);
+        sendStatues(player);
+        std::cout << "[server] " << player.name << " lifted the sculpture off table " << table->id << " (carries " << world.carriedStatues(player.name) << ")" << std::endl;
     }
 
     void Server::handleSeat(Player& player, const Net::SeatMessage& request) {
@@ -2145,7 +2223,8 @@ namespace {
             return;
         }
         // A sculpting table with something on it stays: carve it away first (the material goes back to the bag).
-        if (world.getSculpt(object->uid) != nullptr) {
+        const bool statue = Building::isStatue(object->asset);
+        if (!statue && world.getSculpt(object->uid) != nullptr) {
             reject(player, request.requestId, Building::Result::NotEmpty);
             return;
         }
@@ -2198,6 +2277,22 @@ namespace {
             return;
         }
         std::cout << "[server] " << player.name << " removed " << object->asset << " (object " << object->id << ", placed by " << object->owner << ")" << std::endl;
+        if (statue) {
+            // Taken down, a statue is carried again, by whoever took it down, with its behaviours.
+            Sculpt::Carried carried;
+            if (const Sculpt::Block* stored = world.getSculpt(object->uid)) {
+                carried.block = *stored;
+            }
+            carried.state = world.getSculptState(object->uid);
+            carried.state.lit = false;
+            carried.state.spinning = false;
+            world.setSculpt(object->uid, Sculpt::Block());
+            world.setSculptState(object->uid, Sculpt::State());
+            if (!carried.block.empty()) {
+                world.carryStatue(player.name, carried);
+            }
+            sendStatues(player);
+        }
         woodHits.erase(request.objectId);
         world.remove(scene, request.objectId);
         // Whoever had this (empty) chest open sees it close.

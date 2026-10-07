@@ -617,6 +617,12 @@ namespace Tomulo {
         return glm::vec3(-leaf.x * 0.5f, -doorSize.y * 0.5f + leaf.y * 0.5f, 0.0f);
     }
 
+    void Primitives::statueBase(float thickness, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        addWoodBox(vertices, indices, {0.0f, -0.5f + thickness * 0.35f, 0.0f}, {1.0f, thickness * 0.7f, 1.0f});
+        addWoodBox(vertices, indices, {0.0f, -0.5f + thickness * 0.85f, 0.0f}, {0.94f, thickness * 0.3f, 0.94f});
+    }
     void Primitives::woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

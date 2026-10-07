@@ -23,6 +23,7 @@ namespace Tomulo {
     static const char* PickaxeModel = "primitive:pickaxe";
     static const char* AxeModel = "primitive:axe";
     static const char* ChiselModel = "primitive:chisel";
+    static const char* StatueBaseModel = "primitive:statue";
     static const char* BucketModel = "primitive:bucket";
     static const char* FullBucketModel = "primitive:bucket_full";
     static const char* DrumstickModel = "primitive:drumstick";
@@ -410,7 +411,7 @@ namespace Tomulo {
         }
         if (name == HudQuadModel || name == HandModel || name == ShovelModel || name == PickaxeModel || name == AxeModel
             || name == BucketModel || name == FullBucketModel || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel
-            || name == ChiselModel) {
+            || name == ChiselModel || name == StatueBaseModel) {
             // Generated meshes are cached by name, so this builds each one once.
             if (name == HudQuadModel) {
                 Tomulo::Primitives::flatQuad(vertices, indices);
@@ -420,6 +421,8 @@ namespace Tomulo {
                 Tomulo::Primitives::axe(vertices, indices);
             } else if (name == ChiselModel) {
                 Tomulo::Primitives::chisel(vertices, indices);
+            } else if (name == StatueBaseModel) {
+                Tomulo::Primitives::statueBase(Tomulo::Building::StatueBase / (Tomulo::Sculpt::BlockSize + Tomulo::Building::StatueBase), vertices, indices);
             } else if (name == ShovelModel) {
                 Tomulo::Primitives::shovel(vertices, indices);
             } else if (name == DrumstickModel) {
@@ -846,6 +849,13 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Sculpt:
                     applySculpt(event.sculpt);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Statues:
+                    if (event.statues.count > carriedStatues) {
+                        showMessage("You carry " + std::to_string(event.statues.count) + (event.statues.count == 1 ? " sculpture" : " sculptures")
+                                    + ": with the chisel, L puts it down where you aim");
+                    }
+                    carriedStatues = event.statues.count;
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::SculptState:
                     sculpts[event.sculptState.table].state = event.sculptState.state;
@@ -1777,7 +1787,7 @@ namespace Tomulo {
                 glm::vec3 origin, direction;
                 int filled = -1, empty = -1;
                 if (!craftOpen && !storageOpen && net->ownPose() == 0 && aimRay(origin, direction)) {
-                    const uint32_t table = sculptAimed(origin, direction, filled, empty);
+                    const uint32_t table = sculptAimed(origin, direction, filled, empty, true);
                     auto found = sculpts.find(table);
                     if (table != 0 && filled >= 0 && found != sculpts.end() && found->second.state.usesE()) {
                         sculpture = table;
@@ -2577,9 +2587,8 @@ namespace Tomulo {
                 ++it;
                 continue;
             }
-            const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(table->asset);
             Tomulo::Sculpt::Frame frame;
-            if (asset == nullptr || !Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
+            if (!Tomulo::Building::sculptFrame(table->asset, table->position, table->rotation, frame)) {
                 ++it;
                 continue;
             }
@@ -2642,7 +2651,7 @@ namespace Tomulo {
         return best;
     }
 
-    uint32_t Application::sculptAimed(const glm::vec3& origin, const glm::vec3& direction, int& bestFilled, int& bestEmpty) {
+    uint32_t Application::sculptAimed(const glm::vec3& origin, const glm::vec3& direction, int& bestFilled, int& bestEmpty, bool statuesToo) {
         const Tomulo::GameObject* self = ownPlayerObject();
         uint32_t bestTable = 0;
         bestFilled = -1;
@@ -2651,12 +2660,12 @@ namespace Tomulo {
         for (const auto& entry : placed.getObjects()) {
             const Tomulo::Building::PlacedObject& table = entry.second;
             const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(table.asset);
-            if (asset == nullptr || asset->woodPiece != Tomulo::Terrain::PieceSculptTable || self == nullptr
-                || glm::distance(self->transform.position, table.position) > Tomulo::Sculpt::Reach) {
+            const bool kind = asset != nullptr && (asset->woodPiece == Tomulo::Terrain::PieceSculptTable || (statuesToo && Tomulo::Building::isStatue(asset->id)));
+            if (!kind || self == nullptr || glm::distance(self->transform.position, table.position) > Tomulo::Sculpt::Reach) {
                 continue;
             }
             Tomulo::Sculpt::Frame frame;
-            if (!Tomulo::Sculpt::frameOf(asset->size, table.position, Tomulo::Building::pieceAxes(table.rotation), frame)) {
+            if (!Tomulo::Building::sculptFrame(table.asset, table.position, table.rotation, frame)) {
                 continue;
             }
             static const Tomulo::Sculpt::Block emptyBlock;
@@ -2693,6 +2702,45 @@ namespace Tomulo {
             showMessage(std::string("Sculpture: ") + Tomulo::Sculpt::behaviorName(slot == 0 ? next : other) + ", " + Tomulo::Sculpt::behaviorName(slot == 0 ? other : next)
                         + " (J, K change; E uses)");
         }
+        // P lifts the sculpture off the table under the crosshair: we carry it.
+        if (cameraController->keyPressed(GLFW_KEY_P)) {
+            auto found = sculpts.find(bestTable);
+            if (bestTable == 0 || found == sculpts.end() || found->second.block.empty()) {
+                showMessage("Aim the chisel at a sculpture on a sculpting table: P lifts it off to carry it");
+            } else {
+                net->sendStatuePack(bestTable);
+            }
+        }
+        // Carrying a sculpture and not aiming at a table: a preview where it would stand, and L puts it down there.
+        if (bestTable == 0 && carriedStatues > 0) {
+            const Tomulo::Building::Asset* statue = Tomulo::Building::findAsset(Tomulo::Building::StatueAsset);
+            Tomulo::Building::RayHit hit;
+            const bool hasHit = toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, false);
+            glm::vec3 rotation = placeRotation;
+            glm::vec3 position;
+            if (statue != nullptr && Tomulo::Building::placementSnapped(placed, hasHit ? &hit : nullptr, origin, direction, *statue, rotation, position, &terrain)) {
+                const bool valid = placed.canPlace(statue->id, position, rotation) == Tomulo::Building::Result::Ok;
+                Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
+                if (ghost == nullptr) {
+                    ghost = &scene->addObject("preview", nullptr, nullptr);
+                    ghost->solid = false;
+                    ghostSceneId = ghost->id;
+                }
+                ghost->modelName = "models/cube.obj";
+                ghost->model = resolveModel(ghost->modelName);
+                ghost->material = renderer->getAssets()->loadMaterial(valid ? GhostValidMaterial : GhostInvalidMaterial);
+                ghost->transform = Tomulo::Building::transformFor(*statue, position, rotation);
+                ghost->lightRadius = 0.0f;
+                ghost->snap();
+                ghost->visible = true;
+                if (cameraController->keyPressed(GLFW_KEY_L)) {
+                    net->sendPlace(statue->id, position, rotation);
+                }
+            }
+        } else if (cameraController->keyPressed(GLFW_KEY_L)) {
+            showMessage(carriedStatues == 0 ? "You carry no sculpture: P (with the chisel, at a sculpting table) lifts one off"
+                                            : "Aim away from the sculpting table, where the statue should stand: L puts it down");
+        }
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);
         const bool carveHeld = cameraController->keyDown(GLFW_KEY_X) || cameraController->keyDown(GLFW_KEY_DELETE);
@@ -2705,7 +2753,7 @@ namespace Tomulo {
             const bool showCarve = bestFilled >= 0 && (carveHeld || bestEmpty < 0);
             Tomulo::Sculpt::Box box;
             if (asset != nullptr && Tomulo::Sculpt::brushBox(bestFilled, bestEmpty, radius, !showCarve, box)
-                && Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
+                && Tomulo::Building::sculptFrame(table->asset, table->position, table->rotation, frame)) {
                 const glm::vec3 lo(static_cast<float>(box.lo[0]), static_cast<float>(box.lo[1]), static_cast<float>(box.lo[2]));
                 const glm::vec3 hi(static_cast<float>(box.hi[0] + 1), static_cast<float>(box.hi[1] + 1), static_cast<float>(box.hi[2] + 1));
                 const glm::vec3 center = frame.toWorld((lo + hi) * 0.5f * Tomulo::Sculpt::CellSize);

@@ -175,6 +175,15 @@ namespace Tomulo {
         // assist does not line other pieces up with it, so a floor goes on along its planks and walls, under or beside it.
         bool isFurniture(const Asset& asset);
 
+        // Statues: a sculpture (Game/sculpt.hpp) put down in the world on a thin wooden base. The placed object is the
+        // base and the block over it (a solid box); the cells are kept like a sculpting table's, by the object's uid.
+        constexpr const char* StatueAsset = "statue";
+        constexpr float StatueBase = 0.05f;
+        bool isStatue(const std::string& assetId);
+        // Where the block of cells is for a placed sculpting table or statue. False for anything else (or a table that
+        // does not stand upright).
+        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame);
+
         // Seats: a bench (two places side by side) and a stool are sat on, a bed is lain in. E aimed at one within SeatReach
         // asks the server, which puts the body there and holds it; a fresh press of a walking key or jump, or E, gets up.
         enum class SeatPose : uint8_t { None = 0, Sit = 1, Lie = 2 };
@@ -257,6 +266,11 @@ namespace Tomulo {
                 // The behaviours of each sculpture and whether it is lit or spinning, by the table's uid (saved too).
                 Tomulo::Sculpt::State getSculptState(uint64_t uid) const;
                 void setSculptState(uint64_t uid, const Tomulo::Sculpt::State& state);
+                // The sculptures each player carries (by name, oldest first; saved in the world file).
+                size_t carriedStatues(const std::string& name) const;
+                void carryStatue(const std::string& name, const Tomulo::Sculpt::Carried& statue);
+                // Takes the oldest one; false if the player carries none.
+                bool takeStatue(const std::string& name, Tomulo::Sculpt::Carried& statue);
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
@@ -286,6 +300,7 @@ namespace Tomulo {
                 std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
                 std::map<uint64_t, Tomulo::Sculpt::Block> sculpts;
                 std::map<uint64_t, Tomulo::Sculpt::State> sculptStates;
+                std::map<std::string, std::vector<Tomulo::Sculpt::Carried>> carried;
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;

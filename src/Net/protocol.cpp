@@ -710,6 +710,28 @@ namespace Tomulo {
             message.state.spinning = r.u8() != 0;
             return finish(r) && message.state.behaviors[0] < Tomulo::Sculpt::BehaviorCount && message.state.behaviors[1] < Tomulo::Sculpt::BehaviorCount;
         }
+        std::vector<uint8_t> encode(const StatuePackMessage& message) {
+            Writer w = begin(MessageType::StatuePack);
+            w.u32(message.table);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, StatuePackMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::StatuePack)) return false;
+            message.table = r.u32();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const StatuesMessage& message) {
+            Writer w = begin(MessageType::Statues);
+            w.u16(message.count);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, StatuesMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Statues)) return false;
+            message.count = r.u16();
+            return finish(r);
+        }
         bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Seat)) return false;
