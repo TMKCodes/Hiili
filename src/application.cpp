@@ -2562,8 +2562,8 @@ namespace Tomulo {
                 requestPlace(sculpture ? std::string(Tomulo::Building::StatueAsset) + ":" + std::to_string(barCells[at].material - Tomulo::Terrain::StatueItemBase)
                                        : asset->id,
                              position, rotation);
-            } else if (placeResult == Tomulo::Building::Result::NeedsSupport) {
-                showMessage("A torch needs a floor or a wall");
+            } else if (placeResult == Tomulo::Building::Result::NeedsSupport || placeResult == Tomulo::Building::Result::NeedsWater) {
+                showMessage(placeResult == Tomulo::Building::Result::NeedsWater ? "A boat goes on a lake, pond or river deep enough for it" : "A torch needs a floor or a wall");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
             }
         }

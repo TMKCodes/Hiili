@@ -342,6 +342,7 @@ namespace Tomulo {
                 case Result::NoSeat: return "no bench, stool or bed within reach";
                 case Result::SeatTaken: return "someone is already there";
                 case Result::ParcelProtected: return "that is someone else's parcel";
+                case Result::NeedsWater: return "a boat goes on a lake, pond or river deep enough for it";
                 case Result::RateLimited: return "too fast, slow down";
                 case Result::NotRemovable: return "that object can't be removed";
                 case Result::BadRequest: return "bad request";
@@ -676,11 +677,11 @@ namespace Tomulo {
                 return Result::NeedsSupport;
             }
             if (isBoat(*asset)) {
-                // Only floating upright on water deep enough (a little leeway: the lake may have moved since it was aimed).
+                // Only upright on water deep enough (it floats at the lake's level: place() puts it there).
                 glm::vec3 floating(0.0f);
                 if (terrain == nullptr || std::fabs(turned.x) > 0.5f || std::fabs(turned.z) > 0.5f
-                    || !boatSpot(*terrain, *asset, position.x, position.z, floating) || std::fabs(floating.y - position.y) > 0.35f) {
-                    return Result::NeedsSupport;
+                    || !boatSpot(*terrain, *asset, position.x, position.z, floating)) {
+                    return Result::NeedsWater;
                 }
             }
             return Result::Ok;
@@ -759,6 +760,11 @@ namespace Tomulo {
             const Asset* found = findAsset(asset);
             object.position = found != nullptr ? snappedPosition(*found, position, turned) : snapPosition(position);
             object.rotation = turned;
+            glm::vec3 floating(0.0f);
+            if (found != nullptr && isBoat(*found) && terrain != nullptr && boatSpot(*terrain, *found, object.position.x, object.position.z, floating)) {
+                // A boat floats on the water, whatever height it was aimed at.
+                object.position.y = floating.y;
+            }
             object.owner = owner;
             const PlacedObject& added = add(scene, object);
             if (placed != nullptr) {
@@ -1188,6 +1194,16 @@ namespace Tomulo {
                                 object.position = snapPlaced(*loaded, object.position, object.rotation);
                             }
                             result = check(*loaded, object.position, object.rotation, false);
+                            if (isBoat(*loaded)) {
+                                // A boat floats on the lake as it is now; where the water went too shallow it stays stranded.
+                                glm::vec3 floating(0.0f);
+                                if (terrain != nullptr && boatSpot(*terrain, *loaded, object.position.x, object.position.z, floating)) {
+                                    object.position.y = floating.y;
+                                }
+                                if (result == Result::NeedsWater) {
+                                    result = Result::Ok;
+                                }
+                            }
                         }
                     }
                     if (result == Result::NeedsSupport) {

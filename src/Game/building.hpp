@@ -140,7 +140,9 @@ namespace Tomulo {
             ParcelProtected = 26,
             // Sitting and lying: no bench, stool or bed within reach (or it is not standing upright), or every place is taken.
             NoSeat = 27,
-            SeatTaken = 28
+            SeatTaken = 28,
+            // A boat not on water deep enough for it (World::boatWater).
+            NeedsWater = 29
         };
         const char* resultText(Result result);
 

@@ -2524,21 +2524,25 @@ namespace {
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
         }
-        // The rower: onto dry ground near the boat (the nearest that fits), else into the water beside it.
+        // The rower: onto dry ground near the boat (the nearest that fits), else into shallow water to wade ashore, else into
+        // the water beside it.
         const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
         glm::vec3 spot = here;
         bool ashore = false;
-        for (float reach = 1.7f; reach <= 4.5f && !ashore; reach += 0.7f) {
-            for (int i = 0; i < 16 && !ashore; i++) {
-                const float angle = static_cast<float>(i) * 0.3926991f;
-                const float x = here.x + std::cos(angle) * reach;
-                const float z = here.z + std::sin(angle) * reach;
-                const float ground = terrain.groundHeight(x, z, surface + 3.0f);
-                const glm::vec3 feet(x, ground, z);
-                if (ground > -1000.0f && ground < surface + 1.5f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + 0.12f
-                    && Tomulo::World::bodyFits(terrain, colliders, feet)) {
-                    spot = feet;
-                    ashore = true;
+        for (float wade : {0.12f, 0.6f}) {
+            for (float reach = 1.7f; reach <= 6.0f && !ashore; reach += 0.5f) {
+                for (int i = 0; i < 16 && !ashore; i++) {
+                    const float angle = static_cast<float>(i) * 0.3926991f;
+                    const float x = here.x + std::cos(angle) * reach;
+                    const float z = here.z + std::sin(angle) * reach;
+                    const float ground = terrain.groundHeight(x, z, surface + 3.0f);
+                    // A little over the ground (feet right on it count as in it): the body settles onto it.
+                    const glm::vec3 feet(x, ground + 0.1f, z);
+                    if (ground > -1000.0f && ground < surface + 1.5f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + wade
+                        && Tomulo::World::bodyFits(terrain, colliders, feet)) {
+                        spot = feet;
+                        ashore = true;
+                    }
                 }
             }
         }
