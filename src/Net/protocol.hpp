@@ -73,6 +73,9 @@ namespace Tomulo {
     //   SculptState    server -> client  reliable    table u32, behaviour u8 x 2, lit u8, spinning u8 (to everyone on a change, and a newcomer)
     //   StatuePack     client -> server  reliable    table u32: lift the sculpture off a sculpting table within reach, to carry it
     //   Statues        server -> client  reliable    count u16: how many sculptures we carry (put one down: PlaceRequest of Building::StatueAsset)
+    //   StatueInfo     server -> client  reliable    place u8, present u8, name str, behaviour u8 x 2, runs u16, runs x (count u16, material u8):
+    //                                                a sculpture we carry as an item (Terrain::StatueItemBase + place), to draw and name it
+    //   StatueName     client -> server  reliable    place u8, name str: names the sculpture in that place (Sculpt::cleanName)
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
@@ -94,7 +97,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 50;
+        constexpr uint16_t ProtocolVersion = 51;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -165,7 +168,9 @@ namespace Tomulo {
             SculptUse = 48,
             SculptState = 49,
             StatuePack = 50,
-            Statues = 51
+            Statues = 51,
+            StatueInfo = 52,
+            StatueName = 53
         };
 
         // Sent as ENet disconnect data.
@@ -483,6 +488,17 @@ namespace Tomulo {
         struct StatuesMessage {
             uint16_t count = 0;
         };
+        struct StatueInfoMessage {
+            uint8_t place = 0;
+            bool present = false;
+            std::string name;
+            uint8_t behaviors[2] = {0, 0};
+            std::vector<std::pair<uint16_t, uint8_t>> runs;
+        };
+        struct StatueNameMessage {
+            uint8_t place = 0;
+            std::string name;
+        };
         struct SeatMessage {
             // The placed object (a bench, a stool or a bed), 0 to get up.
             uint32_t object = 0;
@@ -587,6 +603,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StorageMessage& message);
         std::vector<uint8_t> encode(const DoorMessage& message);
         std::vector<uint8_t> encode(const SeatMessage& message);
+        std::vector<uint8_t> encode(const StatueInfoMessage& message);
+        std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
         std::vector<uint8_t> encode(const StatuesMessage& message);
         std::vector<uint8_t> encode(const SculptConfigMessage& message);
@@ -632,6 +650,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StorageMessage& message);
         bool decode(const uint8_t* data, size_t size, DoorMessage& message);
         bool decode(const uint8_t* data, size_t size, SeatMessage& message);
+        bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
+        bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuesMessage& message);
         bool decode(const uint8_t* data, size_t size, SculptConfigMessage& message);

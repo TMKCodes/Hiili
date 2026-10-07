@@ -178,6 +178,9 @@ namespace Tomulo {
         // Statues: a sculpture (Game/sculpt.hpp) put down in the world on a thin wooden base. The placed object is the
         // base and the block over it (a solid box); the cells are kept like a sculpting table's, by the object's uid.
         constexpr const char* StatueAsset = "statue";
+        // A place request for "statue:<n>" puts down the sculpture in the player's place n (Terrain::StatueItemBase + n);
+        // findAsset gives the statue asset for it. -1 for any other id (plain "statue": the first one there is).
+        int statuePlaceOf(const std::string& assetId);
         constexpr float StatueBase = 0.05f;
         bool isStatue(const std::string& assetId);
         // Where the block of cells is for a placed sculpting table or statue. False for anything else (or a table that
@@ -266,11 +269,17 @@ namespace Tomulo {
                 // The behaviours of each sculpture and whether it is lit or spinning, by the table's uid (saved too).
                 Tomulo::Sculpt::State getSculptState(uint64_t uid) const;
                 void setSculptState(uint64_t uid, const Tomulo::Sculpt::State& state);
-                // The sculptures each player carries (by name, oldest first; saved in the world file).
-                size_t carriedStatues(const std::string& name) const;
-                void carryStatue(const std::string& name, const Tomulo::Sculpt::Carried& statue);
-                // Takes the oldest one; false if the player carries none.
-                bool takeStatue(const std::string& name, Tomulo::Sculpt::Carried& statue);
+                // The sculptures each player carries as items, by player name and place (Terrain::StatueItemBase + place is
+                // the item kind; saved in the world file). getInventory fills Inventory::statues from them.
+                const std::map<int, Tomulo::Sculpt::Carried>* statuesOf(const std::string& name) const;
+                // The first free place, -1 if all Terrain::StatueSlots are taken.
+                int freeStatuePlace(const std::string& name) const;
+                void putStatue(const std::string& name, int place, const Tomulo::Sculpt::Carried& statue);
+                // Takes the one in that place (-1: the first there is); false if there is none.
+                bool takeStatue(const std::string& name, int& place, Tomulo::Sculpt::Carried& statue);
+                bool renameStatue(const std::string& name, int place, const std::string& statueName);
+                // What a placed statue is called (by its uid), kept while it stands.
+                std::map<uint64_t, std::string> statueNames;
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
@@ -300,7 +309,7 @@ namespace Tomulo {
                 std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
                 std::map<uint64_t, Tomulo::Sculpt::Block> sculpts;
                 std::map<uint64_t, Tomulo::Sculpt::State> sculptStates;
-                std::map<std::string, std::vector<Tomulo::Sculpt::Carried>> carried;
+                std::map<std::string, std::map<int, Tomulo::Sculpt::Carried>> carried;
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;

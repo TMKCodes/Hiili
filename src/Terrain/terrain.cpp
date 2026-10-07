@@ -724,6 +724,9 @@ namespace Tomulo {
             if (isWoodPiece(material)) {
                 return built[static_cast<size_t>(material - WoodPieceBase)];
             }
+            if (isStatueItem(material)) {
+                return statues[static_cast<size_t>(material - StatueItemBase)] > 0 ? 1u : 0u;
+            }
             if (material >= MaterialCount + WoodKinds) {
                 return material < MaterialCount + WoodKinds + LootKinds ? loot[static_cast<size_t>(material - MaterialCount - WoodKinds)] : 0;
             }
@@ -814,6 +817,9 @@ namespace Tomulo {
             if (table > 0) {
                 slots += 1;
             }
+            for (uint32_t count : statues) {
+                slots += count > 0 ? 1 : 0;
+            }
             for (uint8_t m = 1; m < MaterialCount; m++) {
                 slots += stacksOf(items(m));
             }
@@ -826,6 +832,9 @@ namespace Tomulo {
         uint32_t Inventory::roomFor(uint8_t material) const {
             if (material == TableItem) {
                 return table > 0 || freeSlots() == 0 ? 0u : 1u;
+            }
+            if (isStatueItem(material)) {
+                return items(material) > 0 || freeSlots() == 0 ? 0u : 1u;
             }
             const uint32_t count = items(material);
             const uint32_t slack = count % StackSize == 0 ? 0 : StackSize - count % StackSize;

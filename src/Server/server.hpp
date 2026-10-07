@@ -246,6 +246,9 @@ namespace Tomulo {
             void handleStatuePack(Player& player, const Net::StatuePackMessage& request);
             // Tells the player how many sculptures it carries.
             void sendStatues(const Player& player);
+            // Tells the player what is in a place of its sculptures (or that it is empty now).
+            void sendStatueInfo(const Player& player, int place);
+            void handleStatueName(Player& player, const Net::StatueNameMessage& request);
             // Tells everyone the cells and behaviours of a table's or statue's block (object id) as they are now.
             void broadcastSculpt(const Building::PlacedObject& object);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.

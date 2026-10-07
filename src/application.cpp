@@ -66,8 +66,28 @@ namespace Tomulo {
     }
     // The material of every player: white, the parts are tinted with the colours of the character (see Primitives::playerPart).
     static const char* PlayerMaterial = "textures/player_base.png";
+    // The sculptures we carry as items (by place) and how often each changed, for their pictures in the bag.
+    static std::map<int, Tomulo::Sculpt::Carried> CarriedStatues;
+    static std::map<int, int> StatueRevisions;
+    static const char* StatueIconPrefix = "sculpt-item:";
+    namespace {
+        void sculptMesh(const Tomulo::Sculpt::Block& block, std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices);
+    }
     // How a bag item kind is drawn. Cubes keep their own texture; tools and animal loot use the item pictures.
     static void itemKindVisual(uint8_t kind, std::string& model, std::string& material) {
+        if (Tomulo::Terrain::isStatueItem(kind)) {
+            // A small copy of the sculpture itself (a block until we know what it is).
+            const int place = kind - Tomulo::Terrain::StatueItemBase;
+            auto found = CarriedStatues.find(place);
+            if (found == CarriedStatues.end() || found->second.block.empty()) {
+                model = "models/cube.obj";
+                material = "textures/mat_rock.png";
+                return;
+            }
+            model = std::string(StatueIconPrefix) + std::to_string(place) + ":" + std::to_string(StatueRevisions[place]);
+            material = PlayerMaterial;
+            return;
+        }
         if (Tomulo::Terrain::isTool(kind)) {
             const int tool = static_cast<int>(kind - Tomulo::Terrain::toolItem(0));
             model = tool == Tomulo::Terrain::ToolShovel ? ShovelModel : tool == Tomulo::Terrain::ToolPickaxe ? PickaxeModel : AxeModel;
@@ -104,7 +124,7 @@ namespace Tomulo {
     }
     // A model that fills the unit cube, so a slot draws it at the size of a block and not of a tool picture.
     static bool fillsSlot(const std::string& model) {
-        return model == "models/cube.obj" || model == CraftingTableModel || model.rfind("primitive:wood_", 0) == 0;
+        return model == "models/cube.obj" || model.rfind(StatueIconPrefix, 0) == 0 || model == CraftingTableModel || model.rfind("primitive:wood_", 0) == 0;
     }
     static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
     static const char* SkyModel = "primitive:sky";
@@ -359,6 +379,21 @@ namespace Tomulo {
         Tomulo::Assets* assets = renderer->getAssets();
         std::vector<Tomulo::Vertex> vertices;
         std::vector<uint32_t> indices;
+        if (name.rfind(StatueIconPrefix, 0) == 0) {
+            // "sculpt-item:<place>:<revision>": the sculpture in the unit cube around the origin, like a block in a slot.
+            const int place = std::atoi(name.c_str() + std::strlen(StatueIconPrefix));
+            auto found = CarriedStatues.find(place);
+            if (found != CarriedStatues.end()) {
+                sculptMesh(found->second.block, vertices, indices);
+            }
+            if (indices.empty()) {
+                return assets->loadModel("models/cube.obj");
+            }
+            for (Tomulo::Vertex& vertex : vertices) {
+                vertex.pos = vertex.pos / Tomulo::Sculpt::BlockSize - glm::vec3(0.5f);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         const std::string glyphPrefix = "primitive:glyph_";
         if (name.compare(0, glyphPrefix.size(), glyphPrefix) == 0) {
             int cells = static_cast<int>(HudFontChars.size());
@@ -850,6 +885,20 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Sculpt:
                     applySculpt(event.sculpt);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::StatueInfo: {
+                    const int place = event.statueInfo.place;
+                    if (event.statueInfo.present) {
+                        Tomulo::Sculpt::Carried& statue = CarriedStatues[place];
+                        Tomulo::Sculpt::fromRuns(event.statueInfo.runs, statue.block);
+                        statue.name = event.statueInfo.name;
+                        statue.state.behaviors[0] = event.statueInfo.behaviors[0];
+                        statue.state.behaviors[1] = event.statueInfo.behaviors[1];
+                    } else {
+                        CarriedStatues.erase(place);
+                    }
+                    StatueRevisions[place]++;
+                    break;
+                }
                 case Tomulo::NetClient::WorldEvent::Type::Statues:
                     if (event.statues.count > carriedStatues) {
                         showMessage("You carry " + std::to_string(event.statues.count) + (event.statues.count == 1 ? " sculpture" : " sculptures")
@@ -1745,7 +1794,19 @@ namespace Tomulo {
             cameraController->keyPressed(key);
         }
         if (send || cancel) {
-            if (send && !Tomulo::Net::sanitizeChat(chatInput).empty()) {
+            if (send && chatInput.rfind("/name", 0) == 0) {
+                // "/name <text>": names the sculpture selected on the hotbar.
+                const size_t at = hotbar.getSelectedIndex();
+                const std::string name = Tomulo::Sculpt::cleanName(chatInput.size() > 5 ? chatInput.substr(5) : std::string());
+                if (at >= barCells.size() || barCells[at].type != 8 || !Tomulo::Terrain::isStatueItem(barCells[at].material)) {
+                    showMessage("Select a sculpture on the hotbar first, then /name and its new name");
+                } else if (name.empty()) {
+                    showMessage("/name needs a name: letters, digits and spaces");
+                } else {
+                    net->sendStatueName(static_cast<uint8_t>(barCells[at].material - Tomulo::Terrain::StatueItemBase), name);
+                    showMessage("Named it " + name);
+                }
+            } else if (send && !Tomulo::Net::sanitizeChat(chatInput).empty()) {
                 net->sendChat(chatInput);
             }
             chatOpen = false;
@@ -2289,7 +2350,11 @@ namespace Tomulo {
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
                     return;
                 }
-                requestPlace(asset->id, position, rotation);
+                const size_t at = hotbar.getSelectedIndex();
+                const bool sculpture = at < barCells.size() && barCells[at].type == 8 && Tomulo::Terrain::isStatueItem(barCells[at].material);
+                requestPlace(sculpture ? std::string(Tomulo::Building::StatueAsset) + ":" + std::to_string(barCells[at].material - Tomulo::Terrain::StatueItemBase)
+                                       : asset->id,
+                             position, rotation);
             } else if (placeResult == Tomulo::Building::Result::NeedsSupport) {
                 showMessage("A torch needs a floor or a wall");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
@@ -2861,7 +2926,7 @@ namespace Tomulo {
             return Tomulo::Building::findAsset(item.asset);
         }
         const size_t at = hotbar.getSelectedIndex();
-        if (!inventoryOpen && at < barCells.size() && barCells[at].count > 0 && (barCells[at].type == 4 || barCells[at].type == 7)) {
+        if (!inventoryOpen && at < barCells.size() && barCells[at].count > 0 && (barCells[at].type == 4 || barCells[at].type == 7 || barCells[at].type == 8)) {
             return Tomulo::Building::assetForItem(barCells[at].material);
         }
         return nullptr;
@@ -3011,7 +3076,10 @@ namespace Tomulo {
                 if (type == 7 && !Tomulo::Terrain::isWoodPiece(static_cast<uint8_t>(material))) {
                     type = 0;
                 }
-                const bool valid = file && type >= 1 && type <= 7 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
+                if (type == 8 && !Tomulo::Terrain::isStatueItem(static_cast<uint8_t>(material))) {
+                    type = 0;
+                }
+                const bool valid = file && type >= 1 && type <= 8 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
                     && (type != 2 || (material > 0 && material < Tomulo::Terrain::MaterialCount)) && count > 0 && count <= Tomulo::Terrain::StackSize;
                 if (valid && (type == 5 || type == 6)) {
                     bagHadGear = true;
@@ -3131,13 +3199,17 @@ namespace Tomulo {
                 kinds.push_back(Tomulo::Terrain::woodPieceItem(piece, wood));
             }
         }
+        for (int place = 0; place < Tomulo::Terrain::StatueSlots; place++) {
+            kinds.push_back(static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase + place));
+        }
         for (uint8_t kind : kinds) {
-            const uint8_t type = Tomulo::Terrain::isWoodPiece(kind) ? 7
+            const uint8_t type = Tomulo::Terrain::isStatueItem(kind) ? 8
+                : Tomulo::Terrain::isWoodPiece(kind) ? 7
                 : kind == Tomulo::Terrain::TableItem ? 6
                 : Tomulo::Terrain::isTool(kind) ? 5
                 : kind >= Tomulo::Terrain::lootItem(0) ? 4
                 : kind >= Tomulo::Terrain::MaterialCount ? 3 : 2;
-            const uint32_t limit = kind == Tomulo::Terrain::TableItem ? 1u : StackSize;
+            const uint32_t limit = kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(kind) ? 1u : StackSize;
             const uint32_t wanted = carrying.items(kind);
             auto matches = [&](const BagCell& c) { return c.type == type && c.material == kind; };
             uint32_t have = 0;
@@ -3230,6 +3302,10 @@ namespace Tomulo {
         }
         if (cell.type == 7 && Tomulo::Terrain::isWoodPiece(cell.material)) {
             return upperCase(Tomulo::Crafting::kindName(cell.material));
+        }
+        if (cell.type == 8 && Tomulo::Terrain::isStatueItem(cell.material)) {
+            auto found = CarriedStatues.find(cell.material - Tomulo::Terrain::StatueItemBase);
+            return found != CarriedStatues.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
         }
         return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(cell.material - Tomulo::Terrain::MaterialCount)) + " WOOD" : std::string();
     }

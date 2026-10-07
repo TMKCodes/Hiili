@@ -227,6 +227,12 @@ namespace Tomulo {
         inline int woodPieceOf(uint8_t kind) { return (static_cast<int>(kind) - WoodPieceBase) / WoodKinds; }
         inline int woodOfPiece(uint8_t kind) { return (static_cast<int>(kind) - WoodPieceBase) % WoodKinds; }
         inline bool isTool(uint8_t kind) { return kind >= toolItem(0) && kind < toolItem(ToolKinds); }
+        // Sculptures carried as items (Game/sculpt.hpp): each player has StatueSlots places for them, and a sculpture in
+        // place n is the item kind StatueItemBase + n (0 or 1 of it, one bag slot). The server keeps what each one is.
+        // Not traded and not put in chests.
+        constexpr int StatueSlots = 32;
+        constexpr uint8_t StatueItemBase = 200;
+        inline bool isStatueItem(uint8_t kind) { return kind >= StatueItemBase && kind < StatueItemBase + StatueSlots; }
         // Materials (except air), every kind of wood, and the tools. Not loot, and not the crafting table.
         inline bool tradeable(uint8_t kind) {
             return (kind >= 1 && kind < static_cast<uint8_t>(MaterialCount + WoodKinds)) || isTool(kind);
@@ -285,6 +291,8 @@ namespace Tomulo {
             uint32_t table = 0;
             // Crafted pieces, woodPieceItem(piece, wood) in order: piece * WoodKinds + wood.
             std::array<uint32_t, WoodPieceKinds> built{};
+            // Sculptures, by place (StatueItemBase + place is the item kind): 0 or 1 each.
+            std::array<uint32_t, StatueSlots> statues{};
             // Gives one of each tool and the crafting table when a count is still zero.
             void giveStarterTools();
             uint32_t totalLoot() const;

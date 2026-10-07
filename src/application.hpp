@@ -457,7 +457,7 @@ namespace Tomulo {
             struct BagCell {
                 // 0 empty, 1 tool (tool = item id; the bucket), 2 material (material), 3 wood,
                 // 4 loot, 5 a tool item (shovel, pickaxe or axe), 6 the one crafting table,
-                // 7 a crafted wood piece (material = Terrain::woodPieceItem).
+                // 7 a crafted wood piece (material = Terrain::woodPieceItem), 8 a sculpture (material = Terrain::StatueItemBase + its place).
                 uint8_t type = 0;
                 std::string tool;
                 uint8_t material = 0;

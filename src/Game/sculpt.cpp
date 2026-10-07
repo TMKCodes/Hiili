@@ -1,6 +1,7 @@
 #include "sculpt.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <sstream>
 
@@ -249,6 +250,23 @@ namespace Tomulo {
                 text << (i ? "," : "") << list[i].first << ":" << static_cast<int>(list[i].second);
             }
             return text.str();
+        }
+        std::string cleanName(const std::string& name) {
+            std::string out;
+            for (char c : name) {
+                const bool keep = std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '\'' || c == '.' || c == '!' || c == '?';
+                if (!keep || (c == ' ' && (out.empty() || out.back() == ' '))) {
+                    continue;
+                }
+                out += c;
+                if (out.size() >= NameLength) {
+                    break;
+                }
+            }
+            while (!out.empty() && out.back() == ' ') {
+                out.pop_back();
+            }
+            return out;
         }
         const char* behaviorName(uint8_t behavior) {
             switch (behavior) {

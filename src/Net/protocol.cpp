@@ -525,6 +525,12 @@ namespace Tomulo {
             for (uint32_t pieces : inventory.built) {
                 w.u32(pieces);
             }
+            // The sculptures: one bit per place.
+            uint32_t statues = 0;
+            for (size_t i = 0; i < inventory.statues.size(); i++) {
+                statues |= inventory.statues[i] > 0 ? (1u << i) : 0u;
+            }
+            w.u32(statues);
         }
         static bool readInventory(Reader& r, Tomulo::Terrain::Inventory& inventory) {
             inventory = Tomulo::Terrain::Inventory();
@@ -547,6 +553,10 @@ namespace Tomulo {
             inventory.table = r.u32() > 0 ? 1u : 0u;
             for (uint32_t& pieces : inventory.built) {
                 pieces = r.u32();
+            }
+            const uint32_t statues = r.u32();
+            for (size_t i = 0; i < inventory.statues.size(); i++) {
+                inventory.statues[i] = (statues >> i) & 1u;
             }
             return true;
         }
@@ -731,6 +741,50 @@ namespace Tomulo {
             if (!expect(r, MessageType::Statues)) return false;
             message.count = r.u16();
             return finish(r);
+        }
+        std::vector<uint8_t> encode(const StatueInfoMessage& message) {
+            Writer w = begin(MessageType::StatueInfo);
+            w.u8(message.place);
+            w.u8(message.present ? 1 : 0);
+            w.str(message.name);
+            w.u8(message.behaviors[0]);
+            w.u8(message.behaviors[1]);
+            w.u16(static_cast<uint16_t>(std::min<size_t>(message.runs.size(), 65535)));
+            for (size_t i = 0; i < message.runs.size() && i < 65535; i++) {
+                w.u16(message.runs[i].first);
+                w.u8(message.runs[i].second);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::StatueInfo)) return false;
+            message.place = r.u8();
+            message.present = r.u8() != 0;
+            message.name = r.str();
+            message.behaviors[0] = r.u8();
+            message.behaviors[1] = r.u8();
+            const uint16_t count = r.u16();
+            message.runs.clear();
+            for (uint16_t i = 0; i < count && r.ok(); i++) {
+                const uint16_t first = r.u16();
+                const uint8_t second = r.u8();
+                message.runs.push_back({first, second});
+            }
+            return finish(r) && message.place < Tomulo::Terrain::StatueSlots;
+        }
+        std::vector<uint8_t> encode(const StatueNameMessage& message) {
+            Writer w = begin(MessageType::StatueName);
+            w.u8(message.place);
+            w.str(message.name);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, StatueNameMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::StatueName)) return false;
+            message.place = r.u8();
+            message.name = r.str();
+            return finish(r) && message.place < Tomulo::Terrain::StatueSlots;
         }
         bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
             Reader r(data, size);

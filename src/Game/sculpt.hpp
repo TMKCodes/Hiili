@@ -121,7 +121,12 @@ namespace Tomulo {
         struct Carried {
             Block block;
             State state;
+            // What the player called it (NameLength characters at most, letters, digits, spaces and a few marks).
+            std::string name;
         };
+        constexpr size_t NameLength = 32;
+        // A name as it may be: unwanted characters dropped, spaces squeezed, cut to NameLength.
+        std::string cleanName(const std::string& name);
         // What E does: turns the cells (true: the block changed), toggles the light and the spinning.
         bool use(State& state, Block& block);
         // A quarter turn of the cells round the block's upright middle.

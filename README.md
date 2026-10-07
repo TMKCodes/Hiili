@@ -287,11 +287,14 @@ E again puts it out), spin on E (it starts or stops turning slowly) and always s
 presses E does its "on E" behaviours. Only ready-made behaviours, no code; the server keeps them in the world file and
 everyone sees the same. A spinning sculpture holds still while someone with a chisel is near it, so they can work on it.
 
-A finished sculpture can go out into the world as a statue. With the chisel, aim at it and press P: you lift it off
-(the table is empty again) and carry it, with its behaviours; the server keeps what you carry, not your bag. Then aim
-where it should stand (away from a sculpting table): a green box shows the spot, and L puts it down there on a thin
-wooden base (R turns it, like a building piece). A statue is solid, and E does its behaviours as on the table. Taking
-it down (empty hand, right click, or X) gives it back to whoever took it down, to put down again.
+A finished sculpture becomes an item. With the chisel, aim at it and press P: it comes off the table (the table is
+empty again) and goes in your bag as a sculpture, with a small picture of itself, its behaviours and a name
+("Sculpture 1" until you name it). Put it on the hotbar and select it: a preview shows where it would stand, and a left
+click puts it down there as a statue on a thin wooden base (R turns it, like a building piece; with the chisel, L puts
+down your first sculpture where you aim). To name one, select it on the hotbar, open the chat and type /name and the
+name. A statue is solid, and E does its behaviours as on the table. Taking it down (empty hand, right click, or X)
+puts it back in the bag of whoever took it down, name and all. You can carry 32 sculptures; each takes a bag slot.
+Sculptures can't go in chests or be traded yet.
 
 Recipes are in `src/Game/crafting.cpp` (shared with the server). A new material product is another loot kind in
 `src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp`. A new wooden piece is another

@@ -362,9 +362,22 @@ namespace {
                         send(peer, Net::encode(message), Net::ReliableChannel, true);
                     }
                 }
+                // The sculptures this player carries, and how many.
                 {
                     Net::StatuesMessage statues;
-                    statues.count = static_cast<uint16_t>(std::min<size_t>(world.carriedStatues(playerName), 65535));
+                    if (const std::map<int, Sculpt::Carried>* mine = world.statuesOf(playerName)) {
+                        statues.count = static_cast<uint16_t>(mine->size());
+                        for (const auto& held : *mine) {
+                            Net::StatueInfoMessage info;
+                            info.place = static_cast<uint8_t>(held.first);
+                            info.present = true;
+                            info.name = held.second.name;
+                            info.behaviors[0] = held.second.state.behaviors[0];
+                            info.behaviors[1] = held.second.state.behaviors[1];
+                            Sculpt::runs(held.second.block, info.runs);
+                            send(peer, Net::encode(info), Net::ReliableChannel, true);
+                        }
+                    }
                     send(peer, Net::encode(statues), Net::ReliableChannel, true);
                 }
                 sendTerrainSync(peer);
@@ -593,6 +606,19 @@ namespace {
                     break;
                 }
                 handleSculpt(it->second, message);
+                break;
+            }
+            case Net::MessageType::StatueName: {
+                Net::StatueNameMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleStatueName(it->second, message);
                 break;
             }
             case Net::MessageType::StatuePack: {
@@ -1660,10 +1686,15 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedIngredients);
             return;
         }
-        const bool statue = Building::isStatue(request.asset);
-        if (statue && world.carriedStatues(player.name) == 0) {
-            reject(player, request.requestId, Building::Result::NothingToPlace);
-            return;
+        // A sculpture from the bag: "statue:<place>" (or "statue", the first one there is).
+        const bool statue = Building::isStatue(request.asset) || Building::statuePlaceOf(request.asset) >= 0;
+        int statuePlace = Building::statuePlaceOf(request.asset);
+        if (statue) {
+            const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name);
+            if (mine == nullptr || mine->empty() || (statuePlace >= 0 && mine->count(statuePlace) == 0)) {
+                reject(player, request.requestId, Building::Result::NothingToPlace);
+                return;
+            }
         }
         if (const Building::Asset* asset = Building::findAsset(request.asset)) {
             if (foreignParcel(player, request.position, 0.5f * glm::length(asset->size)) != nullptr) {
@@ -1672,7 +1703,7 @@ namespace {
             }
         }
         Building::PlacedObject placed;
-        Building::Result result = world.place(scene, request.asset, request.position, request.rotation, player.name, &placed);
+        Building::Result result = world.place(scene, statue ? std::string(Building::StatueAsset) : request.asset, request.position, request.rotation, player.name, &placed);
         if (result != Building::Result::Ok) {
             reject(player, request.requestId, result);
             return;
@@ -1695,11 +1726,18 @@ namespace {
                   << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
         broadcast(Net::encode(objectAddMessage(placed)), Net::ReliableChannel, true);
         if (statue) {
-            // The oldest sculpture the player carries stands on the new base.
+            // The sculpture leaves the bag and stands on the new base, with its name and behaviours.
             Sculpt::Carried carried;
-            if (world.takeStatue(player.name, carried)) {
+            if (world.takeStatue(player.name, statuePlace, carried)) {
                 world.setSculpt(placed.uid, carried.block);
                 world.setSculptState(placed.uid, carried.state);
+                if (!carried.name.empty()) {
+                    world.statueNames[placed.uid] = carried.name;
+                }
+                player.inventory.statues[static_cast<size_t>(statuePlace)] = 0;
+                world.setInventory(player.name, player.inventory);
+                sendInventory(player);
+                sendStatueInfo(player, statuePlace);
             }
             broadcastSculpt(placed);
             sendStatues(player);
@@ -1963,8 +2001,33 @@ namespace {
             return;
         }
         Net::StatuesMessage message;
-        message.count = static_cast<uint16_t>(std::min<size_t>(world.carriedStatues(player.name), 65535));
+        const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name);
+        message.count = static_cast<uint16_t>(mine != nullptr ? mine->size() : 0);
         send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+    }
+    void Server::sendStatueInfo(const Player& player, int place) {
+        if (player.peer == nullptr || place < 0 || place >= Terrain::StatueSlots) {
+            return;
+        }
+        Net::StatueInfoMessage info;
+        info.place = static_cast<uint8_t>(place);
+        const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name);
+        auto found = mine != nullptr ? mine->find(place) : std::map<int, Sculpt::Carried>::const_iterator();
+        if (mine != nullptr && found != mine->end()) {
+            info.present = true;
+            info.name = found->second.name;
+            info.behaviors[0] = found->second.state.behaviors[0];
+            info.behaviors[1] = found->second.state.behaviors[1];
+            Sculpt::runs(found->second.block, info.runs);
+        }
+        send(player.peer, Net::encode(info), Net::ReliableChannel, true);
+    }
+    void Server::handleStatueName(Player& player, const Net::StatueNameMessage& request) {
+        if (!world.renameStatue(player.name, request.place, Sculpt::cleanName(request.name))) {
+            reject(player, 0, Building::Result::NothingToPlace);
+            return;
+        }
+        sendStatueInfo(player, request.place);
     }
     void Server::handleStatuePack(Player& player, const Net::StatuePackMessage& request) {
         const Building::PlacedObject* table = sculptTableFor(player, request.table);
@@ -1976,18 +2039,29 @@ namespace {
             reject(player, 0, Building::Result::NothingToPlace);
             return;
         }
+        // It goes in the bag: a free place of the player's sculptures, and a free bag slot.
+        const int place = world.freeStatuePlace(player.name);
+        if (place < 0 || player.inventory.roomFor(static_cast<uint8_t>(Terrain::StatueItemBase + place)) < 1) {
+            reject(player, 0, Building::Result::InventoryFull);
+            return;
+        }
         Sculpt::Carried statue;
         statue.block = *stored;
         statue.state = world.getSculptState(table->uid);
         // It is not lit or spinning while carried; its behaviours go with it.
         statue.state.lit = false;
         statue.state.spinning = false;
-        world.carryStatue(player.name, statue);
+        statue.name = "Sculpture " + std::to_string(place + 1);
+        world.putStatue(player.name, place, statue);
+        player.inventory.statues[static_cast<size_t>(place)] = 1;
+        world.setInventory(player.name, player.inventory);
         world.setSculpt(table->uid, Sculpt::Block());
         world.setSculptState(table->uid, Sculpt::State());
         broadcastSculpt(*table);
+        sendStatueInfo(player, place);
+        sendInventory(player);
         sendStatues(player);
-        std::cout << "[server] " << player.name << " lifted the sculpture off table " << table->id << " (carries " << world.carriedStatues(player.name) << ")" << std::endl;
+        std::cout << "[server] " << player.name << " lifted the sculpture off table " << table->id << " into place " << place << std::endl;
     }
 
     void Server::handleSeat(Player& player, const Net::SeatMessage& request) {
@@ -2224,6 +2298,13 @@ namespace {
         }
         // A sculpting table with something on it stays: carve it away first (the material goes back to the bag).
         const bool statue = Building::isStatue(object->asset);
+        // A statue goes back in the bag: there must be a free place and a free slot for it.
+        const int statuePlace = statue && world.getSculpt(object->uid) != nullptr ? world.freeStatuePlace(player.name) : -1;
+        if (statue && world.getSculpt(object->uid) != nullptr
+            && (statuePlace < 0 || player.inventory.roomFor(static_cast<uint8_t>(Terrain::StatueItemBase + statuePlace)) < 1)) {
+            reject(player, request.requestId, Building::Result::NoRoom);
+            return;
+        }
         if (!statue && world.getSculpt(object->uid) != nullptr) {
             reject(player, request.requestId, Building::Result::NotEmpty);
             return;
@@ -2286,10 +2367,19 @@ namespace {
             carried.state = world.getSculptState(object->uid);
             carried.state.lit = false;
             carried.state.spinning = false;
+            auto named = world.statueNames.find(object->uid);
+            if (named != world.statueNames.end()) {
+                carried.name = named->second;
+                world.statueNames.erase(named);
+            }
             world.setSculpt(object->uid, Sculpt::Block());
             world.setSculptState(object->uid, Sculpt::State());
-            if (!carried.block.empty()) {
-                world.carryStatue(player.name, carried);
+            if (!carried.block.empty() && statuePlace >= 0) {
+                world.putStatue(player.name, statuePlace, carried);
+                player.inventory.statues[static_cast<size_t>(statuePlace)] = 1;
+                world.setInventory(player.name, player.inventory);
+                sendInventory(player);
+                sendStatueInfo(player, statuePlace);
             }
             sendStatues(player);
         }
