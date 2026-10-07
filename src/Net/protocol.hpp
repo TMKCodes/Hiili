@@ -80,7 +80,8 @@ namespace Tomulo {
     //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
     //   Fish           both ways         reliable    action u8 (FishMessage::Cast ...), point vec3, seconds f32, kind u8. From a client: cast
     //                                                the float to point, or reel in. From the server: the cast holds and a fish bites in
-    //                                                seconds; caught a fish of kind (it is in the bag); or reeled in empty (kind: why)
+    //                                                seconds; a fish of kind is hooked (the fight is on); caught it (it is in the bag); or
+    //                                                reeled in empty (kind: why). From a client also: landed the hooked fish
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
@@ -102,7 +103,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 54;
+        constexpr uint16_t ProtocolVersion = 55;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -522,11 +523,16 @@ namespace Tomulo {
             static constexpr uint8_t Reel = 1;
             static constexpr uint8_t Caught = 2;
             static constexpr uint8_t Missed = 3;
+            // Server: a fish of kind is on the hook, the fight is on (Fishing::Fight). Client: it is landed (the fight won);
+            // a Reel while one is hooked lets it go (the line snapped, or it shook the hook).
+            static constexpr uint8_t Hooked = 4;
+            static constexpr uint8_t Land = 5;
             // Why a Missed: reeled in before the bite, after the fish let go, no room in the bag, or nothing was cast.
             static constexpr uint8_t TooEarly = 0;
             static constexpr uint8_t TooLate = 1;
             static constexpr uint8_t BagFull = 2;
             static constexpr uint8_t NoCast = 3;
+            static constexpr uint8_t Lost = 4;
             uint8_t action = Cast;
             glm::vec3 point = glm::vec3(0.0f);
             float seconds = 0.0f;

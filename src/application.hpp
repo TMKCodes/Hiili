@@ -299,8 +299,21 @@ namespace Tomulo {
             double handBobPhase = 0.0;
             uint32_t markerId = 0;
             // Fishing (Game/fishing.hpp): 0 nothing out, 1 cast (the float flies, the server has not answered yet), 2 the
-            // float lies on the water (a fish bites at fishBiteAt, glfwGetTime seconds).
+            // float lies on the water (a fish bites at fishBiteAt, glfwGetTime seconds; it may nibble before), 3 struck at
+            // the bite (waiting for the server), 4 the fight (Fishing::Fight), 5 landed (waiting for the server).
             int fishState = 0;
+            int fightKind = 0;
+            // The fight: how tight the line is (1 snaps), how far the fish is reeled in (1 landed), whether it is making a
+            // run and for how much longer, and how long the line has been slack.
+            float fightTension = 0.0f;
+            float fightProgress = 0.0f;
+            bool fightRun = false;
+            float fightRunLeft = 0.0f;
+            float fightSlack = 0.0f;
+            double fishLastTime = 0.0;
+            double nibbleAt = 1.0e18;
+            uint32_t fishRandom = 1;
+            float fishUnit();
             glm::vec3 fishBobber = glm::vec3(0.0f);
             glm::vec3 fishFrom = glm::vec3(0.0f);
             glm::vec3 fishFloat = glm::vec3(0.0f);

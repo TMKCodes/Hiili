@@ -2289,6 +2289,7 @@ namespace {
                 return;
             }
             player.fishing = true;
+            player.hooked = false;
             player.bobber = glm::vec3(request.point.x, surface, request.point.z);
             const float wait = Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait);
             player.biteAt = now + wait;
@@ -2299,17 +2300,34 @@ namespace {
             send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
             return;
         }
-        if (request.action != Net::FishMessage::Reel) {
+        if (request.action != Net::FishMessage::Reel && request.action != Net::FishMessage::Land) {
             return;
         }
         reply.action = Net::FishMessage::Missed;
         reply.kind = Net::FishMessage::NoCast;
-        if (player.fishing) {
-            const uint8_t fish = Terrain::lootItem(Terrain::FirstFishLoot + player.fishKind);
+        const uint8_t fish = Terrain::lootItem(Terrain::FirstFishLoot + player.fishKind);
+        if (player.fishing && !player.hooked && request.action == Net::FishMessage::Reel) {
             if (now < player.biteAt) {
                 reply.kind = Net::FishMessage::TooEarly;
             } else if (now > player.biteAt + Fishing::BiteSeconds + Fishing::ReelSlack) {
                 reply.kind = Net::FishMessage::TooLate;
+            } else if (player.inventory.roomFor(fish) < 1) {
+                reply.kind = Net::FishMessage::BagFull;
+            } else {
+                // On the hook: now the fight.
+                player.hooked = true;
+                player.hookedAt = now;
+                reply.action = Net::FishMessage::Hooked;
+                reply.kind = static_cast<uint8_t>(player.fishKind);
+                send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+                return;
+            }
+        } else if (player.fishing && player.hooked) {
+            if (request.action == Net::FishMessage::Reel) {
+                reply.kind = Net::FishMessage::Lost;
+            } else if (now - player.hookedAt < Fishing::minFightSeconds(player.fishKind)) {
+                // Landed faster than anyone could: not believed.
+                reply.kind = Net::FishMessage::Lost;
             } else if (player.inventory.roomFor(fish) < 1) {
                 reply.kind = Net::FishMessage::BagFull;
             } else {
@@ -2322,6 +2340,7 @@ namespace {
             }
         }
         player.fishing = false;
+        player.hooked = false;
         send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
     }
     void Server::handleStatueName(Player& player, const Net::StatueNameMessage& request) {

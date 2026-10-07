@@ -156,6 +156,9 @@ namespace Tomulo {
                 glm::vec3 bobber = glm::vec3(0.0f);
                 double biteAt = 0.0;
                 int fishKind = 0;
+                // The fish is on the hook since hookedAt: landing it takes at least Fishing::minFightSeconds.
+                bool hooked = false;
+                double hookedAt = 0.0;
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;

@@ -6302,8 +6302,19 @@ namespace Tomulo {
         if (now < fishReadyTime || net == nullptr) {
             return;
         }
+        if (fishState >= 3) {
+            // Hooked: the button is the reel now (updateFishing).
+            return;
+        }
         fishReadyTime = now + 0.35;
         swingAge = 0.0;
+        if (fishState == 2 && now >= fishBiteAt - 0.1 && now < fishBiteAt + Tomulo::Fishing::BiteSeconds + 0.2) {
+            // Struck while it bites: the server says whether it is on the hook.
+            net->sendFish(Tomulo::Net::FishMessage::Reel, fishBobber);
+            fishState = 3;
+            Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, 0.5f, 1.1f);
+            return;
+        }
         if (fishState != 0) {
             reelIn(true);
             Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, 0.35f, 1.4f);
@@ -6349,7 +6360,14 @@ namespace Tomulo {
         fishCastTime = now;
         fishBiteAt = 1.0e18;
         fishBiteShown = false;
+        fishRandom = static_cast<uint32_t>(now * 1000.0) * 2654435761u | 1u;
+        nibbleAt = now + 1.5 + 2.5 * fishUnit();
         Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, 0.5f, 0.7f);
+    }
+
+    float Application::fishUnit() {
+        fishRandom = fishRandom * 1664525u + 1013904223u;
+        return static_cast<float>((fishRandom >> 8) & 0xFFFFu) / 65535.0f;
     }
 
     void Application::reelIn(bool tellServer) {
@@ -6379,16 +6397,38 @@ namespace Tomulo {
             }
             return;
         }
+        if (message.action == FishMessage::Hooked) {
+            if (fishState == 3) {
+                // On the hook: the fight starts with the line half tight.
+                fishState = 4;
+                fightKind = std::clamp<int>(message.kind, 0, Tomulo::Terrain::FishKinds - 1);
+                fightTension = 0.45f;
+                fightProgress = 0.1f;
+                fightRun = false;
+                fightRunLeft = 0.8f;
+                fightSlack = 0.0f;
+                fishLastTime = glfwGetTime();
+                digEffects->burst(fishFloat, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 10, 0.6f);
+                Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.7f, 1.1f);
+            }
+            return;
+        }
         if (message.action == FishMessage::Caught) {
             const int kind = std::clamp<int>(message.kind, 0, Tomulo::Terrain::FishKinds - 1);
             showMessage(std::string("You caught a ") + Tomulo::Terrain::lootName(Tomulo::Terrain::FirstFishLoot + kind) + "!", 3.0);
             digEffects->burst(fishFloat, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 14, 0.8f);
             Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.8f, 1.2f);
             Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f, 1.3f);
+            reelIn(false);
             return;
         }
         if (message.action == FishMessage::Missed) {
             switch (message.kind) {
+                case FishMessage::Lost:
+                    if (fishState == 5) {
+                        showMessage("The fish got away");
+                    }
+                    break;
                 case FishMessage::TooEarly: showMessage("Nothing was biting yet: wait for the float to go under"); break;
                 case FishMessage::TooLate: showMessage("Too late: the fish got away"); break;
                 case FishMessage::BagFull: showMessage("Your bag is full: the fish got away"); break;
@@ -6423,6 +6463,68 @@ namespace Tomulo {
                 *id = added.id;
             }
         }
+        const float deltaTime = static_cast<float>(std::clamp(now - fishLastTime, 0.0, 0.1));
+        fishLastTime = now;
+        if (fishState == 4) {
+            // The fight: hold the button to reel (the line tightens, more so while the fish runs), let go to ease it (the
+            // fish takes line back while it pulls).
+            const Tomulo::Fishing::Fight fight = Tomulo::Fishing::fightOf(fightKind);
+            const bool reeling = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !inventoryOpen && !menuOpen && !craftOpen && !storageOpen && !tradeOpen;
+            fightRunLeft -= deltaTime;
+            if (fightRunLeft <= 0.0f) {
+                fightRun = !fightRun && fishUnit() < fight.runs;
+                fightRunLeft = fightRun ? 0.6f + 1.0f * fishUnit() : 0.8f + 1.7f * fishUnit();
+                if (fightRun) {
+                    Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.5f, 1.4f);
+                }
+            }
+            const float pull = fight.strength * (fightRun ? 1.0f : 0.25f);
+            if (reeling) {
+                fightTension += (0.25f + 0.9f * pull) * deltaTime;
+                fightProgress += deltaTime / fight.reelSeconds * (fightRun ? 0.35f : 1.0f);
+                if (swingAge > 0.3) {
+                    swingAge = 0.2;
+                }
+            } else {
+                fightTension -= std::max(0.12f, 0.55f - 0.3f * pull) * deltaTime;
+                fightProgress -= 0.12f * pull * deltaTime;
+            }
+            fightTension = std::max(fightTension, 0.0f);
+            fightProgress = std::max(fightProgress, 0.0f);
+            fightSlack = fightTension <= Tomulo::Fishing::SlackTension ? fightSlack + deltaTime : 0.0f;
+            if (fightTension >= 1.0f || fightSlack >= Tomulo::Fishing::SlackSeconds) {
+                showMessage(fightTension >= 1.0f ? "Snap! The line broke and the fish got away" : "The line went slack and the fish shook the hook", 3.0);
+                Tomulo::Audio::playUi(fightTension >= 1.0f ? Tomulo::Sfx::Deny : Tomulo::Sfx::Splash, 0.5f);
+                digEffects->burst(fishFloat, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 6, 0.5f);
+                reelIn(true);
+                return;
+            }
+            if (fightProgress >= 1.0f) {
+                net->sendFish(Tomulo::Net::FishMessage::Land, fishBobber);
+                fishState = 5;
+                showMessage("Landing it...", 1.0);
+            } else {
+                // The gauges, in the message line (kept off the log and the title: it changes every frame).
+                auto bar = [](float value, char full) {
+                    std::string text = "[";
+                    const int filled = static_cast<int>(std::round(std::clamp(value, 0.0f, 1.0f) * 12.0f));
+                    for (int i = 0; i < 12; i++) {
+                        text += i < filled ? full : '-';
+                    }
+                    return text + "]";
+                };
+                std::string line = "LINE " + bar(fightTension, '|') + "  REELED " + bar(fightProgress, '#');
+                if (fightRun) {
+                    line += "  IT RUNS! EASE OFF";
+                } else if (fightTension > 0.8f) {
+                    line += "  TOO TIGHT!";
+                } else if (fightTension < 0.15f) {
+                    line += "  SLACK! REEL!";
+                }
+                hudMessage = line;
+                hudMessageUntil = now + 0.3;
+            }
+        }
         const glm::vec3 tip = rodTipValid ? rodTip : camera->getPosition() + camera->getFront() * 0.5f;
         // The float: flying in an arc for a moment after the cast, then bobbing on the water; a bite pulls it under.
         const float flight = static_cast<float>((now - fishCastTime) / 0.7);
@@ -6442,19 +6544,40 @@ namespace Tomulo {
                     fishBiteShown = true;
                 }
             }
-            if (biting) {
+            if (fishState >= 3) {
+                // Hooked: the float is under, drawn toward the player as the fish is reeled in, darting off on a run.
+                const glm::vec3 feet = self->transform.position;
+                glm::vec3 toward(feet.x - fishBobber.x, 0.0f, feet.z - fishBobber.z);
+                const float far = glm::length(toward);
+                if (far > 1e-3f) {
+                    toward /= far;
+                    at += toward * std::max(0.0f, far - 1.5f) * 0.85f * std::min(fightProgress, 1.0f);
+                    const glm::vec3 side(-toward.z, 0.0f, toward.x);
+                    at += side * (fightRun ? 0.5f : 0.15f) * std::sin(static_cast<float>(now) * (fightRun ? 5.0f : 1.7f));
+                }
+                at.y -= fightRun ? 0.12f : 0.05f + 0.02f * std::sin(static_cast<float>(now) * 9.0f);
+            } else if (fishState == 2 && now >= nibbleAt && now < nibbleAt + 0.3 && now < fishBiteAt - 0.5) {
+                // A nibble: a little twitch, not the bite. Striking now pulls the hook out of its mouth.
+                at.y -= 0.025f;
+                if (now - nibbleAt < deltaTime + 1e-3) {
+                    Tomulo::Audio::play(Tomulo::Sfx::Splash, at, 0.12f, 1.8f);
+                }
+            } else if (biting) {
                 at.y -= 0.07f + 0.025f * std::sin(static_cast<float>(now) * 28.0f);
                 at.x += 0.02f * std::sin(static_cast<float>(now) * 17.0f);
                 if (fishBiteShown) {
                     fishBiteShown = false;
                     digEffects->burst(at, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 8, 0.5f);
                     Tomulo::Audio::play(Tomulo::Sfx::Splash, at, 0.6f, 1.3f);
-                    showMessage("A fish bites! Click to reel it in", 1.6);
+                    showMessage("A fish bites! Click to strike", 1.0);
                 }
             } else if (fishState == 2 && now >= fishBiteAt + Tomulo::Fishing::BiteSeconds && !fishBiteShown) {
                 fishBiteShown = true;
                 showMessage("The fish let go. Click to reel in and cast again");
             }
+        }
+        if (fishState == 2 && now >= nibbleAt + 0.3) {
+            nibbleAt = now + 1.0 + 3.0 * fishUnit();
         }
         fishFloat = at;
         if (Tomulo::GameObject* bobber = scene->findById(bobberId)) {
@@ -6472,7 +6595,7 @@ namespace Tomulo {
             fishLineIds.push_back(added.id);
         }
         const float span = glm::distance(tip, at);
-        const float sag = biting ? 0.0f : flight < 1.0f ? 0.02f * span : 0.07f * span;
+        const float sag = fishState == 4 ? (1.0f - std::min(fightTension, 1.0f)) * 0.08f * span : biting || fishState >= 3 ? 0.0f : flight < 1.0f ? 0.02f * span : 0.07f * span;
         auto pointAt = [&](float t) { return glm::mix(tip, at + glm::vec3(0.0f, 0.06f, 0.0f), t) - glm::vec3(0.0f, sag * 4.0f * t * (1.0f - t), 0.0f); };
         for (int i = 0; i < Pieces; i++) {
             Tomulo::GameObject* piece = scene->findById(fishLineIds[static_cast<size_t>(i)]);

@@ -810,7 +810,7 @@ namespace Tomulo {
             message.point = r.vec3();
             message.seconds = r.f32();
             message.kind = r.u8();
-            return finish(r) && message.action <= FishMessage::Missed && std::isfinite(message.point.x) && std::isfinite(message.point.y)
+            return finish(r) && message.action <= FishMessage::Land && std::isfinite(message.point.x) && std::isfinite(message.point.y)
                    && std::isfinite(message.point.z) && std::isfinite(message.seconds);
         }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
