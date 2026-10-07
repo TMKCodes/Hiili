@@ -1401,17 +1401,18 @@ namespace Tomulo {
                 const Tomulo::Items::Kind kind = held != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(held->second) : Tomulo::Items::Kind::Hand;
                 const bool bucket = kind == Tomulo::Items::Kind::Bucket;
                 const bool shovel = kind == Tomulo::Items::Kind::Shovel;
-                const bool known = shovel || bucket || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe;
+                const bool chisel = kind == Tomulo::Items::Kind::Chisel;
+                const bool known = shovel || bucket || chisel || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe;
                 if (known && otherHandValid && swimming01 < 0.5f) {
-                    const std::string model = bucket ? BucketModel : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
+                    const std::string model = bucket ? BucketModel : chisel ? ChiselModel : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
                         tool->modelName = model;
                         tool->model = resolveModel(model);
                     }
                     // The same pose and swing as our own tool (updateFeel).
-                    const float rest = bucket ? 0.0f : shovel ? 30.0f : -55.0f;
+                    const float rest = bucket ? 0.0f : shovel ? 30.0f : chisel ? 160.0f : -55.0f;
                     float angle = rest;
-                    if (rig.swingAge < 0.35f) {
+                    if (rig.swingAge < 0.35f && !chisel) {
                         const float t = rig.swingAge / 0.35f;
                         if (bucket) {
                             angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -1421,8 +1422,8 @@ namespace Tomulo {
                             angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                         }
                     }
-                    const float scale = bucket ? 1.35f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
-                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : -0.12f, 0.0f);
+                    const float scale = bucket ? 1.35f : chisel ? 0.9f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
+                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
                     const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)), 0.0f));
                     tool->transform = Tomulo::Transform(otherHand + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
@@ -2695,6 +2696,7 @@ namespace Tomulo {
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.2f, 0.8f);
         }
         chiselReadyTime = now + Tomulo::Sculpt::StrokeSeconds;
+        swingAge = 0.0;
     }
 
     const Tomulo::Items::Item& Application::heldItem() const {
@@ -5716,6 +5718,19 @@ namespace Tomulo {
             // The bucket's grip goes in the middle of the fist (the arm's hand ends at hand), the tools' at its end.
             const glm::vec3 gripPoint = bucket ? hand - along * (0.065f * armScale) : hand;
             itemCenter = gripPoint + itemTurn * (-grip * scale);
+        } else if (kind == Tomulo::Items::Kind::Chisel) {
+            // Gripped by the handle in the fist, the blade (the model's -y end) up and forward, toward the middle of the
+            // view; its flat face turned back toward the eye.
+            model = ChiselModel;
+            material = ItemsMaterial;
+            const float scale = armScale;
+            size = glm::vec3(scale);
+            const glm::vec3 y = -glm::normalize(glm::vec3(0.5f, 0.8f, -0.42f));
+            const glm::vec3 back = glm::vec3(-1.0f, 0.0f, 0.2f);
+            const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
+            itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
+            // The middle of the wooden handle (model y 0.08) in the fist.
+            itemCenter = hand + itemTurn * (-glm::vec3(0.0f, 0.08f, 0.0f) * scale);
         } else if (!handIconModel.empty() && handIconModel != HandModel) {
             model = handIconModel;
             material = handIconMaterial;
@@ -5757,7 +5772,7 @@ namespace Tomulo {
         }
         Tomulo::GameObject* player = ownPlayerObject();
         bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Axe
-                     || item.kind == Tomulo::Items::Kind::Bucket;
+                     || item.kind == Tomulo::Items::Kind::Bucket || item.kind == Tomulo::Items::Kind::Chisel;
         Tomulo::GameObject* held = heldToolId != 0 ? scene->findById(heldToolId) : nullptr;
         if (held == nullptr) {
             held = &scene->addObject("held tool", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
@@ -5767,7 +5782,9 @@ namespace Tomulo {
         held->visible = false;
         if (holds && player != nullptr && ownHandValid) {
             const bool bucket = item.kind == Tomulo::Items::Kind::Bucket;
+            const bool chisel = item.kind == Tomulo::Items::Kind::Chisel;
             std::string model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
+                              : chisel ? ChiselModel
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
             if (held->modelName != model) {
                 held->modelName = model;
@@ -5776,10 +5793,11 @@ namespace Tomulo {
             // Angle around the body's side axis (local Z): positive tips the top backwards.
             // Shovel: blade forward and down, a stab then a scoop. Pickaxe: raised, then a strike.
             // Bucket: hangs from the hand, tips forward to scoop or pour and swings back.
-            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket;
-            float rest = bucket ? 0.0f : pickaxe ? -55.0f : 30.0f;
+            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket && !chisel;
+            // The chisel stands up in the fist, its blade (the model's -y end) up and a little forward.
+            float rest = bucket ? 0.0f : pickaxe ? -55.0f : chisel ? 160.0f : 30.0f;
             float angle = rest;
-            if (swingAge < 0.35) {
+            if (swingAge < 0.35 && !chisel) {
                 float t = static_cast<float>(swingAge / 0.35);
                 if (bucket) {
                     angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -5789,9 +5807,9 @@ namespace Tomulo {
                     angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                 }
             }
-            float scale = bucket ? 1.35f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
+            float scale = bucket ? 1.35f : chisel ? 0.9f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
-            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : 0.1f, 0.0f);
+            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : 0.1f, 0.0f);
             float yaw = ownYaw;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
