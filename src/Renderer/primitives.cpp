@@ -957,6 +957,21 @@ namespace Tomulo {
                 }
                 box({0.0f, -0.32f, 0.0f}, {0.9f, 0.06f, 0.9f});
                 break;
+            case Tomulo::Terrain::PieceBoat:
+                // A rowing boat along X: a flat bottom, two sides, ends narrowing to the bow (+X) and the stern, a seat across
+                // the middle, and two oars resting along the sides.
+                box({0.0f, -0.4f, 0.0f}, {0.72f, 0.2f, 0.7f});
+                for (float side : {-1.0f, 1.0f}) {
+                    box({0.0f, 0.0f, side * 0.44f}, {0.74f, 1.0f, 0.12f});
+                    // The ends: the sides close in, step by step.
+                    box({side * 0.4f, -0.05f, 0.0f}, {0.08f, 0.9f, 0.8f});
+                    box({side * 0.45f, 0.0f, 0.0f}, {0.06f, 0.95f, 0.5f});
+                    box({side * 0.49f, 0.05f, 0.0f}, {0.03f, 0.9f, 0.22f});
+                    tinted({0.05f, 0.48f, side * 0.53f}, {0.6f, 0.08f, 0.05f}, glm::vec3(0.8f));
+                    tinted({0.32f, 0.48f, side * 0.53f}, {0.1f, 0.06f, 0.12f}, glm::vec3(0.8f));
+                }
+                box({0.0f, 0.02f, 0.0f}, {0.1f, 0.12f, 0.8f});
+                break;
             case Tomulo::Terrain::PieceLantern:
                 // A wooden base and roof on four corner posts, an iron cap with a ring, and a flame inside (the glass is clear).
                 box({0.0f, -0.44f, 0.0f}, {1.0f, 0.12f, 1.0f});

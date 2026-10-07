@@ -700,6 +700,7 @@ namespace Tomulo {
                 sky->snap();
             }
             updateRigs(frameSeconds);
+            updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
             if (waterLife != nullptr) {
@@ -1646,16 +1647,21 @@ namespace Tomulo {
         while (pendingInputs.size() > 600) {
             pendingInputs.pop_front();
         }
-        if (net->ownPose() != 0) {
+        const bool rowing = net->ownBoat() >= 0;
+        if (net->ownPose() != 0 && !rowing) {
             holdOnSeat(*object);
             return;
         }
         // Same code as the server, so this is where the server will have us after this input.
         beginConfirmedTerrain();
-        std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
-        const std::vector<glm::vec3> others = remotePositions();
-        const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
-        Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals, &predictedCrouched);
+        if (rowing) {
+            Tomulo::World::rowBoat(predicted, input, deltaTime, terrain);
+        } else {
+            std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+            const std::vector<glm::vec3> others = remotePositions();
+            const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
+            Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals, &predictedCrouched);
+        }
         endConfirmedTerrain();
         correctionOffset *= std::exp(-deltaTime / CorrectionSeconds);
         if (glm::dot(correctionOffset, correctionOffset) < 1e-8f) {
@@ -1703,14 +1709,17 @@ namespace Tomulo {
         while (!pendingInputs.empty() && pendingInputs.front().sequence <= inputAck) {
             pendingInputs.pop_front();
         }
+        const bool rowing = net->ownBoat() >= 0;
         if (net->ownPose() != shownPose) {
-            if (net->ownPose() != 0) {
+            if (rowing) {
+                showMessage("In the boat: W, A, S, D row it, the fishing rod fishes from it, E or Space gets out", 5.0);
+            } else if (net->ownPose() != 0) {
                 showMessage(net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie) ? "Lying in bed: W, A, S, D, Space or E gets up"
                                                                                                      : "Sitting: W, A, S, D, Space or E gets up");
             }
             shownPose = net->ownPose();
         }
-        if (net->ownPose() != 0) {
+        if (net->ownPose() != 0 && !rowing) {
             holdOnSeat(*object);
             return;
         }
@@ -1724,7 +1733,11 @@ namespace Tomulo {
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
         for (const PendingInput& pending : pendingInputs) {
-            Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
+            if (rowing) {
+                Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain);
+            } else {
+                Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
+            }
         }
         endConfirmedTerrain();
         glm::vec3 error = predicted.position - replayed.position;
@@ -6328,6 +6341,61 @@ namespace Tomulo {
             item->transform = Tomulo::Transform(view * itemCenter, eulerYXZ(view * itemTurn), size);
             item->snap();
             item->visible = true;
+        }
+    }
+
+    void Application::updateBoats() {
+        // Every player rowing a boat sits in it: the boat floats under the body (its middle), turned the way the body faces.
+        std::map<uint32_t, int> rowing;
+        if (net != nullptr) {
+            for (const auto& entry : net->getEntities()) {
+                const int wood = entry.first == net->getPlayerId() ? net->ownBoat() : entry.second.boat;
+                if (wood >= 0 && wood < Tomulo::Terrain::WoodKinds) {
+                    rowing[entry.first] = wood;
+                }
+            }
+        }
+        for (auto it = boatViews.begin(); it != boatViews.end();) {
+            if (rowing.count(it->first) == 0) {
+                scene->removeObject(it->second);
+                it = boatViews.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (const auto& entry : rowing) {
+            auto found = netObjects.find(entry.first);
+            const Tomulo::GameObject* body = found != netObjects.end() ? scene->findById(found->second) : nullptr;
+            if (body == nullptr) {
+                continue;
+            }
+            const std::string assetId = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceBoat)) + "_" + Tomulo::Terrain::woodName(entry.second);
+            const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(assetId);
+            if (asset == nullptr) {
+                continue;
+            }
+            uint32_t& id = boatViews[entry.first];
+            Tomulo::GameObject* boat = id != 0 ? scene->findById(id) : nullptr;
+            if (boat == nullptr || boat->materialName != asset->material) {
+                if (boat != nullptr) {
+                    scene->removeObject(boat->id);
+                }
+                Tomulo::GameObject& added = scene->addObject("rowed boat", resolveModel(asset->model), renderer->getAssets()->loadMaterial(asset->material));
+                added.modelName = asset->model;
+                added.materialName = asset->material;
+                added.solid = false;
+                id = added.id;
+                boat = &added;
+            }
+            const float alpha = simulation != nullptr ? static_cast<float>(simulation->interpolationAlpha()) : 1.0f;
+            const glm::vec3 feet = glm::mix(body->previous.position, body->transform.position, alpha);
+            const float surface = feet.y - Tomulo::World::BoatBodyOffset;
+            const glm::vec3 center(feet.x, surface - Tomulo::World::BoatDraft + asset->size.y * 0.5f, feet.z);
+            // A gentle rock on the water.
+            const float rock = 1.5f * std::sin(static_cast<float>(glfwGetTime()) * 1.3f + static_cast<float>(entry.first));
+            boat->transform = Tomulo::Transform(center, glm::vec3(rock, body->transform.rotation.y, 0.0f), asset->size);
+            boat->previous = boat->transform;
+            boat->visible = true;
         }
     }
 

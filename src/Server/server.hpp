@@ -144,6 +144,10 @@ namespace Tomulo {
                 int seatPlace = 0;
                 float seatFacing = 1.0f;
                 Building::SeatPose seatPose = Building::SeatPose::None;
+                // Rowing a boat (Server::boardBoat): its wood (-1: in none) and who placed it (it goes back to the world under
+                // that name when the rower gets out).
+                int boatWood = -1;
+                std::string boatOwner;
                 // The buttons of the last input applied, to tell a fresh press from a held key.
                 uint8_t lastButtons = 0;
                 // Parcels: the one-time challenge this connection's wallet signs to link itself, the last parcel request
@@ -284,6 +288,11 @@ namespace Tomulo {
             void broadcastSculpt(const Building::PlacedObject& object);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.
             void standUp(Player& player, Tomulo::GameObject& body);
+            // Boats: getting in takes the placed boat out of the world (everyone is told) and sits the player in it; getting out
+            // puts it back where it floats now and the player on the shore near it (or in the water beside it when there is
+            // none). A boat that cannot be put back goes into the player's bag.
+            void boardBoat(Player& player, Tomulo::GameObject& body, const Building::PlacedObject& boat);
+            void leaveBoat(Player& player, Tomulo::GameObject& body);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.

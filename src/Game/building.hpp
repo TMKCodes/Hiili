@@ -222,6 +222,12 @@ namespace Tomulo {
         // seat or the mattress) and its yaw (Transform rotation.y; a body faces its local +X). False if the piece is no seat
         // or does not stand upright.
         bool seatSpot(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, int place, float facing, glm::vec3& body, float& yaw);
+        // Boats (Terrain::PieceBoat): put down only on water deep enough for one (World::boatWater), floating with the bottom
+        // World::BoatDraft under the surface, upright. E gets in (the boat leaves the world while it is rowed: the rower's
+        // snapshot says so, EntityState::Boat) and out again (it is put back where it is).
+        bool isBoat(const Asset& asset);
+        // Where a boat floats with its middle over x, z: its center (false: no water for it there).
+        bool boatSpot(const Tomulo::Terrain::Field& terrain, const Asset& asset, float x, float z, glm::vec3& center);
         // A placed piece's own axes in the world (columns: local X, Y, Z) for its rotation.
         glm::mat3 pieceAxes(const glm::vec3& rotation);
 

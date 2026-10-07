@@ -1,4 +1,5 @@
 #include "building.hpp"
+#include "Game/world.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -72,6 +73,8 @@ namespace Tomulo {
                 glm::vec3(0.3f, 0.45f, 0.3f),
                 // The sculpting table: its top is the 1 m block it carries (Sculpt::BlockSize), edge to edge, at working height.
                 glm::vec3(Tomulo::Sculpt::BlockSize, 0.9f, Tomulo::Sculpt::BlockSize),
+                // The boat: long along its local X (the way it goes), low, and wide enough for one to sit in.
+                glm::vec3(2.2f, 0.5f, 0.9f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -671,6 +674,14 @@ namespace Tomulo {
             }
             if (isTorch(*asset) && !torchSupported(*asset, position, turned)) {
                 return Result::NeedsSupport;
+            }
+            if (isBoat(*asset)) {
+                // Only floating upright on water deep enough (a little leeway: the lake may have moved since it was aimed).
+                glm::vec3 floating(0.0f);
+                if (terrain == nullptr || std::fabs(turned.x) > 0.5f || std::fabs(turned.z) > 0.5f
+                    || !boatSpot(*terrain, *asset, position.x, position.z, floating) || std::fabs(floating.y - position.y) > 0.35f) {
+                    return Result::NeedsSupport;
+                }
             }
             return Result::Ok;
         }
@@ -2120,6 +2131,19 @@ namespace Tomulo {
             if (isTorch(asset) || !occupiesBox(asset.model)) {
                 return hit != nullptr && placementFor(*hit, asset, rotation, position, terrain);
             }
+            if (isBoat(asset)) {
+                // On the water where the aim meets the lake's level (not past ground or a piece the aim hits first), upright.
+                if (terrain == nullptr || direction.y > -0.02f) {
+                    return false;
+                }
+                const float t = (terrain->lakeLevel() - origin.y) / direction.y;
+                if (t <= 0.0f || t > AssistReach + 2.0f || (hit != nullptr && !hit->water && t > hit->distance + 0.3f)) {
+                    return false;
+                }
+                const glm::vec3 point = origin + direction * t;
+                rotation = glm::vec3(0.0f, rotation.y, 0.0f);
+                return boatSpot(*terrain, asset, point.x, point.z, position);
+            }
             if (hit != nullptr && hit->water) {
                 return false;
             }
@@ -2492,10 +2516,23 @@ namespace Tomulo {
         glm::mat3 pieceAxes(const glm::vec3& rotation) {
             return cleanAxes(rotation);
         }
+        bool isBoat(const Asset& asset) {
+            return asset.woodPiece == Tomulo::Terrain::PieceBoat;
+        }
+        bool boatSpot(const Tomulo::Terrain::Field& terrain, const Asset& asset, float x, float z, glm::vec3& center) {
+            float surface = 0.0f;
+            if (!Tomulo::World::boatWater(terrain, x, z, surface)) {
+                return false;
+            }
+            center = glm::vec3(x, surface - Tomulo::World::BoatDraft + asset.size.y * 0.5f, z);
+            return true;
+        }
         SeatPose seatPose(const Asset& asset) {
             switch (asset.woodPiece) {
                 case Tomulo::Terrain::PieceBench:
                 case Tomulo::Terrain::PieceStool:
+                // In a boat the rower sits (the server takes the boat along: Server::boardBoat).
+                case Tomulo::Terrain::PieceBoat:
                     return SeatPose::Sit;
                 case Tomulo::Terrain::PieceBed:
                     return SeatPose::Lie;

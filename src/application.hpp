@@ -113,6 +113,9 @@ namespace Tomulo {
             std::string baseTitle;
             // Server entity id -> id of the object mirroring it in our scene.
             std::map<uint32_t, uint32_t> netObjects;
+            // The boats players are rowing (Net::EntityState::Boat), drawn under them: player id -> scene object.
+            std::map<uint32_t, uint32_t> boatViews;
+            void updateBoats();
             double demoTime = 0.0;
 
             // Client-side prediction of our own player: the inputs the server has not confirmed

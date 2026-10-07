@@ -22,6 +22,10 @@ namespace Tomulo {
         uint8_t poseOf(uint8_t flags) {
             return (flags & Net::EntityState::Lying) != 0 ? 2 : (flags & Net::EntityState::Seated) != 0 ? 1 : 0;
         }
+        // The wood of the boat being rowed, -1 for none.
+        int boatOf(uint8_t flags) {
+            return (flags & Net::EntityState::Boat) != 0 ? (flags & Net::EntityState::BoatWoodMask) >> Net::EntityState::BoatWoodShift : -1;
+        }
     }
     NetClient::NetClient() {
         Net::initialize();
@@ -247,6 +251,7 @@ namespace Tomulo {
                         ownVerticalSpeed = state.verticalSpeed;
                         ownPush = glm::vec3(state.pushX, 0.0f, state.pushZ);
                         ownPoseState = poseOf(state.flags);
+                        ownBoatState = boatOf(state.flags);
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
@@ -254,6 +259,7 @@ namespace Tomulo {
                     }
                     it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
                     it->second.pose = poseOf(state.flags);
+                    it->second.boat = boatOf(state.flags);
                     auto& history = it->second.history;
                     history.emplace_back(time, state.transform);
                     // Keep about a second, which is plenty for the interpolation delay.
@@ -659,6 +665,9 @@ namespace Tomulo {
     }
     uint8_t NetClient::ownPose() const {
         return ownPoseState;
+    }
+    int NetClient::ownBoat() const {
+        return ownBoatState;
     }
     const Tomulo::Transform& NetClient::ownServerTransform() const {
         return ownTransform;

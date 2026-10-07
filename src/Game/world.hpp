@@ -120,6 +120,22 @@ namespace Tomulo {
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
                         const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
                         bool* crouched = nullptr);
+        // Boats (the wood piece Terrain::PieceBoat): a player sitting in one rows it on lakes, ponds and rivers. The boat goes
+        // where the movement keys say (as walking does, relative to the look), at BoatSpeed, turning to where it goes, and only
+        // over water at least BoatMinDepth deep (its middle and its bow). Its bottom lies BoatDraft under the surface, the
+        // rower's hips BoatSeat over it. Server and client run the same step, like applyInput.
+        constexpr float BoatSpeed = 2.6f;
+        constexpr float BoatTurnSpeed = 120.0f;
+        constexpr float BoatMinDepth = 0.35f;
+        constexpr float BoatDraft = 0.15f;
+        constexpr float BoatSeat = 0.12f;
+        constexpr float BoatHalfLength = 1.1f;
+        // The player's origin over the surface while sitting in a boat (the hips on the seat; Building::HipHeight is 0.76).
+        constexpr float BoatBodyOffset = BoatSeat - 0.76f;
+        // Is there water for a boat at x, z (a lake, pond or river, deep enough, not frozen)? surface: the water's top.
+        bool boatWater(const Tomulo::Terrain::Field& terrain, float x, float z, float& surface);
+        // One step of a player rowing a boat (player: its transform, as the server holds it; facing: Transform yaw).
+        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain);
         // How fast a shove fades (per second), and the fastest one.
         constexpr float PushDecay = 5.0f;
         constexpr float MaxPush = 14.0f;

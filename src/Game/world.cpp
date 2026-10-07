@@ -380,6 +380,58 @@ namespace Tomulo {
             }
         }
 
+        bool boatWater(const Tomulo::Terrain::Field& terrain, float x, float z, float& surface) {
+            const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+            if (cx < 0 || cz < 0 || cx >= Tomulo::Terrain::SizeX || cz >= Tomulo::Terrain::SizeZ || !terrain.isLakeColumn(cx, cz)) {
+                return false;
+            }
+            surface = terrain.waterLevelAt(x, z);
+            if (surface < -1.0e8f || surface - terrain.drawnGround(x, z) < BoatMinDepth) {
+                return false;
+            }
+            return Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) <= 600;
+        }
+
+        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain) {
+            const float yaw = glm::radians(input.yaw);
+            const glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
+            const glm::vec3 right(-std::sin(yaw), 0.0f, std::cos(yaw));
+            glm::vec3 direction(0.0f);
+            if (input.buttons & PlayerInput::Forward) direction += forward;
+            if (input.buttons & PlayerInput::Back) direction -= forward;
+            if (input.buttons & PlayerInput::Right) direction += right;
+            if (input.buttons & PlayerInput::Left) direction -= right;
+            float surface = 0.0f;
+            if (glm::length(direction) > 1e-3f) {
+                direction = glm::normalize(direction);
+                // The boat turns toward where it goes (Transform yaw: forward is (cos, 0, -sin)), at most so fast.
+                const float wanted = -glm::degrees(std::atan2(direction.z, direction.x));
+                const float turn = std::fmod(wanted - player.rotation.y + 540.0f, 360.0f) - 180.0f;
+                player.rotation.y += std::clamp(turn, -BoatTurnSpeed * deltaTime, BoatTurnSpeed * deltaTime);
+                // On along the way it goes; where that leaves the water, along x or z alone (sliding along the shore).
+                const glm::vec3 step = direction * (BoatSpeed * deltaTime);
+                for (const glm::vec3& tryStep : {step, glm::vec3(step.x, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, step.z)}) {
+                    if (glm::length(tryStep) < 1e-5f) {
+                        continue;
+                    }
+                    const glm::vec3 next = player.position + tryStep;
+                    const glm::vec3 bow = next + glm::normalize(tryStep) * BoatHalfLength;
+                    float bowSurface = 0.0f;
+                    if (boatWater(terrain, next.x, next.z, surface) && boatWater(terrain, bow.x, bow.z, bowSurface)
+                        && std::fabs(next.x) < PlayerAreaHalfSize && std::fabs(next.z) < PlayerAreaHalfSize) {
+                        player.position.x = next.x;
+                        player.position.z = next.z;
+                        break;
+                    }
+                }
+            }
+            // Riding on the water as the lake rises and falls.
+            if (boatWater(terrain, player.position.x, player.position.z, surface)) {
+                player.position.y = surface + BoatBodyOffset;
+            }
+        }
+
         namespace {
         void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push, bool* crouchedOut) {
             float yaw = glm::radians(input.yaw);

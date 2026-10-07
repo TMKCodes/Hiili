@@ -35,6 +35,8 @@ namespace Tomulo {
                 // (Building::SeatPose).
                 bool crouched = false;
                 uint8_t pose = 0;
+                // The wood of the boat it rows (Net::EntityState::Boat), -1 for none.
+                int boat = -1;
             };
 
             // World edits from the server, in the order they happened.
@@ -134,6 +136,8 @@ namespace Tomulo {
             // Our own pose in the newest snapshot: 0 standing, 1 sitting, 2 lying (Building::SeatPose), and where the server
             // holds the body then.
             uint8_t ownPose() const;
+            // The wood of the boat we row in the newest snapshot, -1 when we are in none.
+            int ownBoat() const;
             const Tomulo::Transform& ownServerTransform() const;
             // Land parcels (see Net/parcelprotocol.hpp): link our wallet, start buying a size, claim a signed (not yet sent)
             // payment, activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
@@ -201,6 +205,7 @@ namespace Tomulo {
             float ownVerticalSpeed = 0.0f;
             glm::vec3 ownPush = glm::vec3(0.0f);
             uint8_t ownPoseState = 0;
+            int ownBoatState = -1;
             Tomulo::Transform ownTransform;
             struct DelayedPacket {
                 double due = 0.0;

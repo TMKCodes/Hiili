@@ -22,6 +22,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Life in the water: schools of fish in the lakes, ponds and rivers, lily pads on shallow water and reeds along the shore (only for the eyes, the same for everyone).
 10.2026 Fishing: craft a fishing rod (three wood slanting and a feather), cast the float onto water with the left button, strike when a fish pulls it under (not at a nibble), then fight it: hold to reel, ease off when it runs, never let the line snap or go slack. Roach, carp and hard-fighting pike.
 10.2026 More fish and more life in the water: perch, bream, trout (more in the rain), eels (at night), rare catfish, golden carp and pearls, the legendary sturgeon of the deepest water, and old boots; ducks and frogs (animals like the chickens: hit them, they flee; kill them for raw duck, feathers and frog legs), dragonflies by day, fireflies at night, and fish leaping out of the water.
+10.2026 Boats: craft a rowing boat at the crafting table (wood: two sides on a bottom, W W over WWW), put it down on water, E gets in, W A S D row it, and the fishing rod fishes from it; E or Space gets out (onto the shore when it is near).
 
 # Building
 

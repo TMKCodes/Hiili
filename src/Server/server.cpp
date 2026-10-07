@@ -827,6 +827,10 @@ namespace {
             return;
         }
         std::cout << "[server] " << it->second.name << " left" << std::endl;
+        // A boat being rowed stays where it is, on the water.
+        if (Tomulo::GameObject* body = scene.findById(id)) {
+            leaveBoat(it->second, *body);
+        }
         endTrade(id, Net::TradeStateMessage::EventPartnerCancelled, Net::TradeStateMessage::EventNone);
         rememberPosition(it->second, true);
         players.erase(it);
@@ -927,12 +931,22 @@ namespace {
                 player.lastButtons = input.buttons;
                 constexpr uint8_t GetUp = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left
                                           | Tomulo::PlayerInput::Right | Tomulo::PlayerInput::Jump;
-                if (player.seat != 0 && (fresh & GetUp) != 0) {
-                    standUp(player, *object);
-                }
-                if (player.seat == 0) {
-                    const std::vector<glm::vec3> others = othersOf(player.id);
-                    Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
+                if (player.boatWood >= 0) {
+                    // In a boat the movement keys row it; jump gets out.
+                    if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
+                        leaveBoat(player, *object);
+                        colliders = Tomulo::World::collectColliders(scene);
+                    } else {
+                        Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain);
+                    }
+                } else {
+                    if (player.seat != 0 && (fresh & GetUp) != 0) {
+                        standUp(player, *object);
+                    }
+                    if (player.seat == 0) {
+                        const std::vector<glm::vec3> others = othersOf(player.id);
+                        Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
+                    }
                 }
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
@@ -1284,7 +1298,8 @@ namespace {
         }
         uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : 0;
         if (player.health <= 0.0f) {
-            // Dead: back at the middle of the world (0, 0), with what the player carries.
+            // Dead: back at the middle of the world (0, 0), with what the player carries. A boat stays on the water.
+            leaveBoat(player, object);
             const glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
             object.transform.position = start;
             object.snap();
@@ -2394,16 +2409,26 @@ namespace {
         if (self == nullptr) {
             return;
         }
-        if (request.object == 0) {
-            standUp(player, *self);
+        if (request.object == 0 || player.boatWood >= 0) {
+            // E gets up (in a boat: out of it).
+            if (player.boatWood >= 0) {
+                leaveBoat(player, *self);
+            } else {
+                standUp(player, *self);
+            }
             return;
         }
         const Building::PlacedObject* piece = world.find(request.object);
         const Building::Asset* asset = piece != nullptr ? Building::findAsset(piece->asset) : nullptr;
-        // A little more reach than the client allows: the player may have moved on.
+        // A little more reach than the client allows: the player may have moved on (and a boat is long).
         if (asset == nullptr || Building::seatPose(*asset) == Building::SeatPose::None
-            || glm::distance(self->transform.position, piece->position) > Building::SeatReach + 2.5f) {
+            || glm::distance(self->transform.position, piece->position) > Building::SeatReach + (Building::isBoat(*asset) ? 3.5f : 2.5f)) {
             reject(player, 0, Building::Result::NoSeat);
+            return;
+        }
+        if (Building::isBoat(*asset)) {
+            standUp(player, *self);
+            boardBoat(player, *self, *piece);
             return;
         }
         // The place nearest the player, or a bench's other half when someone is already on that one.
@@ -2443,6 +2468,90 @@ namespace {
         player.crouched = false;
         player.fallSpeed = 0.0f;
         std::cout << "[server] " << player.name << (player.seatPose == Building::SeatPose::Lie ? " lies down in " : " sits down on ") << piece->asset << std::endl;
+    }
+    void Server::boardBoat(Player& player, Tomulo::GameObject& body, const Building::PlacedObject& boat) {
+        const Building::Asset* asset = Building::findAsset(boat.asset);
+        float surface = 0.0f;
+        if (asset == nullptr || asset->wood < 0 || !Tomulo::World::boatWater(terrain, boat.position.x, boat.position.z, surface)) {
+            reject(player, 0, Building::Result::NoSeat);
+            return;
+        }
+        if (foreignParcel(player, boat.position) != nullptr) {
+            reject(player, 0, Building::Result::ParcelProtected);
+            return;
+        }
+        // Taken out of the world while it is rowed (the snapshots carry it under the rower).
+        const uint32_t id = boat.id;
+        const glm::vec3 at = boat.position;
+        const float yaw = boat.rotation.y;
+        player.boatWood = asset->wood;
+        player.boatOwner = boat.owner;
+        woodHits.erase(id);
+        world.remove(scene, id);
+        Net::ObjectRemoveMessage message;
+        message.id = id;
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+        body.transform.position = glm::vec3(at.x, surface + Tomulo::World::BoatBodyOffset, at.z);
+        body.transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
+        body.snap();
+        player.verticalSpeed = 0.0f;
+        player.push = glm::vec3(0.0f);
+        player.crouched = false;
+        player.fallSpeed = 0.0f;
+        std::cout << "[server] " << player.name << " got into a boat" << std::endl;
+    }
+    void Server::leaveBoat(Player& player, Tomulo::GameObject& body) {
+        if (player.boatWood < 0) {
+            return;
+        }
+        const int wood = player.boatWood;
+        const std::string owner = player.boatOwner.empty() ? player.name : player.boatOwner;
+        player.boatWood = -1;
+        player.boatOwner.clear();
+        const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceBoat)) + "_" + Terrain::woodName(wood);
+        const Building::Asset* asset = Building::findAsset(assetId);
+        const glm::vec3 here = body.transform.position;
+        float surface = here.y - Tomulo::World::BoatBodyOffset;
+        Tomulo::World::boatWater(terrain, here.x, here.z, surface);
+        // The boat floats on where it is (turned the way it went); if it cannot be put there, it goes into the bag.
+        glm::vec3 center(0.0f);
+        Building::PlacedObject added;
+        if (asset != nullptr && Building::boatSpot(terrain, *asset, here.x, here.z, center)
+            && world.place(scene, assetId, center, glm::vec3(0.0f, body.transform.rotation.y, 0.0f), owner, &added) == Building::Result::Ok) {
+            broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+        } else {
+            player.inventory.built[static_cast<size_t>(Terrain::woodPieceItem(Terrain::PieceBoat, wood) - Terrain::WoodPieceBase)] += 1;
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+        }
+        // The rower: onto dry ground near the boat (the nearest that fits), else into the water beside it.
+        const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
+        glm::vec3 spot = here;
+        bool ashore = false;
+        for (float reach = 1.7f; reach <= 4.5f && !ashore; reach += 0.7f) {
+            for (int i = 0; i < 16 && !ashore; i++) {
+                const float angle = static_cast<float>(i) * 0.3926991f;
+                const float x = here.x + std::cos(angle) * reach;
+                const float z = here.z + std::sin(angle) * reach;
+                const float ground = terrain.groundHeight(x, z, surface + 3.0f);
+                const glm::vec3 feet(x, ground, z);
+                if (ground > -1000.0f && ground < surface + 1.5f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + 0.12f
+                    && Tomulo::World::bodyFits(terrain, colliders, feet)) {
+                    spot = feet;
+                    ashore = true;
+                }
+            }
+        }
+        if (!ashore) {
+            const float yaw = glm::radians(body.transform.rotation.y);
+            const glm::vec3 side(std::sin(yaw), 0.0f, std::cos(yaw));
+            spot = Tomulo::World::freeSpotNear(terrain, colliders, glm::vec3(here.x, surface - 1.2f, here.z) + side * 1.3f);
+        }
+        body.transform.position = spot;
+        body.snap();
+        player.verticalSpeed = 0.0f;
+        player.fallSpeed = 0.0f;
+        std::cout << "[server] " << player.name << " got out of the boat" << (ashore ? " onto the shore" : " into the water") << std::endl;
     }
     void Server::standUp(Player& player, Tomulo::GameObject& body) {
         if (player.seat == 0) {
@@ -2929,6 +3038,10 @@ namespace {
                 if (entry.second.crouched) state.flags |= Net::EntityState::Crouched;
                 if (entry.second.seatPose == Building::SeatPose::Sit) state.flags |= Net::EntityState::Seated;
                 if (entry.second.seatPose == Building::SeatPose::Lie) state.flags |= Net::EntityState::Lying;
+                if (entry.second.boatWood >= 0) {
+                    state.flags |= Net::EntityState::Seated | Net::EntityState::Boat
+                                   | static_cast<uint8_t>((entry.second.boatWood << Net::EntityState::BoatWoodShift) & Net::EntityState::BoatWoodMask);
+                }
                 snapshot.entities.push_back(state);
             }
         }

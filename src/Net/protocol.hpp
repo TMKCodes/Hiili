@@ -103,7 +103,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 56;
+        constexpr uint16_t ProtocolVersion = 57;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -232,6 +232,11 @@ namespace Tomulo {
             // On a seat (a bench or a stool), or lying in a bed: the server holds the body there (Server::handleSeat).
             static constexpr uint8_t Seated = 1 << 1;
             static constexpr uint8_t Lying = 1 << 2;
+            // Rowing a boat (Seated too): the client draws the boat under the body and predicts with World::rowBoat. The
+            // boat's wood (Terrain's kinds of wood) is in the bits from BoatWoodShift.
+            static constexpr uint8_t Boat = 1 << 3;
+            static constexpr int BoatWoodShift = 4;
+            static constexpr uint8_t BoatWoodMask = 0x70;
             uint32_t id = 0;
             // Players: sequence of the last input the server applied for this player (0 = none).
             uint32_t inputAck = 0;
