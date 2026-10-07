@@ -62,6 +62,10 @@ namespace Tomulo {
     //   Door           both ways         reliable    door u32 (object id), open u8 (1 open, 0 closed). From a client: please open or
     //                                                close it (aimed at, within reach). From the server: it is now so (to everyone,
     //                                                and to a newcomer for every open door)
+    //   SculptRequest  client -> server  reliable    table u32 (object id), action u8 (0 carve, 1 add), cell u16 (Sculpt::index), radius u8,
+    //                                                material u8 (what to add). The chisel on the block over a sculpting table within reach
+    //   Sculpt         server -> client  reliable    table u32, whole u8; whole 1: runs u16, runs x (count u16, material u8), the block's
+    //                                                every cell (a newcomer gets every table's); whole 0: count u16, count x (cell u16, material u8)
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
@@ -83,7 +87,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 46;
+        constexpr uint16_t ProtocolVersion = 47;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -147,7 +151,9 @@ namespace Tomulo {
             ParcelOwned = 41,
             ParcelActivate = 42,
             Parcels = 43,
-            Seat = 44
+            Seat = 44,
+            SculptRequest = 45,
+            Sculpt = 46
         };
 
         // Sent as ENet disconnect data.
@@ -430,6 +436,21 @@ namespace Tomulo {
             uint32_t door = 0;
             bool open = false;
         };
+        struct SculptRequestMessage {
+            static constexpr uint8_t Carve = 0;
+            static constexpr uint8_t Add = 1;
+            uint32_t table = 0;
+            uint8_t action = Carve;
+            uint16_t cell = 0;
+            uint8_t radius = 1;
+            uint8_t material = Tomulo::Terrain::Soil;
+        };
+        struct SculptMessage {
+            uint32_t table = 0;
+            bool whole = false;
+            std::vector<std::pair<uint16_t, uint8_t>> runs;
+            std::vector<std::pair<uint16_t, uint8_t>> changes;
+        };
         struct SeatMessage {
             // The placed object (a bench, a stool or a bed), 0 to get up.
             uint32_t object = 0;
@@ -534,6 +555,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StorageMessage& message);
         std::vector<uint8_t> encode(const DoorMessage& message);
         std::vector<uint8_t> encode(const SeatMessage& message);
+        std::vector<uint8_t> encode(const SculptRequestMessage& message);
+        std::vector<uint8_t> encode(const SculptMessage& message);
         // Both chat types use ChatMessage; the type says which one is built or expected.
         std::vector<uint8_t> encode(const ChatMessage& message, MessageType type);
 
@@ -572,6 +595,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StorageMessage& message);
         bool decode(const uint8_t* data, size_t size, DoorMessage& message);
         bool decode(const uint8_t* data, size_t size, SeatMessage& message);
+        bool decode(const uint8_t* data, size_t size, SculptRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, SculptMessage& message);
         bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.

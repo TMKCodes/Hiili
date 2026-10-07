@@ -199,9 +199,11 @@ namespace Tomulo {
             // A barrel of staves held by iron hoops.
             PieceBarrel = 15,
             // A lantern: a torch behind glass in a small wooden frame. It gives light like a torch, but stands on anything.
-            PieceLantern = 16
+            PieceLantern = 16,
+            // A sculpting table: a sturdy plinth whose top carries a block of fine cells the chisel shapes (Game/sculpt.hpp).
+            PieceSculptTable = 17
         };
-        constexpr int WoodPieceCount = 17;
+        constexpr int WoodPieceCount = 18;
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
         // The first tools: a shovel, a pickaxe and an axe. They are items (a count in the bag) and they can be traded.

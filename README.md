@@ -268,6 +268,17 @@ bag stack to store all of it. It holds 24 stacks; anything but the crafting tabl
 contents (in the world file), checks every move (the chest must be open and within 4 m, the items must be there and
 fit) and shows the change to everyone who has the chest open. Taking a chest down needs it empty.
 
+## Sculpting
+
+Craft a sculpting table (wood wood wood / wood wood wood / wood (empty) wood, one kind of wood) and place it. Over its
+top stands an invisible 1 m block of 32 x 32 x 32 cells (3 cm each). Hold the chisel (it is on the hotbar, slot 5 for a
+new player, or the last free slot) and aim at the block within 4 m: the left button carves (hold to keep carving), a
+right click adds cells of material from your bag (hold it in first person). Shift makes the brush bigger. What is added
+is the last material stack you picked on the hotbar (pick a stone stack, then the chisel), or else what you carry most
+of. Material is conserved: each cell costs a little of the bag's material and carving gives it back. Cells only go on
+the table's top or against other cells. The server keeps the blocks in the world file and shows every change to
+everyone. A table with something on it can't be taken down: carve it away first.
+
 Recipes are in `src/Game/crafting.cpp` (shared with the server). A new material product is another loot kind in
 `src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp`. A new wooden piece is another
 `Terrain::WoodPiece` (added at the end, so saved item kinds stay put) with a size in `Building::palette()` and a mesh

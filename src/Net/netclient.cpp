@@ -363,6 +363,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Sculpt: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.sculpt)) {
+                    event.type = WorldEvent::Type::Sculpt;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Door: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.door)) {
@@ -565,6 +573,15 @@ namespace Tomulo {
         message.toChest = toChest;
         message.kind = kind;
         message.items = items;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendSculpt(uint32_t table, uint8_t action, uint16_t cell, uint8_t radius, uint8_t material) {
+        Net::SculptRequestMessage message;
+        message.table = table;
+        message.action = action;
+        message.cell = cell;
+        message.radius = radius;
+        message.material = material;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendSeat(uint32_t object) {

@@ -615,6 +615,54 @@ namespace Tomulo {
             w.u32(message.object);
             return w.data();
         }
+        std::vector<uint8_t> encode(const SculptRequestMessage& message) {
+            Writer w = begin(MessageType::SculptRequest);
+            w.u32(message.table);
+            w.u8(message.action);
+            w.u16(message.cell);
+            w.u8(message.radius);
+            w.u8(message.material);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SculptRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::SculptRequest)) return false;
+            message.table = r.u32();
+            message.action = r.u8();
+            message.cell = r.u16();
+            message.radius = r.u8();
+            message.material = r.u8();
+            return finish(r) && message.action <= SculptRequestMessage::Add;
+        }
+        std::vector<uint8_t> encode(const SculptMessage& message) {
+            Writer w = begin(MessageType::Sculpt);
+            w.u32(message.table);
+            w.u8(message.whole ? 1 : 0);
+            const auto& list = message.whole ? message.runs : message.changes;
+            w.u16(static_cast<uint16_t>(std::min<size_t>(list.size(), 65535)));
+            for (size_t i = 0; i < list.size() && i < 65535; i++) {
+                w.u16(list[i].first);
+                w.u8(list[i].second);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SculptMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Sculpt)) return false;
+            message.table = r.u32();
+            const uint8_t whole = r.u8();
+            if (whole > 1) return false;
+            message.whole = whole == 1;
+            const uint16_t count = r.u16();
+            auto& list = message.whole ? message.runs : message.changes;
+            list.clear();
+            for (uint16_t i = 0; i < count; i++) {
+                const uint16_t first = r.u16();
+                const uint8_t second = r.u8();
+                list.push_back({first, second});
+            }
+            return finish(r);
+        }
         bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Seat)) return false;

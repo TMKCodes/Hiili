@@ -1,5 +1,6 @@
 ﻿#include "application.hpp"
 #include "Game/storage.hpp"
+#include "Game/sculpt.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -21,6 +22,7 @@ namespace Tomulo {
     static const char* ShovelModel = "primitive:shovel";
     static const char* PickaxeModel = "primitive:pickaxe";
     static const char* AxeModel = "primitive:axe";
+    static const char* ChiselModel = "primitive:chisel";
     static const char* BucketModel = "primitive:bucket";
     static const char* FullBucketModel = "primitive:bucket_full";
     static const char* DrumstickModel = "primitive:drumstick";
@@ -407,7 +409,8 @@ namespace Tomulo {
             return assets->createModel(name, vertices, indices);
         }
         if (name == HudQuadModel || name == HandModel || name == ShovelModel || name == PickaxeModel || name == AxeModel
-            || name == BucketModel || name == FullBucketModel || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel) {
+            || name == BucketModel || name == FullBucketModel || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel
+            || name == ChiselModel) {
             // Generated meshes are cached by name, so this builds each one once.
             if (name == HudQuadModel) {
                 Tomulo::Primitives::flatQuad(vertices, indices);
@@ -415,6 +418,8 @@ namespace Tomulo {
                 Tomulo::Primitives::hand(vertices, indices);
             } else if (name == AxeModel) {
                 Tomulo::Primitives::axe(vertices, indices);
+            } else if (name == ChiselModel) {
+                Tomulo::Primitives::chisel(vertices, indices);
             } else if (name == ShovelModel) {
                 Tomulo::Primitives::shovel(vertices, indices);
             } else if (name == DrumstickModel) {
@@ -572,6 +577,7 @@ namespace Tomulo {
             updateNetwork(frameSeconds);
             updatePlayerCamera();
             updateInteraction();
+            updateSculpts();
             // Edits from the server, our own digs and slumping all just marked chunks; rebuild them
             // once per frame.
             // Until the ground around you is there (just started, or teleported) meshing gets more time.
@@ -805,6 +811,9 @@ namespace Tomulo {
                             layStarterBar();
                             bagDirty = true;
                         }
+                        if (ensureChisel()) {
+                            bagDirty = true;
+                        }
                     }
                     updateTitle();
                     break;
@@ -834,6 +843,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Door:
                     placed.setDoorOpen(*scene, event.door.door, event.door.open);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Sculpt:
+                    applySculpt(event.sculpt);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::ParcelOffer:
                 case Tomulo::NetClient::WorldEvent::Type::ParcelInvoice:
@@ -1908,6 +1920,14 @@ namespace Tomulo {
         glm::vec3 origin, direction;
         Tomulo::Building::RayHit hit;
         bool aiming = aimRay(origin, direction);
+        if (item.kind == Tomulo::Items::Kind::Chisel) {
+            hideGhost();
+            setHovered(0);
+            if (aiming && net != nullptr) {
+                updateChisel(origin, direction, leftPressed, rightClicked);
+            }
+            return;
+        }
         bool hasHit = aiming && toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, item.kind == Tomulo::Items::Kind::Bucket);
         const Tomulo::Building::Asset* asset = placeableAsset(item);
         // A stack of torches, crates or pillars uses the slot: left click places.
@@ -2310,6 +2330,7 @@ namespace Tomulo {
             case Tomulo::Items::Kind::Pickaxe: model = PickaxeModel; break;
             case Tomulo::Items::Kind::Axe: model = AxeModel; break;
             case Tomulo::Items::Kind::Bucket: model = BucketModel; break;
+            case Tomulo::Items::Kind::Chisel: model = ChiselModel; break;
             default: model = HandModel; break;
         }
         material = ItemsMaterial;
@@ -2442,6 +2463,210 @@ namespace Tomulo {
         return barCells[at].material;
     }
 
+    // ---- Sculpting ----
+    namespace {
+        glm::vec3 sculptColor(uint8_t material) {
+            switch (material) {
+                case Tomulo::Terrain::Soil: return glm::vec3(0.52f, 0.37f, 0.24f);
+                case Tomulo::Terrain::Clay: return glm::vec3(0.78f, 0.47f, 0.30f);
+                case Tomulo::Terrain::Rock: return glm::vec3(0.58f, 0.58f, 0.60f);
+                case Tomulo::Terrain::Sand: return glm::vec3(0.86f, 0.78f, 0.52f);
+                case Tomulo::Terrain::Gravel: return glm::vec3(0.62f, 0.58f, 0.54f);
+                case Tomulo::Terrain::Coal: return glm::vec3(0.16f, 0.16f, 0.18f);
+                case Tomulo::Terrain::IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
+                case Tomulo::Terrain::CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
+                case Tomulo::Terrain::GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
+                case Tomulo::Terrain::Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
+                case Tomulo::Terrain::Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
+            }
+            return glm::vec3(0.8f);
+        }
+        // The faces of the filled cells that are open to air, in block coordinates (metres from the corner), each cell
+        // coloured by its material (on the white cell of the player atlas), a little darker on the sides and below.
+        void sculptMesh(const Tomulo::Sculpt::Block& block, std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices) {
+            vertices.clear();
+            indices.clear();
+            const glm::vec2 white(0.375f, 0.125f);
+            const float s = Tomulo::Sculpt::CellSize;
+            struct Face { int dx, dy, dz; glm::vec3 normal, u, v; float shade; };
+            const Face faces[6] = {
+                {1, 0, 0, {1, 0, 0}, {0, 0, 1}, {0, 1, 0}, 0.85f}, {-1, 0, 0, {-1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0.85f},
+                {0, 1, 0, {0, 1, 0}, {1, 0, 0}, {0, 0, 1}, 1.0f}, {0, -1, 0, {0, -1, 0}, {0, 0, 1}, {1, 0, 0}, 0.6f},
+                {0, 0, 1, {0, 0, 1}, {0, 1, 0}, {1, 0, 0}, 0.92f}, {0, 0, -1, {0, 0, -1}, {1, 0, 0}, {0, 1, 0}, 0.92f},
+            };
+            for (int cell = 0; cell < Tomulo::Sculpt::Cells; cell++) {
+                const uint8_t material = block.cells[static_cast<size_t>(cell)];
+                if (material == 0) {
+                    continue;
+                }
+                int x, y, z;
+                Tomulo::Sculpt::coords(cell, x, y, z);
+                const glm::vec3 color = sculptColor(material);
+                for (const Face& face : faces) {
+                    const int nx = x + face.dx, ny = y + face.dy, nz = z + face.dz;
+                    if (Tomulo::Sculpt::inside(nx, ny, nz) && block.cells[static_cast<size_t>(Tomulo::Sculpt::index(nx, ny, nz))] != 0) {
+                        continue;
+                    }
+                    // The face's corner: on the far side of the cell for a positive normal.
+                    const glm::vec3 base = glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * s
+                        + glm::max(face.normal, glm::vec3(0.0f)) * s;
+                    const glm::vec3 tint = color * face.shade;
+                    const uint32_t first = static_cast<uint32_t>(vertices.size());
+                    vertices.push_back({base, tint, white, face.normal});
+                    vertices.push_back({base + face.u * s, tint, white, face.normal});
+                    vertices.push_back({base + (face.u + face.v) * s, tint, white, face.normal});
+                    vertices.push_back({base + face.v * s, tint, white, face.normal});
+                    for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) {
+                        indices.push_back(first + i);
+                    }
+                }
+            }
+        }
+    }
+
+    void Application::applySculpt(const Net::SculptMessage& message) {
+        SculptView& view = sculpts[message.table];
+        if (message.whole) {
+            Tomulo::Sculpt::fromRuns(message.runs, view.block);
+        } else {
+            std::vector<Tomulo::Sculpt::Change> changes;
+            for (const auto& change : message.changes) {
+                changes.push_back({change.first, change.second});
+            }
+            Tomulo::Sculpt::apply(view.block, changes);
+        }
+        view.dirty = true;
+    }
+
+    void Application::updateSculpts() {
+        Tomulo::Assets* assets = renderer->getAssets();
+        for (auto it = sculpts.begin(); it != sculpts.end();) {
+            SculptView& view = it->second;
+            const Tomulo::Building::PlacedObject* table = placed.find(it->first);
+            if (table == nullptr) {
+                // The table was taken down (or is not here yet: keep the cells, drop the picture).
+                if (view.sceneId != 0) {
+                    scene->removeObject(view.sceneId);
+                    view.sceneId = 0;
+                }
+                if (view.model != nullptr) {
+                    assets->retireModel(view.model);
+                    view.model = nullptr;
+                }
+                view.dirty = true;
+                ++it;
+                continue;
+            }
+            const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(table->asset);
+            Tomulo::Sculpt::Frame frame;
+            if (asset == nullptr || !Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
+                ++it;
+                continue;
+            }
+            if (view.dirty) {
+                view.dirty = false;
+                std::vector<Tomulo::Vertex> vertices;
+                std::vector<uint32_t> indices;
+                sculptMesh(view.block, vertices, indices);
+                if (view.sceneId != 0) {
+                    scene->removeObject(view.sceneId);
+                    view.sceneId = 0;
+                }
+                if (view.model != nullptr) {
+                    assets->retireModel(view.model);
+                    view.model = nullptr;
+                }
+                if (!indices.empty()) {
+                    view.model = assets->createDynamicModel(vertices, indices);
+                    Tomulo::GameObject& object = scene->addObject("sculpt", view.model, assets->loadMaterial(PlayerMaterial));
+                    object.materialName = PlayerMaterial;
+                    object.solid = false;
+                    view.sceneId = object.id;
+                }
+            }
+            if (Tomulo::GameObject* object = view.sceneId != 0 ? scene->findById(view.sceneId) : nullptr) {
+                object->transform = Tomulo::Transform(frame.corner, table->rotation, glm::vec3(1.0f));
+                object->snap();
+            }
+            ++it;
+        }
+    }
+
+    uint8_t Application::chiselMaterial() const {
+        const Tomulo::Terrain::Inventory bag = carried();
+        if (sculptMaterial != 0 && bag.units[sculptMaterial] >= Tomulo::Sculpt::UnitsPerCell) {
+            return sculptMaterial;
+        }
+        uint8_t best = 0;
+        for (uint8_t m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+            if (Tomulo::Sculpt::placeable(m) && bag.units[m] >= Tomulo::Sculpt::UnitsPerCell && (best == 0 || bag.units[m] > bag.units[best])) {
+                best = m;
+            }
+        }
+        return best;
+    }
+
+    void Application::updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool rightClicked) {
+        // The nearest block under the crosshair, of a table within reach.
+        const Tomulo::GameObject* self = ownPlayerObject();
+        uint32_t bestTable = 0;
+        int bestFilled = -1, bestEmpty = -1;
+        float bestDistance = Tomulo::Building::MaxReach;
+        for (const auto& entry : placed.getObjects()) {
+            const Tomulo::Building::PlacedObject& table = entry.second;
+            const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(table.asset);
+            if (asset == nullptr || asset->woodPiece != Tomulo::Terrain::PieceSculptTable || self == nullptr
+                || glm::distance(self->transform.position, table.position) > Tomulo::Sculpt::Reach) {
+                continue;
+            }
+            Tomulo::Sculpt::Frame frame;
+            if (!Tomulo::Sculpt::frameOf(asset->size, table.position, Tomulo::Building::pieceAxes(table.rotation), frame)) {
+                continue;
+            }
+            static const Tomulo::Sculpt::Block emptyBlock;
+            auto found = sculpts.find(entry.first);
+            const Tomulo::Sculpt::Block& block = found != sculpts.end() ? found->second.block : emptyBlock;
+            int filled = -1, empty = -1;
+            float distance = 0.0f;
+            if (Tomulo::Sculpt::raycast(block, frame, origin, direction, bestDistance, filled, empty, distance) && distance < bestDistance) {
+                bestDistance = distance;
+                bestTable = entry.first;
+                bestFilled = filled;
+                bestEmpty = empty;
+            }
+        }
+        const double now = glfwGetTime();
+        const bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT);
+        const bool rightHeld = cameraMode == CameraMode::FirstPerson && cameraController->mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
+        const bool carve = leftPressed || (leftHeld && now >= chiselReadyTime);
+        const bool add = rightClicked || (rightHeld && now >= chiselReadyTime);
+        if (!carve && !add) {
+            return;
+        }
+        if (bestTable == 0) {
+            if (leftPressed || rightClicked) {
+                showMessage("Aim the chisel at the block over a sculpting table within reach: left button carves, right click adds");
+            }
+            return;
+        }
+        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);
+        if (carve && bestFilled >= 0) {
+            net->sendSculpt(bestTable, Net::SculptRequestMessage::Carve, static_cast<uint16_t>(bestFilled), radius, 0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.6f);
+        } else if (add && bestEmpty >= 0) {
+            const uint8_t material = chiselMaterial();
+            if (material == 0) {
+                showMessage("Nothing to add: carry some soil, clay, stone, sand, ... (pick a stack on the hotbar to choose which)");
+                chiselReadyTime = now + 0.5;
+                return;
+            }
+            net->sendSculpt(bestTable, Net::SculptRequestMessage::Add, static_cast<uint16_t>(bestEmpty), radius, material);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.2f, 0.8f);
+        }
+        chiselReadyTime = now + Tomulo::Sculpt::StrokeSeconds;
+    }
+
     const Tomulo::Items::Item& Application::heldItem() const {
         const size_t at = hotbar.getSelectedIndex();
         if (at < barCells.size() && barCells[at].count > 0) {
@@ -2513,6 +2738,40 @@ namespace Tomulo {
         if (id == "axe") return Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe);
         if (id == "crafting_table") return Tomulo::Terrain::TableItem;
         return -1;
+    }
+
+    bool Application::ensureChisel() {
+        for (size_t i = 0; i < hotbar.size(); i++) {
+            if (hotbar.slot(i).kind == Tomulo::Items::Kind::Chisel) {
+                return false;
+            }
+        }
+        for (const BagCell& cell : bagCells) {
+            if (cell.type == 1 && cell.tool == "chisel") {
+                return false;
+            }
+        }
+        // A layout saved before there was a chisel: it goes in the last slot with an empty hand and no stack in it.
+        std::vector<std::string> ids;
+        for (size_t i = 0; i < hotbar.size(); i++) {
+            ids.push_back(hotbar.slot(i).id);
+        }
+        for (size_t i = ids.size(); i-- > 0;) {
+            if (ids[i] == "hand" && (i >= barCells.size() || barCells[i].type == 0)) {
+                ids[i] = "chisel";
+                hotbar.setSlots(ids);
+                return true;
+            }
+        }
+        for (BagCell& cell : bagCells) {
+            if (cell.type == 0) {
+                cell.type = 1;
+                cell.tool = "chisel";
+                cell.count = 1;
+                return true;
+            }
+        }
+        return false;
     }
 
     void Application::loadBag() {
@@ -4628,6 +4887,9 @@ namespace Tomulo {
             double now = glfwGetTime();
             bool blinkOff = now < counterBlinkUntil && std::fmod(now, 0.3) < 0.15;
             selectedMaterial = placingMaterial();
+            if (selectedMaterial != 0 && Tomulo::Sculpt::placeable(selectedMaterial)) {
+                sculptMaterial = selectedMaterial;
+            }
             if (!hudMessage.empty() && now >= hudMessageUntil) {
                 hudMessage.clear();
                 updateTitle();

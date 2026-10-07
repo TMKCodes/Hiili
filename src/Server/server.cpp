@@ -9,6 +9,7 @@
 #include <enet/enet.h>
 
 #include "server.hpp"
+#include "Game/sculpt.hpp"
 #include "Game/storage.hpp"
 #include "Terrain/trees.hpp"
 #include "Game/crafting.hpp"
@@ -344,6 +345,16 @@ namespace {
                         send(peer, Net::encode(door), Net::ReliableChannel, true);
                     }
                 }
+                // The blocks on the sculpting tables, whole.
+                for (const auto& entry : world.getObjects()) {
+                    if (const Sculpt::Block* block = world.getSculpt(entry.second.uid)) {
+                        Net::SculptMessage sculpt;
+                        sculpt.table = entry.first;
+                        sculpt.whole = true;
+                        Sculpt::runs(*block, sculpt.runs);
+                        send(peer, Net::encode(sculpt), Net::ReliableChannel, true);
+                    }
+                }
                 sendTerrainSync(peer);
                 sendTreesSync(peer);
                 // ... and everyone (the newcomer included); addPlayer already told the others.
@@ -557,6 +568,19 @@ namespace {
                     break;
                 }
                 handleDoor(it->second, message);
+                break;
+            }
+            case Net::MessageType::SculptRequest: {
+                Net::SculptRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleSculpt(it->second, message);
                 break;
             }
             case Net::MessageType::Seat: {
@@ -1721,6 +1745,70 @@ namespace {
         broadcast(Net::encode(state), Net::ReliableChannel, true);
     }
 
+    void Server::handleSculpt(Player& player, const Net::SculptRequestMessage& request) {
+        const Building::PlacedObject* table = world.find(request.table);
+        const Building::Asset* asset = table != nullptr ? Building::findAsset(table->asset) : nullptr;
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        Sculpt::Frame frame;
+        // A little more reach than the client allows: the player may have moved on.
+        if (asset == nullptr || asset->woodPiece != Terrain::PieceSculptTable || self == nullptr || request.cell >= Sculpt::Cells
+            || glm::distance(self->transform.position, table->position) > Sculpt::Reach + 2.5f
+            || !Sculpt::frameOf(asset->size, table->position, Building::pieceAxes(table->rotation), frame)) {
+            reject(player, 0, Building::Result::OutOfReach);
+            return;
+        }
+        if (foreignParcel(player, table->position) != nullptr) {
+            reject(player, 0, Building::Result::ParcelProtected);
+            return;
+        }
+        if (player.digTokens < 1.0) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        const Sculpt::Block* stored = world.getSculpt(table->uid);
+        Sculpt::Block block = stored != nullptr ? *stored : Sculpt::Block();
+        const int radius = std::clamp<int>(request.radius, 0, Sculpt::MaxBrush);
+        std::vector<Sculpt::Change> changes;
+        if (request.action == Net::SculptRequestMessage::Carve) {
+            std::array<uint32_t, Terrain::MaterialCount> gained{};
+            Sculpt::carve(block, request.cell, radius, changes, gained);
+            // What is carved goes back to the bag; if it does not fit, nothing is carved.
+            for (int m = 0; m < Terrain::MaterialCount; m++) {
+                if (gained[static_cast<size_t>(m)] > 0 && player.inventory.roomFor(static_cast<uint8_t>(m)) < gained[static_cast<size_t>(m)]) {
+                    reject(player, 0, Building::Result::InventoryFull);
+                    return;
+                }
+            }
+            for (int m = 0; m < Terrain::MaterialCount; m++) {
+                player.inventory.units[static_cast<size_t>(m)] += gained[static_cast<size_t>(m)];
+            }
+        } else {
+            if (!Sculpt::placeable(request.material)) {
+                reject(player, 0, Building::Result::BadRequest);
+                return;
+            }
+            const uint32_t have = player.inventory.units[request.material] / Sculpt::UnitsPerCell;
+            if (have == 0) {
+                reject(player, 0, Building::Result::NothingToPlace);
+                return;
+            }
+            Sculpt::add(block, request.cell, radius, request.material, have, changes);
+            player.inventory.units[request.material] -= static_cast<uint32_t>(changes.size()) * Sculpt::UnitsPerCell;
+        }
+        if (changes.empty()) {
+            return;
+        }
+        world.setSculpt(table->uid, block);
+        sendInventory(player);
+        Net::SculptMessage message;
+        message.table = table->id;
+        for (const Sculpt::Change& change : changes) {
+            message.changes.push_back({change.cell, change.material});
+        }
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+
     void Server::handleSeat(Player& player, const Net::SeatMessage& request) {
         Tomulo::GameObject* self = scene.findById(player.id);
         if (self == nullptr) {
@@ -1951,6 +2039,11 @@ namespace {
         }
         if (foreignParcel(player, object->position) != nullptr) {
             reject(player, request.requestId, Building::Result::ParcelProtected);
+            return;
+        }
+        // A sculpting table with something on it stays: carve it away first (the material goes back to the bag).
+        if (world.getSculpt(object->uid) != nullptr) {
+            reject(player, request.requestId, Building::Result::NotEmpty);
             return;
         }
         // A chest that still holds something stays: nothing in it can be lost (take it out first).

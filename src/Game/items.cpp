@@ -10,6 +10,7 @@ namespace Tomulo {
                 {"pickaxe", "Pickaxe", Kind::Pickaxe, ""},
                 {"axe", "Axe", Kind::Axe, ""},
                 {"bucket", "Bucket", Kind::Bucket, ""},
+                {"chisel", "Chisel", Kind::Chisel, ""},
             };
             return items;
         }
@@ -44,7 +45,8 @@ namespace Tomulo {
         }
 
         std::vector<std::string> Hotbar::defaultLoadout() {
-            return {"hand", "hand", "hand", "hand", "hand", "hand", "hand", "hand", "bucket"};
+            // The chisel in slot 5: the tools the server gives go in 6 to 8 (Application::loadBag).
+            return {"hand", "hand", "hand", "hand", "chisel", "hand", "hand", "hand", "bucket"};
         }
 
         void Hotbar::setSlots(const std::vector<std::string>& itemIds) {
@@ -59,6 +61,7 @@ namespace Tomulo {
             if (slots.empty()) {
                 slots.push_back(find("hand"));
             }
+
             if (selectedIndex >= slots.size()) {
                 selectedIndex = 0;
             }

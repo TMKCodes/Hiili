@@ -759,7 +759,7 @@ namespace Tomulo {
         const char* woodPieceName(int piece) {
             static const char* names[WoodPieceCount] = {
                 "plank", "beam", "wall", "stairs", "fence", "door", "shelf", "stool", "crate", "pillar", "chest",
-                "table", "bench", "bed", "window", "barrel", "lantern"
+                "table", "bench", "bed", "window", "barrel", "lantern", "plinth"
             };
             return piece >= 0 && piece < WoodPieceCount ? names[piece] : "piece";
         }

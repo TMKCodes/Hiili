@@ -457,6 +457,15 @@ namespace Tomulo {
         addBox(vertices, indices, {0.065f, 0.13f, 0.0f}, {0.08f, 0.14f, 0.022f}, MetalUV);
         addBox(vertices, indices, {0.12f, 0.13f, 0.0f}, {0.03f, 0.18f, 0.018f}, MetalUV);
     }
+    void Primitives::chisel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        addBox(vertices, indices, {0.0f, 0.08f, 0.0f}, {0.05f, 0.2f, 0.05f}, WoodUV);
+        addBox(vertices, indices, {0.0f, 0.19f, 0.0f}, {0.058f, 0.025f, 0.058f}, MetalUV);
+        addBox(vertices, indices, {0.0f, -0.035f, 0.0f}, {0.056f, 0.03f, 0.056f}, MetalUV);
+        addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.03f, 0.13f, 0.02f}, MetalUV);
+        addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.05f, 0.02f, 0.012f}, MetalUV);
+    }
     void Primitives::pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -770,6 +779,16 @@ namespace Tomulo {
                     tinted({0.0f, y, 0.0f}, {1.0f, 0.07f, 0.72f}, iron);
                     tinted({0.0f, y, 0.0f}, {0.72f, 0.07f, 1.0f}, iron);
                 }
+                break;
+            case Tomulo::Terrain::PieceSculptTable:
+                // A thick top, four square legs and a shelf low down between them.
+                box({0.0f, 0.42f, 0.0f}, {1.0f, 0.16f, 1.0f});
+                for (float sideX : {-1.0f, 1.0f}) {
+                    for (float sideZ : {-1.0f, 1.0f}) {
+                        box({sideX * 0.43f, -0.08f, sideZ * 0.43f}, {0.1f, 0.84f, 0.1f});
+                    }
+                }
+                box({0.0f, -0.32f, 0.0f}, {0.9f, 0.06f, 0.9f});
                 break;
             case Tomulo::Terrain::PieceLantern:
                 // A wooden base and roof on four corner posts, an iron cap with a ring, and a flame inside (the glass is clear).

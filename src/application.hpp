@@ -120,6 +120,26 @@ namespace Tomulo {
             Tomulo::Transform predicted;
             float predictedVerticalSpeed = 0.0f;
             bool predictedCrouched = false;
+            // Sculpting (Game/sculpt.hpp): the block over each sculpting table, by the table's object id, with the mesh drawn for it.
+            struct SculptView {
+                Tomulo::Sculpt::Block block;
+                uint32_t sceneId = 0;
+                Tomulo::Model* model = nullptr;
+                bool dirty = true;
+            };
+            std::map<uint32_t, SculptView> sculpts;
+            // When the chisel may strike again while a button is held, and what it adds: the last material stack picked on
+            // the hotbar (0: what the bag holds most of).
+            double chiselReadyTime = 0.0;
+            uint8_t sculptMaterial = 0;
+            void applySculpt(const Net::SculptMessage& message);
+            // Builds the meshes of changed blocks and keeps them on their tables; drops the ones whose table is gone.
+            void updateSculpts();
+            // The chisel in the hand: aims at the nearest block within reach and carves (left) or adds (right).
+            void updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool rightClicked);
+            uint8_t chiselMaterial() const;
+            // Puts the chisel on the hotbar (or in the bag) of a layout saved before there was one. True if it did.
+            bool ensureChisel();
             // Our pose when we last looked (Building::SeatPose), to say how to get up when we sit or lie down.
             uint8_t shownPose = 0;
             // While the server holds us on a seat there is nothing to predict: the body is where it says.

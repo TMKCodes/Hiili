@@ -234,6 +234,8 @@ namespace Tomulo {
             void handleDoor(Player& player, const Net::DoorMessage& request);
             // Sits down on (or lies down in) the piece asked for, or gets up (object 0).
             void handleSeat(Player& player, const Net::SeatMessage& request);
+            // The chisel on the block over a sculpting table: carves or adds cells, and tells everyone what changed.
+            void handleSculpt(Player& player, const Net::SculptRequestMessage& request);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.
             void standUp(Player& player, Tomulo::GameObject& body);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);

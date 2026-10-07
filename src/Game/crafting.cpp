@@ -165,6 +165,8 @@ namespace Tomulo {
                 // Staves and an iron hoop.
                 {"barrel", "Barrel", {"WIW", "W W", "WWW"}, {{'W', AnyWood}, {'I', IronIngot}}, {0, 1}, Tomulo::Terrain::PieceBarrel},
                 // A torch behind glass, an iron cap on top and a wooden foot.
+                // A sculpting table: a heavy top on legs; the chisel shapes what is put on it (Game/sculpt.hpp).
+                {"sculpting_table", "Sculpting table", {"WWW", "WWW", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceSculptTable},
                 {"lantern", "Lantern", {" I ", "GTG", " W "}, {{'I', IronIngot}, {'G', Glass}, {'T', Torch}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceLantern},
             };
             return all;

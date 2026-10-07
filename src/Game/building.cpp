@@ -63,6 +63,8 @@ namespace Tomulo {
                 glm::vec3(1.0f, StoreyHeight, 0.16f),
                 glm::vec3(0.7f, 0.9f, 0.7f),
                 glm::vec3(0.3f, 0.45f, 0.3f),
+                // The sculpting table: wide enough round the 1 m block it carries (Sculpt::BlockSize), at working height.
+                glm::vec3(1.4f, 0.9f, 1.4f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -153,6 +155,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceBed:
                 case Tomulo::Terrain::PieceBarrel:
                 case Tomulo::Terrain::PieceLantern:
+                case Tomulo::Terrain::PieceSculptTable:
                     return true;
                 default:
                     return asset.model == TableModel;
@@ -897,6 +900,18 @@ namespace Tomulo {
             auto found = chests.find(uid);
             return found != chests.end() ? found->second : Tomulo::Terrain::Inventory();
         }
+        const Tomulo::Sculpt::Block* PlacedObjects::getSculpt(uint64_t uid) const {
+            auto found = sculpts.find(uid);
+            return found != sculpts.end() ? &found->second : nullptr;
+        }
+        void PlacedObjects::setSculpt(uint64_t uid, const Tomulo::Sculpt::Block& block) {
+            if (block.empty()) {
+                sculpts.erase(uid);
+            } else {
+                sculpts[uid] = block;
+            }
+            dirty = true;
+        }
         void PlacedObjects::setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents) {
             if (contents.slotsUsed() == 0) {
                 chests.erase(uid);
@@ -1184,6 +1199,21 @@ namespace Tomulo {
                     if (!in.fail() && uid != 0 && open == 1) {
                         openDoors.push_back(uid);
                     }
+                } else if (keyword == "sculpt") {
+                    // A sculpting table's block: sculpt <uid> <runs> (Sculpt::encode).
+                    uint64_t uid = 0;
+                    std::string runs;
+                    in >> uid >> runs;
+                    Tomulo::Sculpt::Block block;
+                    if (in.fail() || uid == 0 || !Tomulo::Sculpt::decode(runs, block)) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad sculpt line");
+                        }
+                        continue;
+                    }
+                    if (!block.empty()) {
+                        sculpts[uid] = block;
+                    }
                 } else if (keyword == "chest") {
                     uint64_t uid = 0;
                     int kind = 0;
@@ -1347,6 +1377,9 @@ namespace Tomulo {
                 for (const auto& entry : looks) {
                     file << "look " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)
                          << " " << static_cast<int>(entry.second.shirt) << " " << static_cast<int>(entry.second.trousers) << " " << entry.first << "\n";
+                }
+                for (const auto& entry : sculpts) {
+                    file << "sculpt " << entry.first << " " << Tomulo::Sculpt::encode(entry.second) << "\n";
                 }
                 for (const auto& entry : chests) {
                     const Tomulo::Terrain::Inventory& contents = entry.second;

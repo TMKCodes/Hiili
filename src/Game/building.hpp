@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include "Game/appearance.hpp"
+#include "Game/sculpt.hpp"
 #include "Scene/scene.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -248,6 +249,11 @@ namespace Tomulo {
                 // Opens or closes a door (also its scene object's open flag, for collisions). False if id is no door.
                 bool setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open);
                 void setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents);
+                // The block over each sculpting table (Game/sculpt.hpp), by the table's uid (saved in the world file). An
+                // empty block has no entry; null for none.
+                const Tomulo::Sculpt::Block* getSculpt(uint64_t uid) const;
+                void setSculpt(uint64_t uid, const Tomulo::Sculpt::Block& block);
+                const std::map<uint64_t, Tomulo::Sculpt::Block>& getSculpts() const { return sculpts; }
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
@@ -275,6 +281,7 @@ namespace Tomulo {
                 std::map<uint32_t, PlacedObject> objects;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
                 std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
+                std::map<uint64_t, Tomulo::Sculpt::Block> sculpts;
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;
