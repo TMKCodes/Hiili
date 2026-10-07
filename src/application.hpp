@@ -311,6 +311,11 @@ namespace Tomulo {
             float fightRunLeft = 0.0f;
             float fightSlack = 0.0f;
             double fishLastTime = 0.0;
+            // The reel turning (radians, while the button is held in the fight), and the fight's gauges on the HUD.
+            float reelPhase = 0.0f;
+            bool fightReeling = false;
+            std::vector<uint32_t> meterIds;
+            void updateFishMeters(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float slotSize);
             double nibbleAt = 1.0e18;
             uint32_t fishRandom = 1;
             float fishUnit();

@@ -547,6 +547,18 @@ namespace Tomulo {
                 return assets->createModel(name, vertices, indices);
             }
         }
+        static const std::string HudColorPrefix = "primitive:hudcolor_";
+        if (name.rfind(HudColorPrefix, 0) == 0) {
+            // A flat unlit quad of one colour (hex RRGGBB) on the white cell of the player atlas: HUD gauges.
+            const uint32_t hex = static_cast<uint32_t>(std::strtoul(name.c_str() + HudColorPrefix.size(), nullptr, 16));
+            const glm::vec3 colour(static_cast<float>((hex >> 16) & 0xFF) / 255.0f, static_cast<float>((hex >> 8) & 0xFF) / 255.0f, static_cast<float>(hex & 0xFF) / 255.0f);
+            Tomulo::Primitives::flatQuad(vertices, indices);
+            for (Tomulo::Vertex& vertex : vertices) {
+                vertex.color = colour;
+                vertex.texCoord = glm::vec2(0.375f, 0.125f);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == FishingRodModel || name == BobberModel || name == FishingLineModel || name.rfind(FishModelPrefix, 0) == 0) {
             if (name == FishingRodModel) {
                 Tomulo::Primitives::fishingRod(vertices, indices);
@@ -5510,6 +5522,7 @@ namespace Tomulo {
                 vitals += std::string(vitals.empty() ? "" : "   ") + "HEALTH " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%";
             }
             layoutLine(vitalsGlyphIds, vitals, bagHeight + glyphHeight * 2.6f);
+            updateFishMeters(center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, slotSize);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
         {
@@ -6281,7 +6294,9 @@ namespace Tomulo {
             const glm::vec3 y = glm::normalize(glm::vec3(0.8f, 0.55f, -0.32f));
             const glm::vec3 back = glm::vec3(-1.0f, 0.0f, 0.0f);
             const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
-            itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
+            // Fighting a fish: raised as the line tightens, rocking gently while the reel turns.
+            const float lift = fishState == 4 ? 18.0f * std::min(fightTension, 1.0f) + (fightReeling ? 2.5f * std::sin(reelPhase) : 0.0f) : 0.0f;
+            itemTurn = rotation(lift, glm::vec3(0.0f, 0.0f, 1.0f)) * turn * glm::mat3(glm::cross(y, z), y, z);
             itemCenter = hand + itemTurn * (-glm::vec3(0.0f, -0.07f, 0.0f) * scale);
             // The hand is drawn over the scene from the eye: the line starts where the tip shows.
             rodTip = camera->getPosition() + view * (itemCenter + itemTurn * (glm::vec3(0.0f, 0.42f, 0.0f) * scale));
@@ -6305,6 +6320,80 @@ namespace Tomulo {
             item->transform = Tomulo::Transform(view * itemCenter, eulerYXZ(view * itemTurn), size);
             item->snap();
             item->visible = true;
+        }
+    }
+
+    void Application::updateFishMeters(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float slotSize) {
+        // The fight's gauges over the message line. The line: a dark frame with green, yellow and red zones and a white
+        // needle at the tension (red and shaking while the fish runs). Under it the reeling: the share of the way the fish
+        // has come, filling blue, with a fish-coloured tip.
+        struct Piece {
+            const char* colour;
+            glm::vec2 middle;
+            glm::vec2 size;
+            float layer;
+        };
+        std::vector<Piece> pieces;
+        const bool show = fishState == 4 && !inventoryOpen && !tradeOpen && !menuOpen;
+        const float width = slotSize * 4.2f;
+        const float height = slotSize * 0.22f;
+        const float tension = std::clamp(fightTension, 0.0f, 1.0f);
+        const float progress = std::clamp(fightProgress, 0.0f, 1.0f);
+        const float lineY = height * 1.5f;
+        const float reelY = 0.0f;
+        if (show) {
+            const double now = glfwGetTime();
+            // Frames.
+            pieces.push_back({"14161c", {0.0f, lineY}, {width + height * 0.4f, height * 1.4f}, 0.0f});
+            pieces.push_back({"14161c", {0.0f, reelY}, {width + height * 0.4f, height * 1.0f}, 0.0f});
+            // Zones of the line: safe, careful, about to snap.
+            const float zones[4] = {0.0f, 0.6f, 0.85f, 1.0f};
+            const char* zoneColours[3] = {"2f8a3e", "c9a227", "b8322a"};
+            for (int i = 0; i < 3; i++) {
+                const float a = zones[i], b = zones[i + 1];
+                pieces.push_back({zoneColours[i], {-width * 0.5f + width * (a + b) * 0.5f, lineY}, {width * (b - a), height}, 1.0f});
+            }
+            // The slack end: dimmer, where the fish shakes the hook.
+            pieces.push_back({"3a5068", {-width * 0.5f + width * Tomulo::Fishing::SlackTension * 1.5f, lineY}, {width * Tomulo::Fishing::SlackTension * 3.0f, height}, 2.0f});
+            // The needle.
+            const float shake = fightRun ? 0.006f * width * std::sin(static_cast<float>(now) * 60.0f) : 0.0f;
+            const char* needle = fightRun ? (std::fmod(now, 0.3) < 0.15 ? "ff4a3a" : "ffffff") : "ffffff";
+            pieces.push_back({needle, {-width * 0.5f + width * tension + shake, lineY}, {height * 0.28f, height * 1.7f}, 3.0f});
+            // The reeling.
+            pieces.push_back({"24324a", {0.0f, reelY}, {width, height * 0.6f}, 1.0f});
+            if (progress > 0.0f) {
+                pieces.push_back({"3d8fd8", {-width * 0.5f + width * progress * 0.5f, reelY}, {width * progress, height * 0.6f}, 2.0f});
+            }
+            pieces.push_back({"e8c060", {-width * 0.5f + width * progress, reelY}, {height * 0.5f, height * 0.9f}, 3.0f});
+        }
+        while (meterIds.size() < 12) {
+            Tomulo::GameObject& added = scene->addObject("hud:fish meter", nullptr, nullptr);
+            added.materialName = PlayerMaterial;
+            added.material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+            added.solid = false;
+            added.visible = false;
+            meterIds.push_back(added.id);
+        }
+        const glm::mat3 facing(right, up, -front);
+        for (size_t i = 0; i < meterIds.size(); i++) {
+            Tomulo::GameObject* object = scene->findById(meterIds[i]);
+            if (object == nullptr) {
+                continue;
+            }
+            object->visible = i < pieces.size();
+            if (!object->visible) {
+                continue;
+            }
+            const Piece& piece = pieces[i];
+            const std::string model = std::string("primitive:hudcolor_") + piece.colour;
+            if (object->modelName != model) {
+                object->modelName = model;
+                object->model = resolveModel(model);
+            }
+            // Later layers a little nearer the eye, so they cover the ones under them.
+            const glm::vec3 at = center + right * piece.middle.x + up * piece.middle.y - front * (0.0005f * piece.layer);
+            object->transform = Tomulo::Transform(at, eulerYXZ(facing), glm::vec3(piece.size.x, piece.size.y, 1.0f));
+            object->snap();
         }
     }
 
@@ -6501,12 +6590,11 @@ namespace Tomulo {
                 }
             }
             const float pull = fight.strength * (fightRun ? 1.0f : 0.25f);
+            fightReeling = reeling;
             if (reeling) {
                 fightTension += (0.25f + 0.9f * pull) * deltaTime;
                 fightProgress += deltaTime / fight.reelSeconds * (fightRun ? 0.35f : 1.0f);
-                if (swingAge > 0.3) {
-                    swingAge = 0.2;
-                }
+                reelPhase += deltaTime * 4.0f;
             } else {
                 fightTension -= std::max(0.12f, 0.55f - 0.3f * pull) * deltaTime;
                 fightProgress -= Tomulo::Fishing::LineTaken * pull * deltaTime;
@@ -6526,24 +6614,9 @@ namespace Tomulo {
                 fishState = 5;
                 showMessage("Landing it...", 1.0);
             } else {
-                // The gauges, in the message line (kept off the log and the title: it changes every frame).
-                auto bar = [](float value, char full) {
-                    std::string text = "[";
-                    const int filled = static_cast<int>(std::round(std::clamp(value, 0.0f, 1.0f) * 12.0f));
-                    for (int i = 0; i < 12; i++) {
-                        text += i < filled ? full : '-';
-                    }
-                    return text + "]";
-                };
-                std::string line = "LINE " + bar(fightTension, '|') + "  REELED " + bar(fightProgress, '#');
-                if (fightRun) {
-                    line += "  IT RUNS! EASE OFF";
-                } else if (fightTension > 0.8f) {
-                    line += "  TOO TIGHT!";
-                } else if (fightTension < 0.15f) {
-                    line += "  SLACK! REEL!";
-                }
-                hudMessage = line;
+                // The gauges are drawn by updateFishMeters; the message line says what to do (kept off the log and the
+                // title: it changes often).
+                hudMessage = fightRun ? "IT RUNS! EASE OFF!" : fightTension > 0.8f ? "TOO TIGHT!" : fightTension < 0.15f ? "SLACK! REEL IN!" : "HOLD TO REEL, LET GO TO EASE THE LINE";
                 hudMessageUntil = now + 0.3;
             }
         }
@@ -6687,7 +6760,10 @@ namespace Tomulo {
             // forward and up, flicked forward when cast.
             float rest = bucket ? 0.0f : pickaxe ? -55.0f : chisel ? 160.0f : rod ? -50.0f : 30.0f;
             float angle = rest;
-            if (rod && swingAge < 0.4) {
+            if (rod && fishState == 4) {
+                // Fighting a fish: the rod rises as the line tightens, rocking gently while the reel turns.
+                angle = rest + 30.0f * std::min(fightTension, 1.0f) + (fightReeling ? 3.0f * std::sin(reelPhase) : 0.0f);
+            } else if (rod && swingAge < 0.4) {
                 const float t = static_cast<float>(swingAge / 0.4);
                 angle = t < 0.35f ? glm::mix(rest, 15.0f, t / 0.35f) : glm::mix(15.0f, rest - 10.0f, std::min(1.0f, (t - 0.35f) / 0.3f));
             } else if (swingAge < 0.35 && !chisel && !rod) {

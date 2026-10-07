@@ -37,9 +37,9 @@ namespace Tomulo {
                 {Common, 16.0f, 0.0f, 1.0f, 1.0f, {0.75f, 0.3f, 3.5f}},      // bream
                 {Uncommon, 6.0f, 0.4f, 1.0f, 2.5f, {0.9f, 0.6f, 4.0f}},      // trout
                 {Uncommon, 2.0f, 0.0f, 4.0f, 1.0f, {0.8f, 0.7f, 4.5f}},      // eel
-                {Rare, 0.7f, 1.0f, 3.0f, 1.0f, {1.3f, 0.5f, 7.0f}},          // catfish
+                {Rare, 0.7f, 1.0f, 3.0f, 1.0f, {1.25f, 0.5f, 5.0f}},         // catfish
                 {Rare, 0.8f, 0.0f, 1.0f, 1.0f, {0.9f, 0.45f, 4.5f}},         // golden carp
-                {Legendary, 0.25f, 1.5f, 1.0f, 1.0f, {1.4f, 0.6f, 8.0f}},    // sturgeon
+                {Legendary, 0.25f, 1.5f, 1.0f, 1.0f, {1.35f, 0.55f, 5.5f}},  // sturgeon
                 {Junk, 5.0f, 0.0f, 1.0f, 1.0f, {0.2f, 0.0f, 1.6f}},          // old boot
                 {Rare, 0.6f, 0.0f, 1.0f, 1.0f, {0.3f, 0.0f, 2.0f}},          // pearl
             };
