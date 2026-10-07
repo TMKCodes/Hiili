@@ -12,6 +12,8 @@ namespace Tomulo {
             const uint8_t CopperIngot = Tomulo::Terrain::lootItem(7);
             const uint8_t GoldIngot = Tomulo::Terrain::lootItem(8);
             const uint8_t Torch = Tomulo::Terrain::lootItem(9);
+            const uint8_t Feather = Tomulo::Terrain::lootItem(1);
+            const uint8_t Leather = Tomulo::Terrain::lootItem(3);
 
             bool isWood(uint8_t kind) {
                 return kind >= Tomulo::Terrain::MaterialCount && kind < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds;
@@ -153,6 +155,17 @@ namespace Tomulo {
                 {"pillar", "Pillar", {"W", "W", "W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PiecePillar},
                 // A storage chest: a ring of eight pieces of one wood around an empty middle. E opens it.
                 {"chest", "Chest", {"WWW", "W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceChest},
+                // Furniture and fittings. Some take more than wood (what animals drop, glass, iron), still of one wood.
+                {"table", "Table", {"WWW", "W W", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceTable},
+                {"bench", "Bench", {"WWW", " W "}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBench},
+                // A feather pillow and a leather cover on a wooden frame.
+                {"bed", "Bed", {"FLL", "WWW"}, {{'F', Feather}, {'L', Leather}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBed},
+                // A pane of glass in a ring of wood: two windows.
+                {"window", "Window", {"WWW", "WGW", "WWW"}, {{'W', AnyWood}, {'G', Glass}}, {0, 2}, Tomulo::Terrain::PieceWindow},
+                // Staves and an iron hoop.
+                {"barrel", "Barrel", {"WIW", "W W", "WWW"}, {{'W', AnyWood}, {'I', IronIngot}}, {0, 1}, Tomulo::Terrain::PieceBarrel},
+                // A torch behind glass, an iron cap on top and a wooden foot.
+                {"lantern", "Lantern", {" I ", "GTG", " W "}, {{'I', IronIngot}, {'G', Glass}, {'T', Torch}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceLantern},
             };
             return all;
         }

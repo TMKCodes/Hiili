@@ -18,6 +18,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Voxel terrain you can dig: shovel and pickaxe, soil / clay / rock, carried material counted in liters (conserved), loose soil slumps to its angle of repose; synced by the server and saved.
 10.2026 Sound: procedural effects for digging, footsteps, water and rain (M mutes). No audio files.
 10.2026 Chickens: the first animal. They wander near the players (server side), die to any tool or the fist, and drop raw chicken and feathers that F loots into the bag.
+10.2026 More to craft: a table, a bench, a bed (feathers and leather), windows (glass), a barrel (iron) and a lantern that gives light (glass, iron and a torch), in every wood.
 
 # Building
 
@@ -233,9 +234,28 @@ is carried like what animals drop and is saved with the player.
 | 1 copper ingot | copper ore x3 / (empty) coal (empty) |
 | 1 gold ingot | gold ore x3 / (empty) coal (empty) |
 | 4 torches | coal / wood (any kind) |
-| 1 crate | wood wood / wood wood (any kind) |
-| 1 pillar | wood / wood / wood (any kind) |
-| 1 storage chest | wood wood wood / wood (empty) wood / wood wood wood (one kind) |
+| 4 planks | wood wood wood |
+| 4 beams | wood / wood |
+| 3 walls | wood x3 / wood x3 / wood x3 |
+| 2 stairs | (empty) (empty) wood / (empty) wood wood / wood wood wood |
+| 2 fences | wood (empty) wood / wood (empty) wood |
+| 1 door | wood wood / wood wood / wood wood |
+| 1 shelf | wood wood wood / wood (empty) wood |
+| 1 stool | (empty) wood (empty) / wood wood wood |
+| 1 crate | wood wood / wood wood |
+| 1 pillar | wood / wood / wood |
+| 1 storage chest | wood wood wood / wood (empty) wood / wood wood wood |
+| 1 table | wood wood wood / wood (empty) wood / wood (empty) wood |
+| 1 bench | wood wood wood / (empty) wood (empty) |
+| 1 bed | feather leather leather / wood wood wood |
+| 2 windows | wood wood wood / wood glass wood / wood wood wood |
+| 1 barrel | wood iron ingot wood / wood (empty) wood / wood wood wood |
+| 1 lantern | (empty) iron ingot (empty) / glass torch glass / (empty) wood (empty) |
+
+Everything from planks down is a building piece of one kind of wood: oak wood makes oak planks, and a mix of woods
+makes nothing. The table, bench, bed, barrel and lantern are furniture. A window is as big as a wall and stands in a
+row of walls (its glass is clear, but you can't walk through it). A lantern gives light like a torch and stands on
+anything: the ground, a table, a shelf.
 
 A storage chest is placed like the other pieces. E opens it next to your inventory: click a chest stack to take
 it (right click: half), click the chest with a stack on the mouse to store it (right click: one), shift + click a
@@ -243,8 +263,10 @@ bag stack to store all of it. It holds 24 stacks; anything but the crafting tabl
 contents (in the world file), checks every move (the chest must be open and within 4 m, the items must be there and
 fit) and shows the change to everyone who has the chest open. Taking a chest down needs it empty.
 
-Recipes are in `src/Game/crafting.cpp` (shared with the server); a new product is another loot kind in
-`src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp` (crates and pillars use their own textures).
+Recipes are in `src/Game/crafting.cpp` (shared with the server). A new material product is another loot kind in
+`src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp`. A new wooden piece is another
+`Terrain::WoodPiece` (added at the end, so saved item kinds stay put) with a size in `Building::palette()` and a mesh
+in `Primitives::woodForm`.
 
 # Assets
 

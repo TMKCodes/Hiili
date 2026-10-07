@@ -514,7 +514,9 @@ namespace Tomulo {
     // A box whose every face shows the wood picture, repeating about once per unit of the mesh.
     // uvScale stretches the picture's repeat along the mesh axes (a tall piece scaled up more along one axis keeps
     // the same grain size).
-    static void addWoodBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec3 uvScale = glm::vec3(1.0f)) {
+    // tint multiplies the wood's picture: cloth, leather and iron are the grain tinted. Red in (1.42, 1.5) is a flame (shader.frag).
+    static void addWoodBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec3 uvScale = glm::vec3(1.0f),
+                           glm::vec3 tint = glm::vec3(1.0f)) {
         struct Face { glm::vec3 normal, right, up; };
         const Face faces[6] = {
             {{ 1, 0, 0}, { 0, 0, -1}, {0, 1, 0}},
@@ -525,7 +527,6 @@ namespace Tomulo {
             {{ 0,-1, 0}, { 1, 0,  0}, {0, 0,  1}},
         };
         const glm::vec3 half = size * 0.5f;
-        const glm::vec3 tint(1.0f);
         for (int f = 0; f < 6; f++) {
             const Face& face = faces[f];
             const glm::vec3 n = face.normal * glm::dot(glm::abs(face.normal), half);
@@ -613,6 +614,10 @@ namespace Tomulo {
         auto box = [&](glm::vec3 center, glm::vec3 size) {
             addWoodBox(vertices, indices, center, size);
         };
+        auto tinted = [&](glm::vec3 center, glm::vec3 size, glm::vec3 tint) {
+            addWoodBox(vertices, indices, center, size, glm::vec3(1.0f), tint);
+        };
+        const glm::vec3 iron(0.42f, 0.43f, 0.46f);
         switch (form) {
             case Tomulo::Terrain::PiecePlank:
                 for (int i = 0; i < 3; i++) {
@@ -702,6 +707,85 @@ namespace Tomulo {
                 box({0.0f, -0.42f, 0.0f}, {0.95f, 0.16f, 0.95f});
                 box({0.0f, 0.42f, 0.0f}, {0.85f, 0.16f, 0.85f});
                 box({0.0f, 0.0f, 0.0f}, {0.42f, 0.7f, 0.42f});
+                break;
+            case Tomulo::Terrain::PieceTable:
+                // A top on four legs, with a rail under the top all round.
+                box({0.0f, 0.45f, 0.0f}, {1.0f, 0.1f, 1.0f});
+                for (float sideX : {-1.0f, 1.0f}) {
+                    for (float sideZ : {-1.0f, 1.0f}) {
+                        box({sideX * 0.44f, -0.05f, sideZ * 0.42f}, {0.07f, 0.9f, 0.1f});
+                    }
+                    box({sideX * 0.44f, 0.33f, 0.0f}, {0.04f, 0.14f, 0.74f});
+                }
+                for (float sideZ : {-1.0f, 1.0f}) {
+                    box({0.0f, 0.33f, sideZ * 0.42f}, {0.82f, 0.14f, 0.06f});
+                }
+                break;
+            case Tomulo::Terrain::PieceBench:
+                // A thick seat on two trestle ends joined by a stretcher.
+                box({0.0f, 0.39f, 0.0f}, {1.0f, 0.22f, 1.0f});
+                for (float side : {-1.0f, 1.0f}) {
+                    box({side * 0.38f, -0.11f, 0.0f}, {0.06f, 0.78f, 0.8f});
+                    box({side * 0.38f, -0.46f, 0.0f}, {0.1f, 0.08f, 1.0f});
+                }
+                box({0.0f, -0.1f, 0.0f}, {0.76f, 0.12f, 0.25f});
+                break;
+            case Tomulo::Terrain::PieceBed:
+                // A wooden frame (a tall headboard at -z, a low footboard), a mattress, a leather cover and a feather pillow.
+                box({0.0f, 0.0f, -0.48f}, {1.0f, 1.0f, 0.04f});
+                box({0.0f, -0.2f, 0.48f}, {1.0f, 0.6f, 0.04f});
+                for (float side : {-1.0f, 1.0f}) {
+                    box({side * 0.46f, -0.14f, 0.0f}, {0.08f, 0.36f, 0.92f});
+                }
+                box({0.0f, -0.2f, 0.0f}, {0.84f, 0.1f, 0.92f});
+                tinted({0.0f, 0.02f, 0.0f}, {0.86f, 0.34f, 0.9f}, glm::vec3(0.95f, 0.93f, 0.88f));
+                tinted({0.0f, 0.04f, 0.15f}, {0.9f, 0.32f, 0.6f}, glm::vec3(0.72f, 0.45f, 0.27f));
+                tinted({0.0f, 0.24f, -0.35f}, {0.66f, 0.12f, 0.16f}, glm::vec3(1.0f, 1.0f, 0.98f));
+                break;
+            case Tomulo::Terrain::PieceWindow: {
+                // Wall-sized (Building::StoreyHeight): boards under a sill at 0.9 m and over the opening from 2.5 m, posts at the
+                // sides, and a cross of glazing bars in the opening. The glass is clear, so it is not drawn; the box still stops you.
+                const glm::vec3 uv(1.0f, Tomulo::Building::StoreyHeight / 2.0f, 1.0f);
+                const float sill = -0.5f + 0.9f / Tomulo::Building::StoreyHeight;
+                const float lintel = -0.5f + 2.5f / Tomulo::Building::StoreyHeight;
+                for (float side : {-1.0f, 1.0f}) {
+                    addWoodBox(vertices, indices, {side * 0.44f, 0.0f, 0.0f}, {0.12f, 1.0f, 1.0f}, uv);
+                }
+                addWoodBox(vertices, indices, {0.0f, (sill - 0.5f) * 0.5f, 0.0f}, {0.76f, sill + 0.5f, 0.85f}, uv);
+                addWoodBox(vertices, indices, {0.0f, (lintel + 0.5f) * 0.5f, 0.0f}, {0.76f, 0.5f - lintel, 0.85f}, uv);
+                addWoodBox(vertices, indices, {0.0f, sill + 0.006f, 0.15f}, {0.86f, 0.012f, 1.3f}, uv);
+                addWoodBox(vertices, indices, {0.0f, lintel - 0.006f, 0.0f}, {0.8f, 0.012f, 1.0f}, uv);
+                addWoodBox(vertices, indices, {0.0f, (sill + lintel) * 0.5f, 0.0f}, {0.05f, lintel - sill, 0.3f}, uv);
+                addWoodBox(vertices, indices, {0.0f, (sill + lintel) * 0.5f, 0.0f}, {0.76f, 0.012f, 0.3f}, uv);
+                break;
+            }
+            case Tomulo::Terrain::PieceBarrel:
+                // Staves bulging in the middle (three boxes crossed make it round), a lid, and two iron hoops.
+                box({0.0f, 0.0f, 0.0f}, {0.86f, 1.0f, 0.86f});
+                box({0.0f, 0.0f, 0.0f}, {1.0f, 0.8f, 0.68f});
+                box({0.0f, 0.0f, 0.0f}, {0.68f, 0.8f, 1.0f});
+                box({0.0f, 0.49f, 0.0f}, {0.74f, 0.03f, 0.74f});
+                for (float y : {-0.3f, 0.3f}) {
+                    tinted({0.0f, y, 0.0f}, {0.9f, 0.07f, 0.9f}, iron);
+                    tinted({0.0f, y, 0.0f}, {1.0f, 0.07f, 0.72f}, iron);
+                    tinted({0.0f, y, 0.0f}, {0.72f, 0.07f, 1.0f}, iron);
+                }
+                break;
+            case Tomulo::Terrain::PieceLantern:
+                // A wooden base and roof on four corner posts, an iron cap with a ring, and a flame inside (the glass is clear).
+                box({0.0f, -0.44f, 0.0f}, {1.0f, 0.12f, 1.0f});
+                box({0.0f, 0.32f, 0.0f}, {1.0f, 0.1f, 1.0f});
+                for (float sideX : {-1.0f, 1.0f}) {
+                    for (float sideZ : {-1.0f, 1.0f}) {
+                        box({sideX * 0.43f, -0.06f, sideZ * 0.43f}, {0.14f, 0.66f, 0.14f});
+                    }
+                }
+                tinted({0.0f, 0.41f, 0.0f}, {0.56f, 0.08f, 0.56f}, iron);
+                tinted({0.0f, 0.475f, 0.0f}, {0.34f, 0.05f, 0.1f}, iron);
+                tinted({0.0f, -0.31f, 0.0f}, {0.22f, 0.14f, 0.22f}, glm::vec3(0.16f, 0.15f, 0.15f));
+                tinted({0.0f, -0.17f, 0.0f}, {0.24f, 0.16f, 0.24f}, glm::vec3(1.46f, 0.55f, 0.12f));
+                tinted({0.0f, -0.04f, 0.0f}, {0.16f, 0.14f, 0.16f}, glm::vec3(1.46f, 0.78f, 0.20f));
+                tinted({0.0f, 0.06f, 0.0f}, {0.08f, 0.1f, 0.08f}, glm::vec3(1.46f, 0.95f, 0.60f));
                 break;
             default:
                 box({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f});

@@ -167,8 +167,8 @@ namespace Tomulo {
         bool isDoorModel(const std::string& model);
         // The scene model of a stair piece ("primitive:wood_stairs"): players collide with its steps (World::stairBoxes).
         bool isStairsModel(const std::string& model);
-        // Furniture (the crafting table, a chest, a shelf, a stool): the build assist does not line other pieces up with
-        // it, so a floor goes on along its planks and walls, under or beside the furniture.
+        // Furniture (the crafting table, a chest, a shelf, a stool, a table, a bench, a bed, a barrel, a lantern): the build
+        // assist does not line other pieces up with it, so a floor goes on along its planks and walls, under or beside it.
         bool isFurniture(const Asset& asset);
 
         // The editable part of the world: objects players placed, on top of the static world from
@@ -310,7 +310,7 @@ namespace Tomulo {
         // - A flat piece aimed at such a box's top face, or in the air just above its top edge (TopAirReach), rests on
         //   the top, lined up with the box's edges; across a box thinner than itself (a wall) it lies with its far edge
         //   flush with the far face, reaching over toward the player: the first board of a floor over the wall.
-        // - A wall, door or fence aimed at the top of a piece next to (within 0.5 m) the top of a wall or door at the same
+        // - A wall, door, window or fence aimed at the top of a piece next to (within 0.5 m) the top of a wall, door or window at the same
         //   height goes on that wall, right above it: the next storey over a ceiling between the walls.
         // - Stairs make flights: aiming at a stair's steps or back, or the ray passing through the spot one rise up and one
         //   run on from a placed stair before it hits anything (the air over its top front, even with a wall behind), puts

@@ -54,6 +54,15 @@ namespace Tomulo {
                 glm::vec3(0.45f, 2.6f, 0.45f),
                 // The chest: as wide as a crate, a little lower and shallower.
                 glm::vec3(1.0f, 0.8f, 0.7f),
+                // Table and bench: a table at sitting height, a bench as long and half as high.
+                glm::vec3(1.5f, 0.78f, 1.0f),
+                glm::vec3(1.5f, 0.45f, 0.4f),
+                // The bed: one wide and two long.
+                glm::vec3(1.0f, 0.55f, 2.0f),
+                // The window is as big as a wall, so it stands in a row of walls with a flat top.
+                glm::vec3(1.0f, StoreyHeight, 0.16f),
+                glm::vec3(0.7f, 0.9f, 0.7f),
+                glm::vec3(0.3f, 0.45f, 0.3f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -65,6 +74,13 @@ namespace Tomulo {
                     asset.size = shapeSize[piece];
                     asset.woodPiece = piece;
                     asset.wood = wood;
+                    if (piece == Tomulo::Terrain::PieceLantern) {
+                        // A torch behind glass: as far and as warm as a torch, from the middle of the lantern.
+                        asset.light = true;
+                        asset.lightRadius = 12.0f;
+                        asset.lightColor = glm::vec3(1.15f, 0.62f, 0.24f);
+                        asset.lightOffset = glm::vec3(0.0f, -0.04f, 0.0f);
+                    }
                     assets.push_back(asset);
                 }
             }
@@ -128,8 +144,19 @@ namespace Tomulo {
             return asset != nullptr && asset->woodPiece == Tomulo::Terrain::PieceDoor;
         }
         bool isFurniture(const Asset& asset) {
-            return asset.model == TableModel || asset.woodPiece == Tomulo::Terrain::PieceChest || asset.woodPiece == Tomulo::Terrain::PieceShelf
-                   || asset.woodPiece == Tomulo::Terrain::PieceStool;
+            switch (asset.woodPiece) {
+                case Tomulo::Terrain::PieceChest:
+                case Tomulo::Terrain::PieceShelf:
+                case Tomulo::Terrain::PieceStool:
+                case Tomulo::Terrain::PieceTable:
+                case Tomulo::Terrain::PieceBench:
+                case Tomulo::Terrain::PieceBed:
+                case Tomulo::Terrain::PieceBarrel:
+                case Tomulo::Terrain::PieceLantern:
+                    return true;
+                default:
+                    return asset.model == TableModel;
+            }
         }
         bool isStairsModel(const std::string& model) {
             return model == std::string("primitive:wood_") + Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceStairs);
@@ -1691,12 +1718,12 @@ namespace Tomulo {
             rotation = turned;
             return true;
         }
-        // A wall, door or fence aimed at the top of a flat piece (a ceiling plank) right beside the top of a wall: it goes
+        // A wall, door, window or fence aimed at the top of a flat piece (a ceiling plank) right beside the top of a wall: it goes
         // on that wall's top, right above it, so the walls of the next storey stand over the ones below.
         static bool aboveWallSpot(const PlacedObjects& world, const Asset& asset, const RayHit& hit, const glm::vec3& playerTurn, const glm::vec3* previous,
                                   glm::vec3& rotation, glm::vec3& position) {
             const int piece = asset.woodPiece;
-            if (piece != Tomulo::Terrain::PieceWall && piece != Tomulo::Terrain::PieceDoor && piece != Tomulo::Terrain::PieceFence) {
+            if (piece != Tomulo::Terrain::PieceWall && piece != Tomulo::Terrain::PieceDoor && piece != Tomulo::Terrain::PieceWindow && piece != Tomulo::Terrain::PieceFence) {
                 return false;
             }
             const PlacedObject* best = nullptr;
@@ -1704,7 +1731,8 @@ namespace Tomulo {
             for (const auto& entry : world.getObjects()) {
                 const PlacedObject& below = entry.second;
                 const Asset* belowAsset = findAsset(below.asset);
-                if (belowAsset == nullptr || (belowAsset->woodPiece != Tomulo::Terrain::PieceWall && belowAsset->woodPiece != Tomulo::Terrain::PieceDoor)) {
+                if (belowAsset == nullptr || (belowAsset->woodPiece != Tomulo::Terrain::PieceWall && belowAsset->woodPiece != Tomulo::Terrain::PieceDoor
+                                              && belowAsset->woodPiece != Tomulo::Terrain::PieceWindow)) {
                     continue;
                 }
                 const glm::mat3 axes = cleanAxes(below.rotation);

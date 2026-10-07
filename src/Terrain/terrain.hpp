@@ -181,9 +181,20 @@ namespace Tomulo {
             PieceCrate = 8,
             PiecePillar = 9,
             // A storage chest: placed like the rest, and E opens it (Game/storage.hpp). The server keeps what is in it.
-            PieceChest = 10
+            PieceChest = 10,
+            // Furniture and fittings, added after the chest so the item kinds of the older pieces stay where saves expect them.
+            PieceTable = 11,
+            PieceBench = 12,
+            // A bed: a wooden frame with a leather cover and a feather pillow.
+            PieceBed = 13,
+            // A window: wall-sized like the wall and the door, a frame with clear glass that stands in a row of walls.
+            PieceWindow = 14,
+            // A barrel of staves held by iron hoops.
+            PieceBarrel = 15,
+            // A lantern: a torch behind glass in a small wooden frame. It gives light like a torch, but stands on anything.
+            PieceLantern = 16
         };
-        constexpr int WoodPieceCount = 11;
+        constexpr int WoodPieceCount = 17;
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
         // The first tools: a shovel, a pickaxe and an axe. They are items (a count in the bag) and they can be traded.
