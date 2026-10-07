@@ -298,6 +298,25 @@ namespace Tomulo {
             float handWalk = 0.0f;
             double handBobPhase = 0.0;
             uint32_t markerId = 0;
+            // Fishing (Game/fishing.hpp): 0 nothing out, 1 cast (the float flies, the server has not answered yet), 2 the
+            // float lies on the water (a fish bites at fishBiteAt, glfwGetTime seconds).
+            int fishState = 0;
+            glm::vec3 fishBobber = glm::vec3(0.0f);
+            glm::vec3 fishFrom = glm::vec3(0.0f);
+            glm::vec3 fishFloat = glm::vec3(0.0f);
+            double fishCastTime = 0.0;
+            double fishBiteAt = 1.0e18;
+            double fishReadyTime = 0.0;
+            bool fishBiteShown = false;
+            uint32_t bobberId = 0;
+            std::vector<uint32_t> fishLineIds;
+            // The tip of the rod in our hand (world), where the line starts.
+            glm::vec3 rodTip = glm::vec3(0.0f);
+            bool rodTipValid = false;
+            void castOrReel(const glm::vec3& origin, const glm::vec3& direction);
+            void reelIn(bool tellServer);
+            void updateFishing();
+            void applyFish(const Tomulo::Net::FishMessage& message);
             // The small box where a tool aims (green within reach and where it works, red otherwise).
             Tomulo::GameObject* aimMarker();
             void showAimMarker(const glm::vec3& point, bool valid, bool inReach);

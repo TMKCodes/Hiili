@@ -30,6 +30,9 @@ namespace Tomulo {
             // Chisel: on the block over a sculpting table (Game/sculpt.hpp) the left button adds the material picked for putting
             // down from the bag, X (or Delete) carves; Shift makes the brush bigger. Always on the hotbar, like the bucket.
             Chisel,
+            // Fishing rod (a stack of the loot Terrain::FishingRodLoot on the hotbar): the left button casts the float onto
+            // water and, when a fish bites, reels it in (Game/fishing.hpp).
+            FishingRod,
             // Later: scripted tools.
         };
 

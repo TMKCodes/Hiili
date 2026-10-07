@@ -150,6 +150,12 @@ namespace Tomulo {
                 // (steady clock seconds) and the parcel the player stands in (for the log).
                 std::array<uint8_t, 32> parcelChallenge{};
                 double lastParcelRequest = -1.0e9;
+                // Fishing (Game/fishing.hpp): the float is out at bobber, a fish bites at biteAt (steady clock seconds)
+                // and lets go BiteSeconds later; and which fish it is.
+                bool fishing = false;
+                glm::vec3 bobber = glm::vec3(0.0f);
+                double biteAt = 0.0;
+                int fishKind = 0;
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
@@ -269,6 +275,8 @@ namespace Tomulo {
             void handleStatueName(Player& player, const Net::StatueNameMessage& request);
             // Destroys items the player carries, for good (not the crafting table).
             void handleDestroy(Player& player, const Net::DestroyMessage& request);
+            // Casts the fishing rod's float, or reels in (a fish in the bag if it was biting).
+            void handleFish(Player& player, const Net::FishMessage& request);
             // Tells everyone the cells and behaviours of a table's or statue's block (object id) as they are now.
             void broadcastSculpt(const Building::PlacedObject& object);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.

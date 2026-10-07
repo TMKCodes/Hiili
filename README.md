@@ -20,6 +20,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Chickens: the first animal. They wander near the players (server side), die to any tool or the fist, and drop raw chicken and feathers that F loots into the bag.
 10.2026 More to craft: a table, a bench, a bed (feathers and leather), windows (glass), a barrel (iron) and a lantern that gives light (glass, iron and a torch), in every wood.
 10.2026 Life in the water: schools of fish in the lakes, ponds and rivers, lily pads on shallow water and reeds along the shore (only for the eyes, the same for everyone).
+10.2026 Fishing: craft a fishing rod (three wood slanting and a feather), cast the float onto water with the left button, and click when a fish pulls it under: roach, carp or pike in the bag.
 
 # Building
 

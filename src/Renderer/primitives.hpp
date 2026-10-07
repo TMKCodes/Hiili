@@ -58,6 +58,12 @@ namespace Tomulo {
             // roach, 1 a golden carp, 2 a green pike. A lily pad lies flat round the origin (a flower on it, or not). Reeds
             // stand up from the origin (variant: which clump).
             static void fish(int kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Fishing (Game/fishing.hpp). The rod, on the item atlas like the tools: a cork handle with a reel from y -0.14
+            // to 0, then a thin rod up to its tip at (0, 0.42, 0). The float, on the player atlas: red over white, the
+            // waterline at the origin. The line: a light box of 1 x 1 x 1 from y 0 to 1 (scaled along its length).
+            static void fishingRod(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void fishingLine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void lilyPad(bool flower, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void reeds(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17); with water in

@@ -395,6 +395,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Fish: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.fish)) {
+                    event.type = WorldEvent::Type::Fish;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Door: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.door)) {
@@ -630,6 +638,12 @@ namespace Tomulo {
     void NetClient::sendSculptUse(uint32_t table) {
         Net::SculptUseMessage message;
         message.table = table;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendFish(uint8_t action, const glm::vec3& point) {
+        Net::FishMessage message;
+        message.action = action;
+        message.point = point;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendDestroy(uint8_t kind, uint32_t items) {

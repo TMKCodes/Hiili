@@ -795,6 +795,24 @@ namespace Tomulo {
             w.u32(message.items);
             return w.data();
         }
+        std::vector<uint8_t> encode(const FishMessage& message) {
+            Writer w = begin(MessageType::Fish);
+            w.u8(message.action);
+            w.vec3(message.point);
+            w.f32(message.seconds);
+            w.u8(message.kind);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, FishMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Fish)) return false;
+            message.action = r.u8();
+            message.point = r.vec3();
+            message.seconds = r.f32();
+            message.kind = r.u8();
+            return finish(r) && message.action <= FishMessage::Missed && std::isfinite(message.point.x) && std::isfinite(message.point.y)
+                   && std::isfinite(message.point.z) && std::isfinite(message.seconds);
+        }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Destroy)) return false;

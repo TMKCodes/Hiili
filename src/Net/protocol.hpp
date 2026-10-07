@@ -78,6 +78,9 @@ namespace Tomulo {
     //                                                a sculpture we carry as an item (Terrain::StatueItemBase + place), to draw and name it
     //   StatueName     client -> server  reliable    place u8, name str: names the sculpture in that place (Sculpt::cleanName)
     //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
+    //   Fish           both ways         reliable    action u8 (FishMessage::Cast ...), point vec3, seconds f32, kind u8. From a client: cast
+    //                                                the float to point, or reel in. From the server: the cast holds and a fish bites in
+    //                                                seconds; caught a fish of kind (it is in the bag); or reeled in empty (kind: why)
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
@@ -99,7 +102,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 53;
+        constexpr uint16_t ProtocolVersion = 54;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -173,7 +176,8 @@ namespace Tomulo {
             Statues = 51,
             StatueInfo = 52,
             StatueName = 53,
-            Destroy = 54
+            Destroy = 54,
+            Fish = 55
         };
 
         // Sent as ENet disconnect data.
@@ -511,6 +515,23 @@ namespace Tomulo {
             uint8_t place = 0;
             std::string name;
         };
+        struct FishMessage {
+            // Client: cast the float onto the water at point (Game/fishing.hpp), or reel in. Server: the float is out and a
+            // fish bites in seconds; a fish of kind (0 roach, 1 carp, 2 pike) was caught; the hook came back empty.
+            static constexpr uint8_t Cast = 0;
+            static constexpr uint8_t Reel = 1;
+            static constexpr uint8_t Caught = 2;
+            static constexpr uint8_t Missed = 3;
+            // Why a Missed: reeled in before the bite, after the fish let go, no room in the bag, or nothing was cast.
+            static constexpr uint8_t TooEarly = 0;
+            static constexpr uint8_t TooLate = 1;
+            static constexpr uint8_t BagFull = 2;
+            static constexpr uint8_t NoCast = 3;
+            uint8_t action = Cast;
+            glm::vec3 point = glm::vec3(0.0f);
+            float seconds = 0.0f;
+            uint8_t kind = 0;
+        };
         struct DestroyMessage {
             uint8_t kind = 0;
             uint32_t items = 0;
@@ -620,6 +641,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const DoorMessage& message);
         std::vector<uint8_t> encode(const SeatMessage& message);
         std::vector<uint8_t> encode(const DestroyMessage& message);
+        std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
@@ -668,6 +690,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, DoorMessage& message);
         bool decode(const uint8_t* data, size_t size, SeatMessage& message);
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message);
+        bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);

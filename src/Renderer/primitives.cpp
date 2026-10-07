@@ -466,6 +466,33 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.03f, 0.13f, 0.02f}, MetalUV);
         addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.05f, 0.02f, 0.012f}, MetalUV);
     }
+    void Primitives::fishingRod(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // The cork handle, a metal reel on its side, then the rod narrowing in three steps to the tip, with line guides.
+        addBox(vertices, indices, {0.0f, -0.07f, 0.0f}, {0.03f, 0.14f, 0.03f}, SleeveUV);
+        addBox(vertices, indices, {0.026f, -0.05f, 0.0f}, {0.03f, 0.045f, 0.045f}, MetalUV);
+        addBox(vertices, indices, {0.0f, 0.07f, 0.0f}, {0.018f, 0.14f, 0.018f}, WoodUV);
+        addBox(vertices, indices, {0.0f, 0.21f, 0.0f}, {0.013f, 0.14f, 0.013f}, WoodUV);
+        addBox(vertices, indices, {0.0f, 0.35f, 0.0f}, {0.009f, 0.14f, 0.009f}, WoodUV);
+        for (float y : {0.12f, 0.26f, 0.4f}) {
+            addBox(vertices, indices, {0.012f, y, 0.0f}, {0.012f, 0.012f, 0.012f}, MetalUV);
+        }
+    }
+    void Primitives::bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.04f;
+        addBox(vertices, indices, {0.0f, -0.018f, 0.0f}, {0.04f, 0.036f, 0.04f}, white, nullptr, spread, glm::vec3(0.95f, 0.95f, 0.92f));
+        addBox(vertices, indices, {0.0f, 0.02f, 0.0f}, {0.045f, 0.04f, 0.045f}, white, nullptr, spread, glm::vec3(0.88f, 0.12f, 0.08f));
+        addBox(vertices, indices, {0.0f, 0.055f, 0.0f}, {0.012f, 0.04f, 0.012f}, white, nullptr, spread, glm::vec3(0.88f, 0.12f, 0.08f));
+    }
+    void Primitives::fishingLine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        addBox(vertices, indices, {0.0f, 0.5f, 0.0f}, {1.0f, 1.0f, 1.0f}, glm::vec2(0.375f, 0.125f), nullptr, 0.0f, glm::vec3(0.9f, 0.9f, 0.86f));
+    }
     void Primitives::fish(int kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

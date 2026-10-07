@@ -727,8 +727,11 @@ namespace Tomulo {
             if (isStatueItem(material)) {
                 return statues[static_cast<size_t>(material - StatueItemBase)] > 0 ? 1u : 0u;
             }
+            if (isLoot(material)) {
+                return loot[static_cast<size_t>(lootOf(material))];
+            }
             if (material >= MaterialCount + WoodKinds) {
-                return material < MaterialCount + WoodKinds + LootKinds ? loot[static_cast<size_t>(material - MaterialCount - WoodKinds)] : 0;
+                return 0;
             }
             if (material >= MaterialCount) {
                 return woods[static_cast<size_t>(material - MaterialCount)];
@@ -767,7 +770,8 @@ namespace Tomulo {
             return piece >= 0 && piece < WoodPieceCount ? names[piece] : "piece";
         }
         const char* lootName(int kind) {
-            static const char* names[LootKinds] = {"raw chicken", "feather", "raw beef", "leather", "brick", "glass", "iron ingot", "copper ingot", "gold ingot", "torch", "crate", "pillar"};
+            static const char* names[LootKinds] = {"raw chicken", "feather", "raw beef", "leather", "brick", "glass", "iron ingot", "copper ingot", "gold ingot", "torch", "crate", "pillar",
+                                                    "fishing rod", "roach", "carp", "pike"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

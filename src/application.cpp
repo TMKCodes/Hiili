@@ -1,6 +1,7 @@
 ﻿#include "application.hpp"
 #include "Game/storage.hpp"
 #include "Game/sculpt.hpp"
+#include "Game/fishing.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -34,12 +35,18 @@ namespace Tomulo {
     static const char* BrickModel = "primitive:brick";
     static const char* GlassModel = "primitive:glass";
     static const char* TorchModel = "primitive:torch";
+    // The fishing rod (on the item atlas, like the tools), its float and line, and the fish caught ("primitive:fish_0" to
+    // "primitive:fish_2", on the player atlas).
+    static const char* FishingRodModel = "primitive:fishing_rod";
+    static const char* BobberModel = "primitive:bobber";
+    static const char* FishingLineModel = "primitive:fishing_line";
+    static const char* FishModelPrefix = "primitive:fish_";
     static const char* CraftingTableModel = "primitive:crafting_table";
     // "primitive:ingot_0" to "primitive:ingot_2": iron, copper and gold.
     static const char* IngotModelPrefix = "primitive:ingot_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
-        switch (kind - Tomulo::Terrain::lootItem(0)) {
+        switch (Tomulo::Terrain::lootOf(static_cast<uint8_t>(kind))) {
             case 1: return FeatherModel;
             case 2: return SteakModel;
             case 3: return LeatherModel;
@@ -49,6 +56,10 @@ namespace Tomulo {
             case 7: return "primitive:ingot_1";
             case 8: return "primitive:ingot_2";
             case 9: return TorchModel;
+            case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
+            case Tomulo::Terrain::FirstFishLoot: return "primitive:fish_0";
+            case Tomulo::Terrain::FirstFishLoot + 1: return "primitive:fish_1";
+            case Tomulo::Terrain::FirstFishLoot + 2: return "primitive:fish_2";
             default: return DrumstickModel;
         }
     }
@@ -118,7 +129,12 @@ namespace Tomulo {
             material = "textures/pillar.png";
             return;
         }
-        if (kind >= Tomulo::Terrain::lootItem(0)) {
+        if (kind == Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot)) {
+            model = FishingRodModel;
+            material = ItemsMaterial;
+            return;
+        }
+        if (Tomulo::Terrain::isLoot(kind)) {
             model = lootModel(kind);
             material = PlayerMaterial;
             return;
@@ -523,6 +539,22 @@ namespace Tomulo {
                 return assets->createModel(name, vertices, indices);
             }
         }
+        if (name == FishingRodModel || name == BobberModel || name == FishingLineModel || name.rfind(FishModelPrefix, 0) == 0) {
+            if (name == FishingRodModel) {
+                Tomulo::Primitives::fishingRod(vertices, indices);
+            } else if (name == BobberModel) {
+                Tomulo::Primitives::bobber(vertices, indices);
+            } else if (name == FishingLineModel) {
+                Tomulo::Primitives::fishingLine(vertices, indices);
+            } else {
+                // A caught fish as an item picture: a little bigger than in the water, about as long as a tool is tall.
+                Tomulo::Primitives::fish(std::atoi(name.c_str() + std::strlen(FishModelPrefix)), vertices, indices);
+                for (Tomulo::Vertex& vertex : vertices) {
+                    vertex.pos *= 1.3f;
+                }
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == BrickModel || name == GlassModel || name == TorchModel || name.rfind(IngotModelPrefix, 0) == 0) {
             if (name == BrickModel) {
                 Tomulo::Primitives::brick(vertices, indices);
@@ -657,6 +689,7 @@ namespace Tomulo {
             parcelTick();
             updateHud(frameSeconds);
             updateHands(frameSeconds);
+            updateFishing();
             updateInventory();
             updateTrade();
             updateCraft();
@@ -896,6 +929,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Door:
                     placed.setDoorOpen(*scene, event.door.door, event.door.open);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Fish:
+                    applyFish(event.fish);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Sculpt:
                     applySculpt(event.sculpt);
@@ -1488,17 +1524,18 @@ namespace Tomulo {
                 const bool bucket = kind == Tomulo::Items::Kind::Bucket;
                 const bool shovel = kind == Tomulo::Items::Kind::Shovel;
                 const bool chisel = kind == Tomulo::Items::Kind::Chisel;
-                const bool known = shovel || bucket || chisel || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe;
+                const bool rod = kind == Tomulo::Items::Kind::FishingRod;
+                const bool known = shovel || bucket || chisel || rod || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe;
                 if (known && otherHandValid && swimming01 < 0.5f) {
-                    const std::string model = bucket ? BucketModel : chisel ? ChiselModel : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
+                    const std::string model = bucket ? BucketModel : chisel ? ChiselModel : rod ? FishingRodModel : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
                         tool->modelName = model;
                         tool->model = resolveModel(model);
                     }
                     // The same pose and swing as our own tool (updateFeel).
-                    const float rest = bucket ? 0.0f : shovel ? 30.0f : chisel ? 160.0f : -55.0f;
+                    const float rest = bucket ? 0.0f : shovel ? 30.0f : chisel ? 160.0f : rod ? -50.0f : -55.0f;
                     float angle = rest;
-                    if (rig.swingAge < 0.35f && !chisel) {
+                    if (rig.swingAge < 0.35f && !chisel && !rod) {
                         const float t = rig.swingAge / 0.35f;
                         if (bucket) {
                             angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -1508,8 +1545,8 @@ namespace Tomulo {
                             angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                         }
                     }
-                    const float scale = bucket ? 1.35f : chisel ? 0.9f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
-                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : -0.12f, 0.0f);
+                    const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
+                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
                     const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)), 0.0f));
                     tool->transform = Tomulo::Transform(otherHand + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
@@ -2387,6 +2424,12 @@ namespace Tomulo {
 
     void Application::useItem(const glm::vec3& origin, const glm::vec3& direction, bool secondary) {
         const Tomulo::Items::Item& item = heldItem();
+        if (item.kind == Tomulo::Items::Kind::FishingRod) {
+            if (!secondary) {
+                castOrReel(origin, direction);
+            }
+            return;
+        }
         if (Tomulo::Items::chops(item)) {
             if (!secondary) {
                 if (carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe)) < 1) {
@@ -3077,6 +3120,8 @@ namespace Tomulo {
                 id = "crafting_table";
             } else if (barCells[at].type == 5 && Tomulo::Terrain::isTool(barCells[at].material)) {
                 id = Tomulo::Terrain::toolName(static_cast<int>(barCells[at].material - Tomulo::Terrain::toolItem(0)));
+            } else if (barCells[at].type == 4 && barCells[at].material == Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot)) {
+                id = "fishing_rod";
             }
             if (id != nullptr) {
                 if (const Tomulo::Items::Item* found = Tomulo::Items::find(id)) {
@@ -3228,7 +3273,7 @@ namespace Tomulo {
                     cell.material = Tomulo::Terrain::woodItem(0);
                 }
                 cell.count = count;
-                if (type == 4 && (material < Tomulo::Terrain::lootItem(0) || material >= Tomulo::Terrain::lootItem(0) + Tomulo::Terrain::LootKinds)) {
+                if (type == 4 && !Tomulo::Terrain::isLoot(static_cast<uint8_t>(material))) {
                     type = 0;
                 }
                 if (type == 5 && !Tomulo::Terrain::isTool(static_cast<uint8_t>(material))) {
@@ -3458,7 +3503,7 @@ namespace Tomulo {
             return text.str();
         }
         if (cell.type == 4) {
-            return upperCase(Tomulo::Terrain::lootName(cell.material - Tomulo::Terrain::lootItem(0)));
+            return upperCase(Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(cell.material)));
         }
         if (cell.type == 5 && Tomulo::Terrain::isTool(cell.material)) {
             return upperCase(Tomulo::Terrain::toolName(static_cast<int>(cell.material - Tomulo::Terrain::toolItem(0))));
@@ -6215,6 +6260,21 @@ namespace Tomulo {
             itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
             // The middle of the wooden handle (model y 0.08) in the fist.
             itemCenter = hand + itemTurn * (-glm::vec3(0.0f, 0.08f, 0.0f) * scale);
+        } else if (kind == Tomulo::Items::Kind::FishingRod) {
+            // The cork handle in the fist, the rod reaching forward and up past the middle of the view; flicked forward
+            // when cast.
+            model = FishingRodModel;
+            material = ItemsMaterial;
+            const float scale = 2.6f * armScale * 0.8f;
+            size = glm::vec3(scale);
+            const glm::vec3 y = glm::normalize(glm::vec3(0.8f, 0.55f, -0.32f));
+            const glm::vec3 back = glm::vec3(-1.0f, 0.0f, 0.0f);
+            const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
+            itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
+            itemCenter = hand + itemTurn * (-glm::vec3(0.0f, -0.07f, 0.0f) * scale);
+            // The hand is drawn over the scene from the eye: the line starts where the tip shows.
+            rodTip = camera->getPosition() + view * (itemCenter + itemTurn * (glm::vec3(0.0f, 0.42f, 0.0f) * scale));
+            rodTipValid = true;
         } else if (!handIconModel.empty() && handIconModel != HandModel) {
             model = handIconModel;
             material = handIconMaterial;
@@ -6237,6 +6297,205 @@ namespace Tomulo {
         }
     }
 
+    void Application::castOrReel(const glm::vec3& origin, const glm::vec3& direction) {
+        const double now = glfwGetTime();
+        if (now < fishReadyTime || net == nullptr) {
+            return;
+        }
+        fishReadyTime = now + 0.35;
+        swingAge = 0.0;
+        if (fishState != 0) {
+            reelIn(true);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, 0.35f, 1.4f);
+            return;
+        }
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (self == nullptr) {
+            return;
+        }
+        // Where the float lands: where the aim meets the water, or as far as the rod casts in the direction looked at.
+        const glm::vec3 feet = self->transform.position;
+        glm::vec3 flat(direction.x, 0.0f, direction.z);
+        flat = glm::length(flat) > 1e-3f ? glm::normalize(flat) : glm::vec3(0.0f, 0.0f, -1.0f);
+        const float lake = terrain.lakeLevel();
+        float reach = Tomulo::Fishing::CastReach;
+        if (direction.y < -0.02f) {
+            const float t = (lake - origin.y) / direction.y;
+            const glm::vec3 meet = origin + direction * t;
+            reach = std::min(reach, glm::length(glm::vec2(meet.x - feet.x, meet.z - feet.z)));
+        }
+        reach = std::max(reach, Tomulo::Fishing::MinCast + 0.5f);
+        // Pulled back toward the player until it is over water deep enough.
+        glm::vec3 point(0.0f);
+        float surface = 0.0f;
+        bool found = false;
+        for (float d = reach; d >= Tomulo::Fishing::MinCast; d -= 0.5f) {
+            point = feet + flat * d;
+            if (Tomulo::Fishing::waterAt(terrain, point, surface)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            showMessage("Cast the float onto a lake, pond or river (look at the water)");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            return;
+        }
+        point.y = surface;
+        net->sendFish(Tomulo::Net::FishMessage::Cast, point);
+        fishState = 1;
+        fishBobber = point;
+        fishFrom = rodTipValid ? rodTip : camera->getPosition() + camera->getFront() * 0.5f;
+        fishCastTime = now;
+        fishBiteAt = 1.0e18;
+        fishBiteShown = false;
+        Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, 0.5f, 0.7f);
+    }
+
+    void Application::reelIn(bool tellServer) {
+        if (tellServer && fishState != 0 && net != nullptr) {
+            net->sendFish(Tomulo::Net::FishMessage::Reel, fishBobber);
+        }
+        fishState = 0;
+        fishBiteAt = 1.0e18;
+        if (Tomulo::GameObject* bobber = bobberId != 0 ? scene->findById(bobberId) : nullptr) {
+            bobber->visible = false;
+        }
+        for (uint32_t id : fishLineIds) {
+            if (Tomulo::GameObject* piece = scene->findById(id)) {
+                piece->visible = false;
+            }
+        }
+    }
+
+    void Application::applyFish(const Tomulo::Net::FishMessage& message) {
+        using Tomulo::Net::FishMessage;
+        if (message.action == FishMessage::Cast) {
+            // The float is out: a fish bites in that many seconds (unless we reeled in meanwhile).
+            if (fishState == 1) {
+                fishState = 2;
+                fishBobber = message.point;
+                fishBiteAt = glfwGetTime() + message.seconds;
+            }
+            return;
+        }
+        if (message.action == FishMessage::Caught) {
+            const int kind = std::clamp<int>(message.kind, 0, Tomulo::Terrain::FishKinds - 1);
+            showMessage(std::string("You caught a ") + Tomulo::Terrain::lootName(Tomulo::Terrain::FirstFishLoot + kind) + "!", 3.0);
+            digEffects->burst(fishFloat, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 14, 0.8f);
+            Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.8f, 1.2f);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f, 1.3f);
+            return;
+        }
+        if (message.action == FishMessage::Missed) {
+            switch (message.kind) {
+                case FishMessage::TooEarly: showMessage("Nothing was biting yet: wait for the float to go under"); break;
+                case FishMessage::TooLate: showMessage("Too late: the fish got away"); break;
+                case FishMessage::BagFull: showMessage("Your bag is full: the fish got away"); break;
+                default:
+                    if (fishState != 0) {
+                        showMessage("No fishing there");
+                    }
+                    break;
+            }
+            reelIn(false);
+        }
+    }
+
+    void Application::updateFishing() {
+        if (fishState == 0) {
+            return;
+        }
+        const double now = glfwGetTime();
+        const Tomulo::GameObject* self = ownPlayerObject();
+        // Another item in the hand, or walked off: the line comes in.
+        if (heldItem().kind != Tomulo::Items::Kind::FishingRod || self == nullptr
+            || glm::length(glm::vec2(self->transform.position.x - fishBobber.x, self->transform.position.z - fishBobber.z)) > Tomulo::Fishing::LineReach) {
+            reelIn(true);
+            return;
+        }
+        for (uint32_t* id : {&bobberId}) {
+            if (*id == 0 || scene->findById(*id) == nullptr) {
+                Tomulo::GameObject& added = scene->addObject("fishing float", resolveModel(BobberModel), renderer->getAssets()->loadMaterial(PlayerMaterial));
+                added.modelName = BobberModel;
+                added.materialName = PlayerMaterial;
+                added.solid = false;
+                *id = added.id;
+            }
+        }
+        const glm::vec3 tip = rodTipValid ? rodTip : camera->getPosition() + camera->getFront() * 0.5f;
+        // The float: flying in an arc for a moment after the cast, then bobbing on the water; a bite pulls it under.
+        const float flight = static_cast<float>((now - fishCastTime) / 0.7);
+        const float surface = std::max(terrain.waterLevelAt(fishBobber.x, fishBobber.z), fishBobber.y - 1.0f);
+        const bool biting = fishState == 2 && now >= fishBiteAt && now < fishBiteAt + Tomulo::Fishing::BiteSeconds;
+        glm::vec3 at;
+        if (flight < 1.0f) {
+            at = glm::mix(fishFrom, glm::vec3(fishBobber.x, surface, fishBobber.z), flight);
+            at.y += std::sin(flight * 3.14159265f) * (1.0f + 0.12f * glm::distance(fishFrom, fishBobber));
+        } else {
+            at = glm::vec3(fishBobber.x, surface + 0.008f * std::sin(static_cast<float>(now) * 2.6f), fishBobber.z);
+            if (flight < 1.25f && fishState != 0) {
+                // Landing.
+                if (!fishBiteShown && flight < 1.05f) {
+                    digEffects->burst(at, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 4, 0.3f);
+                    Tomulo::Audio::play(Tomulo::Sfx::Splash, at, 0.25f, 1.6f);
+                    fishBiteShown = true;
+                }
+            }
+            if (biting) {
+                at.y -= 0.07f + 0.025f * std::sin(static_cast<float>(now) * 28.0f);
+                at.x += 0.02f * std::sin(static_cast<float>(now) * 17.0f);
+                if (fishBiteShown) {
+                    fishBiteShown = false;
+                    digEffects->burst(at, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 8, 0.5f);
+                    Tomulo::Audio::play(Tomulo::Sfx::Splash, at, 0.6f, 1.3f);
+                    showMessage("A fish bites! Click to reel it in", 1.6);
+                }
+            } else if (fishState == 2 && now >= fishBiteAt + Tomulo::Fishing::BiteSeconds && !fishBiteShown) {
+                fishBiteShown = true;
+                showMessage("The fish let go. Click to reel in and cast again");
+            }
+        }
+        fishFloat = at;
+        if (Tomulo::GameObject* bobber = scene->findById(bobberId)) {
+            bobber->transform = Tomulo::Transform(at, glm::vec3(0.0f), glm::vec3(1.0f));
+            bobber->snap();
+            bobber->visible = true;
+        }
+        // The line: a chain of thin pieces from the rod's tip to the float, sagging a little (taut while a fish pulls).
+        constexpr int Pieces = 12;
+        while (fishLineIds.size() < Pieces) {
+            Tomulo::GameObject& added = scene->addObject("fishing line", resolveModel(FishingLineModel), renderer->getAssets()->loadMaterial(PlayerMaterial));
+            added.modelName = FishingLineModel;
+            added.materialName = PlayerMaterial;
+            added.solid = false;
+            fishLineIds.push_back(added.id);
+        }
+        const float span = glm::distance(tip, at);
+        const float sag = biting ? 0.0f : flight < 1.0f ? 0.02f * span : 0.07f * span;
+        auto pointAt = [&](float t) { return glm::mix(tip, at + glm::vec3(0.0f, 0.06f, 0.0f), t) - glm::vec3(0.0f, sag * 4.0f * t * (1.0f - t), 0.0f); };
+        for (int i = 0; i < Pieces; i++) {
+            Tomulo::GameObject* piece = scene->findById(fishLineIds[static_cast<size_t>(i)]);
+            if (piece == nullptr) {
+                continue;
+            }
+            const glm::vec3 a = pointAt(static_cast<float>(i) / Pieces);
+            const glm::vec3 b = pointAt(static_cast<float>(i + 1) / Pieces);
+            const float length = glm::distance(a, b);
+            if (length < 1e-4f) {
+                piece->visible = false;
+                continue;
+            }
+            const glm::vec3 y = (b - a) / length;
+            const glm::vec3 other = std::fabs(y.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 x = glm::normalize(glm::cross(y, other));
+            const glm::vec3 z = glm::cross(x, y);
+            piece->transform = Tomulo::Transform(a, eulerYXZ(glm::mat3(x, y, z)), glm::vec3(0.008f, length, 0.008f));
+            piece->snap();
+            piece->visible = true;
+        }
+    }
+
     glm::vec3 Application::updateFeel(double frameSeconds) {
         float deltaTime = static_cast<float>(std::min(frameSeconds, 0.1));
         shakeAge += deltaTime;
@@ -6256,7 +6515,7 @@ namespace Tomulo {
         }
         Tomulo::GameObject* player = ownPlayerObject();
         bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Axe
-                     || item.kind == Tomulo::Items::Kind::Bucket || item.kind == Tomulo::Items::Kind::Chisel;
+                     || item.kind == Tomulo::Items::Kind::Bucket || item.kind == Tomulo::Items::Kind::Chisel || item.kind == Tomulo::Items::Kind::FishingRod;
         Tomulo::GameObject* held = heldToolId != 0 ? scene->findById(heldToolId) : nullptr;
         if (held == nullptr) {
             held = &scene->addObject("held tool", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
@@ -6267,8 +6526,9 @@ namespace Tomulo {
         if (holds && player != nullptr && ownHandValid) {
             const bool bucket = item.kind == Tomulo::Items::Kind::Bucket;
             const bool chisel = item.kind == Tomulo::Items::Kind::Chisel;
+            const bool rod = item.kind == Tomulo::Items::Kind::FishingRod;
             std::string model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
-                              : chisel ? ChiselModel
+                              : chisel ? ChiselModel : rod ? FishingRodModel
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
             if (held->modelName != model) {
                 held->modelName = model;
@@ -6277,11 +6537,15 @@ namespace Tomulo {
             // Angle around the body's side axis (local Z): positive tips the top backwards.
             // Shovel: blade forward and down, a stab then a scoop. Pickaxe: raised, then a strike.
             // Bucket: hangs from the hand, tips forward to scoop or pour and swings back.
-            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket && !chisel;
-            // The chisel stands up in the fist, its blade (the model's -y end) up and a little forward.
-            float rest = bucket ? 0.0f : pickaxe ? -55.0f : chisel ? 160.0f : 30.0f;
+            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket && !chisel && !rod;
+            // The chisel stands up in the fist, its blade (the model's -y end) up and a little forward. The rod points
+            // forward and up, flicked forward when cast.
+            float rest = bucket ? 0.0f : pickaxe ? -55.0f : chisel ? 160.0f : rod ? -50.0f : 30.0f;
             float angle = rest;
-            if (swingAge < 0.35 && !chisel) {
+            if (rod && swingAge < 0.4) {
+                const float t = static_cast<float>(swingAge / 0.4);
+                angle = t < 0.35f ? glm::mix(rest, 15.0f, t / 0.35f) : glm::mix(15.0f, rest - 10.0f, std::min(1.0f, (t - 0.35f) / 0.3f));
+            } else if (swingAge < 0.35 && !chisel && !rod) {
                 float t = static_cast<float>(swingAge / 0.35);
                 if (bucket) {
                     angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -6291,9 +6555,9 @@ namespace Tomulo {
                     angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                 }
             }
-            float scale = bucket ? 1.35f : chisel ? 0.9f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
+            float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
-            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : 0.1f, 0.0f);
+            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : rod ? -0.07f : 0.1f, 0.0f);
             float yaw = ownYaw;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -6301,6 +6565,11 @@ namespace Tomulo {
             held->transform = Tomulo::Transform(ownHandWorld + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
             held->snap();
             held->visible = true;
+            if (rod) {
+                // Where the line starts (first person moves it to the rod in view: updateHands).
+                rodTip = glm::vec3(held->transform.matrix() * glm::vec4(0.0f, 0.42f, 0.0f, 1.0f));
+                rodTipValid = true;
+            }
         }
 
         // Camera: a quick dip and a little sideways jolt after each dig.

@@ -133,10 +133,10 @@ namespace Tomulo {
                 const std::string id = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::woodPieceOf(kind))) + "_" + Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfPiece(kind));
                 return findAsset(id);
             }
-            if (kind < Tomulo::Terrain::lootItem(0) || kind >= Tomulo::Terrain::lootItem(0) + Tomulo::Terrain::LootKinds) {
+            if (!Tomulo::Terrain::isLoot(kind)) {
                 return nullptr;
             }
-            const int loot = static_cast<int>(kind - Tomulo::Terrain::lootItem(0));
+            const int loot = Tomulo::Terrain::lootOf(kind);
             for (const Asset& asset : palette()) {
                 if (asset.lootKind == loot) {
                     return &asset;
@@ -1455,8 +1455,8 @@ namespace Tomulo {
                         one.units[k] = count;
                     } else if (known && k < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) {
                         one.woods[static_cast<size_t>(k - Tomulo::Terrain::MaterialCount)] = count;
-                    } else if (known && k >= Tomulo::Terrain::lootItem(0) && k < Tomulo::Terrain::lootItem(Tomulo::Terrain::LootKinds)) {
-                        one.loot[static_cast<size_t>(k - Tomulo::Terrain::lootItem(0))] = count;
+                    } else if (known && Tomulo::Terrain::isLoot(k)) {
+                        one.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(k))] = count;
                     } else if (known && Tomulo::Terrain::isTool(k)) {
                         one.tools[static_cast<size_t>(k - Tomulo::Terrain::toolItem(0))] = count;
                     } else if (known && Tomulo::Terrain::isWoodPiece(k)) {

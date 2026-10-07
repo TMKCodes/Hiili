@@ -14,12 +14,13 @@ namespace Tomulo {
             const uint8_t Torch = Tomulo::Terrain::lootItem(9);
             const uint8_t Feather = Tomulo::Terrain::lootItem(1);
             const uint8_t Leather = Tomulo::Terrain::lootItem(3);
+            const uint8_t FishingRod = Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot);
 
             bool isWood(uint8_t kind) {
                 return kind >= Tomulo::Terrain::MaterialCount && kind < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds;
             }
             bool isLoot(uint8_t kind) {
-                return kind >= Tomulo::Terrain::lootItem(0) && kind < Tomulo::Terrain::lootItem(0) + Tomulo::Terrain::LootKinds;
+                return Tomulo::Terrain::isLoot(kind);
             }
 
             // Takes items of a kind out (the caller has checked that they are there).
@@ -31,7 +32,7 @@ namespace Tomulo {
                 } else if (Tomulo::Terrain::isWoodPiece(kind)) {
                     inventory.built[static_cast<size_t>(kind - Tomulo::Terrain::WoodPieceBase)] -= items;
                 } else if (isLoot(kind)) {
-                    inventory.loot[static_cast<size_t>(kind - Tomulo::Terrain::lootItem(0))] -= items;
+                    inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))] -= items;
                 } else if (kind >= Tomulo::Terrain::MaterialCount) {
                     inventory.woods[static_cast<size_t>(kind - Tomulo::Terrain::MaterialCount)] -= items;
                 } else {
@@ -48,7 +49,7 @@ namespace Tomulo {
                 } else if (Tomulo::Terrain::isWoodPiece(stack.kind)) {
                     inventory.built[static_cast<size_t>(stack.kind - Tomulo::Terrain::WoodPieceBase)] += stack.items;
                 } else if (isLoot(stack.kind)) {
-                    inventory.loot[static_cast<size_t>(stack.kind - Tomulo::Terrain::lootItem(0))] += stack.items;
+                    inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(stack.kind))] += stack.items;
                 } else if (stack.kind >= Tomulo::Terrain::MaterialCount) {
                     inventory.woods[static_cast<size_t>(stack.kind - Tomulo::Terrain::MaterialCount)] += stack.items;
                 } else {
@@ -167,6 +168,8 @@ namespace Tomulo {
                 // A torch behind glass, an iron cap on top and a wooden foot.
                 // A sculpting table: a heavy top on legs; the chisel shapes what is put on it (Game/sculpt.hpp).
                 {"sculpting_table", "Sculpting table", {"WWW", "WWW", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceSculptTable},
+                // A thin rod of wood, slanting, and a feather for the float at the end of its line (Game/fishing.hpp).
+                {"fishing_rod", "Fishing rod", {"  W", " WF", "W  "}, {{'W', AnyWood}, {'F', Feather}}, {FishingRod, 1}},
                 {"lantern", "Lantern", {" I ", "GTG", " W "}, {{'I', IronIngot}, {'G', Glass}, {'T', Torch}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceLantern},
             };
             return all;
@@ -222,7 +225,7 @@ namespace Tomulo {
         }
 
         bool validKind(uint8_t kind) {
-            return kind < Tomulo::Terrain::lootItem(0) + Tomulo::Terrain::LootKinds || Tomulo::Terrain::isTool(kind) || kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isWoodPiece(kind);
+            return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind) || kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isWoodPiece(kind);
         }
 
         std::string kindName(uint8_t kind) {
@@ -238,8 +241,8 @@ namespace Tomulo {
             if (Tomulo::Terrain::isWoodPiece(kind)) {
                 return std::string(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfPiece(kind))) + " " + Tomulo::Terrain::woodPieceName(Tomulo::Terrain::woodPieceOf(kind));
             }
-            if (kind >= Tomulo::Terrain::lootItem(0)) {
-                return Tomulo::Terrain::lootName(kind - Tomulo::Terrain::lootItem(0));
+            if (Tomulo::Terrain::isLoot(kind)) {
+                return Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(kind));
             }
             if (kind >= Tomulo::Terrain::MaterialCount) {
                 return std::string(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialCount)) + " wood";

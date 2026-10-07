@@ -15,6 +15,7 @@
 #include "Game/storage.hpp"
 #include "Terrain/trees.hpp"
 #include "Game/crafting.hpp"
+#include "Game/fishing.hpp"
 #include "Wallet/hash.hpp"
 
 #include <algorithm>
@@ -608,6 +609,19 @@ namespace {
                     break;
                 }
                 handleSculpt(it->second, message);
+                break;
+            }
+            case Net::MessageType::Fish: {
+                Net::FishMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleFish(it->second, message);
                 break;
             }
             case Net::MessageType::Destroy: {
@@ -2256,6 +2270,59 @@ namespace {
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         std::cout << "[server] " << player.name << " destroyed " << moved << " " << Crafting::kindName(request.kind) << std::endl;
+    }
+    void Server::handleFish(Player& player, const Net::FishMessage& request) {
+        static std::mt19937 random{std::random_device{}()};
+        std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+        const double now = steadySeconds();
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        Net::FishMessage reply;
+        if (request.action == Net::FishMessage::Cast) {
+            float surface = 0.0f;
+            const glm::vec2 flat(request.point.x - (self != nullptr ? self->transform.position.x : 1.0e9f), request.point.z - (self != nullptr ? self->transform.position.z : 1.0e9f));
+            if (player.inventory.items(Terrain::lootItem(Terrain::FishingRodLoot)) < 1 || self == nullptr
+                || glm::length(flat) > Fishing::CastReach + 2.0f || !Fishing::waterAt(terrain, request.point, surface)) {
+                player.fishing = false;
+                reply.action = Net::FishMessage::Missed;
+                reply.kind = Net::FishMessage::NoCast;
+                send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+                return;
+            }
+            player.fishing = true;
+            player.bobber = glm::vec3(request.point.x, surface, request.point.z);
+            const float wait = Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait);
+            player.biteAt = now + wait;
+            player.fishKind = Fishing::fishFor(unit(random));
+            reply.action = Net::FishMessage::Cast;
+            reply.point = player.bobber;
+            reply.seconds = wait;
+            send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+            return;
+        }
+        if (request.action != Net::FishMessage::Reel) {
+            return;
+        }
+        reply.action = Net::FishMessage::Missed;
+        reply.kind = Net::FishMessage::NoCast;
+        if (player.fishing) {
+            const uint8_t fish = Terrain::lootItem(Terrain::FirstFishLoot + player.fishKind);
+            if (now < player.biteAt) {
+                reply.kind = Net::FishMessage::TooEarly;
+            } else if (now > player.biteAt + Fishing::BiteSeconds + Fishing::ReelSlack) {
+                reply.kind = Net::FishMessage::TooLate;
+            } else if (player.inventory.roomFor(fish) < 1) {
+                reply.kind = Net::FishMessage::BagFull;
+            } else {
+                player.inventory.loot[static_cast<size_t>(Terrain::FirstFishLoot + player.fishKind)] += 1;
+                world.setInventory(player.name, player.inventory);
+                sendInventory(player);
+                reply.action = Net::FishMessage::Caught;
+                reply.kind = static_cast<uint8_t>(player.fishKind);
+                std::cout << "[server] " << player.name << " caught a " << Terrain::lootName(Terrain::FirstFishLoot + player.fishKind) << std::endl;
+            }
+        }
+        player.fishing = false;
+        send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
     }
     void Server::handleStatueName(Player& player, const Net::StatueNameMessage& request) {
         if (!world.renameStatue(player.name, request.place, Sculpt::cleanName(request.name))) {
