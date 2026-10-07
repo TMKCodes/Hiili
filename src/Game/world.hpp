@@ -134,6 +134,8 @@ namespace Tomulo {
         // The rower sits this far behind the boat's middle (toward the stern), facing the bow, so the oars come out of
         // their oarlocks (at the middle) in front of the hands. boatCenter: the middle under a rower (its feet, Transform yaw).
         constexpr float BoatSeatBack = 0.35f;
+        // A passenger sits this far in front of the boat's middle, toward the bow, facing it too: carried with the rower.
+        constexpr float BoatPassengerAhead = 0.6f;
         inline glm::vec3 boatAhead(float yaw) {
             const float radians = glm::radians(yaw);
             return glm::vec3(std::cos(radians), 0.0f, -std::sin(radians));

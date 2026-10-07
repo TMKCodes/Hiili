@@ -1736,6 +1736,8 @@ namespace Tomulo {
         if (net->ownPose() != shownPose) {
             if (rowing) {
                 showMessage("In the boat: W, A, S, D row it, the fishing rod fishes from it, E or Space gets out", 5.0);
+            } else if (net->ownPassenger()) {
+                showMessage("In the boat, in front: the rower rows, the fishing rod fishes from here, E or Space gets out", 5.0);
             } else if (net->ownPose() != 0) {
                 showMessage(net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie) ? "Lying in bed: W, A, S, D, Space or E gets up"
                                                                                                      : "Sitting: W, A, S, D, Space or E gets up");
@@ -2053,6 +2055,9 @@ namespace Tomulo {
                 net->sendSeat(aimedId);
             } else if (aimed == Aimed::Board) {
                 openBoard(aimedId);
+            } else if (const uint32_t rower = rowedBoatNear(); rower != 0) {
+                // Someone's boat by us, with the seat in front free: in as the passenger.
+                net->sendSeat(Net::SeatMessage::RowerBit | rower);
             } else if (tableNear() == 0 && chestNear() != 0) {
                 openChest(chestNear());
             } else if (tableNear() != 0) {
@@ -6637,6 +6642,44 @@ namespace Tomulo {
                 glyph->snap();
             }
         }
+    }
+
+    uint32_t Application::rowedBoatNear() {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (net == nullptr || self == nullptr) {
+            return 0;
+        }
+        uint32_t best = 0;
+        float bestDistance = Tomulo::Building::SeatReach + 0.5f;
+        for (const auto& entry : net->getEntities()) {
+            if (entry.first == net->getPlayerId() || entry.second.boat < 0) {
+                continue;
+            }
+            auto found = netObjects.find(entry.first);
+            const Tomulo::GameObject* body = found != netObjects.end() ? scene->findById(found->second) : nullptr;
+            if (body == nullptr) {
+                continue;
+            }
+            // Nobody sits in front of them yet (a passenger is right there, at the bow).
+            const glm::vec3 seat = body->transform.position
+                                   + Tomulo::World::boatAhead(body->transform.rotation.y) * (Tomulo::World::BoatSeatBack + Tomulo::World::BoatPassengerAhead);
+            bool taken = false;
+            for (const auto& other : net->getEntities()) {
+                auto otherFound = netObjects.find(other.first);
+                const Tomulo::GameObject* otherBody = otherFound != netObjects.end() ? scene->findById(otherFound->second) : nullptr;
+                taken = taken || (other.second.passenger && otherBody != nullptr && glm::distance(otherBody->transform.position, seat) < 0.6f);
+            }
+            if (taken) {
+                continue;
+            }
+            const glm::vec3 middle = body->transform.position + Tomulo::World::boatAhead(body->transform.rotation.y) * Tomulo::World::BoatSeatBack;
+            const float distance = glm::length(glm::vec2(middle.x - self->transform.position.x, middle.z - self->transform.position.z));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = entry.first;
+            }
+        }
+        return best;
     }
 
     void Application::updateBoats() {

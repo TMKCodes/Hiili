@@ -150,6 +150,8 @@ namespace Tomulo {
                 // that name when the rower gets out).
                 int boatWood = -1;
                 std::string boatOwner;
+                // Sitting in the boat of the player with this id as its passenger (0: in none): carried along with it.
+                uint32_t passengerOf = 0;
                 // The buttons of the last input applied, to tell a fresh press from a held key.
                 uint8_t lastButtons = 0;
                 // Parcels: the one-time challenge this connection's wallet signs to link itself, the last parcel request
@@ -298,6 +300,13 @@ namespace Tomulo {
             // none). A boat that cannot be put back goes into the player's bag.
             void boardBoat(Player& player, Tomulo::GameObject& body, const Building::PlacedObject& boat);
             void leaveBoat(Player& player, Tomulo::GameObject& body);
+            // A passenger (Player::passengerOf): getting in beside a rower, getting off (onto the shore, as the rower does),
+            // and being carried at the bow each tick.
+            void boardAsPassenger(Player& player, Tomulo::GameObject& body, Player& rower);
+            void leavePassenger(Player& player, Tomulo::GameObject& body);
+            void carryPassengers();
+            // Off a boat floating with its middle there: onto the nearest dry ground, else shallow water, else the water.
+            void stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::vec3& middle, float surface, float yaw);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.

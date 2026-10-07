@@ -252,6 +252,7 @@ namespace Tomulo {
                         ownPush = glm::vec3(state.pushX, 0.0f, state.pushZ);
                         ownPoseState = poseOf(state.flags);
                         ownBoatState = boatOf(state.flags);
+                        ownPassengerState = (state.flags & Net::EntityState::Passenger) != 0;
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
@@ -260,6 +261,7 @@ namespace Tomulo {
                     it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
                     it->second.pose = poseOf(state.flags);
                     it->second.boat = boatOf(state.flags);
+                    it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
                     auto& history = it->second.history;
                     history.emplace_back(time, state.transform);
                     // Keep about a second, which is plenty for the interpolation delay.
@@ -679,6 +681,9 @@ namespace Tomulo {
     }
     int NetClient::ownBoat() const {
         return ownBoatState;
+    }
+    bool NetClient::ownPassenger() const {
+        return ownPassengerState;
     }
     const Tomulo::Transform& NetClient::ownServerTransform() const {
         return ownTransform;

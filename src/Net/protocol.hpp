@@ -88,6 +88,7 @@ namespace Tomulo {
     //                                                seconds; a fish of kind is hooked (the fight is on); caught it (it is in the bag); or
     //                                                reeled in empty (kind: why). From a client also: landed the hooked fish
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
+    //                                                With SeatMessage::RowerBit: object is a player rowing a boat, get in as its passenger.
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
@@ -108,7 +109,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 59;
+        constexpr uint16_t ProtocolVersion = 60;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -244,6 +245,8 @@ namespace Tomulo {
             static constexpr uint8_t Boat = 1 << 3;
             static constexpr int BoatWoodShift = 4;
             static constexpr uint8_t BoatWoodMask = 0x70;
+            // A passenger in someone's boat (Seated too; the rower's snapshot carries the boat).
+            static constexpr uint8_t Passenger = 1 << 7;
             uint32_t id = 0;
             // Players: sequence of the last input the server applied for this player (0 = none).
             uint32_t inputAck = 0;
@@ -581,6 +584,8 @@ namespace Tomulo {
             uint32_t items = 0;
         };
         struct SeatMessage {
+            // With this bit, object is a player rowing a boat: get in as its passenger.
+            static constexpr uint32_t RowerBit = 1u << 31;
             // The placed object (a bench, a stool or a bed), 0 to get up.
             uint32_t object = 0;
         };

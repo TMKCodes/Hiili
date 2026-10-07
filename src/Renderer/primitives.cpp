@@ -800,8 +800,10 @@ namespace Tomulo {
             // The oarlocks on the sides, by the seat.
             box({0.0f, 0.55f, side * 0.44f}, {0.04f, 0.1f, 0.1f});
         }
-        // The seat, behind the middle (World::BoatSeatBack, 0.35 m of the boat's 2.2 m) where the rower sits.
+        // The seats: the rower's behind the middle (World::BoatSeatBack, 0.35 m of the boat's 2.2 m), and the passenger's
+        // toward the bow (World::BoatPassengerAhead, 0.6 m).
         box({-0.16f, 0.12f, 0.0f}, {0.1f, 0.12f, 0.8f});
+        box({0.27f, 0.12f, 0.0f}, {0.1f, 0.12f, 0.74f});
     }
     void Primitives::boatHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
