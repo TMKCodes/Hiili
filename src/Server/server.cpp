@@ -1796,7 +1796,9 @@ namespace {
             }
         }
         Building::PlacedObject placed;
-        Building::Result result = world.place(scene, statue ? std::string(Building::StatueAsset) : request.asset, request.position, request.rotation, player.name, &placed);
+        // A statue stands upright: only its turn round the vertical is kept (it swings round that axis like a door).
+        const glm::vec3 rotation = statue ? glm::vec3(0.0f, request.rotation.y, 0.0f) : request.rotation;
+        Building::Result result = world.place(scene, statue ? std::string(Building::StatueAsset) : request.asset, request.position, rotation, player.name, &placed);
         if (result != Building::Result::Ok) {
             reject(player, request.requestId, result);
             return;
@@ -1824,6 +1826,7 @@ namespace {
             if (world.takeStatue(player.name, statuePlace, carried)) {
                 world.setSculpt(placed.uid, carried.block);
                 world.setSculptState(placed.uid, carried.state);
+                world.fitStatue(scene, placed.id, world.getSculpt(placed.uid));
                 if (!carried.name.empty()) {
                     world.statueNames[placed.uid] = carried.name;
                 }
@@ -2085,6 +2088,7 @@ namespace {
         Sculpt::Block block = stored != nullptr ? *stored : Sculpt::Block();
         if (Sculpt::use(state, block)) {
             world.setSculpt(uid, block);
+            world.fitStatue(scene, objectId, world.getSculpt(uid));
             Net::SculptMessage whole;
             whole.table = objectId;
             whole.whole = true;

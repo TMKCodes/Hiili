@@ -1882,11 +1882,16 @@ namespace Tomulo {
                             || glm::distance(self->transform.position, statue.position) > Tomulo::Sculpt::Reach) {
                             continue;
                         }
-                        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(statue.asset);
-                        glm::vec3 center = statue.position;
+                        // Its box as big as the sculpture (PlacedObjects::fitStatue), swung or not.
+                        const Tomulo::GameObject* object = scene->findById(statue.sceneId);
+                        if (object == nullptr) {
+                            continue;
+                        }
+                        const glm::vec3 size = glm::abs(object->transform.scale);
+                        glm::vec3 center = object->transform.position;
                         glm::mat3 axes = Tomulo::Building::pieceAxes(statue.rotation);
                         if (statue.open) {
-                            Tomulo::Building::swingStatue(statue.position, Tomulo::Building::pieceAxes(statue.rotation), asset->size, Tomulo::Building::StatueSwing, center, axes);
+                            Tomulo::Building::swingStatue(object->transform.position, Tomulo::Building::pieceAxes(statue.rotation), size, Tomulo::Building::StatueSwing, center, axes);
                         }
                         // The ray against the box (slabs along its own axes).
                         const glm::vec3 o = glm::transpose(axes) * (origin - center);
@@ -1894,7 +1899,7 @@ namespace Tomulo {
                         float t0 = 0.0f, t1 = nearest;
                         bool miss = false;
                         for (int a = 0; a < 3 && !miss; a++) {
-                            const float half = asset->size[a] * 0.5f;
+                            const float half = size[a] * 0.5f;
                             if (std::fabs(d[a]) < 1e-8f) {
                                 miss = std::fabs(o[a]) > half;
                                 continue;
@@ -2090,6 +2095,10 @@ namespace Tomulo {
 
         glm::vec3 position;
         glm::vec3 rotation = placeRotation;
+        if (asset != nullptr && Tomulo::Building::isStatue(asset->id)) {
+            // A statue stands upright (it swings round the vertical like a door): only its turn round it counts.
+            rotation = glm::vec3(0.0f, rotation.y, 0.0f);
+        }
         // Pieces snap flush against placed pieces (Building::placementSnapped); last frame's spot is kept while the aim stays close.
         const Tomulo::GameObject* lastGhost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
         const glm::vec3* previousGhost = lastGhost != nullptr && lastGhost->visible ? &ghostPosition : nullptr;
@@ -2699,6 +2708,8 @@ namespace Tomulo {
             Tomulo::Sculpt::apply(view.block, changes);
         }
         view.dirty = true;
+        // A statue is as big as its sculpture (to bump into, aim at and swing).
+        placed.fitStatue(*scene, message.table, view.block.empty() ? nullptr : &view.block);
     }
 
     void Application::updateSculpts(double frameSeconds) {
@@ -2764,11 +2775,15 @@ namespace Tomulo {
                 const float swingTo = table->open && Tomulo::Building::isStatue(table->asset) ? Tomulo::Building::StatueSwing : 0.0f;
                 view.swing += (swingTo - view.swing) * std::min(1.0f, static_cast<float>(frameSeconds) * 6.0f);
                 if (std::fabs(view.swing) > 0.01f) {
-                    const glm::mat3 axes = Tomulo::Building::pieceAxes(table->rotation);
-                    const glm::vec3 hinge = table->position - axes[0] * (Tomulo::Sculpt::BlockSize * 0.5f);
-                    const glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(view.swing), axes[1]));
+                    // Round the hinge of the statue's box (as big as the sculpture: PlacedObjects::fitStatue).
+                    const Tomulo::GameObject* box = scene->findById(table->sceneId);
+                    const glm::vec3 center = box != nullptr ? box->transform.position : table->position;
+                    const glm::vec3 size = box != nullptr ? glm::abs(box->transform.scale) : glm::vec3(Tomulo::Sculpt::BlockSize);
+                    glm::vec3 hinge;
+                    glm::mat3 turn;
+                    Tomulo::Building::statueHinge(center, Tomulo::Building::pieceAxes(table->rotation), size, view.swing, hinge, turn);
                     corner = hinge + turn * (corner - hinge);
-                    rotation.y += view.swing;
+                    rotation.y += size.x >= size.z ? view.swing : -view.swing;
                 }
                 object->transform = Tomulo::Transform(corner, rotation, glm::vec3(1.0f));
                 object->snap();
@@ -2809,8 +2824,14 @@ namespace Tomulo {
                 continue;
             }
             Tomulo::Sculpt::Frame frame;
-            if (!Tomulo::Building::sculptFrame(table.asset, table.position, table.rotation, frame, table.open)) {
+            if (!Tomulo::Building::sculptFrame(table.asset, table.position, table.rotation, frame)) {
                 continue;
+            }
+            // A statue swung open: its cells are where the swing put them.
+            const Tomulo::GameObject* box = table.open && Tomulo::Building::isStatue(table.asset) ? scene->findById(table.sceneId) : nullptr;
+            if (box != nullptr) {
+                Tomulo::Building::swingFrame(frame, box->transform.position, Tomulo::Building::pieceAxes(table.rotation), glm::abs(box->transform.scale),
+                                             Tomulo::Building::StatueSwing);
             }
             static const Tomulo::Sculpt::Block emptyBlock;
             auto found = sculpts.find(entry.first);
@@ -2895,7 +2916,7 @@ namespace Tomulo {
             const Tomulo::Building::Asset* statue = Tomulo::Building::findAsset(Tomulo::Building::StatueAsset);
             Tomulo::Building::RayHit hit;
             const bool hasHit = toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, false);
-            glm::vec3 rotation = placeRotation;
+            glm::vec3 rotation(0.0f, placeRotation.y, 0.0f);
             glm::vec3 position;
             if (statue != nullptr && Tomulo::Building::placementSnapped(placed, hasHit ? &hit : nullptr, origin, direction, *statue, rotation, position, &terrain)) {
                 const bool valid = placed.canPlace(statue->id, position, rotation) == Tomulo::Building::Result::Ok;

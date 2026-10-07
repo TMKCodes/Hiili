@@ -284,7 +284,8 @@ everyone. A table with something on it can't be taken down: carve it away first.
 A sculpture can do things. With the chisel, aim at it and press J for its first behaviour and K for its second; each
 press steps to the next one: turn on E (the whole sculpture turns a quarter round), light on E (it glows like a lantern,
 E again puts it out), spin on E (it starts or stops turning slowly), always spin, swing on E (a statue swings open a
-quarter round the middle of one side, like a door, and shut again; its box swings too, so an open one lets you through)
+quarter round one end of its longer side, like a door, and shut again; it swings what you sculpted, so carve the door
+as a slab, and an open one lets you through)
 and pass E on (a moment later it wakes the sculptures right next to it, diagonals too, which do their own "on E"
 behaviours and pass it on if they have it too: chains of statues, each woken once). Anyone who aims at the sculpture and
 presses E does its "on E" behaviours. Only ready-made behaviours, no code; the server keeps them in the world file and
@@ -295,7 +296,8 @@ empty again) and goes in your bag as a sculpture, with a small picture of itself
 ("Sculpture 1" until you name it). Put it on the hotbar and select it: a preview shows where it would stand, and a left
 click puts it down there as a statue, standing on the ground (R turns it, like a building piece; with the chisel, L puts
 down your first sculpture where you aim). To name one, select it on the hotbar, open the chat and type /name and the
-name. A statue is solid, and E does its behaviours as on the table. Taking it down (empty hand, right click, or X)
+name. A statue is solid, as big as the sculpture (not the whole block), and E does its behaviours as on the table. It
+stands upright: only R (the turn round the vertical) counts when it is put down. Taking it down (empty hand, right click, or X)
 puts it back in the bag of whoever took it down, name and all. You can carry 32 sculptures; each takes a bag slot.
 Sculptures go in chests (a chest holds up to 32, each taking one of its 24 slots) and can be traded: in the trade
 window the last column is SCULPTURES (click to offer the next one, hover to see their names). A sculpture moves whole,

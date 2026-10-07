@@ -818,6 +818,21 @@ namespace Tomulo {
             return stored;
         }
 
+        void PlacedObjects::fitStatue(Tomulo::Scene& scene, uint32_t id, const Tomulo::Sculpt::Block* block) {
+            auto it = objects.find(id);
+            if (it == objects.end() || !isStatue(it->second.asset)) {
+                return;
+            }
+            const PlacedObject& object = it->second;
+            glm::vec3 center, size;
+            if (!statueBox(object.asset, object.position, object.rotation, block, center, size)) {
+                return;
+            }
+            if (Tomulo::GameObject* sceneObject = scene.findById(object.sceneId)) {
+                sceneObject->transform = Tomulo::Transform(center, object.rotation, size);
+                sceneObject->snap();
+            }
+        }
         bool PlacedObjects::setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open) {
             auto it = objects.find(id);
             // Doors, and statues that swing like one.
@@ -1476,6 +1491,10 @@ namespace Tomulo {
                         setDoorOpen(scene, entry.first, true);
                     }
                 }
+            }
+            // Statues stand as big as their sculptures.
+            for (auto& entry : objects) {
+                fitStatue(scene, entry.first, getSculpt(entry.second.uid));
             }
             for (const HeldBack& item : heldBack) {
                 if (item.kind >= 0 && item.kind < Tomulo::Terrain::LootKinds) {
@@ -2375,12 +2394,58 @@ namespace Tomulo {
         bool isStatueModel(const std::string& model) {
             return model == StatueModel;
         }
+        void statueHinge(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& hinge, glm::mat3& turn) {
+            // Like a door: hinged at one end of its longer side (along its local X: the -X end, swinging toward -Z;
+            // along its local Z: the -Z end, swinging toward -X), round its own up axis.
+            const bool alongX = size.x >= size.z;
+            hinge = alongX ? center - axes[0] * (size.x * 0.5f) : center - axes[2] * (size.z * 0.5f);
+            turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(alongX ? degrees : -degrees), axes[1]));
+        }
         void swingStatue(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& swungCenter, glm::mat3& swungAxes) {
-            const glm::vec3 hinge = center - axes[0] * (size.x * 0.5f);
-            // Round the statue's own up axis: its local +X turns toward its local -Z.
-            const glm::mat3 turn = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axes[1]));
+            glm::vec3 hinge;
+            glm::mat3 turn;
+            statueHinge(center, axes, size, degrees, hinge, turn);
             swungCenter = hinge + turn * (center - hinge);
             swungAxes = turn * axes;
+        }
+        bool statueBox(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, const Tomulo::Sculpt::Block* block, glm::vec3& center, glm::vec3& size) {
+            const Asset* asset = findAsset(assetId);
+            Tomulo::Sculpt::Frame frame;
+            if (asset == nullptr || !isStatue(assetId) || !sculptFrame(assetId, position, rotation, frame)) {
+                return false;
+            }
+            center = position;
+            size = asset->size;
+            if (block == nullptr) {
+                return true;
+            }
+            int lo[3] = {Tomulo::Sculpt::Side, Tomulo::Sculpt::Side, Tomulo::Sculpt::Side}, hi[3] = {-1, -1, -1};
+            for (int cell = 0; cell < Tomulo::Sculpt::Cells; cell++) {
+                if (block->cells[static_cast<size_t>(cell)] == 0) {
+                    continue;
+                }
+                int c[3];
+                Tomulo::Sculpt::coords(cell, c[0], c[1], c[2]);
+                for (int a = 0; a < 3; a++) {
+                    lo[a] = std::min(lo[a], c[a]);
+                    hi[a] = std::max(hi[a], c[a]);
+                }
+            }
+            if (hi[0] < 0) {
+                return true;
+            }
+            const glm::vec3 low(static_cast<float>(lo[0]), static_cast<float>(lo[1]), static_cast<float>(lo[2]));
+            const glm::vec3 high(static_cast<float>(hi[0] + 1), static_cast<float>(hi[1] + 1), static_cast<float>(hi[2] + 1));
+            center = frame.toWorld((low + high) * 0.5f * Tomulo::Sculpt::CellSize);
+            size = (high - low) * Tomulo::Sculpt::CellSize;
+            return true;
+        }
+        void swingFrame(Tomulo::Sculpt::Frame& frame, const glm::vec3& boxCenter, const glm::mat3& axes, const glm::vec3& boxSize, float degrees) {
+            glm::vec3 hinge;
+            glm::mat3 turn;
+            statueHinge(boxCenter, axes, boxSize, degrees, hinge, turn);
+            frame.corner = hinge + turn * (frame.corner - hinge);
+            frame.axes = turn * frame.axes;
         }
         int statuePlaceOf(const std::string& assetId) {
             const std::string prefix = std::string(StatueAsset) + ":";
@@ -2396,16 +2461,13 @@ namespace Tomulo {
             }
             return place < Tomulo::Terrain::StatueSlots ? place : -1;
         }
-        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame, bool open) {
+        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame) {
             const Asset* asset = findAsset(assetId);
             if (asset == nullptr) {
                 return false;
             }
-            glm::mat3 axes = cleanAxes(rotation);
-            glm::vec3 center = position;
-            if (open && isStatue(assetId)) {
-                swingStatue(position, cleanAxes(rotation), asset->size, StatueSwing, center, axes);
-            }
+            const glm::mat3 axes = cleanAxes(rotation);
+            const glm::vec3 center = position;
             if (asset->woodPiece == Tomulo::Terrain::PieceSculptTable) {
                 return Tomulo::Sculpt::frameOf(asset->size, position, axes, frame);
             }

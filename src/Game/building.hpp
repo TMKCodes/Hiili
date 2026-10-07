@@ -186,14 +186,20 @@ namespace Tomulo {
         bool isStatue(const std::string& assetId);
         // The scene model of a statue (it draws nothing; World::collectColliders swings its box when it is open).
         bool isStatueModel(const std::string& model);
-        // A statue swung open (Sculpt::SwingOnE) is turned this far round its hinge: the middle of its box's local -X side,
-        // toward its local -Z, like a door. The box (center and axes) of a statue swung by that many degrees.
+        // A statue swung open (Sculpt::SwingOnE) is turned this far round its hinge, like a door: one end of its box's longer
+        // side (statueHinge). The box (center and axes) of a statue swung by that many degrees.
         constexpr float StatueSwing = 90.0f;
         void swingStatue(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& swungCenter, glm::mat3& swungAxes);
         // Where the block of cells is for a placed sculpting table or statue. False for anything else (or a table that
         // does not stand upright).
-        // open: a statue swung open (Sculpt::SwingOnE): its block is where the swing put it.
-        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame, bool open = false);
+        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame);
+        // A statue's box: its sculpture's cells, tight (or the whole block while it has none). Its scene object takes this box
+        // (PlacedObjects::fitStatue), so it is what players bump into, aim at and what swings.
+        bool statueBox(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, const Tomulo::Sculpt::Block* block, glm::vec3& center, glm::vec3& size);
+        // The hinge of a statue's box swinging by `degrees`, and the turn round it (see StatueSwing).
+        void statueHinge(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& hinge, glm::mat3& turn);
+        // A block's frame turned like its statue's box swinging by `degrees`.
+        void swingFrame(Tomulo::Sculpt::Frame& frame, const glm::vec3& boxCenter, const glm::mat3& axes, const glm::vec3& boxSize, float degrees);
 
         // Seats: a bench (two places side by side) and a stool are sat on, a bed is lain in. E aimed at one within SeatReach
         // asks the server, which puts the body there and holds it; a fresh press of a walking key or jump, or E, gets up.
@@ -268,6 +274,9 @@ namespace Tomulo {
                 Tomulo::Terrain::Inventory getChest(uint64_t uid) const;
                 // Opens or closes a door (also its scene object's open flag, for collisions). False if id is no door.
                 bool setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open);
+                // A statue's scene object takes the box of its sculpture (Building::statueBox) with these cells (null: the
+                // whole block): call when its cells change.
+                void fitStatue(Tomulo::Scene& scene, uint32_t id, const Tomulo::Sculpt::Block* block);
                 void setChest(uint64_t uid, const Tomulo::Terrain::Inventory& contents);
                 // The block over each sculpting table (Game/sculpt.hpp), by the table's uid (saved in the world file). An
                 // empty block has no entry; null for none.
