@@ -192,7 +192,8 @@ namespace Tomulo {
         void swingStatue(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& swungCenter, glm::mat3& swungAxes);
         // Where the block of cells is for a placed sculpting table or statue. False for anything else (or a table that
         // does not stand upright).
-        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame);
+        // open: a statue swung open (Sculpt::SwingOnE): its block is where the swing put it.
+        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame, bool open = false);
 
         // Seats: a bench (two places side by side) and a stool are sat on, a bed is lain in. E aimed at one within SeatReach
         // asks the server, which puts the body there and holds it; a fresh press of a walking key or jump, or E, gets up.

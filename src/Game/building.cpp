@@ -2396,12 +2396,16 @@ namespace Tomulo {
             }
             return place < Tomulo::Terrain::StatueSlots ? place : -1;
         }
-        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame) {
+        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame, bool open) {
             const Asset* asset = findAsset(assetId);
             if (asset == nullptr) {
                 return false;
             }
-            const glm::mat3 axes = cleanAxes(rotation);
+            glm::mat3 axes = cleanAxes(rotation);
+            glm::vec3 center = position;
+            if (open && isStatue(assetId)) {
+                swingStatue(position, cleanAxes(rotation), asset->size, StatueSwing, center, axes);
+            }
             if (asset->woodPiece == Tomulo::Terrain::PieceSculptTable) {
                 return Tomulo::Sculpt::frameOf(asset->size, position, axes, frame);
             }
@@ -2410,7 +2414,7 @@ namespace Tomulo {
             }
             // The block stands on the base: its bottom is the base's top.
             frame.axes = axes;
-            frame.corner = position - axes[1] * (asset->size.y * 0.5f - StatueBase) - axes[0] * (Tomulo::Sculpt::BlockSize * 0.5f)
+            frame.corner = center - axes[1] * (asset->size.y * 0.5f - StatueBase) - axes[0] * (Tomulo::Sculpt::BlockSize * 0.5f)
                 - axes[2] * (Tomulo::Sculpt::BlockSize * 0.5f);
             return true;
         }

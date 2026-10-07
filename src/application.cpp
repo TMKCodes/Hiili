@@ -1871,6 +1871,45 @@ namespace Tomulo {
                     if (table != 0 && filled >= 0 && found != sculpts.end() && found->second.state.usesE()) {
                         sculpture = table;
                     }
+                    // Missing the cells, the box of a statue (as it stands, swung open or not) within reach counts too.
+                    const Tomulo::GameObject* self = ownPlayerObject();
+                    const bool cellHit = sculpture != 0;
+                    float nearest = Tomulo::Building::MaxReach;
+                    for (const auto& entry : placed.getObjects()) {
+                        const Tomulo::Building::PlacedObject& statue = entry.second;
+                        auto view = sculpts.find(entry.first);
+                        if (cellHit || self == nullptr || !Tomulo::Building::isStatue(statue.asset) || view == sculpts.end() || !view->second.state.usesE()
+                            || glm::distance(self->transform.position, statue.position) > Tomulo::Sculpt::Reach) {
+                            continue;
+                        }
+                        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(statue.asset);
+                        glm::vec3 center = statue.position;
+                        glm::mat3 axes = Tomulo::Building::pieceAxes(statue.rotation);
+                        if (statue.open) {
+                            Tomulo::Building::swingStatue(statue.position, Tomulo::Building::pieceAxes(statue.rotation), asset->size, Tomulo::Building::StatueSwing, center, axes);
+                        }
+                        // The ray against the box (slabs along its own axes).
+                        const glm::vec3 o = glm::transpose(axes) * (origin - center);
+                        const glm::vec3 d = glm::transpose(axes) * direction;
+                        float t0 = 0.0f, t1 = nearest;
+                        bool miss = false;
+                        for (int a = 0; a < 3 && !miss; a++) {
+                            const float half = asset->size[a] * 0.5f;
+                            if (std::fabs(d[a]) < 1e-8f) {
+                                miss = std::fabs(o[a]) > half;
+                                continue;
+                            }
+                            float ta = (-half - o[a]) / d[a], tb = (half - o[a]) / d[a];
+                            if (ta > tb) std::swap(ta, tb);
+                            t0 = std::max(t0, ta);
+                            t1 = std::min(t1, tb);
+                            miss = t0 > t1;
+                        }
+                        if (!miss) {
+                            nearest = t0;
+                            sculpture = entry.first;
+                        }
+                    }
                 }
             }
             if (net->ownPose() != 0 && !craftOpen && !storageOpen) {
@@ -2770,7 +2809,7 @@ namespace Tomulo {
                 continue;
             }
             Tomulo::Sculpt::Frame frame;
-            if (!Tomulo::Building::sculptFrame(table.asset, table.position, table.rotation, frame)) {
+            if (!Tomulo::Building::sculptFrame(table.asset, table.position, table.rotation, frame, table.open)) {
                 continue;
             }
             static const Tomulo::Sculpt::Block emptyBlock;
