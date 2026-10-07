@@ -10,8 +10,8 @@ namespace Tomulo {
     namespace {
         constexpr float Pi = 3.14159265f;
         // Fish keep at least this much water (metres) under the surface and over the bottom, and need this much to swim in.
-        constexpr float FishMargin = 0.12f;
-        constexpr float FishDepth = 0.45f;
+        constexpr float FishMargin = 0.08f;
+        constexpr float FishDepth = 0.3f;
         const char* LifeMaterial = "textures/player_base.png";
 
         int64_t keyOf(int32_t cx, int32_t cz) {
@@ -85,7 +85,7 @@ namespace Tomulo {
             const float roll = unit(random);
             float ground = 0.0f;
             const float depth = lakeDepth(field, at, ground);
-            if (!school && depth > FishDepth + 0.2f && roll < 0.45f) {
+            if (!school && depth > FishDepth + 0.1f && roll < 0.45f) {
                 // A school: two to five of one kind (pike alone or in pairs), close together.
                 school = true;
                 const int kind = static_cast<int>(nextRandom(random) % 3);
@@ -107,9 +107,9 @@ namespace Tomulo {
                     fish.object = object.id;
                     cell.fish.push_back(fish);
                 }
-            } else if (pads < 4 && depth > 0.12f && depth < 1.4f && roll < 0.5f) {
-                // A lily pad on shallow water (now and then with a flower), and often a second one by it.
-                for (int i = 0; i < (roll < 0.25f ? 2 : 1) && pads < 4; i++, pads++) {
+            } else if (pads < 2 && depth > 0.12f && depth < 1.4f && roll < 0.12f) {
+                // A lily pad on shallow water (now and then with a flower), sometimes a second one by it.
+                for (int i = 0; i < (roll < 0.05f ? 2 : 1) && pads < 2; i++, pads++) {
                     Pad pad;
                     pad.position = at + glm::vec3(unit(random) - 0.5f, 0.0f, unit(random) - 0.5f) * 0.6f * static_cast<float>(i);
                     pad.yaw = unit(random) * 360.0f;
@@ -120,7 +120,7 @@ namespace Tomulo {
                     pad.object = object.id;
                     cell.pads.push_back(pad);
                 }
-            } else if (reeds < 3 && roll < 0.55f) {
+            } else if (reeds < 1 && roll < 0.3f) {
                 // Reeds where the shore meets the water: ground a little under the lake to a little over it.
                 int x = 0, z = 0;
                 int32_t surface = 0, rock = 0;
