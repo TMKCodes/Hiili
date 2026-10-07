@@ -1789,12 +1789,21 @@ namespace Tomulo {
             }
             return lowest;
         }
+        float Field::columnSupport(int x, int z) const {
+            const int top = topVoxel(x, z);
+            if (top < 0) {
+                return OriginY;
+            }
+            const Voxel voxel = read(x, top, z);
+            return OriginY + (static_cast<float>(top) + static_cast<float>(voxel.fill) / static_cast<float>(FullFill)) * VoxelSize;
+        }
         float Field::columnSurface(int x, int z) const {
             const uint32_t depth = waterDepth(x, z);
             if (depth == 0) {
                 return -1.0e9f;
             }
-            return columnGround(x, z) + depthMeters(static_cast<int>(depth));
+            // Sit on the voxels, not the drawn mesh: a dig under the water must lower the sheet (the mesh can still bridge).
+            return columnSupport(x, z) + depthMeters(static_cast<int>(depth));
         }
         bool Field::isLakeColumn(int x, int z) const {
             int32_t surfaceMm = 0, rockMm = 0;
@@ -1886,7 +1895,7 @@ namespace Tomulo {
                 if (depth == 0 && !groundWater) {
                     continue;
                 }
-                const int ground = heightUnits(columnGround(x, z));
+                const int ground = heightUnits(columnSupport(x, z));
                 const bool held = groundWater && ground < lakeUnits;
                 if (held) {
                     // Up to the lake's level from the ground (a little per step), and back down to it slowly when the lake
@@ -1929,7 +1938,7 @@ namespace Tomulo {
                     Neighbour next{columnOf(nx, nz), lakeUnits, lakeUnits, 0, true};
                     if (!isLakeColumn(nx, nz)) {
                         next.lake = false;
-                        next.ground = heightUnits(columnGround(nx, nz));
+                        next.ground = heightUnits(columnSupport(nx, nz));
                         next.depth = static_cast<int>(waterDepth(nx, nz));
                         next.surface = next.ground + next.depth;
                     }
@@ -2009,9 +2018,9 @@ namespace Tomulo {
             const int vz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
             const uint32_t depth = waterDepth(vx, vz);
             if (depth > 0) {
-                const float ground = columnGround(vx, vz);
+                const float ground = columnSupport(vx, vz);
                 const float surface = ground + depthMeters(static_cast<int>(depth));
-                // (Not in a cave under it.)
+                // (Not in a cave under the outdoor surface: water sits on the local support.)
                 if (y < surface && y > ground - 1.0f) {
                     top = std::max(top, surface);
                 }
@@ -2036,7 +2045,7 @@ namespace Tomulo {
                 // Someone else's parcel.
                 return false;
             }
-            const float ground = columnGround(cx, cz);
+            const float ground = columnSupport(cx, cz);
             if (ground > point.y + 0.6f || ground < point.y - 3.0f) {
                 // Not the ground at the point (an overhang, or a cave under the surface).
                 return false;
@@ -2056,7 +2065,7 @@ namespace Tomulo {
                     }
                     const float dx = OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize - at.x;
                     const float dz = OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize - at.z;
-                    if (dx * dx + dz * dz <= radius * radius && std::fabs(columnGround(x, z) - ground) < 1.0f) {
+                    if (dx * dx + dz * dz <= radius * radius && std::fabs(columnSupport(x, z) - ground) < 1.0f) {
                         columns.push_back(columnOf(x, z));
                     }
                 }
@@ -2304,19 +2313,38 @@ namespace Tomulo {
         }
         bool Field::settleColumn(int x, int z, Edit& edit) {
             // Loose material falls into space below it (one voxel per pass). Only chunks with edits
-            // (and the layer just above them) can have loose material over a gap.
+            // (and the layer just above them) can have loose material over a gap. Rock and other
+            // materials that do not slump sideways still fall when they hang in the air (a dig chip),
+            // but a cave ceiling (full rock with solid neighbours) stays.
             bool moved = false;
             for (int cy = 0; cy < ChunksY; cy++) {
                 if (chunkPtr(chunkOf(x, cy * ChunkVoxels, z)) == nullptr) {
                     continue;
                 }
                 int low = std::max(1, cy * ChunkVoxels);
+                // Peek one voxel into the chunk above so a chip sitting on the chunk seam still falls.
                 int high = std::min(SizeY - 1, (cy + 1) * ChunkVoxels);
                 for (int y = low; y <= high; y++) {
                     VoxelIndex i = index(x, y, z);
                     Voxel voxel = readIndex(i);
-                    if (voxel.fill == 0 || reposeUnits(voxel.material) == 0) {
+                    if (voxel.fill == 0) {
                         continue;
+                    }
+                    if (reposeUnits(voxel.material) == 0) {
+                        // Structural rock: only drop chips and lonely bits, not a ceiling.
+                        if (voxel.fill >= FullFill) {
+                            static const int dirs[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+                            int solid = 0;
+                            for (const auto& d : dirs) {
+                                const int nx = x + d[0], ny = y + d[1], nz = z + d[2];
+                                if (inside(nx, ny, nz) && read(nx, ny, nz).fill > 0) {
+                                    solid++;
+                                }
+                            }
+                            if (solid >= 3) {
+                                continue;
+                            }
+                        }
                     }
                     VoxelIndex b = index(x, y - 1, z);
                     Voxel below = readIndex(b);
@@ -3007,13 +3035,13 @@ namespace Tomulo {
                     if (own < -1.0e8f || field.isLakeColumn(x0 + x, z0 + z)) {
                         continue;
                     }
-                    const float ownGround = field.columnGround(x0 + x, z0 + z);
+                    const float ownGround = field.columnSupport(x0 + x, z0 + z);
                     auto towards = [&](int dx, int dz) {
                         const float level = levels[static_cast<size_t>((z + dz) * Span + x + dx)];
                         if (level > -1.0e8f) {
                             return level;
                         }
-                        const float ground = field.columnGround(x0 + x + dx, z0 + z + dz);
+                        const float ground = field.columnSupport(x0 + x + dx, z0 + z + dz);
                         return ground < ownGround ? own - (ownGround - ground) : own;
                     };
                     glm::vec2 flow(towards(-1, 0) - towards(1, 0), towards(0, -1) - towards(0, 1));
@@ -3077,8 +3105,8 @@ namespace Tomulo {
                     if (field.waterDepth(x, z) == 0 || field.isLakeColumn(x, z)) {
                         continue;
                     }
-                    // Each column is drawn by the chunk its ground is in.
-                    const float ground = field.columnGround(x, z);
+                    // Each column is drawn by the chunk its support is in (voxels, not the bridged mesh).
+                    const float ground = field.columnSupport(x, z);
                     const int groundY = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
                     if (groundY / ChunkVoxels != cy) {
                         continue;

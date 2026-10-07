@@ -86,7 +86,7 @@ namespace Tomulo {
         constexpr double PickaxeSeconds = 0.3;
         constexpr double BucketSeconds = 0.3;
         constexpr double PlaceSeconds = 0.15;
-        // ---- Poured water: a depth per column of 0.5 x 0.5 m lying on the ground as it is drawn (Field::waterDepth).
+        // ---- Poured water: a depth per column of 0.5 x 0.5 m lying on the solid voxels (Field::columnSupport / waterDepth).
         // Depths are in fine units: WaterFine of them per unit of the bag, so 255 * WaterFine over a column are one voxel
         // of water (0.5 m deep). One fine unit is about 0.12 mm: pools come out level. ----
         constexpr int WaterFine = 16;
@@ -353,6 +353,9 @@ namespace Tomulo {
                 // The ground under the water of a column: the lowest of the ground drawn at its corners, the middles of its
                 // sides and its middle.
                 float columnGround(int x, int z) const;
+                // Top of the solid voxels in the column (where poured water rests). Unlike columnGround (the drawn mesh,
+                // which can bridge a hole), this drops as soon as the voxels under the water are dug away.
+                float columnSupport(int x, int z) const;
                 // The surface of the water of a column (its ground + its depth), or -1e9 if it is dry. Lake columns are not
                 // counted: see isLakeColumn.
                 float columnSurface(int x, int z) const;
