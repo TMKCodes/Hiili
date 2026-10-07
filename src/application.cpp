@@ -2639,18 +2639,19 @@ namespace Tomulo {
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);
         const bool carveHeld = cameraController->keyDown(GLFW_KEY_X) || cameraController->keyDown(GLFW_KEY_DELETE);
-        // The brush under the crosshair: green where the left button adds, red over the cells X carves (while it is held,
-        // or when there is no room to add).
+        // The brush under the crosshair, as the server will cut it (Sculpt::brushBox): green where the left button adds, red
+        // over the cells X carves (while it is held, or when there is no room to add).
         if (bestTable != 0 && (bestFilled >= 0 || bestEmpty >= 0)) {
             const Tomulo::Building::PlacedObject* table = placed.find(bestTable);
             const Tomulo::Building::Asset* asset = table != nullptr ? Tomulo::Building::findAsset(table->asset) : nullptr;
             Tomulo::Sculpt::Frame frame;
             const bool showCarve = bestFilled >= 0 && (carveHeld || bestEmpty < 0);
-            const int cell = Tomulo::Sculpt::brushCenter(bestFilled, bestEmpty, radius, !showCarve);
-            if (asset != nullptr && cell >= 0 && Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
-                int x, y, z;
-                Tomulo::Sculpt::coords(cell, x, y, z);
-                const glm::vec3 center = frame.toWorld((glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) + 0.5f) * Tomulo::Sculpt::CellSize);
+            Tomulo::Sculpt::Box box;
+            if (asset != nullptr && Tomulo::Sculpt::brushBox(bestFilled, bestEmpty, radius, !showCarve, box)
+                && Tomulo::Sculpt::frameOf(asset->size, table->position, Tomulo::Building::pieceAxes(table->rotation), frame)) {
+                const glm::vec3 lo(static_cast<float>(box.lo[0]), static_cast<float>(box.lo[1]), static_cast<float>(box.lo[2]));
+                const glm::vec3 hi(static_cast<float>(box.hi[0] + 1), static_cast<float>(box.hi[1] + 1), static_cast<float>(box.hi[2] + 1));
+                const glm::vec3 center = frame.toWorld((lo + hi) * 0.5f * Tomulo::Sculpt::CellSize);
                 Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
                 if (ghost == nullptr) {
                     ghost = &scene->addObject("preview", nullptr, nullptr);
@@ -2660,7 +2661,8 @@ namespace Tomulo {
                 ghost->modelName = "models/cube.obj";
                 ghost->model = resolveModel(ghost->modelName);
                 ghost->material = renderer->getAssets()->loadMaterial(showCarve ? GhostInvalidMaterial : GhostValidMaterial);
-                ghost->transform = Tomulo::Transform(center, table->rotation, glm::vec3(Tomulo::Sculpt::CellSize * (2.0f * radius + 1.0f) * 1.04f));
+                // A hair bigger than the cells, so it shows over their faces.
+                ghost->transform = Tomulo::Transform(center, table->rotation, (hi - lo) * Tomulo::Sculpt::CellSize + glm::vec3(0.006f));
                 ghost->lightRadius = 0.0f;
                 ghost->snap();
                 ghost->visible = true;
@@ -2679,19 +2681,17 @@ namespace Tomulo {
             }
             return;
         }
-        const int carveCenter = Tomulo::Sculpt::brushCenter(bestFilled, bestEmpty, radius, false);
-        const int addCenter = Tomulo::Sculpt::brushCenter(bestFilled, bestEmpty, radius, true);
-        if (carve && carveCenter >= 0) {
-            net->sendSculpt(bestTable, Net::SculptRequestMessage::Carve, static_cast<uint16_t>(carveCenter), radius, 0);
+        if (carve && bestFilled >= 0) {
+            net->sendSculpt(bestTable, Net::SculptRequestMessage::Carve, bestFilled, bestEmpty, radius, 0);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.6f);
-        } else if (add && addCenter >= 0) {
+        } else if (add && bestEmpty >= 0) {
             const uint8_t material = chiselMaterial();
             if (material == 0) {
                 showMessage("Nothing to add: carry some soil, clay, stone, sand, ... (pick a stack on the hotbar to choose which)");
                 chiselReadyTime = now + 0.5;
                 return;
             }
-            net->sendSculpt(bestTable, Net::SculptRequestMessage::Add, static_cast<uint16_t>(addCenter), radius, material);
+            net->sendSculpt(bestTable, Net::SculptRequestMessage::Add, bestFilled, bestEmpty, radius, material);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.2f, 0.8f);
         }
         chiselReadyTime = now + Tomulo::Sculpt::StrokeSeconds;

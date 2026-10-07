@@ -619,7 +619,8 @@ namespace Tomulo {
             Writer w = begin(MessageType::SculptRequest);
             w.u32(message.table);
             w.u8(message.action);
-            w.u16(message.cell);
+            w.u16(message.filled);
+            w.u16(message.empty);
             w.u8(message.radius);
             w.u8(message.material);
             return w.data();
@@ -629,7 +630,8 @@ namespace Tomulo {
             if (!expect(r, MessageType::SculptRequest)) return false;
             message.table = r.u32();
             message.action = r.u8();
-            message.cell = r.u16();
+            message.filled = r.u16();
+            message.empty = r.u16();
             message.radius = r.u8();
             message.material = r.u8();
             return finish(r) && message.action <= SculptRequestMessage::Add;

@@ -575,11 +575,12 @@ namespace Tomulo {
         message.items = items;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendSculpt(uint32_t table, uint8_t action, uint16_t cell, uint8_t radius, uint8_t material) {
+    void NetClient::sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material) {
         Net::SculptRequestMessage message;
         message.table = table;
         message.action = action;
-        message.cell = cell;
+        message.filled = filled >= 0 ? static_cast<uint16_t>(filled) : Net::SculptRequestMessage::NoCell;
+        message.empty = empty >= 0 ? static_cast<uint16_t>(empty) : Net::SculptRequestMessage::NoCell;
         message.radius = radius;
         message.material = material;
         send(Net::encode(message), Net::ReliableChannel, true);

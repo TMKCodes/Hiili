@@ -97,32 +97,62 @@ namespace Tomulo {
             return false;
         }
 
-        void brush(int center, int radius, std::vector<int>& cells) {
-            cells.clear();
-            int cx, cy, cz;
-            coords(center, cx, cy, cz);
+        bool brushBox(int filled, int empty, int radius, bool adding, Box& box) {
             radius = std::clamp(radius, 0, MaxBrush);
-            std::vector<std::pair<int, int>> found;
-            for (int dy = -radius; dy <= radius; dy++) {
-                for (int dz = -radius; dz <= radius; dz++) {
-                    for (int dx = -radius; dx <= radius; dx++) {
-                        const int d2 = dx * dx + dy * dy + dz * dz;
-                        if (!inside(cx + dx, cy + dy, cz + dz)) {
-                            continue;
-                        }
-                        found.push_back({d2, index(cx + dx, cy + dy, cz + dz)});
+            const int at = adding ? empty : filled;
+            if (at < 0 || at >= Cells || (filled >= Cells) || (empty >= Cells)) {
+                return false;
+            }
+            int a[3];
+            coords(at, a[0], a[1], a[2]);
+            // The face the aim crossed: from the filled cell to the empty one before it, or up off the table's top.
+            int n[3] = {0, 0, 0};
+            if (filled >= 0 && empty >= 0) {
+                int f[3], e[3];
+                coords(filled, f[0], f[1], f[2]);
+                coords(empty, e[0], e[1], e[2]);
+                for (int i = 0; i < 3; i++) {
+                    n[i] = e[i] - f[i];
+                }
+                if (std::abs(n[0]) + std::abs(n[1]) + std::abs(n[2]) != 1) {
+                    return false;
+                }
+            } else if (adding) {
+                n[1] = 1;
+            }
+            // Adding, the cube rests on the face and reaches out from it; carving, it reaches in. Across the face it is
+            // centred on the aimed cell. The block's edges cut it: never under the table's top, never past the material.
+            const int side = 2 * radius;
+            for (int i = 0; i < 3; i++) {
+                int lo = a[i] - radius, hi = a[i] + radius;
+                if (n[i] != 0) {
+                    const int out = adding ? n[i] : -n[i];
+                    lo = out > 0 ? a[i] : a[i] - side;
+                    hi = out > 0 ? a[i] + side : a[i];
+                }
+                box.lo[i] = std::max(lo, 0);
+                box.hi[i] = std::min(hi, Side - 1);
+                if (box.lo[i] > box.hi[i]) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void boxCells(const Box& box, std::vector<int>& cells) {
+            cells.clear();
+            for (int y = box.lo[1]; y <= box.hi[1]; y++) {
+                for (int z = box.lo[2]; z <= box.hi[2]; z++) {
+                    for (int x = box.lo[0]; x <= box.hi[0]; x++) {
+                        cells.push_back(index(x, y, z));
                     }
                 }
             }
-            std::sort(found.begin(), found.end());
-            for (const auto& entry : found) {
-                cells.push_back(entry.second);
-            }
         }
 
-        void carve(Block& block, int center, int radius, std::vector<Change>& changes, std::array<uint32_t, Tomulo::Terrain::MaterialCount>& gained) {
+        void carve(Block& block, const Box& box, std::vector<Change>& changes, std::array<uint32_t, Tomulo::Terrain::MaterialCount>& gained) {
             std::vector<int> cells;
-            brush(center, radius, cells);
+            boxCells(box, cells);
             for (int cell : cells) {
                 uint8_t& value = block.cells[static_cast<size_t>(cell)];
                 if (value != 0) {
@@ -135,12 +165,12 @@ namespace Tomulo {
             }
         }
 
-        void add(Block& block, int center, int radius, uint8_t material, uint32_t maxCells, std::vector<Change>& changes) {
+        void add(Block& block, const Box& box, uint8_t material, uint32_t maxCells, std::vector<Change>& changes) {
             if (!placeable(material)) {
                 return;
             }
             std::vector<int> cells;
-            brush(center, radius, cells);
+            boxCells(box, cells);
             auto supported = [&](int cell) {
                 int x, y, z;
                 coords(cell, x, y, z);
@@ -155,8 +185,8 @@ namespace Tomulo {
                 }
                 return false;
             };
-            // Pass after pass, so each cell can lean on the ones added before it (a brush resting on a surface fills
-            // outward from that surface), until a pass adds nothing.
+            // Pass after pass, so each cell can lean on the ones added before it (the cube fills outward from the face it
+            // rests on), until a pass adds nothing.
             uint32_t added = 0;
             bool grew = true;
             while (grew && added < maxCells) {
@@ -174,44 +204,6 @@ namespace Tomulo {
                     }
                 }
             }
-        }
-
-        int brushCenter(int filled, int empty, int radius, bool adding) {
-            int fx = 0, fy = 0, fz = 0, ex = 0, ey = 0, ez = 0;
-            // The face the aim crossed: from the filled cell to the empty one before it, or up off the table's top.
-            int nx = 0, ny = 0, nz = 0;
-            if (filled >= 0 && empty >= 0) {
-                coords(filled, fx, fy, fz);
-                coords(empty, ex, ey, ez);
-                nx = ex - fx;
-                ny = ey - fy;
-                nz = ez - fz;
-            } else if (empty >= 0) {
-                coords(empty, ex, ey, ez);
-                ny = 1;
-            }
-            int x, y, z;
-            if (adding) {
-                if (empty < 0) {
-                    return -1;
-                }
-                // Resting on the face: its near side is the empty cell, it reaches out away from the surface.
-                x = ex + nx * radius;
-                y = ey + ny * radius;
-                z = ez + nz * radius;
-            } else {
-                if (filled < 0) {
-                    return -1;
-                }
-                // Sunk into the face: its outer side is the filled cell's, it reaches in.
-                coords(filled, fx, fy, fz);
-                x = fx - nx * radius;
-                y = fy - ny * radius;
-                z = fz - nz * radius;
-            }
-            // The whole cube stays in the block (never under the table's top).
-            radius = std::clamp(radius, 0, MaxBrush);
-            return index(std::clamp(x, radius, Side - 1 - radius), std::clamp(y, radius, Side - 1 - radius), std::clamp(z, radius, Side - 1 - radius));
         }
 
         void apply(Block& block, const std::vector<Change>& changes) {

@@ -1751,7 +1751,7 @@ namespace {
         const Tomulo::GameObject* self = scene.findById(player.id);
         Sculpt::Frame frame;
         // A little more reach than the client allows: the player may have moved on.
-        if (asset == nullptr || asset->woodPiece != Terrain::PieceSculptTable || self == nullptr || request.cell >= Sculpt::Cells
+        if (asset == nullptr || asset->woodPiece != Terrain::PieceSculptTable || self == nullptr
             || glm::distance(self->transform.position, table->position) > Sculpt::Reach + 2.5f
             || !Sculpt::frameOf(asset->size, table->position, Building::pieceAxes(table->rotation), frame)) {
             reject(player, 0, Building::Result::OutOfReach);
@@ -1768,11 +1768,18 @@ namespace {
         player.digTokens -= 1.0;
         const Sculpt::Block* stored = world.getSculpt(table->uid);
         Sculpt::Block block = stored != nullptr ? *stored : Sculpt::Block();
-        const int radius = std::clamp<int>(request.radius, 0, Sculpt::MaxBrush);
+        const int filled = request.filled == Net::SculptRequestMessage::NoCell ? -1 : request.filled;
+        const int empty = request.empty == Net::SculptRequestMessage::NoCell ? -1 : request.empty;
+        const bool adding = request.action == Net::SculptRequestMessage::Add;
+        Sculpt::Box box;
+        if (!Sculpt::brushBox(filled, empty, request.radius, adding, box)) {
+            reject(player, 0, Building::Result::BadRequest);
+            return;
+        }
         std::vector<Sculpt::Change> changes;
         if (request.action == Net::SculptRequestMessage::Carve) {
             std::array<uint32_t, Terrain::MaterialCount> gained{};
-            Sculpt::carve(block, request.cell, radius, changes, gained);
+            Sculpt::carve(block, box, changes, gained);
             // What is carved goes back to the bag; if it does not fit, nothing is carved.
             for (int m = 0; m < Terrain::MaterialCount; m++) {
                 if (gained[static_cast<size_t>(m)] > 0 && player.inventory.roomFor(static_cast<uint8_t>(m)) < gained[static_cast<size_t>(m)]) {
@@ -1793,7 +1800,7 @@ namespace {
                 reject(player, 0, Building::Result::NothingToPlace);
                 return;
             }
-            Sculpt::add(block, request.cell, radius, request.material, have, changes);
+            Sculpt::add(block, box, request.material, have, changes);
             player.inventory.units[request.material] -= static_cast<uint32_t>(changes.size()) * Sculpt::UnitsPerCell;
         }
         if (changes.empty()) {

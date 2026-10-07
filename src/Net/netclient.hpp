@@ -111,7 +111,7 @@ namespace Tomulo {
             // how it went (ownPose), or a Rejected event.
             void sendSeat(uint32_t object);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.
-            void sendSculpt(uint32_t table, uint8_t action, uint16_t cell, uint8_t radius, uint8_t material);
+            void sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material);
             // Our own pose in the newest snapshot: 0 standing, 1 sitting, 2 lying (Building::SeatPose), and where the server
             // holds the body then.
             uint8_t ownPose() const;

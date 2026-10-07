@@ -66,18 +66,23 @@ namespace Tomulo {
             uint16_t cell = 0;
             uint8_t material = 0;
         };
-        // The cells of the brush: a cube reaching radius cells out from the center cell on every side (2 * radius + 1 across,
-        // in the block's axes), nearest first.
-        void brush(int center, int radius, std::vector<int>& cells);
-        // Carves the filled cells of the brush; gained gets the units per material.
-        void carve(Block& block, int center, int radius, std::vector<Change>& changes, std::array<uint32_t, Tomulo::Terrain::MaterialCount>& gained);
-        // Fills empty cells of the brush with the material, at most maxCells of them. A cell only goes on the table's top or
+        // The brush: a cube of 2 * radius + 1 cells along each of the block's axes, as a box of cells (inclusive) cut by
+        // the block's edges. For an aim (Sculpt::raycast's filled cell and the empty one before it, -1 for none): adding,
+        // the cube rests on the face that was aimed at and reaches out from it (up off the table's top when only an empty
+        // cell was hit); carving, it reaches in from that face. Across the face it is centred on the aimed cell. False if
+        // there is nothing to do.
+        struct Box {
+            int lo[3] = {0, 0, 0};
+            int hi[3] = {0, 0, 0};
+        };
+        bool brushBox(int filled, int empty, int radius, bool adding, Box& box);
+        void boxCells(const Box& box, std::vector<int>& cells);
+        // Carves the filled cells of the box; gained gets the units per material.
+        void carve(Block& block, const Box& box, std::vector<Change>& changes, std::array<uint32_t, Tomulo::Terrain::MaterialCount>& gained);
+        // Fills empty cells of the box with the material, at most maxCells of them. A cell only goes on the table's top or
         // next to a filled cell (or one added in this stroke), so nothing floats.
-        void add(Block& block, int center, int radius, uint8_t material, uint32_t maxCells, std::vector<Change>& changes);
+        void add(Block& block, const Box& box, uint8_t material, uint32_t maxCells, std::vector<Change>& changes);
         void apply(Block& block, const std::vector<Change>& changes);
-        // The middle cell of the brush for an aim (Sculpt::raycast's filled and empty cells): adding, the cube rests on the
-        // face that was aimed at and reaches out from it; carving, it sinks in from that face. -1 if there is nothing to do.
-        int brushCenter(int filled, int empty, int radius, bool adding);
 
         // Runs of cells as text for the world file: "<count>:<material>,..." in index order. decode checks it all.
         std::string encode(const Block& block);

@@ -62,8 +62,9 @@ namespace Tomulo {
     //   Door           both ways         reliable    door u32 (object id), open u8 (1 open, 0 closed). From a client: please open or
     //                                                close it (aimed at, within reach). From the server: it is now so (to everyone,
     //                                                and to a newcomer for every open door)
-    //   SculptRequest  client -> server  reliable    table u32 (object id), action u8 (0 carve, 1 add), cell u16 (Sculpt::index), radius u8,
-    //                                                material u8 (what to add). The chisel on the block over a sculpting table within reach
+    //   SculptRequest  client -> server  reliable    table u32 (object id), action u8 (0 carve, 1 add), filled u16, empty u16 (the aimed cell
+    //                                                and the empty one before it, Sculpt::index, NoCell for none), radius u8, material u8
+    //                                                (what to add). The chisel on the block over a sculpting table within reach (Sculpt::brushBox)
     //   Sculpt         server -> client  reliable    table u32, whole u8; whole 1: runs u16, runs x (count u16, material u8), the block's
     //                                                every cell (a newcomer gets every table's); whole 0: count u16, count x (cell u16, material u8)
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
@@ -87,7 +88,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 47;
+        constexpr uint16_t ProtocolVersion = 48;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -439,9 +440,11 @@ namespace Tomulo {
         struct SculptRequestMessage {
             static constexpr uint8_t Carve = 0;
             static constexpr uint8_t Add = 1;
+            static constexpr uint16_t NoCell = 0xFFFF;
             uint32_t table = 0;
             uint8_t action = Carve;
-            uint16_t cell = 0;
+            uint16_t filled = NoCell;
+            uint16_t empty = NoCell;
             uint8_t radius = 1;
             uint8_t material = Tomulo::Terrain::Soil;
         };
