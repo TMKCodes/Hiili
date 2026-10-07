@@ -180,6 +180,9 @@ namespace Tomulo {
         bool isDoorModel(const std::string& model) {
             return model.rfind("primitive:wood_door", 0) == 0;
         }
+        bool breaksWithPickaxe(const std::string& id) {
+            return isStatue(id);
+        }
         bool cutsWithAxe(const std::string& id) {
             if (id == "crate" || id == "pillar" || id == "crafting_table") {
                 return true;

@@ -2559,10 +2559,16 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedTool);
             return;
         }
+        // A statue comes loose only with a pickaxe, the same way.
+        const bool stone = Building::breaksWithPickaxe(object->asset);
+        if (stone && player.inventory.tools[Terrain::ToolPickaxe] < 1) {
+            reject(player, request.requestId, Building::Result::NeedTool);
+            return;
+        }
         // Someone else's crate, pillar or crafting table takes several hits, so one swing cannot clear it.
         // The player who placed it still takes their own down on the first hit. A hit that does not finish
         // it spends a build token and leaves the piece standing. The bag is checked only on the last hit.
-        if (wood && object->owner != player.name) {
+        if ((wood || stone) && object->owner != player.name) {
             const auto soFar = woodHits.find(object->id);
             const int hits = (soFar == woodHits.end() ? 0 : soFar->second) + 1;
             if (hits < Building::WoodHits) {

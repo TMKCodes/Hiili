@@ -2091,7 +2091,10 @@ namespace Tomulo {
         bool removes = !torchStack && (Tomulo::Items::removesWithLeftClick(item) || Tomulo::Items::removesWithRightClick(item));
         const bool wooden = aimed != nullptr && Tomulo::Building::cutsWithAxe(aimed->asset);
         const bool cutsWood = Tomulo::Items::chops(item) && wooden;
-        setHovered(aimed != nullptr && ((removes || torchStack) && !wooden || cutsWood) ? aimed->sceneId : 0);
+        // A statue is the pickaxe's, as wood is the axe's.
+        const bool statueAimed = aimed != nullptr && Tomulo::Building::breaksWithPickaxe(aimed->asset);
+        const bool breaksStatue = item.kind == Tomulo::Items::Kind::Pickaxe && statueAimed;
+        setHovered(aimed != nullptr && ((removes || torchStack) && !wooden && !statueAimed || cutsWood || breaksStatue) ? aimed->sceneId : 0);
 
         glm::vec3 position;
         glm::vec3 rotation = placeRotation;
@@ -2159,7 +2162,8 @@ namespace Tomulo {
         // Shovel and pickaxe: a marker where they would work, green when they can, red when out of
         // reach, the wrong material or the bag is full. Holding the left button keeps digging.
         // (Nothing is dug or put down while the inventory is open.)
-        bool digging = Tomulo::Items::digs(item) && !torchStack && !inventoryOpen && !tradeOpen && !craftOpen && strikeTarget == 0;
+        // The pickaxe on a statue breaks it loose (each click or each stroke while held is a hit) instead of digging behind it.
+        bool digging = Tomulo::Items::digs(item) && !torchStack && !inventoryOpen && !tradeOpen && !craftOpen && strikeTarget == 0 && !breaksStatue;
         // A stack of material selected on the hotbar is put down with the right button (G dumps a pile).
         const uint8_t placingMat = placingMaterial();
         const bool placing = placingMat != 0;
@@ -2204,6 +2208,19 @@ namespace Tomulo {
                 swingAge = 0.0;
                 Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.6f);
             }
+            leftPressed = false;
+        }
+        if (breaksStatue && !inventoryOpen && (leftPressed || (cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar && now >= toolReadyTime))) {
+            if (carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolPickaxe)) < 1) {
+                showMessage("You have no pickaxe");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (!parcelRefuses(aimed->position)) {
+                swingAge = 0.0;
+                digEffects->burst(aimed->position, -direction, Tomulo::Terrain::Rock, 8, 0.7f);
+                Tomulo::Audio::play(Tomulo::Sfx::Chop, aimed->position, 0.7f, 1.4f);
+                net->sendRemove(aimed->id);
+            }
+            toolReadyTime = now + Tomulo::Terrain::PickaxeSeconds;
             leftPressed = false;
         }
         // With a stack selected the left button puts a small mound down, the right button dumps a pile.
@@ -2266,12 +2283,21 @@ namespace Tomulo {
             }
         }
         if (removeKey && aimed != nullptr) {
-            // A thin torch counts when the ray passes close to it. A wooden piece needs an axe, and each press is one chop.
+            // A thin torch counts when the ray passes close to it. A wooden piece needs an axe, and each press is one chop;
+            // a statue a pickaxe, and each press is one hit.
             if (Tomulo::Building::cutsWithAxe(aimed->asset) && carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe)) < 1) {
                 showMessage("You have no axe");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (statueAimed && carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolPickaxe)) < 1) {
+                showMessage("You have no pickaxe");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (parcelRefuses(aimed->position)) {
                 // Someone else's parcel.
+            } else if (statueAimed) {
+                swingAge = 0.0;
+                digEffects->burst(aimed->position, -direction, Tomulo::Terrain::Rock, 8, 0.7f);
+                Tomulo::Audio::play(Tomulo::Sfx::Chop, aimed->position, 0.7f, 1.4f);
+                net->sendRemove(aimed->id);
             } else if (Tomulo::Building::cutsWithAxe(aimed->asset)) {
                 swingAge = 0.0;
                 digEffects->burst(aimed->position, -direction, Tomulo::Terrain::Soil, 6, 0.6f, chopTexture(aimed->asset));
@@ -2390,6 +2416,9 @@ namespace Tomulo {
             if (aimed != nullptr && Tomulo::Building::cutsWithAxe(aimed->asset)) {
                 showMessage("The axe cuts that down");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (aimed != nullptr && Tomulo::Building::breaksWithPickaxe(aimed->asset)) {
+                showMessage("The pickaxe takes that down");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (aimed != nullptr) {
                 requestRemove(aimed->id);
             }
@@ -2399,6 +2428,9 @@ namespace Tomulo {
         if (removes) {
             if (aimed != nullptr && Tomulo::Building::cutsWithAxe(aimed->asset)) {
                 showMessage("The axe cuts that down");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (aimed != nullptr && Tomulo::Building::breaksWithPickaxe(aimed->asset)) {
+                showMessage("The pickaxe takes that down");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (aimed != nullptr) {
                 requestRemove(aimed->id);

@@ -88,6 +88,9 @@ namespace Tomulo {
         // Someone else's piece takes this many hits. The player who placed it takes it down in one.
         constexpr int WoodHits = 4;
         bool cutsWithAxe(const std::string& id);
+        // Statues (made of what was dug out of the ground): the pickaxe breaks them loose, as the axe does wooden pieces
+        // (WoodHits for someone else's, one for your own), and the statue goes back in the bag.
+        bool breaksWithPickaxe(const std::string& id);
         // Ids: 1-48 characters of a-z, 0-9 and _ - . : (no spaces, so they fit the world file).
         bool validAssetId(const std::string& id);
         // Object transform for an asset at a position (its center) and rotation: Euler angles in
