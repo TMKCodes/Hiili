@@ -2067,8 +2067,19 @@ namespace Tomulo {
                 ghostSceneId = ghost->id;
             }
             Tomulo::Assets* assets = renderer->getAssets();
-            ghost->modelName = asset->model;
-            ghost->model = resolveModel(asset->model);
+            // A statue draws nothing itself: its preview is the sculpture on the hotbar (its picture fills the unit cube
+            // the statue's transform scales to its box).
+            std::string ghostModel = asset->model;
+            const size_t at = hotbar.getSelectedIndex();
+            if (Tomulo::Building::isStatue(asset->id)) {
+                std::string ghostMaterial;
+                const uint8_t kind = at < barCells.size() && barCells[at].type == 8 ? barCells[at].material : static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase);
+                itemKindVisual(kind, ghostModel, ghostMaterial);
+            }
+            if (ghost->modelName != ghostModel) {
+                ghost->modelName = ghostModel;
+            }
+            ghost->model = resolveModel(ghostModel);
             ghost->material = assets->loadMaterial(ghostValid ? GhostValidMaterial : GhostInvalidMaterial);
             ghost->transform = Tomulo::Building::transformFor(*asset, position, rotation);
             // A little bigger, so it doesn't flicker against what it touches.
@@ -2855,7 +2866,11 @@ namespace Tomulo {
                     ghost->solid = false;
                     ghostSceneId = ghost->id;
                 }
-                ghost->modelName = "models/cube.obj";
+                // The first sculpture we carry (the one L puts down), as on the hotbar.
+                std::string ghostMaterial;
+                const uint8_t first = CarriedStatues.empty() ? static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase)
+                                                             : static_cast<uint8_t>(Tomulo::Terrain::StatueItemBase + CarriedStatues.begin()->first);
+                itemKindVisual(first, ghost->modelName, ghostMaterial);
                 ghost->model = resolveModel(ghost->modelName);
                 ghost->material = renderer->getAssets()->loadMaterial(valid ? GhostValidMaterial : GhostInvalidMaterial);
                 ghost->transform = Tomulo::Building::transformFor(*statue, position, rotation);
