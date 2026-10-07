@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -130,6 +131,13 @@ namespace Tomulo {
         constexpr float BoatDraft = 0.05f;
         constexpr float BoatSeat = 0.24f;
         constexpr float BoatHalfLength = 1.1f;
+        // The rower sits this far behind the boat's middle (toward the stern), facing the bow, so the oars come out of
+        // their oarlocks (at the middle) in front of the hands. boatCenter: the middle under a rower (its feet, Transform yaw).
+        constexpr float BoatSeatBack = 0.35f;
+        inline glm::vec3 boatAhead(float yaw) {
+            const float radians = glm::radians(yaw);
+            return glm::vec3(std::cos(radians), 0.0f, -std::sin(radians));
+        }
         // The player's origin over the surface while sitting in a boat (the hips on the seat; Building::HipHeight is 0.76).
         constexpr float BoatBodyOffset = BoatSeat - 0.76f;
         // Is there water for a boat at x, z (a lake, pond or river, deep enough, not frozen)? surface: the water's top.

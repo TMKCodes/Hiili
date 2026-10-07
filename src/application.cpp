@@ -6697,10 +6697,12 @@ namespace Tomulo {
             const float alpha = simulation != nullptr ? static_cast<float>(simulation->interpolationAlpha()) : 1.0f;
             const glm::vec3 feet = glm::mix(body->previous.position, body->transform.position, alpha);
             const float surface = feet.y - Tomulo::World::BoatBodyOffset;
-            const glm::vec3 center(feet.x, surface - Tomulo::World::BoatDraft + asset->size.y * 0.5f, feet.z);
+            const float yaw = body->transform.rotation.y;
+            // The boat's middle is in front of the rower (World::BoatSeatBack).
+            const glm::vec3 middle = feet + Tomulo::World::boatAhead(yaw) * Tomulo::World::BoatSeatBack;
+            const glm::vec3 center(middle.x, surface - Tomulo::World::BoatDraft + asset->size.y * 0.5f, middle.z);
             // A gentle rock on the water.
             const float rock = 1.5f * std::sin(static_cast<float>(now) * 1.3f + static_cast<float>(entry.first));
-            const float yaw = body->transform.rotation.y;
             hull->transform = Tomulo::Transform(center, glm::vec3(rock, yaw, 0.0f), asset->size);
             hull->previous = hull->transform;
             hull->visible = true;
@@ -6711,8 +6713,9 @@ namespace Tomulo {
             const float pulling = std::clamp(moved / Tomulo::World::BoatSpeed, 0.0f, 1.0f);
             view.stroke += deltaTime * 6.0f * pulling;
             const float sweep = 28.0f * std::sin(view.stroke) * pulling;
-            // Blade in the water on the pull (the oar tips down), lifted on the way back.
-            const float dip = (std::cos(view.stroke) > 0.0f ? -14.0f : 6.0f) * pulling - 4.0f;
+            // The oars slope down from the oarlocks to the water (a positive pitch tips the blade end down): resting with the
+            // blades on the water, in it on the pull, lifted a little on the way back.
+            const float dip = 21.0f + (std::cos(view.stroke) > 0.0f ? 6.0f : -9.0f) * pulling;
             const glm::mat3 axes = glm::mat3_cast(Tomulo::Transform(glm::vec3(0.0f), glm::vec3(0.0f, yaw, 0.0f)).orientation());
             for (int side = 0; side < 2; side++) {
                 Tomulo::GameObject* oar = scene->findById(view.oars[side]);

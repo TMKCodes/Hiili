@@ -2648,7 +2648,7 @@ namespace {
         Net::ObjectRemoveMessage message;
         message.id = id;
         broadcast(Net::encode(message), Net::ReliableChannel, true);
-        body.transform.position = glm::vec3(at.x, surface + Tomulo::World::BoatBodyOffset, at.z);
+        body.transform.position = glm::vec3(at.x, surface + Tomulo::World::BoatBodyOffset, at.z) - Tomulo::World::boatAhead(yaw) * Tomulo::World::BoatSeatBack;
         body.transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
         body.snap();
         player.verticalSpeed = 0.0f;
@@ -2667,7 +2667,8 @@ namespace {
         player.boatOwner.clear();
         const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceBoat)) + "_" + Terrain::woodName(wood);
         const Building::Asset* asset = Building::findAsset(assetId);
-        const glm::vec3 here = body.transform.position;
+        // The boat's middle, in front of the rower.
+        const glm::vec3 here = body.transform.position + Tomulo::World::boatAhead(body.transform.rotation.y) * Tomulo::World::BoatSeatBack;
         float surface = here.y - Tomulo::World::BoatBodyOffset;
         Tomulo::World::boatWater(terrain, here.x, here.z, surface);
         // The boat floats on where it is (turned the way it went); if it cannot be put there, it goes into the bag.
