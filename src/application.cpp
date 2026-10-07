@@ -750,6 +750,8 @@ namespace Tomulo {
             // with the real frame time: lowest input latency and smooth mouse look at any refresh rate.
             // The cap avoids a big jump after a stall, e.g. while the window is resized.
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
+            // Drawing a bow the mouse turns the view (aimed with the crosshair in the middle) without the right button.
+            cameraController->setLookForced(bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow);
             cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
@@ -2015,6 +2017,9 @@ namespace Tomulo {
             return;
         }
         glm::vec3 target = position + glm::vec3(0.0f, lying ? 1.0f : 1.3f, 0.0f);
+        // Drawing a bow: in over the right shoulder, so the crosshair looks along the arrow's way.
+        const float followAt = glm::mix(followDistance, std::min(followDistance, 2.1f), bowShoulder);
+        target += (camera->getRight() * 0.6f + glm::vec3(0.0f, 0.3f, 0.0f)) * bowShoulder;
         if (!followCameraPlaced) {
             // Start behind and above the player, looking towards -Z where the world objects are.
             camera->setPosition(target + glm::vec3(0.0f, 2.5f, 6.5f));
@@ -2022,7 +2027,7 @@ namespace Tomulo {
             followCameraPlaced = true;
         }
         // Orbit at a fixed distance; the mouse (right button held) turns the camera around the player.
-        glm::vec3 eye = target - camera->getFront() * followDistance;
+        glm::vec3 eye = target - camera->getFront() * followAt;
         // Keep it out of hills, walls, tunnel ceilings and placed items: in front of whatever is
         // between the player's head and the camera.
         glm::vec3 toEye = eye - target;
@@ -3621,7 +3626,10 @@ namespace Tomulo {
         // Drawn, the view narrows (a full draw about 1.6 times closer), and widens back after.
         const float target = bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow ? bowDraw() : 0.0f;
         bowZoom += (target - bowZoom) * std::min(1.0f, deltaTime * 10.0f);
-        camera->setFov(60.0f - 22.0f * bowZoom);
+        const float shoulder = bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow ? 1.0f : 0.0f;
+        bowShoulder += (shoulder - bowShoulder) * std::min(1.0f, deltaTime * 9.0f);
+        // (Less in third person: the camera has come in over the shoulder already.)
+        camera->setFov(60.0f - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
     }
 
     float Application::bowDraw() const {
@@ -3649,7 +3657,11 @@ namespace Tomulo {
                 }
                 return;
             }
-            // The string creaks back.
+            // The string creaks back. The view turns to where the cursor pointed: from now the mouse turns it, and the arrow
+            // goes to the middle of the screen (the crosshair).
+            if (!cameraController->isLooking() && aiming) {
+                camera->lookAt(camera->getPosition() + direction);
+            }
             bowDrawStart = now;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f, 0.5f);
             return;

@@ -49,14 +49,15 @@ namespace Tomulo {
         }
         escapeWasDown = escapeDown;
 
-        // Mouse look while the look button is held.
-        bool lookHeld = glfwGetMouseButton(window, lookButton) == GLFW_PRESS;
-        if (lookHeld && !lookWasHeld) {
+        // Mouse look while the look button is held (or while forced).
+        const bool buttonHeld = glfwGetMouseButton(window, lookButton) == GLFW_PRESS;
+        if (buttonHeld && !lookWasHeld) {
             // Before the cursor is captured: where the player clicked.
             lookPressTime = glfwGetTime();
             glfwGetCursorPos(window, &lookPressX, &lookPressY);
             lookMotion = 0.0;
         }
+        const bool lookHeld = buttonHeld || lookForced;
         if (!lookHeld) {
             waitForLookRelease = false;
         }
@@ -75,12 +76,12 @@ namespace Tomulo {
             lookMotion += std::fabs(offsetX) + std::fabs(offsetY);
             camera.rotate(offsetX * lookSensitivity, offsetY * lookSensitivity);
         }
-        if (!lookHeld && lookWasHeld && glfwGetTime() - lookPressTime < ClickSeconds && lookMotion < ClickPixels) {
+        if (!buttonHeld && lookWasHeld && glfwGetTime() - lookPressTime < ClickSeconds && lookMotion < ClickPixels) {
             lookClicked = true;
             lookClickX = lookPressX;
             lookClickY = lookPressY;
         }
-        lookWasHeld = lookHeld;
+        lookWasHeld = buttonHeld;
 
         if (!allowMove) {
             return;
@@ -133,6 +134,9 @@ namespace Tomulo {
         double steps = scrollSteps;
         scrollSteps = 0.0;
         return steps;
+    }
+    void CameraController::setLookForced(bool forced) {
+        lookForced = forced;
     }
     bool CameraController::isLooking() const {
         return mouseCaptured;

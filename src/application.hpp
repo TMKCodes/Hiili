@@ -610,6 +610,8 @@ namespace Tomulo {
             // A cross in the middle of the screen while looking around with a bow in hand (the aim is there then).
             uint32_t crosshairIds[2] = {0, 0};
             float bowZoom = 0.0f;
+            // 0 to 1: how far the third-person camera has moved in over the right shoulder for a drawn bow.
+            float bowShoulder = 0.0f;
             void applyArrow(const Net::ArrowMessage& message);
             void updateArrows(float deltaTime);
             double bowDrawStart = -1.0;

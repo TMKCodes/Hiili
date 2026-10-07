@@ -41,6 +41,9 @@ namespace Tomulo {
             // True while the look button is held longer than a click without turning the view
             // (holding it still). x, y = cursor position when it went down.
             bool lookHeldStill(double& x, double& y) const;
+            // While forced the mouse is captured and turns the view as if the look button were held (drawing a bow), without
+            // counting as a press or a click of that button.
+            void setLookForced(bool forced);
             static constexpr double ClickSeconds = 0.3;
             static constexpr double ClickPixels = 6.0;
         private:
@@ -60,6 +63,7 @@ namespace Tomulo {
             double lookPressY = 0.0;
             double lookMotion = 0.0;
             bool lookClicked = false;
+            bool lookForced = false;
             double lookClickX = 0.0;
             double lookClickY = 0.0;
             std::unordered_map<int, bool> keyWasDown;
