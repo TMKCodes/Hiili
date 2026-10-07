@@ -786,7 +786,13 @@ namespace Tomulo {
             }
         }
 
-        PlacedObject& PlacedObjects::add(Tomulo::Scene& scene, const PlacedObject& source) {
+        PlacedObject& PlacedObjects::add(Tomulo::Scene& scene, const PlacedObject& given) {
+            // A statue stands upright, only turned round the vertical (it swings round that axis like a door). One saved, or
+            // sent, tilted (T, Y) stands up.
+            PlacedObject source = given;
+            if (isStatue(source.asset)) {
+                source.rotation = glm::vec3(0.0f, source.rotation.y, 0.0f);
+            }
             const Asset* asset = findAsset(source.asset);
             Tomulo::Transform transform = asset != nullptr ? transformFor(*asset, source.position, source.rotation) : Tomulo::Transform(source.position);
             Tomulo::GameObject& sceneObject = scene.addObject("placed:" + source.asset, nullptr, nullptr, transform);
