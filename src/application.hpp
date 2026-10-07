@@ -25,6 +25,7 @@
 #include "Client/terrainview.hpp"
 #include "Client/digeffects.hpp"
 #include "Client/chickenview.hpp"
+#include "Client/waterlife.hpp"
 #include "Wallet/wallet.hpp"
 #include "Game/parcels.hpp"
 
@@ -182,6 +183,8 @@ namespace Tomulo {
             Tomulo::DigEffects* digEffects = nullptr;
             // The chickens of the world, and when the hint about looting one was last shown (glfw seconds).
             Tomulo::ChickenView* chickenView = nullptr;
+            // Fish, lily pads and reeds in the water around us (only for the eyes).
+            Tomulo::WaterLife* waterLife = nullptr;
             double lootHintTime = -100.0;
             double lastSlumpCrumb = 0.0;
             struct PendingTerrainEdit {

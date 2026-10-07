@@ -278,6 +278,8 @@ namespace Tomulo {
         digEffects = nullptr;
         delete chickenView;
         chickenView = nullptr;
+        delete waterLife;
+        waterLife = nullptr;
         delete terrainView;
         terrainView = nullptr;
         // The scene only references assets, which the renderer owns, so it goes first.
@@ -317,6 +319,7 @@ namespace Tomulo {
         terrainView->create();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
+        waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene);
         {
             Tomulo::GameObject& sky = scene->addObject("sky", nullptr, nullptr);
             sky.modelName = SkyModel;
@@ -647,6 +650,9 @@ namespace Tomulo {
             updateRigs(frameSeconds);
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
+            if (waterLife != nullptr) {
+                waterLife->update(terrain, camera->getPosition(), static_cast<float>(frameSeconds));
+            }
             walletTick();
             parcelTick();
             updateHud(frameSeconds);

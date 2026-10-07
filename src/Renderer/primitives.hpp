@@ -53,6 +53,13 @@ namespace Tomulo {
             static void axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wooden handle with a metal ferrule and a flat metal blade pointing down (-Y).
             static void chisel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Life in the water (Client/waterlife.hpp), in metres, on the white cell of the player atlas
+            // (textures/player_base.png) with vertex colours. A fish faces +X, its middle at the origin: kind 0 a silvery
+            // roach, 1 a golden carp, 2 a green pike. A lily pad lies flat round the origin (a flower on it, or not). Reeds
+            // stand up from the origin (variant: which clump).
+            static void fish(int kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void lilyPad(bool flower, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void reeds(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17); with water in
             // it when full.
             static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool full);

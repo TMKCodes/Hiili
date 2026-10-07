@@ -466,6 +466,71 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.03f, 0.13f, 0.02f}, MetalUV);
         addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.05f, 0.02f, 0.012f}, MetalUV);
     }
+    void Primitives::fish(int kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // Back, belly and fins of each kind.
+        const glm::vec3 backs[3] = {glm::vec3(0.42f, 0.50f, 0.58f), glm::vec3(0.86f, 0.52f, 0.16f), glm::vec3(0.30f, 0.40f, 0.22f)};
+        const glm::vec3 bellies[3] = {glm::vec3(0.84f, 0.86f, 0.88f), glm::vec3(0.96f, 0.78f, 0.38f), glm::vec3(0.78f, 0.80f, 0.60f)};
+        const glm::vec3 fins[3] = {glm::vec3(0.80f, 0.36f, 0.30f), glm::vec3(0.90f, 0.40f, 0.12f), glm::vec3(0.46f, 0.50f, 0.30f)};
+        kind = std::clamp(kind, 0, 2);
+        // A pike is long and thin, a carp deep: the body is a few slices narrowing to the tail.
+        const float length = kind == 2 ? 0.36f : kind == 1 ? 0.26f : 0.2f;
+        const float depth = kind == 2 ? 0.05f : kind == 1 ? 0.09f : 0.06f;
+        const float width = kind == 2 ? 0.04f : 0.045f;
+        const float slices[4] = {0.75f, 1.0f, 0.85f, 0.5f};
+        for (int i = 0; i < 4; i++) {
+            const float x = length * (0.36f - 0.22f * static_cast<float>(i));
+            const float h = depth * slices[i];
+            addBox(vertices, indices, {x, h * 0.18f, 0.0f}, {length * 0.24f, h * 0.62f, width * slices[i]}, white, nullptr, spread, backs[kind]);
+            addBox(vertices, indices, {x, -h * 0.3f, 0.0f}, {length * 0.22f, h * 0.42f, width * slices[i] * 0.9f}, white, nullptr, spread, bellies[kind]);
+        }
+        // The tail fin, a fin on the back, and the eyes.
+        addBox(vertices, indices, {-length * 0.52f, 0.0f, 0.0f}, {length * 0.14f, depth * 1.1f, 0.008f}, white, nullptr, spread, fins[kind]);
+        addBox(vertices, indices, {length * 0.05f, depth * 0.62f, 0.0f}, {length * 0.22f, depth * 0.3f, 0.006f}, white, nullptr, spread, fins[kind]);
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {length * 0.4f, depth * 0.15f, side * width * 0.38f}, {0.012f, 0.012f, 0.01f}, white, nullptr, spread, glm::vec3(0.05f));
+        }
+    }
+    void Primitives::lilyPad(bool flower, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 leaf(0.22f, 0.48f, 0.16f), light(0.30f, 0.58f, 0.20f);
+        // A round leaf of crossed slabs (with its notch, a gap on one side) lying on the water.
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.4f, 0.012f, 0.26f}, white, nullptr, spread, leaf);
+        addBox(vertices, indices, {0.0f, 0.002f, 0.0f}, {0.26f, 0.012f, 0.4f}, white, nullptr, spread, light);
+        addBox(vertices, indices, {0.04f, 0.004f, 0.04f}, {0.34f, 0.012f, 0.34f}, white, nullptr, spread, leaf);
+        if (flower) {
+            // White petals round a yellow heart.
+            for (float a : {0.0f, 1.57f, 3.14f, 4.71f}) {
+                addBox(vertices, indices, {std::cos(a) * 0.04f, 0.03f, std::sin(a) * 0.04f}, {0.05f, 0.03f, 0.05f}, white, nullptr, spread, glm::vec3(0.97f, 0.92f, 0.94f));
+            }
+            addBox(vertices, indices, {0.0f, 0.05f, 0.0f}, {0.035f, 0.025f, 0.035f}, white, nullptr, spread, glm::vec3(0.98f, 0.82f, 0.22f));
+        }
+    }
+    void Primitives::reeds(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // A clump of stalks of different heights, some with a brown cattail head.
+        const int stalks = 6 + variant % 3;
+        for (int i = 0; i < stalks; i++) {
+            const uint32_t h = static_cast<uint32_t>(i * 2654435761u + static_cast<uint32_t>(variant) * 40503u);
+            const float x = (static_cast<float>(h % 100) / 100.0f - 0.5f) * 0.4f;
+            const float z = (static_cast<float>((h >> 8) % 100) / 100.0f - 0.5f) * 0.4f;
+            const float tall = 0.8f + static_cast<float>((h >> 16) % 60) / 100.0f;
+            const glm::vec3 green = (h >> 4) % 2 == 0 ? glm::vec3(0.36f, 0.52f, 0.20f) : glm::vec3(0.46f, 0.56f, 0.24f);
+            addBox(vertices, indices, {x, tall * 0.5f, z}, {0.022f, tall, 0.022f}, white, nullptr, spread, green);
+            if ((h >> 12) % 3 == 0) {
+                addBox(vertices, indices, {x, tall - 0.12f, z}, {0.045f, 0.16f, 0.045f}, white, nullptr, spread, glm::vec3(0.40f, 0.24f, 0.12f));
+            }
+        }
+    }
     void Primitives::pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
