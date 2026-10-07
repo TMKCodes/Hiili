@@ -463,6 +463,7 @@ namespace Tomulo {
                 // No terrain: still honour crouch/sprint bits for the out flag, and move freely.
                 crouched = (input.buttons & PlayerInput::Crouch) != 0;
                 if (crouched) speed *= CrouchSpeed;
+                else if ((input.buttons & PlayerInput::Block) != 0) speed *= BlockSpeed;
                 else if ((input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) speed *= SprintSpeed;
                 if (glm::dot(direction, direction) >= 1e-6f) {
                     target += glm::normalize(direction) * speed * deltaTime;
@@ -506,6 +507,9 @@ namespace Tomulo {
             bodyHeight = crouched ? CrouchHeight : PlayerHeight;
             if (crouched) {
                 speed *= CrouchSpeed;
+            } else if ((input.buttons & PlayerInput::Block) != 0) {
+                // The shield up (Game/combat.hpp's BlockSpeed: the same here so the simulation needs no combat code).
+                speed *= BlockSpeed;
             } else if (!swimming && (input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) {
                 speed *= SprintSpeed;
             }

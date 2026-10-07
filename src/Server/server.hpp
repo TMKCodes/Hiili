@@ -132,6 +132,10 @@ namespace Tomulo {
                 double lastStrike = 0.0;
                 // Steady clock seconds of the last arrow shot.
                 double lastShot = 0.0;
+                // The shield up (PlayerInput::Block with one worn, on foot), and where the player looked (degrees, the last
+                // input's yaw): a hit from in front is blocked.
+                bool blocking = false;
+                float yaw = 0.0f;
                 // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
                 float breath = 1.0f;
                 float health = 1.0f;
@@ -273,7 +277,10 @@ namespace Tomulo {
             uint32_t nextArrowId = 1;
             Net::ArrowMessage arrowMessage(const FlyingArrow& arrow, uint8_t state) const;
             void wearArmour(Player& player);
-            bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed);
+            bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, bool arrow = false);
+            // The share of a hit from from that the victim's raised shield takes (an arrow: all), wearing it down; 0 when it
+            // is not up or the hit came from behind.
+            float shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::vec3& from, bool arrow);
             // A strike at a chicken (the target is a Net::ChickenIdBase id), and taking what a dead one dropped.
             void handleChickenStrike(Player& player, const Net::AttackRequestMessage& request);
             void handleLoot(Player& player, const Net::LootRequestMessage& request);

@@ -263,6 +263,7 @@ namespace Tomulo {
                     it->second.boat = boatOf(state.flags);
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
                     it->second.armour = state.armour;
+                    it->second.shield = state.shield;
                     auto& history = it->second.history;
                     history.emplace_back(time, state.transform);
                     // Keep about a second, which is plenty for the interpolation delay.

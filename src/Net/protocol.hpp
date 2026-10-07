@@ -30,7 +30,7 @@ namespace Tomulo {
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
     //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32, push x f32, push z f32,
-    //                                                flags u8, armour u8 (Combat::packWorn))
+    //                                                flags u8, armour u8 (Combat::packWorn), shield u8 (Combat::packShield))
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, rotation vec3
@@ -83,7 +83,8 @@ namespace Tomulo {
     //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
     //   SkillRequest   client -> server  reliable    skill u8 (Combat::Skill), weapon u8 (the sword held), yaw f32: a sword skill (F1 to F4)
     //   Skill          server -> client  reliable    id u32, skill u8: someone used one (to those near; to the user: its cooldown runs)
-    //   Equip          client -> server  reliable    piece u8, kind u16: put on that armour from the bag, or take the piece's off (kind 0);
+    //   Equip          client -> server  reliable    piece u8 (Combat::Piece, or Combat::ShieldSlot), kind u16: put on that armour or
+    //                                                shield from the bag, or take the piece's off (kind 0);
     //                                                the Inventory message says how it went (it carries what is worn)
     //   ShootRequest   client -> server  reliable    draw f32 (0 to 1), direction vec3: looses an arrow from the bow held (Combat's archery)
     //   Arrow          server -> client  reliable    id u32, shooter u32, state u8 (ArrowMessage::Flying ...), position vec3 (the tip),
@@ -120,7 +121,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 64;
+        constexpr uint16_t ProtocolVersion = 65;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -276,6 +277,8 @@ namespace Tomulo {
             uint8_t flags = 0;
             // Players: the armour worn (Combat::packWorn), drawn on the body.
             uint8_t armour = 0;
+            // Players: the shield worn (Combat::packShield: its kind + 1, and ShieldRaised while it blocks).
+            uint8_t shield = 0;
         };
         struct SnapshotMessage {
             uint32_t tick = 0;

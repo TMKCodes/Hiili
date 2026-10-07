@@ -151,6 +151,11 @@ namespace Tomulo {
             material = ItemsMaterial;
             return;
         }
+        if (const int shield = Tomulo::Combat::shieldKind(kind); shield >= 0) {
+            model = "primitive:shieldicon_" + std::to_string(shield);
+            material = ItemsMaterial;
+            return;
+        }
         if (kind == Tomulo::Combat::bowItem() || kind == Tomulo::Combat::arrowItem()) {
             model = kind == Tomulo::Combat::bowItem() ? std::string(BowModelPrefix) + "0" : std::string(ArrowIconModel);
             material = ItemsMaterial;
@@ -581,6 +586,11 @@ namespace Tomulo {
             Tomulo::Primitives::bow(static_cast<float>(std::atoi(name.c_str() + std::strlen(BowModelPrefix))) / BowDrawSteps, vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
+        if (name.rfind("primitive:shield_", 0) == 0 || name.rfind("primitive:shieldicon_", 0) == 0) {
+            const bool icon = name.rfind("primitive:shieldicon_", 0) == 0;
+            Tomulo::Primitives::shield(std::atoi(name.c_str() + (icon ? std::strlen("primitive:shieldicon_") : std::strlen("primitive:shield_"))), icon, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == ArrowModel || name == ArrowIconModel) {
             Tomulo::Primitives::arrow(name == ArrowIconModel, vertices, indices);
             return assets->createModel(name, vertices, indices);
@@ -771,6 +781,7 @@ namespace Tomulo {
             updateRigs(frameSeconds);
             updateHeldTool();
             updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
+            updateBowZoom(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
@@ -1269,6 +1280,9 @@ namespace Tomulo {
                 if (it->second.heldToolId != 0) {
                     scene->removeObject(it->second.heldToolId);
                 }
+                if (it->second.shieldId != 0) {
+                    scene->removeObject(it->second.shieldId);
+                }
                 heldKinds.erase(it->first);
                 it = rigs.erase(it);
             } else {
@@ -1622,6 +1636,15 @@ namespace Tomulo {
                     armR = glm::mix(armR, (code >> 4) != 0 ? 84.0f : 28.0f, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
                 }
             }
+            // A shield worn on the left arm, raised in front of the body to block.
+            int shieldCode = 0;
+            {
+                auto entity = net->getEntities().find(entry.first);
+                shieldCode = own ? Tomulo::Combat::packShield(carried().shield, shieldUp) : entity != net->getEntities().end() ? entity->second.shield : 0;
+                if ((shieldCode & Tomulo::Combat::ShieldRaised) != 0 && swimming01 < 0.5f) {
+                    armL = 72.0f;
+                }
+            }
             // The upper body leans into a climb, back on the way down, and forward into a landing; it
             // bobs with each step, breathes at rest and sinks when landing hard.
             // In the water the whole body lies almost flat, face down, and the hips ride a little higher so the back is at the
@@ -1643,6 +1666,7 @@ namespace Tomulo {
             const float cosLean = std::cos(leanRadians), sinLean = std::sin(leanRadians);
             glm::vec3 otherHand(0.0f);
             bool otherHandValid = false;
+            glm::vec3 leftHand(0.0f), leftShoulder(0.0f);
             auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper) {
                 Tomulo::GameObject* part = rig.parts[index];
                 if (upper) {
@@ -1662,6 +1686,11 @@ namespace Tomulo {
                     glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
                     otherHand = position + glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f);
                     otherHandValid = true;
+                } else if (index == 2) {
+                    const float phi = glm::radians(swing);
+                    const glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
+                    leftHand = position + glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f);
+                    leftShoulder = world;
                 }
                 part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), scale);
                 part->visible = visible;
@@ -1681,6 +1710,33 @@ namespace Tomulo {
             place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
             place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL + swimTilt, one, false);
             place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR + swimTilt, one, false);
+            {
+                Tomulo::GameObject* shield = rig.shieldId != 0 ? scene->findById(rig.shieldId) : nullptr;
+                if (shield == nullptr) {
+                    shield = &scene->addObject("rig shield", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
+                    shield->solid = false;
+                    rig.shieldId = shield->id;
+                }
+                const int kind = (shieldCode & 3) - 1;
+                shield->visible = false;
+                if (kind >= 0 && visible && swimming01 < 0.5f && rig.lie < 0.5f) {
+                    const std::string model = "primitive:shield_" + std::to_string(kind);
+                    if (shield->modelName != model) {
+                        shield->modelName = model;
+                        shield->model = resolveModel(model);
+                    }
+                    if ((shieldCode & Tomulo::Combat::ShieldRaised) != 0) {
+                        // Up in front of the chest, its face forward.
+                        shield->transform = Tomulo::Transform(leftHand + glm::vec3(turn * glm::vec4(0.08f, 0.1f, 0.16f, 0.0f)), glm::vec3(0.0f, yaw, 0.0f), glm::vec3(1.0f));
+                    } else {
+                        // Strapped on the outside of the forearm, its face out to the left.
+                        const glm::vec3 forearm = glm::mix(leftShoulder, leftHand, 0.62f);
+                        shield->transform = Tomulo::Transform(forearm + glm::vec3(turn * glm::vec4(0.0f, 0.0f, -0.13f, 0.0f)), glm::vec3(0.0f, yaw + 90.0f, 0.0f), glm::vec3(1.0f));
+                    }
+                    shield->snap();
+                    shield->visible = true;
+                }
+            }
 
             // The tool in the hand of another player (ours is drawn by updateFeel, with its swing).
             if (!own) {
@@ -1910,6 +1966,7 @@ namespace Tomulo {
 
     Tomulo::PlayerInput Application::readPlayerInput() {
         Tomulo::PlayerInput input;
+        shieldUp = false;
         glm::vec3 front = camera->getFront();
         input.yaw = glm::degrees(std::atan2(front.z, front.x));
         if (config.demoInput) {
@@ -1926,6 +1983,9 @@ namespace Tomulo {
         // Left Ctrl crouches. Shift while moving sprints (forward only in World::stepBody); Shift+R/T/Y still reverse rotation.
         if (cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL)) {
             input.buttons |= Tomulo::PlayerInput::Crouch;
+        }
+        if (wantsBlock()) {
+            input.buttons |= Tomulo::PlayerInput::Block;
         }
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         if (shift && (input.buttons & (Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right))) {
@@ -2271,6 +2331,10 @@ namespace Tomulo {
     void Application::updateInteraction() {
         if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping) {
             // The mouse works the inventory (updateInventory).
+            if (bowDrawStart >= 0.0) {
+                bowDrawStart = -1.0;
+                showBowArc(false);
+            }
             setHovered(0);
             hideGhost();
             if (markerId != 0) {
@@ -2280,6 +2344,19 @@ namespace Tomulo {
         }
         // Read the inputs every frame, so nothing pressed earlier counts later.
         bool leftPressed = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+        if (shieldUp) {
+            // Behind the shield the hands do nothing else.
+            if (bowDrawStart >= 0.0) {
+                bowDrawStart = -1.0;
+                showBowArc(false);
+            }
+            setHovered(0);
+            hideGhost();
+            if (markerId != 0) {
+                aimMarker()->visible = false;
+            }
+            return;
+        }
         // A click on a hotbar slot selects it (and is not a dig).
         bool overHotbar = false;
         if (!cameraController->isLooking() && !hudSlotCenters.empty()) {
@@ -2329,6 +2406,7 @@ namespace Tomulo {
         if (bowDrawStart >= 0.0) {
             // The bow was put away while drawn.
             bowDrawStart = -1.0;
+            showBowArc(false);
         }
         if (item.kind == Tomulo::Items::Kind::Chisel) {
             hideGhost();
@@ -2856,7 +2934,8 @@ namespace Tomulo {
             bindRenderResources(armourPanel);
             armourPanelId = armourPanel.id;
         }
-        for (int i = 0; i < Tomulo::Terrain::ArmourPieces; i++) {
+        // (And under them the shield's: Combat::ShieldSlot.)
+        for (int i = 0; i <= Tomulo::Combat::ShieldSlot; i++) {
             InventorySlotObjects slot;
             Tomulo::GameObject& frame = scene->addObject("inventory:armour_slot", nullptr, nullptr);
             frame.modelName = HudQuadModel;
@@ -3439,6 +3518,112 @@ namespace Tomulo {
         playSound(message.skill == Tomulo::Combat::Guard ? Tomulo::Sfx::Ram : Tomulo::Sfx::Chop, at, own, 0.8f, pitch);
     }
 
+    bool Application::wantsBlock() {
+        const bool held = cameraController->keyDown(GLFW_KEY_Q) || cameraController->mouseDown(GLFW_MOUSE_BUTTON_MIDDLE);
+        shieldUp = held && net != nullptr && carried().shield != 0 && net->ownPose() == 0 && !inventoryOpen && !tradeOpen && !craftOpen && !storageOpen && !noticeOpen;
+        return shieldUp;
+    }
+
+    bool Application::bowAim(const glm::vec3& origin, const glm::vec3& direction, glm::vec3& eye, glm::vec3& aim) {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (self == nullptr) {
+            return false;
+        }
+        // From the eye toward what the view's ray meets (in third person the camera is behind the body).
+        eye = self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        glm::vec3 target = origin + direction * 300.0f;
+        glm::vec3 point, normal;
+        float distance = 0.0f;
+        if (terrain.raycast(origin, direction, 300.0f, point, normal, distance)) {
+            target = point;
+        }
+        if (const uint32_t someone = playerUnderRay(origin, direction, distance > 0.0f ? distance : 300.0f); someone != 0) {
+            if (auto found = netObjects.find(someone); found != netObjects.end()) {
+                if (const Tomulo::GameObject* body = scene->findById(found->second)) {
+                    target = body->transform.position + glm::vec3(0.0f, 1.2f, 0.0f);
+                }
+            }
+        }
+        aim = target - eye;
+        aim = glm::length(aim) > 0.5f ? glm::normalize(aim) : direction;
+        return true;
+    }
+
+    void Application::showBowArc(bool show, const glm::vec3& eye, const glm::vec3& aim, float draw) {
+        constexpr size_t Dots = 48;
+        if (bowArcIds.empty() && show) {
+            for (size_t i = 0; i < Dots; i++) {
+                Tomulo::GameObject& dot = scene->addObject("bow arc", resolveModel("models/cube.obj"), renderer->getAssets()->loadMaterial(GhostValidMaterial));
+                dot.modelName = "models/cube.obj";
+                dot.solid = false;
+                dot.visible = false;
+                dot.lightRadius = 0.0f;
+                bowArcIds.push_back(dot.id);
+            }
+        }
+        size_t shown = 0;
+        if (show && draw >= Tomulo::Combat::MinDraw * 0.5f) {
+            // The arrow's own flight (Combat::stepArrow), a dot every few steps, until it meets the ground.
+            glm::vec3 position = eye + aim * 0.6f;
+            glm::vec3 velocity = aim * Tomulo::Combat::arrowSpeed(draw);
+            const float step = 1.0f / 60.0f;
+            float flown = 0.0f, sinceDot = 0.0f;
+            bool landed = false;
+            glm::vec3 landing(0.0f);
+            for (int i = 0; i < 60 * 6 && !landed; i++) {
+                const glm::vec3 from = position;
+                Tomulo::Combat::stepArrow(position, velocity, step);
+                const float length = glm::length(position - from);
+                glm::vec3 point, normal;
+                float distance = 0.0f;
+                if (length > 1e-5f && terrain.raycast(from, (position - from) / length, length, point, normal, distance)) {
+                    landed = true;
+                    landing = point;
+                    position = point;
+                }
+                flown += length;
+                sinceDot += length;
+                // Closer together near the bow, wider apart far away (each about as big on screen).
+                const float spacing = 0.8f + flown * 0.06f;
+                if ((sinceDot >= spacing || landed) && shown < bowArcIds.size() && flown > 1.5f) {
+                    sinceDot = 0.0f;
+                    if (Tomulo::GameObject* dot = scene->findById(bowArcIds[shown])) {
+                        const float size = 0.035f + glm::distance(position, camera->getPosition()) * 0.0035f;
+                        dot->transform = Tomulo::Transform(position, glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(size));
+                        dot->snap();
+                        dot->visible = true;
+                        shown++;
+                    }
+                }
+            }
+            if (landed) {
+                // The marker where it lands, as big on screen near or far.
+                const float size = std::max(0.14f, glm::distance(landing, camera->getPosition()) * 0.012f);
+                Tomulo::GameObject* marker = aimMarker();
+                marker->material = renderer->getAssets()->loadMaterial(GhostValidMaterial);
+                marker->transform = Tomulo::Transform(landing, glm::vec3(0.0f, 45.0f, 0.0f), glm::vec3(size));
+                marker->snap();
+                marker->visible = true;
+            } else if (markerId != 0) {
+                aimMarker()->visible = false;
+            }
+        } else if (markerId != 0) {
+            aimMarker()->visible = false;
+        }
+        for (size_t i = shown; i < bowArcIds.size(); i++) {
+            if (Tomulo::GameObject* dot = scene->findById(bowArcIds[i])) {
+                dot->visible = false;
+            }
+        }
+    }
+
+    void Application::updateBowZoom(float deltaTime) {
+        // Drawn, the view narrows (a full draw about 1.6 times closer), and widens back after.
+        const float target = bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow ? bowDraw() : 0.0f;
+        bowZoom += (target - bowZoom) * std::min(1.0f, deltaTime * 10.0f);
+        camera->setFov(60.0f - 22.0f * bowZoom);
+    }
+
     float Application::bowDraw() const {
         if (bowDrawStart < 0.0) {
             return 0.0f;
@@ -3470,32 +3655,23 @@ namespace Tomulo {
             return;
         }
         if (down) {
+            // Drawing: the flight it would take.
+            glm::vec3 eye, aim;
+            if (aiming && bowAim(origin, direction, eye, aim)) {
+                showBowArc(true, eye, aim, bowDraw());
+            } else {
+                showBowArc(false);
+            }
             return;
         }
         // Let go: loosed, unless it was hardly drawn.
         const float draw = bowDraw();
         bowDrawStart = -1.0;
-        const Tomulo::GameObject* self = ownPlayerObject();
-        if (draw < Tomulo::Combat::MinDraw || !aiming || self == nullptr) {
+        showBowArc(false);
+        glm::vec3 eye, aim;
+        if (draw < Tomulo::Combat::MinDraw || !aiming || !bowAim(origin, direction, eye, aim)) {
             return;
         }
-        // From the eye toward what the view's ray meets (in third person the camera is behind the body).
-        const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
-        glm::vec3 target = origin + direction * 300.0f;
-        glm::vec3 point, normal;
-        float distance = 0.0f;
-        if (terrain.raycast(origin, direction, 300.0f, point, normal, distance)) {
-            target = point;
-        }
-        if (const uint32_t someone = playerUnderRay(origin, direction, distance > 0.0f ? distance : 300.0f); someone != 0) {
-            if (auto found = netObjects.find(someone); found != netObjects.end()) {
-                if (const Tomulo::GameObject* body = scene->findById(found->second)) {
-                    target = body->transform.position + glm::vec3(0.0f, 1.2f, 0.0f);
-                }
-            }
-        }
-        glm::vec3 aim = target - eye;
-        aim = glm::length(aim) > 0.5f ? glm::normalize(aim) : direction;
         net->sendShoot(draw, aim);
         attackReadyTime = now + Tomulo::Combat::ShotSeconds;
         // Shown flying at once; the server's message for it takes it over.
@@ -4258,9 +4434,9 @@ namespace Tomulo {
         }
         // The armour slots: a column left of the bag.
         const glm::vec3 armourTop = center - right * (panelWidth * 0.5f + slotSize * 0.9f) + up * (slotSize * 1.5f + gap * 1.5f);
-        std::array<glm::vec3, Tomulo::Terrain::ArmourPieces> armourSpots;
+        std::array<glm::vec3, Tomulo::Combat::ShieldSlot + 1> armourSpots;
         int hoverArmour = -1;
-        for (int i = 0; i < Tomulo::Terrain::ArmourPieces; i++) {
+        for (int i = 0; i <= Tomulo::Combat::ShieldSlot; i++) {
             armourSpots[static_cast<size_t>(i)] = armourTop - up * (static_cast<float>(i) * (slotSize + gap));
             if (inside(mouseOnPanel, armourSpots[static_cast<size_t>(i)], slotSize)) {
                 hoverArmour = i;
@@ -4311,11 +4487,40 @@ namespace Tomulo {
         bool chestHandled = false;
         // A click on an armour slot: with a piece on the mouse puts it on (its own slot), with nothing takes the worn one off.
         // The server decides; the bag follows what it says.
-        static const char* PieceNames[Tomulo::Terrain::ArmourPieces] = {"helmet", "chestplate", "leggings", "boots"};
+        static const char* PieceNames[Tomulo::Combat::ShieldSlot + 1] = {"helmet", "chestplate", "leggings", "boots", "shield"};
+        // What is worn on a slot (the last one: the shield), the hits it still takes and takes when new.
+        auto wornOn = [&](int slot, uint16_t& left, uint16_t& full) {
+            if (slot == Tomulo::Combat::ShieldSlot) {
+                const int kind = Tomulo::Combat::shieldKind(carrying.shield);
+                left = carrying.shieldLeft;
+                full = Tomulo::Combat::shieldDurability(kind);
+                return kind >= 0 ? carrying.shield : static_cast<Tomulo::Terrain::ItemKind>(0);
+            }
+            int metal = -1, piece = -1;
+            const Tomulo::Terrain::ItemKind kind = carrying.worn[static_cast<size_t>(slot)];
+            if (kind == 0 || !Tomulo::Combat::armourOf(kind, metal, piece)) {
+                return static_cast<Tomulo::Terrain::ItemKind>(0);
+            }
+            left = carrying.wornLeft[static_cast<size_t>(slot)];
+            full = Tomulo::Combat::durability(metal);
+            return kind;
+        };
         if (net != nullptr && hoverArmour >= 0 && (leftClick || rightClick)) {
             chestHandled = true;
             int metal = -1, piece = -1;
-            if (heldCell.type >= 2 && Tomulo::Combat::armourOf(heldCell.material, metal, piece)) {
+            uint16_t left = 0, full = 1;
+            if (heldCell.type >= 2 && Tomulo::Combat::shieldKind(heldCell.material) >= 0) {
+                if (hoverArmour != Tomulo::Combat::ShieldSlot) {
+                    showMessage("That goes in the shield slot");
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                } else {
+                    Net::EquipMessage equip;
+                    equip.piece = static_cast<uint8_t>(Tomulo::Combat::ShieldSlot);
+                    equip.kind = heldCell.material;
+                    net->sendEquip(equip);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.4f, 1.1f);
+                }
+            } else if (heldCell.type >= 2 && Tomulo::Combat::armourOf(heldCell.material, metal, piece)) {
                 if (piece != hoverArmour) {
                     showMessage(std::string("That goes in the ") + PieceNames[piece] + " slot");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -4326,7 +4531,7 @@ namespace Tomulo {
                     net->sendEquip(equip);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.4f, 1.3f);
                 }
-            } else if (heldCell.type == 0 && carrying.worn[static_cast<size_t>(hoverArmour)] != 0) {
+            } else if (heldCell.type == 0 && wornOn(hoverArmour, left, full) != 0) {
                 Net::EquipMessage equip;
                 equip.piece = static_cast<uint8_t>(hoverArmour);
                 net->sendEquip(equip);
@@ -4498,11 +4703,11 @@ namespace Tomulo {
             }
         }
         if (hoverArmour >= 0 && heldCell.type == 0) {
-            const Tomulo::Terrain::ItemKind wornKind = carrying.worn[static_cast<size_t>(hoverArmour)];
-            int metal = -1, piece = -1;
-            if (wornKind != 0 && Tomulo::Combat::armourOf(wornKind, metal, piece)) {
-                tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + "  " + std::to_string(carrying.wornLeft[static_cast<size_t>(hoverArmour)]) + " / "
-                              + std::to_string(Tomulo::Combat::durability(metal)) + " HITS LEFT   CLICK: TAKE OFF";
+            uint16_t left = 0, full = 1;
+            const Tomulo::Terrain::ItemKind wornKind = wornOn(hoverArmour, left, full);
+            if (wornKind != 0) {
+                tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + "  " + std::to_string(left) + " / " + std::to_string(full) + " HITS LEFT   CLICK: TAKE OFF"
+                              + (hoverArmour == Tomulo::Combat::ShieldSlot ? "   HOLD Q: RAISE IT" : "");
             } else {
                 tooltipText = upperCase(std::string(PieceNames[hoverArmour])) + ": PUT ONE ON HERE";
             }
@@ -4583,20 +4788,20 @@ namespace Tomulo {
             }
         };
         // The armour slots: what is worn, with the share of its hits it still takes (percent).
-        put(armourPanelId, armourTop - up * ((slotSize + gap) * 1.5f), -0.004f, slotSize * 1.4f, (slotSize + gap) * 4.0f + slotSize * 0.3f);
-        for (int i = 0; i < Tomulo::Terrain::ArmourPieces; i++) {
+        put(armourPanelId, armourTop - up * ((slotSize + gap) * 2.0f), -0.004f, slotSize * 1.4f, (slotSize + gap) * 5.0f + slotSize * 0.3f);
+        for (int i = 0; i <= Tomulo::Combat::ShieldSlot; i++) {
             const InventorySlotObjects& slot = armourSlots[static_cast<size_t>(i)];
             put(slot.frameId, armourSpots[static_cast<size_t>(i)], -0.002f, slotSize, slotSize);
             if (Tomulo::GameObject* frame = scene->findById(slot.frameId)) {
                 frame->material = renderer->getAssets()->loadMaterial(i == hoverArmour ? HudSelectedMaterial : HudSlotMaterial);
             }
             BagCell worn;
-            int metal = -1, piece = -1;
-            const Tomulo::Terrain::ItemKind wornKind = carrying.worn[static_cast<size_t>(i)];
-            if (wornKind != 0 && Tomulo::Combat::armourOf(wornKind, metal, piece)) {
+            uint16_t left = 0, full = 1;
+            const Tomulo::Terrain::ItemKind wornKind = wornOn(i, left, full);
+            if (wornKind != 0) {
                 worn.type = 4;
                 worn.material = wornKind;
-                worn.count = std::max<uint32_t>(1, carrying.wornLeft[static_cast<size_t>(i)] * 100u / Tomulo::Combat::durability(metal));
+                worn.count = std::max<uint32_t>(1, left * 100u / std::max<uint16_t>(full, 1));
             }
             drawCell(worn, slot.iconId, slot.digitIds, armourSpots[static_cast<size_t>(i)], 0.0f);
         }
@@ -6054,6 +6259,9 @@ namespace Tomulo {
             };
             float bagHeight = slotSize * 0.5f + gap + digitHeight + slotSize * 0.14f + glyphHeight * 0.5f;
             std::ostringstream bag;
+            if (shieldUp) {
+                bag << "SHIELD UP   ";
+            }
             if (heldItem().kind == Tomulo::Items::Kind::Sword) {
                 // The sword's skills, with the seconds until each is ready again.
                 const char* names[Tomulo::Combat::SkillCount] = {"LUNGE", "WHIRLWIND", "HEAVY BLOW", "GUARD"};
@@ -6104,6 +6312,27 @@ namespace Tomulo {
             }
             layoutLine(vitalsGlyphIds, vitals, bagHeight + glyphHeight * 2.6f);
             updateFishMeters(center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, slotSize);
+            {
+                // The bow's crosshair: while looking around (the right button held) the aim is the middle of the screen.
+                const bool cross = heldItem().kind == Tomulo::Items::Kind::Bow && cameraController->isLooking() && !inventoryOpen && !tradeOpen && !craftOpen;
+                const glm::mat3 facing(right, up, -front);
+                for (int i = 0; i < 2; i++) {
+                    Tomulo::GameObject* bar = crosshairIds[i] != 0 ? scene->findById(crosshairIds[i]) : nullptr;
+                    if (bar == nullptr) {
+                        bar = &scene->addObject("hud:crosshair", resolveModel("primitive:hudcolor_f2f2e6"), renderer->getAssets()->loadMaterial(PlayerMaterial));
+                        bar->modelName = "primitive:hudcolor_f2f2e6";
+                        bar->materialName = PlayerMaterial;
+                        bar->solid = false;
+                        crosshairIds[i] = bar->id;
+                    }
+                    bar->visible = cross;
+                    if (cross) {
+                        const float length = halfHeight * 0.045f, thick = halfHeight * 0.006f;
+                        bar->transform = Tomulo::Transform(front * distance, eulerYXZ(facing), i == 0 ? glm::vec3(length, thick, 1.0f) : glm::vec3(thick, length, 1.0f));
+                        bar->snap();
+                    }
+                }
+            }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
@@ -6714,17 +6943,19 @@ namespace Tomulo {
 
     void Application::updateHands(double frameSeconds) {
         const float deltaTime = static_cast<float>(std::min(frameSeconds, 0.1));
-        for (uint32_t* id : {&handArmId, &handItemId}) {
+        for (uint32_t* id : {&handArmId, &handItemId, &handShieldId}) {
             if (*id == 0 || scene->findById(*id) == nullptr) {
-                Tomulo::GameObject& added = scene->addObject(id == &handArmId ? "hud:hand arm" : "hud:hand item", nullptr, nullptr);
+                Tomulo::GameObject& added = scene->addObject(id == &handArmId ? "hud:hand arm" : id == &handShieldId ? "hud:hand shield" : "hud:hand item", nullptr, nullptr);
                 added.solid = false;
                 *id = added.id;
             }
         }
         Tomulo::GameObject* arm = scene->findById(handArmId);
         Tomulo::GameObject* item = scene->findById(handItemId);
+        Tomulo::GameObject* raised = scene->findById(handShieldId);
         arm->visible = false;
         item->visible = false;
+        raised->visible = false;
         const Tomulo::GameObject* self = ownPlayerObject();
         if (self == nullptr || net == nullptr || cameraMode != CameraMode::FirstPerson || inventoryOpen || tradeOpen || menuOpen || craftOpen || storageOpen) {
             if (self != nullptr) {
@@ -6814,6 +7045,22 @@ namespace Tomulo {
             arm->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
         }
         arm->transform = Tomulo::Transform(view * (shoulder + lift), eulerYXZ(view * armAxes), glm::vec3(armScale));
+        // The shield up: in front of the left half of the view, its face forward, its edge in sight.
+        if (shieldUp && Tomulo::Combat::shieldKind(carried().shield) >= 0) {
+            const std::string model = "primitive:shield_" + std::to_string(Tomulo::Combat::shieldKind(carried().shield));
+            if (raised->modelName != model) {
+                raised->modelName = model;
+                raised->model = resolveModel(model);
+            }
+            if (raised->materialName != ItemsMaterial) {
+                raised->materialName = ItemsMaterial;
+                raised->material = renderer->getAssets()->loadMaterial(ItemsMaterial);
+            }
+            const glm::mat3 facing = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(14.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+            raised->transform = Tomulo::Transform(view * (glm::vec3(0.4f, -0.1f, -0.2f) + bob), eulerYXZ(view * facing), glm::vec3(0.55f));
+            raised->snap();
+            raised->visible = true;
+        }
         arm->snap();
         arm->visible = true;
 

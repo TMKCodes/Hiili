@@ -20,6 +20,8 @@ namespace Tomulo {
         // Crouch (Left Ctrl): shorter body, slower walk, edge guard. Sprint (Shift while moving): faster forward only.
         static constexpr uint8_t Crouch = 1 << 5;
         static constexpr uint8_t Sprint = 1 << 6;
+        // Block (Q or the middle mouse button, with a shield on): the shield up, a slower walk and no sprint (Game/combat.hpp).
+        static constexpr uint8_t Block = 1 << 7;
         uint8_t buttons = 0;
         // Direction the player's camera looks, in degrees around world Y. Same convention as
         // Tomulo::Camera: 0 = +X, -90 = -Z. Movement is relative to it.
@@ -43,6 +45,8 @@ namespace Tomulo {
         constexpr float CrouchEyeHeight = 1.25f;
         constexpr float CrouchSpeed = 0.45f;
         constexpr float SprintSpeed = 1.6f;
+        // Walking with the shield up (Combat::BlockSpeed is the same).
+        constexpr float BlockSpeed = 0.55f;
         // A round solid body standing on the ground: the feet, the radius and the height (an animal).
         struct Body {
             glm::vec3 feet = glm::vec3(0.0f);

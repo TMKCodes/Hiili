@@ -83,6 +83,9 @@ namespace Tomulo {
             // the origin and the shaft back along -X (Combat::ArrowLength); its picture, about 0.45 across on a slant.
             static void bow(float draw, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void arrow(bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A shield (Game/combat.hpp; kind 0 wooden, 1 iron) on the item atlas, in meters: about 0.62 tall and 0.5 wide in
+            // the YZ plane, its face toward +X, the grip behind at the origin. Its picture: smaller, the face toward +Z.
+            static void shield(int kind, bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void armourIcon(int metal, int piece, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

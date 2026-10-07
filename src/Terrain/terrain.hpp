@@ -181,14 +181,17 @@ namespace Tomulo {
         // trout, eel, catfish, golden carp, sturgeon, an old boot and a pearl).
         // Then what a duck (25 raw duck) and a frog (26 frog legs) drop, and arms made of the metals mined and smelted (copper,
         // iron, gold; Game/combat.hpp): swords (27 + metal), and armour (30 + metal * 4 + piece: helmet, chestplate,
-        // leggings, boots). Then a bow (42) and its arrows (43), Game/combat.hpp's archery.
-        constexpr int LootKinds = 44;
+        // leggings, boots). Then a bow (42) and its arrows (43), Game/combat.hpp's archery, and shields: wooden (44) and
+        // iron (45).
+        constexpr int LootKinds = 46;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
         constexpr int FirstArmourLoot = 30;
         constexpr int BowLoot = 42;
         constexpr int ArrowLoot = 43;
+        constexpr int FirstShieldLoot = 44;
+        constexpr int ShieldKinds = 2;
         constexpr int MetalKinds = 3;
         constexpr int ArmourPieces = 4;
         constexpr int FirstLaterLoot = 12;
@@ -352,6 +355,11 @@ namespace Tomulo {
             std::array<ItemKind, ArmourPieces> worn{};
             std::array<uint16_t, ArmourPieces> wornLeft{};
             std::array<uint16_t, MetalKinds * ArmourPieces> wear{};
+            // The shield worn (its slot under the armour; 0 none), the hits it still takes, and the hits used up on a spare
+            // of each kind (wooden, iron), as for the armour.
+            ItemKind shield = 0;
+            uint16_t shieldLeft = 0;
+            std::array<uint16_t, ShieldKinds> shieldWear{};
             // Gives one of each tool and the crafting table when a count is still zero.
             void giveStarterTools();
             uint32_t totalLoot() const;

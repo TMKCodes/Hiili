@@ -16,6 +16,8 @@ namespace Tomulo {
             glm::vec3 getRight() const;
             // Vertical field of view in degrees.
             float getFov() const;
+            // Narrower to zoom in (a bow drawn), back to 60 after.
+            void setFov(float degrees);
             void setPosition(glm::vec3 newPosition);
             void move(glm::vec3 offset);
             void rotate(float yawOffset, float pitchOffset);

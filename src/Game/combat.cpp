@@ -1,6 +1,7 @@
 #include "combat.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Tomulo {
     namespace Combat {
@@ -64,7 +65,54 @@ namespace Tomulo {
             }
         }
 
+        int shieldKind(Tomulo::Terrain::ItemKind kind) {
+            for (int shield = 0; shield < Tomulo::Terrain::ShieldKinds; shield++) {
+                if (kind == shieldItem(shield)) {
+                    return shield;
+                }
+            }
+            return -1;
+        }
+        float shieldBlock(int kind) {
+            return kind == 1 ? 0.8f : kind == 0 ? 0.6f : 0.0f;
+        }
+        uint16_t shieldDurability(int kind) {
+            return kind == 1 ? 140 : 50;
+        }
+        bool inFront(const glm::vec3& at, float yaw, const glm::vec3& from) {
+            glm::vec3 to(from.x - at.x, 0.0f, from.z - at.z);
+            if (glm::length(to) < 0.05f) {
+                return true;
+            }
+            const glm::vec3 look(std::cos(glm::radians(yaw)), 0.0f, std::sin(glm::radians(yaw)));
+            return glm::dot(glm::normalize(to), look) >= std::cos(glm::radians(BlockAngle));
+        }
+        Tomulo::Terrain::ItemKind wearShield(Tomulo::Terrain::Inventory& bag) {
+            if (bag.shield == 0) {
+                return 0;
+            }
+            bag.shieldLeft = bag.shieldLeft > 0 ? static_cast<uint16_t>(bag.shieldLeft - 1) : 0;
+            if (bag.shieldLeft > 0) {
+                return 0;
+            }
+            const Tomulo::Terrain::ItemKind broken = bag.shield;
+            bag.shield = 0;
+            return broken;
+        }
+
         bool takeOff(Tomulo::Terrain::Inventory& bag, int piece) {
+            if (piece == ShieldSlot) {
+                const int kind = shieldKind(bag.shield);
+                if (kind < 0 || bag.roomFor(bag.shield) < 1) {
+                    return false;
+                }
+                const uint16_t used = static_cast<uint16_t>(shieldDurability(kind) - std::min(bag.shieldLeft, shieldDurability(kind)));
+                bag.shieldWear[static_cast<size_t>(kind)] = std::max(bag.shieldWear[static_cast<size_t>(kind)], used);
+                bag.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(bag.shield))] += 1;
+                bag.shield = 0;
+                bag.shieldLeft = 0;
+                return true;
+            }
             if (piece < 0 || piece >= Tomulo::Terrain::ArmourPieces) {
                 return false;
             }
@@ -84,6 +132,22 @@ namespace Tomulo {
         }
 
         bool putOn(Tomulo::Terrain::Inventory& bag, Tomulo::Terrain::ItemKind kind) {
+            if (const int shield = shieldKind(kind); shield >= 0) {
+                if (bag.items(kind) < 1) {
+                    return false;
+                }
+                if (bag.shield == kind) {
+                    return true;
+                }
+                if (bag.shield != 0 && !takeOff(bag, ShieldSlot)) {
+                    return false;
+                }
+                bag.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))] -= 1;
+                bag.shield = kind;
+                bag.shieldLeft = static_cast<uint16_t>(std::max(1, shieldDurability(shield) - bag.shieldWear[static_cast<size_t>(shield)]));
+                bag.shieldWear[static_cast<size_t>(shield)] = 0;
+                return true;
+            }
             int metal = -1, piece = -1;
             if (!armourOf(kind, metal, piece) || bag.items(kind) < 1) {
                 return false;

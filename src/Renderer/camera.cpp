@@ -48,4 +48,7 @@ namespace Tomulo {
     float Camera::getFov() const {
         return fov;
     }
+    void Camera::setFov(float degrees) {
+        fov = degrees;
+    }
 }

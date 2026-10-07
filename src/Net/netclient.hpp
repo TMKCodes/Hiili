@@ -40,6 +40,8 @@ namespace Tomulo {
                 bool passenger = false;
                 // The armour it wears (Combat::packWorn).
                 uint8_t armour = 0;
+                // The shield it wears and whether it is up (Combat::packShield).
+                uint8_t shield = 0;
             };
 
             // World edits from the server, in the order they happened.

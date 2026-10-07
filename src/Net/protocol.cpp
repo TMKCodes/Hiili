@@ -230,6 +230,7 @@ namespace Tomulo {
                 w.f32(message.entities[i].pushZ);
                 w.u8(message.entities[i].flags);
                 w.u8(message.entities[i].armour);
+                w.u8(message.entities[i].shield);
             }
             return w.data();
         }
@@ -307,6 +308,7 @@ namespace Tomulo {
                 state.pushZ = r.f32();
                 state.flags = r.u8();
                 state.armour = r.u8();
+                state.shield = r.u8();
                 message.entities.push_back(state);
             }
             return finish(r);
@@ -538,6 +540,8 @@ namespace Tomulo {
                 w.u16(inventory.worn[i]);
                 w.u16(inventory.wornLeft[i]);
             }
+            w.u16(inventory.shield);
+            w.u16(inventory.shieldLeft);
         }
         static bool readInventory(Reader& r, Tomulo::Terrain::Inventory& inventory) {
             inventory = Tomulo::Terrain::Inventory();
@@ -569,6 +573,8 @@ namespace Tomulo {
                 inventory.worn[i] = r.u16();
                 inventory.wornLeft[i] = r.u16();
             }
+            inventory.shield = r.u16();
+            inventory.shieldLeft = r.u16();
             return true;
         }
         std::vector<uint8_t> encode(const InventoryMessage& message) {
@@ -928,7 +934,7 @@ namespace Tomulo {
             if (!expect(r, MessageType::Equip)) return false;
             message.piece = r.u8();
             message.kind = r.u16();
-            return finish(r) && message.piece < Tomulo::Terrain::ArmourPieces;
+            return finish(r) && message.piece <= Tomulo::Combat::ShieldSlot;
         }
         std::vector<uint8_t> encode(const ShootRequestMessage& message) {
             Writer w = begin(MessageType::ShootRequest);

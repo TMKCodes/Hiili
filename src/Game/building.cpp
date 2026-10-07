@@ -1270,6 +1270,9 @@ namespace Tomulo {
                         inventory.worn = known->second.worn;
                         inventory.wornLeft = known->second.wornLeft;
                         inventory.wear = known->second.wear;
+                        inventory.shield = known->second.shield;
+                        inventory.shieldLeft = known->second.shieldLeft;
+                        inventory.shieldWear = known->second.shieldWear;
                     }
                     inventories[name] = inventory;
                 } else if (keyword == "water") {
@@ -1324,6 +1327,24 @@ namespace Tomulo {
                         bag.wornLeft[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(third, 65535));
                     } else if (keyword == "armour-wear" && first < static_cast<int>(bag.wear.size()) && second >= 0) {
                         bag.wear[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(second, 65535));
+                    }
+                } else if (keyword == "shield" || keyword == "shield-wear") {
+                    // shield <item kind> <hits left> <name>: worn. shield-wear <kind> <hits used> <name>: on a spare.
+                    int first = 0, second = 0;
+                    in >> first >> second;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || first < 0 || second <= 0) {
+                        continue;
+                    }
+                    Tomulo::Terrain::Inventory& bag = inventories[name];
+                    if (keyword == "shield" && first < Tomulo::Terrain::ItemKindEnd) {
+                        bag.shield = static_cast<Tomulo::Terrain::ItemKind>(first);
+                        bag.shieldLeft = static_cast<uint16_t>(std::min(second, 65535));
+                    } else if (keyword == "shield-wear" && first < Tomulo::Terrain::ShieldKinds) {
+                        bag.shieldWear[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(second, 65535));
                     }
                 } else if (keyword == "loot") {
                     // What animals dropped: loot <kind> <pieces> <name>.
@@ -1719,6 +1740,14 @@ namespace Tomulo {
                     for (size_t index = 0; index < inventory.wear.size(); index++) {
                         if (inventory.wear[index] != 0) {
                             file << "armour-wear " << index << " " << inventory.wear[index] << " " << entry.first << "\n";
+                        }
+                    }
+                    if (inventory.shield != 0) {
+                        file << "shield " << inventory.shield << " " << inventory.shieldLeft << " " << entry.first << "\n";
+                    }
+                    for (size_t kind = 0; kind < inventory.shieldWear.size(); kind++) {
+                        if (inventory.shieldWear[kind] != 0) {
+                            file << "shield-wear " << kind << " " << inventory.shieldWear[kind] << " " << entry.first << "\n";
                         }
                     }
                 }

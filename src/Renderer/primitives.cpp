@@ -616,6 +616,53 @@ namespace Tomulo {
             addArrow(vertices, indices, glm::vec3(0.0f), glm::vec3(-0.75f, 0.0f, 0.0f), 0.014f);
         }
     }
+    void Primitives::shield(int kind, bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const bool iron = kind == 1;
+        const glm::vec3 metal(0.74f, 0.76f, 0.8f);
+        const glm::vec3 dark = metal * 0.62f;
+        // A heater shape from rows that narrow toward the point at the bottom: wooden planks (alternating shades) or an iron
+        // plate, a rim round it, a boss in the middle, and the grip behind.
+        constexpr int Rows = 8;
+        const float top = 0.31f, bottom = -0.31f, face = 0.035f;
+        for (int row = 0; row < Rows; row++) {
+            const float y0 = bottom + (top - bottom) * row / Rows;
+            const float y1 = bottom + (top - bottom) * (row + 1) / Rows;
+            const float middle = (row + 0.5f) / Rows;
+            // Full width over the upper part, narrowing below.
+            const float width = 0.5f * (middle > 0.45f ? 1.0f : 0.35f + 0.65f * std::sqrt(middle / 0.45f));
+            if (iron) {
+                addBox(vertices, indices, {face, (y0 + y1) * 0.5f, 0.0f}, {0.025f, y1 - y0 + 0.002f, width}, MetalUV, nullptr, 0.1f, metal);
+            } else {
+                constexpr int Planks = 5;
+                for (int plank = 0; plank < Planks; plank++) {
+                    const float z0 = -width * 0.5f + width * plank / Planks;
+                    addBox(vertices, indices, {face, (y0 + y1) * 0.5f, z0 + width / Planks * 0.5f}, {0.025f, y1 - y0 + 0.002f, width / Planks - 0.003f}, WoodUV,
+                           nullptr, 0.1f, glm::vec3(plank % 2 == 0 ? 0.92f : 0.78f) * glm::vec3(1.0f, 0.86f, 0.7f));
+                }
+            }
+            // The rim at the sides.
+            for (int side = -1; side <= 1; side += 2) {
+                addBox(vertices, indices, {face + 0.004f, (y0 + y1) * 0.5f, side * width * 0.5f}, {0.032f, y1 - y0 + 0.002f, 0.022f}, MetalUV, nullptr, 0.1f, dark);
+            }
+        }
+        addBox(vertices, indices, {face + 0.004f, top, 0.0f}, {0.032f, 0.022f, 0.52f}, MetalUV, nullptr, 0.1f, dark);
+        // The boss, and an iron shield's cross.
+        addBox(vertices, indices, {face + 0.022f, 0.04f, 0.0f}, {0.04f, 0.1f, 0.1f}, MetalUV, nullptr, 0.1f, iron ? dark : metal);
+        if (iron) {
+            addBox(vertices, indices, {face + 0.016f, 0.04f, 0.0f}, {0.012f, 0.5f, 0.035f}, MetalUV, nullptr, 0.1f, dark * 1.2f);
+            addBox(vertices, indices, {face + 0.016f, 0.12f, 0.0f}, {0.012f, 0.035f, 0.44f}, MetalUV, nullptr, 0.1f, dark * 1.2f);
+        }
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.03f, 0.03f, 0.12f}, SleeveUV, nullptr, 0.1f, glm::vec3(0.55f, 0.36f, 0.22f));
+        if (icon) {
+            // Facing the viewer (+Z), the size of the other pictures.
+            for (Vertex& vertex : vertices) {
+                vertex.pos = glm::vec3(-vertex.pos.z, vertex.pos.y, vertex.pos.x) * 0.62f;
+                vertex.normal = glm::vec3(-vertex.normal.z, vertex.normal.y, vertex.normal.x);
+            }
+        }
+    }
     void Primitives::armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

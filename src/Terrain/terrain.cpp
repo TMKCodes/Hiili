@@ -776,7 +776,7 @@ namespace Tomulo {
                                                     "copper sword", "iron sword", "gold sword",
                                                     "copper helmet", "copper chestplate", "copper leggings", "copper boots",
                                                     "iron helmet", "iron chestplate", "iron leggings", "iron boots",
-                                                    "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow"};
+                                                    "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow", "wooden shield", "iron shield"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

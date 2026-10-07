@@ -976,6 +976,9 @@ namespace {
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
                 const Tomulo::PlayerInput& input = player.inputQueue.front().second;
                 const uint8_t fresh = static_cast<uint8_t>(input.buttons & ~player.lastButtons);
+                player.yaw = input.yaw;
+                player.blocking = (input.buttons & Tomulo::PlayerInput::Block) != 0 && player.inventory.shield != 0 && player.boatWood < 0 && player.passengerOf == 0
+                                  && player.seat == 0;
                 player.lastButtons = input.buttons;
                 constexpr uint8_t GetUp = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left
                                           | Tomulo::PlayerInput::Right | Tomulo::PlayerInput::Jump;
@@ -1042,8 +1045,9 @@ namespace {
                 }
                 // Armour and a guard take their share of a ram too.
                 const double rammedAt = steadySeconds();
+                const float blocked = shieldTakes(victim->second, *body, cow->position, false);
                 const float armour = Combat::protection(Combat::wornArmour(victim->second.inventory));
-                victim->second.hitDamage += Net::CowRamDamage * (1.0f - armour) * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
+                victim->second.hitDamage += Net::CowRamDamage * (1.0f - blocked) * (1.0f - armour) * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
                 if (armour > 0.0f) {
                     wearArmour(victim->second);
                 }
@@ -1051,7 +1055,7 @@ namespace {
                 victim->second.hitByAnimal = true;
                 glm::vec3 away(body->transform.position.x - cow->position.x, 0.0f, body->transform.position.z - cow->position.z);
                 away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
-                glm::vec3 push = victim->second.push + away * 14.0f;
+                glm::vec3 push = victim->second.push + away * (14.0f * (blocked > 0.0f ? Combat::BlockThrow : 1.0f));
                 if (glm::length(push) > Tomulo::World::MaxPush) {
                     push = glm::normalize(push) * Tomulo::World::MaxPush;
                 }
@@ -1474,6 +1478,10 @@ namespace {
     }
 
     void Server::handleAttack(Player& player, const Net::AttackRequestMessage& request) {
+        if (player.blocking) {
+            // Behind the shield nobody strikes.
+            return;
+        }
         if (request.target >= Net::ChickenIdBase) {
             handleChickenStrike(player, request);
             return;
@@ -1502,7 +1510,28 @@ namespace {
         strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage);
     }
 
-    bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed) {
+    float Server::shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::vec3& from, bool arrow) {
+        if (!victim.blocking || victim.inventory.shield == 0 || !Combat::inFront(body.transform.position, victim.yaw, from)) {
+            return 0.0f;
+        }
+        const float share = arrow ? 1.0f : Combat::shieldBlock(Combat::shieldKind(victim.inventory.shield));
+        const Terrain::ItemKind broken = Combat::wearShield(victim.inventory);
+        world.setInventory(victim.name, victim.inventory);
+        sendInventory(victim);
+        if (broken != 0) {
+            victim.blocking = false;
+            std::cout << "[server] " << victim.name << "'s " << Crafting::kindName(broken) << " broke" << std::endl;
+            if (victim.peer != nullptr) {
+                Net::ChatMessage chat;
+                chat.name = "Shield";
+                chat.text = "Your " + Crafting::kindName(broken) + " broke";
+                send(victim.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+            }
+        }
+        return share;
+    }
+
+    bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, bool arrow) {
         // Nobody fights in a parcel: neither the one inside nor at the one inside.
         if (parcelMap.safe(from.x, from.z) || parcelMap.safe(body.transform.position.x, body.transform.position.z)) {
             return false;
@@ -1519,7 +1548,11 @@ namespace {
             who.verticalSpeed = std::max(who.verticalSpeed, 2.5f);
         };
         const bool guarding = now < victim.guardUntil;
-        // The armour worn takes its share (and wears down for it), a guard most of the rest.
+        // A raised shield takes its share of a hit from in front (wearing down), the armour worn its share of the rest (and
+        // wears down for it), a guard most of what is left.
+        const float blocked = shieldTakes(victim, body, from, arrow);
+        damage *= 1.0f - blocked;
+        throwSpeed *= blocked > 0.0f ? Combat::BlockThrow : 1.0f;
         const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
         victim.hitDamage += damage * (1.0f - armour) * (guarding ? Combat::GuardShare : 1.0f);
         if (armour > 0.0f && damage > 0.0f) {
@@ -1573,7 +1606,7 @@ namespace {
     void Server::handleShoot(Player& player, const Net::ShootRequestMessage& request) {
         Tomulo::GameObject* self = scene.findById(player.id);
         const double now = steadySeconds();
-        if (self == nullptr || now - player.lastShot < Combat::ShotSeconds * 0.8 || request.draw < Combat::MinDraw * 0.9f
+        if (self == nullptr || player.blocking || now - player.lastShot < Combat::ShotSeconds * 0.8 || request.draw < Combat::MinDraw * 0.9f
             || player.inventory.items(Combat::bowItem()) < 1) {
             return;
         }
@@ -1741,7 +1774,7 @@ namespace {
                 auto target = players.find(victim);
                 Tomulo::GameObject* body = scene.findById(victim);
                 if (target != players.end() && body != nullptr && shooter != players.end() && !arrow.peaceful) {
-                    strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed);
+                    strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, true);
                     std::cout << "[server] " << shooter->second.name << "'s arrow hit " << target->second.name << std::endl;
                 }
             } else if (Tomulo::Chickens::Chicken* animal = flock.find(victim)) {
@@ -1756,7 +1789,8 @@ namespace {
     void Server::handleSkill(Player& player, const Net::SkillRequestMessage& request) {
         Tomulo::GameObject* self = scene.findById(player.id);
         const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
-        if (self == nullptr || weapon < Net::FirstSword || weapon >= Net::WeaponCount || player.boatWood >= 0 || player.passengerOf != 0 || player.seat != 0) {
+        if (self == nullptr || weapon < Net::FirstSword || weapon >= Net::WeaponCount || player.boatWood >= 0 || player.passengerOf != 0 || player.seat != 0
+            || player.blocking) {
             return;
         }
         const double now = steadySeconds();
@@ -3715,6 +3749,7 @@ namespace {
                     state.flags |= Net::EntityState::Seated | Net::EntityState::Passenger;
                 }
                 state.armour = Combat::packWorn(Combat::wornArmour(entry.second.inventory));
+                state.shield = Combat::packShield(entry.second.inventory.shield, entry.second.blocking);
                 if (entry.second.boatWood >= 0) {
                     state.flags |= Net::EntityState::Seated | Net::EntityState::Boat
                                    | static_cast<uint8_t>((entry.second.boatWood << Net::EntityState::BoatWoodShift) & Net::EntityState::BoatWoodMask);

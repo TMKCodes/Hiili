@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 
+#include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 
 namespace Tomulo {
@@ -36,8 +37,8 @@ namespace Tomulo {
         bool armourOf(Tomulo::Terrain::ItemKind kind, int& metal, int& piece);
         // How many hits a piece takes before it breaks: copper 40, gold 60, iron 80.
         uint16_t durability(int metal);
-        // Puts on a piece from the bag (into its own slot; one worn there goes back to the bag), or takes the one on a slot off
-        // into the bag. False (nothing changed) when there is none to put on or no room in the bag.
+        // Puts on a piece (or a shield) from the bag (into its own slot; one worn there goes back to the bag), or takes the
+        // one on a slot (ShieldSlot: the shield) off into the bag. False (nothing changed) when there is none to put on or no room in the bag.
         bool putOn(Tomulo::Terrain::Inventory& bag, Tomulo::Terrain::ItemKind kind);
         bool takeOff(Tomulo::Terrain::Inventory& bag, int piece);
         // A hit taken: every piece worn loses one; broken: the kinds of those that broke (and are gone).
@@ -72,6 +73,33 @@ namespace Tomulo {
         constexpr float LungeSpeed = 13.0f;
         // Ahead: within this angle (degrees) of where the player looks.
         constexpr float AheadAngle = 40.0f;
+
+        // ---- Shields: wooden or iron (kind 0, 1), put on in the shield slot under the armour (Inventory::shield). Holding Q
+        // (or the middle mouse button) raises it (PlayerInput::Block): the player walks slower (BlockSpeed) and strikes
+        // nothing, and a hit from in front (within BlockAngle of where the player looks) takes shieldBlock of its damage off,
+        // an arrow all of it, and throws far less; every hit it takes wears it down until it breaks. ----
+        constexpr int ShieldSlot = Tomulo::Terrain::ArmourPieces;
+        inline Tomulo::Terrain::ItemKind shieldItem(int kind) { return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstShieldLoot + kind); }
+        // The kind of a shield item kind, -1 if it is none.
+        int shieldKind(Tomulo::Terrain::ItemKind kind);
+        // The share of a hit from in front it takes: wooden 0.6, iron 0.8 (an arrow: all of it).
+        float shieldBlock(int kind);
+        // Hits it takes before it breaks: wooden 50, iron 140.
+        uint16_t shieldDurability(int kind);
+        constexpr float BlockAngle = 65.0f;
+        constexpr float BlockSpeed = Tomulo::World::BlockSpeed;
+        // What is left of how hard a blocked hit throws.
+        constexpr float BlockThrow = 0.3f;
+        // Whether a hit from from is in front of a player at at looking toward yaw (degrees, as PlayerInput::yaw).
+        bool inFront(const glm::vec3& at, float yaw, const glm::vec3& from);
+        // A blocked hit wears the shield worn down by one; broken: its kind, when it broke (and is gone), else 0.
+        Tomulo::Terrain::ItemKind wearShield(Tomulo::Terrain::Inventory& bag);
+        // Packed in a byte for the snapshots: the kind + 1 (0 none), and ShieldRaised while it is up.
+        constexpr uint8_t ShieldRaised = 4;
+        inline uint8_t packShield(Tomulo::Terrain::ItemKind worn, bool raised) {
+            const int kind = shieldKind(worn);
+            return kind < 0 ? 0 : static_cast<uint8_t>((kind + 1) | (raised ? ShieldRaised : 0));
+        }
 
         // ---- Archery: a bow (crafted of wood and leather) shoots arrows (a stone tip, a shaft and a feather) carried in the
         // bag. Holding the left button draws it (up to BowDrawSeconds), letting go looses an arrow, the farther and harder

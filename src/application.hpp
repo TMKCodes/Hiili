@@ -266,6 +266,8 @@ namespace Tomulo {
                 bool hasLast = false;
                 // The tool in the hand of another player.
                 uint32_t heldToolId = 0;
+                // The shield on the left arm (any player's, ours too).
+                uint32_t shieldId = 0;
                 // Seconds since this (other) player started a swing of its tool, and a whirlwind's spin.
                 float swingAge = 10.0f;
                 float spinAge = 10.0f;
@@ -312,6 +314,8 @@ namespace Tomulo {
             // (updateHud) says what the hand holds when it is not a tool.
             uint32_t handArmId = 0;
             uint32_t handItemId = 0;
+            // The shield raised in first person.
+            uint32_t handShieldId = 0;
             std::string handIconModel;
             std::string handIconMaterial;
             glm::vec3 handIconScale = glm::vec3(1.0f);
@@ -596,9 +600,22 @@ namespace Tomulo {
             // flown here the same way, drawn, stuck where they landed.
             void updateBow(const glm::vec3& origin, const glm::vec3& direction, bool aiming, bool leftPressed, bool overHotbar);
             float bowDraw() const;
+            // Where an arrow loosed now would go: from the eye toward what the view's ray (the cursor, or the middle of the
+            // screen while looking around) meets. While drawing, the view zooms in (updateBowZoom) and dots show the arrow's
+            // flight, the marker where it lands (showBowArc).
+            bool bowAim(const glm::vec3& origin, const glm::vec3& direction, glm::vec3& eye, glm::vec3& aim);
+            void showBowArc(bool show, const glm::vec3& eye = glm::vec3(0.0f), const glm::vec3& aim = glm::vec3(1.0f, 0.0f, 0.0f), float draw = 0.0f);
+            void updateBowZoom(float deltaTime);
+            std::vector<uint32_t> bowArcIds;
+            // A cross in the middle of the screen while looking around with a bow in hand (the aim is there then).
+            uint32_t crosshairIds[2] = {0, 0};
+            float bowZoom = 0.0f;
             void applyArrow(const Net::ArrowMessage& message);
             void updateArrows(float deltaTime);
             double bowDrawStart = -1.0;
+            // A shield worn and Q (or the middle mouse button) held: it is up (PlayerInput::Block; Game/combat.hpp's shields).
+            bool wantsBlock();
+            bool shieldUp = false;
             struct ShownArrow {
                 uint32_t shooter = 0;
                 glm::vec3 position{0.0f};
