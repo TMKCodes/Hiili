@@ -2485,7 +2485,7 @@ namespace Tomulo {
                 toolReadyTime = now + (action == Net::TerrainRequestMessage::Dig ? (item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::PickaxeSeconds : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::BucketSeconds : Tomulo::Terrain::ShovelSeconds)
                                        : action == Net::TerrainRequestMessage::Place ? Tomulo::Terrain::PlaceSeconds : Tomulo::Terrain::DumpSeconds);
             }
-        } else if (!digging && leftPressed && aiming) {
+        } else if (!digging && (leftPressed || (leftHeld && item.kind == Tomulo::Items::Kind::Sword)) && aiming) {
             useItem(origin, direction, false);
         }
         if (rightClicked) {
@@ -2591,6 +2591,17 @@ namespace Tomulo {
         if (item.kind == Tomulo::Items::Kind::FishingRod) {
             if (!secondary) {
                 castOrReel(origin, direction);
+            }
+            return;
+        }
+        if (item.kind == Tomulo::Items::Kind::Sword) {
+            // A swing (others see it too), at the strike's pace; one that meets a player or an animal strikes it
+            // (updateInteraction's strike, before this).
+            const double now = glfwGetTime();
+            if (!secondary && now >= attackReadyTime) {
+                attackReadyTime = now + Net::MeleeSeconds;
+                swingAge = 0.0;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Chop, 0.25f, 1.6f);
             }
             return;
         }
@@ -6598,7 +6609,11 @@ namespace Tomulo {
             } else {
                 // Pickaxe and axe: the head at the model's +y end, the axe's blade (and one pick) along +x: forward.
                 const glm::vec3 ahead = glm::vec3(0.8f, -0.1f, -0.8f);
-                const glm::vec3 x = glm::normalize(ahead - handle * glm::dot(ahead, handle));
+                glm::vec3 x = glm::normalize(ahead - handle * glm::dot(ahead, handle));
+                if (kind == Tomulo::Items::Kind::Sword) {
+                    // A sword turned a quarter round its grip: the flat of the blade toward the eye, the edge leading the cut.
+                    x = glm::cross(x, handle);
+                }
                 pose = glm::mat3(x, handle, glm::cross(x, handle));
             }
             // The swing tips it a little more than the arm: back when raised, forward and down on the strike.
