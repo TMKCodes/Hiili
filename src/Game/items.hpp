@@ -33,6 +33,8 @@ namespace Tomulo {
             // Fishing rod (a stack of the loot Terrain::FishingRodLoot on the hotbar): the left button casts the float onto
             // water and, when a fish bites, reels it in (Game/fishing.hpp).
             FishingRod,
+            // A sword (a stack of a Combat sword loot on the hotbar): strikes harder than a tool; F1 to F4 use its skills.
+            Sword,
             // Later: scripted tools.
         };
 

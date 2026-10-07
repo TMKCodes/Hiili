@@ -12,6 +12,7 @@ namespace Tomulo {
                 {"bucket", "Bucket", Kind::Bucket, ""},
                 {"chisel", "Chisel", Kind::Chisel, ""},
                 {"fishing_rod", "Fishing rod", Kind::FishingRod, ""},
+                {"sword", "Sword", Kind::Sword, ""},
             };
             return items;
         }

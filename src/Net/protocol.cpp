@@ -229,6 +229,7 @@ namespace Tomulo {
                 w.f32(message.entities[i].pushX);
                 w.f32(message.entities[i].pushZ);
                 w.u8(message.entities[i].flags);
+                w.u8(message.entities[i].armour);
             }
             return w.data();
         }
@@ -305,6 +306,7 @@ namespace Tomulo {
                 state.pushX = r.f32();
                 state.pushZ = r.f32();
                 state.flags = r.u8();
+                state.armour = r.u8();
                 message.entities.push_back(state);
             }
             return finish(r);
@@ -877,6 +879,34 @@ namespace Tomulo {
                 message.notices.push_back(notice);
             }
             return finish(r);
+        }
+        std::vector<uint8_t> encode(const SkillRequestMessage& message) {
+            Writer w = begin(MessageType::SkillRequest);
+            w.u8(message.skill);
+            w.u8(message.weapon);
+            w.f32(message.yaw);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::SkillRequest)) return false;
+            message.skill = r.u8();
+            message.weapon = r.u8();
+            message.yaw = r.f32();
+            return finish(r) && message.skill < Tomulo::Combat::SkillCount && std::isfinite(message.yaw);
+        }
+        std::vector<uint8_t> encode(const SkillMessage& message) {
+            Writer w = begin(MessageType::Skill);
+            w.u32(message.id);
+            w.u8(message.skill);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SkillMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Skill)) return false;
+            message.id = r.u32();
+            message.skill = r.u8();
+            return finish(r) && message.skill < Tomulo::Combat::SkillCount;
         }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);

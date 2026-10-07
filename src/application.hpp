@@ -253,6 +253,11 @@ namespace Tomulo {
             struct PlayerRig {
                 // Head, torso, left arm, right arm, left leg, right leg.
                 Tomulo::GameObject* parts[6] = {};
+                // The armour over each part (Combat: from the snapshots), whether there is any on it, and what was worn when
+                // the plates were made.
+                Tomulo::GameObject* armour[6] = {};
+                bool armourShown[6] = {};
+                int armourWorn = -1;
                 // The look the parts were made for (Appearance::code).
                 std::string lookCode;
                 // The name above the head of other players, one quad per character.
@@ -261,8 +266,9 @@ namespace Tomulo {
                 bool hasLast = false;
                 // The tool in the hand of another player.
                 uint32_t heldToolId = 0;
-                // Seconds since this (other) player started a swing of its tool.
+                // Seconds since this (other) player started a swing of its tool, and a whirlwind's spin.
                 float swingAge = 10.0f;
+                float spinAge = 10.0f;
                 float phase = 0.0f;
                 float speed = 0.0f;
                 // Seconds in the air (0 on the ground), the fastest fall of this jump, and a timer
@@ -574,6 +580,13 @@ namespace Tomulo {
             const Tomulo::Building::Asset* placeableAsset(const Tomulo::Items::Item& item) const;
             // The item the selected slot acts as: a tool stack or the crafting table on the hotbar, otherwise the slot's tool.
             const Tomulo::Items::Item& heldItem() const;
+            // Swords (Game/combat.hpp): the metal of the one selected on the hotbar (-1: none), F1 to F4 (useSkills), and what
+            // the server says was used (applySkill): glfwGetTime seconds when each skill is ready again, and the guard.
+            int heldSwordMetal() const;
+            void useSkills();
+            void applySkill(const Net::SkillMessage& message);
+            double skillReadyAt[Tomulo::Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
+            double guardShownUntil = 0.0;
             // Pieces the player has of what an asset costs besides wood (true if there are enough).
             bool hasLootFor(const Tomulo::Building::Asset& asset) const;
             void saveBag() const;

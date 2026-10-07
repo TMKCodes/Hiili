@@ -71,6 +71,14 @@ namespace Tomulo {
             static void boatHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void boatOar(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void fishingRod(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Arms (Game/combat.hpp; metal 0 copper, 1 iron, 2 gold). A sword on the item atlas like the tools, about 0.48
+            // tall: the grip at the origin, the blade up along +Y. Armour on the white cell of the player atlas, tinted:
+            // the plates over one body part (part as Primitives::PlayerPart, its origin and size; first and second: the
+            // metals of the pieces on it, -1 for none: a leg carries the leggings and the boots), or a piece as an item
+            // picture (about 0.36 across).
+            static void sword(int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void armourIcon(int metal, int piece, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void fishingLine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void lilyPad(bool flower, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

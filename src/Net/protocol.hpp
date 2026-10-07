@@ -8,6 +8,7 @@
 #include "Scene/transform.hpp"
 #include "Game/appearance.hpp"
 #include "Game/crafting.hpp"
+#include "Game/combat.hpp"
 #include "Game/notices.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
@@ -28,7 +29,8 @@ namespace Tomulo {
     //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
-    //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32, push x f32, push z f32)
+    //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32, push x f32, push z f32,
+    //                                                flags u8, armour u8 (Combat::packWorn))
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, rotation vec3
@@ -79,6 +81,8 @@ namespace Tomulo {
     //                                                a sculpture we carry as an item (Terrain::StatueItemBase + place), to draw and name it
     //   StatueName     client -> server  reliable    place u8, name str: names the sculpture in that place (Sculpt::cleanName)
     //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
+    //   SkillRequest   client -> server  reliable    skill u8 (Combat::Skill), weapon u8 (the sword held), yaw f32: a sword skill (F1 to F4)
+    //   Skill          server -> client  reliable    id u32, skill u8: someone used one (to those near; to the user: its cooldown runs)
     //   NoticeRequest  client -> server  reliable    action u8 (open, close, post, fill, cancel, collect), board u32, notice u32, want kind u16,
     //                                                want count u32, pay kind u16, pay count u32, text str (write: a note; remove: take one
     //                                                down): a notice board within reach (Game/notices.hpp)
@@ -111,7 +115,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 61;
+        constexpr uint16_t ProtocolVersion = 62;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -188,7 +192,9 @@ namespace Tomulo {
             Destroy = 54,
             Fish = 55,
             NoticeRequest = 56,
-            Notices = 57
+            Notices = 57,
+            SkillRequest = 58,
+            Skill = 59
         };
 
         // Sent as ENet disconnect data.
@@ -260,6 +266,8 @@ namespace Tomulo {
             float pushZ = 0.0f;
             // Players: Crouched and further movement flags (shared simulation).
             uint8_t flags = 0;
+            // Players: the armour worn (Combat::packWorn), drawn on the body.
+            uint8_t armour = 0;
         };
         struct SnapshotMessage {
             uint32_t tick = 0;
@@ -405,18 +413,37 @@ namespace Tomulo {
             Fist = 0,
             Shovel = 1,
             Pickaxe = 2,
-            Axe = 3
+            Axe = 3,
+            // Swords (Game/combat.hpp): FirstSword + their metal.
+            CopperSword = 4,
+            IronSword = 5,
+            GoldSword = 6
         };
-        constexpr uint8_t WeaponCount = 4;
+        constexpr uint8_t WeaponCount = 7;
+        constexpr uint8_t FirstSword = 4;
         inline float weaponDamage(uint8_t weapon) {
             switch (static_cast<Weapon>(weapon)) {
                 case Weapon::Fist: return 0.04f;
                 case Weapon::Shovel: return 0.14f;
                 case Weapon::Pickaxe: return 0.2f;
                 case Weapon::Axe: return 0.25f;
+                case Weapon::CopperSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Copper);
+                case Weapon::IronSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Iron);
+                case Weapon::GoldSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Gold);
             }
             return 0.0f;
         }
+        // A sword's skill (Combat::Skill), used with the sword of this weapon, toward yaw (degrees, as PlayerInput::yaw).
+        struct SkillRequestMessage {
+            uint8_t skill = 0;
+            uint8_t weapon = 0;
+            float yaw = 0.0f;
+        };
+        // Someone used a skill (to everyone near, for the looks and sounds; to the user: the cooldown starts).
+        struct SkillMessage {
+            uint32_t id = 0;
+            uint8_t skill = 0;
+        };
         // Reach of a strike in meters (the server allows a little more), and seconds between strikes.
         constexpr float MeleeReach = 3.0f;
         constexpr double MeleeSeconds = 0.5;
@@ -699,6 +726,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const NoticeRequestMessage& message);
         std::vector<uint8_t> encode(const NoticesMessage& message);
+        std::vector<uint8_t> encode(const SkillRequestMessage& message);
+        std::vector<uint8_t> encode(const SkillMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
@@ -750,6 +779,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);
+        bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, SkillMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);

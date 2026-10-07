@@ -179,10 +179,16 @@ namespace Tomulo {
         // Loot added later sits at item kinds from LaterLootBase (after the wood pieces), so the older numbers stay: the
         // fishing rod (12), and what it catches from 13 on (Game/fishing.hpp's catches: roach, carp, pike, perch, bream,
         // trout, eel, catfish, golden carp, sturgeon, an old boot and a pearl).
-        // Then what a duck (25 raw duck) and a frog (26 frog legs) drop.
-        constexpr int LootKinds = 27;
+        // Then what a duck (25 raw duck) and a frog (26 frog legs) drop, and arms made of the metals mined and smelted (copper,
+        // iron, gold; Game/combat.hpp): swords (27 + metal), and armour (30 + metal * 4 + piece: helmet, chestplate,
+        // leggings, boots).
+        constexpr int LootKinds = 42;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
+        constexpr int FirstSwordLoot = 27;
+        constexpr int FirstArmourLoot = 30;
+        constexpr int MetalKinds = 3;
+        constexpr int ArmourPieces = 4;
         constexpr int FirstLaterLoot = 12;
         constexpr ItemKind LaterLootBase = 150;
         constexpr int FishingRodLoot = 12;

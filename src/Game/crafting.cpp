@@ -1,4 +1,5 @@
 #include "crafting.hpp"
+#include "Game/combat.hpp"
 
 #include <algorithm>
 #include <map>
@@ -169,6 +170,23 @@ namespace Tomulo {
                 // A sculpting table: a heavy top on legs; the chisel shapes what is put on it (Game/sculpt.hpp).
                 {"sculpting_table", "Sculpting table", {"WWW", "WWW", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceSculptTable},
                 // A thin rod of wood, slanting, and a feather for the float at the end of its line (Game/fishing.hpp).
+                // Arms of the metals mined and smelted (Game/combat.hpp): a sword is two ingots on a wooden grip; armour is a
+                // cap, a breastplate with sleeves, leg plates and two boots of ingots.
+                {"copper_sword", "Copper sword", {"M", "M", "W"}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Copper), 1}},
+                {"iron_sword", "Iron sword", {"M", "M", "W"}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Iron), 1}},
+                {"gold_sword", "Gold sword", {"M", "M", "W"}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Gold), 1}},
+                {"copper_helmet", "Copper helmet", {"MMM", "M M"}, {{'M', CopperIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Copper, Tomulo::Combat::Helmet), 1}},
+                {"copper_chestplate", "Copper chestplate", {"M M", "MMM", "MMM"}, {{'M', CopperIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Copper, Tomulo::Combat::Chestplate), 1}},
+                {"copper_leggings", "Copper leggings", {"MMM", "M M", "M M"}, {{'M', CopperIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Copper, Tomulo::Combat::Leggings), 1}},
+                {"copper_boots", "Copper boots", {"M M", "M M"}, {{'M', CopperIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Copper, Tomulo::Combat::Boots), 1}},
+                {"iron_helmet", "Iron helmet", {"MMM", "M M"}, {{'M', IronIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Iron, Tomulo::Combat::Helmet), 1}},
+                {"iron_chestplate", "Iron chestplate", {"M M", "MMM", "MMM"}, {{'M', IronIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Iron, Tomulo::Combat::Chestplate), 1}},
+                {"iron_leggings", "Iron leggings", {"MMM", "M M", "M M"}, {{'M', IronIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Iron, Tomulo::Combat::Leggings), 1}},
+                {"iron_boots", "Iron boots", {"M M", "M M"}, {{'M', IronIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Iron, Tomulo::Combat::Boots), 1}},
+                {"gold_helmet", "Gold helmet", {"MMM", "M M"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Helmet), 1}},
+                {"gold_chestplate", "Gold chestplate", {"M M", "MMM", "MMM"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Chestplate), 1}},
+                {"gold_leggings", "Gold leggings", {"MMM", "M M", "M M"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Leggings), 1}},
+                {"gold_boots", "Gold boots", {"M M", "M M"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Boots), 1}},
                 // A board on two posts, and a feather (a quill) to write the notices with.
                 {"noticeboard", "Notice board", {"WWW", "WFW", "W W"}, {{'W', AnyWood}, {'F', Feather}}, {0, 1}, Tomulo::Terrain::PieceNoticeBoard},
                 // A hull: two sides on a bottom (a shelf upside down). One kind of wood.

@@ -150,6 +150,10 @@ namespace Tomulo {
                 // that name when the rower gets out).
                 int boatWood = -1;
                 std::string boatOwner;
+                // Sword skills (Game/combat.hpp): steady clock seconds when each can be used again, and until when the
+                // player guards.
+                double skillReady[Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
+                double guardUntil = 0.0;
                 // Sitting in the boat of the player with this id as its passenger (0: in none): carried along with it.
                 uint32_t passengerOf = 0;
                 // The buttons of the last input applied, to tell a fresh press from a held key.
@@ -239,6 +243,11 @@ namespace Tomulo {
             // Tells the players within Net::ChatRange of the speaker (the speaker too) what it says.
             void handleChat(Player& player, const std::string& text);
             void handleAttack(Player& player, const Net::AttackRequestMessage& request);
+            // A sword skill (Game/combat.hpp), and a hit on a player: their armour and guard take their share, and they are
+            // thrown away from where the hit came from (a guarding one throws the striker back instead). False: nothing landed
+            // (a parcel keeps the peace).
+            void handleSkill(Player& player, const Net::SkillRequestMessage& request);
+            bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed);
             // A strike at a chicken (the target is a Net::ChickenIdBase id), and taking what a dead one dropped.
             void handleChickenStrike(Player& player, const Net::AttackRequestMessage& request);
             void handleLoot(Player& player, const Net::LootRequestMessage& request);

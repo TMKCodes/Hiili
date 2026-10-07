@@ -15,6 +15,7 @@
 #include "Game/storage.hpp"
 #include "Terrain/trees.hpp"
 #include "Game/crafting.hpp"
+#include "Game/combat.hpp"
 #include "Game/fishing.hpp"
 #include "Wallet/hash.hpp"
 
@@ -567,6 +568,15 @@ namespace {
                 handleAttack(it->second, message);
                 break;
             }
+            case Net::MessageType::SkillRequest: {
+                Net::SkillRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleSkill(it->second, message);
+                break;
+            }
             case Net::MessageType::LootRequest: {
                 Net::LootRequestMessage message;
                 auto it = players.find(id);
@@ -1005,7 +1015,10 @@ namespace {
                 if (cow == nullptr || body == nullptr) {
                     continue;
                 }
-                victim->second.hitDamage += Net::CowRamDamage;
+                // Armour and a guard take their share of a ram too.
+                const double rammedAt = steadySeconds();
+                victim->second.hitDamage += Net::CowRamDamage * (1.0f - Combat::protection(Combat::wornArmour(victim->second.inventory)))
+                                            * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
                 victim->second.hitBy = "a cow";
                 victim->second.hitByAnimal = true;
                 glm::vec3 away(body->transform.position.x - cow->position.x, 0.0f, body->transform.position.z - cow->position.z);
@@ -1458,18 +1471,135 @@ namespace {
         }
         player.lastStrike = now;
         const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon));
-        target->second.hitDamage += damage;
-        target->second.hitBy = player.name;
-        target->second.hitByAnimal = false;
-        // Thrown away from the hit: along the line from the attacker, the harder the more it hurts, and a little up.
-        glm::vec3 away(other->transform.position.x - self->transform.position.x, 0.0f, other->transform.position.z - self->transform.position.z);
-        away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
-        glm::vec3 push = target->second.push + away * (5.0f + 20.0f * damage);
-        if (glm::length(push) > Tomulo::World::MaxPush) {
-            push = glm::normalize(push) * Tomulo::World::MaxPush;
+        strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage);
+    }
+
+    bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed) {
+        // Nobody fights in a parcel: neither the one inside nor at the one inside.
+        if (parcelMap.safe(from.x, from.z) || parcelMap.safe(body.transform.position.x, body.transform.position.z)) {
+            return false;
         }
-        target->second.push = push;
-        target->second.verticalSpeed = std::max(target->second.verticalSpeed, 2.5f);
+        const double now = steadySeconds();
+        glm::vec3 away(body.transform.position.x - from.x, 0.0f, body.transform.position.z - from.z);
+        away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
+        auto shove = [](Player& who, const glm::vec3& direction, float speed) {
+            glm::vec3 push = who.push + direction * speed;
+            if (glm::length(push) > Tomulo::World::MaxPush) {
+                push = glm::normalize(push) * Tomulo::World::MaxPush;
+            }
+            who.push = push;
+            who.verticalSpeed = std::max(who.verticalSpeed, 2.5f);
+        };
+        const bool guarding = now < victim.guardUntil;
+        // The armour worn takes its share, a guard most of the rest.
+        victim.hitDamage += damage * (1.0f - Combat::protection(Combat::wornArmour(victim.inventory))) * (guarding ? Combat::GuardShare : 1.0f);
+        victim.hitBy = striker.name;
+        victim.hitByAnimal = false;
+        if (guarding) {
+            // The guard turns the blow: the striker is thrown back.
+            shove(striker, -away, 9.0f);
+        } else {
+            // Thrown away from the hit, the harder the more it hurts, and a little up.
+            shove(victim, away, throwSpeed);
+        }
+        return true;
+    }
+
+    void Server::handleSkill(Player& player, const Net::SkillRequestMessage& request) {
+        Tomulo::GameObject* self = scene.findById(player.id);
+        const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
+        if (self == nullptr || weapon < Net::FirstSword || weapon >= Net::WeaponCount || player.boatWood >= 0 || player.passengerOf != 0 || player.seat != 0) {
+            return;
+        }
+        const double now = steadySeconds();
+        const int skill = request.skill;
+        // (A little early is allowed: the packets arrive in bunches.)
+        if (now < player.skillReady[skill] - 0.3) {
+            return;
+        }
+        player.skillReady[skill] = now + Combat::skillCooldown(skill);
+        player.lastStrike = now;
+        const float damage = Net::weaponDamage(weapon) * Combat::skillDamage(skill);
+        const float reach = Combat::skillReach(skill);
+        const float yaw = glm::radians(request.yaw);
+        const glm::vec3 look(std::cos(yaw), 0.0f, std::sin(yaw));
+        const glm::vec3 from = self->transform.position;
+        // Who it may hit: within reach, and for all but the whirlwind ahead of the player.
+        auto inReach = [&](const glm::vec3& at) {
+            glm::vec3 to(at.x - from.x, 0.0f, at.z - from.z);
+            const float distance = glm::length(to);
+            if (distance > reach + 0.6f || std::fabs(at.y - from.y) > 2.0f) {
+                return -1.0f;
+            }
+            if (skill != Combat::Whirlwind && distance > 0.3f && glm::dot(to / distance, look) < std::cos(glm::radians(Combat::AheadAngle))) {
+                return -1.0f;
+            }
+            return distance;
+        };
+        int hits = 0;
+        if (skill == Combat::Guard) {
+            player.guardUntil = now + Combat::GuardSeconds;
+        } else {
+            if (skill == Combat::Lunge) {
+                // Carried forward (the shove of a hit, the other way).
+                player.push = look * Combat::LungeSpeed;
+                player.verticalSpeed = std::max(player.verticalSpeed, 1.5f);
+            }
+            // The whirlwind strikes all around; the others the nearest one ahead.
+            const bool all = skill == Combat::Whirlwind;
+            float nearest = 1.0e9f;
+            Player* nearestPlayer = nullptr;
+            Tomulo::GameObject* nearestBody = nullptr;
+            Tomulo::Chickens::Chicken* nearestAnimal = nullptr;
+            for (auto& entry : players) {
+                Tomulo::GameObject* body = entry.first != player.id ? scene.findById(entry.first) : nullptr;
+                const float distance = body != nullptr ? inReach(body->transform.position) : -1.0f;
+                if (distance < 0.0f) {
+                    continue;
+                }
+                if (all) {
+                    hits += strikePlayer(player, from, entry.second, *body, damage, Combat::skillThrow(skill)) ? 1 : 0;
+                } else if (distance < nearest) {
+                    nearest = distance;
+                    nearestPlayer = &entry.second;
+                    nearestBody = body;
+                    nearestAnimal = nullptr;
+                }
+            }
+            for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
+                const float distance = animal.dead ? -1.0f : inReach(animal.position);
+                if (distance < 0.0f) {
+                    continue;
+                }
+                Tomulo::Chickens::Chicken* found = flock.find(animal.id);
+                if (all) {
+                    flock.hit(*found, damage, {player.id, from});
+                    hits++;
+                } else if (distance < nearest) {
+                    nearest = distance;
+                    nearestPlayer = nullptr;
+                    nearestAnimal = found;
+                }
+            }
+            if (nearestPlayer != nullptr) {
+                hits += strikePlayer(player, from, *nearestPlayer, *nearestBody, damage, Combat::skillThrow(skill)) ? 1 : 0;
+            } else if (nearestAnimal != nullptr) {
+                flock.hit(*nearestAnimal, damage, {player.id, from});
+                hits++;
+            }
+        }
+        std::cout << "[server] " << player.name << " used " << Combat::skillName(skill) << " (" << hits << " hit)" << std::endl;
+        // Everyone near sees it (and the user's cooldown starts with it).
+        Net::SkillMessage message;
+        message.id = player.id;
+        message.skill = static_cast<uint8_t>(skill);
+        const std::vector<uint8_t> bytes = Net::encode(message);
+        for (const auto& entry : players) {
+            const Tomulo::GameObject* body = scene.findById(entry.first);
+            if (entry.second.peer != nullptr && body != nullptr && glm::distance(body->transform.position, from) < Net::ChatRange * 2.0f) {
+                send(entry.second.peer, bytes, Net::ReliableChannel, true);
+            }
+        }
     }
 
     void Server::sendInventory(const Player& player) {
@@ -1597,6 +1727,9 @@ namespace {
         if (weapon == static_cast<uint8_t>(Net::Weapon::Shovel) && inventory.tools[Terrain::ToolShovel] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
         if (weapon == static_cast<uint8_t>(Net::Weapon::Pickaxe) && inventory.tools[Terrain::ToolPickaxe] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
         if (weapon == static_cast<uint8_t>(Net::Weapon::Axe) && inventory.tools[Terrain::ToolAxe] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
+        if (weapon >= Net::FirstSword && weapon < Net::WeaponCount && inventory.items(Combat::swordItem(weapon - Net::FirstSword)) < 1) {
+            return static_cast<uint8_t>(Net::Weapon::Fist);
+        }
         return weapon < Net::WeaponCount ? weapon : static_cast<uint8_t>(Net::Weapon::Fist);
     }
 
@@ -3333,6 +3466,7 @@ namespace {
                 if (entry.second.passengerOf != 0) {
                     state.flags |= Net::EntityState::Seated | Net::EntityState::Passenger;
                 }
+                state.armour = Combat::packWorn(Combat::wornArmour(entry.second.inventory));
                 if (entry.second.boatWood >= 0) {
                     state.flags |= Net::EntityState::Seated | Net::EntityState::Boat
                                    | static_cast<uint8_t>((entry.second.boatWood << Net::EntityState::BoatWoodShift) & Net::EntityState::BoatWoodMask);

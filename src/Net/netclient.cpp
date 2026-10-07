@@ -262,6 +262,7 @@ namespace Tomulo {
                     it->second.pose = poseOf(state.flags);
                     it->second.boat = boatOf(state.flags);
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
+                    it->second.armour = state.armour;
                     auto& history = it->second.history;
                     history.emplace_back(time, state.transform);
                     // Keep about a second, which is plenty for the interpolation delay.
@@ -399,6 +400,14 @@ namespace Tomulo {
                 WorldEvent event;
                 if (Net::decode(data, size, event.sculpt)) {
                     event.type = WorldEvent::Type::Sculpt;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Skill: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.skill)) {
+                    event.type = WorldEvent::Type::Skill;
                     worldEvents.push_back(event);
                 }
                 break;
@@ -654,6 +663,9 @@ namespace Tomulo {
     void NetClient::sendSculptUse(uint32_t table) {
         Net::SculptUseMessage message;
         message.table = table;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendSkill(const Net::SkillRequestMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNotice(const Net::NoticeRequestMessage& message) {

@@ -1,6 +1,7 @@
 ﻿#include "application.hpp"
 #include "Game/storage.hpp"
 #include "Game/sculpt.hpp"
+#include "Game/combat.hpp"
 #include "Game/fishing.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
@@ -142,6 +143,17 @@ namespace Tomulo {
             material = ItemsMaterial;
             return;
         }
+        if (const int metal = Tomulo::Combat::swordMetal(kind); metal >= 0) {
+            model = "primitive:sword_" + std::to_string(metal);
+            material = ItemsMaterial;
+            return;
+        }
+        if (Tomulo::Terrain::isLoot(kind) && Tomulo::Terrain::lootOf(kind) >= Tomulo::Terrain::FirstArmourLoot) {
+            const int index = Tomulo::Terrain::lootOf(kind) - Tomulo::Terrain::FirstArmourLoot;
+            model = "primitive:armouricon_" + std::to_string(index / Tomulo::Terrain::ArmourPieces) + "_" + std::to_string(index % Tomulo::Terrain::ArmourPieces);
+            material = PlayerMaterial;
+            return;
+        }
         if (Tomulo::Terrain::isLoot(kind)) {
             model = lootModel(kind);
             material = PlayerMaterial;
@@ -154,6 +166,8 @@ namespace Tomulo {
     static bool fillsSlot(const std::string& model) {
         return model == "models/cube.obj" || model.rfind(StatueIconPrefix, 0) == 0 || model == CraftingTableModel || model.rfind("primitive:wood_", 0) == 0;
     }
+    // How long the body takes to turn round in a whirlwind (Combat::Whirlwind).
+    static constexpr float WhirlwindSeconds = 0.45f;
     static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
     static const char* SkyModel = "primitive:sky";
     static const char* SkyMaterial = "textures/sky.png";
@@ -547,6 +561,27 @@ namespace Tomulo {
                 return assets->createModel(name, vertices, indices);
             }
         }
+        static const std::string SwordPrefix = "primitive:sword_";
+        static const std::string ArmourPrefix = "primitive:armour_";
+        static const std::string ArmourIconPrefix = "primitive:armouricon_";
+        if (name.rfind(SwordPrefix, 0) == 0) {
+            Tomulo::Primitives::sword(std::atoi(name.c_str() + SwordPrefix.size()), vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(ArmourIconPrefix, 0) == 0) {
+            // "primitive:armouricon_<metal>_<piece>"
+            int metal = 0, piece = 0;
+            std::sscanf(name.c_str() + ArmourIconPrefix.size(), "%d_%d", &metal, &piece);
+            Tomulo::Primitives::armourIcon(metal, piece, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(ArmourPrefix, 0) == 0) {
+            // "primitive:armour_<part>_<first>_<second>", the metals one up (0: none).
+            int part = 0, first = 0, second = 0;
+            std::sscanf(name.c_str() + ArmourPrefix.size(), "%d_%d_%d", &part, &first, &second);
+            Tomulo::Primitives::armourOnPart(part, first - 1, second - 1, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         static const std::string HudColorPrefix = "primitive:hudcolor_";
         if (name.rfind(HudColorPrefix, 0) == 0) {
             // A flat unlit quad of one colour (hex RRGGBB) on the white cell of the player atlas: HUD gauges.
@@ -677,6 +712,7 @@ namespace Tomulo {
             }
             if (!chatOpen && !menuOpen) {
                 handleHotbarKeys();
+                useSkills();
             }
 
             // The camera is local view state, not part of the shared world, so it updates every frame
@@ -968,6 +1004,9 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Fish:
                     applyFish(event.fish);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Skill:
+                    applySkill(event.skill);
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Notices:
                     if (event.notices.board == 0) {
                         if (noticeOpen) {
@@ -1197,6 +1236,11 @@ namespace Tomulo {
                 for (Tomulo::GameObject* glyph : it->second.nameGlyphs) {
                     scene->removeObject(glyph->id);
                 }
+                for (Tomulo::GameObject* plates : it->second.armour) {
+                    if (plates != nullptr) {
+                        scene->removeObject(plates->id);
+                    }
+                }
                 if (it->second.heldToolId != 0) {
                     scene->removeObject(it->second.heldToolId);
                 }
@@ -1241,6 +1285,33 @@ namespace Tomulo {
                     rig.parts[i]->model = resolveModel(rig.parts[i]->modelName);
                 }
                 rig.lookCode = lookCode;
+            }
+            // The armour worn (from the snapshots): plates over the head, the torso and arms, and the legs.
+            {
+                auto worn = net->getEntities().find(entry.first);
+                const int packed = worn != net->getEntities().end() ? worn->second.armour : 0;
+                if (packed != rig.armourWorn) {
+                    rig.armourWorn = packed;
+                    const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint8_t>(packed));
+                    for (int i = 0; i < 6; i++) {
+                        // Part 0 the head (helmet), 1 the torso and 2, 3 the arms (chestplate), 4, 5 the legs (leggings, boots).
+                        const int partKind = i == 0 ? 0 : i == 1 ? 1 : i < 4 ? 2 : 3;
+                        const int first = i == 0 ? pieces.metal[Tomulo::Combat::Helmet] : i < 4 ? pieces.metal[Tomulo::Combat::Chestplate] : pieces.metal[Tomulo::Combat::Leggings];
+                        const int second = i >= 4 ? pieces.metal[Tomulo::Combat::Boots] : -1;
+                        rig.armourShown[i] = first >= 0 || second >= 0;
+                        const std::string model = "primitive:armour_" + std::to_string(partKind) + "_" + std::to_string(first + 1) + "_" + std::to_string(second + 1);
+                        if (rig.armour[i] == nullptr) {
+                            Tomulo::GameObject& plates = scene->addObject("rig armour", nullptr, nullptr);
+                            plates.materialName = PlayerMaterial;
+                            plates.solid = false;
+                            plates.visible = false;
+                            rig.armour[i] = &plates;
+                        }
+                        rig.armour[i]->modelName = model;
+                        rig.armour[i]->model = resolveModel(model);
+                        rig.armour[i]->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+                    }
+                }
             }
             const bool own = entry.first == ownId;
             if (!own && rig.nameGlyphs.empty()) {
@@ -1307,6 +1378,11 @@ namespace Tomulo {
                 rig.lie += ((pose == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie) ? 1.0f : 0.0f) - rig.lie) * ease;
             }
             const bool posed = rig.pose != 0;
+            // A whirlwind: one turn round, quickly.
+            rig.spinAge += dt;
+            if (rig.spinAge < WhirlwindSeconds) {
+                yaw += 360.0f * rig.spinAge / WhirlwindSeconds;
+            }
             if (own) {
                 ownYaw = yaw;
             }
@@ -1556,6 +1632,12 @@ namespace Tomulo {
                 part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), scale);
                 part->visible = visible;
                 part->snap();
+                // The armour worn over this part moves with it.
+                if (Tomulo::GameObject* plates = rig.armour[index]) {
+                    plates->transform = part->transform;
+                    plates->visible = visible && rig.armourShown[index];
+                    plates->snap();
+                }
             };
             const glm::vec3 one(1.0f);
             // (The head looks up from the water.)
@@ -1576,14 +1658,18 @@ namespace Tomulo {
                 }
                 tool->visible = false;
                 auto held = heldKinds.find(entry.first);
-                const Tomulo::Items::Kind kind = held != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(held->second) : Tomulo::Items::Kind::Hand;
+                // Items::Kind in the low four bits; a sword's metal + 1 above them.
+                const Tomulo::Items::Kind kind = held != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(held->second & 15) : Tomulo::Items::Kind::Hand;
+                const int swordMetal = held != heldKinds.end() ? std::max(0, (held->second >> 4) - 1) : 0;
                 const bool bucket = kind == Tomulo::Items::Kind::Bucket;
                 const bool shovel = kind == Tomulo::Items::Kind::Shovel;
                 const bool chisel = kind == Tomulo::Items::Kind::Chisel;
                 const bool rod = kind == Tomulo::Items::Kind::FishingRod;
-                const bool known = shovel || bucket || chisel || rod || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe;
+                const bool known = shovel || bucket || chisel || rod || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe
+                                   || kind == Tomulo::Items::Kind::Sword;
                 if (known && otherHandValid && swimming01 < 0.5f) {
-                    const std::string model = bucket ? BucketModel : chisel ? ChiselModel : rod ? FishingRodModel : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
+                    const std::string model = bucket ? BucketModel : chisel ? ChiselModel : rod ? FishingRodModel
+                                              : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(swordMetal) : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
                         tool->modelName = model;
                         tool->model = resolveModel(model);
@@ -2279,6 +2365,7 @@ namespace Tomulo {
             case Tomulo::Items::Kind::Shovel: weapon = static_cast<uint8_t>(Net::Weapon::Shovel); break;
             case Tomulo::Items::Kind::Pickaxe: weapon = static_cast<uint8_t>(Net::Weapon::Pickaxe); break;
             case Tomulo::Items::Kind::Axe: weapon = static_cast<uint8_t>(Net::Weapon::Axe); break;
+            case Tomulo::Items::Kind::Sword: weapon = static_cast<uint8_t>(Net::FirstSword + std::max(0, heldSwordMetal())); break;
             default: break;
         }
         uint32_t strikeTarget = (weapon != 255 && aiming && net != nullptr && !overHotbar)
@@ -3189,6 +3276,73 @@ namespace Tomulo {
         swingAge = 0.0;
     }
 
+    int Application::heldSwordMetal() const {
+        const size_t at = hotbar.getSelectedIndex();
+        return at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 ? Tomulo::Combat::swordMetal(barCells[at].material) : -1;
+    }
+
+    void Application::useSkills() {
+        // F1 to F4, with a sword in hand: its skills (Game/combat.hpp). The server decides; its Skill message starts the cooldown.
+        if (net == nullptr || heldItem().kind != Tomulo::Items::Kind::Sword || inventoryOpen || tradeOpen || craftOpen || storageOpen || noticeOpen) {
+            return;
+        }
+        const int keys[Tomulo::Combat::SkillCount] = {GLFW_KEY_F1, GLFW_KEY_F2, GLFW_KEY_F3, GLFW_KEY_F4};
+        const double now = glfwGetTime();
+        for (int skill = 0; skill < Tomulo::Combat::SkillCount; skill++) {
+            if (!cameraController->keyPressed(keys[skill])) {
+                continue;
+            }
+            if (now < skillReadyAt[skill]) {
+                showMessage(std::string(Tomulo::Combat::skillName(skill)) + " is ready in " + std::to_string(static_cast<int>(std::ceil(skillReadyAt[skill] - now))) + " s", 1.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.25f);
+                continue;
+            }
+            if (net->ownPose() != 0) {
+                showMessage("Stand up first");
+                continue;
+            }
+            Net::SkillRequestMessage request;
+            request.skill = static_cast<uint8_t>(skill);
+            request.weapon = static_cast<uint8_t>(Net::FirstSword + std::max(0, heldSwordMetal()));
+            const glm::vec3 front = camera->getFront();
+            request.yaw = glm::degrees(std::atan2(front.z, front.x));
+            net->sendSkill(request);
+            // Held back until the server answers (a little longer than the round trip would take).
+            skillReadyAt[skill] = now + 0.5;
+        }
+    }
+
+    void Application::applySkill(const Net::SkillMessage& message) {
+        const bool own = net != nullptr && message.id == net->getPlayerId();
+        const double now = glfwGetTime();
+        if (own) {
+            skillReadyAt[message.skill] = now + Tomulo::Combat::skillCooldown(message.skill);
+            swingAge = 0.0;
+            if (message.skill == Tomulo::Combat::Guard) {
+                guardShownUntil = now + Tomulo::Combat::GuardSeconds;
+                showMessage("Guarding!", Tomulo::Combat::GuardSeconds);
+            }
+        }
+        auto rig = rigs.find(message.id);
+        if (rig != rigs.end()) {
+            if (!own) {
+                rig->second.swingAge = 0.0f;
+            }
+            if (message.skill == Tomulo::Combat::Whirlwind) {
+                rig->second.spinAge = 0.0f;
+            }
+        }
+        // The swish of the blade (deeper for the heavy blow), a ring for the guard.
+        glm::vec3 at = camera->getPosition();
+        if (auto found = netObjects.find(message.id); found != netObjects.end()) {
+            if (const Tomulo::GameObject* body = scene->findById(found->second)) {
+                at = body->transform.position + glm::vec3(0.0f, 1.2f, 0.0f);
+            }
+        }
+        const float pitch = message.skill == Tomulo::Combat::HeavyBlow ? 0.6f : message.skill == Tomulo::Combat::Guard ? 1.6f : 1.1f;
+        playSound(message.skill == Tomulo::Combat::Guard ? Tomulo::Sfx::Ram : Tomulo::Sfx::Chop, at, own, 0.8f, pitch);
+    }
+
     const Tomulo::Items::Item& Application::heldItem() const {
         const size_t at = hotbar.getSelectedIndex();
         if (at < barCells.size() && barCells[at].count > 0) {
@@ -3199,6 +3353,8 @@ namespace Tomulo {
                 id = Tomulo::Terrain::toolName(static_cast<int>(barCells[at].material - Tomulo::Terrain::toolItem(0)));
             } else if (barCells[at].type == 4 && barCells[at].material == Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot)) {
                 id = "fishing_rod";
+            } else if (barCells[at].type == 4 && Tomulo::Combat::swordMetal(barCells[at].material) >= 0) {
+                id = "sword";
             }
             if (id != nullptr) {
                 if (const Tomulo::Items::Item* found = Tomulo::Items::find(id)) {
@@ -5553,7 +5709,21 @@ namespace Tomulo {
             };
             float bagHeight = slotSize * 0.5f + gap + digitHeight + slotSize * 0.14f + glyphHeight * 0.5f;
             std::ostringstream bag;
-            if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
+            if (heldItem().kind == Tomulo::Items::Kind::Sword) {
+                // The sword's skills, with the seconds until each is ready again.
+                const char* names[Tomulo::Combat::SkillCount] = {"LUNGE", "WHIRLWIND", "HEAVY BLOW", "GUARD"};
+                bag << "SWORD ";
+                for (int skill = 0; skill < Tomulo::Combat::SkillCount; skill++) {
+                    bag << "  F" << (skill + 1) << " " << names[skill];
+                    if (now < skillReadyAt[skill]) {
+                        bag << " " << static_cast<int>(std::ceil(skillReadyAt[skill] - now));
+                    }
+                }
+                const float worn = Tomulo::Combat::protection(Tomulo::Combat::wornArmour(carried()));
+                if (worn > 0.0f) {
+                    bag << "   ARMOUR " << static_cast<int>(std::lround(worn * 100.0f)) << "%";
+                }
+            } else if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
                 // The chisel's own line: what it adds and how to change it.
                 const uint8_t material = chiselMaterial();
                 std::string name = material != 0 ? Tomulo::Terrain::carriedName(material) : "nothing";
@@ -5564,7 +5734,7 @@ namespace Tomulo {
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
             }
-            if (heldItem().kind != Tomulo::Items::Kind::Chisel) {
+            if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword) {
                 bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
             }
             // The inventory covers this part of the screen: its own hint is there instead.
@@ -6224,7 +6394,8 @@ namespace Tomulo {
         const Tomulo::Items::Item& held = heldItem();
         const Tomulo::Items::Kind kind = held.kind;
         const bool bucket = kind == Tomulo::Items::Kind::Bucket;
-        const bool tool = kind == Tomulo::Items::Kind::Shovel || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe || bucket;
+        const bool tool = kind == Tomulo::Items::Kind::Shovel || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe || bucket
+                          || kind == Tomulo::Items::Kind::Sword;
         const bool pickaxe = tool && kind != Tomulo::Items::Kind::Shovel && !bucket;
         // The swing when digging, chopping or putting something down: the third-person tool angle (updateFeel), milder.
         float swing = 0.0f;
@@ -6293,6 +6464,7 @@ namespace Tomulo {
         auto rotation = [](float degrees, const glm::vec3& axis) { return glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axis)); };
         if (tool) {
             model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
+                  : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
                   : kind == Tomulo::Items::Kind::Shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
             material = ItemsMaterial;
             // As big as in the third-person hand, for an arm of this size.
@@ -7281,13 +7453,16 @@ namespace Tomulo {
         // The tool in our player's right hand (third person), swinging when used.
         const Tomulo::Items::Item& item = heldItem();
         // Others see what we hold.
-        if (net != nullptr && sentHeldKind != static_cast<int>(item.kind)) {
-            sentHeldKind = static_cast<int>(item.kind);
-            net->sendHeld(static_cast<uint8_t>(item.kind));
+        // (A sword says its metal in the high bits: Items::Kind in the low four, metal + 1 above.)
+        const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0);
+        if (net != nullptr && sentHeldKind != heldCode) {
+            sentHeldKind = heldCode;
+            net->sendHeld(static_cast<uint8_t>(heldCode));
         }
         Tomulo::GameObject* player = ownPlayerObject();
         bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Axe
-                     || item.kind == Tomulo::Items::Kind::Bucket || item.kind == Tomulo::Items::Kind::Chisel || item.kind == Tomulo::Items::Kind::FishingRod;
+                     || item.kind == Tomulo::Items::Kind::Bucket || item.kind == Tomulo::Items::Kind::Chisel || item.kind == Tomulo::Items::Kind::FishingRod
+                     || item.kind == Tomulo::Items::Kind::Sword;
         Tomulo::GameObject* held = heldToolId != 0 ? scene->findById(heldToolId) : nullptr;
         if (held == nullptr) {
             held = &scene->addObject("held tool", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
@@ -7301,6 +7476,7 @@ namespace Tomulo {
             const bool rod = item.kind == Tomulo::Items::Kind::FishingRod;
             std::string model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
                               : chisel ? ChiselModel : rod ? FishingRodModel
+                              : item.kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
             if (held->modelName != model) {
                 held->modelName = model;

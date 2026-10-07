@@ -479,6 +479,111 @@ namespace Tomulo {
             addBox(vertices, indices, {0.012f, y, 0.0f}, {0.012f, 0.012f, 0.012f}, MetalUV);
         }
     }
+    namespace {
+        glm::vec3 metalTint(int metal) {
+            switch (metal) {
+                case 0: return glm::vec3(0.82f, 0.48f, 0.28f);
+                case 2: return glm::vec3(1.0f, 0.82f, 0.26f);
+                default: return glm::vec3(0.74f, 0.76f, 0.8f);
+            }
+        }
+        // The plates of one armour piece, around its body part's origin (as Primitives::playerPart builds the part).
+        void addArmourPiece(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int piece, int metal, glm::vec3 shift, float side) {
+            const glm::vec2 white(0.375f, 0.125f);
+            const float spread = 0.05f;
+            const glm::vec3 tint = metalTint(metal);
+            const glm::vec3 dark = tint * 0.75f;
+            auto plate = [&](glm::vec3 center, glm::vec3 size, const glm::vec3& colour) {
+                addBox(vertices, indices, center + shift, size, white, nullptr, spread, colour);
+            };
+            switch (piece) {
+                case 0:
+                    // Helmet: a cap over the top, the back and the sides, open in front with a nose guard.
+                    plate({0.0f, 0.365f, 0.0f}, {0.4f, 0.08f, 0.4f}, tint);
+                    plate({-0.17f, 0.22f, 0.0f}, {0.07f, 0.3f, 0.4f}, tint);
+                    plate({0.0f, 0.27f, 0.19f}, {0.36f, 0.12f, 0.04f}, tint);
+                    plate({0.0f, 0.27f, -0.19f}, {0.36f, 0.12f, 0.04f}, tint);
+                    plate({0.2f, 0.22f, 0.0f}, {0.03f, 0.12f, 0.05f}, dark);
+                    break;
+                case 1:
+                    // Chestplate: a breastplate over the shirt, with a dark rim at the waist.
+                    plate({0.0f, 0.37f, 0.0f}, {0.3f, 0.46f, 0.48f}, tint);
+                    plate({0.0f, 0.13f, 0.0f}, {0.31f, 0.05f, 0.49f}, dark);
+                    break;
+                case 4:
+                    // A shoulder plate (on an arm, with the chestplate).
+                    plate({0.0f, -0.06f, side * 0.005f}, {0.19f, 0.14f, 0.19f}, tint);
+                    break;
+                case 2:
+                    // Leggings: a plate down the leg, a knee guard.
+                    plate({0.0f, -0.25f, 0.0f}, {0.2f, 0.42f, 0.2f}, tint);
+                    plate({0.1f, -0.36f, 0.0f}, {0.04f, 0.1f, 0.16f}, dark);
+                    break;
+                case 3:
+                    // Boots: over the shoe.
+                    plate({0.04f, -0.665f, 0.0f}, {0.31f, 0.2f, 0.22f}, tint);
+                    break;
+            }
+        }
+    }
+    void Primitives::sword(int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec3 tint = metalTint(metal);
+        // A wrapped grip with a pommel, a cross guard, and the blade narrowing to a point.
+        addBox(vertices, indices, {0.0f, -0.08f, 0.0f}, {0.035f, 0.13f, 0.035f}, SleeveUV);
+        addBox(vertices, indices, {0.0f, -0.155f, 0.0f}, {0.05f, 0.035f, 0.05f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+        addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.04f, 0.03f, 0.16f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+        addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.022f, 0.28f, 0.06f}, MetalUV, nullptr, 0.1f, tint);
+        addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.018f, 0.04f, 0.035f}, MetalUV, nullptr, 0.1f, tint);
+    }
+    void Primitives::armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // Head: the helmet; torso: the chestplate; arm: its shoulder plate; leg: the leggings (first) and the boots (second).
+        if (part == PlayerHead && first >= 0) {
+            addArmourPiece(vertices, indices, 0, first, glm::vec3(0.0f), 0.0f);
+        } else if (part == PlayerTorso && first >= 0) {
+            addArmourPiece(vertices, indices, 1, first, glm::vec3(0.0f), 0.0f);
+        } else if (part == PlayerArm && first >= 0) {
+            addArmourPiece(vertices, indices, 4, first, glm::vec3(0.0f), 0.0f);
+        } else if (part == PlayerLeg) {
+            if (first >= 0) {
+                addArmourPiece(vertices, indices, 2, first, glm::vec3(0.0f), 0.0f);
+            }
+            if (second >= 0) {
+                addArmourPiece(vertices, indices, 3, second, glm::vec3(0.0f), 0.0f);
+            }
+        }
+        if (vertices.empty()) {
+            // Nothing worn: one triangle with no area (a model needs some vertices).
+            vertices.assign(3, Vertex{glm::vec3(0.0f), glm::vec3(1.0f), glm::vec2(0.375f, 0.125f), glm::vec3(0.0f, 1.0f, 0.0f)});
+            indices = {0, 1, 2};
+        }
+    }
+    void Primitives::armourIcon(int metal, int piece, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // The piece as worn, moved to the middle; legs and boots as a pair.
+        switch (piece) {
+            case 0:
+                addArmourPiece(vertices, indices, 0, metal, glm::vec3(0.0f, -0.22f, 0.0f), 0.0f);
+                break;
+            case 1:
+                addArmourPiece(vertices, indices, 1, metal, glm::vec3(0.0f, -0.36f, 0.0f), 0.0f);
+                addArmourPiece(vertices, indices, 4, metal, glm::vec3(0.0f, 0.29f, 0.26f), 1.0f);
+                addArmourPiece(vertices, indices, 4, metal, glm::vec3(0.0f, 0.29f, -0.26f), -1.0f);
+                break;
+            case 2:
+                addArmourPiece(vertices, indices, 2, metal, glm::vec3(0.0f, 0.25f, 0.11f), 0.0f);
+                addArmourPiece(vertices, indices, 2, metal, glm::vec3(0.0f, 0.25f, -0.11f), 0.0f);
+                break;
+            default:
+                addArmourPiece(vertices, indices, 3, metal, glm::vec3(0.0f, 0.66f, 0.13f), 0.0f);
+                addArmourPiece(vertices, indices, 3, metal, glm::vec3(0.0f, 0.66f, -0.13f), 0.0f);
+                break;
+        }
+    }
     void Primitives::bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
