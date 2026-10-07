@@ -23,6 +23,14 @@ namespace Tomulo {
                 if (!field.columnAt(vx, vz, surface, rock) || surface < lake + 150 || surface > 70000 || surface - rock < 600) {
                     return false;
                 }
+                // Nothing on or next to water (a lake column, or poured water around): grass and sticks floated on ponds.
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        if (field.isLakeColumn(vx + dx, vz + dz) || field.waterDepth(vx + dx, vz + dz) > 0) {
+                            return false;
+                        }
+                    }
+                }
                 ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
                 if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 150.0f || field.treeBlocked(x, z)) {
                     return false;

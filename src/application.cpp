@@ -146,6 +146,7 @@ namespace Tomulo {
     }
     static Tomulo::Sfx digSound(uint8_t material) {
         if (material == Tomulo::Terrain::Clay) return Tomulo::Sfx::DigClay;
+        if (material == Tomulo::Terrain::Snow) return Tomulo::Sfx::DigSoil;
         if (material == Tomulo::Terrain::Rock || material >= Tomulo::Terrain::Gravel) return Tomulo::Sfx::DigRock;
         if (material == Tomulo::Terrain::Water) return Tomulo::Sfx::DigWater;
         return Tomulo::Sfx::DigSoil;
@@ -2416,6 +2417,7 @@ namespace Tomulo {
             file << " " << hotbar.slot(i).id;
         }
         file << "\n";
+        file << "kinds " << Tomulo::Terrain::MaterialCount << "\n";
         for (size_t i = 0; i < barCells.size(); i++) {
             if (barCells[i].type >= 2) {
                 file << "bar " << i << " " << static_cast<int>(barCells[i].type) << " " << static_cast<int>(barCells[i].material) << " " << barCells[i].count << "\n";
@@ -2444,8 +2446,14 @@ namespace Tomulo {
         bagHadGear = false;
         std::ifstream file(bagFile(config.playerName));
         std::string word;
+        // Item kinds count on from MaterialCount: a file without "kinds" is from before snow and ice.
+        int kindShift = Tomulo::Terrain::MaterialCount - Tomulo::Terrain::MaterialCountBeforeSnow;
         while (file >> word) {
-            if (word == "hotbar") {
+            if (word == "kinds") {
+                int count = 0;
+                file >> count;
+                kindShift = Tomulo::Terrain::MaterialCount - count;
+            } else if (word == "hotbar") {
                 std::vector<std::string> ids;
                 std::string rest;
                 std::getline(file, rest);
@@ -2472,6 +2480,9 @@ namespace Tomulo {
                     file >> tool;
                 }
                 file >> material >> count;
+                if (type >= 3 && material >= Tomulo::Terrain::MaterialCountBeforeSnow) {
+                    material += kindShift;
+                }
                 BagCell cell;
                 cell.type = static_cast<uint8_t>(type);
                 cell.tool = tool == "-" ? std::string() : tool;

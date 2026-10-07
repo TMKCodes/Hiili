@@ -126,6 +126,10 @@ namespace Tomulo {
                 int32_t sandBottom;
                 // Beach: the top of the soil is sand (patches of the shore, up to 1.4 m over the lake's resting level).
                 bool beach;
+                // Winter (hotspot generator): the top snowMm of the ground is snow, and under that iceMm of ice (a
+                // frozen lake filled up to over the lake level, or a glacier lying on the ground).
+                int16_t snowMm = 0;
+                int16_t iceMm = 0;
             };
 
             uint32_t mixBits(uint32_t h) {
@@ -192,6 +196,12 @@ namespace Tomulo {
                 }
                 return result;
             }
+            // 0..1024, north (-Z) gets cold from about 2.5 km out to full cold at about 4 km, the line wandering by
+            // some 600 m (cells of 900 m). Only for the hotspot generator.
+            int64_t coldAt(int32_t xMm, int32_t zMm, uint32_t seed) {
+                const int64_t wobble = (valueNoise(xMm, zMm, 900000, seed + 5150) - 500) * 1200;
+                return smoothRamp(-static_cast<int64_t>(zMm) + wobble, 2500000, 4000000);
+            }
             // The generated ground of one place, in millimeters.
             Column makeColumn(int32_t xMm, int32_t zMm, uint32_t fullSeed) {
                 const bool hot = (fullSeed & HotspotSeedBit) != 0;
@@ -217,6 +227,10 @@ namespace Tomulo {
                 int64_t ridge = 1000 - 2 * std::abs(ridgeNoise - 500);
                 int64_t range = smoothRamp(valueNoise(xMm, zMm, 5000000, seed + 910), 400, 600);
                 const Hotspots spots = hot ? hotspotsAt(xMm, zMm, seed) : Hotspots{};
+                const int64_t cold = hot ? coldAt(xMm, zMm, seed) : 0;
+                // Winter hotspots: the far north turns crags into glaciers (below), lakes freeze over, and the
+                // massifs stand taller with snow caps.
+                const int64_t winter = smoothRamp(cold, 500, 800);
                 const int64_t farFromSpawn = smoothRamp(radius, 250000, 450000);
                 // A mountain hotspot raises the ranges where the 5 km noise would have kept them away.
                 range = std::max(range, spots.weight[HotMountain] * farFromSpawn / 1024);
@@ -241,6 +255,7 @@ namespace Tomulo {
                     const int64_t awayFromSpawn = smoothRamp(radius, 150000, 300000);
                     // Mountain cluster: a massif under the ridges, so the cluster stands up even between them.
                     broad += spots.weight[HotMountain] * awayFromSpawn / 1024 * (45000 + (valueNoise(xMm, zMm, 220000, seed + 4411) - 500) * 40) / 1024;
+                    broad += spots.weight[HotMountain] * awayFromSpawn / 1024 * winter / 1024 * 25000 / 1024;
                     // Soft hill dome with rolling tops.
                     broad += spots.weight[HotHills] * awayFromSpawn / 1024 * (22000 + (valueNoise(xMm, zMm, 120000, seed + 4412) - 500) * 24) / 1024;
                     // A forest patch sits on a low rise.
@@ -318,11 +333,16 @@ namespace Tomulo {
                 if (bump > 740) {
                     rock += (bump - 740) * 6 * hillWeight / 1024;
                 }
-                // Crag hotspot: knobs of rock (cells of 40 m) break through the soil, up to about 9 m high.
-                if (spots.weight[HotCrags] > 0) {
+                // Crag hotspot: knobs of rock (cells of 40 m) break through the soil, up to about 9 m high. In the
+                // winter north a glacier lies there instead: a sheet of ice up to about 6 m thick, swelling over cells of 90 m.
+                int64_t glacier = 0;
+                if (spots.weight[HotCrags] > 0 && winter > 0) {
+                    glacier = spots.weight[HotCrags] * winter / 1024 * (2500 + valueNoise(xMm, zMm, 90000, seed + 4414) * 4) / 1024 * hillWeight / 1024;
+                }
+                if (spots.weight[HotCrags] > 0 && winter < 1024) {
                     const int64_t knob = valueNoise(xMm, zMm, 40000, seed + 4413);
                     if (knob > 560) {
-                        const int64_t lift = (knob - 560) * 20 * spots.weight[HotCrags] / 1024 * hillWeight / 1024;
+                        const int64_t lift = (knob - 560) * 20 * spots.weight[HotCrags] / 1024 * hillWeight / 1024 * (1024 - winter) / 1024;
                         rock = std::max(rock, surface - soilDepth + lift);
                         surface = std::max(surface, rock);
                     }
@@ -341,7 +361,25 @@ namespace Tomulo {
                 column.clayBottom = NoClay;
                 column.sandTop = NoClay;
                 column.sandBottom = NoClay;
-                column.beach = column.surface < WaterLevelMm + 1400 && valueNoise(xMm, zMm, 9000, seed + 808) > 380;
+                column.beach = column.surface < WaterLevelMm + 1400 && valueNoise(xMm, zMm, 9000, seed + 808) > 380 && cold < 400;
+                if (hot) {
+                    // Water freezes in the cold north: the lake bed is filled with ice to just over the lake level, so the
+                    // lake is solid to walk on and has no water sheet (isLakeColumn reads the raised surface).
+                    if (cold > 600 && column.surface < WaterLevelMm + 150) {
+                        column.iceMm = static_cast<int16_t>(std::min<int64_t>(30000, WaterLevelMm + 150 - column.surface));
+                        column.surface = WaterLevelMm + 150;
+                        column.beach = false;
+                    } else if (glacier > 300) {
+                        column.iceMm = static_cast<int16_t>(std::min<int64_t>(30000, glacier));
+                        column.surface = static_cast<int32_t>(std::min<int64_t>(column.surface + glacier, MaxSurfaceMm));
+                    }
+                    // Snow: a cover in the cold (up to 0.8 m), and caps on any high peak (from 95 m, 1 m by 115 m).
+                    int64_t snow = cold > 600 ? 200 + (cold - 600) * 600 / 424 : 0;
+                    snow = std::max<int64_t>(snow, smoothRamp(column.surface, 95000, 115000) * 1000 / 1024);
+                    if (snow >= 150) {
+                        column.snowMm = static_cast<int16_t>(snow);
+                    }
+                }
                 // Clay beds 0.4 m under the soil in about half of the area.
                 int32_t clay = valueNoise(xMm, zMm, 20000, seed + 303);
                 if (clay > 380) {
@@ -376,7 +414,13 @@ namespace Tomulo {
                 // layer: otherwise the edge of the rock steps by a whole voxel layer and draws terraces up every slope.
                 const bool surfaceVoxel = surface - y0 <= VoxelMm;
                 const bool rockHere = surfaceVoxel ? surface - column.rock < 300 : middle < column.rock;
-                if (rockHere) {
+                // Snow on top (the surface voxel by the thickness, like the rock), then ice.
+                const bool snowHere = column.snowMm > 0 && (surfaceVoxel ? column.snowMm >= 150 : depth < column.snowMm);
+                if (snowHere) {
+                    material = Snow;
+                } else if (column.iceMm > 0 && depth < column.snowMm + column.iceMm) {
+                    material = Ice;
+                } else if (rockHere) {
                     material = rockMaterial(x, y, z, depth);
                 } else if (column.beach && depth < 900) {
                     material = Sand;
@@ -633,6 +677,12 @@ namespace Tomulo {
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
             return valueNoise(xMm, zMm, cellMm, seed);
         }
+        int32_t coldness(int32_t xMm, int32_t zMm, uint32_t seed) {
+            if ((seed & HotspotSeedBit) == 0) {
+                return 0;
+            }
+            return static_cast<int32_t>(coldAt(xMm, zMm, seed & ~HotspotSeedBit));
+        }
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed) {
             if ((seed & HotspotSeedBit) == 0) {
                 return 0;
@@ -806,6 +856,8 @@ namespace Tomulo {
                 case IronOre: return "iron ore";
                 case CopperOre: return "copper ore";
                 case GoldOre: return "gold ore";
+                case Snow: return "snow";
+                case Ice: return "ice";
             }
             return "unknown";
         }
@@ -814,7 +866,7 @@ namespace Tomulo {
         }
         bool toolWorks(Tool tool, uint8_t material) {
             switch (tool) {
-                case Tool::Shovel: return material == Soil || material == Clay || material == Sand || material == Gravel;
+                case Tool::Shovel: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow;
                 case Tool::Bucket: return material == Water;
                 // The pickaxe breaks anything, only in smaller bites than the shovel.
                 case Tool::Pickaxe: return material != Air && material != Water;
@@ -844,6 +896,7 @@ namespace Tomulo {
                 case Clay: return ClayReposeUnits;
                 case Sand: return SandReposeUnits;
                 case Gravel: return GravelReposeUnits;
+                case Snow: return SnowReposeUnits;
                 default: return 0;
             }
         }
@@ -1131,7 +1184,8 @@ namespace Tomulo {
                     for (int dz = 0; dz < 4 && !wet; dz++) {
                         for (int dx = 0; dx < 4 && !wet; dx++) {
                             const Column& column = tile.columns[static_cast<size_t>(sz * 4 + dz) * ChunkVoxels + static_cast<size_t>(sx * 4 + dx)];
-                            wet = column.surface < lakeLevelMm + 300;
+                            // (A frozen lake is ice up to its top: never under the sheet, even when the lake rises.)
+                            wet = column.surface < lakeLevelMm + 300 && column.iceMm == 0;
                         }
                     }
                     if (wet) {
@@ -1898,8 +1952,12 @@ namespace Tomulo {
             return columnSupport(x, z) + depthMeters(static_cast<int>(depth));
         }
         bool Field::isLakeColumn(int x, int z) const {
-            int32_t surfaceMm = 0, rockMm = 0;
-            return columnAt(x, z, surfaceMm, rockMm) && surfaceMm < lakeLevelMm;
+            if (!columnInside(x, z)) {
+                return false;
+            }
+            const Tile& tile = tileAt(x / ChunkVoxels, z / ChunkVoxels);
+            const Column& column = tile.columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
+            return column.surface < lakeLevelMm && column.iceMm == 0;
         }
         bool Field::lakeSheetOver(int x, int z) const {
             if (!columnInside(x, z)) {
@@ -1911,7 +1969,8 @@ namespace Tomulo {
             const int sz = (z % ChunkVoxels) / 4 * 4;
             for (int dz = 0; dz < 4; dz++) {
                 for (int dx = 0; dx < 4; dx++) {
-                    if (tile.columns[static_cast<size_t>(sz + dz) * ChunkVoxels + static_cast<size_t>(sx + dx)].surface < lakeLevelMm + 300) {
+                    const Column& near4 = tile.columns[static_cast<size_t>(sz + dz) * ChunkVoxels + static_cast<size_t>(sx + dx)];
+                    if (near4.surface < lakeLevelMm + 300 && near4.iceMm == 0) {
                         return true;
                     }
                 }
@@ -2797,6 +2856,8 @@ namespace Tomulo {
                     case IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
                     case CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
                     case GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
+                    case Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
+                    case Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
                 }
                 return glm::vec3(1.0f, 0.0f, 1.0f);
             }

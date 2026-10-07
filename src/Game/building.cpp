@@ -924,6 +924,8 @@ namespace Tomulo {
             bool droppedTorch = false;
             bool storeyKnown = false;
             bool stairsKnown = false;
+            // Item kinds in chest lines: files without "item-kinds" were written when MaterialCount was 11 (no snow or ice).
+            int kindShift = Tomulo::Terrain::MaterialCount - Tomulo::Terrain::MaterialCountBeforeSnow;
             bool raised = false;
             std::vector<uint64_t> openDoors;
             while (std::getline(file, line)) {
@@ -1138,6 +1140,10 @@ namespace Tomulo {
                         continue;
                     }
                     looks[name] = look;
+                } else if (keyword == "item-kinds") {
+                    int count = 0;
+                    in >> count;
+                    kindShift = Tomulo::Terrain::MaterialCount - (in.fail() ? Tomulo::Terrain::MaterialCountBeforeSnow : count);
                 } else if (keyword == "storey") {
                     storeyKnown = true;
                 } else if (keyword == "stair-rise") {
@@ -1154,6 +1160,9 @@ namespace Tomulo {
                     int kind = 0;
                     uint32_t count = 0;
                     in >> uid >> kind >> count;
+                    if (kind >= Tomulo::Terrain::MaterialCountBeforeSnow) {
+                        kind += kindShift;
+                    }
                     Tomulo::Terrain::Inventory one;
                     bool known = !in.fail() && uid != 0 && kind > 0 && kind < 256;
                     const uint8_t k = static_cast<uint8_t>(kind);
@@ -1254,6 +1263,7 @@ namespace Tomulo {
                      << "# built <piece> <wood> <count> <player name>\n"
                      << "# chest <uid> <item kind> <count>   (what a storage chest holds)\n"
                      << "# door <uid> 1   (an open door)\n"
+                     << "item-kinds " << Tomulo::Terrain::MaterialCount << "\n"
                      << "storey " << StoreyHeight << "\n"
                      << "stair-rise " << StairRise << "\n"
                      << "next-uid " << nextUid << "\n";

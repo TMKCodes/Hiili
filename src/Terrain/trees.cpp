@@ -29,8 +29,9 @@ namespace Tomulo {
                 }
                 // The species that grows on a spot: pines high up, willows in the low wet land, otherwise a mix of birch, oak,
                 // maple and the odd cherry, with pines among them. pick is 0 to 99.
-                uint8_t speciesFor(int32_t surface, uint32_t pick) {
-                    if (surface > 30000) {
+                uint8_t speciesFor(int32_t surface, uint32_t pick, int32_t cold = 0) {
+                    // Snowy woods in the cold north are pines.
+                    if (surface > 30000 || cold > 500) {
                         return Pine;
                     }
                     if (surface < 4000 && pick >= 78) {
@@ -113,7 +114,7 @@ namespace Tomulo {
                     if (!groundOk(field, x, z, surface) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
                         return false;
                     }
-                    tree.kind = speciesFor(surface, (h >> 16) % 100u);
+                    tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed));
                     int32_t spread = static_cast<int32_t>((h2 >> 8) % 1000u);
                     int32_t trunk = trunkFor(tree.kind, spread);
                     tree.scale = scale;
@@ -132,8 +133,14 @@ namespace Tomulo {
                     // Forests: 3 % of the cells where the forest noise is low, up to 83 % where it is high.
                     int32_t density = noiseMm(centerX, centerZ, 150000, seed + 909);
                     int32_t chance = 30 + std::max(0, density - 400) * 4 / 3;
+                    if ((seed & HotspotSeedBit) != 0) {
+                        // Hotspot generator: no bare stretches. A quarter of the cells have a tree even where the forest
+                        // noise is low, up to 88 % where it is high. (Older worlds keep the old numbers: a new tree
+                        // could stand in something built.)
+                        chance = 250 + std::max(0, density - 350) * 63 / 65;
+                    }
                     // Forest hotspots are thick woods (up to 90 %).
-                    chance = std::max(chance, forestHotspot(centerX, centerZ, seed) * 900 / 1024);
+                    chance = std::max(chance, forestHotspot(centerX, centerZ, seed) * 950 / 1024);
                     if (static_cast<int32_t>(h % 1000u) >= chance) {
                         return false;
                     }
@@ -162,7 +169,7 @@ namespace Tomulo {
                             return false;
                         }
                     }
-                    tree.kind = speciesFor(surface, (h >> 6) % 100u);
+                    tree.kind = speciesFor(surface, (h >> 6) % 100u, coldness(x, z, seed));
                     tree.trunkMm = trunkFor(tree.kind, static_cast<int32_t>((h2 >> 20) % 1000u));
                     tree.xMm = x;
                     tree.zMm = z;

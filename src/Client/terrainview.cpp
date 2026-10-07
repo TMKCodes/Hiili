@@ -33,7 +33,7 @@ namespace Tomulo {
     // Adds one tree to a mesh, as boxes (a trunk and blocky leaves) with the bark and leaves atlas:
     // oak and birch with layered crowns, pines with tiers. Positions are relative to origin. A tree
     // that is still growing is the same shape, smaller (tree.scale).
-    static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& origin) {
+    static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& origin, bool snowy = false) {
         // The atlas has 2 x 3 cells (tools/generate_tree_texture.py); these are their middles.
         const glm::vec2 bark(0.25f, 1.0f / 6.0f), greenLeaves(0.75f, 1.0f / 6.0f), needles(0.25f, 0.5f), birchBark(0.75f, 0.5f), paleLeaves(0.25f, 5.0f / 6.0f);
         const float spread = 0.08f;
@@ -64,7 +64,12 @@ namespace Tomulo {
             const float widths[6] = {3.6f, 3.0f, 2.4f, 1.8f, 1.2f, 0.7f};
             for (int tier = 0; tier < 6; tier++) {
                 float width = widths[tier] * s * (0.9f + 0.2f * random());
-                box(x, base + trunk * 0.35f + static_cast<float>(tier) * 0.85f * s, z, width, 0.95f * s, width, needles, shade(0.8f, 1.1f, glm::vec3(1.0f)));
+                const float tierY = base + trunk * 0.35f + static_cast<float>(tier) * 0.85f * s;
+                box(x, tierY, z, width, 0.95f * s, width, needles, shade(0.8f, 1.1f, snowy ? glm::vec3(0.85f, 0.9f, 0.95f) : glm::vec3(1.0f)));
+                if (snowy) {
+                    // Snow lying on the tier: a pale slab (the birch bark cell, tinted white) over its top.
+                    box(x, tierY + 0.42f * s, z, width * 0.92f, 0.16f * s, width * 0.92f, birchBark, glm::vec3(1.3f, 1.35f, 1.4f));
+                }
             }
         } else {
             using namespace Tomulo::Terrain;
@@ -150,7 +155,8 @@ namespace Tomulo {
             }
         };
         // Whether things grow at a spot (shared with the server, which needs the same items to collide with).
-        const int32_t lake = static_cast<int32_t>(field.lakeLevel() * 1000.0f);
+        // The lake rises and falls but the grass is only built again on an edit: keep it clear of the whole beach band.
+        const int32_t lake = std::max(static_cast<int32_t>(field.lakeLevel() * 1000.0f), Tomulo::Terrain::WaterLevelMm + 1400);
         auto soilAt = [&](int32_t x, int32_t z, float& ground) {
             return Tomulo::Terrain::Clutter::growsAt(field, x, z, ground, lake);
         };
@@ -360,7 +366,7 @@ namespace Tomulo {
         std::vector<Tomulo::Vertex> treeVertices;
         std::vector<uint32_t> treeIndices;
         for (const Tomulo::Terrain::Trees::Tree& tree : trees) {
-            appendTree(treeVertices, treeIndices, tree, glm::vec3(0.0f));
+            appendTree(treeVertices, treeIndices, tree, glm::vec3(0.0f), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, field.getSeed()) > 600);
         }
         appendGrass(treeVertices, treeIndices, field, minX, minZ, sizeMm);
         if (treeVertices.empty()) {
@@ -458,7 +464,7 @@ namespace Tomulo {
         glm::vec3 base(static_cast<float>(tree.xMm) * 0.001f, static_cast<float>(tree.baseMm) * 0.001f + 0.3f, static_cast<float>(tree.zMm) * 0.001f);
         std::vector<Tomulo::Vertex> treeVertices;
         std::vector<uint32_t> treeIndices;
-        appendTree(treeVertices, treeIndices, tree, glm::vec3(base.x, base.y - 0.3f, base.z));
+        appendTree(treeVertices, treeIndices, tree, glm::vec3(base.x, base.y - 0.3f, base.z), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, field.getSeed()) > 600);
         falling_.model = assets->createDynamicModel(treeVertices, treeIndices);
         Tomulo::GameObject& object = scene->addObject("falling tree", falling_.model, treeMaterial);
         object.materialName = TreeMaterial;

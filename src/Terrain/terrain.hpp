@@ -128,6 +128,7 @@ namespace Tomulo {
         constexpr int ClayReposeUnits = 304;
         constexpr int SandReposeUnits = 160;
         constexpr int GravelReposeUnits = 214;
+        constexpr int SnowReposeUnits = 190;
         // ---- end of digging tuning ----
 
         enum Material : uint8_t {
@@ -145,9 +146,16 @@ namespace Tomulo {
             Coal = 7,
             IronOre = 8,
             CopperOre = 9,
-            GoldOre = 10
+            GoldOre = 10,
+            // Winter (hotspot generator only, north of spawn and on high peaks): a snow cover the shovel digs fast,
+            // and ice (frozen lakes, glaciers) only the pickaxe breaks. Both are carried and put down like the rest.
+            Snow = 11,
+            Ice = 12
         };
-        constexpr int MaterialCount = 11;
+        constexpr int MaterialCount = 13;
+        // Item kinds (woods, loot, tools, ...) count on from MaterialCount. Saves made when it was 11 shift kinds of 11 and
+        // up by this much when they are read back (see Building::World::load and the client's layout file).
+        constexpr int MaterialCountBeforeSnow = 11;
         // The kinds of wood, one per tree species (Trees::Kind): oak, pine, birch, maple, cherry, willow. As an item kind
         // (trades, bag) a wood is MaterialCount + its number.
         constexpr int WoodKinds = 6;
@@ -281,6 +289,10 @@ namespace Tomulo {
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed);
         // 0..1024: how far inside a forest hotspot of the generator the place is (trees grow thick there).
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed);
+        // 0..1024: how cold the place is. North (-Z, as the HUD compass has it) gets colder from about 2.5 km out of
+        // spawn; 0 everywhere for a seed without HotspotSeedBit. Snow covers the ground from about 600, and the
+        // hotspots turn wintry (snowy massifs, frozen lakes, snowy pine woods, glaciers) from about 600 too.
+        int32_t coldness(int32_t xMm, int32_t zMm, uint32_t seed);
 
         const char* materialName(uint8_t material);
         // Name of the dug form: rock comes out as stone.
