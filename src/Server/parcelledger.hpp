@@ -41,6 +41,9 @@ namespace Tomulo {
         // 0 (or no sources): the fixed sompiPerSquareMeter below.
         double usdPerSquareMeter = 0.015;
         std::vector<Prices::Source> priceSources = Prices::defaultSources();
+        // follow-price in parcels.cfg (or --follow-price): 1 follow the HTN/USD rate (usd-per-m2), 0 the fixed htn-per-m2 (no
+        // price fetching at all), -1 (key missing) as before: follow when usd-per-m2 > 0 and there is a price source.
+        int followPrice = -1;
         // How often the rate is fetched; how old it may get before no new purchase is started (the last good rate is kept and
         // saved, never a guess); the largest change one fetch may make (0.5: the rate moves at most x1.5 or /1.5 at a time).
         double priceRefreshMinutes = 10.0;
@@ -74,7 +77,9 @@ namespace Tomulo {
         // The payment must send at least this much back to the payer's linked address (0.1 HTN, more than the dust limit).
         uint64_t bindingChange = Parcels::SompiPerHtn / 10;
 
-        bool usdPricing() const { return usdPerSquareMeter > 0.0 && !priceSources.empty(); }
+        bool usdPricing() const { return followPrice != 0 && usdPerSquareMeter > 0.0 && !priceSources.empty(); }
+        // follow-price 1 needs usd-per-m2 > 0 and a price source; false with the reason otherwise.
+        bool checkFollowPrice(std::string& error) const;
         // The fixed price of a parcel of this radius: area times sompiPerSquareMeter, rounded up to roundTo.
         uint64_t price(float radius) const;
         // The price at a rate (sompi per square meter): area times it, rounded up to priceDigits significant digits (USD

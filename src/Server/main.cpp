@@ -11,7 +11,8 @@
 //          --snapshot-interval N (ticks, default automatic), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
 //          terrain goes next to it, e.g. world.terrain), --max-objects N, --seed N (terrain of a new world),
-//          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file)
+//          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file),
+//          --follow-price 0|1 (parcel prices: fixed htn-per-m2, or following the HTN/USD price; overrides parcels.cfg)
 static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ServerConfig config;
     for (int i = 1; i < argc; i++) {
@@ -50,6 +51,10 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             config.requireAccounts = false;
         } else if (arg == "--parcel-config" && hasValue) {
             config.parcelConfigPath = argv[++i];
+        } else if (arg == "--follow-price" && hasValue) {
+            const std::string value = argv[++i];
+            if (value != "0" && value != "1") throw std::invalid_argument("--follow-price must be 0 or 1");
+            config.followPrice = value == "1" ? 1 : 0;
         } else if (arg == "--fixed-spawn") {
             config.randomSpawn = false;
         } else if (arg == "--seed" && hasValue) {
@@ -57,7 +62,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             if (seed < 1 || seed > 4294967295LL) throw std::invalid_argument("--seed must be 1-4294967295");
             config.terrainSeed = static_cast<uint32_t>(seed);
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1)");
         }
     }
     return config;

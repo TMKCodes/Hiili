@@ -56,6 +56,8 @@ namespace Tomulo {
         // Land parcels sold for HTN (Server/parcelledger.hpp): the settings file, empty = parcels.cfg next to the world file
         // (written with the defaults if it is missing). What was bought is kept next to the world (<world>.parcels).
         std::string parcelConfigPath;
+        // --follow-price 0 or 1: overrides follow-price in the parcel settings (-1: as the file says).
+        int followPrice = -1;
     };
 
     // Headless authoritative server: runs the shared world simulation, applies player input,

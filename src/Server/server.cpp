@@ -2180,6 +2180,12 @@ namespace {
                 }
             }
         }
+        if (config.followPrice >= 0) {
+            parcelConfig.followPrice = config.followPrice;
+            if (!parcelConfig.checkFollowPrice(error)) {
+                throw std::runtime_error("--follow-price: " + error);
+            }
+        }
         ledger.reset(new ParcelLedger(parcelConfig, config.worldPath + ".parcels"));
         if (!ledger->load(error)) {
             throw std::runtime_error("Parcels file: " + error);
@@ -2201,9 +2207,13 @@ namespace {
             priceWorker.reset(new Prices::Worker(parcelConfig.priceSources, Prices::httpFetch()));
             std::string why;
             pricesUsable = !ledger->tiers(static_cast<int64_t>(std::time(nullptr)), why).empty();
-            std::cout << "[server] parcels: $" << parcelConfig.usdPerSquareMeter << " per m2 in HTN from " << parcelConfig.priceSources.size()
+            std::cout << "[server] parcels: price following on: $" << parcelConfig.usdPerSquareMeter << " per m2 in HTN from " << parcelConfig.priceSources.size()
                       << " price source(s), every " << parcelConfig.priceRefreshMinutes << " min; last saved rate "
                       << (ledger->rate() > 0.0 ? std::to_string(ledger->rate()) + " USD/HTN" : std::string("none")) << std::endl;
+        }
+        if (!parcelConfig.usdPricing()) {
+            std::cout << "[server] parcels: price following off: fixed " << Parcels::formatHtn(parcelConfig.sompiPerSquareMeter)
+                      << " HTN per m2, no price fetching" << std::endl;
         }
         std::cout << "[server] parcels: " << (parcelsOff.empty() ? "on" : "off (" + parcelsOff + ")") << ", " << ledger->records().size()
                   << " owned, " << parcelMap.all().size() << " active, " << ledger->claimCount() << " payment(s) being checked; "

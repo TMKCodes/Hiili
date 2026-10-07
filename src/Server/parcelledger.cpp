@@ -185,6 +185,13 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
                 return false;
             }
             (key == "enabled" ? enabled : requireAccounts) = text == "1";
+        } else if (key == "follow-price") {
+            if (!one(text)) return false;
+            if (text != "0" && text != "1") {
+                error = where + "follow-price is 0 (fixed htn-per-m2) or 1 (follow the HTN/USD price)";
+                return false;
+            }
+            followPrice = text == "1" ? 1 : 0;
         } else if (key == "payment-address") {
             if (!one(text)) return false;
             if (!validAddress(text)) {
@@ -309,11 +316,27 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
         error = file + ": max-htn-per-m2 is below min-htn-per-m2";
         return false;
     }
+    if (!checkFollowPrice(error)) {
+        error = file + ": " + error;
+        return false;
+    }
     for (float radius : radii) {
         if (price(radius) == 0) {
             error = file + ": the price of a radius " + floatText(radius) + " parcel is out of range";
             return false;
         }
+    }
+    return true;
+}
+
+bool ParcelConfig::checkFollowPrice(std::string& error) const {
+    if (followPrice == 1 && !(usdPerSquareMeter > 0.0)) {
+        error = "follow-price 1 needs usd-per-m2 above 0";
+        return false;
+    }
+    if (followPrice == 1 && priceSources.empty()) {
+        error = "follow-price 1 needs a price-source";
+        return false;
     }
     return true;
 }
@@ -333,11 +356,14 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# Where the payments go. Don't spend what arrives here while purchases are still being checked (the server looks\n"
            "# for the unspent payment until it is deep enough).\n"
            "payment-address " << defaults.address << "\n"
+           "# 1: the price follows the HTN/USD price (usd-per-m2 and the price sources below). 0: the fixed htn-per-m2 further\n"
+           "# down, and the server fetches no prices at all. --follow-price 0 or 1 on the server's command line overrides this.\n"
+           "follow-price 1\n"
            "# Price per square meter of land in US dollars (0.015: a radius 8 parcel, 201 m2, about $3). The server turns it\n"
            "# into HTN with the HTN price it reads every price-refresh-minutes from the price sources (the median of those that\n"
            "# answer and agree within 30 %), rounded up to price-digits significant digits. If no source answers it keeps the\n"
            "# last good price, and starts no new purchase once that is older than price-max-age-minutes. One fetch moves the\n"
-           "# price by at most price-max-jump percent. 0 here: the fixed htn-per-m2 below.\n"
+           "# price by at most price-max-jump percent.\n"
            "usd-per-m2 0.015\n"
            "price-refresh-minutes 10\n"
            "price-max-age-minutes 60\n"
@@ -349,7 +375,7 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# Where the HTN price comes from: <name> <address> <field in the JSON answer>, read only. Lines here replace these\n"
            "# defaults; \"price-source none\" turns USD pricing off.\n";
     for (const Prices::Source& source : defaults.priceSources) out << "price-source " << source.name << " " << source.url << " " << source.path << "\n";
-    out << "# Without USD pricing: price per square meter in HTN. A parcel's price is its area times this, rounded up to round-to HTN\n"
+    out << "# With follow-price 0: price per square meter in HTN. A parcel's price is its area times this, rounded up to round-to HTN\n"
            "# (8 16 32 cost 202,000, 805,000 and 3,217,000 HTN at 1000).\n"
            "htn-per-m2 1000\n"
            "round-to 1000\n"

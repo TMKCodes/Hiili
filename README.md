@@ -348,7 +348,8 @@ least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--bots N`
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
 memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 4096), `--fixed-spawn` (new players start at the spawn points in the flat area instead of a random place in the world),
 `--seed N` (terrain seed for a new world; an existing terrain file keeps its own), `--parcel-config PATH` (land
-parcel settings, default `parcels.cfg` next to the world file, see Land parcels). Stop it with Ctrl+C. Playing over a network needs the
+parcel settings, default `parcels.cfg` next to the world file, see Land parcels), `--follow-price 0|1` (parcel prices
+fixed in HTN, or following the HTN/USD price; overrides `follow-price` in `parcels.cfg`). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
 
 Client options: `--connect HOST[:PORT]`, `--name NAME`, `--stats` (adds snapshot rate, round trip
@@ -452,7 +453,7 @@ shared code (`src/Game/parcels.hpp`). Every active parcel has a dim see-through 
 following the ground and fading out going up, seen by everyone, and "Entering alice's parcel" shows when you
 walk in. Server bots don't build near parcels.
 
-Prices follow the dollar: the price is set in US dollars per square meter and the server turns it into HTN with
+With `follow-price 1`, prices follow the dollar: the price is set in US dollars per square meter and the server turns it into HTN with
 the HTN price it reads every 10 minutes from public tickers (read only: NonKYC's HTN/USDT market, the exchange that
 trades HTN, and CoinPaprika). It takes the median of the sources that answer, leaves out any more than 30 % from it
 (two sources that far apart give no price at all), moves the price by at most x1.5 per fetch, and rounds the HTN
@@ -464,13 +465,20 @@ show HTN with about how many dollars. A price, once quoted, holds: the invoice k
 rate moves until it is confirmed. CoinGecko is not a default source (it rate-limits anonymous use and has no Hoosat
 entry), but any ticker with a JSON price can be added as a `price-source`.
 
+With `follow-price 0` the price is the fixed `htn-per-m2` (area times it, rounded up to `round-to`): the server
+fetches no prices at all, never refuses a sale for a stale price, and clients show HTN only. Without a
+`follow-price` line the server decides as before: it follows the price when `usd-per-m2` is above 0 (its default is
+0.015) and there is a price source, so an older `parcels.cfg` with only `htn-per-m2` follows the price until
+`follow-price 0` is added.
+
 Prices and settings are in `parcels.cfg` next to the world file (written with the defaults on the first start,
 `--parcel-config PATH` to use another; restart the server after a change). The server sends the sizes, the prices
 and the address to every client, so both always agree:
 ```
 enabled 1
 payment-address hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu
-usd-per-m2 0.015       # radius 8 (201 m2) about $3; 0: the fixed htn-per-m2 instead
+follow-price 1         # 1: follow the HTN/USD price, 0: fixed htn-per-m2, no price fetching
+usd-per-m2 0.015       # radius 8 (201 m2) about $3
 price-refresh-minutes 10
 price-max-age-minutes 60   # no sales with an older HTN price
 price-max-jump 50      # percent one fetch may move it
@@ -479,7 +487,7 @@ min-htn-per-m2 0       # optional limits of the HTN price per m2 (0: none)
 max-htn-per-m2 0
 price-source nonkyc https://api.nonkyc.io/api/v2/ticker/HTN_USDT last_price
 price-source coinpaprika https://api.coinpaprika.com/v1/tickers/htn-hoosat-network quotes.USD.price
-htn-per-m2 1000        # without USD pricing ("price-source none" or usd-per-m2 0): area x this, rounded up to round-to
+htn-per-m2 1000        # with follow-price 0: area x this, rounded up to round-to
 round-to 1000
 radii 8 16 32          # 1 to 6 sizes
 confirmations 200      # DAA score a payment must be deep (about 40 s)
