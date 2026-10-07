@@ -59,8 +59,9 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             config.randomSpawn = false;
         } else if (arg == "--seed" && hasValue) {
             long long seed = std::stoll(argv[++i]);
-            if (seed < 1 || seed > 4294967295LL) throw std::invalid_argument("--seed must be 1-4294967295");
-            config.terrainSeed = static_cast<uint32_t>(seed);
+            if (seed < 1 || seed > 2147483647LL) throw std::invalid_argument("--seed must be 1-2147483647");
+            // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
+            config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
             throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1)");
         }

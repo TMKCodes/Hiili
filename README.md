@@ -347,7 +347,7 @@ least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--bots N`
 (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`,
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
 memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 4096), `--fixed-spawn` (new players start at the spawn points in the flat area instead of a random place in the world),
-`--seed N` (terrain seed for a new world; an existing terrain file keeps its own), `--parcel-config PATH` (land
+`--seed N` (terrain seed 1-2147483647 for a new world; an existing terrain file keeps its own. New worlds use the hotspot generator: mountain clusters, lake basins, rock crags, hill domes, forest patches and long rivers in every direction. A `world.terrain` saved before it keeps the first rules so its digs and buildings stay on the ground they were made on; delete or rename `world.terrain` (and restart the server) to get the new terrain), `--parcel-config PATH` (land
 parcel settings, default `parcels.cfg` next to the world file, see Land parcels), `--follow-price 0|1` (parcel prices
 fixed in HTN, or following the HTN/USD price; overrides `follow-price` in `parcels.cfg`). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.

@@ -45,7 +45,11 @@ namespace Tomulo {
         constexpr int FullFill = 255;
         // One full voxel is 0.125 m3 = 125 liters = 255 units.
         constexpr float LitersPerVoxel = 125.0f;
-        constexpr uint32_t DefaultSeed = 20261005;
+        // The top bit of a seed picks the generator: set = the hotspot rules (mountain clusters, lake basins, crags, hill
+        // domes, forests, long rivers), clear = the first rules, which worlds saved before them keep (their edits belong to
+        // that ground). The other 31 bits are the noise seed, so the same number gives the same broad map under both.
+        constexpr uint32_t HotspotSeedBit = 0x80000000u;
+        constexpr uint32_t DefaultSeed = 20261005u | HotspotSeedBit;
         // A rock boulder beside the spawn points (in millimeters) for trying the pickaxe.
         // Water: lakes fill the low places of the generated ground up to this level (meters, and millimeters).
         // The water follows the generated ground only: it is a sheet at one level over the columns whose ground
@@ -275,6 +279,8 @@ namespace Tomulo {
         // of a grid cell, and smooth value noise in 0..1000 with lattice cells of cellMm millimeters.
         uint32_t cellHash(int32_t x, int32_t z, uint32_t seed);
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed);
+        // 0..1024: how far inside a forest hotspot of the generator the place is (trees grow thick there).
+        int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed);
 
         const char* materialName(uint8_t material);
         // Name of the dug form: rock comes out as stone.

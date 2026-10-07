@@ -132,6 +132,8 @@ namespace Tomulo {
                     // Forests: 3 % of the cells where the forest noise is low, up to 83 % where it is high.
                     int32_t density = noiseMm(centerX, centerZ, 150000, seed + 909);
                     int32_t chance = 30 + std::max(0, density - 400) * 4 / 3;
+                    // Forest hotspots are thick woods (up to 90 %).
+                    chance = std::max(chance, forestHotspot(centerX, centerZ, seed) * 900 / 1024);
                     if (static_cast<int32_t>(h % 1000u) >= chance) {
                         return false;
                     }

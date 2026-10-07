@@ -160,8 +160,42 @@ namespace Tomulo {
                 return Rock;
             }
 
+            // --- Hotspots: one feature per jittered cell of 1.4 km, so every direction from spawn gets some (the broad
+            // noises below have cells of 3 to 5 km, and where they all sit low a whole side of the world came out as one
+            // flat, half-drowned plain). Kinds: a mountain cluster, a lake basin, a field of rock crags, a soft hill dome
+            // and a forest patch (trees.cpp asks forestHotspot). Weights are 0..1024, falling smoothly to 0 at the edge. ---
+            constexpr int32_t HotspotCellMm = 1400000;
+            enum HotspotKind { HotMountain, HotLake, HotCrags, HotHills, HotForest, HotKinds };
+            struct Hotspots {
+                int64_t weight[HotKinds] = {};
+            };
+            Hotspots hotspotsAt(int32_t xMm, int32_t zMm, uint32_t seed) {
+                Hotspots result;
+                const int32_t cx = floorDiv(xMm, HotspotCellMm);
+                const int32_t cz = floorDiv(zMm, HotspotCellMm);
+                for (int32_t dz = -1; dz <= 1; dz++) {
+                    for (int32_t dx = -1; dx <= 1; dx++) {
+                        const uint32_t h = hash(cx + dx, cz + dz, seed ^ 0x40750705u);
+                        const int64_t px = static_cast<int64_t>(cx + dx) * HotspotCellMm + 200000 + (h % 1000u) * 1000;
+                        const int64_t pz = static_cast<int64_t>(cz + dz) * HotspotCellMm + 200000 + ((h >> 10) % 1000u) * 1000;
+                        const int kind = static_cast<int>((h >> 20) % HotKinds);
+                        const int64_t r = 380000 + static_cast<int64_t>((h >> 3) % 400u) * 1000;
+                        const int64_t ex = xMm - px, ez = zMm - pz;
+                        const int64_t d2 = ex * ex + ez * ez;
+                        if (d2 >= r * r) {
+                            continue;
+                        }
+                        // (1 - d^2/r^2)^2: round, with no kink at the middle or the rim.
+                        const int64_t t = 1024 - d2 * 1024 / (r * r);
+                        result.weight[kind] = std::max(result.weight[kind], t * t / 1024);
+                    }
+                }
+                return result;
+            }
             // The generated ground of one place, in millimeters.
-            Column makeColumn(int32_t xMm, int32_t zMm, uint32_t seed) {
+            Column makeColumn(int32_t xMm, int32_t zMm, uint32_t fullSeed) {
+                const bool hot = (fullSeed & HotspotSeedBit) != 0;
+                const uint32_t seed = fullSeed & ~HotspotSeedBit;
                 int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
                 // A flat build area around spawn (radius 60 m: room for a football pitch), then
                 // hills (up to about 14 m) and, further out, uplands and mountains (up to about 150 m).
@@ -182,7 +216,11 @@ namespace Tomulo {
                 int64_t ridgeNoise = valueNoise(xMm, zMm, 1500000, seed + 909);
                 int64_t ridge = 1000 - 2 * std::abs(ridgeNoise - 500);
                 int64_t range = smoothRamp(valueNoise(xMm, zMm, 5000000, seed + 910), 400, 600);
-                int64_t mountain = smoothRamp(ridge, 450, 950) * range / 1024 * smoothRamp(radius, 250000, 450000) / 1024;
+                const Hotspots spots = hot ? hotspotsAt(xMm, zMm, seed) : Hotspots{};
+                const int64_t farFromSpawn = smoothRamp(radius, 250000, 450000);
+                // A mountain hotspot raises the ranges where the 5 km noise would have kept them away.
+                range = std::max(range, spots.weight[HotMountain] * farFromSpawn / 1024);
+                int64_t mountain = smoothRamp(ridge, 450, 950) * range / 1024 * farFromSpawn / 1024;
                 {
                     int64_t ridgeFine = 1000 * HeightScale - 2 * std::abs(valueNoiseFine(xMm, zMm, 1500000, seed + 909) - 500 * HeightScale);
                     int64_t rangeFine = smoothRampFine(valueNoiseFine(xMm, zMm, 5000000, seed + 910), 400 * HeightScale, 600 * HeightScale);
@@ -190,6 +228,7 @@ namespace Tomulo {
                     int64_t ridgeWeight = smoothRampFine(ridgeFine, 450 * HeightScale, 950 * HeightScale);
                     int64_t detail = valueNoiseFine(xMm, zMm, 180000, seed + 911);
                     int64_t amplitude = 90000 * HeightScale + (detail - 500 * HeightScale) * 60;
+                    rangeFine = std::max(rangeFine, spots.weight[HotMountain] * HeightUnit / 1024 * farFromSpawn / 1024);
                     int64_t mountMm = ridgeWeight * rangeFine / HeightUnit;
                     mountMm = mountMm * radiusFine / HeightUnit;
                     mountMm = mountMm * (amplitude / HeightScale) / HeightUnit;
@@ -198,8 +237,22 @@ namespace Tomulo {
                 // A rim of higher ground along the edges of the area.
                 int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
                 int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
+                {
+                    const int64_t awayFromSpawn = smoothRamp(radius, 150000, 300000);
+                    // Mountain cluster: a massif under the ridges, so the cluster stands up even between them.
+                    broad += spots.weight[HotMountain] * awayFromSpawn / 1024 * (45000 + (valueNoise(xMm, zMm, 220000, seed + 4411) - 500) * 40) / 1024;
+                    // Soft hill dome with rolling tops.
+                    broad += spots.weight[HotHills] * awayFromSpawn / 1024 * (22000 + (valueNoise(xMm, zMm, 120000, seed + 4412) - 500) * 24) / 1024;
+                    // A forest patch sits on a low rise.
+                    broad += spots.weight[HotForest] * awayFromSpawn / 1024 * 4000 / 1024;
+                }
                 int64_t hills = broad + shortHills;
                 int64_t surface = -500 + hills * hillWeight / 1024 + rim;
+                // The short hills dip a few metres under the lake level on the plains, which drowned them in specks of
+                // water. Keep the plain over it: lakes and rivers come from the basins and channels below.
+                if (hot) {
+                    surface = std::max<int64_t>(surface, WaterLevelMm + 500);
+                }
                 // Crevices: narrow cracks (about 6 m wide, 20 to 50 m deep, with sheer walls) in the mountains, along the lines
                 // where a noise crosses its middle (cells of 140 m), in about half of the mountain country.
                 // The side used to fade in over about 2 m. On the half-metre grid that fade is a few treads, each one a
@@ -221,13 +274,37 @@ namespace Tomulo {
                 // Lakes: round basins (cells of 400 m) up to 9 m deep, none near spawn.
                 int64_t basin = smoothRamp(valueNoise(xMm, zMm, 400000, seed + 606), 700, 860) * smoothRamp(radius, 150000, 260000) / 1024;
                 surface -= basin * 9000 / 1024;
-                // Rivers: channels about 14 m wide along the lines where a noise crosses its middle (cells of 260 m), cut down
-                // below the lake level in the low country (so the lake water fills them), none near spawn or in the hills.
+                // Lake hotspot: a wide basin pulled down to 7 m under the lake level, so it holds open water.
                 {
+                    const int64_t w = spots.weight[HotLake] * smoothRamp(radius, 150000, 260000) / 1024;
+                    const int64_t target = WaterLevelMm - 7000;
+                    if (w > 0 && surface > target) {
+                        surface -= (surface - target) * std::min<int64_t>(1024, w * 2) / 1024;
+                    }
+                }
+                // Rivers (first rules): channels about 14 m wide along the lines where a noise crosses its middle (cells of
+                // 260 m), cut down below the lake level in the low country, none near spawn or in the hills.
+                if (!hot) {
                     int64_t riverDistance = std::abs(valueNoise(xMm, zMm, 260000, seed + 920) - 500);
                     int64_t river = smoothRamp(36 - riverDistance, 0, 36) * smoothRamp(radius, 150000, 260000) / 1024 * (1024 - smoothRamp(surface, 6000, 20000)) / 1024;
                     if (river > 0 && surface > -4500) {
                         surface -= (surface + 4500) * river / 1024;
+                    }
+                }
+                // Rivers: long channels about 14 m wide along the line where a noise crosses its middle. The noise has cells of
+                // 1.1 km and its input is warped by a 600 m noise, so a river runs for kilometres and meanders instead of
+                // closing into the short loops the 260 m cells gave. In the low country it is cut below the lake level (the
+                // lake water fills it); through higher ground it cuts a valley up to 14 m deep, so it does not stop in a stub.
+                if (hot) {
+                    const int32_t warpX = (valueNoise(xMm, zMm, 600000, seed + 921) - 500) * 500;
+                    const int32_t warpZ = (valueNoise(xMm, zMm, 600000, seed + 922) - 500) * 500;
+                    int64_t riverDistance = std::abs(valueNoise(xMm + warpX, zMm + warpZ, 1100000, seed + 920) - 500);
+                    // The channel is about 9 units of the noise wide at 1.1 km cells (about 14 m).
+                    int64_t river = smoothRamp(9 - riverDistance, 0, 9) * smoothRamp(radius, 150000, 260000) / 1024;
+                    if (river > 0 && surface > -4500) {
+                        const int64_t low = 1024 - smoothRamp(surface, 6000, 20000);
+                        const int64_t cut = (surface + 4500) * low / 1024 + std::min<int64_t>(surface + 4500, 14000) * (1024 - low) / 1024;
+                        surface -= cut * river / 1024;
                     }
                 }
                 int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
@@ -240,6 +317,15 @@ namespace Tomulo {
                 int64_t bump = valueNoise(xMm, zMm, 24000, seed + 202);
                 if (bump > 740) {
                     rock += (bump - 740) * 6 * hillWeight / 1024;
+                }
+                // Crag hotspot: knobs of rock (cells of 40 m) break through the soil, up to about 9 m high.
+                if (spots.weight[HotCrags] > 0) {
+                    const int64_t knob = valueNoise(xMm, zMm, 40000, seed + 4413);
+                    if (knob > 560) {
+                        const int64_t lift = (knob - 560) * 20 * spots.weight[HotCrags] / 1024 * hillWeight / 1024;
+                        rock = std::max(rock, surface - soilDepth + lift);
+                        surface = std::max(surface, rock);
+                    }
                 }
                 // A boulder near spawn to try the pickaxe on.
                 int64_t dx = xMm - BoulderXMm;
@@ -546,6 +632,12 @@ namespace Tomulo {
         }
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
             return valueNoise(xMm, zMm, cellMm, seed);
+        }
+        int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed) {
+            if ((seed & HotspotSeedBit) == 0) {
+                return 0;
+            }
+            return static_cast<int32_t>(hotspotsAt(xMm, zMm, seed & ~HotspotSeedBit).weight[HotForest]);
         }
 
         uint32_t Inventory::total() const {
