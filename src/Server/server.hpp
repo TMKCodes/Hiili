@@ -137,6 +137,14 @@ namespace Tomulo {
                 int sentHealth = 255;
                 // The storage chest this player has open (object id), 0 for none.
                 uint32_t openChest = 0;
+                // The bench, stool or bed the player is on (object id), 0 for none; which place, the side faced and the pose.
+                // While on it, the body is held there; a fresh press of a walking key or jump gets up (handleSeat).
+                uint32_t seat = 0;
+                int seatPlace = 0;
+                float seatFacing = 1.0f;
+                Building::SeatPose seatPose = Building::SeatPose::None;
+                // The buttons of the last input applied, to tell a fresh press from a held key.
+                uint8_t lastButtons = 0;
                 // Parcels: the one-time challenge this connection's wallet signs to link itself, the last parcel request
                 // (steady clock seconds) and the parcel the player stands in (for the log).
                 std::array<uint8_t, 32> parcelChallenge{};
@@ -224,6 +232,10 @@ namespace Tomulo {
             void sendChest(uint32_t chestId);
             // Opens or closes a door for a player (within reach; it does not close onto anyone) and tells everyone.
             void handleDoor(Player& player, const Net::DoorMessage& request);
+            // Sits down on (or lies down in) the piece asked for, or gets up (object 0).
+            void handleSeat(Player& player, const Net::SeatMessage& request);
+            // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.
+            void standUp(Player& player, Tomulo::GameObject& body);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.

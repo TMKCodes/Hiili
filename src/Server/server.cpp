@@ -559,6 +559,19 @@ namespace {
                 handleDoor(it->second, message);
                 break;
             }
+            case Net::MessageType::Seat: {
+                Net::SeatMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleSeat(it->second, message);
+                break;
+            }
             case Net::MessageType::StorageRequest: {
                 Net::StorageRequestMessage message;
                 auto it = players.find(id);
@@ -753,10 +766,28 @@ namespace {
             // One input per tick, exactly like the client predicted it. With nothing queued the
             // player waits (its client is behind or packets are late); a backlog is worked off
             // two inputs per tick.
+            // On a seat the body stays where it is held, unless the seat is gone or a strike throws the player off.
+            if (player.seat != 0) {
+                const Building::PlacedObject* seat = world.find(player.seat);
+                if (seat == nullptr || glm::length(player.push) > 1.0f) {
+                    standUp(player, *object);
+                    colliders = Tomulo::World::collectColliders(scene);
+                }
+            }
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
-                const std::vector<glm::vec3> others = othersOf(player.id);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, player.inputQueue.front().second, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
+                const Tomulo::PlayerInput& input = player.inputQueue.front().second;
+                const uint8_t fresh = static_cast<uint8_t>(input.buttons & ~player.lastButtons);
+                player.lastButtons = input.buttons;
+                constexpr uint8_t GetUp = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left
+                                          | Tomulo::PlayerInput::Right | Tomulo::PlayerInput::Jump;
+                if (player.seat != 0 && (fresh & GetUp) != 0) {
+                    standUp(player, *object);
+                }
+                if (player.seat == 0) {
+                    const std::vector<glm::vec3> others = othersOf(player.id);
+                    Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
+                }
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
@@ -1111,6 +1142,8 @@ namespace {
             const glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
             object.transform.position = start;
             object.snap();
+            player.seat = 0;
+            player.seatPose = Building::SeatPose::None;
             player.verticalSpeed = 0.0f;
             player.push = glm::vec3(0.0f);
             player.inputQueue.clear();
@@ -1688,6 +1721,103 @@ namespace {
         broadcast(Net::encode(state), Net::ReliableChannel, true);
     }
 
+    void Server::handleSeat(Player& player, const Net::SeatMessage& request) {
+        Tomulo::GameObject* self = scene.findById(player.id);
+        if (self == nullptr) {
+            return;
+        }
+        if (request.object == 0) {
+            standUp(player, *self);
+            return;
+        }
+        const Building::PlacedObject* piece = world.find(request.object);
+        const Building::Asset* asset = piece != nullptr ? Building::findAsset(piece->asset) : nullptr;
+        // A little more reach than the client allows: the player may have moved on.
+        if (asset == nullptr || Building::seatPose(*asset) == Building::SeatPose::None
+            || glm::distance(self->transform.position, piece->position) > Building::SeatReach + 2.5f) {
+            reject(player, 0, Building::Result::NoSeat);
+            return;
+        }
+        // The place nearest the player, or a bench's other half when someone is already on that one.
+        auto taken = [&](int place) {
+            for (const auto& entry : players) {
+                if (entry.first != player.id && entry.second.seat == piece->id && entry.second.seatPlace == place) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const glm::vec3 from = player.seat != 0 ? self->transform.position + glm::vec3(0.0f, Building::HipHeight, 0.0f) : self->transform.position;
+        int place = Building::nearestSeatPlace(*asset, piece->position, piece->rotation, from);
+        if (taken(place)) {
+            place = Building::seatPlaces(*asset) > 1 && !taken(1 - place) ? 1 - place : -1;
+        }
+        if (place < 0) {
+            reject(player, 0, Building::Result::SeatTaken);
+            return;
+        }
+        const float facing = Building::seatFacing(*asset, piece->position, piece->rotation, from);
+        glm::vec3 body;
+        float yaw = 0.0f;
+        if (!Building::seatSpot(*asset, piece->position, piece->rotation, place, facing, body, yaw)) {
+            reject(player, 0, Building::Result::NoSeat);
+            return;
+        }
+        player.seat = piece->id;
+        player.seatPlace = place;
+        player.seatFacing = facing;
+        player.seatPose = Building::seatPose(*asset);
+        self->transform.position = body;
+        self->transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
+        self->snap();
+        player.verticalSpeed = 0.0f;
+        player.push = glm::vec3(0.0f);
+        player.crouched = false;
+        player.fallSpeed = 0.0f;
+        std::cout << "[server] " << player.name << (player.seatPose == Building::SeatPose::Lie ? " lies down in " : " sits down on ") << piece->asset << std::endl;
+    }
+    void Server::standUp(Player& player, Tomulo::GameObject& body) {
+        if (player.seat == 0) {
+            return;
+        }
+        const Building::PlacedObject* piece = world.find(player.seat);
+        const Building::Asset* asset = piece != nullptr ? Building::findAsset(piece->asset) : nullptr;
+        player.seat = 0;
+        player.seatPose = Building::SeatPose::None;
+        const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
+        // Where the hips were, on the floor under them.
+        glm::vec3 base = body.transform.position + glm::vec3(0.0f, Building::HipHeight, 0.0f);
+        glm::vec3 spot = base;
+        if (asset != nullptr) {
+            const glm::mat3 axes = Building::pieceAxes(piece->rotation);
+            const glm::vec3 axisX = axes[0], axisZ = axes[2];
+            const float floor = piece->position.y - asset->size.y * 0.5f;
+            // Off the side the player faced, then the other side, then off either end: the first spot the body fits in.
+            const float outZ = asset->size.z * 0.5f + Tomulo::World::PlayerRadius + 0.05f;
+            const float outX = asset->size.x * 0.5f + Tomulo::World::PlayerRadius + 0.05f;
+            const glm::vec3 seatFloor(base.x, floor, base.z);
+            const glm::vec3 middleFloor(piece->position.x, floor, piece->position.z);
+            const glm::vec3 candidates[4] = {seatFloor + axisZ * (outZ * player.seatFacing), seatFloor - axisZ * (outZ * player.seatFacing),
+                                             middleFloor + axisX * outX, middleFloor - axisX * outX};
+            bool found = false;
+            for (const glm::vec3& feet : candidates) {
+                if (Tomulo::World::bodyFits(terrain, colliders, feet)) {
+                    spot = feet;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                spot = Tomulo::World::freeSpotNear(terrain, colliders, glm::vec3(base.x, floor, base.z) + axisZ * (outZ * player.seatFacing));
+            }
+        } else {
+            spot = Tomulo::World::freeSpotNear(terrain, colliders, base - glm::vec3(0.0f, Building::HipHeight, 0.0f));
+        }
+        body.transform.position = spot;
+        body.snap();
+        player.verticalSpeed = 0.0f;
+    }
+
     void Server::handleStorage(Player& player, const Net::StorageRequestMessage& request) {
         auto closeFor = [&]() {
             player.openChest = 0;
@@ -2081,6 +2211,8 @@ namespace {
                 state.pushX = entry.second.push.x;
                 state.pushZ = entry.second.push.z;
                 if (entry.second.crouched) state.flags |= Net::EntityState::Crouched;
+                if (entry.second.seatPose == Building::SeatPose::Sit) state.flags |= Net::EntityState::Seated;
+                if (entry.second.seatPose == Building::SeatPose::Lie) state.flags |= Net::EntityState::Lying;
                 snapshot.entities.push_back(state);
             }
         }

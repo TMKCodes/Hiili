@@ -1095,6 +1095,28 @@ namespace Tomulo {
                 float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
                 yaw = from + diff * simulation->interpolationAlpha();
             }
+            // On a seat: the body sits or lies as the server put it, facing the way the seat faces (not where we look).
+            {
+                uint8_t pose = 0;
+                if (own) {
+                    pose = net->ownPose();
+                } else {
+                    auto ent = net->getEntities().find(entry.first);
+                    if (ent != net->getEntities().end()) pose = ent->second.pose;
+                }
+                if (pose != rig.pose) {
+                    // Sitting down or getting up moves the body at once: no run to get there.
+                    rig.hasLast = false;
+                    rig.pose = pose;
+                }
+                if (pose != 0) {
+                    yaw = root->transform.rotation.y;
+                }
+                const float ease = std::min(1.0f, dt * 8.0f);
+                rig.sit += ((pose == static_cast<uint8_t>(Tomulo::Building::SeatPose::Sit) ? 1.0f : 0.0f) - rig.sit) * ease;
+                rig.lie += ((pose == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie) ? 1.0f : 0.0f) - rig.lie) * ease;
+            }
+            const bool posed = rig.pose != 0;
             if (own) {
                 ownYaw = yaw;
             }
@@ -1103,7 +1125,7 @@ namespace Tomulo {
             float vertical = 0.0f;
             if (rig.hasLast) {
                 glm::vec3 delta = position - rig.lastPosition;
-                if (glm::length(delta) > 3.0f) {
+                if (glm::length(delta) > 3.0f || posed) {
                     // Teleported: don't run there.
                     rig.speed = 0.0f;
                 } else {
@@ -1126,8 +1148,8 @@ namespace Tomulo {
 
             // In the air only when there is no ground below (not when stepping up a ledge), for a
             // moment, so a step down doesn't flicker into a fall. Hard landings crouch.
-            if (Tomulo::World::onGround(terrain, &colliders, position)) {
-                if (rig.airTime > 0.15f && rig.fallSpeed > 3.0f) {
+            if (posed || Tomulo::World::onGround(terrain, &colliders, position)) {
+                if (rig.airTime > 0.15f && rig.fallSpeed > 3.0f && !posed) {
                     rig.landTimer = 0.22f * std::min(1.0f, rig.fallSpeed / 12.0f);
                     playSound(Tomulo::Sfx::Land, position, own, std::clamp(rig.fallSpeed / 11.0f, 0.35f, 1.0f));
                 }
@@ -1159,7 +1181,7 @@ namespace Tomulo {
             // Swimming: deep enough that the player floats (the same rule as World::applyInput). It lies down in the
             // water, the arms crawl and the legs kick.
             const float waterTop = terrain.waterTopAt(position.x, position.y + 0.1f, position.z);
-            const bool swimming = waterTop - position.y > Tomulo::World::SwimDepth;
+            const bool swimming = !posed && waterTop - position.y > Tomulo::World::SwimDepth;
             rig.swim += ((swimming ? 1.0f : 0.0f) - rig.swim) * std::min(1.0f, dt * 3.0f);
             if (rig.swim < 0.001f) {
                 rig.swim = 0.0f;
@@ -1282,6 +1304,15 @@ namespace Tomulo {
             armR = glm::mix(armR, armRSwim, swimming01);
             legL = glm::mix(legL, legLSwim, swimming01);
             legR = glm::mix(legR, legRSwim, swimming01);
+            // On a seat: sitting, the legs straight out in front and the hands on the knees; lying on the back, the legs along
+            // the bed and the arms at the sides (the lean below lays the upper body down).
+            {
+                const float sitting = rig.sit, lying = rig.lie;
+                armL = glm::mix(glm::mix(armL, 22.0f, sitting), 0.0f, lying);
+                armR = glm::mix(glm::mix(armR, 22.0f, sitting), 0.0f, lying);
+                legL = glm::mix(glm::mix(legL, 86.0f, sitting), 90.0f, lying);
+                legR = glm::mix(glm::mix(legR, 86.0f, sitting), 90.0f, lying);
+            }
             // Using a tool: the right arm swings over.
             if (!own) {
                 rig.swingAge += dt;
@@ -1296,8 +1327,11 @@ namespace Tomulo {
             // In the water the whole body lies almost flat, face down, and the hips ride a little higher so the back is at the
             // surface.
             const float swimTilt = -78.0f * swimming01;
-            const float lean = glm::mix(-(7.0f * walk + 10.0f * up - 6.0f * down + 14.0f * crouch + 10.0f * air * (rising ? 0.0f : 0.5f)), swimTilt, swimming01);
-            const float bob = glm::mix(std::fabs(stride) * 0.03f * walk * (1.0f - air) - 0.09f * crouch, 0.03f * std::sin(rig.time * 2.0f), swimming01);
+            float lean = glm::mix(-(7.0f * walk + 10.0f * up - 6.0f * down + 14.0f * crouch + 10.0f * air * (rising ? 0.0f : 0.5f)), swimTilt, swimming01);
+            float bob = glm::mix(std::fabs(stride) * 0.03f * walk * (1.0f - air) - 0.09f * crouch, 0.03f * std::sin(rig.time * 2.0f), swimming01);
+            // Sitting up straight, or lying on the back (the upper body tips back by a right angle around the hips).
+            lean = glm::mix(glm::mix(lean, -3.0f, rig.sit), 90.0f, rig.lie);
+            bob *= 1.0f - std::max(rig.sit, rig.lie);
             const float lift = 0.45f * swimming01;
             const float chest = 1.0f + 0.012f * breath * idle;
 
@@ -1391,7 +1425,7 @@ namespace Tomulo {
                 glm::vec3 right = camera->getRight();
                 glm::vec3 up = glm::normalize(glm::cross(right, front));
                 glm::mat3 facing(right, up, -front);
-                glm::vec3 anchor = position + glm::vec3(0.0f, glm::mix(2.3f, 1.75f, swimming01) + bob, 0.0f);
+                glm::vec3 anchor = position + glm::vec3(0.0f, glm::mix(glm::mix(2.3f, 1.75f, swimming01), 1.3f, rig.lie) + bob, 0.0f);
                 float distance = glm::distance(camera->getPosition(), anchor);
                 float size = 0.2f;
                 float width = size * 0.75f;
@@ -1445,6 +1479,10 @@ namespace Tomulo {
         while (pendingInputs.size() > 600) {
             pendingInputs.pop_front();
         }
+        if (net->ownPose() != 0) {
+            holdOnSeat(*object);
+            return;
+        }
         // Same code as the server, so this is where the server will have us after this input.
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
@@ -1459,6 +1497,19 @@ namespace Tomulo {
         // Scene::beginStep saved the previous transform, so this moves with render interpolation.
         object->transform = predicted;
         object->transform.position += correctionOffset;
+    }
+
+    void Application::holdOnSeat(Tomulo::GameObject& object) {
+        const bool moved = glm::distance(predicted.position, net->ownServerTransform().position) > 0.01f;
+        predicted = net->ownServerTransform();
+        predictedVerticalSpeed = 0.0f;
+        predictedPush = glm::vec3(0.0f);
+        predictedCrouched = false;
+        correctionOffset = glm::vec3(0.0f);
+        object.transform = predicted;
+        if (moved) {
+            object.snap();
+        }
     }
 
     void Application::PredictionStats::record(double error, bool snapped) {
@@ -1484,6 +1535,17 @@ namespace Tomulo {
         // Inputs up to inputAck are in the server's state (or were lost and never will be).
         while (!pendingInputs.empty() && pendingInputs.front().sequence <= inputAck) {
             pendingInputs.pop_front();
+        }
+        if (net->ownPose() != shownPose) {
+            if (net->ownPose() != 0) {
+                showMessage(net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie) ? "Lying in bed: W, A, S, D, Space or E gets up"
+                                                                                                     : "Sitting: W, A, S, D, Space or E gets up");
+            }
+            shownPose = net->ownPose();
+        }
+        if (net->ownPose() != 0) {
+            holdOnSeat(*object);
+            return;
         }
         // Rewind to the server's state and replay what it hasn't applied yet.
         Tomulo::Transform replayed = server;
@@ -1549,12 +1611,20 @@ namespace Tomulo {
         }
         // Our player moves in simulation steps; follow its interpolated position for smoothness.
         glm::vec3 position = glm::mix(player->previous.position, player->transform.position, simulation->interpolationAlpha());
+        const bool lying = net != nullptr && net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie);
         if (cameraMode == CameraMode::FirstPerson) {
+            if (lying) {
+                // The head is on the pillow, behind the hips (the body lies along its facing, Building::seatSpot).
+                const float yawRadians = glm::radians(player->transform.rotation.y);
+                const glm::vec3 ahead(std::cos(yawRadians), 0.0f, -std::sin(yawRadians));
+                camera->setPosition(position + glm::vec3(0.0f, Tomulo::Building::HipHeight + 0.17f, 0.0f) - ahead * 0.78f);
+                return;
+            }
             const float eye = predictedCrouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
             camera->setPosition(position + glm::vec3(0.0f, eye, 0.0f));
             return;
         }
-        glm::vec3 target = position + glm::vec3(0.0f, 1.3f, 0.0f);
+        glm::vec3 target = position + glm::vec3(0.0f, lying ? 1.0f : 1.3f, 0.0f);
         if (!followCameraPlaced) {
             // Start behind and above the player, looking towards -Z where the world objects are.
             camera->setPosition(target + glm::vec3(0.0f, 2.5f, 6.5f));
@@ -1684,8 +1754,11 @@ namespace Tomulo {
         // them, the nearest chest or the crafting table within reach. E again closes the window.
         if (cameraController->keyPressed(GLFW_KEY_E) && !tradeOpen && net != nullptr) {
             uint32_t aimedId = 0;
-            const Aimed aimed = !craftOpen && !storageOpen ? interactAimed(aimedId) : Aimed::Nothing;
-            if (storageOpen) {
+            const Aimed aimed = !craftOpen && !storageOpen && net->ownPose() == 0 ? interactAimed(aimedId) : Aimed::Nothing;
+            if (net->ownPose() != 0 && !craftOpen && !storageOpen) {
+                // On a bench or in a bed: E gets up.
+                net->sendSeat(0);
+            } else if (storageOpen) {
                 closeChest();
                 inventoryOpen = false;
             } else if (craftOpen) {
@@ -1700,13 +1773,15 @@ namespace Tomulo {
             } else if (aimed == Aimed::Table) {
                 craftOpen = true;
                 inventoryOpen = false;
+            } else if (aimed == Aimed::Seat) {
+                net->sendSeat(aimedId);
             } else if (tableNear() == 0 && chestNear() != 0) {
                 openChest(chestNear());
             } else if (tableNear() != 0) {
                 craftOpen = true;
                 inventoryOpen = false;
             } else {
-                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at, or the one next to you");
+                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, or lies in a bed");
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -3681,6 +3756,10 @@ namespace Tomulo {
                     id = object->id;
                 } else if (object->asset == Tomulo::Crafting::TableAsset && reach <= Tomulo::Crafting::TableReach) {
                     kind = Aimed::Table;
+                    id = object->id;
+                } else if (const Tomulo::Building::Asset* seat = Tomulo::Building::findAsset(object->asset);
+                           seat != nullptr && Tomulo::Building::seatPose(*seat) != Tomulo::Building::SeatPose::None && reach <= Tomulo::Building::SeatReach) {
+                    kind = Aimed::Seat;
                     id = object->id;
                 } else if (Tomulo::Building::isDoor(object->asset) && glm::distance(eye, hit.point) <= Tomulo::Building::DoorReach) {
                     // The frame, the closed leaf or the open doorway.

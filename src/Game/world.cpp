@@ -283,6 +283,13 @@ namespace Tomulo {
             }
         }
 
+        bool bodyFits(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::vec3& feet) {
+            return bodyFree(Obstacles{terrain, boxes}, feet, 0.0f);
+        }
+        glm::vec3 freeSpotNear(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::vec3& feet) {
+            const Obstacles world{terrain, boxes};
+            return bodyFree(world, feet, 0.0f) ? feet : nearestFree(world, feet);
+        }
         bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::vec3& feet, float reach) {
             Obstacles world{terrain, {}};
             if (boxes != nullptr) {

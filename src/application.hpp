@@ -120,6 +120,10 @@ namespace Tomulo {
             Tomulo::Transform predicted;
             float predictedVerticalSpeed = 0.0f;
             bool predictedCrouched = false;
+            // Our pose when we last looked (Building::SeatPose), to say how to get up when we sit or lie down.
+            uint8_t shownPose = 0;
+            // While the server holds us on a seat there is nothing to predict: the body is where it says.
+            void holdOnSeat(Tomulo::GameObject& object);
             // The shove a hit gave us (the server's word, in every snapshot), fading.
             glm::vec3 predictedPush = glm::vec3(0.0f);
             // Where the other players are (interpolated), for the collision with them in the prediction.
@@ -223,6 +227,10 @@ namespace Tomulo {
                 // Wet (in water to the knees) last frame, and the time to the next splash while swimming.
                 bool wasWet = false;
                 float splashTimer = 0.0f;
+                // On a seat: the pose now (Building::SeatPose, from the snapshots) and how far into sitting and lying (0 to 1).
+                uint8_t pose = 0;
+                float sit = 0.0f;
+                float lie = 0.0f;
             };
             std::unordered_map<uint32_t, PlayerRig> rigs;
             // Where our right hand is this frame (third person only), for the tool it holds.
@@ -399,7 +407,7 @@ namespace Tomulo {
             void updateDoors(float deltaTime);
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
-            enum class Aimed { Nothing, Chest, Table, Door };
+            enum class Aimed { Nothing, Chest, Table, Door, Seat };
             Aimed interactAimed(uint32_t& id);
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();

@@ -133,7 +133,10 @@ namespace Tomulo {
             NoDoor = 24,
             DoorBlocked = 25,
             // Inside (or reaching into) a parcel another player bought (Game/parcels.hpp).
-            ParcelProtected = 26
+            ParcelProtected = 26,
+            // Sitting and lying: no bench, stool or bed within reach (or it is not standing upright), or every place is taken.
+            NoSeat = 27,
+            SeatTaken = 28
         };
         const char* resultText(Result result);
 
@@ -170,6 +173,27 @@ namespace Tomulo {
         // Furniture (the crafting table, a chest, a shelf, a stool, a table, a bench, a bed, a barrel, a lantern): the build
         // assist does not line other pieces up with it, so a floor goes on along its planks and walls, under or beside it.
         bool isFurniture(const Asset& asset);
+
+        // Seats: a bench (two places side by side) and a stool are sat on, a bed is lain in. E aimed at one within SeatReach
+        // asks the server, which puts the body there and holds it; a fresh press of a walking key or jump, or E, gets up.
+        enum class SeatPose : uint8_t { None = 0, Sit = 1, Lie = 2 };
+        constexpr float SeatReach = 3.0f;
+        // How high the hips are over a body's origin (between the feet) when it stands (Primitives::humanoid).
+        constexpr float HipHeight = 0.76f;
+        SeatPose seatPose(const Asset& asset);
+        // How many can sit on it at once.
+        int seatPlaces(const Asset& asset);
+        // Which way someone sitting down on the piece faces: +1 toward its local +Z, -1 toward -Z, the side `from` (where
+        // they stand) is on. Someone lying in a bed always faces its foot (+Z; the headboard is at -Z).
+        float seatFacing(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& from);
+        // The place on the piece nearest to `from` (a bench has one on each half).
+        int nearestSeatPlace(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& from);
+        // Where a body on place `place` of the piece goes: its origin (as the player's transform, so the hips rest on the
+        // seat or the mattress) and its yaw (Transform rotation.y; a body faces its local +X). False if the piece is no seat
+        // or does not stand upright.
+        bool seatSpot(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, int place, float facing, glm::vec3& body, float& yaw);
+        // A placed piece's own axes in the world (columns: local X, Y, Z) for its rotation.
+        glm::mat3 pieceAxes(const glm::vec3& rotation);
 
         // The editable part of the world: objects players placed, on top of the static world from
         // World::build. Keeps the scene objects in sync and loads/saves the world file.

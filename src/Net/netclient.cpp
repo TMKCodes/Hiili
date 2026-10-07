@@ -17,6 +17,12 @@
 #include <stdexcept>
 
 namespace Tomulo {
+    namespace {
+        // Sitting (1) or lying (2) from a snapshot's flags (Building::SeatPose), 0 standing.
+        uint8_t poseOf(uint8_t flags) {
+            return (flags & Net::EntityState::Lying) != 0 ? 2 : (flags & Net::EntityState::Seated) != 0 ? 1 : 0;
+        }
+    }
     NetClient::NetClient() {
         Net::initialize();
     }
@@ -240,12 +246,14 @@ namespace Tomulo {
                         ownTransform = state.transform;
                         ownVerticalSpeed = state.verticalSpeed;
                         ownPush = glm::vec3(state.pushX, 0.0f, state.pushZ);
+                        ownPoseState = poseOf(state.flags);
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
                         continue;
                     }
                     it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
+                    it->second.pose = poseOf(state.flags);
                     auto& history = it->second.history;
                     history.emplace_back(time, state.transform);
                     // Keep about a second, which is plenty for the interpolation delay.
@@ -558,6 +566,17 @@ namespace Tomulo {
         message.kind = kind;
         message.items = items;
         send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendSeat(uint32_t object) {
+        Net::SeatMessage message;
+        message.object = object;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    uint8_t NetClient::ownPose() const {
+        return ownPoseState;
+    }
+    const Tomulo::Transform& NetClient::ownServerTransform() const {
+        return ownTransform;
     }
     void NetClient::sendDoor(uint32_t door, bool open) {
         Net::DoorMessage message;

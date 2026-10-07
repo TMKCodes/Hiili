@@ -610,6 +610,17 @@ namespace Tomulo {
             message.open = open == 1;
             return finish(r);
         }
+        std::vector<uint8_t> encode(const SeatMessage& message) {
+            Writer w = begin(MessageType::Seat);
+            w.u32(message.object);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Seat)) return false;
+            message.object = r.u32();
+            return finish(r);
+        }
 
 
         static void writeOffer(Writer& w, const std::vector<TradeOffer>& offer) {

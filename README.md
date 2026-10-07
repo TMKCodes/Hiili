@@ -153,7 +153,7 @@ at the same time.
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand highlights the placed object a right click would pick up (orange). The axe highlights a wooden piece it would cut |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
-| E | Use the nearest storage chest, door (open or close, within 4 m) or crafting table under the crosshair (see Crafting); aiming at none, the nearest chest when no crafting table is near, else the crafting table within reach; E or Esc closes the window |
+| E | Use the nearest storage chest, door (open or close, within 4 m) or crafting table under the crosshair (see Crafting), or sit on the bench or stool / lie in the bed you aim at (within 3 m); aiming at none, the nearest chest when no crafting table is near, else the crafting table within reach; E or Esc closes the window. Sitting or lying, E (or a fresh press of W, A, S, D or Space) gets up |
 | I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it: left click puts it down, right click dumps a pile |
 | G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
@@ -256,6 +256,11 @@ Everything from planks down is a building piece of one kind of wood: oak wood ma
 makes nothing. The table, bench, bed, barrel and lantern are furniture. A window is as big as a wall and stands in a
 row of walls (its glass is clear, but you can't walk through it). A lantern gives light like a torch and stands on
 anything: the ground, a table, a shelf.
+
+Aim at a bench or a stool and press E to sit down on it (a bench seats two, one on each half), or at a bed to lie
+down in it. You sit facing the side you came from. The server holds you there and everyone sees you sitting or lying;
+E, or a fresh press of a walking key or jump, gets you up beside it (a key you were already holding when you sat down
+doesn't count).
 
 A storage chest is placed like the other pieces. E opens it next to your inventory: click a chest stack to take
 it (right click: half), click the chest with a stack on the mouse to store it (right click: one), shift + click a

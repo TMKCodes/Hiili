@@ -317,6 +317,8 @@ namespace Tomulo {
                 case Result::NoChest: return "no chest open within reach";
                 case Result::NoDoor: return "no door within reach";
                 case Result::DoorBlocked: return "someone is in the doorway";
+                case Result::NoSeat: return "no bench, stool or bed within reach";
+                case Result::SeatTaken: return "someone is already there";
                 case Result::ParcelProtected: return "that is someone else's parcel";
                 case Result::RateLimited: return "too fast, slow down";
                 case Result::NotRemovable: return "that object can't be removed";
@@ -2100,6 +2102,62 @@ namespace Tomulo {
                 }
             }
             return best;
+        }
+
+        glm::mat3 pieceAxes(const glm::vec3& rotation) {
+            return cleanAxes(rotation);
+        }
+        SeatPose seatPose(const Asset& asset) {
+            switch (asset.woodPiece) {
+                case Tomulo::Terrain::PieceBench:
+                case Tomulo::Terrain::PieceStool:
+                    return SeatPose::Sit;
+                case Tomulo::Terrain::PieceBed:
+                    return SeatPose::Lie;
+                default:
+                    return SeatPose::None;
+            }
+        }
+        int seatPlaces(const Asset& asset) {
+            return asset.woodPiece == Tomulo::Terrain::PieceBench ? 2 : seatPose(asset) != SeatPose::None ? 1 : 0;
+        }
+        float seatFacing(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& from) {
+            if (seatPose(asset) == SeatPose::Lie) {
+                return 1.0f;
+            }
+            return glm::dot(from - position, cleanAxes(rotation)[2]) >= 0.0f ? 1.0f : -1.0f;
+        }
+        int nearestSeatPlace(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& from) {
+            if (seatPlaces(asset) < 2) {
+                return 0;
+            }
+            return glm::dot(from - position, cleanAxes(rotation)[0]) >= 0.0f ? 1 : 0;
+        }
+        bool seatSpot(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, int place, float facing, glm::vec3& body, float& yaw) {
+            const SeatPose pose = seatPose(asset);
+            const glm::mat3 axes = cleanAxes(rotation);
+            if (pose == SeatPose::None || axes[1].y < 0.99f || place < 0 || place >= seatPlaces(asset)) {
+                return false;
+            }
+            const float bottom = position.y - asset.size.y * 0.5f;
+            glm::vec3 ahead = axes[2] * (facing < 0.0f ? -1.0f : 1.0f);
+            ahead.y = 0.0f;
+            ahead = glm::normalize(ahead);
+            glm::vec3 hips;
+            if (pose == SeatPose::Lie) {
+                // On the back along the bed, the head on the pillow: the top of the cover is 0.7 of the bed's height up
+                // (Primitives::woodForm), and the hips are half a body's depth over it.
+                hips = position + ahead * 0.05f;
+                hips.y = bottom + asset.size.y * 0.7f + 0.14f;
+            } else {
+                // On the seat, a little back from its middle; a bench has a place on each half.
+                const float along = seatPlaces(asset) > 1 ? (place == 0 ? -0.25f : 0.25f) * asset.size.x : 0.0f;
+                hips = position + axes[0] * along - ahead * 0.04f;
+                hips.y = bottom + asset.size.y + 0.08f;
+            }
+            body = hips - glm::vec3(0.0f, HipHeight, 0.0f);
+            yaw = -glm::degrees(std::atan2(ahead.z, ahead.x));
+            return true;
         }
     }
 }

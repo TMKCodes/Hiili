@@ -93,6 +93,10 @@ namespace Tomulo {
         // How far the ground would push a body standing at the feet out of it (material put onto the player): 0 if the body
         // is free. Terrain only. applyInput moves a buried player out; the server hurts it by this distance.
         float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::vec3& feet);
+        // Does a standing body fit at the feet (nothing of the terrain or the boxes in it)?
+        bool bodyFits(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::vec3& feet);
+        // The feet if the body fits there, else the nearest spot within 3 m where it does (the feet if there is none).
+        glm::vec3 freeSpotNear(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::vec3& feet);
         // Adds a player object (colored body) at the spawn point for the slot, on the terrain.
         Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot, const Tomulo::Terrain::Field* terrain);
         // Moves a player for one step on the terrain and turns its body to the input's look

@@ -62,6 +62,8 @@ namespace Tomulo {
     //   Door           both ways         reliable    door u32 (object id), open u8 (1 open, 0 closed). From a client: please open or
     //                                                close it (aimed at, within reach). From the server: it is now so (to everyone,
     //                                                and to a newcomer for every open door)
+    //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
+    //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
@@ -81,7 +83,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 45;
+        constexpr uint16_t ProtocolVersion = 46;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -144,7 +146,8 @@ namespace Tomulo {
             ParcelStatus = 40,
             ParcelOwned = 41,
             ParcelActivate = 42,
-            Parcels = 43
+            Parcels = 43,
+            Seat = 44
         };
 
         // Sent as ENet disconnect data.
@@ -195,6 +198,9 @@ namespace Tomulo {
         };
         struct EntityState {
             static constexpr uint8_t Crouched = 1 << 0;
+            // On a seat (a bench or a stool), or lying in a bed: the server holds the body there (Server::handleSeat).
+            static constexpr uint8_t Seated = 1 << 1;
+            static constexpr uint8_t Lying = 1 << 2;
             uint32_t id = 0;
             // Players: sequence of the last input the server applied for this player (0 = none).
             uint32_t inputAck = 0;
@@ -424,6 +430,10 @@ namespace Tomulo {
             uint32_t door = 0;
             bool open = false;
         };
+        struct SeatMessage {
+            // The placed object (a bench, a stool or a bed), 0 to get up.
+            uint32_t object = 0;
+        };
         struct SwingMessage {
             uint32_t id = 0;
         };
@@ -523,6 +533,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StorageRequestMessage& message);
         std::vector<uint8_t> encode(const StorageMessage& message);
         std::vector<uint8_t> encode(const DoorMessage& message);
+        std::vector<uint8_t> encode(const SeatMessage& message);
         // Both chat types use ChatMessage; the type says which one is built or expected.
         std::vector<uint8_t> encode(const ChatMessage& message, MessageType type);
 
@@ -560,6 +571,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StorageRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, StorageMessage& message);
         bool decode(const uint8_t* data, size_t size, DoorMessage& message);
+        bool decode(const uint8_t* data, size_t size, SeatMessage& message);
         bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.

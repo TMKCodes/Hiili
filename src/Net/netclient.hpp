@@ -31,8 +31,10 @@ namespace Tomulo {
                 Tomulo::Transform spawnTransform;
                 // (server time in seconds, transform), oldest first.
                 std::deque<std::pair<double, Tomulo::Transform>> history;
-                // Latest snapshot: crouched (for drawing others lower).
+                // Latest snapshot: crouched (for drawing others lower), and sitting (1) or lying (2) on a seat
+                // (Building::SeatPose).
                 bool crouched = false;
+                uint8_t pose = 0;
             };
 
             // World edits from the server, in the order they happened.
@@ -103,6 +105,13 @@ namespace Tomulo {
             void sendStorage(uint8_t action, uint32_t chest, bool toChest = false, uint8_t kind = 0, uint32_t items = 0);
             // Asks the server to open or close a door (Net::DoorMessage); answered with a Door event to everyone, or Rejected.
             void sendDoor(uint32_t door, bool open);
+            // Asks to sit on (or lie in) a bench, stool or bed (Net::SeatMessage), or to get up (object 0). The snapshots tell
+            // how it went (ownPose), or a Rejected event.
+            void sendSeat(uint32_t object);
+            // Our own pose in the newest snapshot: 0 standing, 1 sitting, 2 lying (Building::SeatPose), and where the server
+            // holds the body then.
+            uint8_t ownPose() const;
+            const Tomulo::Transform& ownServerTransform() const;
             // Land parcels (see Net/parcelprotocol.hpp): link our wallet, start buying a size, claim a signed (not yet sent)
             // payment, activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
             void sendWalletLink(const Net::WalletLinkMessage& message);
@@ -168,6 +177,7 @@ namespace Tomulo {
             uint32_t ownInputAck = 0;
             float ownVerticalSpeed = 0.0f;
             glm::vec3 ownPush = glm::vec3(0.0f);
+            uint8_t ownPoseState = 0;
             Tomulo::Transform ownTransform;
             struct DelayedPacket {
                 double due = 0.0;
