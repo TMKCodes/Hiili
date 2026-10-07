@@ -533,9 +533,11 @@ namespace Tomulo {
         // A wrapped grip with a pommel, a cross guard, and the blade narrowing to a point.
         addBox(vertices, indices, {0.0f, -0.08f, 0.0f}, {0.035f, 0.13f, 0.035f}, SleeveUV);
         addBox(vertices, indices, {0.0f, -0.155f, 0.0f}, {0.05f, 0.035f, 0.05f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+        // The blade's flat in the model's XY plane (the plane the hand swings it in), so it stands on edge and the edge leads
+        // the cut; the guard across it, along Z.
         addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.04f, 0.03f, 0.16f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-        addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.022f, 0.28f, 0.06f}, MetalUV, nullptr, 0.1f, tint);
-        addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.018f, 0.04f, 0.035f}, MetalUV, nullptr, 0.1f, tint);
+        addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.06f, 0.28f, 0.022f}, MetalUV, nullptr, 0.1f, tint);
+        addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.035f, 0.04f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
     }
     void Primitives::armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();

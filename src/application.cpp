@@ -6609,11 +6609,7 @@ namespace Tomulo {
             } else {
                 // Pickaxe and axe: the head at the model's +y end, the axe's blade (and one pick) along +x: forward.
                 const glm::vec3 ahead = glm::vec3(0.8f, -0.1f, -0.8f);
-                glm::vec3 x = glm::normalize(ahead - handle * glm::dot(ahead, handle));
-                if (kind == Tomulo::Items::Kind::Sword) {
-                    // A sword turned a quarter round its grip: the flat of the blade toward the eye, the edge leading the cut.
-                    x = glm::cross(x, handle);
-                }
+                const glm::vec3 x = glm::normalize(ahead - handle * glm::dot(ahead, handle));
                 pose = glm::mat3(x, handle, glm::cross(x, handle));
             }
             // The swing tips it a little more than the arm: back when raised, forward and down on the strike.
