@@ -37,8 +37,90 @@ namespace Tomulo {
             return terrain.waterTopAt(x, ground + 0.05f, z) < ground + 0.12f;
         }
 
+        bool Flock::swimmable(float x, float z, float& height) const {
+            const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+            if (cx < 0 || cz < 0 || cx >= Tomulo::Terrain::SizeX || cz >= Tomulo::Terrain::SizeZ || !terrain.isLakeColumn(cx, cz)) {
+                return false;
+            }
+            const float surface = terrain.waterLevelAt(x, z);
+            if (surface < -1.0e8f || surface - terrain.drawnGround(x, z) < 0.25f) {
+                return false;
+            }
+            height = surface - 0.04f;
+            return true;
+        }
+
+        bool Flock::frogSpot(float x, float z, float fromY, float& height) const {
+            const float ground = terrain.groundHeight(x, z, fromY + 1.0f);
+            if (ground < -1000.0f || std::fabs(ground - fromY) > 0.6f) {
+                return false;
+            }
+            const float top = terrain.waterTopAt(x, ground + 0.05f, z);
+            if (top > ground + 0.4f) {
+                return false;
+            }
+            // In shallow water it floats with the head out.
+            height = std::max(ground, top - 0.06f);
+            return true;
+        }
+
+        bool Flock::canBe(const Chicken& chicken, float x, float z, float& height) const {
+            if (chicken.species == Net::Species::Duck) {
+                return swimmable(x, z, height);
+            }
+            if (chicken.species == Net::Species::Frog) {
+                return frogSpot(x, z, chicken.position.y, height);
+            }
+            return standable(x, z, chicken.position.y, height);
+        }
+
         bool Flock::spawnNear(const glm::vec3& player, uint8_t species) {
             const bool cow = species == Net::Species::Cow;
+            if (species == Net::Species::Duck || species == Net::Species::Frog) {
+                // On open water (a duck) or at the shore of a lake, a pond or a river (a frog), not on frozen water.
+                const float lake = terrain.lakeLevel();
+                for (int attempt = 0; attempt < 16; attempt++) {
+                    const float angle = uniform(0.0f, 6.2831853f);
+                    const float distance = uniform(10.0f, 50.0f);
+                    const float x = player.x + std::cos(angle) * distance;
+                    const float z = player.z + std::sin(angle) * distance;
+                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f
+                        || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600) {
+                        continue;
+                    }
+                    float height = 0.0f, other = 0.0f;
+                    if (species == Net::Species::Duck) {
+                        if (!swimmable(x, z, height) || !swimmable(x + 1.5f, z, other) || !swimmable(x - 1.5f, z, other)
+                            || !swimmable(x, z + 1.5f, other) || !swimmable(x, z - 1.5f, other)) {
+                            continue;
+                        }
+                    } else {
+                        const float ground = terrain.groundHeight(x, z, lake + 5.0f);
+                        if (ground < lake - 0.2f || ground > lake + 0.35f || !frogSpot(x, z, ground, height)) {
+                            continue;
+                        }
+                        // Water within a couple of metres.
+                        bool water = false;
+                        for (const glm::vec2& offset : {glm::vec2(2.0f, 0.0f), glm::vec2(-2.0f, 0.0f), glm::vec2(0.0f, 2.0f), glm::vec2(0.0f, -2.0f)}) {
+                            water = water || swimmable(x + offset.x, z + offset.y, other);
+                        }
+                        if (!water) {
+                            continue;
+                        }
+                    }
+                    Chicken animal;
+                    animal.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                    animal.species = species;
+                    animal.position = glm::vec3(x, height, z);
+                    animal.yaw = uniform(0.0f, 360.0f);
+                    animal.health = species == Net::Species::Duck ? Net::DuckHealth : Net::FrogHealth;
+                    animal.rest = uniform(0.5f, 4.0f);
+                    chickens.push_back(animal);
+                    return true;
+                }
+                return false;
+            }
             for (int attempt = 0; attempt < 12; attempt++) {
                 const float angle = uniform(0.0f, 6.2831853f);
                 const float distance = uniform(22.0f, 65.0f);
@@ -103,7 +185,7 @@ namespace Tomulo {
                 const glm::vec2 way(direction.x * c - direction.y * s, direction.x * s + direction.y * c);
                 const glm::vec2 to = here + way * distance;
                 float ground = 0.0f;
-                if (standable(to.x, to.y, chicken.position.y, ground) && !blockedByPlayer(chicken, to)) {
+                if (canBe(chicken, to.x, to.y, ground) && !blockedByPlayer(chicken, to)) {
                     chicken.position = glm::vec3(to.x, ground, to.y);
                     // The beak points where it goes (yaw: forward is (cos, 0, -sin)).
                     chicken.yaw = glm::degrees(std::atan2(-way.y, way.x));
@@ -156,6 +238,8 @@ namespace Tomulo {
                 }
                 return;
             }
+            const bool duck = chicken.species == Net::Species::Duck;
+            const bool frog = chicken.species == Net::Species::Frog;
             if (!cow && chicken.panic > 0.0f) {
                 chicken.panic -= deltaTime;
                 // Away from where it was hit, zigzagging a little.
@@ -163,7 +247,8 @@ namespace Tomulo {
                 away = glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec2(1.0f, 0.0f);
                 const float turn = 0.8f * std::sin(chicken.panic * 7.0f + static_cast<float>(chicken.id));
                 const float c = std::cos(turn), s = std::sin(turn);
-                if (!move(chicken, glm::vec2(away.x * c - away.y * s, away.x * s + away.y * c), RunSpeed * deltaTime)) {
+                const float fleeSpeed = duck ? DuckFleeSpeed : frog ? FrogFleeSpeed : RunSpeed;
+                if (!move(chicken, glm::vec2(away.x * c - away.y * s, away.x * s + away.y * c), fleeSpeed * deltaTime)) {
                     chicken.panic = 0.0f;
                 }
                 return;
@@ -173,7 +258,7 @@ namespace Tomulo {
                 chicken.rest -= deltaTime;
                 if (chicken.rest <= 0.0f) {
                     const float angle = uniform(0.0f, 6.2831853f);
-                    const float distance = uniform(1.5f, cow ? 9.0f : 6.0f);
+                    const float distance = frog ? uniform(0.4f, 1.6f) : uniform(1.5f, cow ? 9.0f : duck ? 8.0f : 6.0f);
                     chicken.goal = here + glm::vec2(std::cos(angle), std::sin(angle)) * distance;
                     chicken.walking = true;
                 }
@@ -183,11 +268,11 @@ namespace Tomulo {
             const float left = glm::length(toGoal);
             if (left < 0.15f) {
                 chicken.walking = false;
-                chicken.rest = uniform(1.0f, cow ? 8.0f : 5.0f);
+                chicken.rest = frog ? uniform(2.0f, 9.0f) : uniform(1.0f, cow ? 8.0f : 5.0f);
                 return;
             }
             toGoal /= left;
-            const float moved = std::min(left, (cow ? CowWalkSpeed : WalkSpeed) * deltaTime);
+            const float moved = std::min(left, (cow ? CowWalkSpeed : duck ? DuckSwimSpeed : frog ? FrogHopSpeed : WalkSpeed) * deltaTime);
             if (!move(chicken, toGoal, moved)) {
                 chicken.walking = false;
                 chicken.rest = uniform(0.3f, 1.5f);
@@ -201,6 +286,11 @@ namespace Tomulo {
                     chicken.deadTime -= deltaTime;
                 } else {
                     step(chicken, deltaTime, players, rams);
+                }
+                // A duck rides on the water as the lake rises and falls (a dead one floats too).
+                float height = 0.0f;
+                if (chicken.species == Net::Species::Duck && swimmable(chicken.position.x, chicken.position.z, height)) {
+                    chicken.position.y = height;
                 }
             }
             // Gone: eaten by time, looted, or left behind by everyone.
@@ -220,16 +310,27 @@ namespace Tomulo {
             if (spawnClock < 1.5f || chickens.size() >= MaxChickens) {
                 return;
             }
+            const size_t wanted[4] = {WantedChickens, WantedCows, WantedDucks, WantedFrogs};
             for (const Target& player : players) {
-                size_t nearChickens = 0, nearCows = 0;
+                size_t near[4] = {0, 0, 0, 0};
                 for (const Chicken& chicken : chickens) {
-                    if (!chicken.dead && glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(chicken.position.x, chicken.position.z)) < NearRadius) {
-                        (chicken.species == Net::Species::Cow ? nearCows : nearChickens)++;
+                    if (!chicken.dead && chicken.species < 4
+                        && glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(chicken.position.x, chicken.position.z)) < NearRadius) {
+                        near[chicken.species]++;
                     }
                 }
-                if (nearChickens < WantedChickens || nearCows < WantedCows) {
+                // One of the kinds that are short here, picked at random (ducks and frogs only come where there is water,
+                // so a try for one of them may find no place; the others still get their turns).
+                uint8_t missing[4];
+                int count = 0;
+                for (uint8_t species = 0; species < 4; species++) {
+                    if (near[species] < wanted[species]) {
+                        missing[count++] = species;
+                    }
+                }
+                if (count > 0) {
                     spawnClock = 0.0f;
-                    spawnNear(player.position, nearChickens < WantedChickens ? Net::Species::Chicken : Net::Species::Cow);
+                    spawnNear(player.position, missing[static_cast<int>(uniform(0.0f, static_cast<float>(count) - 0.001f))]);
                     return;
                 }
             }
@@ -268,6 +369,11 @@ namespace Tomulo {
             if (chicken.species == Net::Species::Cow) {
                 dropped.pieces[2] = 2 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
                 dropped.pieces[3] = 1 + static_cast<uint32_t>(uniform(0.0f, 2.0f));
+            } else if (chicken.species == Net::Species::Duck) {
+                dropped.pieces[Tomulo::Terrain::RawDuckLoot] = 1;
+                dropped.pieces[1] = 1 + static_cast<uint32_t>(uniform(0.0f, 2.0f));
+            } else if (chicken.species == Net::Species::Frog) {
+                dropped.pieces[Tomulo::Terrain::FrogLegsLoot] = 1;
             } else {
                 dropped.pieces[0] = 1;
                 dropped.pieces[1] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));

@@ -15,11 +15,8 @@ namespace Tomulo {
         // Fish keep at least this much water (metres) under the surface and over the bottom, and need this much to swim in.
         constexpr float FishMargin = 0.08f;
         constexpr float FishDepth = 0.3f;
-        // Ducks need this much water under them.
-        constexpr float DuckDepth = 0.2f;
-        // How long a leap out of the water lasts, and a frog's hop off its pad (seconds).
+        // How long a leap out of the water lasts (seconds).
         constexpr float LeapSeconds = 0.7f;
-        constexpr float HopSeconds = 0.5f;
         const char* LifeMaterial = "textures/player_base.png";
 
         int64_t keyOf(int32_t cx, int32_t cz) {
@@ -69,11 +66,6 @@ namespace Tomulo {
         for (const Fish& one : fish) {
             scene->removeObject(one.object);
         }
-        for (const DuckFamily& family : ducks) {
-            for (const Duck& duck : family.ducks) {
-                scene->removeObject(duck.object);
-            }
-        }
     }
 
     Tomulo::Model* WaterLife::model(const std::string& name) {
@@ -83,10 +75,7 @@ namespace Tomulo {
             Tomulo::Primitives::fish(std::atoi(name.c_str() + 11), vertices, indices);
         } else if (name == "water:lily" || name == "water:lily_flower") {
             Tomulo::Primitives::lilyPad(name == "water:lily_flower", vertices, indices);
-        } else if (name == "water:duck" || name == "water:duckling") {
-            Tomulo::Primitives::duck(name == "water:duckling", vertices, indices);
-        } else if (name == "water:frog") {
-            Tomulo::Primitives::frog(vertices, indices);
+
         } else if (name.rfind("water:dragonfly_", 0) == 0) {
             Tomulo::Primitives::dragonfly(std::atoi(name.c_str() + 16), vertices, indices);
         } else if (name == "water:firefly") {
@@ -129,17 +118,13 @@ namespace Tomulo {
             float ground = 0.0f;
             const float depth = lakeDepth(field, at, ground);
             if (pads < 2 && depth > 0.12f && depth < 1.4f && roll < 0.12f) {
-                // A lily pad on shallow water (now and then with a flower, or a frog), sometimes a second one by it.
+                // A lily pad on shallow water (now and then with a flower), sometimes a second one by it.
                 for (int i = 0; i < (roll < 0.05f ? 2 : 1) && pads < 2; i++, pads++) {
                     Pad pad;
                     pad.position = at + glm::vec3(unit(random) - 0.5f, 0.0f, unit(random) - 0.5f) * 0.6f * static_cast<float>(i);
                     pad.yaw = unit(random) * 360.0f;
                     const uint32_t what = nextRandom(random) % 12;
                     pad.object = addThing("lily pad", what < 3 ? "water:lily_flower" : "water:lily");
-                    if (what >= 3 && what < 7) {
-                        pad.frog = addThing("frog", "water:frog");
-                        pad.hopYaw = unit(random) * 360.0f;
-                    }
                     cell.pads.push_back(pad);
                 }
             } else if (reeds < 1 && roll < 0.3f) {
@@ -188,9 +173,6 @@ namespace Tomulo {
     void WaterLife::empty(Cell& cell) {
         for (const Pad& pad : cell.pads) {
             scene->removeObject(pad.object);
-            if (pad.frog != 0) {
-                scene->removeObject(pad.frog);
-            }
         }
         for (uint32_t id : cell.reeds) {
             scene->removeObject(id);
@@ -244,36 +226,6 @@ namespace Tomulo {
         }
     }
 
-    void WaterLife::spawnDucks(const Tomulo::Terrain::Field& field, const glm::vec3& center) {
-        for (int attempt = 0; attempt < 8; attempt++) {
-            const float angle = unit(random) * 2.0f * Pi;
-            const float distance = 6.0f + unit(random) * (FishFar - 6.0f);
-            const glm::vec3 at = center + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * distance;
-            float ground = 0.0f;
-            // Open water: deep enough here and a little way round.
-            if (lakeDepth(field, at, ground) < DuckDepth + 0.2f || lakeDepth(field, at + glm::vec3(1.5f, 0.0f, 0.0f), ground) < DuckDepth
-                || lakeDepth(field, at - glm::vec3(1.5f, 0.0f, 0.0f), ground) < DuckDepth || frozen(field, at)) {
-                continue;
-            }
-            DuckFamily family;
-            family.random = nextRandom(random) | 1u;
-            family.speed = 0.25f + 0.15f * unit(random);
-            const float yaw = unit(random) * 360.0f;
-            const int young = static_cast<int>(nextRandom(random) % 5);
-            for (int i = 0; i <= young; i++) {
-                Duck duck;
-                duck.yaw = yaw;
-                duck.position = at - headingOf(yaw) * (0.45f * static_cast<float>(i));
-                duck.position.y = field.lakeLevel();
-                duck.phase = unit(random) * 2.0f * Pi;
-                duck.object = addThing(i == 0 ? "duck" : "duckling", i == 0 ? "water:duck" : "water:duckling");
-                family.ducks.push_back(duck);
-            }
-            ducks.push_back(family);
-            return;
-        }
-    }
-
     void WaterLife::swim(const Tomulo::Terrain::Field& field, Fish& fish, float deltaTime) {
         if (fish.leap >= 0.0f) {
             // In the air: on along its heading in an arc, then back in with a splash.
@@ -311,51 +263,7 @@ namespace Tomulo {
         fish.phase += deltaTime * (6.0f + fish.speed * 8.0f);
     }
 
-    void WaterLife::paddle(const Tomulo::Terrain::Field& field, DuckFamily& family, float deltaTime) {
-        if (family.ducks.empty()) {
-            return;
-        }
-        Duck& mother = family.ducks.front();
-        family.turnIn -= deltaTime;
-        if (family.rest > 0.0f) {
-            family.rest -= deltaTime;
-        } else {
-            if (family.turnIn <= 0.0f) {
-                mother.yaw += (unit(family.random) - 0.5f) * 90.0f;
-                family.turnIn = 2.0f + unit(family.random) * 5.0f;
-                if (unit(family.random) < 0.2f) {
-                    family.rest = 2.0f + 4.0f * unit(family.random);
-                }
-            }
-            const glm::vec3 ahead = headingOf(mother.yaw);
-            const glm::vec3 next = mother.position + ahead * (family.speed * deltaTime);
-            float ground = 0.0f;
-            if (lakeDepth(field, next + ahead * 0.6f, ground) < DuckDepth) {
-                mother.yaw += 120.0f + unit(family.random) * 90.0f;
-            } else {
-                mother.position = next;
-            }
-        }
-        // The ducklings follow in a line, each a little behind the one before.
-        for (size_t i = 1; i < family.ducks.size(); i++) {
-            Duck& duck = family.ducks[i];
-            const Duck& before = family.ducks[i - 1];
-            const glm::vec3 gap = before.position - duck.position;
-            const float apart = glm::length(glm::vec2(gap.x, gap.z));
-            if (apart > 0.4f) {
-                duck.position += glm::vec3(gap.x, 0.0f, gap.z) / apart * std::min(apart - 0.4f, (family.speed + 0.2f) * deltaTime);
-                const float wanted = glm::degrees(std::atan2(-gap.z, gap.x));
-                float turn = std::fmod(wanted - duck.yaw + 540.0f, 360.0f) - 180.0f;
-                duck.yaw += std::clamp(turn, -180.0f * deltaTime, 180.0f * deltaTime);
-            }
-        }
-        for (Duck& duck : family.ducks) {
-            duck.phase += deltaTime * 2.2f;
-            duck.position.y = field.lakeLevel() + 0.006f * std::sin(duck.phase);
-        }
-    }
-
-    void WaterLife::update(const Tomulo::Terrain::Field& field, const glm::vec3& center, const glm::vec3& player, bool night, float deltaTime) {
+    void WaterLife::update(const Tomulo::Terrain::Field& field, const glm::vec3& center, bool night, float deltaTime) {
         deltaTime = std::min(deltaTime, 0.1f);
         // The cells in reach, and the ones gone out of it.
         const int32_t reachCells = static_cast<int32_t>(std::ceil(Reach / CellSize));
@@ -392,36 +300,6 @@ namespace Tomulo {
                         object->snap();
                     }
                 }
-                if (pad.frog == 0) {
-                    continue;
-                }
-                // A frog sits on its pad until the player comes close, then hops off into the water and is gone.
-                Tomulo::GameObject* frog = scene->findById(pad.frog);
-                if (frog == nullptr) {
-                    pad.frog = 0;
-                    continue;
-                }
-                const glm::vec3 sit(pad.position.x, lake + 0.02f, pad.position.z);
-                if (pad.hop < 0.0f && glm::length(glm::vec2(player.x - sit.x, player.z - sit.z)) < FrogFright) {
-                    pad.hop = 0.0f;
-                    // Away from the player.
-                    pad.hopYaw = glm::degrees(std::atan2(-(sit.z - player.z), sit.x - player.x));
-                    Tomulo::Audio::play(Tomulo::Sfx::Cluck, sit, 0.15f, 2.2f);
-                }
-                glm::vec3 at = sit;
-                if (pad.hop >= 0.0f) {
-                    pad.hop += deltaTime;
-                    const float t = std::min(pad.hop / HopSeconds, 1.0f);
-                    at += headingOf(pad.hopYaw) * (0.9f * t);
-                    at.y += std::sin(t * Pi) * 0.35f - 0.1f * t;
-                    if (pad.hop >= HopSeconds) {
-                        splash(glm::vec3(at.x, lake, at.z), 5, 0.35f, 0.3f);
-                        scene->removeObject(pad.frog);
-                        pad.frog = 0;
-                        continue;
-                    }
-                }
-                frog->transform = Tomulo::Transform(at, glm::vec3(0.0f, pad.hop >= 0.0f ? pad.hopYaw : pad.hopYaw + pad.yaw, 0.0f), glm::vec3(1.0f));
             }
             // Dragonflies by day dart from spot to spot round the reeds; fireflies at night drift and glow.
             for (Flyer& fly : cell.flyers) {
@@ -501,33 +379,6 @@ namespace Tomulo {
                 } else {
                     const float wag = std::sin(one.phase) * 9.0f;
                     object->transform = Tomulo::Transform(one.position, glm::vec3(0.0f, one.yaw + wag, std::sin(one.phase * 0.5f) * 2.0f), glm::vec3(1.0f));
-                }
-            }
-        }
-        // Ducks: the same coming and going, fewer of them.
-        for (auto it = ducks.begin(); it != ducks.end();) {
-            const glm::vec3& at = it->ducks.front().position;
-            if (glm::length(glm::vec2(at.x - center.x, at.z - center.z)) > FishGone) {
-                for (const Duck& duck : it->ducks) {
-                    scene->removeObject(duck.object);
-                }
-                it = ducks.erase(it);
-            } else {
-                ++it;
-            }
-        }
-        duckSpawnIn -= deltaTime;
-        if (duckSpawnIn <= 0.0f) {
-            duckSpawnIn = 4.0f + unit(random) * 8.0f;
-            if (ducks.size() < MaxDuckFamilies && unit(random) < 0.5f) {
-                spawnDucks(field, center);
-            }
-        }
-        for (DuckFamily& family : ducks) {
-            paddle(field, family, deltaTime);
-            for (const Duck& duck : family.ducks) {
-                if (Tomulo::GameObject* object = scene->findById(duck.object)) {
-                    object->transform = Tomulo::Transform(duck.position, glm::vec3(0.0f, duck.yaw, std::sin(duck.phase) * 3.0f), glm::vec3(1.0f));
                 }
             }
         }

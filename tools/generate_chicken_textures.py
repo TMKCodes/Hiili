@@ -9,6 +9,11 @@ textures/cow_hide.png        128x128 white with black patches (body, head).
 textures/cow_dark.png        64x64 dark brown black (legs, ears, tail).
 textures/cow_pink.png        64x64 pink (muzzle, udder).
 textures/cow_horn.png        64x64 cream (horns).
+textures/duck_body.png       64x64 brown speckled feathers (a mallard's body).
+textures/duck_head.png       64x64 glossy green (its head).
+textures/duck_wing.png       64x64 grey feathers (wings).
+textures/frog_skin.png       64x64 mottled green (a frog's back and legs).
+textures/frog_belly.png      64x64 pale yellow green (its belly and throat).
 Pure Python, no dependencies. Run: python3 tools/generate_chicken_textures.py
 """
 import math
@@ -46,6 +51,37 @@ def feathers(size=64):
     return px
 
 
+def tinted_feathers(color, seed, speckle=0.0, size=64):
+    rng = random.Random(seed)
+    px = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            sx = (x + (y // 8 % 2) * 4) % 8
+            sy = y % 8
+            edge = 0.85 if (sx == 0 or sy == 0) else 1.0
+            k = (0.92 + 0.08 * rng.random()) * edge
+            if speckle and rng.random() < speckle:
+                k *= 0.6
+            row.append((clamp(color[0] * k), clamp(color[1] * k), clamp(color[2] * k)))
+        px.append(row)
+    return px
+
+
+def mottled(color, dark, seed, size=64):
+    rng = random.Random(seed)
+    blobs = tileable_value_noise(size, 4, seed)
+    px = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            k = 0.93 + 0.07 * rng.random()
+            c = dark if blobs[y][x] > 0.6 else color
+            row.append((clamp(c[0] * k), clamp(c[1] * k), clamp(c[2] * k)))
+        px.append(row)
+    return px
+
+
 def cow_hide(size=128):
     rng = random.Random(11)
     blobs = tileable_value_noise(size, 4, 17)
@@ -73,6 +109,11 @@ def main():
     write_png(os.path.join(out, "cow_dark.png"), flat(64, (46, 36, 32), 0.08, 4))
     write_png(os.path.join(out, "cow_pink.png"), flat(64, (232, 160, 160), 0.06, 5))
     write_png(os.path.join(out, "cow_horn.png"), flat(64, (232, 222, 196), 0.06, 6))
+    write_png(os.path.join(out, "duck_body.png"), tinted_feathers((150, 112, 80), 21, 0.12))
+    write_png(os.path.join(out, "duck_head.png"), tinted_feathers((30, 104, 62), 22))
+    write_png(os.path.join(out, "duck_wing.png"), tinted_feathers((150, 152, 158), 23))
+    write_png(os.path.join(out, "frog_skin.png"), mottled((78, 140, 58), (40, 80, 34), 24))
+    write_png(os.path.join(out, "frog_belly.png"), flat(64, (204, 214, 140), 0.06, 25))
 
 
 if __name__ == "__main__":

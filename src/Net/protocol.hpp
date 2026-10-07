@@ -53,7 +53,7 @@ namespace Tomulo {
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
     //   ChatRequest    client -> server  reliable    text str (what the player says)
     //   Chat           server -> client  reliable    id u32 (the speaker), name str, text str; sent only to the players within ChatRange of the speaker
-    //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow), position vec3, yaw f32, state u8 (ChickenState::Walking ...)); the animals near the player, all of them each time
+    //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow, Duck, Frog), position vec3, yaw f32, state u8 (ChickenState::Walking ...)); the animals near the player, all of them each time
     //   LootRequest    client -> server  reliable    target u32 (id of a dead chicken): take what it dropped
     //   CraftRequest   client -> server  reliable    9 x u8: the item kind in each cell of the 3 x 3 crafting grid (0 empty), row by row; the server makes what the
     //                                                arrangement is a recipe of from the bag (Crafting::craft), at a crafting table within reach
@@ -103,7 +103,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 55;
+        constexpr uint16_t ProtocolVersion = 56;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -416,11 +416,16 @@ namespace Tomulo {
         // A chicken has this much health (a hit takes weaponDamage of it).
         constexpr float ChickenHealth = 0.3f;
         constexpr float CowHealth = 1.2f;
+        constexpr float DuckHealth = 0.3f;
+        constexpr float FrogHealth = 0.1f;
         // What a cow's ram takes of the player's health (0 to 1).
         constexpr float CowRamDamage = 0.2f;
         namespace Species {
             constexpr uint8_t Chicken = 0;
             constexpr uint8_t Cow = 1;
+            // A duck swims on lakes, ponds and rivers; a frog sits and hops at the shore.
+            constexpr uint8_t Duck = 2;
+            constexpr uint8_t Frog = 3;
         }
         namespace ChickenState {
             constexpr uint8_t Walking = 0;

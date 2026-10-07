@@ -60,10 +60,7 @@ namespace Tomulo {
             // Kinds 0 to 9 are the fish of Game/fishing.hpp (roach, carp, pike, perch, bream, trout, eel, catfish, golden
             // carp, sturgeon); 10 is an old boot and 11 a pearl in a mussel shell (things the rod catches).
             static void fish(int kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            // More life by the water: a swimming duck or duckling (facing +X, the waterline at y = 0), a frog sitting
-            // (facing +X, feet at y = 0), a dragonfly (variant: its colour, facing +X) and a glowing firefly.
-            static void duck(bool young, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            static void frog(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // More life by the water: a dragonfly (variant: its colour, facing +X) and a glowing firefly.
             static void dragonfly(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void firefly(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Fishing (Game/fishing.hpp). The rod, on the item atlas like the tools: a cork handle with a reel from y -0.14

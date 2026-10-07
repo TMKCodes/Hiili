@@ -703,10 +703,8 @@ namespace Tomulo {
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
             if (waterLife != nullptr) {
-                const Tomulo::GameObject* self = ownPlayerObject();
                 const float day = dayFraction();
-                waterLife->update(terrain, camera->getPosition(), self != nullptr ? self->transform.position : camera->getPosition(), day < 0.24f || day > 0.76f,
-                                  static_cast<float>(frameSeconds));
+                waterLife->update(terrain, camera->getPosition(), day < 0.24f || day > 0.76f, static_cast<float>(frameSeconds));
             }
             walletTick();
             parcelTick();
@@ -1080,6 +1078,16 @@ namespace Tomulo {
         for (const Tomulo::ChickenView::Call& call : chickenView->takeCalls()) {
             const bool cow = call.species == Tomulo::Net::Species::Cow;
             const bool hurt = call.kind == Tomulo::ChickenView::Call::Kind::Hurt;
+            if (call.species == Tomulo::Net::Species::Duck) {
+                // A quack: a chicken's voice, lower and rougher.
+                playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck, call.position, false, hurt ? 0.7f : 0.5f, 0.68f * call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Frog) {
+                // A croak: a short, very high moo; a squeak when hit.
+                playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Moo, call.position, false, hurt ? 0.35f : 0.3f, (hurt ? 1.9f : 2.8f) * call.voice);
+                continue;
+            }
             // (A cow's voice is lower than a chicken's.)
             playSound(cow ? (hurt ? Tomulo::Sfx::Bellow : Tomulo::Sfx::Moo) : (hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck), call.position, false,
                       cow ? (hurt ? 1.0f : 0.8f) : (hurt ? 0.7f : 0.45f), call.voice);

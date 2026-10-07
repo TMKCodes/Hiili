@@ -12,7 +12,7 @@
 #include "Scene/scene.hpp"
 
 namespace Tomulo {
-    // Draws the animals (chickens and cows) the server tells about (Net::ChickensMessage) as figures made of cubes: they walk,
+    // Draws the animals (chickens, cows, ducks and frogs) the server tells about (Net::ChickensMessage) as figures made of cubes: they walk,
     // peck or graze while standing and lie on their side when dead. Client only; the server decides everything.
     class ChickenView {
         public:

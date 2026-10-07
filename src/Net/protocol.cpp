@@ -930,7 +930,7 @@ namespace Tomulo {
                 chicken.position = r.vec3();
                 chicken.yaw = r.f32();
                 chicken.state = r.u8();
-                if (chicken.id < ChickenIdBase || chicken.species > Species::Cow || chicken.state > ChickenState::Dead) return false;
+                if (chicken.id < ChickenIdBase || chicken.species > Species::Frog || chicken.state > ChickenState::Dead) return false;
                 message.chickens.push_back(chicken);
             }
             return finish(r);

@@ -1373,7 +1373,7 @@ namespace {
             return;
         }
         player.lastStrike = now;
-        const char* name = chicken->species == Net::Species::Cow ? "cow" : "chicken";
+        const char* name = chicken->species == Net::Species::Cow ? "cow" : chicken->species == Net::Species::Duck ? "duck" : chicken->species == Net::Species::Frog ? "frog" : "chicken";
         const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
         if (flock.hit(*chicken, Net::weaponDamage(weapon), {player.id, self->transform.position})) {
             std::cout << "[server] " << player.name << " killed a " << name << std::endl;

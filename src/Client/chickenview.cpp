@@ -70,12 +70,43 @@ namespace Tomulo {
             {{-0.45f, 0.30f, 0.20f}, {0.14f, 0.60f, 0.14f}, Dark, false, -1},
             {{-0.45f, 0.30f, -0.20f}, {0.14f, 0.60f, 0.14f}, Dark, false, 1}
         };
+        // A mallard floating with its waterline at the position: when it stands still it dabbles (head under).
+        const char* DuckBody = "textures/duck_body.png";
+        const char* DuckHead = "textures/duck_head.png";
+        const char* DuckWing = "textures/duck_wing.png";
+        const Part DuckParts[] = {
+            {{0.00f, 0.06f, 0.00f}, {0.34f, 0.14f, 0.20f}, DuckBody, false, 0},
+            {{-0.19f, 0.10f, 0.00f}, {0.08f, 0.06f, 0.10f}, DuckBody, false, 0},
+            {{-0.02f, 0.10f, 0.09f}, {0.22f, 0.07f, 0.03f}, DuckWing, false, 0},
+            {{-0.02f, 0.10f, -0.09f}, {0.22f, 0.07f, 0.03f}, DuckWing, false, 0},
+            {{0.12f, 0.16f, 0.00f}, {0.06f, 0.03f, 0.07f}, Feather, false, 0},
+            {{0.15f, 0.22f, 0.00f}, {0.10f, 0.10f, 0.09f}, DuckHead, true, 0},
+            {{0.23f, 0.20f, 0.00f}, {0.07f, 0.025f, 0.05f}, Beak, true, 0},
+            {{0.19f, 0.235f, 0.047f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0},
+            {{0.19f, 0.235f, -0.047f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0}
+        };
+        // A frog sitting, its feet at the position: it moves in hops.
+        const char* FrogSkin = "textures/frog_skin.png";
+        const char* FrogBelly = "textures/frog_belly.png";
+        const Part FrogParts[] = {
+            {{0.00f, 0.05f, 0.00f}, {0.12f, 0.06f, 0.10f}, FrogSkin, false, 0},
+            {{0.00f, 0.03f, 0.00f}, {0.11f, 0.03f, 0.09f}, FrogBelly, false, 0},
+            {{0.07f, 0.07f, 0.00f}, {0.06f, 0.045f, 0.085f}, FrogSkin, true, 0},
+            {{0.08f, 0.10f, 0.03f}, {0.025f, 0.025f, 0.025f}, Eye, true, 0},
+            {{0.08f, 0.10f, -0.03f}, {0.025f, 0.025f, 0.025f}, Eye, true, 0},
+            {{-0.04f, 0.02f, 0.065f}, {0.08f, 0.03f, 0.035f}, FrogSkin, false, 1},
+            {{-0.04f, 0.02f, -0.065f}, {0.08f, 0.03f, 0.035f}, FrogSkin, false, -1},
+            {{0.05f, 0.015f, 0.045f}, {0.02f, 0.03f, 0.02f}, FrogSkin, false, -1},
+            {{0.05f, 0.015f, -0.045f}, {0.02f, 0.03f, 0.02f}, FrogSkin, false, 1}
+        };
         const SpeciesLook Looks[] = {
             {ChickenParts, sizeof(ChickenParts) / sizeof(ChickenParts[0]), 0.30f, 0.14f, 0.20f, 0.07f, 0.07f, 0.28f, 0.6f, 0.3f, 0.4f},
-            {CowParts, sizeof(CowParts) / sizeof(CowParts[0]), 0.95f, 0.33f, 0.45f, 0.12f, 0.20f, 0.8f, 0.5f, 0.95f, 0.85f}
+            {CowParts, sizeof(CowParts) / sizeof(CowParts[0]), 0.95f, 0.33f, 0.45f, 0.12f, 0.20f, 0.8f, 0.5f, 0.95f, 0.85f},
+            {DuckParts, sizeof(DuckParts) / sizeof(DuckParts[0]), 0.08f, 0.10f, 0.16f, 0.06f, 0.0f, 0.3f, 0.3f, 0.12f, 0.3f},
+            {FrogParts, sizeof(FrogParts) / sizeof(FrogParts[0]), 0.05f, 0.05f, 0.01f, 0.0f, 0.06f, 0.4f, 0.5f, 0.06f, 0.22f}
         };
         const SpeciesLook& lookOf(uint8_t species) {
-            return Looks[species == Net::Species::Cow ? 1 : 0];
+            return Looks[species <= Net::Species::Frog ? species : 0];
         }
         constexpr float Pi = 3.14159265f;
     }
@@ -120,7 +151,9 @@ namespace Tomulo {
         const float peck = (1.0f - moving) * alive * (peckCycle < 0.3f ? std::sin(peckCycle / 0.3f * Pi) : 0.0f);
         // A charging cow keeps its head low.
         const float lowered = view.species == Net::Species::Cow && running && view.lying < 0.5f ? 1.0f : 0.0f;
-        const float bob = moving * 0.02f * std::sin(view.phase * 2.0f);
+        // A frog moves in hops: the whole body leaps with each stride.
+        const float bob = view.species == Net::Species::Frog ? moving * 0.08f * std::fabs(std::sin(view.phase)) : moving * 0.02f * std::sin(view.phase * 2.0f);
+        const bool frog = view.species == Net::Species::Frog;
         const float stride = std::sin(view.phase);
         for (size_t i = 0; i < look.count && i < view.parts.size(); i++) {
             Tomulo::GameObject* object = scene->findById(view.parts[i]);
@@ -136,6 +169,9 @@ namespace Tomulo {
             } else if (part.leg != 0) {
                 offset.x += look.swing * 0.25f * moving * static_cast<float>(part.leg) * stride;
             } else {
+                offset.y += bob;
+            }
+            if (frog && (part.head || part.leg != 0)) {
                 offset.y += bob;
             }
             // Lying on its side: a turn of 90 degrees about the way it faces.

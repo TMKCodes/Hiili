@@ -575,47 +575,6 @@ namespace Tomulo {
             }
         }
     }
-    void Primitives::duck(bool young, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
-        vertices.clear();
-        indices.clear();
-        const glm::vec2 white(0.375f, 0.125f);
-        const float spread = 0.06f;
-        // Faces +X, the waterline at y = 0. A mallard: a brown body, grey wings, a green head and a yellow bill; a duckling is
-        // small, yellow and fluffy.
-        const float k = young ? 0.45f : 1.0f;
-        const glm::vec3 body = young ? glm::vec3(0.92f, 0.82f, 0.36f) : glm::vec3(0.52f, 0.42f, 0.32f);
-        const glm::vec3 head = young ? glm::vec3(0.94f, 0.86f, 0.42f) : glm::vec3(0.12f, 0.42f, 0.24f);
-        addBox(vertices, indices, glm::vec3(0.0f, 0.04f, 0.0f) * k, glm::vec3(0.3f, 0.12f, 0.16f) * k, white, nullptr, spread, body);
-        addBox(vertices, indices, glm::vec3(-0.17f, 0.08f, 0.0f) * k, glm::vec3(0.07f, 0.06f, 0.08f) * k, white, nullptr, spread, body * 0.8f);
-        if (!young) {
-            for (float side : {-1.0f, 1.0f}) {
-                addBox(vertices, indices, glm::vec3(-0.02f, 0.07f, side * 0.075f), glm::vec3(0.2f, 0.07f, 0.02f), white, nullptr, spread, glm::vec3(0.55f, 0.56f, 0.58f));
-            }
-            addBox(vertices, indices, {0.1f, 0.13f, 0.0f}, {0.05f, 0.04f, 0.065f}, white, nullptr, spread, glm::vec3(0.95f, 0.95f, 0.92f));
-        }
-        addBox(vertices, indices, glm::vec3(0.12f, 0.17f, 0.0f) * k, glm::vec3(0.09f, 0.08f, 0.07f) * k, white, nullptr, spread, head);
-        addBox(vertices, indices, glm::vec3(0.19f, 0.155f, 0.0f) * k, glm::vec3(0.06f, 0.02f, 0.04f) * k, white, nullptr, spread, glm::vec3(0.96f, 0.7f, 0.12f));
-        for (float side : {-1.0f, 1.0f}) {
-            addBox(vertices, indices, glm::vec3(0.15f, 0.185f, side * 0.036f) * k, glm::vec3(0.012f, 0.012f, 0.008f), white, nullptr, spread, glm::vec3(0.04f));
-        }
-    }
-    void Primitives::frog(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
-        vertices.clear();
-        indices.clear();
-        const glm::vec2 white(0.375f, 0.125f);
-        const float spread = 0.06f;
-        // Sitting, facing +X, the feet at y = 0.
-        const glm::vec3 green(0.3f, 0.55f, 0.2f), pale(0.78f, 0.82f, 0.5f);
-        addBox(vertices, indices, {0.0f, 0.03f, 0.0f}, {0.09f, 0.04f, 0.075f}, white, nullptr, spread, green);
-        addBox(vertices, indices, {0.0f, 0.015f, 0.0f}, {0.08f, 0.02f, 0.065f}, white, nullptr, spread, pale);
-        addBox(vertices, indices, {0.045f, 0.05f, 0.0f}, {0.04f, 0.03f, 0.06f}, white, nullptr, spread, green);
-        for (float side : {-1.0f, 1.0f}) {
-            addBox(vertices, indices, {0.05f, 0.07f, side * 0.022f}, {0.018f, 0.018f, 0.018f}, white, nullptr, spread, glm::vec3(0.86f, 0.74f, 0.2f));
-            addBox(vertices, indices, {0.056f, 0.072f, side * 0.022f}, {0.008f, 0.01f, 0.01f}, white, nullptr, spread, glm::vec3(0.03f));
-            addBox(vertices, indices, {-0.03f, 0.012f, side * 0.05f}, {0.06f, 0.024f, 0.025f}, white, nullptr, spread, green * 0.85f);
-            addBox(vertices, indices, {0.035f, 0.008f, side * 0.035f}, {0.015f, 0.016f, 0.015f}, white, nullptr, spread, green * 0.85f);
-        }
-    }
     void Primitives::dragonfly(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
