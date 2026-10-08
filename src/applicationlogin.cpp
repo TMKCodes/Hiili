@@ -70,7 +70,7 @@ namespace Tomulo {
         std::string password = config.password;
         loadDefaults(server, name);
         if (server.empty()) {
-            server = "127.0.0.1";
+            server = "89.166.118.104";
         }
         bool registerAccount = config.registerAccount;
         std::string status;
