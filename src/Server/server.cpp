@@ -245,7 +245,7 @@ namespace {
                 }
             }
             if ((world.isDirty() || terrainDirty) && elapsed - lastSaveTime >= SaveIntervalSeconds) {
-                saveWorld();
+                startSave();
                 lastSaveTime = elapsed;
             }
             updateParcels();
