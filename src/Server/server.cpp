@@ -3728,6 +3728,61 @@ namespace {
             std::cout << "[server] saving the world failed: " << error << std::endl;
         }
     }
+    void Server::startSave() {
+        if (saveRunning.load()) return;                 // previous write still going; stay dirty
+        if (saveThread.joinable()) saveThread.join();
+
+        for (const auto& entry : players) rememberPosition(entry.second, false);
+        if (config.worldPath == "none") {
+            world.clearDirty();
+            terrainDirty = false;
+            return;
+        }
+
+        const bool saveTerrain = terrainDirty;
+        const bool saveWorld_  = world.isDirty();
+        if (!saveTerrain && !saveWorld_) return;
+
+        if (saveTerrain) terrainDirty = false;
+        if (saveWorld_)  world.clearDirty();
+
+        const std::string tPath = terrainPath;
+        const std::string wPath = config.worldPath;
+
+        saveRunning.store(true);
+        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath]() {
+            std::string error;
+            if (saveTerrain) {
+                if (terrain.save(tPath, error))
+                    std::cout << "[server] saved the terrain to " << tPath << std::endl;
+                else
+                    std::cout << "[server] saving the terrain failed: " << error << std::endl;
+            }
+            if (saveWorld_) {
+                if (world.save(wPath, error))
+                    std::cout << "[server] saved the world to " << wPath << std::endl;
+                else
+                    std::cout << "[server] saving the world failed: " << error << std::endl;
+            }
+            saveRunning.store(false);
+        });
+    }
+
+    bool Server::writeAtomic(const std::string& path, const std::string& bytes, std::string& error) {
+        const std::string temporary = path + ".tmp";
+        {
+            std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+            if (!file) { error = "cannot write " + temporary; return false; }
+            file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            file.flush();
+            if (!file) { error = "failed writing " + temporary; return false; }
+        }
+        if (std::rename(temporary.c_str(), path.c_str()) != 0) {
+            error = "cannot replace " + path;
+            return false;
+        }
+        return true;
+    }
     void Server::broadcastSnapshot() {
         Net::SnapshotMessage snapshot;
         snapshot.tick = static_cast<uint32_t>(simulation.getTick());

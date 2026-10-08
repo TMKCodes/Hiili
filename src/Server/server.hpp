@@ -1,12 +1,15 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <memory>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -81,6 +84,9 @@ namespace Tomulo {
             // MaxQueuedInputs the oldest are dropped.
             static constexpr size_t CatchUpThreshold = 3;
             static constexpr size_t MaxQueuedInputs = 30;
+
+            std::thread saveThread;
+            std::atomic<bool> saveRunning{false};
 
             Server(const ServerConfig& config);
             ~Server();
@@ -359,6 +365,9 @@ namespace Tomulo {
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);
             void saveWorld();
+            void startSave();
+            void joinSave();
+            static bool writeAtomic(const std::string& path, const std::string& bytes, std::string& error);
             // A random place on gentle ground for a new player; false if none was found (then the spawn points are used).
             bool randomStart(glm::vec3& start);
             // An axe hit on a tree: wood for the hit, and the tree falls with the last one.
