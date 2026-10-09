@@ -260,6 +260,9 @@ namespace Tomulo {
     void Renderer::setDisplayMode(bool fullscreen, int width, int height) {
         window->setFullscreen(fullscreen, width, height);
     }
+    std::vector<std::pair<int, int>> Renderer::getSupportedResolutions() const {
+        return window->getSupportedResolutions();
+    }
     GLFWwindow* Renderer::getWindow() {
         return window->get();
     }

@@ -77,6 +77,9 @@ namespace Tomulo {
             // 0x0 picks the monitor's current desktop resolution (fullscreen) or keeps the window's last
             // windowed size (windowed); also used to change the resolution while already in that mode.
             void setDisplayMode(bool fullscreen, int width, int height);
+            // The primary monitor's actual video modes (see Window::getSupportedResolutions): the options
+            // menu's resolution presets, so picking one actually changes the picture in fullscreen.
+            std::vector<std::pair<int, int>> getSupportedResolutions() const;
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;

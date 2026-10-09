@@ -422,6 +422,10 @@ namespace Tomulo {
             void loadOptions();
             void saveOptions();
             int pendingRenderDistanceChunks = -1;
+            // The monitor's actual video modes (Renderer::getSupportedResolutions), cached the first time
+            // the display options page asks for it: picking one of these is what makes a fullscreen
+            // resolution change actually take effect, rather than silently keeping the current mode.
+            std::vector<std::pair<int, int>> resolutionOptions;
             // The player's own Hoosat wallet. Keys stay in this process.
             HtnWallet htnWallet;
             int walletField = 0;

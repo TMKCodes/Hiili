@@ -6339,12 +6339,6 @@ namespace Tomulo {
         constexpr float RenderScaleLevels[] = {0.5f, 0.6f, 0.75f, 0.9f, 1.0f};
         constexpr const char* RenderScaleNames[] = {"50%", "60%", "75%", "90%", "100%"};
         constexpr int RenderScaleLevelCount = 5;
-        // Resolution presets: window size (windowed) or the fullscreen video mode to switch to. 0x0 is
-        // the primary monitor's current desktop resolution.
-        constexpr int ResolutionWidths[] = {1280, 1600, 1920, 2560, 0};
-        constexpr int ResolutionHeights[] = {720, 900, 1080, 1440, 0};
-        constexpr const char* ResolutionNames[] = {"1280X720", "1600X900", "1920X1080", "2560X1440", "NATIVE"};
-        constexpr int ResolutionLevelCount = 5;
     }
 
     void Application::createMenu() {
@@ -6799,28 +6793,39 @@ namespace Tomulo {
             label(0.0f, rowY - 0.18f, 0.026f, "LOWER THESE IF THE GAME RUNS SLOWLY", true);
             label(0.0f, rowY - 0.24f, 0.026f, "ESC: BACK", true);
         } else {
+            if (resolutionOptions.empty()) {
+                resolutionOptions = renderer->getSupportedResolutions();
+            }
             bool fullscreen = renderer->getFullscreen();
             int resWidth = 0, resHeight = 0;
             renderer->getResolution(resWidth, resHeight);
-            int resolutionLevel = ResolutionLevelCount - 1;
-            for (int i = 0; i < ResolutionLevelCount; i++) {
-                if (ResolutionWidths[i] == resWidth && ResolutionHeights[i] == resHeight) {
-                    resolutionLevel = i;
+            int resolutionLevel = resolutionOptions.empty() ? -1 : static_cast<int>(resolutionOptions.size()) - 1;
+            for (size_t i = 0; i < resolutionOptions.size(); i++) {
+                if (resolutionOptions[i].first == resWidth && resolutionOptions[i].second == resHeight) {
+                    resolutionLevel = static_cast<int>(i);
                     break;
                 }
             }
+            const std::string resolutionText = resolutionLevel < 0 ? std::to_string(resWidth) + "X" + std::to_string(resHeight)
+                : std::to_string(resolutionOptions[resolutionLevel].first) + "X" + std::to_string(resolutionOptions[resolutionLevel].second);
 
             row("FULLSCREEN");
             if (button(valueX, rowY, valueW, rowH, fullscreen ? "ON" : "OFF", 0.045f)) {
                 fullscreen = !fullscreen;
-                renderer->setDisplayMode(fullscreen, ResolutionWidths[resolutionLevel], ResolutionHeights[resolutionLevel]);
+                // The current size often isn't one of the monitor's own modes (e.g. an arbitrary windowed
+                // size): 0x0 falls back to the monitor's current desktop resolution rather than refusing.
+                if (resolutionLevel >= 0) {
+                    renderer->setDisplayMode(fullscreen, resolutionOptions[resolutionLevel].first, resolutionOptions[resolutionLevel].second);
+                } else {
+                    renderer->setDisplayMode(fullscreen, 0, 0);
+                }
             }
             rowY -= rowStep;
 
             row("RESOLUTION");
-            if (button(valueX, rowY, valueW, rowH, ResolutionNames[resolutionLevel], 0.045f)) {
-                resolutionLevel = (resolutionLevel + 1) % ResolutionLevelCount;
-                renderer->setDisplayMode(fullscreen, ResolutionWidths[resolutionLevel], ResolutionHeights[resolutionLevel]);
+            if (button(valueX, rowY, valueW, rowH, resolutionText, 0.045f) && !resolutionOptions.empty()) {
+                resolutionLevel = (std::max(resolutionLevel, -1) + 1) % static_cast<int>(resolutionOptions.size());
+                renderer->setDisplayMode(fullscreen, resolutionOptions[resolutionLevel].first, resolutionOptions[resolutionLevel].second);
             }
             rowY -= rowStep;
 
