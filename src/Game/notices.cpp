@@ -17,6 +17,14 @@ namespace Tomulo {
                     inventory.woods[static_cast<size_t>(kind - MaterialCount)] += count;
                 } else if (isLoot(kind)) {
                     inventory.loot[static_cast<size_t>(lootOf(kind))] += count;
+                } else if (isChisel(kind)) {
+                    inventory.chisels[static_cast<size_t>(chiselTierOf(kind))] += count;
+                } else if (isTieredPickaxe(kind)) {
+                    inventory.pickaxeTiers[static_cast<size_t>(kind - PickaxeTierBase)] += count;
+                } else if (isTieredAxe(kind)) {
+                    inventory.axeTiers[static_cast<size_t>(kind - AxeTierBase)] += count;
+                } else if (isBucket(kind)) {
+                    inventory.buckets[static_cast<size_t>(kind - BucketItemBase)] += count;
                 } else if (isTool(kind)) {
                     inventory.tools[static_cast<size_t>(kind - toolItem(0))] += count;
                 } else if (isWoodPiece(kind)) {

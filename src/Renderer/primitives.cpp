@@ -236,6 +236,22 @@ namespace Tomulo {
     static const glm::vec2 WoodUV(0.75f, 0.25f);
     static const glm::vec2 MetalUV(0.25f, 0.75f);
     static const glm::vec2 SleeveUV(0.75f, 0.75f);
+    namespace {
+        // A metal's tint over the plain metal texture (0 copper, 1 iron, 2 gold): Primitives::sword and the armour
+        // use it on their own metal boxes, and a tiered tool's head above stone uses it the same way.
+        glm::vec3 metalTint(int metal) {
+            switch (metal) {
+                case 0: return glm::vec3(0.82f, 0.48f, 0.28f);
+                case 2: return glm::vec3(1.0f, 0.82f, 0.26f);
+                default: return glm::vec3(0.74f, 0.76f, 0.8f);
+            }
+        }
+        // A tool head's tint at a tier above wood (Terrain::ToolTier), which keeps the plain metal texture
+        // untinted: stone is a plain grey, copper/iron/gold match the ingot (metal = tier - Terrain::TierCopper).
+        glm::vec3 toolTierTint(int tier) {
+            return tier <= 1 ? glm::vec3(0.62f, 0.62f, 0.64f) : metalTint(tier - 2);
+        }
+    }
     void Primitives::hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -575,23 +591,27 @@ namespace Tomulo {
         addBox(vertices, indices, {-0.01f, 0.02f, 0.02f}, {0.11f, 0.16f, 0.11f}, white, nullptr, spread, glm::vec3(1.46f, 0.88f, 0.40f));
         addBox(vertices, indices, {0.0f, 0.16f, 0.0f}, {0.05f, 0.12f, 0.05f}, white, nullptr, spread, glm::vec3(1.46f, 0.97f, 0.70f));
     }
-    void Primitives::axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::axe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
+        const glm::vec2 headUV = tier <= 0 ? WoodUV : MetalUV;
+        const glm::vec3 tint = tier <= 0 ? glm::vec3(1.0f) : toolTierTint(tier);
         addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.032f, 0.31f, 0.032f}, WoodUV);
         addBox(vertices, indices, {0.0f, -0.15f, 0.0f}, {0.042f, 0.07f, 0.042f}, SleeveUV);
-        addBox(vertices, indices, {0.0f, 0.13f, 0.0f}, {0.05f, 0.09f, 0.05f}, MetalUV);
-        addBox(vertices, indices, {0.065f, 0.13f, 0.0f}, {0.08f, 0.14f, 0.022f}, MetalUV);
-        addBox(vertices, indices, {0.12f, 0.13f, 0.0f}, {0.03f, 0.18f, 0.018f}, MetalUV);
+        addBox(vertices, indices, {0.0f, 0.13f, 0.0f}, {0.05f, 0.09f, 0.05f}, headUV, nullptr, 0.1f, tint);
+        addBox(vertices, indices, {0.065f, 0.13f, 0.0f}, {0.08f, 0.14f, 0.022f}, headUV, nullptr, 0.1f, tint);
+        addBox(vertices, indices, {0.12f, 0.13f, 0.0f}, {0.03f, 0.18f, 0.018f}, headUV, nullptr, 0.1f, tint);
     }
-    void Primitives::chisel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::chisel(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
+        const glm::vec2 headUV = tier <= 0 ? WoodUV : MetalUV;
+        const glm::vec3 tint = tier <= 0 ? glm::vec3(1.0f) : toolTierTint(tier);
         addBox(vertices, indices, {0.0f, 0.08f, 0.0f}, {0.05f, 0.2f, 0.05f}, WoodUV);
-        addBox(vertices, indices, {0.0f, 0.19f, 0.0f}, {0.058f, 0.025f, 0.058f}, MetalUV);
-        addBox(vertices, indices, {0.0f, -0.035f, 0.0f}, {0.056f, 0.03f, 0.056f}, MetalUV);
-        addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.03f, 0.13f, 0.02f}, MetalUV);
-        addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.05f, 0.02f, 0.012f}, MetalUV);
+        addBox(vertices, indices, {0.0f, 0.19f, 0.0f}, {0.058f, 0.025f, 0.058f}, headUV, nullptr, 0.1f, tint);
+        addBox(vertices, indices, {0.0f, -0.035f, 0.0f}, {0.056f, 0.03f, 0.056f}, headUV, nullptr, 0.1f, tint);
+        addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.03f, 0.13f, 0.02f}, headUV, nullptr, 0.1f, tint);
+        addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.05f, 0.02f, 0.012f}, headUV, nullptr, 0.1f, tint);
     }
     void Primitives::fishingRod(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
@@ -607,13 +627,6 @@ namespace Tomulo {
         }
     }
     namespace {
-        glm::vec3 metalTint(int metal) {
-            switch (metal) {
-                case 0: return glm::vec3(0.82f, 0.48f, 0.28f);
-                case 2: return glm::vec3(1.0f, 0.82f, 0.26f);
-                default: return glm::vec3(0.74f, 0.76f, 0.8f);
-            }
-        }
         // The plates of one armour piece, around its body part's origin (as Primitives::playerPart builds the part).
         void addArmourPiece(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int piece, int metal, glm::vec3 shift, float side) {
             const glm::vec2 white(0.375f, 0.125f);
@@ -991,18 +1004,20 @@ namespace Tomulo {
             }
         }
     }
-    void Primitives::pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::pickaxe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
+        const glm::vec2 headUV = tier <= 0 ? WoodUV : MetalUV;
+        const glm::vec3 tint = tier <= 0 ? glm::vec3(1.0f) : toolTierTint(tier);
         // Wooden handle with a grip, a curved metal head: a center block and two pointed arms
         // drooping towards their tips.
         addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.032f, 0.31f, 0.032f}, WoodUV);
         addBox(vertices, indices, {0.0f, -0.15f, 0.0f}, {0.042f, 0.07f, 0.042f}, SleeveUV);
-        addBox(vertices, indices, {0.0f, 0.14f, 0.0f}, {0.06f, 0.05f, 0.05f}, MetalUV);
+        addBox(vertices, indices, {0.0f, 0.14f, 0.0f}, {0.06f, 0.05f, 0.05f}, headUV, nullptr, 0.1f, tint);
         for (float side : {-1.0f, 1.0f}) {
-            addBox(vertices, indices, {0.075f * side, 0.142f, 0.0f}, {0.09f, 0.036f, 0.036f}, MetalUV);
-            addBox(vertices, indices, {0.135f * side, 0.125f, 0.0f}, {0.045f, 0.026f, 0.026f}, MetalUV);
-            addBox(vertices, indices, {0.162f * side, 0.108f, 0.0f}, {0.02f, 0.018f, 0.018f}, MetalUV);
+            addBox(vertices, indices, {0.075f * side, 0.142f, 0.0f}, {0.09f, 0.036f, 0.036f}, headUV, nullptr, 0.1f, tint);
+            addBox(vertices, indices, {0.135f * side, 0.125f, 0.0f}, {0.045f, 0.026f, 0.026f}, headUV, nullptr, 0.1f, tint);
+            addBox(vertices, indices, {0.162f * side, 0.108f, 0.0f}, {0.02f, 0.018f, 0.018f}, headUV, nullptr, 0.1f, tint);
         }
     }
     void Primitives::craftingTable(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {

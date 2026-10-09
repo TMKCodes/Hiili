@@ -1407,6 +1407,27 @@ namespace Tomulo {
                     inventory.tools[Tomulo::Terrain::ToolAxe] = axe;
                     inventory.table = table > 0 ? 1u : 0u;
                     geared.insert(name);
+                } else if (keyword == "geartier") {
+                    // Tools added later (Terrain::ToolTierBase): geartier <pickaxe tiers above wood, 4> <axe
+                    // tiers above wood, 4> <chisel tiers, 5> <bucket kinds, 2> <name>. Absent for a player saved
+                    // before these existed: they just have none of them yet.
+                    Tomulo::Terrain::Inventory inventory;
+                    for (uint32_t& count : inventory.pickaxeTiers) in >> count;
+                    for (uint32_t& count : inventory.axeTiers) in >> count;
+                    for (uint32_t& count : inventory.chisels) in >> count;
+                    for (uint32_t& count : inventory.buckets) in >> count;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty()) {
+                        continue;
+                    }
+                    Tomulo::Terrain::Inventory& target = inventories[name];
+                    target.pickaxeTiers = inventory.pickaxeTiers;
+                    target.axeTiers = inventory.axeTiers;
+                    target.chisels = inventory.chisels;
+                    target.buckets = inventory.buckets;
                 } else if (keyword == "stash") {
                     // Another material a player carries (sand, gravel, ores): stash <material id> <items units> <name>.
                     int material = 0;
@@ -1613,6 +1634,14 @@ namespace Tomulo {
                         one.woods[static_cast<size_t>(k - Tomulo::Terrain::MaterialCount)] = count;
                     } else if (known && Tomulo::Terrain::isLoot(k)) {
                         one.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(k))] = count;
+                    } else if (known && Tomulo::Terrain::isChisel(k)) {
+                        one.chisels[static_cast<size_t>(Tomulo::Terrain::chiselTierOf(k))] = count;
+                    } else if (known && Tomulo::Terrain::isTieredPickaxe(k)) {
+                        one.pickaxeTiers[static_cast<size_t>(k - Tomulo::Terrain::PickaxeTierBase)] = count;
+                    } else if (known && Tomulo::Terrain::isTieredAxe(k)) {
+                        one.axeTiers[static_cast<size_t>(k - Tomulo::Terrain::AxeTierBase)] = count;
+                    } else if (known && Tomulo::Terrain::isBucket(k)) {
+                        one.buckets[static_cast<size_t>(k - Tomulo::Terrain::BucketItemBase)] = count;
                     } else if (known && Tomulo::Terrain::isTool(k)) {
                         one.tools[static_cast<size_t>(k - Tomulo::Terrain::toolItem(0))] = count;
                     } else if (known && Tomulo::Terrain::isWoodPiece(k)) {
@@ -1797,6 +1826,12 @@ namespace Tomulo {
                     }
                     file << "gear " << inventory.tools[Tomulo::Terrain::ToolShovel] << " " << inventory.tools[Tomulo::Terrain::ToolPickaxe] << " "
                          << inventory.tools[Tomulo::Terrain::ToolAxe] << " " << (inventory.table > 0 ? 1 : 0) << " " << name << "\n";
+                    file << "geartier";
+                    for (uint32_t count : inventory.pickaxeTiers) file << " " << count;
+                    for (uint32_t count : inventory.axeTiers) file << " " << count;
+                    for (uint32_t count : inventory.chisels) file << " " << count;
+                    for (uint32_t count : inventory.buckets) file << " " << count;
+                    file << " " << name << "\n";
                 }
                 for (const auto& entry : looks) {
                     file << "look " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)

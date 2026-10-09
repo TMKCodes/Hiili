@@ -47,7 +47,8 @@ namespace Tomulo {
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
     //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by an animal, 9 = ate)
     //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; per kind of wood (Terrain::WoodKinds) u32 (pieces);
-    //                                                per loot kind u32; per tool u32; crafting table u32; per crafted wood piece (Terrain::WoodPieceKinds) u32
+    //                                                per loot kind u32; per tool u32; per pickaxe tier above wood u32; per axe tier above wood u32;
+    //                                                per chisel tier u32; per bucket kind u32; crafting table u32; per crafted wood piece (Terrain::WoodPieceKinds) u32
     //   TradeRequest   client -> server  reliable    action u8 (TradeRequestMessage::Invite ...), partner u32, count u8, count x (kind u8, items u32)
     //   TradeState     server -> client  reliable    state u8 (0 none, 1 invited by partner, 2 invite sent, 3 open), event u8, partner u32, partner name str,
     //                                                you confirmed u8, partner confirmed u8, your offer and the partner's: count u8, count x (kind u8, items u32)
@@ -137,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 73;
+        constexpr uint16_t ProtocolVersion = 74;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;

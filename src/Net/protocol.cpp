@@ -529,6 +529,18 @@ namespace Tomulo {
             for (uint32_t count : inventory.tools) {
                 w.u32(count);
             }
+            for (uint32_t count : inventory.pickaxeTiers) {
+                w.u32(count);
+            }
+            for (uint32_t count : inventory.axeTiers) {
+                w.u32(count);
+            }
+            for (uint32_t count : inventory.chisels) {
+                w.u32(count);
+            }
+            for (uint32_t count : inventory.buckets) {
+                w.u32(count);
+            }
             w.u32(inventory.table > 0 ? 1u : 0u);
             for (uint32_t pieces : inventory.built) {
                 w.u32(pieces);
@@ -563,6 +575,18 @@ namespace Tomulo {
                 pieces = r.u32();
             }
             for (uint32_t& count : inventory.tools) {
+                count = r.u32();
+            }
+            for (uint32_t& count : inventory.pickaxeTiers) {
+                count = r.u32();
+            }
+            for (uint32_t& count : inventory.axeTiers) {
+                count = r.u32();
+            }
+            for (uint32_t& count : inventory.chisels) {
+                count = r.u32();
+            }
+            for (uint32_t& count : inventory.buckets) {
                 count = r.u32();
             }
             inventory.table = r.u32() > 0 ? 1u : 0u;

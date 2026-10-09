@@ -10,6 +10,7 @@ namespace Tomulo {
                 {"pickaxe", "Pickaxe", Kind::Pickaxe, ""},
                 {"axe", "Axe", Kind::Axe, ""},
                 {"bucket", "Bucket", Kind::Bucket, ""},
+                {"iron_bucket", "Iron bucket", Kind::Bucket, ""},
                 {"chisel", "Chisel", Kind::Chisel, ""},
                 {"fishing_rod", "Fishing rod", Kind::FishingRod, ""},
                 {"sword", "Sword", Kind::Sword, ""},
@@ -48,8 +49,10 @@ namespace Tomulo {
         }
 
         std::vector<std::string> Hotbar::defaultLoadout() {
-            // The chisel in slot 5: the tools the server gives go in 6 to 8 (Application::loadBag).
-            return {"hand", "hand", "hand", "hand", "chisel", "hand", "hand", "hand", "bucket"};
+            // Empty hands: the shovel and axe the server gives go in their own slots (Application::loadBag), and
+            // everything else (the pickaxe, the chisel, the buckets, the crafting table) is crafted and put on the
+            // hotbar by hand once there is one to put there.
+            return {"hand", "hand", "hand", "hand", "hand", "hand", "hand", "hand", "hand"};
         }
 
         void Hotbar::setSlots(const std::vector<std::string>& itemIds) {

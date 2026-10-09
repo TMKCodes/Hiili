@@ -19,16 +19,22 @@ namespace Tomulo {
             // Shovel: left button digs soil and clay (hold to keep digging), a right click puts
             // soil (or clay) from your bag back. An item, so it can be traded.
             Shovel,
-            // Pickaxe: left button breaks rock into stone (and clay), a right click sets stone.
+            // Pickaxe: left button breaks rock into stone (and clay), a right click sets stone. The wood one is a
+            // starting item, like the shovel; stone, copper, iron and gold tiers (Terrain::ToolTier) are made at a
+            // crafting table and work faster. A stone (or better) pickaxe is needed for copper and iron ore, an
+            // iron (or gold) one for gold ore.
             Pickaxe,
             // Axe: left click chops the tree you aim at (four hits fell it) and gives wood. Aimed at a
             // wooden piece (a crate, a pillar, a plank, a wall or a crafting table), the same click chops it: four hits
-            // when someone else placed it, one when you did. An item, so it can be traded.
+            // when someone else placed it, one when you did. An item, so it can be traded. Tiers above wood (stone,
+            // copper, iron, gold) are made at a crafting table and chop faster.
             Axe,
-            // Bucket: left button scoops water (a lake or poured water), a right click pours it, G pours a lot.
+            // Bucket: left button scoops water (a lake or poured water), a right click pours it, G pours a lot. Made
+            // at a crafting table; an iron bucket is for lava, once there is lava to scoop.
             Bucket,
             // Chisel: on the block over a sculpting table (Game/sculpt.hpp) the left button adds the material picked for putting
-            // down from the bag, X (or Delete) carves; Shift makes the brush bigger. Always on the hotbar, like the bucket.
+            // down from the bag, X (or Delete) carves; Shift makes the brush bigger. Made at a crafting table, like the pickaxe
+            // and the axe, in wood, stone, copper, iron or gold (Terrain::ToolTier): a better tier works faster.
             Chisel,
             // Fishing rod (a stack of the loot Terrain::FishingRodLoot on the hotbar): the left button casts the float onto
             // water and, when a fish bites, reels it in (Game/fishing.hpp).

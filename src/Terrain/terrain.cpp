@@ -734,6 +734,18 @@ namespace Tomulo {
             if (material == TableItem) {
                 return table > 0 ? 1u : 0u;
             }
+            if (isChisel(material)) {
+                return chisels[static_cast<size_t>(chiselTierOf(material))];
+            }
+            if (isTieredPickaxe(material)) {
+                return pickaxeTiers[static_cast<size_t>(material - PickaxeTierBase)];
+            }
+            if (isTieredAxe(material)) {
+                return axeTiers[static_cast<size_t>(material - AxeTierBase)];
+            }
+            if (isBucket(material)) {
+                return buckets[static_cast<size_t>(material - BucketItemBase)];
+            }
             if (isTool(material)) {
                 return tools[static_cast<size_t>(material - toolItem(0))];
             }
@@ -755,13 +767,13 @@ namespace Tomulo {
             return (units[material] + itemUnits(material) - 1) / itemUnits(material);
         }
         void Inventory::giveStarterTools() {
-            for (uint32_t& count : tools) {
-                if (count < 1) {
-                    count = 1;
-                }
+            // Just enough to bootstrap: a shovel and a wood axe, so a new player can dig and chop wood. Everything
+            // else (the pickaxe, the chisel, the buckets, higher tiers and the crafting table itself) is crafted.
+            if (tools[ToolShovel] < 1) {
+                tools[ToolShovel] = 1;
             }
-            if (table < 1) {
-                table = 1;
+            if (tools[ToolAxe] < 1) {
+                tools[ToolAxe] = 1;
             }
         }
         uint32_t Inventory::totalLoot() const {
@@ -801,6 +813,10 @@ namespace Tomulo {
             static const char* names[ToolKinds] = {"shovel", "pickaxe", "axe"};
             return tool >= 0 && tool < ToolKinds ? names[tool] : "tool";
         }
+        const char* toolTierName(int tier) {
+            static const char* names[ToolTierCount] = {"wood", "stone", "copper", "iron", "gold"};
+            return tier >= 0 && tier < ToolTierCount ? names[tier] : "tool";
+        }
         uint32_t Inventory::totalWood() const {
             uint32_t sum = 0;
             for (uint32_t pieces : woods) {
@@ -836,6 +852,18 @@ namespace Tomulo {
                 slots += stacksOf(pieces);
             }
             for (uint32_t count : tools) {
+                slots += stacksOf(count);
+            }
+            for (uint32_t count : pickaxeTiers) {
+                slots += stacksOf(count);
+            }
+            for (uint32_t count : axeTiers) {
+                slots += stacksOf(count);
+            }
+            for (uint32_t count : chisels) {
+                slots += stacksOf(count);
+            }
+            for (uint32_t count : buckets) {
                 slots += stacksOf(count);
             }
             for (uint32_t pieces : built) {
@@ -901,17 +929,50 @@ namespace Tomulo {
         const char* carriedName(uint8_t material) {
             return material == Rock ? "stone" : materialName(material);
         }
-        bool toolWorks(Tool tool, uint8_t material) {
+        bool toolWorks(Tool tool, int tier, uint8_t material) {
             switch (tool) {
                 case Tool::Shovel: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow;
                 case Tool::Bucket: return material == Water;
-                // The pickaxe breaks anything, only in smaller bites than the shovel.
-                case Tool::Pickaxe: return material != Air && material != Water;
+                // The pickaxe breaks most things in any tier, only in smaller bites than the shovel; the ores need a
+                // stone pickaxe (copper, iron) or an iron one (gold). tier < 0 means no pickaxe at all.
+                case Tool::Pickaxe:
+                    if (tier < 0 || material == Air || material == Water) return false;
+                    if (material == GoldOre) return tier >= TierIron;
+                    if (material == IronOre || material == CopperOre) return tier >= TierStone;
+                    return true;
             }
             return false;
         }
         float toolRadius(Tool tool) {
             return tool == Tool::Pickaxe ? PickaxeRadius : ShovelRadius;
+        }
+        int bestPickaxeTier(const Inventory& inventory) {
+            int best = inventory.tools[ToolPickaxe] > 0 ? static_cast<int>(TierWood) : -1;
+            for (size_t t = 0; t < inventory.pickaxeTiers.size(); t++) {
+                if (inventory.pickaxeTiers[t] > 0) best = static_cast<int>(t) + 1;
+            }
+            return best;
+        }
+        int bestAxeTier(const Inventory& inventory) {
+            int best = inventory.tools[ToolAxe] > 0 ? static_cast<int>(TierWood) : -1;
+            for (size_t t = 0; t < inventory.axeTiers.size(); t++) {
+                if (inventory.axeTiers[t] > 0) best = static_cast<int>(t) + 1;
+            }
+            return best;
+        }
+        int bestChiselTier(const Inventory& inventory) {
+            int best = -1;
+            for (size_t t = 0; t < inventory.chisels.size(); t++) {
+                if (inventory.chisels[t] > 0) best = static_cast<int>(t);
+            }
+            return best;
+        }
+        bool hasBucket(const Inventory& inventory) {
+            return inventory.buckets[0] > 0 || inventory.buckets[1] > 0;
+        }
+        float toolTierSpeed(int tier) {
+            static const float factors[ToolTierCount] = {1.0f, 1.15f, 1.3f, 1.5f, 1.75f};
+            return tier >= 0 && tier < ToolTierCount ? factors[static_cast<size_t>(tier)] : 1.0f;
         }
         float dumpRadius(uint8_t tenths) {
             return static_cast<float>(std::clamp(tenths, MinDumpTenths, MaxDumpTenths)) * 0.1f;
@@ -2393,6 +2454,7 @@ namespace Tomulo {
             }
             // One action, one item: the nearest material that can be worked is the one taken.
             uint8_t chosen = Air;
+            const int tier = tool == Tool::Pickaxe ? bestPickaxeTier(carrying) : TierWood;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
                 if (!waterOnly && parcelOfColumn) {
                     int vx, vy, vz;
@@ -2402,7 +2464,7 @@ namespace Tomulo {
                     }
                 }
                 Voxel voxel = readIndex(candidate.index);
-                if (waterOnly || voxel.fill == 0 || !toolWorks(tool, voxel.material) || takenBy[voxel.material] >= room[voxel.material] || (chosen != Air && voxel.material != chosen)) {
+                if (waterOnly || voxel.fill == 0 || !toolWorks(tool, tier, voxel.material) || takenBy[voxel.material] >= room[voxel.material] || (chosen != Air && voxel.material != chosen)) {
                     continue;
                 }
                 chosen = voxel.material;

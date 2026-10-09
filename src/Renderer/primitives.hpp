@@ -48,11 +48,13 @@ namespace Tomulo {
             static void hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void hammer(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void shovel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            static void pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // tier is a Terrain::ToolTier: the head is wood (same texture as the handle) at TierWood, plain stone-grey
+            // at TierStone, and tinted like the matching ingot (Primitives::sword's metal tint) above that.
+            static void pickaxe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Wooden handle, a metal head with the blade pointing to +X.
-            static void axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void axe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wooden handle with a metal ferrule and a flat metal blade pointing down (-Y).
-            static void chisel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void chisel(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Life in the water (Client/waterlife.hpp), in metres, on the white cell of the player atlas
             // (textures/player_base.png) with vertex colours. A fish faces +X, its middle at the origin: kind 0 a silvery
             // roach, 1 a golden carp, 2 a green pike. A lily pad lies flat round the origin (a flower on it, or not). Reeds

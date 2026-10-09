@@ -1296,18 +1296,23 @@ namespace {
 
     void Server::handleTerrain(Player& player, const Net::TerrainRequestMessage& request) {
         Terrain::Tool tool = static_cast<Terrain::Tool>(request.tool);
-        // A higher Mining level works the pickaxe faster (less of the dig budget per swing).
-        const double digCost = tool == Terrain::Tool::Pickaxe ? Skills::reductionFactor(player.experience.level(Skills::Mining)) : 1.0;
+        // A higher Mining level, and a better pickaxe tier, both work the pickaxe faster (less of the dig budget per
+        // swing): the player's best tier is used, same as Field::dig.
+        const int pickaxeTier = Terrain::bestPickaxeTier(player.inventory);
+        const double digCost = tool == Terrain::Tool::Pickaxe
+            ? Skills::reductionFactor(player.experience.level(Skills::Mining)) / Terrain::toolTierSpeed(pickaxeTier) : 1.0;
         if (player.digTokens < digCost) {
             reject(player, request.requestId, Building::Result::RateLimited);
             return;
         }
         player.digTokens -= digCost;
         bool validTool = tool == Terrain::Tool::Shovel || tool == Terrain::Tool::Pickaxe || tool == Terrain::Tool::Bucket;
-        // The shovel and the pickaxe are items. Putting material down still names a tool, but it does not spend one.
+        // The shovel, the pickaxe and the bucket are all items. Putting material down still names a tool, but it
+        // does not spend one.
         if (validTool && request.action == Net::TerrainRequestMessage::Dig) {
             const bool missing = (tool == Terrain::Tool::Shovel && player.inventory.tools[Terrain::ToolShovel] < 1)
-                || (tool == Terrain::Tool::Pickaxe && player.inventory.tools[Terrain::ToolPickaxe] < 1);
+                || (tool == Terrain::Tool::Pickaxe && pickaxeTier < 0)
+                || (tool == Terrain::Tool::Bucket && !Terrain::hasBucket(player.inventory));
             if (missing) {
                 reject(player, request.requestId, Building::Result::NeedTool);
                 return;
@@ -2254,8 +2259,12 @@ namespace {
     // Takes `items` of a kind out of an inventory; false if it holds less. A part used item goes first (what is left of
     // a stack never grows from this), so what moves is exactly the units that are there.
     static bool takeItems(Terrain::Inventory& inventory, Terrain::ItemKind kind, uint32_t items, uint32_t& unitsTaken) {
-        if (Terrain::isTool(kind)) {
-            uint32_t& count = inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))];
+        if (Terrain::isChisel(kind) || Terrain::isTieredPickaxe(kind) || Terrain::isTieredAxe(kind) || Terrain::isBucket(kind) || Terrain::isTool(kind)) {
+            uint32_t& count = Terrain::isChisel(kind) ? inventory.chisels[static_cast<size_t>(Terrain::chiselTierOf(kind))]
+                : Terrain::isTieredPickaxe(kind) ? inventory.pickaxeTiers[static_cast<size_t>(kind - Terrain::PickaxeTierBase)]
+                : Terrain::isTieredAxe(kind) ? inventory.axeTiers[static_cast<size_t>(kind - Terrain::AxeTierBase)]
+                : Terrain::isBucket(kind) ? inventory.buckets[static_cast<size_t>(kind - Terrain::BucketItemBase)]
+                : inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))];
             if (count < items) return false;
             count -= items;
             unitsTaken = items;
@@ -2276,7 +2285,15 @@ namespace {
     }
     static bool giveUnits(Terrain::Inventory& inventory, Terrain::ItemKind kind, uint32_t units) {
         if (units > inventory.roomFor(kind)) return false;
-        if (Terrain::isTool(kind)) {
+        if (Terrain::isChisel(kind)) {
+            inventory.chisels[static_cast<size_t>(Terrain::chiselTierOf(kind))] += units;
+        } else if (Terrain::isTieredPickaxe(kind)) {
+            inventory.pickaxeTiers[static_cast<size_t>(kind - Terrain::PickaxeTierBase)] += units;
+        } else if (Terrain::isTieredAxe(kind)) {
+            inventory.axeTiers[static_cast<size_t>(kind - Terrain::AxeTierBase)] += units;
+        } else if (Terrain::isBucket(kind)) {
+            inventory.buckets[static_cast<size_t>(kind - Terrain::BucketItemBase)] += units;
+        } else if (Terrain::isTool(kind)) {
             inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))] += units;
         } else if (kind >= Terrain::MaterialCount && kind < Terrain::MaterialCount + Terrain::WoodKinds) {
             inventory.woods[static_cast<size_t>(kind - Terrain::MaterialCount)] += units;
@@ -2290,8 +2307,8 @@ namespace {
     // A strike names a tool the player no longer carries: it lands as a fist.
     static uint8_t ownedWeapon(const Terrain::Inventory& inventory, uint8_t weapon) {
         if (weapon == static_cast<uint8_t>(Net::Weapon::Shovel) && inventory.tools[Terrain::ToolShovel] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
-        if (weapon == static_cast<uint8_t>(Net::Weapon::Pickaxe) && inventory.tools[Terrain::ToolPickaxe] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
-        if (weapon == static_cast<uint8_t>(Net::Weapon::Axe) && inventory.tools[Terrain::ToolAxe] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
+        if (weapon == static_cast<uint8_t>(Net::Weapon::Pickaxe) && Terrain::bestPickaxeTier(inventory) < 0) return static_cast<uint8_t>(Net::Weapon::Fist);
+        if (weapon == static_cast<uint8_t>(Net::Weapon::Axe) && Terrain::bestAxeTier(inventory) < 0) return static_cast<uint8_t>(Net::Weapon::Fist);
         if (weapon >= Net::FirstSword && weapon < Net::WeaponCount && inventory.items(Combat::swordItem(weapon - Net::FirstSword)) < 1) {
             return static_cast<uint8_t>(Net::Weapon::Fist);
         }
@@ -2603,7 +2620,8 @@ namespace {
             reject(player, 0, Building::Result::RateLimited);
             return;
         }
-        // A crafting table has to be within reach (a little more than the client asks for: the player may have moved on).
+        // A crafting table has to be within reach (a little more than the client asks for: the player may have moved
+        // on) -- except to make the very first one: that one recipe is let through from anywhere.
         const Tomulo::GameObject* self = scene.findById(player.id);
         bool nearTable = false;
         if (self != nullptr) {
@@ -2614,7 +2632,9 @@ namespace {
                 }
             }
         }
-        if (!nearTable) {
+        const int matched = Crafting::match(request.cells);
+        const bool makingTable = matched >= 0 && Crafting::recipes()[static_cast<size_t>(matched)].id == "crafting_table";
+        if (!nearTable && !makingTable) {
             reject(player, 0, Building::Result::NoTable);
             return;
         }
@@ -2911,8 +2931,14 @@ namespace {
             reject(player, 0, Building::Result::ParcelProtected);
             return;
         }
-        // A higher Sculpting level works the chisel faster (less of the dig budget per stroke).
-        const double sculptCost = Skills::reductionFactor(player.experience.level(Skills::Sculpting));
+        const int chiselTier = Terrain::bestChiselTier(player.inventory);
+        if (chiselTier < 0) {
+            reject(player, 0, Building::Result::NeedTool);
+            return;
+        }
+        // A higher Sculpting level, and a better chisel tier, both work the chisel faster (less of the dig budget
+        // per stroke).
+        const double sculptCost = Skills::reductionFactor(player.experience.level(Skills::Sculpting)) / Terrain::toolTierSpeed(chiselTier);
         if (player.digTokens < sculptCost) {
             reject(player, 0, Building::Result::RateLimited);
             return;
@@ -3862,12 +3888,13 @@ namespace {
                   << (request.toChest ? " in" : " from") << " chest " << chestId << std::endl;
     }
     void Server::handleChop(Player& player, const Net::ChopRequestMessage& request) {
-        if (player.inventory.tools[Terrain::ToolAxe] < 1) {
+        const int axeTier = Terrain::bestAxeTier(player.inventory);
+        if (axeTier < 0) {
             reject(player, request.requestId, Building::Result::NeedTool);
             return;
         }
-        // A higher Woodcutting level swings the axe faster (less of the dig budget per hit).
-        const double chopCost = Skills::reductionFactor(player.experience.level(Skills::Woodcutting));
+        // A higher Woodcutting level, and a better axe tier, both swing the axe faster (less of the dig budget per hit).
+        const double chopCost = Skills::reductionFactor(player.experience.level(Skills::Woodcutting)) / Terrain::toolTierSpeed(axeTier);
         if (player.digTokens < chopCost) {
             reject(player, request.requestId, Building::Result::RateLimited);
             return;
@@ -3956,13 +3983,13 @@ namespace {
         }
         // A wooden piece comes down only with an axe. Taking a piece down gives it back. If the bag cannot hold it, it stays put.
         const bool wood = Building::cutsWithAxe(object->asset);
-        if (wood && player.inventory.tools[Terrain::ToolAxe] < 1) {
+        if (wood && Terrain::bestAxeTier(player.inventory) < 0) {
             reject(player, request.requestId, Building::Result::NeedTool);
             return;
         }
         // A statue comes loose only with a pickaxe, the same way.
         const bool stone = Building::breaksWithPickaxe(object->asset);
-        if (stone && player.inventory.tools[Terrain::ToolPickaxe] < 1) {
+        if (stone && Terrain::bestPickaxeTier(player.inventory) < 0) {
             reject(player, request.requestId, Building::Result::NeedTool);
             return;
         }

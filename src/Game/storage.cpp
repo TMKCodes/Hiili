@@ -15,6 +15,18 @@ namespace Tomulo {
             }
             // The counter of a kind that is not a material (a material is kept in units).
             uint32_t* counter(Inventory& inventory, Tomulo::Terrain::ItemKind kind) {
+                if (Tomulo::Terrain::isChisel(kind)) {
+                    return &inventory.chisels[static_cast<size_t>(Tomulo::Terrain::chiselTierOf(kind))];
+                }
+                if (Tomulo::Terrain::isTieredPickaxe(kind)) {
+                    return &inventory.pickaxeTiers[static_cast<size_t>(kind - Tomulo::Terrain::PickaxeTierBase)];
+                }
+                if (Tomulo::Terrain::isTieredAxe(kind)) {
+                    return &inventory.axeTiers[static_cast<size_t>(kind - Tomulo::Terrain::AxeTierBase)];
+                }
+                if (Tomulo::Terrain::isBucket(kind)) {
+                    return &inventory.buckets[static_cast<size_t>(kind - Tomulo::Terrain::BucketItemBase)];
+                }
                 if (Tomulo::Terrain::isTool(kind)) {
                     return &inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))];
                 }

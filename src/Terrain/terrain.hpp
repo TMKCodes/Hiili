@@ -296,7 +296,48 @@ namespace Tomulo {
         inline int woodOfPiece(ItemKind kind) { return pieceSlot(kind) % WoodKinds; }
         // The numbers saves hold: they must never move.
         static_assert(TableItem == 34 && WoodPieceBase == 35, "item kinds moved: saved bags and chests would change");
-        inline bool isTool(ItemKind kind) { return kind >= toolItem(0) && kind < toolItem(ToolKinds); }
+
+        // Tools added later: the chisel and the bucket became real (tradeable, craftable) items instead of always
+        // sitting on the hotbar, and the pickaxe and axe gained tiers above the one they always had. That one keeps
+        // its old item kind (toolItem(ToolPickaxe)/toolItem(ToolAxe)) so old saves' counts still mean the same thing;
+        // every tier above it, the chisel (every tier, since it was never an item at all) and the two buckets are new
+        // item kinds from ToolTierBase up, so no old number moves.
+        constexpr int ToolTierCount = 5;
+        enum ToolTier : int { TierWood = 0, TierStone = 1, TierCopper = 2, TierIron = 3, TierGold = 4 };
+        const char* toolTierName(int tier);
+        // Tiers above wood for the pickaxe and the axe (the wood one is toolItem(ToolPickaxe)/toolItem(ToolAxe)).
+        constexpr int NewToolTiers = ToolTierCount - 1;
+        constexpr ItemKind ToolTierBase = 300;
+        constexpr ItemKind ChiselItemBase = ToolTierBase;
+        constexpr ItemKind PickaxeTierBase = static_cast<ItemKind>(ChiselItemBase + ToolTierCount);
+        constexpr ItemKind AxeTierBase = static_cast<ItemKind>(PickaxeTierBase + NewToolTiers);
+        // A plain bucket (water) and an iron one (meant for lava, once there is lava to scoop).
+        constexpr int BucketKinds = 2;
+        constexpr ItemKind BucketItemBase = static_cast<ItemKind>(AxeTierBase + NewToolTiers);
+        constexpr ItemKind ToolTierEnd = static_cast<ItemKind>(BucketItemBase + BucketKinds);
+        static_assert(LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds <= ToolTierBase, "item kinds overlap");
+        constexpr ItemKind chiselItem(int tier) { return static_cast<ItemKind>(ChiselItemBase + tier); }
+        constexpr ItemKind pickaxeItem(int tier) { return tier <= 0 ? toolItem(ToolPickaxe) : static_cast<ItemKind>(PickaxeTierBase + tier - 1); }
+        constexpr ItemKind axeItem(int tier) { return tier <= 0 ? toolItem(ToolAxe) : static_cast<ItemKind>(AxeTierBase + tier - 1); }
+        constexpr ItemKind bucketItem(bool iron) { return static_cast<ItemKind>(BucketItemBase + (iron ? 1 : 0)); }
+        inline bool isChisel(ItemKind kind) { return kind >= ChiselItemBase && kind < ChiselItemBase + ToolTierCount; }
+        inline bool isTieredPickaxe(ItemKind kind) { return kind >= PickaxeTierBase && kind < PickaxeTierBase + NewToolTiers; }
+        inline bool isTieredAxe(ItemKind kind) { return kind >= AxeTierBase && kind < AxeTierBase + NewToolTiers; }
+        inline bool isBucket(ItemKind kind) { return kind >= BucketItemBase && kind < BucketItemBase + BucketKinds; }
+        inline bool bucketIsIron(ItemKind kind) { return kind == bucketItem(true); }
+        // -1 if the item kind is not that tool, at any tier.
+        inline int pickaxeTier(ItemKind kind) {
+            if (kind == toolItem(ToolPickaxe)) return TierWood;
+            return isTieredPickaxe(kind) ? static_cast<int>(kind - PickaxeTierBase) + 1 : -1;
+        }
+        inline int axeTier(ItemKind kind) {
+            if (kind == toolItem(ToolAxe)) return TierWood;
+            return isTieredAxe(kind) ? static_cast<int>(kind - AxeTierBase) + 1 : -1;
+        }
+        inline int chiselTierOf(ItemKind kind) { return isChisel(kind) ? static_cast<int>(kind - ChiselItemBase) : -1; }
+        inline bool isNewTool(ItemKind kind) { return kind >= ToolTierBase && kind < ToolTierEnd; }
+
+        inline bool isTool(ItemKind kind) { return (kind >= toolItem(0) && kind < toolItem(ToolKinds)) || isNewTool(kind); }
         // Sculptures carried as items (Game/sculpt.hpp): each player has StatueSlots places for them, and a sculpture in
         // place n is the item kind StatueItemBase + n (0 or 1 of it, one bag slot). The server keeps what each one is.
         // A chest has as many places of its own; a sculpture moved into a chest or traded takes a free place there.
@@ -306,7 +347,7 @@ namespace Tomulo {
                       && StatueItemBase + StatueSlots <= LaterPieceBase, "item kinds overlap");
         inline bool isStatueItem(ItemKind kind) { return kind >= StatueItemBase && kind < StatueItemBase + StatueSlots; }
         // One past the highest item kind there is (for reading kinds from saves and messages).
-        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds);
+        constexpr ItemKind ItemKindEnd = ToolTierEnd;
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
             return (kind >= 1 && kind < MaterialCount + WoodKinds) || isTool(kind) || isStatueItem(kind);
@@ -361,7 +402,14 @@ namespace Tomulo {
             std::array<uint32_t, LootKinds> loot{};
             // Shovel, pickaxe and axe (toolItem). The first tools, and they can be traded.
             std::array<uint32_t, ToolKinds> tools{};
-            // The one crafting table (0 or 1). A new player is given one, with the tools, by giveStarterTools.
+            // Tools added later (see ToolTierBase): tiers of the pickaxe and the axe above the one in tools[] (stone,
+            // copper, iron, gold; pickaxeItem/axeItem(tier) with tier 1-4 map here), the chisel (every tier, wood to
+            // gold) and the two buckets (plain and iron).
+            std::array<uint32_t, NewToolTiers> pickaxeTiers{};
+            std::array<uint32_t, NewToolTiers> axeTiers{};
+            std::array<uint32_t, ToolTierCount> chisels{};
+            std::array<uint32_t, BucketKinds> buckets{};
+            // The one crafting table (0 or 1). Made at a table, or (the very first one) without needing one nearby.
             uint32_t table = 0;
             // Crafted pieces, woodPieceItem(piece, wood) in order: piece * WoodKinds + wood.
             std::array<uint32_t, WoodPieceKinds> built{};
@@ -410,9 +458,21 @@ namespace Tomulo {
         const char* materialName(uint8_t material);
         // Name of the dug form: rock comes out as stone.
         const char* carriedName(uint8_t material);
-        bool toolWorks(Tool tool, uint8_t material);
+        // tier is the pickaxe's tier (bestPickaxeTier below); ignored for the shovel and the bucket. A low tier
+        // pickaxe breaks rock and coal, but not the ores: copper and iron need at least a stone pickaxe, gold at
+        // least an iron one.
+        bool toolWorks(Tool tool, int tier, uint8_t material);
         // Radius of the sphere a tool works on (ShovelRadius or PickaxeRadius above).
         float toolRadius(Tool tool);
+        // The highest tier of the pickaxe, axe or chisel the inventory holds any of; -1 if it holds none at all.
+        int bestPickaxeTier(const Inventory& inventory);
+        int bestAxeTier(const Inventory& inventory);
+        int bestChiselTier(const Inventory& inventory);
+        // Whether the inventory holds a bucket of either kind (plain or iron).
+        bool hasBucket(const Inventory& inventory);
+        // How much faster a tier works than the last (divides the seconds a swing or a stroke takes): 1 at wood, more
+        // at each tier up to gold.
+        float toolTierSpeed(int tier);
         // Radius in meters of a dump pile of the given size in tenths of a meter (kept within the limits).
         float dumpRadius(uint8_t tenths);
         float unitsToLiters(uint32_t units);

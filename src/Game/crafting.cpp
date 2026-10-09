@@ -27,7 +27,15 @@ namespace Tomulo {
 
             // Takes items of a kind out (the caller has checked that they are there).
             void take(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind kind, uint32_t items) {
-                if (Tomulo::Terrain::isTool(kind)) {
+                if (Tomulo::Terrain::isChisel(kind)) {
+                    inventory.chisels[static_cast<size_t>(Tomulo::Terrain::chiselTierOf(kind))] -= items;
+                } else if (Tomulo::Terrain::isTieredPickaxe(kind)) {
+                    inventory.pickaxeTiers[static_cast<size_t>(kind - Tomulo::Terrain::PickaxeTierBase)] -= items;
+                } else if (Tomulo::Terrain::isTieredAxe(kind)) {
+                    inventory.axeTiers[static_cast<size_t>(kind - Tomulo::Terrain::AxeTierBase)] -= items;
+                } else if (Tomulo::Terrain::isBucket(kind)) {
+                    inventory.buckets[static_cast<size_t>(kind - Tomulo::Terrain::BucketItemBase)] -= items;
+                } else if (Tomulo::Terrain::isTool(kind)) {
                     inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))] -= items;
                 } else if (kind == Tomulo::Terrain::TableItem) {
                     inventory.table = 0;
@@ -44,7 +52,15 @@ namespace Tomulo {
                 }
             }
             void give(Tomulo::Terrain::Inventory& inventory, const Stack& stack) {
-                if (Tomulo::Terrain::isTool(stack.kind)) {
+                if (Tomulo::Terrain::isChisel(stack.kind)) {
+                    inventory.chisels[static_cast<size_t>(Tomulo::Terrain::chiselTierOf(stack.kind))] += stack.items;
+                } else if (Tomulo::Terrain::isTieredPickaxe(stack.kind)) {
+                    inventory.pickaxeTiers[static_cast<size_t>(stack.kind - Tomulo::Terrain::PickaxeTierBase)] += stack.items;
+                } else if (Tomulo::Terrain::isTieredAxe(stack.kind)) {
+                    inventory.axeTiers[static_cast<size_t>(stack.kind - Tomulo::Terrain::AxeTierBase)] += stack.items;
+                } else if (Tomulo::Terrain::isBucket(stack.kind)) {
+                    inventory.buckets[static_cast<size_t>(stack.kind - Tomulo::Terrain::BucketItemBase)] += stack.items;
+                } else if (Tomulo::Terrain::isTool(stack.kind)) {
                     inventory.tools[static_cast<size_t>(stack.kind - Tomulo::Terrain::toolItem(0))] += stack.items;
                 } else if (stack.kind == Tomulo::Terrain::TableItem) {
                     inventory.table = 1;
@@ -203,6 +219,34 @@ namespace Tomulo {
                 {"lantern", "Lantern", {" I ", "GTG", " W "}, {{'I', IronIngot}, {'G', Glass}, {'T', Torch}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceLantern},
                 // A campfire: logs stacked on a ring of stones, any wood. Raw meat and fish cook on it (Game/cooking.hpp).
                 {"campfire", "Campfire", {" W ", "WWW", "SSS"}, {{'W', AnyWood}, {'S', Tomulo::Terrain::Rock}}, {Campfire, 1}},
+                // A crafting table: six boards. The very first one does not need a table nearby (Server::handleCraft
+                // lets only this one recipe through from anywhere); every other recipe needs one.
+                {"crafting_table", "Crafting table", {"WWW", "WWW"}, {{'W', AnyWood}}, {Tomulo::Terrain::TableItem, 1}},
+                // Buckets: three ingots pinched into a pail. Copper for a plain one, iron for one meant to take lava,
+                // once there is lava to scoop.
+                {"bucket", "Bucket", {"M M", " M "}, {{'M', CopperIngot}}, {Tomulo::Terrain::bucketItem(false), 1}},
+                {"iron_bucket", "Iron bucket", {"M M", " M "}, {{'M', IronIngot}}, {Tomulo::Terrain::bucketItem(true), 1}},
+                // Pickaxes: a head across the top of a wooden handle. The wood one needs no table and is also the
+                // player's starting pickaxe, remade the same way if it's lost; stone is dug straight from the rock, the
+                // others need the matching ingot. A stone (or better) pickaxe mines copper and iron ore, an iron (or
+                // gold) one mines gold ore (Terrain::toolWorks).
+                {"pickaxe", "Pickaxe", {"WWW", " W ", " W "}, {{'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierWood), 1}},
+                {"stone_pickaxe", "Stone pickaxe", {"MMM", " W ", " W "}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierStone), 1}},
+                {"copper_pickaxe", "Copper pickaxe", {"MMM", " W ", " W "}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierCopper), 1}},
+                {"iron_pickaxe", "Iron pickaxe", {"MMM", " W ", " W "}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierIron), 1}},
+                {"gold_pickaxe", "Gold pickaxe", {"MMM", " W ", " W "}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierGold), 1}},
+                // Axes: a narrower head beside the handle, the same tiers as the pickaxe.
+                {"axe", "Axe", {"WW ", " W ", " W "}, {{'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierWood), 1}},
+                {"stone_axe", "Stone axe", {"MM ", " W ", " W "}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierStone), 1}},
+                {"copper_axe", "Copper axe", {"MM ", " W ", " W "}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierCopper), 1}},
+                {"iron_axe", "Iron axe", {"MM ", " W ", " W "}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierIron), 1}},
+                {"gold_axe", "Gold axe", {"MM ", " W ", " W "}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierGold), 1}},
+                // Chisels: a small head on a short handle, the same tiers again (Game/sculpt.hpp).
+                {"chisel", "Chisel", {"WW"}, {{'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierWood), 1}},
+                {"stone_chisel", "Stone chisel", {"M", "W"}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierStone), 1}},
+                {"copper_chisel", "Copper chisel", {"M", "W"}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierCopper), 1}},
+                {"iron_chisel", "Iron chisel", {"M", "W"}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierIron), 1}},
+                {"gold_chisel", "Gold chisel", {"M", "W"}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierGold), 1}},
             };
             return all;
         }
@@ -266,6 +310,18 @@ namespace Tomulo {
             }
             if (kind == Tomulo::Terrain::TableItem) {
                 return "crafting table";
+            }
+            if (Tomulo::Terrain::isChisel(kind)) {
+                return std::string(Tomulo::Terrain::toolTierName(Tomulo::Terrain::chiselTierOf(kind))) + " chisel";
+            }
+            if (const int tier = Tomulo::Terrain::pickaxeTier(kind); tier > 0) {
+                return std::string(Tomulo::Terrain::toolTierName(tier)) + " pickaxe";
+            }
+            if (const int tier = Tomulo::Terrain::axeTier(kind); tier > 0) {
+                return std::string(Tomulo::Terrain::toolTierName(tier)) + " axe";
+            }
+            if (Tomulo::Terrain::isBucket(kind)) {
+                return Tomulo::Terrain::bucketIsIron(kind) ? "iron bucket" : "bucket";
             }
             if (Tomulo::Terrain::isTool(kind)) {
                 return Tomulo::Terrain::toolName(static_cast<int>(kind - Tomulo::Terrain::toolItem(0)));
