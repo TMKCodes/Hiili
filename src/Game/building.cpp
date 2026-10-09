@@ -971,6 +971,14 @@ namespace Tomulo {
             positions[name] = position;
             dirty = dirty || markDirty;
         }
+        Tomulo::Skills::Experience PlacedObjects::getExperience(const std::string& name) const {
+            auto found = experience.find(name);
+            return found != experience.end() ? found->second : Tomulo::Skills::Experience();
+        }
+        void PlacedObjects::setExperience(const std::string& name, const Tomulo::Skills::Experience& value) {
+            experience[name] = value;
+            dirty = true;
+        }
         Tomulo::Terrain::Inventory PlacedObjects::getChest(uint64_t uid) const {
             auto found = chests.find(uid);
             Tomulo::Terrain::Inventory contents = found != chests.end() ? found->second : Tomulo::Terrain::Inventory();
@@ -1638,6 +1646,24 @@ namespace Tomulo {
                         continue;
                     }
                     positions[name] = position;
+                } else if (keyword == "xp") {
+                    // xp <attack> <mining> <woodcutting> <fishing> <cooking> <construction> <sailing> <player name>
+                    // (Game/skills.hpp; a skill from a later version than this file's reads as 0 and stays there).
+                    Tomulo::Skills::Experience value;
+                    for (size_t i = 0; i < Tomulo::Skills::Count; i++) {
+                        in >> value.xp[i];
+                    }
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty()) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad xp line");
+                        }
+                        continue;
+                    }
+                    experience[name] = value;
                 } else if (warnings != nullptr) {
                     warnings->push_back("line " + std::to_string(lineNumber) + " skipped: unknown keyword " + keyword);
                 }
@@ -1700,6 +1726,7 @@ namespace Tomulo {
                      << "# built <piece> <wood> <count> <player name>\n"
                      << "# chest <uid> <item kind> <count>   (what a storage chest holds)\n"
                      << "# door <uid> 1   (an open door)\n"
+                     << "# xp <attack> <mining> <woodcutting> <fishing> <cooking> <construction> <sailing> <player name>\n"
                      << "item-kinds " << Tomulo::Terrain::MaterialCount << "\n"
                      << "storey " << StoreyHeight << "\n"
                      << "stair-rise " << StairRise << "\n"
@@ -1844,6 +1871,17 @@ namespace Tomulo {
                 }
                 for (const auto& entry : positions) {
                     file << "player " << entry.second.x << " " << entry.second.y << " " << entry.second.z << " " << entry.first << "\n";
+                }
+                for (const auto& entry : experience) {
+                    const Tomulo::Skills::Experience& value = entry.second;
+                    if (std::all_of(value.xp.begin(), value.xp.end(), [](uint64_t xp) { return xp == 0; })) {
+                        continue;
+                    }
+                    file << "xp";
+                    for (uint64_t xp : value.xp) {
+                        file << " " << xp;
+                    }
+                    file << " " << entry.first << "\n";
                 }
                 file.flush();
                 if (!file) {

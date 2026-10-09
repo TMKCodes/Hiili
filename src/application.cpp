@@ -1063,6 +1063,23 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Cook:
                     applyCook(event.cook);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Experience: {
+                    if (event.experience.skill < Tomulo::Skills::Count) {
+                        const size_t index = event.experience.skill;
+                        const Tomulo::Skills::Skill skill = static_cast<Tomulo::Skills::Skill>(event.experience.skill);
+                        const int before = skills.level(skill);
+                        skills.xp[index] = event.experience.xp;
+                        const int after = skills.level(skill);
+                        // The first word of a skill (right after Welcome) is only ever told its starting level,
+                        // never a level up, however high it starts.
+                        if (skillsKnown[index] && after > before) {
+                            showMessage(std::string(Tomulo::Skills::name(skill)) + " level up: " + std::to_string(after), 4.0);
+                            Tomulo::Audio::playUi(Tomulo::Sfx::Build, 0.8f);
+                        }
+                        skillsKnown[index] = true;
+                    }
+                    break;
+                }
                 case Tomulo::NetClient::WorldEvent::Type::Kills:
                     killCounts[event.kills.id] = event.kills.kills;
                     if (net != nullptr && event.kills.id == net->getPlayerId() && event.kills.victim != 0) {
@@ -2231,6 +2248,11 @@ namespace Tomulo {
         if (cameraController->keyPressed(GLFW_KEY_I) && !tradeOpen) {
             inventoryOpen = !inventoryOpen;
             craftOpen = false;
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
+        // U opens and closes the skills panel (our level and xp in every skill).
+        if (cameraController->keyPressed(GLFW_KEY_U) && !tradeOpen) {
+            skillsOpen = !skillsOpen;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
         // E works on the nearest chest, crafting table or door under the crosshair (an open door's leaf too); aiming at none of
@@ -6176,6 +6198,8 @@ namespace Tomulo {
             craftOpen = false;
         } else if (tradeOpen) {
             net->sendTrade(Net::TradeRequestMessage::Cancel, tradeState.partner);
+        } else if (skillsOpen) {
+            skillsOpen = false;
         } else {
             menuOpen = true;
             menuPage = 0;
@@ -6573,7 +6597,7 @@ namespace Tomulo {
                 bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
             }
             if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword && heldItem().kind != Tomulo::Items::Kind::Bow) {
-                bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
+                bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY   U: SKILLS";
             }
             // The inventory covers this part of the screen: its own hint is there instead.
             layoutLine(bagGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bag.str(), bagHeight);
@@ -6629,6 +6653,7 @@ namespace Tomulo {
                 }
             }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
+            updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
         {
@@ -7817,6 +7842,88 @@ namespace Tomulo {
             const std::string text = row < lines.size() ? lines[row].substr(0, Columns) : std::string();
             for (size_t column = 0; column < Columns; column++) {
                 Tomulo::GameObject* glyph = scene->findById(noticeGlyphIds[row * Columns + column]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = column < text.size() && text[column] != ' ';
+                if (!glyph->visible) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(text[column]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(topLeft + right * ((static_cast<float>(column) + 0.5f) * glyphWidth) - up * (static_cast<float>(row) * lineHeight)
+                                                     - front * 0.0005f, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
+            }
+        }
+    }
+
+    void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+        constexpr size_t Columns = 56;
+        constexpr size_t Rows = 13;
+        if (skillsPanelId == 0) {
+            Tomulo::GameObject& panel = scene->addObject("hud:skills panel", nullptr, nullptr);
+            panel.modelName = HudQuadModel;
+            panel.materialName = "textures/ui_panel.png";
+            panel.solid = false;
+            panel.visible = false;
+            bindRenderResources(panel);
+            skillsPanelId = panel.id;
+            for (size_t i = 0; i < Columns * Rows; i++) {
+                Tomulo::GameObject& glyph = scene->addObject("hud:skills glyph", nullptr, nullptr);
+                glyph.modelName = "primitive:glyph_0";
+                glyph.materialName = FontMaterial;
+                glyph.solid = false;
+                glyph.visible = false;
+                bindRenderResources(glyph);
+                skillsGlyphIds.push_back(glyph.id);
+            }
+        }
+        std::vector<std::string> lines;
+        if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
+            // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
+            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Woodcutting,
+                                                           Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Construction, Tomulo::Skills::Sailing};
+            lines.push_back("SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel()));
+            lines.push_back("");
+            for (Tomulo::Skills::Skill skill : order) {
+                const size_t index = static_cast<size_t>(skill);
+                const uint64_t xp = skills.xp[index];
+                const int level = skills.level(skill);
+                std::string name = Tomulo::Skills::name(skill);
+                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                std::ostringstream line;
+                line << std::left << std::setw(13) << name << " LEVEL " << std::setw(3) << level << " XP " << std::setw(9) << xp;
+                if (level < Tomulo::Skills::MaxLevel) {
+                    line << " NEXT " << (Tomulo::Skills::xpForLevel(level + 1) - xp);
+                } else {
+                    line << " MAX";
+                }
+                lines.push_back(line.str());
+            }
+            lines.push_back("");
+            lines.push_back("U: CLOSE");
+        }
+        const float glyphHeight = glyphWidth * (32.0f / 24.0f);
+        const float lineHeight = glyphHeight * 1.3f;
+        const glm::mat3 facing(right, up, -front);
+        if (Tomulo::GameObject* panel = scene->findById(skillsPanelId)) {
+            panel->visible = !lines.empty();
+            if (panel->visible) {
+                panel->transform = Tomulo::Transform(center + front * 0.0005f, eulerYXZ(facing),
+                                                     glm::vec3(glyphWidth * (Columns + 3), lineHeight * (Rows + 1.5f), 1.0f));
+                panel->snap();
+            }
+        }
+        const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
+        for (size_t row = 0; row < Rows; row++) {
+            const std::string text = row < lines.size() ? lines[row].substr(0, Columns) : std::string();
+            for (size_t column = 0; column < Columns; column++) {
+                Tomulo::GameObject* glyph = scene->findById(skillsGlyphIds[row * Columns + column]);
                 if (glyph == nullptr) {
                     continue;
                 }

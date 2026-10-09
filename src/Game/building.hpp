@@ -10,6 +10,7 @@
 #include "Game/appearance.hpp"
 #include "Game/notices.hpp"
 #include "Game/sculpt.hpp"
+#include "Game/skills.hpp"
 #include "Scene/scene.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -336,6 +337,10 @@ namespace Tomulo {
                 // with the next save anyway.
                 bool getPlayerPosition(const std::string& name, glm::vec3& position) const;
                 void setPlayerPosition(const std::string& name, const glm::vec3& position, bool markDirty = false);
+                // What each player has earned in every skill (Game/skills.hpp, by name, saved in the world file). A
+                // player not seen before has none of it (Skills::Experience's default: 0 xp everywhere).
+                Tomulo::Skills::Experience getExperience(const std::string& name) const;
+                void setExperience(const std::string& name, const Tomulo::Skills::Experience& experience);
                 bool isDirty() const;
                 void clearDirty();
             private:
@@ -359,6 +364,7 @@ namespace Tomulo {
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;
+                std::map<std::string, Tomulo::Skills::Experience> experience;
         };
 
         struct RayHit {

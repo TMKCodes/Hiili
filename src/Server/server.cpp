@@ -18,6 +18,7 @@
 #include "Game/combat.hpp"
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
+#include "Game/skills.hpp"
 #include "Wallet/hash.hpp"
 
 #include <algorithm>
@@ -514,6 +515,7 @@ namespace {
                     }
                 }
                 sendInventory(player);
+                sendExperience(player);
                 if (player.health < 1.0f) {
                     sendVitals(player, 0);
                     player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
@@ -983,6 +985,7 @@ namespace {
         player.peer = peer;
         player.bot = bot;
         player.inventory = bot ? Terrain::Inventory() : world.getInventory(name);
+        player.experience = bot ? Skills::Experience() : world.getExperience(name);
         if (auto hurt = leftHealth.find(name); !bot && hurt != leftHealth.end()) {
             player.health = std::clamp(hurt->second, 0.01f, 1.0f);
         }
@@ -1160,6 +1163,13 @@ namespace {
                         colliders = Tomulo::World::collectColliders(scene);
                     } else {
                         Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain);
+                        // Sailing xp: once a second while actually under way (the oars moving it, not just sitting in it).
+                        constexpr uint8_t Rowing = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right;
+                        const double now = steadySeconds();
+                        if ((input.buttons & Rowing) != 0 && now - player.lastSailXp >= 1.0) {
+                            player.lastSailXp = now;
+                            grantXp(player, Skills::Sailing, Skills::SailingXpPerSecond);
+                        }
                     }
                 } else {
                     if (player.seat != 0 && (fresh & GetUp) != 0) {
@@ -1364,12 +1374,20 @@ namespace {
             verb = dump ? "dumped" : "placed";
         }
         uint32_t moved = 0;
+        double miningXp = 0.0;
         for (int m = 1; m < Terrain::MaterialCount; m++) {
             player.inventory.units[m] = static_cast<uint32_t>(static_cast<int64_t>(player.inventory.units[m]) + edit.units[m]);
             moved += static_cast<uint32_t>(std::abs(edit.units[m]));
+            // Mining xp: ore and rock gained by digging with the pickaxe (not soil, clay, sand or gravel).
+            if (request.action == Net::TerrainRequestMessage::Dig && tool == Terrain::Tool::Pickaxe && edit.units[m] > 0) {
+                miningXp += static_cast<double>(edit.units[m]) * Skills::miningXpPerUnit(static_cast<Terrain::Material>(m));
+            }
         }
         terrainDirty = true;
         world.setInventory(player.name, player.inventory);
+        if (miningXp > 0.0) {
+            grantXp(player, Skills::Mining, miningXp);
+        }
         size_t bytes = broadcastTerrainEdit(edit, request.requestId, player.id);
         fellTrees(edit);
         reclaimLooseTorches();
@@ -1657,9 +1675,11 @@ namespace {
         }
         player.lastStrike = now;
         const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
-        if (flock.hit(*chicken, Net::weaponDamage(weapon), {player.id, self->transform.position})) {
+        const float damage = Net::weaponDamage(weapon);
+        if (flock.hit(*chicken, damage, {player.id, self->transform.position})) {
             std::cout << "[server] " << player.name << " killed a " << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
         }
+        grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
     }
     void Server::handleLoot(Player& player, const Net::LootRequestMessage& request) {
         Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
@@ -1707,7 +1727,9 @@ namespace {
         }
         player.lastStrike = now;
         const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon));
-        strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage);
+        if (strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage)) {
+            grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+        }
     }
 
     float Server::shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::vec3& from, bool arrow) {
@@ -1974,12 +1996,18 @@ namespace {
                 auto target = players.find(victim);
                 Tomulo::GameObject* body = scene.findById(victim);
                 if (target != players.end() && body != nullptr && shooter != players.end() && !arrow.peaceful) {
-                    strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, true);
+                    if (strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, true)) {
+                        grantXp(shooter->second, Skills::Ranged, arrow.damage * Skills::RangedXpPerDamage);
+                    }
                     std::cout << "[server] " << shooter->second.name << "'s arrow hit " << target->second.name << std::endl;
                 }
             } else if (Tomulo::Chickens::Chicken* animal = flock.find(victim)) {
-                if (flock.hit(*animal, arrow.damage, {arrow.shooter, cameFrom}, true) && shooter != players.end()) {
-                    std::cout << "[server] " << shooter->second.name << " shot an animal" << std::endl;
+                const bool killed = flock.hit(*animal, arrow.damage, {arrow.shooter, cameFrom}, true);
+                if (shooter != players.end()) {
+                    grantXp(shooter->second, Skills::Ranged, arrow.damage * Skills::RangedXpPerDamage);
+                    if (killed) {
+                        std::cout << "[server] " << shooter->second.name << " shot an animal" << std::endl;
+                    }
                 }
             }
             broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Struck)), Net::ReliableChannel, true);
@@ -2040,7 +2068,10 @@ namespace {
                     continue;
                 }
                 if (all) {
-                    hits += strikePlayer(player, from, entry.second, *body, damage, Combat::skillThrow(skill)) ? 1 : 0;
+                    if (strikePlayer(player, from, entry.second, *body, damage, Combat::skillThrow(skill))) {
+                        hits++;
+                        grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+                    }
                 } else if (distance < nearest) {
                     nearest = distance;
                     nearestPlayer = &entry.second;
@@ -2058,6 +2089,7 @@ namespace {
                 if (all) {
                     flock.hit(*found, damage, {player.id, from});
                     hits++;
+                    grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
                 } else if (distance < nearest) {
                     nearest = distance;
                     nearestPlayer = nullptr;
@@ -2065,10 +2097,14 @@ namespace {
                 }
             }
             if (nearestPlayer != nullptr) {
-                hits += strikePlayer(player, from, *nearestPlayer, *nearestBody, damage, Combat::skillThrow(skill)) ? 1 : 0;
+                if (strikePlayer(player, from, *nearestPlayer, *nearestBody, damage, Combat::skillThrow(skill))) {
+                    hits++;
+                    grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+                }
             } else if (nearestAnimal != nullptr) {
                 flock.hit(*nearestAnimal, damage, {player.id, from});
                 hits++;
+                grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
             }
         }
         std::cout << "[server] " << player.name << " used " << Combat::skillName(skill) << " (" << hits << " hit)" << std::endl;
@@ -2092,6 +2128,36 @@ namespace {
         Net::InventoryMessage message;
         message.inventory = player.inventory;
         send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+    }
+    void Server::sendExperience(const Player& player) {
+        if (player.peer == nullptr) {
+            return;
+        }
+        for (size_t i = 0; i < Skills::Count; i++) {
+            Net::ExperienceMessage message;
+            message.skill = static_cast<uint8_t>(i);
+            message.xp = static_cast<uint32_t>(player.experience.xp[i]);
+            send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+        }
+    }
+    void Server::grantXp(Player& player, Skills::Skill skill, double amount) {
+        int newLevel = 0;
+        const bool leveled = Skills::add(player.experience, skill, amount, newLevel);
+        world.setExperience(player.name, player.experience);
+        if (player.peer == nullptr) {
+            return;
+        }
+        Net::ExperienceMessage message;
+        message.skill = static_cast<uint8_t>(skill);
+        message.xp = static_cast<uint32_t>(player.experience.xp[static_cast<size_t>(skill)]);
+        send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+        if (leveled) {
+            std::cout << "[server] " << player.name << " reached " << Skills::name(skill) << " level " << newLevel << std::endl;
+            Net::ChatMessage chat;
+            chat.name = "Skills";
+            chat.text = "Congratulations, you've just advanced to level " + std::to_string(newLevel) + " " + Skills::name(skill) + "!";
+            send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+        }
     }
 
     Server::Trade* Server::findTrade(uint32_t playerId) {
@@ -2483,6 +2549,12 @@ namespace {
             }
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
+        }
+        if (pieceItem != 0) {
+            // Construction xp: a built wood piece (a wall, a door, furniture, ...) went into the world.
+            const Building::Asset* asset = Building::findAsset(request.asset);
+            const float volume = asset != nullptr ? asset->size.x * asset->size.y * asset->size.z : 0.0f;
+            grantXp(player, Skills::Construction, Skills::constructionXpFor(volume));
         }
         std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
                   << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
@@ -3174,6 +3246,7 @@ namespace {
         }
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
+        grantXp(player, Skills::Cooking, Skills::cookingXpFor(Cooking::healthOf(Cooking::cookedOf(Terrain::lootOf(player.cookKind)))));
         std::cout << "[server] " << player.name << " cooked " << Crafting::kindName(player.cookKind) << std::endl;
         endCooking(player, Net::CookMessage::Done);
     }
@@ -3270,6 +3343,7 @@ namespace {
                 player.inventory.loot[static_cast<size_t>(Terrain::FirstFishLoot + player.fishKind)] += 1;
                 world.setInventory(player.name, player.inventory);
                 sendInventory(player);
+                grantXp(player, Skills::Fishing, Skills::fishingXpFor(static_cast<int>(Fishing::rarityOf(player.fishKind))));
                 reply.action = Net::FishMessage::Caught;
                 reply.kind = static_cast<uint8_t>(player.fishKind);
                 std::cout << "[server] " << player.name << " caught a " << Terrain::lootName(Terrain::FirstFishLoot + player.fishKind) << " ("
@@ -3714,9 +3788,11 @@ namespace {
         // (Wood that does not fit in the inventory is lost.)
         // Each species gives its own wood.
         const Terrain::ItemKind woodKind = Terrain::woodItem(tree.kind);
-        player.inventory.woods[tree.kind] += std::min(last ? total - share * static_cast<uint32_t>(needed - 1) : share, player.inventory.roomFor(woodKind));
+        const uint32_t gained = last ? total - share * static_cast<uint32_t>(needed - 1) : share;
+        player.inventory.woods[tree.kind] += std::min(gained, player.inventory.roomFor(woodKind));
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
+        grantXp(player, Skills::Woodcutting, static_cast<double>(gained) * Skills::WoodcuttingXpPerPiece);
         if (last) {
             chopHits.erase(key);
             terrain.fellTree(key);

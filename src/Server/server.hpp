@@ -209,6 +209,10 @@ namespace Tomulo {
                 double hookedAt = 0.0;
                 // An admin (kicks, bans, teleports): the account is flagged admin in the accounts file.
                 bool admin = false;
+                // Experience in every skill (Game/skills.hpp), loaded with the rest of the player's saved state.
+                Tomulo::Skills::Experience experience;
+                // Steady clock seconds Sailing xp was last granted (it comes once a second while actually rowing).
+                double lastSailXp = -1.0e9;
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
@@ -264,6 +268,11 @@ namespace Tomulo {
             size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId);
             void sendTerrainSync(_ENetPeer* peer);
             void sendInventory(const Player& player);
+            // Sends a player's experience in every skill (right after Welcome: the client starts at 0 in each until told).
+            void sendExperience(const Player& player);
+            // Adds xp to a skill (Game/skills.hpp), saves it, tells the player its new total, and on a level up tells
+            // them so (a line from "Skills", like a level-up banner).
+            void grantXp(Player& player, Tomulo::Skills::Skill skill, double amount);
             // Trading: two players put items from their bags into offers and both confirm; the server then moves
             // everything at once, after checking both bags again (nothing is locked, so nothing can be offered twice).
             struct Trade {

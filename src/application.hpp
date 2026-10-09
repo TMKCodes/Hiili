@@ -6,6 +6,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 #include <string>
+#include <array>
 #include <chrono>
 #include <algorithm>
 #include <deque>
@@ -20,6 +21,7 @@
 #include "Game/building.hpp"
 #include "Game/items.hpp"
 #include "Game/crafting.hpp"
+#include "Game/skills.hpp"
 #include "Net/netclient.hpp"
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
@@ -216,6 +218,11 @@ namespace Tomulo {
             std::deque<PendingTerrainEdit> pendingTerrain;
             // Material we carry: the server's numbers (pending digs are added on top for the display).
             Tomulo::Terrain::Inventory inventory;
+            // Our experience in every skill (Game/skills.hpp), as the server last told us (right after Welcome, and
+            // again whenever one changes). skillsKnown: whether we have heard that skill's starting xp yet (so the
+            // first word of it, on joining, never shows as a level up).
+            Tomulo::Skills::Experience skills;
+            std::array<bool, Tomulo::Skills::Count> skillsKnown{};
             // glfwGetTime() when a held shovel or pickaxe digs again; a click during the wait is
             // kept and done then.
             double toolReadyTime = 0.0;
@@ -562,6 +569,12 @@ namespace Tomulo {
             // The kind of the selected hotbar stack when it can pay for a notice, 0 otherwise.
             Tomulo::Terrain::ItemKind noticePayKind() const;
             void updateNoticeBoard(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // U opens and closes the skills panel: our level and xp in every skill (Game/skills.hpp), drawn as a panel
+            // of text over the middle of the view, like a notice board's (updateSkillsPanel).
+            bool skillsOpen = false;
+            uint32_t skillsPanelId = 0;
+            std::vector<uint32_t> skillsGlyphIds;
+            void updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
             void applyTradeState(const Net::TradeStateMessage& state);
             struct InventorySlotObjects {
                 uint32_t frameId = 0;

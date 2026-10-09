@@ -1009,6 +1009,19 @@ namespace Tomulo {
             message.kind = r.u16();
             return finish(r);
         }
+        std::vector<uint8_t> encode(const ExperienceMessage& message) {
+            Writer w = begin(MessageType::Experience);
+            w.u8(message.skill);
+            w.u32(message.xp);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, ExperienceMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Experience)) return false;
+            message.skill = r.u8();
+            message.xp = r.u32();
+            return finish(r) && message.skill < Tomulo::Skills::Count && message.xp <= Tomulo::Skills::MaxXp;
+        }
         bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Seat)) return false;

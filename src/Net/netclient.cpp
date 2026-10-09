@@ -429,6 +429,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Experience: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.experience)) {
+                    event.type = WorldEvent::Type::Experience;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Notices: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.notices)) {

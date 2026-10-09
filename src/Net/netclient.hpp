@@ -48,7 +48,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook };
+                                  Cook, Experience };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -73,6 +73,9 @@ namespace Tomulo {
                 Net::ArrowMessage arrow;
                 // Someone's piece of meat on a campfire: cooking, done or taken off.
                 Net::CookMessage cook;
+                // One of our skills' total xp (Game/skills.hpp), sent for every skill after Welcome and again
+                // whenever one changes.
+                Net::ExperienceMessage experience;
                 // Cells of a sculpting table's block (whole, or what changed).
                 Net::SculptMessage sculpt;
                 // A sculpture's behaviours, and whether it is lit or spinning.
