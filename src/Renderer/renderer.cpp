@@ -251,6 +251,15 @@ namespace Tomulo {
         renderScale = scale;
         createSceneTargets();
     }
+    bool Renderer::getFullscreen() const {
+        return window->isFullscreen();
+    }
+    void Renderer::getResolution(int& width, int& height) const {
+        window->getSize(width, height);
+    }
+    void Renderer::setDisplayMode(bool fullscreen, int width, int height) {
+        window->setFullscreen(fullscreen, width, height);
+    }
     GLFWwindow* Renderer::getWindow() {
         return window->get();
     }

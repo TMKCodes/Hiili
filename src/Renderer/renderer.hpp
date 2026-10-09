@@ -69,6 +69,14 @@ namespace Tomulo {
             // at once rather than cutting what's drawn.
             float getRenderScale() const;
             void setRenderScale(float scale);
+            // Fullscreen (on the primary monitor) or windowed, and the window's current size. Both go
+            // through the window, which triggers the same framebufferResized path a drag-resize would, so
+            // the swap chain (and the scaled scene target on it) pick up the new size on their own.
+            bool getFullscreen() const;
+            void getResolution(int& width, int& height) const;
+            // 0x0 picks the monitor's current desktop resolution (fullscreen) or keeps the window's last
+            // windowed size (windowed); also used to change the resolution while already in that mode.
+            void setDisplayMode(bool fullscreen, int width, int height);
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;

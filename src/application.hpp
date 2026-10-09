@@ -413,8 +413,15 @@ namespace Tomulo {
             // Esc opens and closes it (and closes the inventory first, or steps back a page).
             void handleMenuKeys();
             void updateMenu();
-            // Graphics options (menu page 9): render distance and vsync. Click a setting to cycle it.
+            // Graphics (menu page 9) and display (page 10) options. Click a setting to cycle it; every
+            // click re-saves terraforge-options.txt.
             void updateOptionsMenu();
+            // Applied as soon as the objects they need exist: loadOptions (called right after the renderer
+            // is constructed) sets everything renderer-owned directly, but the terrain view doesn't exist
+            // yet, so render distance waits here for createScene to apply it once it does.
+            void loadOptions();
+            void saveOptions();
+            int pendingRenderDistanceChunks = -1;
             // The player's own Hoosat wallet. Keys stay in this process.
             HtnWallet htnWallet;
             int walletField = 0;

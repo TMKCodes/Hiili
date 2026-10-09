@@ -288,6 +288,9 @@ namespace Tomulo {
         try {
             baseTitle = "TerraForge";
             renderer = new Tomulo::Renderer(800, 600, baseTitle, false);
+            // Render distance can't apply yet (createScene hasn't made the terrain view); everything
+            // else the options menu controls lives on the renderer, already built above.
+            loadOptions();
             if (!Tomulo::Audio::start()) {
                 std::cout << "No audio device: the game will be silent." << std::endl;
             }
@@ -399,6 +402,9 @@ namespace Tomulo {
         });
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
+        if (pendingRenderDistanceChunks > 0) {
+            terrainView->setViewChunks(pendingRenderDistanceChunks);
+        }
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
@@ -6333,6 +6339,12 @@ namespace Tomulo {
         constexpr float RenderScaleLevels[] = {0.5f, 0.6f, 0.75f, 0.9f, 1.0f};
         constexpr const char* RenderScaleNames[] = {"50%", "60%", "75%", "90%", "100%"};
         constexpr int RenderScaleLevelCount = 5;
+        // Resolution presets: window size (windowed) or the fullscreen video mode to switch to. 0x0 is
+        // the primary monitor's current desktop resolution.
+        constexpr int ResolutionWidths[] = {1280, 1600, 1920, 2560, 0};
+        constexpr int ResolutionHeights[] = {720, 900, 1080, 1440, 0};
+        constexpr const char* ResolutionNames[] = {"1280X720", "1600X900", "1920X1080", "2560X1440", "NATIVE"};
+        constexpr int ResolutionLevelCount = 5;
     }
 
     void Application::createMenu() {
@@ -6391,6 +6403,8 @@ namespace Tomulo {
                 menuPage = 7;
             } else if (menuPage == 9) {
                 menuPage = 0;
+            } else if (menuPage == 10) {
+                menuPage = 9;
             } else if (menuPage == 6 || menuPage == 1 || menuPage == 2) {
                 if (menuPage == 2) wipeWalletEntry();
                 menuPage = menuPage == 1 || menuPage == 2 ? 0 : 2;
@@ -6426,7 +6440,7 @@ namespace Tomulo {
             }
             return;
         }
-        if (menuPage == 9) {
+        if (menuPage == 9 || menuPage == 10) {
             updateOptionsMenu();
             return;
         }
@@ -6704,114 +6718,200 @@ namespace Tomulo {
             }
         };
 
-        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.85f, -0.02f);
-        label(0.0f, 0.62f, 0.08f, "OPTIONS", true);
+        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.3f, -0.02f);
+        label(0.0f, 0.56f, 0.08f, menuPage == 9 ? "GRAPHICS" : "DISPLAY", true);
 
         const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = 0.088f, rowStep = 0.125f;
-        float rowY = 0.42f;
+        float rowY = 0.36f;
         auto row = [&](const char* name) {
             label(rowX, rowY, 0.036f, name, false);
         };
 
-        int renderScaleLevel = RenderScaleLevelCount - 1;
-        for (int i = 0; i < RenderScaleLevelCount; i++) {
-            if (std::fabs(RenderScaleLevels[i] - renderer->getRenderScale()) < 0.005f) {
-                renderScaleLevel = i;
-                break;
+        if (menuPage == 9) {
+            int renderScaleLevel = RenderScaleLevelCount - 1;
+            for (int i = 0; i < RenderScaleLevelCount; i++) {
+                if (std::fabs(RenderScaleLevels[i] - renderer->getRenderScale()) < 0.005f) {
+                    renderScaleLevel = i;
+                    break;
+                }
             }
-        }
-        row("RENDER SCALE");
-        if (button(valueX, rowY, valueW, rowH, RenderScaleNames[renderScaleLevel], 0.045f)) {
-            renderScaleLevel = (renderScaleLevel + 1) % RenderScaleLevelCount;
-            renderer->setRenderScale(RenderScaleLevels[renderScaleLevel]);
-        }
-        rowY -= rowStep;
-
-        int renderDistanceLevel = 2;
-        for (int i = 0; i < RenderDistanceLevelCount; i++) {
-            if (RenderDistanceLevels[i] == terrainView->getViewChunks()) {
-                renderDistanceLevel = i;
-                break;
+            row("RENDER SCALE");
+            if (button(valueX, rowY, valueW, rowH, RenderScaleNames[renderScaleLevel], 0.045f)) {
+                renderScaleLevel = (renderScaleLevel + 1) % RenderScaleLevelCount;
+                renderer->setRenderScale(RenderScaleLevels[renderScaleLevel]);
             }
-        }
-        row("RENDER DISTANCE");
-        if (button(valueX, rowY, valueW, rowH, RenderDistanceNames[renderDistanceLevel], 0.045f)) {
-            renderDistanceLevel = (renderDistanceLevel + 1) % RenderDistanceLevelCount;
-            terrainView->setViewChunks(RenderDistanceLevels[renderDistanceLevel]);
-        }
-        rowY -= rowStep;
+            rowY -= rowStep;
 
-        row("SHADOWS");
-        if (button(valueX, rowY, valueW, rowH, renderer->getShadowsEnabled() ? "ON" : "OFF", 0.045f)) {
-            renderer->setShadowsEnabled(!renderer->getShadowsEnabled());
-        }
-        rowY -= rowStep;
-
-        int shadowQualityLevel = 2;
-        for (int i = 0; i < ShadowQualityLevelCount; i++) {
-            if (ShadowQualityLevels[i] == renderer->getShadowSize()) {
-                shadowQualityLevel = i;
-                break;
+            int renderDistanceLevel = 2;
+            for (int i = 0; i < RenderDistanceLevelCount; i++) {
+                if (RenderDistanceLevels[i] == terrainView->getViewChunks()) {
+                    renderDistanceLevel = i;
+                    break;
+                }
             }
-        }
-        row("SHADOW QUALITY");
-        if (button(valueX, rowY, valueW, rowH, ShadowQualityNames[shadowQualityLevel], 0.045f)) {
-            shadowQualityLevel = (shadowQualityLevel + 1) % ShadowQualityLevelCount;
-            renderer->setShadowSize(ShadowQualityLevels[shadowQualityLevel]);
-        }
-        rowY -= rowStep;
-
-        int shadowDistanceLevel = 1;
-        for (int i = 0; i < ShadowDistanceLevelCount; i++) {
-            if (std::fabs(ShadowDistanceLevels[i] - renderer->getShadowDistance()) < 0.5f) {
-                shadowDistanceLevel = i;
-                break;
+            row("RENDER DISTANCE");
+            if (button(valueX, rowY, valueW, rowH, RenderDistanceNames[renderDistanceLevel], 0.045f)) {
+                renderDistanceLevel = (renderDistanceLevel + 1) % RenderDistanceLevelCount;
+                terrainView->setViewChunks(RenderDistanceLevels[renderDistanceLevel]);
             }
-        }
-        row("SHADOW DISTANCE");
-        if (button(valueX, rowY, valueW, rowH, ShadowDistanceNames[shadowDistanceLevel], 0.045f)) {
-            shadowDistanceLevel = (shadowDistanceLevel + 1) % ShadowDistanceLevelCount;
-            renderer->setShadowDistance(ShadowDistanceLevels[shadowDistanceLevel]);
-        }
-        rowY -= rowStep;
+            rowY -= rowStep;
 
-        int fovLevel = 1;
-        for (int i = 0; i < FovLevelCount; i++) {
-            if (std::fabs(FovLevels[i] - baseFov) < 0.5f) {
-                fovLevel = i;
-                break;
+            row("SHADOWS");
+            if (button(valueX, rowY, valueW, rowH, renderer->getShadowsEnabled() ? "ON" : "OFF", 0.045f)) {
+                renderer->setShadowsEnabled(!renderer->getShadowsEnabled());
             }
-        }
-        row("FIELD OF VIEW");
-        if (button(valueX, rowY, valueW, rowH, FovNames[fovLevel], 0.045f)) {
-            fovLevel = (fovLevel + 1) % FovLevelCount;
-            baseFov = FovLevels[fovLevel];
-        }
-        rowY -= rowStep;
+            rowY -= rowStep;
 
-        row("SHOW FPS");
-        if (button(valueX, rowY, valueW, rowH, showFps ? "ON" : "OFF", 0.045f)) {
-            showFps = !showFps;
-        }
-        rowY -= rowStep;
+            int shadowQualityLevel = 2;
+            for (int i = 0; i < ShadowQualityLevelCount; i++) {
+                if (ShadowQualityLevels[i] == renderer->getShadowSize()) {
+                    shadowQualityLevel = i;
+                    break;
+                }
+            }
+            row("SHADOW QUALITY");
+            if (button(valueX, rowY, valueW, rowH, ShadowQualityNames[shadowQualityLevel], 0.045f)) {
+                shadowQualityLevel = (shadowQualityLevel + 1) % ShadowQualityLevelCount;
+                renderer->setShadowSize(ShadowQualityLevels[shadowQualityLevel]);
+            }
+            rowY -= rowStep;
 
-        row("VSYNC");
-        if (button(valueX, rowY, valueW, rowH, renderer->getVsync() ? "ON" : "OFF", 0.045f)) {
-            renderer->setVsync(!renderer->getVsync());
-        }
-        rowY -= rowStep;
+            int shadowDistanceLevel = 1;
+            for (int i = 0; i < ShadowDistanceLevelCount; i++) {
+                if (std::fabs(ShadowDistanceLevels[i] - renderer->getShadowDistance()) < 0.5f) {
+                    shadowDistanceLevel = i;
+                    break;
+                }
+            }
+            row("SHADOW DISTANCE");
+            if (button(valueX, rowY, valueW, rowH, ShadowDistanceNames[shadowDistanceLevel], 0.045f)) {
+                shadowDistanceLevel = (shadowDistanceLevel + 1) % ShadowDistanceLevelCount;
+                renderer->setShadowDistance(ShadowDistanceLevels[shadowDistanceLevel]);
+            }
+            rowY -= rowStep;
 
-        if (button(0.0f, rowY - 0.03f, 0.4f, 0.1f, "BACK", 0.05f)) {
-            menuPage = 0;
+            if (button(-0.21f, rowY - 0.03f, 0.36f, 0.1f, "BACK", 0.045f)) {
+                menuPage = 0;
+            }
+            if (button(0.21f, rowY - 0.03f, 0.36f, 0.1f, "DISPLAY", 0.045f)) {
+                menuPage = 10;
+            }
+            label(0.0f, rowY - 0.18f, 0.026f, "LOWER THESE IF THE GAME RUNS SLOWLY", true);
+            label(0.0f, rowY - 0.24f, 0.026f, "ESC: BACK", true);
+        } else {
+            bool fullscreen = renderer->getFullscreen();
+            int resWidth = 0, resHeight = 0;
+            renderer->getResolution(resWidth, resHeight);
+            int resolutionLevel = ResolutionLevelCount - 1;
+            for (int i = 0; i < ResolutionLevelCount; i++) {
+                if (ResolutionWidths[i] == resWidth && ResolutionHeights[i] == resHeight) {
+                    resolutionLevel = i;
+                    break;
+                }
+            }
+
+            row("FULLSCREEN");
+            if (button(valueX, rowY, valueW, rowH, fullscreen ? "ON" : "OFF", 0.045f)) {
+                fullscreen = !fullscreen;
+                renderer->setDisplayMode(fullscreen, ResolutionWidths[resolutionLevel], ResolutionHeights[resolutionLevel]);
+            }
+            rowY -= rowStep;
+
+            row("RESOLUTION");
+            if (button(valueX, rowY, valueW, rowH, ResolutionNames[resolutionLevel], 0.045f)) {
+                resolutionLevel = (resolutionLevel + 1) % ResolutionLevelCount;
+                renderer->setDisplayMode(fullscreen, ResolutionWidths[resolutionLevel], ResolutionHeights[resolutionLevel]);
+            }
+            rowY -= rowStep;
+
+            row("VSYNC");
+            if (button(valueX, rowY, valueW, rowH, renderer->getVsync() ? "ON" : "OFF", 0.045f)) {
+                renderer->setVsync(!renderer->getVsync());
+            }
+            rowY -= rowStep;
+
+            int fovLevel = 1;
+            for (int i = 0; i < FovLevelCount; i++) {
+                if (std::fabs(FovLevels[i] - baseFov) < 0.5f) {
+                    fovLevel = i;
+                    break;
+                }
+            }
+            row("FIELD OF VIEW");
+            if (button(valueX, rowY, valueW, rowH, FovNames[fovLevel], 0.045f)) {
+                fovLevel = (fovLevel + 1) % FovLevelCount;
+                baseFov = FovLevels[fovLevel];
+            }
+            rowY -= rowStep;
+
+            row("SHOW FPS");
+            if (button(valueX, rowY, valueW, rowH, showFps ? "ON" : "OFF", 0.045f)) {
+                showFps = !showFps;
+            }
+            rowY -= rowStep;
+
+            if (button(0.0f, rowY - 0.03f, 0.4f, 0.1f, "BACK", 0.05f)) {
+                menuPage = 9;
+            }
+            label(0.0f, rowY - 0.18f, 0.026f, "A FULLSCREEN OR RESOLUTION CHANGE TAKES A MOMENT", true);
+            label(0.0f, rowY - 0.24f, 0.026f, "ESC: BACK", true);
         }
-        label(0.0f, rowY - 0.18f, 0.026f, "LOWER THESE IF THE GAME RUNS SLOWLY", true);
-        label(0.0f, rowY - 0.24f, 0.026f, "ESC: BACK", true);
 
         if (clicked) {
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+            // Any click on this page may have changed a setting (cheap to re-save even when it didn't,
+            // e.g. a click on BACK or DISPLAY): keeps terraforge-options.txt current without a save button.
+            saveOptions();
         }
         for (size_t i = quads; i < menuQuadIds.size(); i++) show(menuQuadIds[i], false);
         for (size_t i = glyphs; i < menuGlyphIds.size(); i++) show(menuGlyphIds[i], false);
+    }
+
+    namespace {
+        const char* OptionsFile = "terraforge-options.txt";
+    }
+
+    void Application::loadOptions() {
+        std::ifstream file(OptionsFile);
+        if (!file.is_open()) {
+            return;
+        }
+        bool fullscreen = renderer->getFullscreen();
+        int resWidth = 0, resHeight = 0;
+        renderer->getResolution(resWidth, resHeight);
+        std::string key;
+        double value;
+        while (file >> key >> value) {
+            if (key == "renderScale") renderer->setRenderScale(static_cast<float>(value));
+            else if (key == "renderDistance") pendingRenderDistanceChunks = static_cast<int>(value);
+            else if (key == "shadows") renderer->setShadowsEnabled(value != 0.0);
+            else if (key == "shadowQuality") renderer->setShadowSize(static_cast<uint32_t>(value));
+            else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
+            else if (key == "fov") baseFov = static_cast<float>(value);
+            else if (key == "showFps") showFps = value != 0.0;
+            else if (key == "vsync") renderer->setVsync(value != 0.0);
+            else if (key == "fullscreen") fullscreen = value != 0.0;
+            else if (key == "resWidth") resWidth = static_cast<int>(value);
+            else if (key == "resHeight") resHeight = static_cast<int>(value);
+        }
+        renderer->setDisplayMode(fullscreen, resWidth, resHeight);
+    }
+
+    void Application::saveOptions() {
+        int resWidth = 0, resHeight = 0;
+        renderer->getResolution(resWidth, resHeight);
+        std::ofstream file(OptionsFile, std::ios::trunc);
+        file << "renderScale " << renderer->getRenderScale() << "\n"
+             << "renderDistance " << (terrainView != nullptr ? terrainView->getViewChunks() : pendingRenderDistanceChunks) << "\n"
+             << "shadows " << (renderer->getShadowsEnabled() ? 1 : 0) << "\n"
+             << "shadowQuality " << renderer->getShadowSize() << "\n"
+             << "shadowDistance " << renderer->getShadowDistance() << "\n"
+             << "fov " << baseFov << "\n"
+             << "showFps " << (showFps ? 1 : 0) << "\n"
+             << "vsync " << (renderer->getVsync() ? 1 : 0) << "\n"
+             << "fullscreen " << (renderer->getFullscreen() ? 1 : 0) << "\n"
+             << "resWidth " << resWidth << "\n"
+             << "resHeight " << resHeight << "\n";
     }
 
     void Application::createHud() {
