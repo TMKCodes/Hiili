@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <unordered_set>
 #include <array>
+#include <queue>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -2481,11 +2482,158 @@ namespace Tomulo {
             }
             return -1;
         }
+        bool Field::grounded(int x, int y, int z, std::vector<VoxelIndex>* piece) {
+            const VoxelIndex start = index(x, y, z);
+            if (auto cached = groundedCache.find(start); cached != groundedCache.end()) {
+                return cached->second;
+            }
+            // Untouched chunks are generated ground (dug-out caves there are generated too); the bottom row is bedrock.
+            auto anchor = [&](int ax, int ay, int az) {
+                return ay <= 1 || chunkPtr(chunkOf(ax, ay, az)) == nullptr;
+            };
+            if (anchor(x, y, z)) {
+                return true;
+            }
+            if (groundSearchLeft == 0) {
+                // Out of search for this pass: look again next time rather than guess.
+                markColumn(x, z);
+                return true;
+            }
+            // Best first, lowest voxel first: under ordinary ground this goes nearly straight down to an anchor.
+            using Node = std::pair<int, VoxelIndex>;
+            std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+            std::unordered_set<VoxelIndex> seen;
+            std::vector<VoxelIndex> component;
+            open.push({y, start});
+            seen.insert(start);
+            bool found = false;
+            bool cutOff = false;
+            while (!open.empty() && !found) {
+                if (component.size() >= GroundSearchLimit || groundSearchLeft == 0) {
+                    cutOff = true;
+                    break;
+                }
+                const VoxelIndex current = open.top().second;
+                open.pop();
+                component.push_back(current);
+                groundSearchLeft--;
+                int cx, cy, cz;
+                coords(current, cx, cy, cz);
+                for (int dz = -1; dz <= 1 && !found; dz++) {
+                    for (int dy = -1; dy <= 1 && !found; dy++) {
+                        for (int dx = -1; dx <= 1 && !found; dx++) {
+                            if (dx == 0 && dy == 0 && dz == 0) {
+                                continue;
+                            }
+                            const int nx = cx + dx, ny = cy + dy, nz = cz + dz;
+                            if (!inside(nx, ny, nz)) {
+                                continue;
+                            }
+                            const VoxelIndex n = index(nx, ny, nz);
+                            if (seen.count(n) != 0) {
+                                continue;
+                            }
+                            seen.insert(n);
+                            // Resting on a placed object holds it; one beside it (a torch on a wall) does not.
+                            if (dy < 0 && voxelBlocked(n)) {
+                                found = true;
+                                break;
+                            }
+                            // Only what is full enough to be seen holds anything: a near-empty sliver does not.
+                            const Voxel v = read(nx, ny, nz);
+                            if (v.fill < FullFill / 2 || v.material == Water) {
+                                continue;
+                            }
+                            if (auto cached = groundedCache.find(n); cached != groundedCache.end()) {
+                                // Joined to a voxel already known: held if it is, else part of the same loose piece.
+                                found = cached->second;
+                                continue;
+                            }
+                            if (anchor(nx, ny, nz)) {
+                                found = true;
+                                break;
+                            }
+                            open.push({ny, n});
+                        }
+                    }
+                }
+            }
+            if (cutOff && groundSearchLeft == 0 && !found) {
+                // The pass ran out, not the structure: nothing is decided, look again next pass.
+                markColumn(x, z);
+                return true;
+            }
+            // Too big to settle within GroundSearchLimit counts as held.
+            const bool held = found || cutOff;
+            for (VoxelIndex v : component) {
+                groundedCache[v] = held;
+            }
+            if (!held && piece != nullptr) {
+                *piece = std::move(component);
+            }
+            return held;
+        }
+        bool Field::dropPiece(const std::vector<VoxelIndex>& piece, Edit& edit) {
+            if (piece.empty()) {
+                return false;
+            }
+            const std::unordered_set<VoxelIndex> inPiece(piece.begin(), piece.end());
+            std::vector<std::pair<int, VoxelIndex>> lowestFirst;
+            lowestFirst.reserve(piece.size());
+            for (VoxelIndex v : piece) {
+                int vx, vy, vz;
+                coords(v, vx, vy, vz);
+                if (vy <= 1) {
+                    return false;
+                }
+                const VoxelIndex b = index(vx, vy - 1, vz);
+                if (inPiece.count(b) == 0 && (readIndex(b).fill > 0 || voxelBlocked(b))) {
+                    return false;
+                }
+                lowestFirst.push_back({vy, v});
+            }
+            std::sort(lowestFirst.begin(), lowestFirst.end());
+            std::vector<VoxelIndex> now;
+            now.reserve(piece.size());
+            for (const auto& entry : lowestFirst) {
+                const VoxelIndex v = entry.second;
+                int vx, vy, vz;
+                coords(v, vx, vy, vz);
+                const VoxelIndex b = index(vx, vy - 1, vz);
+                const Voxel voxel = readIndex(v);
+                change(b, voxel, edit);
+                change(v, Voxel{}, edit);
+                edit.units[voxel.material] += voxel.fill;
+                if (rubble.erase(v) > 0) {
+                    rubble.insert(b);
+                }
+                // Still loose, but one step per pass: it goes on in the next one (fallingPieces).
+                groundedCache[b] = false;
+                droppedThisPass.insert(b);
+                // Whatever it leaves behind (thin edges, ground that rested on it) is looked at too.
+                markColumn(vx, vz);
+                now.push_back(b);
+            }
+            fallingPieces.push_back(std::move(now));
+            return true;
+        }
+        void Field::crumble(const std::vector<VoxelIndex>& piece) {
+            for (VoxelIndex v : piece) {
+                const Voxel voxel = readIndex(v);
+                if (voxel.fill == 0 || voxel.material == Water || reposeUnits(voxel.material) != 0) {
+                    continue;
+                }
+                rubble.insert(v);
+                int vx, vy, vz;
+                coords(v, vx, vy, vz);
+                markColumn(vx, vz);
+            }
+        }
         bool Field::settleColumn(int x, int z, Edit& edit) {
             // Loose material falls into space below it (one voxel per pass). Only chunks with edits
-            // (and the layer just above them) can have loose material over a gap. Rock and other
-            // materials that do not slump sideways still fall when they hang in the air (a dig chip),
-            // but a cave ceiling (full rock with solid neighbours) stays.
+            // (and the layer just above them) can have loose material over a gap. Rock, ore and
+            // other materials that do not slump sideways fall only when the piece they belong to is
+            // no longer joined to the ground (grounded): a dig chip, or a bridge cut from its ends.
             bool moved = false;
             for (int cy = 0; cy < ChunksY; cy++) {
                 if (chunkPtr(chunkOf(x, cy * ChunkVoxels, z)) == nullptr) {
@@ -2497,35 +2645,61 @@ namespace Tomulo {
                 for (int y = low; y <= high; y++) {
                     VoxelIndex i = index(x, y, z);
                     Voxel voxel = readIndex(i);
-                    if (voxel.fill == 0) {
+                    if (voxel.fill == 0 || (!droppedThisPass.empty() && droppedThisPass.count(i) != 0)) {
                         continue;
-                    }
-                    if (reposeUnits(voxel.material) == 0) {
-                        // Structural rock: only drop chips and lonely bits, not a ceiling.
-                        if (voxel.fill >= FullFill) {
-                            static const int dirs[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-                            int solid = 0;
-                            for (const auto& d : dirs) {
-                                const int nx = x + d[0], ny = y + d[1], nz = z + d[2];
-                                if (inside(nx, ny, nz) && read(nx, ny, nz).fill > 0) {
-                                    solid++;
-                                }
-                            }
-                            if (solid >= 3) {
-                                continue;
-                            }
-                        }
                     }
                     VoxelIndex b = index(x, y - 1, z);
                     Voxel below = readIndex(b);
-                    // Loose ground does not fall into a placed object either (it rests on it).
-                    if (below.fill >= FullFill || (below.fill > 0 && below.material != voxel.material) || voxelBlocked(b)) {
+                    // Nothing falls into a placed object or a full voxel (it rests on them), nor onto another
+                    // material that is there to be seen. A near-empty sliver of another material does not hold it
+                    // up: the two trade places below, so nothing is made or lost (only something fuller than the
+                    // sliver sinks through it, else the two would keep swapping back).
+                    const bool belowOther = below.fill > 0 && below.material != voxel.material;
+                    const bool isRubble = !rubble.empty() && rubble.count(i) != 0;
+                    if (below.fill >= FullFill || voxelBlocked(b)
+                        || (belowOther && (below.fill >= FullFill / 2 || below.fill >= voxel.fill || below.material == Water || voxel.material == Water))) {
+                        if (isRubble) {
+                            // It has come to rest: from now on it is held like any stone.
+                            rubble.erase(i);
+                        }
+                        continue;
+                    }
+                    // Stone and ore stay up while they are joined to the ground, however much is dug around them. A piece
+                    // that is not comes down as a whole, a voxel a pass. (Rubble of a piece that came down just settles.)
+                    if (!isRubble && voxel.material != Water && reposeUnits(voxel.material) == 0) {
+                        std::vector<VoxelIndex> piece;
+                        if (grounded(x, y, z, &piece)) {
+                            continue;
+                        }
+                        if (dropPiece(piece, edit)) {
+                            moved = true;
+                            continue;
+                        }
+                        // Something is in its way: the piece breaks up and settles onto it.
+                        crumble(piece);
+                    }
+                    if (belowOther) {
+                        change(b, voxel, edit);
+                        change(i, below, edit);
+                        edit.units[voxel.material] += voxel.fill;
+                        edit.units[below.material] += below.fill;
+                        if (isRubble) {
+                            rubble.erase(i);
+                            rubble.insert(b);
+                        }
+                        moved = true;
                         continue;
                     }
                     int move = std::min<int>(voxel.fill, FullFill - below.fill);
                     change(b, Voxel{static_cast<uint8_t>(below.fill + move), voxel.material}, edit);
                     change(i, Voxel{static_cast<uint8_t>(voxel.fill - move), voxel.material}, edit);
                     edit.units[voxel.material] += move;
+                    if (isRubble) {
+                        if (move == voxel.fill) {
+                            rubble.erase(i);
+                        }
+                        rubble.insert(b);
+                    }
                     moved = true;
                 }
             }
@@ -2534,9 +2708,54 @@ namespace Tomulo {
         bool Field::slump(size_t budget, Edit& edit) {
             edit.clear();
             edit.kind = EditKind::Slump;
+            groundedCache.clear();
+            droppedThisPass.clear();
+            groundSearchLeft = GroundSearchPassBudget;
             bool any = false;
             glm::vec3 sum(0.0f);
             int count = 0;
+            // Loose pieces keep coming down a voxel a pass until they land; then they break up and settle.
+            std::vector<std::vector<VoxelIndex>> falling;
+            falling.swap(fallingPieces);
+            for (const std::vector<VoxelIndex>& was : falling) {
+                VoxelIndex seed = 0;
+                bool hasSeed = false;
+                for (VoxelIndex v : was) {
+                    const Voxel voxel = readIndex(v);
+                    if (voxel.fill > 0 && voxel.material != Water && reposeUnits(voxel.material) == 0) {
+                        seed = v;
+                        hasSeed = true;
+                        break;
+                    }
+                }
+                // Gone, or already moved this pass as part of another piece it joined.
+                if (!hasSeed || droppedThisPass.count(seed) != 0) {
+                    continue;
+                }
+                if (groundSearchLeft == 0) {
+                    fallingPieces.push_back(was);
+                    continue;
+                }
+                int x, y, z;
+                coords(seed, x, y, z);
+                std::vector<VoxelIndex> piece;
+                if (grounded(x, y, z, &piece)) {
+                    if (groundSearchLeft == 0) {
+                        // The search ran out of this pass's budget, not into the ground: try again next pass.
+                        fallingPieces.push_back(was);
+                    } else {
+                        crumble(was);
+                    }
+                    continue;
+                }
+                if (dropPiece(piece, edit)) {
+                    any = true;
+                    sum += voxelCenter(x, y, z);
+                    count++;
+                } else {
+                    crumble(piece);
+                }
+            }
             for (size_t n = 0; n < budget && !markedColumns.empty(); n++) {
                 uint32_t c = markedColumns.front();
                 markedColumns.pop_front();

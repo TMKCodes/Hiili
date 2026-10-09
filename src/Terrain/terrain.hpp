@@ -129,6 +129,11 @@ namespace Tomulo {
         constexpr double RequestsPerSecond = 8.0;
         // Voxels slumping may move per simulation step (server, or the client offline).
         constexpr size_t SlumpBudget = 128;
+        // Stone stays up while it is joined to the ground (Field::grounded). One search looks at no more than
+        // GroundSearchLimit voxels (a bigger structure counts as held), and one slump pass at no more than
+        // GroundSearchPassBudget, so a tick stays cheap however much is dug.
+        constexpr size_t GroundSearchLimit = 4096;
+        constexpr size_t GroundSearchPassBudget = 16384;
         // Steepest slope loose material keeps, as tan(angle) * 255 (neighbors are one voxel
         // apart): soil about 34 degrees, clay about 50; rock never slumps.
         constexpr int SoilReposeUnits = 172;
@@ -672,6 +677,25 @@ namespace Tomulo {
             private:
                 int topVoxel(int x, int z) const;
                 bool settleColumn(int x, int z, Edit& edit);
+                // Is the stone voxel at (x, y, z) held up: joined, through voxels at least half full (edges and
+                // corners count), to generated ground, the bottom of the world or a placed object? Answers last for
+                // one slump pass. When a fresh search finds it loose, the voxels of the loose piece go to piece.
+                bool grounded(int x, int y, int z, std::vector<VoxelIndex>* piece = nullptr);
+                // Moves a loose piece down one voxel as a whole (false, nothing moved, if anything not part of it is
+                // in the way: then it crumbles down voxel by voxel instead).
+                bool dropPiece(const std::vector<VoxelIndex>& piece, Edit& edit);
+                std::unordered_map<VoxelIndex, bool> groundedCache;
+                size_t groundSearchLeft = 0;
+                // Loose pieces on their way down (their voxels, where they are now): moved on first in every pass,
+                // however long the queue of marked columns is.
+                std::vector<std::vector<VoxelIndex>> fallingPieces;
+                // Stone of a piece that came down (landed, or caught on something): each voxel settles straight down
+                // like loose ground until it rests, then is stone like any other. A fallen beam lies on the ground
+                // instead of standing on the end that hit first.
+                std::unordered_set<VoxelIndex> rubble;
+                void crumble(const std::vector<VoxelIndex>& piece);
+                // Voxels that came down a step this pass: not moved again until the next one.
+                std::unordered_set<VoxelIndex> droppedThisPass;
                 void change(VoxelIndex index, Voxel voxel, Edit& edit);
         };
 
