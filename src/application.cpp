@@ -802,23 +802,13 @@ namespace Tomulo {
             updateMenu();
             updateTooltip();
             renderer->setTimeOfDay(dayFraction());
+            const glm::vec3 eye = camera->getPosition();
+            bool roofed = false;
             {
-                // The waves move with the clock; under water (the camera below the surface of a lake) everything is murky.
-                const glm::vec3 eye = camera->getPosition();
-                const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
-                rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
-                Tomulo::Audio::setAmbient(rain, underwater);
-                renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
-                if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
-                    rainObject->visible = rain > 0.01f;
-                }
-            }
-            {
-                // Is there ground over the camera? Then it is dark (the light comes in through holes only).
+                // Is there ground over the camera? Then it is dark (the light comes in through holes only),
+                // and rain falling outside should not be visible, only heard through the ceiling.
                 // Any ground straight up within 40 m (also when the camera itself is in the ground, close to a ceiling:
                 // a raycast from there would see the sky).
-                const glm::vec3 eye = camera->getPosition();
-                bool roofed = false;
                 for (float t = 0.0f; t <= 40.0f && !roofed; t += 0.25f) {
                     roofed = terrain.sample(eye + glm::vec3(0.0f, t, 0.0f)) >= 0.5f;
                 }
@@ -827,6 +817,17 @@ namespace Tomulo {
                 const float step = static_cast<float>(std::min(frameSeconds, 0.1)) * (target > undergroundAmount ? 0.45f : 0.9f);
                 undergroundAmount += std::clamp(target - undergroundAmount, -step, step);
                 renderer->setUnderground(undergroundAmount);
+            }
+            {
+                // The waves move with the clock; under water (the camera below the surface of a lake) everything is murky.
+                const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
+                rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
+                // Rain is heard everywhere (even muffled through a roof), but only seen falling where it's actually visible.
+                Tomulo::Audio::setAmbient(rain, underwater);
+                renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
+                if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
+                    rainObject->visible = rain > 0.01f && !roofed;
+                }
             }
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
             camera->setPosition(cameraPosition);
