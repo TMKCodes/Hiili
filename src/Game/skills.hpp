@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -27,9 +28,13 @@ namespace Tomulo {
             // Rowing a boat.
             Sailing = 6,
             // Landing a shot arrow.
-            Ranged = 7
+            Ranged = 7,
+            // Making something at a crafting table.
+            Crafting = 8,
+            // Carving or adding cells with the chisel at a sculpting table.
+            Sculpting = 9
         };
-        constexpr size_t Count = 8;
+        constexpr size_t Count = 10;
         // "Attack", "Mining", ... ("?" for anything out of range).
         const char* name(Skill skill);
 
@@ -76,5 +81,22 @@ namespace Tomulo {
         float constructionXpFor(float volume);
         // Sailing: granted once a second while actually rowing a boat under way.
         constexpr float SailingXpPerSecond = 2.0f;
+        // Crafting: making something at a crafting table, by how many cells of the recipe's pattern were filled (more
+        // ingredients, a more complex make, more xp).
+        float craftingXpFor(int filledCells);
+        // Sculpting: carving or adding cells with the chisel at a sculpting table, per cell changed in one stroke.
+        constexpr float SculptingXpPerCell = 1.5f;
+
+        // ---- Levels make what they are for easier: level 1 is the baseline, level 99 (MaxLevel) is HighLevelBonus
+        // better. Linear in the level, like the xp curve is not: the point is a steady sense of progress action by
+        // action, not a dramatic swing at the top end. ----
+        constexpr float HighLevelBonus = 0.5f;
+        // A share of the way from level 1 to MaxLevel (0 at level 1, 1 at MaxLevel).
+        inline float levelShare(int level) { return static_cast<float>(std::clamp(level, 1, MaxLevel) - 1) / static_cast<float>(MaxLevel - 1); }
+        // For what should grow with the level: damage dealt, a boat's speed. 1 at level 1, 1 + HighLevelBonus at MaxLevel.
+        inline float growthFactor(int level) { return 1.0f + HighLevelBonus * levelShare(level); }
+        // For what should shrink with the level: the time or the dig/build budget an action costs. 1 at level 1, 1 -
+        // HighLevelBonus at MaxLevel (half, at the high end).
+        inline float reductionFactor(int level) { return 1.0f - HighLevelBonus * levelShare(level); }
     }
 }

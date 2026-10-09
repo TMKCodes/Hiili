@@ -393,7 +393,7 @@ namespace Tomulo {
             return Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) <= 600;
         }
 
-        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain) {
+        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier) {
             const float yaw = glm::radians(input.yaw);
             const glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
             const glm::vec3 right(-std::sin(yaw), 0.0f, std::cos(yaw));
@@ -408,9 +408,9 @@ namespace Tomulo {
                 // The boat turns toward where it goes (Transform yaw: forward is (cos, 0, -sin)), at most so fast.
                 const float wanted = -glm::degrees(std::atan2(direction.z, direction.x));
                 const float turn = std::fmod(wanted - player.rotation.y + 540.0f, 360.0f) - 180.0f;
-                player.rotation.y += std::clamp(turn, -BoatTurnSpeed * deltaTime, BoatTurnSpeed * deltaTime);
+                player.rotation.y += std::clamp(turn, -BoatTurnSpeed * speedMultiplier * deltaTime, BoatTurnSpeed * speedMultiplier * deltaTime);
                 // On along the way it goes; where that leaves the water, along x or z alone (sliding along the shore).
-                const glm::vec3 step = direction * (BoatSpeed * deltaTime);
+                const glm::vec3 step = direction * (BoatSpeed * speedMultiplier * deltaTime);
                 for (const glm::vec3& tryStep : {step, glm::vec3(step.x, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, step.z)}) {
                     if (glm::length(tryStep) < 1e-5f) {
                         continue;

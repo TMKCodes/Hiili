@@ -15,6 +15,8 @@ namespace Tomulo {
                 case Construction: return "Construction";
                 case Sailing: return "Sailing";
                 case Ranged: return "Ranged";
+                case Crafting: return "Crafting";
+                case Sculpting: return "Sculpting";
             }
             return "?";
         }
@@ -108,6 +110,10 @@ namespace Tomulo {
 
         float constructionXpFor(float volume) {
             return std::clamp(volume * 40.0f, 5.0f, 60.0f);
+        }
+
+        float craftingXpFor(int filledCells) {
+            return std::clamp(static_cast<float>(filledCells) * 8.0f, 5.0f, 90.0f);
         }
     }
 }

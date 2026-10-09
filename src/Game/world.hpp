@@ -149,7 +149,10 @@ namespace Tomulo {
         // Is there water for a boat at x, z (a lake, pond or river, deep enough, not frozen)? surface: the water's top.
         bool boatWater(const Tomulo::Terrain::Field& terrain, float x, float z, float& surface);
         // One step of a player rowing a boat (player: its transform, as the server holds it; facing: Transform yaw).
-        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain);
+        // speedMultiplier scales BoatSpeed and BoatTurnSpeed (a higher Sailing level rows faster): the server and the client
+        // (predicting its own boat) must agree, so both pass the rower's own Sailing level through the same formula
+        // (Skills::growthFactor).
+        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier = 1.0f);
         // How fast a shove fades (per second), and the fastest one.
         constexpr float PushDecay = 5.0f;
         constexpr float MaxPush = 14.0f;

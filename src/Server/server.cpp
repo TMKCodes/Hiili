@@ -1162,7 +1162,7 @@ namespace {
                         leaveBoat(player, *object);
                         colliders = Tomulo::World::collectColliders(scene);
                     } else {
-                        Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain);
+                        Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain, Skills::growthFactor(player.experience.level(Skills::Sailing)));
                         // Sailing xp: once a second while actually under way (the oars moving it, not just sitting in it).
                         constexpr uint8_t Rowing = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right;
                         const double now = steadySeconds();
@@ -1283,12 +1283,14 @@ namespace {
     }
 
     void Server::handleTerrain(Player& player, const Net::TerrainRequestMessage& request) {
-        if (player.digTokens < 1.0) {
+        Terrain::Tool tool = static_cast<Terrain::Tool>(request.tool);
+        // A higher Mining level works the pickaxe faster (less of the dig budget per swing).
+        const double digCost = tool == Terrain::Tool::Pickaxe ? Skills::reductionFactor(player.experience.level(Skills::Mining)) : 1.0;
+        if (player.digTokens < digCost) {
             reject(player, request.requestId, Building::Result::RateLimited);
             return;
         }
-        player.digTokens -= 1.0;
-        Terrain::Tool tool = static_cast<Terrain::Tool>(request.tool);
+        player.digTokens -= digCost;
         bool validTool = tool == Terrain::Tool::Shovel || tool == Terrain::Tool::Pickaxe || tool == Terrain::Tool::Bucket;
         // The shovel and the pickaxe are items. Putting material down still names a tool, but it does not spend one.
         if (validTool && request.action == Net::TerrainRequestMessage::Dig) {
@@ -1675,7 +1677,7 @@ namespace {
         }
         player.lastStrike = now;
         const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
-        const float damage = Net::weaponDamage(weapon);
+        const float damage = Net::weaponDamage(weapon) * Skills::growthFactor(player.experience.level(Skills::Attack));
         if (flock.hit(*chicken, damage, {player.id, self->transform.position})) {
             std::cout << "[server] " << player.name << " killed a " << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
         }
@@ -1726,7 +1728,7 @@ namespace {
             return;
         }
         player.lastStrike = now;
-        const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon));
+        const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon)) * Skills::growthFactor(player.experience.level(Skills::Attack));
         if (strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage)) {
             grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
         }
@@ -1849,7 +1851,7 @@ namespace {
         // From in front of the eye (the tip a little past the bow).
         arrow.position = eye + direction * 0.6f;
         arrow.velocity = direction * Combat::arrowSpeed(draw);
-        arrow.damage = Combat::arrowDamage(draw);
+        arrow.damage = Combat::arrowDamage(draw) * Skills::growthFactor(player.experience.level(Skills::Ranged));
         arrow.throwSpeed = Combat::arrowThrow(draw);
         arrow.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
         arrows.push_back(arrow);
@@ -2029,7 +2031,7 @@ namespace {
         }
         player.skillReady[skill] = now + Combat::skillCooldown(skill);
         player.lastStrike = now;
-        const float damage = Net::weaponDamage(weapon) * Combat::skillDamage(skill);
+        const float damage = Net::weaponDamage(weapon) * Combat::skillDamage(skill) * Skills::growthFactor(player.experience.level(Skills::Attack));
         const float reach = Combat::skillReach(skill);
         const float yaw = glm::radians(request.yaw);
         const glm::vec3 look(std::cos(yaw), 0.0f, std::sin(yaw));
@@ -2470,11 +2472,11 @@ namespace {
         }
     }
 
-    bool Server::takeBuildToken(Player& player) {
-        if (player.buildTokens < 1.0) {
+    bool Server::takeBuildToken(Player& player, double cost) {
+        if (player.buildTokens < cost) {
             return false;
         }
-        player.buildTokens -= 1.0;
+        player.buildTokens -= cost;
         return true;
     }
     void Server::reject(Player& player, uint32_t requestId, Building::Result result) {
@@ -2487,7 +2489,10 @@ namespace {
         }
     }
     void Server::handlePlace(Player& player, const Net::PlaceRequestMessage& request) {
-        if (!takeBuildToken(player)) {
+        // A higher Construction level puts a built wood piece up faster (less of the build budget per piece).
+        const bool buildingPiece = Building::pieceItemOf(request.asset) != 0;
+        const double placeCost = buildingPiece ? Skills::reductionFactor(player.experience.level(Skills::Construction)) : 1.0;
+        if (!takeBuildToken(player, placeCost)) {
             reject(player, request.requestId, Building::Result::RateLimited);
             return;
         }
@@ -2579,7 +2584,8 @@ namespace {
         }
     }
     void Server::handleCraft(Player& player, const Net::CraftRequestMessage& request) {
-        if (!takeBuildToken(player)) {
+        // A higher Crafting level works the table faster (less of the build budget per make).
+        if (!takeBuildToken(player, Skills::reductionFactor(player.experience.level(Skills::Crafting)))) {
             reject(player, 0, Building::Result::RateLimited);
             return;
         }
@@ -2614,7 +2620,13 @@ namespace {
         }
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
-        const Crafting::Stack output = Crafting::product(Crafting::recipes()[static_cast<size_t>(made)], request.cells);
+        const Crafting::Recipe& recipe = Crafting::recipes()[static_cast<size_t>(made)];
+        const Crafting::Stack output = Crafting::product(recipe, request.cells);
+        int filledCells = 0;
+        for (const std::string& row : recipe.pattern) {
+            filledCells += static_cast<int>(std::count_if(row.begin(), row.end(), [](char c) { return c != ' '; }));
+        }
+        grantXp(player, Skills::Crafting, Skills::craftingXpFor(filledCells));
         std::cout << "[server] " << player.name << " crafted " << output.items << " " << Crafting::kindName(output.kind) << std::endl;
     }
     void Server::sendNotices(uint32_t boardId) {
@@ -2885,11 +2897,13 @@ namespace {
             reject(player, 0, Building::Result::ParcelProtected);
             return;
         }
-        if (player.digTokens < 1.0) {
+        // A higher Sculpting level works the chisel faster (less of the dig budget per stroke).
+        const double sculptCost = Skills::reductionFactor(player.experience.level(Skills::Sculpting));
+        if (player.digTokens < sculptCost) {
             reject(player, 0, Building::Result::RateLimited);
             return;
         }
-        player.digTokens -= 1.0;
+        player.digTokens -= sculptCost;
         const Sculpt::Block* stored = world.getSculpt(table->uid);
         Sculpt::Block block = stored != nullptr ? *stored : Sculpt::Block();
         const int filled = request.filled == Net::SculptRequestMessage::NoCell ? -1 : request.filled;
@@ -2933,6 +2947,7 @@ namespace {
         world.setSculpt(table->uid, block);
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
+        grantXp(player, Skills::Sculpting, static_cast<double>(changes.size()) * Skills::SculptingXpPerCell);
         Net::SculptMessage message;
         message.table = table->id;
         for (const Sculpt::Change& change : changes) {
@@ -2955,11 +2970,13 @@ namespace {
             reject(player, 0, Building::Result::ParcelProtected);
             return nullptr;
         }
-        if (player.digTokens < 1.0) {
+        // A higher Sculpting level works the chisel faster (less of the dig budget per use).
+        const double cost = Skills::reductionFactor(player.experience.level(Skills::Sculpting));
+        if (player.digTokens < cost) {
             reject(player, 0, Building::Result::RateLimited);
             return nullptr;
         }
-        player.digTokens -= 1.0;
+        player.digTokens -= cost;
         return table;
     }
     void Server::handleSculptConfig(Player& player, const Net::SculptConfigMessage& request) {
@@ -3206,7 +3223,8 @@ namespace {
         player.digTokens -= 1.0;
         player.cookFire = fire->id;
         player.cookKind = request.kind;
-        player.cookDoneAt = steadySeconds() + Cooking::cookSeconds(Terrain::lootOf(request.kind));
+        // A higher Cooking level has food ready sooner.
+        player.cookDoneAt = steadySeconds() + Cooking::cookSeconds(Terrain::lootOf(request.kind)) * Skills::reductionFactor(player.experience.level(Skills::Cooking));
         broadcast(Net::encode(cookMessage(player, Net::CookMessage::Cooking)), Net::ReliableChannel, true);
         std::cout << "[server] " << player.name << " put " << Crafting::kindName(request.kind) << " on campfire " << fire->id << std::endl;
     }
@@ -3297,7 +3315,8 @@ namespace {
             player.fishing = true;
             player.hooked = false;
             player.bobber = glm::vec3(request.point.x, surface, request.point.z);
-            const float wait = Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait);
+            // A higher Fishing level gets a bite sooner.
+            const float wait = (Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait)) * Skills::reductionFactor(player.experience.level(Skills::Fishing));
             player.biteAt = now + wait;
             // What bites depends on the water under the float, the night and the rain.
             const double wallClock = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -3753,11 +3772,13 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedTool);
             return;
         }
-        if (player.digTokens < 1.0) {
+        // A higher Woodcutting level swings the axe faster (less of the dig budget per hit).
+        const double chopCost = Skills::reductionFactor(player.experience.level(Skills::Woodcutting));
+        if (player.digTokens < chopCost) {
             reject(player, request.requestId, Building::Result::RateLimited);
             return;
         }
-        player.digTokens -= 1.0;
+        player.digTokens -= chopCost;
         std::vector<Terrain::Trees::Tree> found = Terrain::Trees::inRect(terrain, request.xMm, request.zMm, request.xMm + 1, request.zMm + 1);
         Tomulo::GameObject* object = scene.findById(player.id);
         if (found.empty() || object == nullptr) {

@@ -406,7 +406,7 @@ namespace Tomulo {
             void endTrade(uint32_t playerId, uint8_t eventForOther, uint8_t eventForPlayer);
             // Moves the offers if both bags still hold them and have room; false (nothing moved) if not.
             bool executeTrade(Trade& trade);
-            bool takeBuildToken(Player& player);
+            bool takeBuildToken(Player& player, double cost = 1.0);
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);
             void saveWorld();

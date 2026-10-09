@@ -1954,7 +1954,7 @@ namespace Tomulo {
         // Same code as the server, so this is where the server will have us after this input.
         beginConfirmedTerrain();
         if (rowing) {
-            Tomulo::World::rowBoat(predicted, input, deltaTime, terrain);
+            Tomulo::World::rowBoat(predicted, input, deltaTime, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
         } else {
             std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
             const std::vector<glm::vec3> others = remotePositions();
@@ -2035,7 +2035,7 @@ namespace Tomulo {
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
         for (const PendingInput& pending : pendingInputs) {
             if (rowing) {
-                Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain);
+                Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
             } else {
                 Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
             }
@@ -7864,7 +7864,7 @@ namespace Tomulo {
 
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
         constexpr size_t Columns = 56;
-        constexpr size_t Rows = 13;
+        constexpr size_t Rows = 15;
         if (skillsPanelId == 0) {
             Tomulo::GameObject& panel = scene->addObject("hud:skills panel", nullptr, nullptr);
             panel.modelName = HudQuadModel;
@@ -7887,7 +7887,8 @@ namespace Tomulo {
         if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
             // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
             static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Woodcutting,
-                                                           Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Construction, Tomulo::Skills::Sailing};
+                                                           Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Crafting, Tomulo::Skills::Construction,
+                                                           Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
             lines.push_back("SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel()));
             lines.push_back("");
             for (Tomulo::Skills::Skill skill : order) {
