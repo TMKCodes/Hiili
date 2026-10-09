@@ -995,7 +995,7 @@ namespace Tomulo {
             message.cook = r.u32();
             message.kind = r.u16();
             message.seconds = r.f32();
-            return finish(r) && message.state <= CookMessage::Cancelled && std::isfinite(message.seconds) && message.seconds >= 0.0f
+            return finish(r) && message.state <= CookMessage::Stop && std::isfinite(message.seconds) && message.seconds >= 0.0f
                    && message.seconds < 3600.0f;
         }
         std::vector<uint8_t> encode(const EatMessage& message) {
@@ -1241,7 +1241,7 @@ namespace Tomulo {
             message.breath = r.u8();
             message.health = r.u8();
             message.event = r.u8();
-            return finish(r) && message.event <= 7;
+            return finish(r) && message.event <= 9;
         }
 
         std::vector<uint8_t> encode(const WeatherMessage& message) {

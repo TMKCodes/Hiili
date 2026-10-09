@@ -272,11 +272,13 @@ Health does not come back by itself: you heal by eating. Put a campfire down (an
 chicken, raw beef, raw duck, frog legs or a fish (not an old boot or a pearl) on the hotbar, aim at the fire within 4 m
 and left click it. One piece goes on the fire and turns over the flames: frog legs take 4 seconds, fish 5, chicken 6, duck 7
 and beef 8 (the message counts down). Stay within reach of the fire meanwhile: walk away, or let the piece leave your
-bag, and it comes off uncooked (you keep the raw piece). One piece at a time per player; others can cook on the same
-fire. Put cooked food on the hotbar, select it and hold the right mouse button for 1.2 seconds to eat one piece
-(you can still turn the view meanwhile); let go and hold it again for the next. Cooked beef gives back 40 % of your health, duck 30 %,
-chicken 25 %, fish 20 % and frog legs 15 %; at full health you can still eat, it just gives nothing. A campfire gives light
-like a torch, and the hand picks it back up.
+bag, and it comes off uncooked (you keep the raw piece); E at the fire takes your own piece off on purpose before
+it's done, the same way. One piece at a time per player; others can cook on the same fire. Put cooked food on the
+hotbar, select it and hold the right mouse button for 1.2 seconds to eat one piece (you can still turn the view
+meanwhile); let go and hold it again for the next. Cooked beef gives back 40 % of your health, duck 30 %,
+chicken 25 %, fish 20 % and frog legs 15 %; at full health you can still eat, it just gives nothing. A campfire gives
+light like a torch, and an empty hand's right click (or X / Delete, aimed at it) picks it back up, same as a torch; an
+axe or a pickaxe takes it down too, in one swing.
 
 Aim at a bench or a stool and press E to sit down on it (a bench seats two, one on each half), or at a bed to lie
 down in it. You sit facing the side you came from. The server holds you there and everyone sees you sitting or lying;

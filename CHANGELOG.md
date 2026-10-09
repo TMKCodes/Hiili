@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-Network protocol 68: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, and cooking and eating are new requests).
+Network protocol 70: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, and experience is now synced).
 
 ### Food
 - Health no longer comes back by itself: eat to heal. Leaving the server and joining again does not heal you either.
-- Campfires: crafted from wood and stone (`_W_ / WWW / SSS`) and put down like a torch; they give light. Select raw chicken, beef, duck, frog legs or fish on the hotbar and left click a campfire to put one piece on the fire: it turns over the flames and is cooked after 4 to 8 seconds, if you stay by the fire. Everyone near sees it roasting.
+- Campfires: crafted from wood and stone (`_W_ / WWW / SSS`) and put down like a torch (an empty hand right click, X / Delete, or an axe or pickaxe swing, picks it back up); they give light. Select raw chicken, beef, duck, frog legs or fish on the hotbar and left click a campfire to put one piece on the fire: it turns over the flames and is cooked after 4 to 8 seconds, if you stay by the fire. E at a fire with your own piece on it takes it off before it's done. Everyone near sees it roasting.
 - Cooked food: put it on the hotbar and hold the right mouse button for 1.2 seconds to eat one piece; press again for the next. Cooked beef gives back 40 % health, duck 30 %, chicken 25 %, fish 20 % and frog legs 15 %.
 
 ### Combat

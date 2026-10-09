@@ -216,7 +216,6 @@ namespace Tomulo {
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~" "\xC5\xC4\xD6\xE5\xE4\xF6";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 64;
-    static const size_t HudVitalsGlyphs = 40;
     static const size_t HudCoordGlyphs = 48;
     static const size_t HudBossGlyphs = 64;
     static const size_t HudHtnGlyphs = 32;
@@ -2340,7 +2339,14 @@ namespace Tomulo {
                 craftOpen = true;
                 inventoryOpen = false;
             } else if (aimed == Aimed::Campfire) {
-                showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
+                // Our own piece cooking right on this fire: E takes it off (it was never out of the bag). Anything
+                // else aimed at a campfire still just explains how to start cooking.
+                auto mine = net != nullptr ? cookViews.find(net->getPlayerId()) : cookViews.end();
+                if (net != nullptr && mine != cookViews.end() && mine->second.fire == aimedId) {
+                    net->sendCookCancel();
+                } else {
+                    showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
+                }
             } else if (aimed == Aimed::Seat) {
                 net->sendSeat(aimedId);
             } else if (aimed == Aimed::Board) {
@@ -2583,7 +2589,12 @@ namespace Tomulo {
         // A statue is the pickaxe's, as wood is the axe's.
         const bool statueAimed = aimed != nullptr && Tomulo::Building::breaksWithPickaxe(aimed->asset);
         const bool breaksStatue = item.kind == Tomulo::Items::Kind::Pickaxe && statueAimed;
-        setHovered(aimed != nullptr && ((removes || torchStack) && !wooden && !statueAimed || cutsWood || breaksStatue) ? aimed->sceneId : 0);
+        // A campfire comes down with the hand (right click or X/Delete) same as a torch, but the axe or the pickaxe
+        // takes it down too, in one swing, like wood or a statue.
+        const bool campfireAimed = aimed != nullptr && Tomulo::Cooking::isCampfire(aimed->asset);
+        const bool choppableCampfire = Tomulo::Items::chops(item) && campfireAimed;
+        const bool breaksCampfire = item.kind == Tomulo::Items::Kind::Pickaxe && campfireAimed;
+        setHovered(aimed != nullptr && ((removes || torchStack) && !wooden && !statueAimed || cutsWood || breaksStatue || choppableCampfire || breaksCampfire) ? aimed->sceneId : 0);
 
         glm::vec3 position;
         glm::vec3 rotation = placeRotation;
@@ -2653,7 +2664,7 @@ namespace Tomulo {
         // reach, the wrong material or the bag is full. Holding the left button keeps digging.
         // (Nothing is dug or put down while the inventory is open.)
         // The pickaxe on a statue breaks it loose (each click or each stroke while held is a hit) instead of digging behind it.
-        bool digging = Tomulo::Items::digs(item) && !torchStack && !inventoryOpen && !tradeOpen && !craftOpen && strikeTarget == 0 && !breaksStatue;
+        bool digging = Tomulo::Items::digs(item) && !torchStack && !inventoryOpen && !tradeOpen && !craftOpen && strikeTarget == 0 && !breaksStatue && !breaksCampfire;
         // A stack of material selected on the hotbar is put down with the right button (G dumps a pile).
         const uint8_t placingMat = placingMaterial();
         const bool placing = placingMat != 0;
@@ -2695,6 +2706,19 @@ namespace Tomulo {
             leftPressed = false;
         }
         if (breaksStatue && !inventoryOpen && (leftPressed || (cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar && now >= toolReadyTime))) {
+            if (carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolPickaxe)) < 1) {
+                showMessage("You have no pickaxe");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (!parcelRefuses(aimed->position)) {
+                swingAge = 0.0;
+                digEffects->burst(aimed->position, -direction, Tomulo::Terrain::Rock, 8, 0.7f);
+                Tomulo::Audio::play(Tomulo::Sfx::Chop, aimed->position, 0.7f, 1.4f);
+                net->sendRemove(aimed->id);
+            }
+            toolReadyTime = now + Tomulo::Terrain::PickaxeSeconds;
+            leftPressed = false;
+        }
+        if (breaksCampfire && !inventoryOpen && (leftPressed || (cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar && now >= toolReadyTime))) {
             if (carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolPickaxe)) < 1) {
                 showMessage("You have no pickaxe");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -2887,7 +2911,7 @@ namespace Tomulo {
                 Tomulo::Building::RayHit woodHit;
                 const bool woodHasHit = toolRaycast(origin, direction, Tomulo::Building::MaxReach, woodHit, false);
                 const Tomulo::Building::PlacedObject* wood = Tomulo::Building::objectAimed(placed, origin, direction, woodHasHit ? &woodHit : nullptr, woodHasHit);
-                if (wood != nullptr && Tomulo::Building::cutsWithAxe(wood->asset)) {
+                if (wood != nullptr && (Tomulo::Building::cutsWithAxe(wood->asset) || Tomulo::Cooking::isCampfire(wood->asset))) {
                     if (parcelRefuses(wood->position)) {
                         return;
                     }
@@ -3670,7 +3694,8 @@ namespace Tomulo {
             showMessage(std::string("Cooked: 1 ") + Tomulo::Terrain::lootName(cooked), 3.0);
             Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f);
         } else if (message.state == Net::CookMessage::Cancelled) {
-            showMessage(std::string("The ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(message.kind)) + " came off the fire uncooked: stay by the fire while it cooks", 3.0);
+            // Taken off uncooked, on purpose (E at it) or not (walked away, the piece or the fire is gone).
+            showMessage(std::string("Took the ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(message.kind)) + " off the fire, uncooked", 3.0);
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
         }
     }
@@ -6429,14 +6454,14 @@ namespace Tomulo {
             hudSlots.push_back(slot);
         }
         // Text lines (how full the bag is, messages): one quad per character, hidden when unused.
-        for (size_t i = 0; i < HudMessageGlyphs + HudBagGlyphs + HudVitalsGlyphs; i++) {
+        for (size_t i = 0; i < HudMessageGlyphs + HudBagGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:glyph", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
             glyph.materialName = FontMaterial;
             glyph.solid = false;
             glyph.visible = false;
             bindRenderResources(glyph);
-            (i < HudMessageGlyphs ? glyphIds : i < HudMessageGlyphs + HudBagGlyphs ? bagGlyphIds : vitalsGlyphIds).push_back(glyph.id);
+            (i < HudMessageGlyphs ? glyphIds : bagGlyphIds).push_back(glyph.id);
         }
         for (size_t i = 0; i < HudBossGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:boss", nullptr, nullptr);
@@ -6577,12 +6602,10 @@ namespace Tomulo {
                     bag << "   ARMOUR " << static_cast<int>(std::lround(worn * 100.0f)) << "%";
                 }
             } else if (heldItem().kind == Tomulo::Items::Kind::Bow) {
-                // The arrows carried, and while drawing how far (a full draw shoots farthest and hardest).
+                // The arrows carried, and while drawing how far (a full draw shoots farthest and hardest): a GUI
+                // bar under the crosshair (below), not text here.
                 bag << "BOW   ARROWS " << carried().items(Tomulo::Combat::arrowItem());
-                if (bowDrawStart >= 0.0) {
-                    const int steps = static_cast<int>(std::lround(bowDraw() * 10.0f));
-                    bag << "   DRAW [" << std::string(static_cast<size_t>(steps), '#') << std::string(static_cast<size_t>(10 - steps), '_') << "]";
-                } else {
+                if (bowDrawStart < 0.0) {
                     bag << "   HOLD LEFT: DRAW   LET GO: SHOOT";
                 }
             } else if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
@@ -6602,23 +6625,40 @@ namespace Tomulo {
             // The inventory covers this part of the screen: its own hint is there instead.
             layoutLine(bagGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bag.str(), bagHeight);
             layoutLine(glyphIds, (inventoryOpen || tradeOpen) ? std::string() : hudMessage, bagHeight + glyphHeight * 1.25f);
-            // Breath (bubbles) and health, only when not full.
-            std::string vitals;
-            if (net && breath < 0.995f) {
-                vitals += "AIR " + std::string(static_cast<size_t>(std::ceil(breath * 10.0f)), '*');
+            // A dark frame, a darker track and a coloured fill: the GUI bar used for health, breath, the boss and the
+            // bow's draw, all below. Covers none of the track when empty.
+            auto barPieces = [](float width, float height, float fraction, const char* fillColour) {
+                std::vector<HudBarPiece> pieces;
+                fraction = std::clamp(fraction, 0.0f, 1.0f);
+                pieces.push_back({"14161c", {0.0f, 0.0f}, {width + height * 0.4f, height * 1.6f}, 0.0f});
+                pieces.push_back({"24324a", {0.0f, 0.0f}, {width, height}, 1.0f});
+                if (fraction > 0.0f) {
+                    pieces.push_back({fillColour, {-width * 0.5f + width * fraction * 0.5f, 0.0f}, {width * fraction, height}, 2.0f});
+                }
+                return pieces;
+            };
+            const float barWidth = slotSize * 3.2f;
+            const float barHeight = glyphHeight * 0.55f;
+            const bool hudHidden = inventoryOpen || tradeOpen;
+            // Health: always shown, not just while hurt; green, then yellow, then red as it runs out.
+            {
+                const char* fillColour = health > 0.5f ? "2f8a3e" : health > 0.25f ? "c9a227" : "b8322a";
+                const std::vector<HudBarPiece> pieces = (hudHidden || !net) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, health, fillColour);
+                layoutHudBar(healthBarIds, pieces, center + up * (bagHeight + glyphHeight * 2.6f), right, up, front, "hud:health bar");
             }
-            if (net && health < 0.995f) {
-                vitals += std::string(vitals.empty() ? "" : "   ") + "HEALTH " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%";
+            // Breath: only while short of full (held underwater).
+            {
+                const std::vector<HudBarPiece> pieces = (hudHidden || !net || breath >= 0.995f) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, breath, "3d8fd8");
+                layoutHudBar(breathBarIds, pieces, center + up * (bagHeight + glyphHeight * 3.5f), right, up, front, "hud:breath bar");
             }
-            layoutLine(vitalsGlyphIds, vitals, bagHeight + glyphHeight * 2.6f);
-            // The boss's health while it is awake near us, and what to do about what it does.
+            // The boss's name and what to do about its move (text), and its health (a GUI bar), while it is awake near us.
             std::string bossLine;
+            std::vector<HudBarPiece> bossBarPieces;
             float bossHealth = 0.0f;
             uint8_t bossState = 0;
             const Tomulo::GameObject* me = ownPlayerObject();
             if (chickenView != nullptr && me != nullptr && chickenView->nearestBoss(me->transform.position, 45.0f, bossHealth, bossState)) {
-                const int steps = std::clamp(static_cast<int>(std::lround(bossHealth * 24.0f)), 0, 24);
-                bossLine = "KRIKKENKAKKELKOOKEL [" + std::string(static_cast<size_t>(steps), '#') + std::string(static_cast<size_t>(24 - steps), '_') + "]";
+                bossLine = "KRIKKENKAKKELKOOKEL";
                 if (bossState == Tomulo::Net::BossState::Gaze) {
                     bossLine += "  LOOK AWAY!";
                 } else if (bossState == Tomulo::Net::BossState::Dazed) {
@@ -6628,9 +6668,11 @@ namespace Tomulo {
                 } else if (bossState == Tomulo::Net::BossState::Coil) {
                     bossLine += "  BACK OFF!";
                 }
+                bossBarPieces = barPieces(barWidth, barHeight, bossHealth, "b8322a");
             }
-            layoutLine(bossGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bossLine, bagHeight + glyphHeight * 3.9f);
-            updateFishMeters(center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, slotSize);
+            layoutLine(bossGlyphIds, hudHidden ? std::string() : bossLine, bagHeight + glyphHeight * 4.6f);
+            layoutHudBar(bossBarIds, hudHidden ? std::vector<HudBarPiece>() : bossBarPieces, center + up * (bagHeight + glyphHeight * 4.2f), right, up, front, "hud:boss bar");
+            updateFishMeters(center + up * (bagHeight + glyphHeight * 5.2f), right, up, front, slotSize);
             {
                 // The bow's crosshair: while looking around (the right button held) the aim is the middle of the screen.
                 const bool cross = heldItem().kind == Tomulo::Items::Kind::Bow && cameraController->isLooking() && !inventoryOpen && !tradeOpen && !craftOpen;
@@ -6651,6 +6693,12 @@ namespace Tomulo {
                         bar->snap();
                     }
                 }
+            }
+            // The bow's draw strength, under the crosshair while drawing (a full draw shoots farthest and hardest).
+            {
+                const bool drawing = heldItem().kind == Tomulo::Items::Kind::Bow && bowDrawStart >= 0.0 && !inventoryOpen && !tradeOpen && !craftOpen;
+                const std::vector<HudBarPiece> pieces = drawing ? barPieces(halfHeight * 0.3f, halfHeight * 0.025f, bowDraw(), "c9a227") : std::vector<HudBarPiece>();
+                layoutHudBar(drawBarIds, pieces, front * distance - up * (halfHeight * 0.09f), right, up, front, "hud:draw bar");
             }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
@@ -8075,6 +8123,39 @@ namespace Tomulo {
                 oar->previous = oar->transform;
                 oar->visible = true;
             }
+        }
+    }
+
+    void Application::layoutHudBar(std::vector<uint32_t>& ids, const std::vector<HudBarPiece>& pieces, const glm::vec3& center,
+                                    const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, const char* debugName) {
+        while (ids.size() < pieces.size()) {
+            Tomulo::GameObject& added = scene->addObject(debugName, nullptr, nullptr);
+            added.materialName = PlayerMaterial;
+            added.material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+            added.solid = false;
+            added.visible = false;
+            ids.push_back(added.id);
+        }
+        const glm::mat3 facing(right, up, -front);
+        for (size_t i = 0; i < ids.size(); i++) {
+            Tomulo::GameObject* object = scene->findById(ids[i]);
+            if (object == nullptr) {
+                continue;
+            }
+            object->visible = i < pieces.size();
+            if (!object->visible) {
+                continue;
+            }
+            const HudBarPiece& piece = pieces[i];
+            const std::string model = std::string("primitive:hudcolor_") + piece.colour;
+            if (object->modelName != model) {
+                object->modelName = model;
+                object->model = resolveModel(model);
+            }
+            // Later layers a little nearer the eye, so they cover the ones under them.
+            const glm::vec3 at = center + right * piece.middle.x + up * piece.middle.y - front * (0.0005f * piece.layer);
+            object->transform = Tomulo::Transform(at, eulerYXZ(facing), glm::vec3(piece.size.x, piece.size.y, 1.0f));
+            object->snap();
         }
     }
 

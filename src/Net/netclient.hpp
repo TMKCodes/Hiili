@@ -142,6 +142,9 @@ namespace Tomulo {
             // Puts one raw piece of that kind from our bag on a campfire within reach (Net::CookMessage); answered with Cook events
             // (to everyone: on the fire, done, or taken off), or a Rejected one.
             void sendCook(uint32_t fire, Tomulo::Terrain::ItemKind kind);
+            // Takes our own piece off a campfire on purpose, before it is done (E at it while it cooks for us). A Cook event
+            // (Cancelled) says it came off; the raw piece was never out of our bag, so nothing else changes.
+            void sendCookCancel();
             // Eats one of a cooked food we carry (Net::EatMessage); answered with Inventory and Vitals events, or Rejected.
             void sendEat(Tomulo::Terrain::ItemKind kind);
             // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.

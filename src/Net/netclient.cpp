@@ -724,6 +724,11 @@ namespace Tomulo {
         message.kind = kind;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendCookCancel() {
+        Net::CookMessage message;
+        message.state = Net::CookMessage::Stop;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendEat(Tomulo::Terrain::ItemKind kind) {
         Net::EatMessage message;
         message.kind = kind;

@@ -3191,6 +3191,14 @@ namespace {
         std::cout << "[server] " << player.name << " destroyed " << moved << " " << Crafting::kindName(request.kind) << std::endl;
     }
     void Server::handleCook(Player& player, const Net::CookMessage& request) {
+        if (request.state == Net::CookMessage::Stop) {
+            // Take our own piece off the fire on purpose; nothing to do if there is none.
+            if (player.cookFire != 0) {
+                std::cout << "[server] " << player.name << " took " << Crafting::kindName(player.cookKind) << " off the fire on purpose" << std::endl;
+                endCooking(player, Net::CookMessage::Cancelled);
+            }
+            return;
+        }
         if (request.state != Net::CookMessage::Start) {
             reject(player, 0, Building::Result::BadRequest);
             return;

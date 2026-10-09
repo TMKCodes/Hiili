@@ -234,8 +234,9 @@ namespace Tomulo {
             double hudMessageUntil = 0.0;
             std::vector<uint32_t> glyphIds;
             std::vector<uint32_t> bagGlyphIds;
-            // The breath and health line (only shown when something is missing).
-            std::vector<uint32_t> vitalsGlyphIds;
+            // Health and breath, drawn as filled GUI bars (not text): health always, breath only while short of full.
+            std::vector<uint32_t> healthBarIds;
+            std::vector<uint32_t> breathBarIds;
             float breath = 1.0f;
             float health = 1.0f;
             // Chat (Enter opens the line, Enter sends, Esc cancels): what the players near us said, oldest first, with the
@@ -251,8 +252,9 @@ namespace Tomulo {
             std::vector<uint32_t> chatInputGlyphIds;
             // Position readout in the top right corner.
             std::vector<uint32_t> coordGlyphIds;
-            // The boss's name and health while it is awake near us (over the hotbar's lines).
+            // The boss's name and state (text) and its health (a GUI bar) while it is awake near us (over the hotbar's lines).
             std::vector<uint32_t> bossGlyphIds;
+            std::vector<uint32_t> bossBarIds;
             // The material right click and G put down (Tab changes it): soil, clay or rock.
             uint8_t selectedMaterial = Tomulo::Terrain::Soil;
             // Radius of a G dump pile in tenths of a meter (Z smaller, C larger).
@@ -350,6 +352,20 @@ namespace Tomulo {
             bool fightReeling = false;
             std::vector<uint32_t> meterIds;
             void updateFishMeters(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float slotSize);
+            // One flat-coloured rectangle of a HUD bar (layoutHudBar): hex colour "RRGGBB", centre and size in
+            // metres along right/up from the bar's centre, and a layer (later layers drawn nearer the eye, on top).
+            struct HudBarPiece {
+                std::string colour;
+                glm::vec2 middle;
+                glm::vec2 size;
+                float layer = 0.0f;
+            };
+            // Lays out a GUI bar (frame, track, coloured fill - whatever pieces are passed) as a pool of flat quads,
+            // growing the pool as needed and hiding the rest. Used for health, breath, boss health and the bow draw.
+            void layoutHudBar(std::vector<uint32_t>& ids, const std::vector<HudBarPiece>& pieces, const glm::vec3& center,
+                               const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, const char* debugName);
+            // The bow's draw strength, under the crosshair while drawing.
+            std::vector<uint32_t> drawBarIds;
             double nibbleAt = 1.0e18;
             uint32_t fishRandom = 1;
             float fishUnit();

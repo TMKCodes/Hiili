@@ -106,10 +106,12 @@ namespace Tomulo {
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
     //   Cook           both ways         reliable    state u8 (CookMessage::Start ...), fire u32 (object id), cook u32 (player id, ignored
-    //                                                from a client), kind u16 (the raw item kind), seconds f32. From a client: put one of
-    //                                                that raw piece on the campfire (within reach). From the server, to everyone: it is
+    //                                                from a client), kind u16 (the raw item kind), seconds f32. From a client, Start: put one
+    //                                                of that raw piece on the campfire (within reach); Stop: take our own piece off this fire
+    //                                                on purpose (E at it; fire, kind and seconds ignored). From the server, to everyone: it is
     //                                                on the fire and cooked in seconds; done (the cook's bag has the cooked piece, see
-    //                                                Inventory); or taken off uncooked (the cook walked away, the fire or the piece is gone)
+    //                                                Inventory); or taken off uncooked (the cook walked away, asked to stop, or the fire or the
+    //                                                piece is gone)
     //   Eat            client -> server  reliable    kind u16 (item kind): eat one of that cooked food from the bag; answered with an
     //                                                Inventory event and Vitals (event 9, the health it gave back), or Rejected
     //   Experience     server -> client  reliable    skill u8 (Skills::Skill), xp u32: that skill's total xp, sent for every skill right
@@ -132,7 +134,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 69;
+        constexpr uint16_t ProtocolVersion = 70;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -716,6 +718,8 @@ namespace Tomulo {
             static constexpr uint8_t Cooking = 1;
             static constexpr uint8_t Done = 2;
             static constexpr uint8_t Cancelled = 3;
+            // Client -> server only: take our own piece off the fire on purpose.
+            static constexpr uint8_t Stop = 4;
             uint8_t state = Start;
             // The campfire (placed object id), the player cooking, and the raw piece on the fire (Terrain::lootItem).
             uint32_t fire = 0;
