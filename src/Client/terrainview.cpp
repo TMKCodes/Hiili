@@ -508,6 +508,22 @@ namespace Tomulo {
         rescan = true;
     }
 
+    int TerrainView::getViewChunks() const {
+        return viewChunks;
+    }
+
+    void TerrainView::setViewChunks(int chunks) {
+        chunks = std::clamp(chunks, 1, 64);
+        if (chunks == viewChunks) {
+            return;
+        }
+        viewChunks = chunks;
+        // Forces scan() to run again on the next rebuild, as if the camera had just moved: it
+        // unloads what fell outside the new radius and queues what is newly inside it.
+        centerChunk = -1;
+        rescan = true;
+    }
+
     void TerrainView::update(float deltaTime) {
         const float fallSeconds = 2.4f;
         const float lieSeconds = 30.0f;
@@ -632,7 +648,7 @@ namespace Tomulo {
         using Tomulo::Terrain::ChunksX;
         using Tomulo::Terrain::ChunksY;
         using Tomulo::Terrain::ChunksZ;
-        const int radius = ViewChunks;
+        const int radius = viewChunks;
         // Unload what drifted out of view (a little further than what loads, so walking back and
         // forth over the border doesn't rebuild chunks).
         const float keep = static_cast<float>(radius) + 1.5f;

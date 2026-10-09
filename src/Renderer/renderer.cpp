@@ -41,8 +41,8 @@ namespace Tomulo {
         debugger = new Tomulo::DebugMessenger(instance);
         createSurface();
         device = new Tomulo::Device(instance, surface);
-        swapchain = new Tomulo::SwapChain(window, device, surface);
-        imageViews = new Tomulo::Views(device, swapchain->getSwapchainImages(), swapchain->getSwapchainImageFormat()); 
+        swapchain = new Tomulo::SwapChain(window, device, surface, vsyncEnabled);
+        imageViews = new Tomulo::Views(device, swapchain->getSwapchainImages(), swapchain->getSwapchainImageFormat());
         depthFormat = Tomulo::DepthResources::findDepthFormat(device);
         renderpass = new Tomulo::Renderpass(device, swapchain->getSwapchainImageFormat(), depthFormat);
         descriptors = new Tomulo::Descriptors(device);
@@ -167,12 +167,22 @@ namespace Tomulo {
         delete depthresources;
         delete imageViews;
         delete swapchain;
-        swapchain = new Tomulo::SwapChain(window, device, surface);
+        swapchain = new Tomulo::SwapChain(window, device, surface, vsyncEnabled);
         imageViews = new Tomulo::Views(device, swapchain->getSwapchainImages(), swapchain->getSwapchainImageFormat());
         depthresources = new Tomulo::DepthResources(device, swapchain->getSwapchainExtent(), depthFormat);
         framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
         // The image count can change with the new swapchain.
         synobjects->recreateRenderFinishedSemaphores(static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
+    }
+    bool Renderer::getVsync() const {
+        return vsyncEnabled;
+    }
+    void Renderer::setVsync(bool enabled) {
+        if (enabled == vsyncEnabled) {
+            return;
+        }
+        vsyncEnabled = enabled;
+        recreateSwapchain();
     }
     GLFWwindow* Renderer::getWindow() {
         return window->get();

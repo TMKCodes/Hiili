@@ -395,8 +395,8 @@ namespace Tomulo {
             Tomulo::GameObject* aimMarker();
             void showAimMarker(const glm::vec3& point, bool valid, bool inReach);
             bool inventoryOpen = false;
-            // The menu (Esc): resume, character, wallet, sound, quit.
-            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels.
+            // The menu (Esc): resume, character, wallet, sound, options, quit.
+            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels, 9 the options.
             bool menuOpen = false;
             int menuPage = 0;
             int menuRow = 0;
@@ -408,6 +408,8 @@ namespace Tomulo {
             // Esc opens and closes it (and closes the inventory first, or steps back a page).
             void handleMenuKeys();
             void updateMenu();
+            // Graphics options (menu page 9): render distance and vsync. Click a setting to cycle it.
+            void updateOptionsMenu();
             // The player's own Hoosat wallet. Keys stay in this process.
             HtnWallet htnWallet;
             int walletField = 0;

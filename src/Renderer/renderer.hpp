@@ -49,6 +49,10 @@ namespace Tomulo {
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();
+            // Graphics options: vsync caps the frame rate to the display's refresh rate. Changing it
+            // rebuilds the swap chain (same work as a resize), so it is a deliberate choice, not a per-frame one.
+            bool getVsync() const;
+            void setVsync(bool enabled);
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;
@@ -75,6 +79,9 @@ namespace Tomulo {
             VkFormat depthFormat;
             uint32_t currentFrame = 0;
             uint64_t submittedFrames = 0;
+            // Off by default: mailbox (uncapped, low latency) when the driver has it, matching the game's
+            // original behaviour before the options menu could change this.
+            bool vsyncEnabled = false;
 
             void createSurface();
             void createValidation();

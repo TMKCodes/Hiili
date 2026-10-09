@@ -6306,6 +6306,11 @@ namespace Tomulo {
         const Tomulo::Appearance::Part MenuParts[Tomulo::Appearance::PartCount] = {
             Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
             Tomulo::Appearance::Part::Shirt, Tomulo::Appearance::Part::Trousers};
+        // Graphics options: render distance presets, in chunks around the camera (16 m each), from
+        // lightest to heaviest. The default (Tomulo::TerrainView::DefaultViewChunks) is High.
+        constexpr int RenderDistanceLevels[] = {4, 6, 10, 14, 20};
+        constexpr const char* RenderDistanceNames[] = {"LOW", "MEDIUM", "HIGH", "FAR", "EXTREME"};
+        constexpr int RenderDistanceLevelCount = 5;
     }
 
     void Application::createMenu() {
@@ -6362,6 +6367,8 @@ namespace Tomulo {
                 menuPage = 2;
             } else if (menuPage == 8) {
                 menuPage = 7;
+            } else if (menuPage == 9) {
+                menuPage = 0;
             } else if (menuPage == 6 || menuPage == 1 || menuPage == 2) {
                 if (menuPage == 2) wipeWalletEntry();
                 menuPage = menuPage == 1 || menuPage == 2 ? 0 : 2;
@@ -6395,6 +6402,10 @@ namespace Tomulo {
                 for (uint32_t id : menuQuadIds) show(id, false);
                 for (uint32_t id : menuGlyphIds) show(id, false);
             }
+            return;
+        }
+        if (menuPage == 9) {
+            updateOptionsMenu();
             return;
         }
         if (menuPage >= 2) {
@@ -6489,12 +6500,12 @@ namespace Tomulo {
 
         bool opened = false;
         if (menuPage == 0) {
-            put(menuPanelId, 0.0f, 0.0f, 1.1f, 1.45f, -0.02f);
-            label(0.0f, 0.58f, 0.12f, "MENU", true);
-            if (button(0.0f, 0.30f, 0.8f, 0.12f, "RESUME", 0.06f)) {
+            put(menuPanelId, 0.0f, 0.0f, 1.1f, 1.6f, -0.02f);
+            label(0.0f, 0.66f, 0.1f, "MENU", true);
+            if (button(0.0f, 0.42f, 0.8f, 0.11f, "RESUME", 0.055f)) {
                 menuOpen = false;
             }
-            if (button(0.0f, 0.14f, 0.8f, 0.12f, "CHARACTER", 0.06f)) {
+            if (button(0.0f, 0.27f, 0.8f, 0.11f, "CHARACTER", 0.055f)) {
                 const auto& entities = net->getEntities();
                 auto self = entities.find(net->getPlayerId());
                 menuLook = self != entities.end() ? self->second.look : Tomulo::Appearance::defaultLook(0);
@@ -6502,7 +6513,7 @@ namespace Tomulo {
                 menuRow = 0;
                 opened = true;
             }
-            if (button(0.0f, -0.02f, 0.8f, 0.12f, "WALLET", 0.06f)) {
+            if (button(0.0f, 0.12f, 0.8f, 0.11f, "WALLET", 0.055f)) {
                 menuPage = 2;
                 walletField = 0;
                 opened = true;
@@ -6511,13 +6522,17 @@ namespace Tomulo {
                     walletNextRefresh = glfwGetTime() + 15.0;
                 }
             }
-            if (button(0.0f, -0.18f, 0.8f, 0.12f, Tomulo::Audio::muted() ? "SOUND: OFF" : "SOUND: ON", 0.06f)) {
+            if (button(0.0f, -0.03f, 0.8f, 0.11f, "OPTIONS", 0.055f)) {
+                menuPage = 9;
+                opened = true;
+            }
+            if (button(0.0f, -0.18f, 0.8f, 0.11f, Tomulo::Audio::muted() ? "SOUND: OFF" : "SOUND: ON", 0.055f)) {
                 Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
             }
-            if (button(0.0f, -0.34f, 0.8f, 0.12f, "QUIT GAME", 0.06f)) {
+            if (button(0.0f, -0.33f, 0.8f, 0.11f, "QUIT GAME", 0.055f)) {
                 glfwSetWindowShouldClose(renderer->getWindow(), GLFW_TRUE);
             }
-            label(0.0f, -0.62f, 0.032f, "ESC: BACK TO THE GAME", true);
+            label(0.0f, -0.72f, 0.03f, "ESC: BACK TO THE GAME", true);
         } else {
             put(menuPanelId, 0.0f, 0.0f, 1.5f, 1.5f, -0.02f);
             label(0.0f, 0.6f, 0.08f, "YOUR CHARACTER", true);
@@ -6572,6 +6587,131 @@ namespace Tomulo {
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
         // Pages use different numbers of shapes and letters: hide the rest.
+        for (size_t i = quads; i < menuQuadIds.size(); i++) show(menuQuadIds[i], false);
+        for (size_t i = glyphs; i < menuGlyphIds.size(); i++) show(menuGlyphIds[i], false);
+    }
+
+    void Application::updateOptionsMenu() {
+        auto show = [&](uint32_t id, bool on) {
+            if (Tomulo::GameObject* object = scene->findById(id)) {
+                object->visible = on;
+            }
+        };
+        // Keys typed while the menu is open do nothing in the game.
+        cameraController->takeTypedText();
+
+        const float distance = 0.15f;
+        const float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+        glm::vec3 front = camera->getFront();
+        glm::vec3 right = camera->getRight();
+        glm::vec3 up = glm::normalize(glm::cross(right, front));
+        glm::mat3 facing(right, up, -front);
+        const glm::vec3 eye = glm::vec3(0.0f);
+        auto put = [&](uint32_t id, float x, float y, float w, float h, float forward) {
+            Tomulo::GameObject* object = scene->findById(id);
+            if (object == nullptr) {
+                return;
+            }
+            const glm::vec3 point = eye + front * distance + right * (x * halfHeight) + up * (y * halfHeight);
+            const float closer = (distance - forward) / distance;
+            object->transform = Tomulo::Transform(eye + (point - eye) * closer, eulerYXZ(facing), glm::vec3(w * halfHeight * closer, h * halfHeight * closer, 1.0f));
+            object->snap();
+            object->visible = true;
+        };
+
+        int windowWidth = 0, windowHeight = 0;
+        glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+        double mouseX = 0.0, mouseY = 0.0;
+        glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+        const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+        const float pointerX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) * aspect : 0.0f;
+        const float pointerY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+        const bool clicked = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+
+        size_t quads = 0, glyphs = 0;
+        auto over = [&](float x, float y, float w, float h) {
+            return std::fabs(pointerX - x) <= w * 0.5f && std::fabs(pointerY - y) <= h * 0.5f;
+        };
+        auto quad = [&](float x, float y, float w, float h, const char* material) {
+            if (quads >= menuQuadIds.size()) {
+                return;
+            }
+            const uint32_t id = menuQuadIds[quads++];
+            if (Tomulo::GameObject* object = scene->findById(id)) {
+                if (object->materialName != material) {
+                    object->materialName = material;
+                    object->material = renderer->getAssets()->loadMaterial(material);
+                }
+            }
+            put(id, x, y, w, h, -0.01f);
+        };
+        auto button = [&](float x, float y, float w, float h, const std::string& text, float textHeight) {
+            const bool hot = over(x, y, w, h);
+            quad(x, y, w, h, hot ? "textures/ui_button_hot.png" : "textures/ui_button.png");
+            const std::string line = upperCase(text);
+            const float glyphWidth = textHeight * 0.75f;
+            for (size_t g = 0; g < line.size() && glyphs < menuGlyphIds.size(); g++) {
+                const uint32_t id = menuGlyphIds[glyphs++];
+                if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                    const size_t cell = HudFontChars.find(line[g]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                }
+                put(id, x + glyphWidth * (static_cast<float>(g) + 0.5f - static_cast<float>(line.size()) * 0.5f), y, glyphWidth, textHeight, 0.01f);
+            }
+            return hot && clicked;
+        };
+        auto label = [&](float x, float y, float textHeight, const std::string& text, bool centered) {
+            const std::string line = upperCase(text);
+            const float glyphWidth = textHeight * 0.75f;
+            for (size_t g = 0; g < line.size() && glyphs < menuGlyphIds.size(); g++) {
+                const uint32_t id = menuGlyphIds[glyphs++];
+                if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                    const size_t cell = HudFontChars.find(line[g]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                }
+                const float left = centered ? -glyphWidth * static_cast<float>(line.size()) * 0.5f : 0.0f;
+                put(id, x + left + glyphWidth * (static_cast<float>(g) + 0.5f), y, glyphWidth, textHeight, 0.01f);
+            }
+        };
+
+        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.2f, -0.02f);
+        label(0.0f, 0.4f, 0.09f, "OPTIONS", true);
+
+        int renderDistanceLevel = 2;
+        for (int i = 0; i < RenderDistanceLevelCount; i++) {
+            if (RenderDistanceLevels[i] == terrainView->getViewChunks()) {
+                renderDistanceLevel = i;
+                break;
+            }
+        }
+        label(-0.62f, 0.18f, 0.042f, "RENDER DISTANCE", false);
+        if (button(0.38f, 0.18f, 0.46f, 0.11f, RenderDistanceNames[renderDistanceLevel], 0.05f)) {
+            renderDistanceLevel = (renderDistanceLevel + 1) % RenderDistanceLevelCount;
+            terrainView->setViewChunks(RenderDistanceLevels[renderDistanceLevel]);
+        }
+
+        label(-0.62f, 0.02f, 0.042f, "VSYNC", false);
+        if (button(0.38f, 0.02f, 0.46f, 0.11f, renderer->getVsync() ? "ON" : "OFF", 0.05f)) {
+            renderer->setVsync(!renderer->getVsync());
+        }
+
+        if (button(0.0f, -0.26f, 0.4f, 0.1f, "BACK", 0.05f)) {
+            menuPage = 0;
+        }
+        label(0.0f, -0.42f, 0.028f, "LOWER THE RENDER DISTANCE IF THE GAME RUNS SLOWLY", true);
+        label(0.0f, -0.48f, 0.028f, "ESC: BACK", true);
+
+        if (clicked) {
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
         for (size_t i = quads; i < menuQuadIds.size(); i++) show(menuQuadIds[i], false);
         for (size_t i = glyphs; i < menuGlyphIds.size(); i++) show(menuGlyphIds[i], false);
     }
