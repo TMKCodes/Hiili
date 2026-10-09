@@ -65,8 +65,10 @@ namespace Tomulo {
         constexpr float AttackXpPerDamage = 320.0f;
         // Ranged: landing a shot arrow, by the damage it did (same scale as AttackXpPerDamage).
         constexpr float RangedXpPerDamage = 320.0f;
-        // Mining: digging up ore or rock with the pickaxe, per item unit gained (Terrain::ItemsPerFill units make one
-        // voxel's worth). 0 for materials the pickaxe does not dig for ore (soil, clay, sand, gravel, snow: no xp).
+        // Mining: digging up ore or rock with the pickaxe, per fine unit gained, priced so a whole voxel's worth
+        // (Terrain::FullFill * Terrain::ItemsPerFill units) gives a flat, modest amount - a few xp for rock, up to
+        // the mid-twenties for gold - in line with what one action of any other skill earns. 0 for materials the
+        // pickaxe does not dig for ore (soil, clay, sand, gravel, snow: no xp).
         float miningXpPerUnit(Tomulo::Terrain::Material material);
         // Woodcutting: wood gained from one axe hit, per piece.
         constexpr float WoodcuttingXpPerPiece = 2.0f;
