@@ -125,6 +125,11 @@ namespace Tomulo {
         // at all, up to 1 in the middle of one. Smooth over hundreds of meters and the same for a seed; 0 for the others.
         float habitat(uint8_t species, float x, float z, uint32_t seed);
 
+        // The nearest point to (x, z) whose raw habitat noise for a species is over its threshold (the hotspot's shape
+        // before the day/night and snow rules are applied), searched outward up to maxRadius meters. Returns false (and
+        // leaves found untouched) if none is that near, or if the species has no habitat at all.
+        bool nearestHotspot(uint8_t species, float x, float z, uint32_t seed, float maxRadius, glm::vec2& found);
+
         // What a player gets from a dead animal, per kind of loot (Terrain::lootItem(kind) is its item).
         struct Loot {
             uint32_t pieces[Tomulo::Terrain::LootKinds] = {};

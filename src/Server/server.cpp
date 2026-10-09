@@ -4533,10 +4533,18 @@ namespace {
         }
         if (command == "help") {
             tellPlayer(player, "/tp <x> <z>, /tp <x> <y> <z>, /tp <player>, /where");
+            tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
             tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
             return;
         }
+
+        // Numbers only: no "nan", "inf" or trailing letters.
+        auto number = [](const std::string& word, float& value) {
+            char* end = nullptr;
+            value = std::strtof(word.c_str(), &end);
+            return !word.empty() && end == word.c_str() + word.size() && std::isfinite(value);
+        };
 
         Tomulo::GameObject* body = scene.findById(player.id);
         if (command == "where") {
@@ -4549,12 +4557,6 @@ namespace {
             return;
         }
         if (command == "tp") {
-            // Numbers only: no "nan", "inf" or trailing letters.
-            auto number = [](const std::string& word, float& value) {
-                char* end = nullptr;
-                value = std::strtof(word.c_str(), &end);
-                return !word.empty() && end == word.c_str() + word.size() && std::isfinite(value);
-            };
             const float edge = Tomulo::World::PlayerAreaHalfSize;
             const float bottom = Terrain::OriginY + 1.0f;
             const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
@@ -4585,6 +4587,33 @@ namespace {
             teleport(player, *body, to);
             std::ostringstream out;
             out << std::fixed << std::setprecision(1) << "Teleported to x " << to.x << ", y " << to.y << ", z " << to.z;
+            std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
+            tellPlayer(player, out.str());
+            return;
+        }
+        if (command == "unicorn") {
+            if (body == nullptr) {
+                return;
+            }
+            float maxRadius = 4000.0f;
+            if (!args.empty() && (!number(args[0], maxRadius) || maxRadius <= 0.0f)) {
+                tellPlayer(player, "Usage: /unicorn [max radius]");
+                return;
+            }
+            const glm::vec3 at = body->transform.position;
+            glm::vec2 found(0.0f);
+            if (!Tomulo::Chickens::nearestHotspot(Net::Species::Unicorn, at.x, at.z, terrain.getSeed(), maxRadius, found)) {
+                tellPlayer(player, "No unicorn glade within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                return;
+            }
+            const float edge = Tomulo::World::PlayerAreaHalfSize;
+            const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
+            const float x = std::clamp(found.x, -edge, edge);
+            const float z = std::clamp(found.y, -edge, edge);
+            const glm::vec3 to(x, terrain.groundHeight(x, z, top), z);
+            teleport(player, *body, to);
+            std::ostringstream out;
+            out << std::fixed << std::setprecision(1) << "Teleported to the nearest unicorn glade at x " << to.x << ", y " << to.y << ", z " << to.z;
             std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
             tellPlayer(player, out.str());
             return;

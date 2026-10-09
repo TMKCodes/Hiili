@@ -31,18 +31,24 @@ namespace Tomulo {
             bool hotspotSpecies(uint8_t species) {
                 return species == Net::Species::Sheep || species == Net::Species::Wolf || species == Net::Species::Horse || species == Net::Species::Unicorn;
             }
+            // The noise cell size and threshold for a species' habitat: sheep graze in many meadows, horses roam fewer
+            // plains, wolves have their woods, and the unicorns' glades are few and far between. False (left unset) for
+            // a species with no habitat of its own.
+            bool hotspotParams(uint8_t species, float& cell, float& threshold) {
+                switch (species) {
+                    case Net::Species::Sheep: cell = 300.0f; threshold = 0.55f; return true;
+                    case Net::Species::Wolf: cell = 380.0f; threshold = 0.58f; return true;
+                    case Net::Species::Horse: cell = 420.0f; threshold = 0.6f; return true;
+                    case Net::Species::Unicorn: cell = 260.0f; threshold = 0.84f; return true;
+                    default: return false;
+                }
+            }
         }
 
         float habitat(uint8_t species, float x, float z, uint32_t seed) {
-            // Where the noise is over the threshold, more toward its top: sheep graze in many meadows, horses roam fewer
-            // plains, wolves have their woods, and the unicorns' glades are few and far between.
             float cell = 0.0f, threshold = 1.0f;
-            switch (species) {
-                case Net::Species::Sheep: cell = 300.0f; threshold = 0.55f; break;
-                case Net::Species::Wolf: cell = 380.0f; threshold = 0.58f; break;
-                case Net::Species::Horse: cell = 420.0f; threshold = 0.6f; break;
-                case Net::Species::Unicorn: cell = 260.0f; threshold = 0.84f; break;
-                default: return 0.0f;
+            if (!hotspotParams(species, cell, threshold)) {
+                return 0.0f;
             }
             const float noise = valueNoise(x, z, cell, seed, 1000u + species);
             float strength = std::clamp((noise - threshold) / ((1.0f - threshold) * 0.6f), 0.0f, 1.0f);
@@ -51,6 +57,28 @@ namespace Tomulo {
                 strength = 0.0f;
             }
             return strength;
+        }
+
+        bool nearestHotspot(uint8_t species, float x, float z, uint32_t seed, float maxRadius, glm::vec2& found) {
+            float cell = 0.0f, threshold = 1.0f;
+            if (!hotspotParams(species, cell, threshold)) {
+                return false;
+            }
+            // A step fine enough to find the noise field's shape, spiraling outward ring by ring so the first hit is the
+            // nearest (near enough: each ring is a circle of points, not an exhaustive search of every point on it).
+            const float step = cell / 16.0f;
+            for (float r = 0.0f; r <= maxRadius; r += step) {
+                const int steps = r <= 0.0f ? 1 : std::max(8, static_cast<int>(2.0f * 3.14159265f * r / step));
+                for (int i = 0; i < steps; i++) {
+                    const float angle = (2.0f * 3.14159265f * static_cast<float>(i)) / static_cast<float>(steps);
+                    const float px = x + r * std::cos(angle), pz = z + r * std::sin(angle);
+                    if (valueNoise(px, pz, cell, seed, 1000u + species) > threshold) {
+                        found = glm::vec2(px, pz);
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         Flock::Flock(const Tomulo::Terrain::Field& terrainField) : terrain(terrainField) {
