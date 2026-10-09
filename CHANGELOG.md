@@ -14,7 +14,7 @@ Network protocol 73: clients and servers of 0.26.0 do not talk to this one (the 
 - Sheep and horses flee when hit. Wolves fight back like cows, the whole pack joins in, and at night they hunt players who come close (not inside a parcel).
 - Pigs root about near the players like chickens and cows, and run squealing from a blow.
 - Crocodiles at the water's edge: they lie on the shore, wade and swim, and go for any player who comes close, day or night.
-- Life in deep lake water: pods of dolphins that whistle and leap away when hit; sharks with their fins out of the water; rare whales in the biggest, deepest water, whose tail slap throws you far; and octopuses on the bottom that grab and pull in swimmers. Sharks, whales and octopuses go for anyone who comes into the water near them.
+- Life in deep lake water: pods of dolphins that whistle and leap away when hit; sharks with their fins out of the water; rare whales in the biggest, deepest water, whose slow tail slaps knock you back; and octopuses on the bottom that grab and pull in swimmers. Sharks, whales and octopuses go for anyone who comes into the water near them.
 - New loot: wool (sheep), bones (wolves), a unicorn's horn, and raw meat (sheep, wolves, horses, unicorns, pigs and crocodiles), which cooks on a campfire into cooked meat (35 % health). Crocodiles also drop leather.
 - Riding: E at a horse, a unicorn, a cow or a pig gets on, W A S D ride, Shift gallops, Space jumps and E gets off. Unicorns are the fastest, cows the slowest. A cow's ram throws you off.
 

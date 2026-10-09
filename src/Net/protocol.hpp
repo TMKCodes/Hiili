@@ -532,9 +532,9 @@ namespace Tomulo {
         constexpr float WolfBiteDamage = 0.12f;
         // A crocodile's bite is worse.
         constexpr float CrocodileBiteDamage = 0.25f;
-        // A shark's bite, a whale's tail slap (it throws a player far) and an octopus's grip (it pulls a player in).
+        // A shark's bite, a whale's tail slap (it knocks a player back, but seldom) and an octopus's grip (it pulls a player in).
         constexpr float SharkBiteDamage = 0.3f;
-        constexpr float WhaleSlapDamage = 0.35f;
+        constexpr float WhaleSlapDamage = 0.15f;
         constexpr float OctopusGripDamage = 0.12f;
         // The first boss (Game/boss.cpp): far more health than any animal.
         constexpr float KrikkenHealth = 40.0f;

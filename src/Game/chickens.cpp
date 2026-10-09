@@ -197,13 +197,13 @@ namespace Tomulo {
         Flock::Fighting const* Flock::fightingOf(uint8_t species) {
             // sense, giveUp, charge, reach, close, pause, backOff, damage, throwSpeed, lift.
             // A cow only fights whoever hit it; it rams (a big throw). A wolf bites (a small throw) and jumps back; it hunts
-            // at night. A crocodile's jaws snap shut hard and it hardly lets go. A shark bites; a whale's tail slap throws a
-            // player far and high; an octopus's grip pulls the player in (a throw toward it).
+            // at night. A crocodile's jaws snap shut hard and it hardly lets go. A shark bites; a whale's slow tail slap knocks a
+            // player back; an octopus's grip pulls the player in (a throw toward it).
             static const Fighting cow{0.0f, GiveUpDistance, CowChargeSpeed, RamReach, 1.2f, RamPause, 0.9f, Net::CowRamDamage, 14.0f, 4.5f};
             static const Fighting wolf{HuntDistance, GiveUpDistance, WolfChargeSpeed, BiteReach, 0.9f, BitePause, 0.5f, Net::WolfBiteDamage, 5.0f, 1.5f};
             static const Fighting crocodile{CrocodileSense, CrocodileGiveUp, CrocodileChargeSpeed, CrocodileReach, 1.4f, CrocodilePause, 0.3f, Net::CrocodileBiteDamage, 4.0f, 1.0f};
             static const Fighting shark{14.0f, 30.0f, 6.0f, 2.1f, 1.3f, 1.4f, 0.4f, Net::SharkBiteDamage, 4.0f, 1.0f};
-            static const Fighting whale{18.0f, 35.0f, 3.5f, 3.8f, 3.0f, 3.0f, 1.2f, Net::WhaleSlapDamage, 16.0f, 7.0f};
+            static const Fighting whale{18.0f, 35.0f, 3.5f, 3.8f, 3.0f, 5.0f, 1.2f, Net::WhaleSlapDamage, 9.0f, 4.0f};
             static const Fighting octopus{6.0f, 9.0f, 2.5f, 2.4f, 1.0f, 1.1f, 0.2f, Net::OctopusGripDamage, -6.0f, 0.0f};
             switch (species) {
                 case Net::Species::Cow: return &cow;

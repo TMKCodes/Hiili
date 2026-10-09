@@ -291,7 +291,7 @@ the water's edge, where the frogs are: they lie on the shore, wade and swim, and
 Deep lake water has life of its own, and none of it can leave the water. Pods of dolphins swim near the surface
 (they whistle, and leap away when hit). A shark cruises with its fin out of the water and goes for anyone within about
 14 m who comes into the water or to its edge. A rare whale, only where the water is at least 4 m deep and wide, sings,
-and its tail slap throws you far and high. An octopus lurks on the bottom where the water is 1.5 to 4 m deep, and grabs
+and its tail slap knocks you back (slowly: there is time to hit it back between slaps). An octopus lurks on the bottom where the water is 1.5 to 4 m deep, and grabs
 and pulls in anyone who swims within about 6 m.
 
 Kill them and press F: a sheep drops wool and raw meat, a wolf bones and raw meat, a horse and a pig raw meat, a unicorn
