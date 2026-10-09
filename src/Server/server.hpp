@@ -88,6 +88,23 @@ namespace Tomulo {
             std::thread saveThread;
             std::atomic<bool> saveRunning{false};
 
+            // Networking (ENet) runs on its own thread so a tick of game logic is never held up waiting on
+            // sockets, and vice versa: a slow tick (many players, a big snapshot) does not delay receiving or
+            // acknowledging packets. ENet itself is not thread-safe, so every call that touches the host or a
+            // peer (service, send, flush, disconnect...) is made only while holding enetMutex, by whichever
+            // thread is doing it; see networkLoop() and Server::send/broadcast/run.
+            std::mutex enetMutex;
+            std::thread networkThread;
+            std::atomic<bool> networkRunning{false};
+            struct QueuedNetEvent {
+                int type = 0;
+                _ENetPeer* peer = nullptr;
+                std::vector<uint8_t> data;
+            };
+            std::mutex eventQueueMutex;
+            std::deque<QueuedNetEvent> eventQueue;
+            void networkLoop();
+
             Server(const ServerConfig& config);
             ~Server();
             // Runs until stop() is called (e.g. from a signal handler) or the duration has passed.
@@ -226,6 +243,8 @@ namespace Tomulo {
             void handleConnect(_ENetPeer* peer);
             void handleReceive(_ENetPeer* peer, const uint8_t* data, size_t size);
             void handleDisconnect(_ENetPeer* peer);
+            // enet_peer_disconnect_later needs enetMutex like every other ENet call made off networkLoop.
+            void disconnectLater(_ENetPeer* peer, uint32_t reason);
             Player& addPlayer(const std::string& name, _ENetPeer* peer, bool bot);
             void removePlayer(uint32_t id);
             void step(float deltaTime);

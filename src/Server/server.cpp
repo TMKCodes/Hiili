@@ -60,6 +60,23 @@ namespace {
     double steadySeconds() {
         return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
+    // std::this_thread::sleep_for sleeping the full amount at once is only as precise as the OS scheduler's
+    // timer (on Windows, often ~15 ms by default), which is far coarser than a 20-50 Hz tick needs. Sleeping
+    // in a loop that always wakes a little early and yields the rest of the way keeps the tick rate steady
+    // without resorting to a platform-specific timer resolution call.
+    void preciseSleepFor(double seconds) {
+        constexpr std::chrono::duration<double> SleepMargin{0.002};
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        auto now = std::chrono::steady_clock::now();
+        while (deadline - now > SleepMargin) {
+            std::this_thread::sleep_for(deadline - now - SleepMargin);
+            now = std::chrono::steady_clock::now();
+        }
+        while (now < deadline) {
+            std::this_thread::yield();
+            now = std::chrono::steady_clock::now();
+        }
+    }
 }
 
     Server::Server(const ServerConfig& config) : config{config}, simulation{&scene, config.tickRate, 5}, world{config.maxObjects},
@@ -158,12 +175,22 @@ namespace {
         for (int i = 0; i < config.bots; i++) {
             addPlayer("bot" + std::to_string(i + 1), nullptr, true);
         }
+        networkRunning = true;
+        networkThread = std::thread(&Server::networkLoop, this);
         std::cout << "[server] listening on " << (config.bindAddress.empty() ? "all interfaces" : config.bindAddress) << " port " << config.port
                   << ", " << config.tickRate << " Hz, snapshot every " << int(this->config.snapshotInterval)
                   << (this->config.snapshotInterval == 1 ? " tick (" : " ticks (") << config.tickRate / this->config.snapshotInterval << "/s)"
                   << (config.bots > 0 ? ", bots " + std::to_string(config.bots) : std::string()) << std::endl;
     }
     Server::~Server() {
+        // Normally run() has already stopped and joined the network thread before returning; this is only
+        // reached if the constructor threw after starting it, or run() never ran.
+        if (networkRunning.load()) {
+            networkRunning = false;
+        }
+        if (networkThread.joinable()) {
+            networkThread.join();
+        }
         if (host != nullptr) {
             enet_host_destroy(host);
         }
@@ -171,6 +198,43 @@ namespace {
     }
     void Server::stop() {
         stopRequested = true;
+    }
+
+    // Runs on its own thread for the server's whole lifetime: services the ENet host (receiving packets and
+    // accepting/dropping connections) and hands decoded events to the tick thread via eventQueue. Nothing here
+    // touches game state (players, world, terrain) directly, so it needs no lock beyond enetMutex (which only
+    // guards the ENet host/peer calls themselves) and eventQueueMutex.
+    void Server::networkLoop() {
+        while (networkRunning.load()) {
+            std::vector<QueuedNetEvent> batch;
+            {
+                std::lock_guard<std::mutex> lock(enetMutex);
+                // Polls without blocking: a waiting enet_host_service holds enetMutex for the whole wait,
+                // which would starve the tick thread's send()/flush() of the lock almost completely (they
+                // need it every tick). Sleeping below, outside the lock, is what paces this loop instead.
+                ENetEvent event;
+                int result = enet_host_service(host, &event, 0);
+                while (result > 0) {
+                    QueuedNetEvent queued;
+                    queued.type = event.type;
+                    queued.peer = event.peer;
+                    if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                        queued.data.assign(event.packet->data, event.packet->data + event.packet->dataLength);
+                        enet_packet_destroy(event.packet);
+                    }
+                    batch.push_back(std::move(queued));
+                    result = enet_host_check_events(host, &event);
+                }
+            }
+            if (!batch.empty()) {
+                std::lock_guard<std::mutex> lock(eventQueueMutex);
+                for (auto& queued : batch) {
+                    eventQueue.push_back(std::move(queued));
+                }
+            }
+            // A packet waits here at most this long before being queued for the tick thread.
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
     }
 
     void Server::run() {
@@ -182,27 +246,35 @@ namespace {
         uint32_t statsIn = host->totalReceivedData;
         uint32_t statsOut = host->totalSentData;
         while (!stopRequested) {
-            // Sleep in the network wait until the next step is due.
+            // Sleep until the next step is due; networkLoop() keeps receiving on its own thread meanwhile, so
+            // a packet never has to wait for this sleep to end before it is read off the socket (only before
+            // it is actually applied to the game, which happens below).
             double untilStep = (1.0 - simulation.interpolationAlpha()) * simulation.getStepSeconds();
-            enet_uint32 waitMs = static_cast<enet_uint32>(std::max(0.0, std::floor(untilStep * 1000.0)));
-            ENetEvent event;
-            int result = enet_host_service(host, &event, waitMs);
-            while (result > 0) {
-                switch (event.type) {
-                    case ENET_EVENT_TYPE_CONNECT:
-                        handleConnect(event.peer);
-                        break;
-                    case ENET_EVENT_TYPE_RECEIVE:
-                        handleReceive(event.peer, event.packet->data, event.packet->dataLength);
-                        enet_packet_destroy(event.packet);
-                        break;
-                    case ENET_EVENT_TYPE_DISCONNECT:
-                        handleDisconnect(event.peer);
-                        break;
-                    default:
-                        break;
+            if (untilStep > 0.0) {
+                preciseSleepFor(untilStep);
+            }
+            {
+                std::vector<QueuedNetEvent> batch;
+                {
+                    std::lock_guard<std::mutex> lock(eventQueueMutex);
+                    batch.assign(eventQueue.begin(), eventQueue.end());
+                    eventQueue.clear();
                 }
-                result = enet_host_check_events(host, &event);
+                for (QueuedNetEvent& queued : batch) {
+                    switch (queued.type) {
+                        case ENET_EVENT_TYPE_CONNECT:
+                            handleConnect(queued.peer);
+                            break;
+                        case ENET_EVENT_TYPE_RECEIVE:
+                            handleReceive(queued.peer, queued.data.data(), queued.data.size());
+                            break;
+                        case ENET_EVENT_TYPE_DISCONNECT:
+                            handleDisconnect(queued.peer);
+                            break;
+                        default:
+                            break;
+                    }
+                }
             }
 
             auto now = Clock::now();
@@ -212,7 +284,10 @@ namespace {
                 broadcastSnapshot();
                 lastSnapshotTick = simulation.getTick();
             }
-            enet_host_flush(host);
+            {
+                std::lock_guard<std::mutex> lock(enetMutex);
+                enet_host_flush(host);
+            }
 
             double statsSeconds = std::chrono::duration<double>(now - statsStart).count();
             if (statsSeconds >= 1.0) {
@@ -258,6 +333,12 @@ namespace {
         for (const auto& entry : players) {
             rememberPosition(entry.second, true);
         }
+        // Stop and join the network thread before touching the host directly again (shutdownClients below
+        // calls enet_host_service itself, which must not run concurrently with networkLoop).
+        networkRunning = false;
+        if (networkThread.joinable()) {
+            networkThread.join();
+        }
         shutdownClients();
         if (world.isDirty() || terrainDirty) {
             saveWorld();
@@ -275,6 +356,10 @@ namespace {
         setPeerPlayer(peer, 0);
         std::cout << "[server] connection from " << peerAddress(peer) << std::endl;
     }
+    void Server::disconnectLater(ENetPeer* peer, uint32_t reason) {
+        std::lock_guard<std::mutex> lock(enetMutex);
+        enet_peer_disconnect_later(peer, reason);
+    }
     void Server::handleReceive(ENetPeer* peer, const uint8_t* data, size_t size) {
         uint32_t id = peerPlayer(peer);
         switch (static_cast<Net::MessageType>(Net::peekType(data, size))) {
@@ -284,12 +369,12 @@ namespace {
                     break;
                 }
                 if (!Net::decode(data, size, hello)) {
-                    enet_peer_disconnect_later(peer, Net::ReasonBadMessage);
+                    disconnectLater(peer, Net::ReasonBadMessage);
                     break;
                 }
                 if (hello.version != Net::ProtocolVersion) {
                     std::cout << "[server] " << peerAddress(peer) << " uses protocol " << hello.version << ", need " << Net::ProtocolVersion << std::endl;
-                    enet_peer_disconnect_later(peer, Net::ReasonVersionMismatch);
+                    disconnectLater(peer, Net::ReasonVersionMismatch);
                     break;
                 }
                 std::string playerName = Net::sanitizeName(hello.name);
@@ -303,7 +388,7 @@ namespace {
                                           : login == Accounts::Result::BadPassword ? Net::ReasonBadPassword
                                           : login == Accounts::Result::Locked ? Net::ReasonLocked
                                                                               : Net::ReasonBadAccount;
-                        enet_peer_disconnect_later(peer, reason);
+                        disconnectLater(peer, reason);
                         break;
                     }
                     if (login == Accounts::Result::Registered) {
@@ -323,7 +408,7 @@ namespace {
                     }
                     if (playing) {
                         std::cout << "[server] " << playerName << " is already playing" << std::endl;
-                        enet_peer_disconnect_later(peer, Net::ReasonAlreadyOnline);
+                        disconnectLater(peer, Net::ReasonAlreadyOnline);
                         break;
                     }
                 }
@@ -923,14 +1008,38 @@ namespace {
         double time = simulation.getTick() * simulation.getStepSeconds();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
         // The other players are solid too: where the others are right now (the ones moved earlier this tick included).
-        auto othersOf = [&](uint32_t id) {
+        // Only players within a few metres can ever collide (World::PlayerRadius is 0.3 m), so they are bucketed
+        // into a coarse grid once per tick: looking up "the others near me" then costs a handful of cell lookups
+        // instead of scanning every player on the server (which would make each tick cost O(players^2)).
+        constexpr float GridCellSize = 4.0f;
+        auto cellKey = [](int cx, int cz) {
+            return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz);
+        };
+        auto cellOf = [&](const glm::vec3& position) {
+            return std::make_pair(static_cast<int>(std::floor(position.x / GridCellSize)), static_cast<int>(std::floor(position.z / GridCellSize)));
+        };
+        std::unordered_map<int64_t, std::vector<std::pair<uint32_t, glm::vec3>>> playerGrid;
+        playerGrid.reserve(players.size());
+        for (const auto& other : players) {
+            if (const Tomulo::GameObject* body = scene.findById(other.first)) {
+                const auto [cx, cz] = cellOf(body->transform.position);
+                playerGrid[cellKey(cx, cz)].emplace_back(other.first, body->transform.position);
+            }
+        }
+        auto othersOf = [&](uint32_t id, const glm::vec3& position) {
             std::vector<glm::vec3> others;
-            for (const auto& other : players) {
-                if (other.first == id) {
-                    continue;
-                }
-                if (const Tomulo::GameObject* body = scene.findById(other.first)) {
-                    others.push_back(body->transform.position);
+            const auto [cx, cz] = cellOf(position);
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    auto it = playerGrid.find(cellKey(cx + dx, cz + dz));
+                    if (it == playerGrid.end()) {
+                        continue;
+                    }
+                    for (const auto& [otherId, otherPosition] : it->second) {
+                        if (otherId != id) {
+                            others.push_back(otherPosition);
+                        }
+                    }
                 }
             }
             return others;
@@ -949,7 +1058,7 @@ namespace {
                 continue;
             }
             if (player.bot) {
-                const std::vector<glm::vec3> others = othersOf(player.id);
+                const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
                 Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
                 continue;
             }
@@ -1000,7 +1109,7 @@ namespace {
                         standUp(player, *object);
                     }
                     if (player.seat == 0) {
-                        const std::vector<glm::vec3> others = othersOf(player.id);
+                        const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
                         Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
                     }
                 }
@@ -3837,6 +3946,9 @@ namespace {
         snapshotsSent++;
     }
     void Server::send(ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {
+        // ENet is not thread-safe: this (tick thread) and networkLoop() (its own thread) both touch the host,
+        // so every call that does must hold enetMutex.
+        std::lock_guard<std::mutex> lock(enetMutex);
         ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
         if (enet_peer_send(peer, channel, packet) != 0) {
             enet_packet_destroy(packet);
