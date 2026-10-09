@@ -42,13 +42,11 @@ namespace Tomulo {
         createSurface();
         device = new Tomulo::Device(instance, surface);
         swapchain = new Tomulo::SwapChain(window, device, surface, vsyncEnabled);
-        imageViews = new Tomulo::Views(device, swapchain->getSwapchainImages(), swapchain->getSwapchainImageFormat());
         depthFormat = Tomulo::DepthResources::findDepthFormat(device);
         renderpass = new Tomulo::Renderpass(device, swapchain->getSwapchainImageFormat(), depthFormat);
         descriptors = new Tomulo::Descriptors(device);
         pipeline = new Tomulo::Pipeline(device, descriptors, renderpass);
-        depthresources = new Tomulo::DepthResources(device, swapchain->getSwapchainExtent(), depthFormat);
-        framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
+        createSceneTargets();
         commandpool = new Tomulo::CommandPool(device);
         uniformbuffers = new Tomulo::UniformBuffers(device);
         shadows = new Tomulo::Shadows(device);
@@ -59,7 +57,7 @@ namespace Tomulo {
         }, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) + MAX_MATERIALS);
         descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers, shadows->getView(), shadows->getSampler());
         assets = new Tomulo::Assets(device, commandpool, descriptors, descriptorpool);
-        commandbuffers = new Tomulo::CommandBuffers(device, swapchain, renderpass, pipeline, framebuffers, commandpool);
+        commandbuffers = new Tomulo::CommandBuffers(device, renderpass, pipeline, commandpool);
         synobjects = new Tomulo::SynObjects(device, static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
     }
     Renderer::~Renderer() {
@@ -73,12 +71,10 @@ namespace Tomulo {
         delete shadows;
         delete uniformbuffers;
         delete commandpool;
-        delete framebuffers;
-        delete depthresources;
+        destroySceneTargets();
         delete pipeline;
         delete descriptors;
         delete renderpass;
-        delete imageViews;
         delete swapchain;
         delete device;
         delete debugger;
@@ -163,16 +159,47 @@ namespace Tomulo {
             glfwWaitEvents();
         }
         vkDeviceWaitIdle(device->logical());
-        delete framebuffers;
-        delete depthresources;
-        delete imageViews;
+        destroySceneTargets();
         delete swapchain;
         swapchain = new Tomulo::SwapChain(window, device, surface, vsyncEnabled);
-        imageViews = new Tomulo::Views(device, swapchain->getSwapchainImages(), swapchain->getSwapchainImageFormat());
-        depthresources = new Tomulo::DepthResources(device, swapchain->getSwapchainExtent(), depthFormat);
-        framebuffers = new Tomulo::Framebuffers(device, renderpass, swapchain, imageViews, depthresources);
+        createSceneTargets();
         // The image count can change with the new swapchain.
         synobjects->recreateRenderFinishedSemaphores(static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
+    }
+    void Renderer::createSceneTargets() {
+        VkExtent2D fullExtent = swapchain->getSwapchainExtent();
+        sceneExtent.width = std::max<uint32_t>(1, static_cast<uint32_t>(fullExtent.width * renderScale));
+        sceneExtent.height = std::max<uint32_t>(1, static_cast<uint32_t>(fullExtent.height * renderScale));
+        sceneColor.resize(MAX_FRAMES_IN_FLIGHT);
+        sceneDepth.resize(MAX_FRAMES_IN_FLIGHT);
+        sceneFramebuffers.resize(MAX_FRAMES_IN_FLIGHT);
+        for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+            sceneColor[i] = new Tomulo::Image(device, sceneExtent.width, sceneExtent.height, swapchain->getSwapchainImageFormat(), VK_IMAGE_TILING_OPTIMAL,
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+            sceneDepth[i] = new Tomulo::DepthResources(device, sceneExtent, depthFormat);
+            VkImageView attachments[2] = {sceneColor[i]->getView(), sceneDepth[i]->get()};
+            VkFramebufferCreateInfo framebufferInfo{};
+            framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+            framebufferInfo.renderPass = renderpass->get();
+            framebufferInfo.attachmentCount = 2;
+            framebufferInfo.pAttachments = attachments;
+            framebufferInfo.width = sceneExtent.width;
+            framebufferInfo.height = sceneExtent.height;
+            framebufferInfo.layers = 1;
+            if (vkCreateFramebuffer(device->logical(), &framebufferInfo, nullptr, &sceneFramebuffers[i]) != VK_SUCCESS) {
+                throw std::runtime_error("Failed to create the scene framebuffer!");
+            }
+        }
+    }
+    void Renderer::destroySceneTargets() {
+        for (size_t i = 0; i < sceneFramebuffers.size(); i++) {
+            vkDestroyFramebuffer(device->logical(), sceneFramebuffers[i], nullptr);
+            delete sceneDepth[i];
+            delete sceneColor[i];
+        }
+        sceneFramebuffers.clear();
+        sceneDepth.clear();
+        sceneColor.clear();
     }
     bool Renderer::getVsync() const {
         return vsyncEnabled;
@@ -208,6 +235,21 @@ namespace Tomulo {
     }
     void Renderer::setShadowDistance(float meters) {
         shadows->setRadius(meters);
+    }
+    float Renderer::getRenderScale() const {
+        return renderScale;
+    }
+    void Renderer::setRenderScale(float scale) {
+        scale = std::clamp(scale, 0.4f, 1.0f);
+        if (std::fabs(scale - renderScale) < 0.001f) {
+            return;
+        }
+        // The scene targets are read by this frame's blit until the GPU finishes it, same reasoning as
+        // setShadowSize.
+        vkDeviceWaitIdle(device->logical());
+        destroySceneTargets();
+        renderScale = scale;
+        createSceneTargets();
     }
     GLFWwindow* Renderer::getWindow() {
         return window->get();
@@ -261,12 +303,15 @@ namespace Tomulo {
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
         commandbuffers->reset(currentFrame);
-        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), scene, alpha, descriptorsets, imageIndex, currentFrame, shadows, lightViewProj, shadowsEnabled);
+        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, shadowsEnabled);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         VkSemaphore waitSemaphores[] = {synobjects->imageAvailableSemaphores[currentFrame]};
-        VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
+        // The render-scale blit is now the first thing to actually touch the swapchain image (the color pass
+        // above writes the separate, possibly smaller scene target instead), so the stage that must wait for
+        // it to be available is transfer, not color attachment output.
+        VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT};
         submitInfo.waitSemaphoreCount = 1;
         submitInfo.pWaitSemaphores = waitSemaphores;
         submitInfo.pWaitDstStageMask = waitStages;

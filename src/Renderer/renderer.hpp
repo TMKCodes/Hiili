@@ -11,12 +11,11 @@
 #include "window.hpp"
 #include "device.hpp"
 #include "swapchain.hpp"
-#include "views.hpp"
 #include "renderpass.hpp"
+#include "image.hpp"
 #include "depthresources.hpp"
 #include "descriptors.hpp"
 #include "pipeline.hpp"
-#include "framebuffers.hpp"
 #include "commandpool.hpp"
 #include "assets.hpp"
 #include "camera.hpp"
@@ -64,17 +63,31 @@ namespace Tomulo {
             // the shadow pass has to test and draw each frame (Shadows::record's clip-space culling).
             float getShadowDistance() const;
             void setShadowDistance(float meters);
+            // Render scale: the fraction of the window's pixels the 3D scene actually renders at (1.0 =
+            // native); CommandBuffers::record then blits it up to the window's real size. The biggest lever
+            // against a weak GPU's fill-rate limit, since it's the one setting that shrinks every pixel cost
+            // at once rather than cutting what's drawn.
+            float getRenderScale() const;
+            void setRenderScale(float scale);
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;
             Tomulo::Device* device;
             Tomulo::SwapChain* swapchain;
-            Tomulo::Views* imageViews;
             Tomulo::Renderpass* renderpass;
-            Tomulo::DepthResources* depthresources;
             Tomulo::Descriptors* descriptors;
             Tomulo::Pipeline* pipeline;
-            Tomulo::Framebuffers* framebuffers;
+            // The scene renders into these (sized by renderScale), one set per frame in flight so a frame's
+            // blit-read of it (see CommandBuffers::record) can never race the next frame's write to the same
+            // image: the existing per-frame fence wait at the top of drawFrame already keeps that safe, the
+            // same way it already does for commandBuffers/uniformbuffers.
+            std::vector<Tomulo::Image*> sceneColor;
+            std::vector<Tomulo::DepthResources*> sceneDepth;
+            std::vector<VkFramebuffer> sceneFramebuffers;
+            VkExtent2D sceneExtent{};
+            float renderScale = 1.0f;
+            void createSceneTargets();
+            void destroySceneTargets();
             Tomulo::CommandPool* commandpool;
             Tomulo::UniformBuffers* uniformbuffers;
             Tomulo::Shadows* shadows;

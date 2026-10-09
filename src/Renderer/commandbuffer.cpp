@@ -1,7 +1,7 @@
 #include "commandbuffer.hpp"
 
 namespace Tomulo {
-    CommandBuffers::CommandBuffers(Tomulo::Device* device, Tomulo::SwapChain* swapchain, Tomulo::Renderpass* renderpass, Tomulo::Pipeline* pipeline, Tomulo::Framebuffers* framebuffers, Tomulo::CommandPool* commandpool) : device{device}, swapchain{swapchain}, renderpass{renderpass}, pipeline{pipeline}, framebuffers{framebuffers}, commandpool{commandpool} {
+    CommandBuffers::CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool) : device{device}, renderpass{renderpass}, pipeline{pipeline}, commandpool{commandpool} {
         commandBuffers.resize(MAX_FRAMES_IN_FLIGHT);
         VkCommandBufferAllocateInfo allocInfo{};
         allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -21,7 +21,7 @@ namespace Tomulo {
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
-    void CommandBuffers::record(std::vector<VkFramebuffer> swapchainFrameBuffers, VkExtent2D swapchainExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t imageIndex, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled) {
+    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled) {
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 
@@ -37,9 +37,9 @@ namespace Tomulo {
         VkRenderPassBeginInfo renderPassInfo{};
         renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
         renderPassInfo.renderPass = renderpass->get();
-        renderPassInfo.framebuffer = swapchainFrameBuffers[imageIndex];
+        renderPassInfo.framebuffer = sceneFramebuffer;
         renderPassInfo.renderArea.offset = {0, 0};
-        renderPassInfo.renderArea.extent = swapchainExtent;
+        renderPassInfo.renderArea.extent = sceneExtent;
 
         // Order matches the render pass attachments: color, depth.
         std::array<VkClearValue, 2> clearValues{};
@@ -56,16 +56,16 @@ namespace Tomulo {
             VkViewport viewport{};
             viewport.x = 0.0f;
             viewport.y = 0.0f;
-            viewport.width = (float) swapchainExtent.width;
-            viewport.height = (float) swapchainExtent.height;
+            viewport.width = (float) sceneExtent.width;
+            viewport.height = (float) sceneExtent.height;
             viewport.minDepth = 0.0f;
             viewport.maxDepth = 1.0f;
             vkCmdSetViewport(commandBuffers[currentFrame], 0, 1, &viewport);
 
             VkRect2D scissor{};
             scissor.offset = {0, 0};
-            scissor.extent = swapchainExtent;
-            vkCmdSetScissor(commandBuffers[currentFrame], 0, 1, &scissor);            
+            scissor.extent = sceneExtent;
+            vkCmdSetScissor(commandBuffers[currentFrame], 0, 1, &scissor);
 
             // Set 0: this frame's camera uniform buffer.
             VkDescriptorSet frameSet = descriptorSets->get(currentFrame);
@@ -87,7 +87,7 @@ namespace Tomulo {
                 clearDepth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
                 clearDepth.clearValue.depthStencil = {1.0f, 0};
                 VkClearRect clearRect{};
-                clearRect.rect.extent = swapchainExtent;
+                clearRect.rect.extent = sceneExtent;
                 clearRect.layerCount = 1;
                 vkCmdClearAttachments(commandBuffers[currentFrame], 1, &clearDepth, 1, &clearRect);
             }
@@ -120,6 +120,57 @@ namespace Tomulo {
             }
             }
         vkCmdEndRenderPass(commandBuffers[currentFrame]);
+
+        // Render scale: the scene above was drawn at sceneExtent (Renderer::setRenderScale), not the window's
+        // real size, so it still has to reach the swapchain image presentExtent is actually sized to. A blit
+        // does that scaling (and is a no-op resize when the two extents match, at the default scale of 1.0).
+        VkImageMemoryBarrier toBlitSrc{};
+        toBlitSrc.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toBlitSrc.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        toBlitSrc.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        toBlitSrc.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toBlitSrc.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toBlitSrc.image = sceneImage;
+        toBlitSrc.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        toBlitSrc.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        toBlitSrc.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+
+        // The swapchain image's previous layout (whatever it was left in after last being presented) doesn't
+        // matter: it is about to be overwritten in full, so UNDEFINED discards it rather than preserving it.
+        VkImageMemoryBarrier toBlitDst{};
+        toBlitDst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toBlitDst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        toBlitDst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toBlitDst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toBlitDst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toBlitDst.image = presentImage;
+        toBlitDst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        toBlitDst.srcAccessMask = 0;
+        toBlitDst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+
+        VkImageMemoryBarrier toBlit[2] = {toBlitSrc, toBlitDst};
+        vkCmdPipelineBarrier(commandBuffers[currentFrame], VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, toBlit);
+
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        blit.srcOffsets[0] = {0, 0, 0};
+        blit.srcOffsets[1] = {static_cast<int32_t>(sceneExtent.width), static_cast<int32_t>(sceneExtent.height), 1};
+        blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        blit.dstOffsets[0] = {0, 0, 0};
+        blit.dstOffsets[1] = {static_cast<int32_t>(presentExtent.width), static_cast<int32_t>(presentExtent.height), 1};
+        vkCmdBlitImage(commandBuffers[currentFrame], sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, presentImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+        VkImageMemoryBarrier toPresent{};
+        toPresent.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        toPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toPresent.image = presentImage;
+        toPresent.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        toPresent.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toPresent.dstAccessMask = 0;
+        vkCmdPipelineBarrier(commandBuffers[currentFrame], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &toPresent);
 
         if (vkEndCommandBuffer(commandBuffers[currentFrame]) != VK_SUCCESS) {
             throw std::runtime_error("Failed to record command buffer!");

@@ -6326,6 +6326,13 @@ namespace Tomulo {
         constexpr float FovLevels[] = {55.0f, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f};
         constexpr const char* FovNames[] = {"55", "60", "70", "80", "90", "100"};
         constexpr int FovLevelCount = 6;
+        // Render scale presets: the fraction of the window's pixels the 3D scene renders at before being
+        // blitted (and upscaled) back up to it. The one setting that cuts every pixel's cost at once, so
+        // it is the main lever against a weak GPU's fill-rate limit once render distance and shadows are
+        // already at their lowest. The default (Tomulo::Renderer's renderScale) is 100%.
+        constexpr float RenderScaleLevels[] = {0.5f, 0.6f, 0.75f, 0.9f, 1.0f};
+        constexpr const char* RenderScaleNames[] = {"50%", "60%", "75%", "90%", "100%"};
+        constexpr int RenderScaleLevelCount = 5;
     }
 
     void Application::createMenu() {
@@ -6697,7 +6704,7 @@ namespace Tomulo {
             }
         };
 
-        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.55f, -0.02f);
+        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.85f, -0.02f);
         label(0.0f, 0.62f, 0.08f, "OPTIONS", true);
 
         const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = 0.088f, rowStep = 0.125f;
@@ -6705,6 +6712,20 @@ namespace Tomulo {
         auto row = [&](const char* name) {
             label(rowX, rowY, 0.036f, name, false);
         };
+
+        int renderScaleLevel = RenderScaleLevelCount - 1;
+        for (int i = 0; i < RenderScaleLevelCount; i++) {
+            if (std::fabs(RenderScaleLevels[i] - renderer->getRenderScale()) < 0.005f) {
+                renderScaleLevel = i;
+                break;
+            }
+        }
+        row("RENDER SCALE");
+        if (button(valueX, rowY, valueW, rowH, RenderScaleNames[renderScaleLevel], 0.045f)) {
+            renderScaleLevel = (renderScaleLevel + 1) % RenderScaleLevelCount;
+            renderer->setRenderScale(RenderScaleLevels[renderScaleLevel]);
+        }
+        rowY -= rowStep;
 
         int renderDistanceLevel = 2;
         for (int i = 0; i < RenderDistanceLevelCount; i++) {

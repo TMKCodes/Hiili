@@ -21,7 +21,9 @@ namespace Tomulo {
         createInfo.imageColorSpace = surfaceFormat.colorSpace;
         createInfo.imageExtent = extent;
         createInfo.imageArrayLayers = 1;
-        createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        // Color attachment so a future direct-to-swapchain pass still could; transfer dst so the render
+        // scale option can blit the (possibly smaller) scene image up into it.
+        createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
         Device::QueueFamilyIndices indices = device->findQueueFamilies(device->physical());
         uint32_t queueFamilyIndices[] = {indices.graphicsFamily.value(), indices.presentFamily.value()};

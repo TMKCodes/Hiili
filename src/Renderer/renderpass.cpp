@@ -10,7 +10,10 @@ namespace Tomulo {
         colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        colorAttachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        // This renders into an offscreen target (the render scale option), not the swapchain image
+        // directly, so there is no "final" layout to hand to the presentation engine here: it stays
+        // in COLOR_ATTACHMENT_OPTIMAL and CommandBuffers::record transitions it explicitly before blitting.
+        colorAttachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
         VkAttachmentReference colorAttachmentRef{};
         colorAttachmentRef.attachment = 0;

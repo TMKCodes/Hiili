@@ -6,10 +6,8 @@
 #include <array>
 
 #include "device.hpp"
-#include "swapchain.hpp"
 #include "renderpass.hpp"
 #include "pipeline.hpp"
-#include "framebuffers.hpp"
 #include "model.hpp"
 #include "material.hpp"
 #include "Scene/scene.hpp"
@@ -19,17 +17,18 @@
 namespace Tomulo {
     class CommandBuffers {
         public:
-            CommandBuffers(Tomulo::Device* device, Tomulo::SwapChain* swapchain, Tomulo::Renderpass* renderpass, Tomulo::Pipeline* pipeline, Tomulo::Framebuffers* framebuffers, Tomulo::CommandPool* commandpool);
+            CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool);
             ~CommandBuffers();
             VkCommandBuffer get(uint32_t currentFrame);
             void reset(uint32_t currentFrame);
-            void record(std::vector<VkFramebuffer> swapchainFrameBuffers, VkExtent2D swapchainExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t imageIndex, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled);
+            // Draws the scene into sceneFramebuffer at sceneExtent (the render scale option's target, which
+            // may be smaller than the window), then blits it up into presentImage at presentExtent (the
+            // swapchain image actually being presented this frame).
+            void record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled);
         private:
             Tomulo::Device* device;
-            Tomulo::SwapChain* swapchain;
             Tomulo::Renderpass* renderpass;
             Tomulo::Pipeline* pipeline;
-            Tomulo::Framebuffers* framebuffers;
             Tomulo::CommandPool* commandpool;
             std::vector<VkCommandBuffer> commandBuffers;
     };
