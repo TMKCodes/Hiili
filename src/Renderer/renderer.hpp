@@ -53,6 +53,13 @@ namespace Tomulo {
             // rebuilds the swap chain (same work as a resize), so it is a deliberate choice, not a per-frame one.
             bool getVsync() const;
             void setVsync(bool enabled);
+            // Shadows off skips the shadow depth pass entirely (see CommandBuffers::record) and tells the
+            // shader to treat everything as lit (shaders/shader.frag, ubo.pointCount.y).
+            bool getShadowsEnabled() const;
+            void setShadowsEnabled(bool enabled);
+            // The shadow map's resolution in texels: higher looks crisper but costs more to render and sample.
+            uint32_t getShadowSize() const;
+            void setShadowSize(uint32_t size);
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;
@@ -82,6 +89,7 @@ namespace Tomulo {
             // Off by default: mailbox (uncapped, low latency) when the driver has it, matching the game's
             // original behaviour before the options menu could change this.
             bool vsyncEnabled = false;
+            bool shadowsEnabled = true;
 
             void createSurface();
             void createValidation();

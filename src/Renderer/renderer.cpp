@@ -184,6 +184,25 @@ namespace Tomulo {
         vsyncEnabled = enabled;
         recreateSwapchain();
     }
+    bool Renderer::getShadowsEnabled() const {
+        return shadowsEnabled;
+    }
+    void Renderer::setShadowsEnabled(bool enabled) {
+        shadowsEnabled = enabled;
+    }
+    uint32_t Renderer::getShadowSize() const {
+        return shadows->getSize();
+    }
+    void Renderer::setShadowSize(uint32_t size) {
+        if (size == shadows->getSize()) {
+            return;
+        }
+        // A frame in flight may still be reading the old shadow map (sampled by the main pass, or being
+        // written by the shadow pass), so it must be idle before the image behind it is replaced.
+        vkDeviceWaitIdle(device->logical());
+        shadows->resize(size);
+        descriptorsets->updateShadowMap(shadows->getView(), shadows->getSampler());
+    }
     GLFWwindow* Renderer::getWindow() {
         return window->get();
     }
@@ -222,6 +241,10 @@ namespace Tomulo {
         ubo.camera = glm::vec4(camera.getPosition(), 0.0f);
         ubo.water = waterState;
         gatherPointLights(scene, camera.getPosition(), waterState.x, ubo);
+        // Spare components of pointCount (shaders/shader.frag reads them the same way): y is whether shadows
+        // are on, z the shadow map's texel size (1 / its resolution) for the frag shader's PCF offsets.
+        ubo.pointCount.y = shadowsEnabled ? 1.0f : 0.0f;
+        ubo.pointCount.z = 1.0f / static_cast<float>(shadows->getSize());
         // The shadow map covers the area around the point 30 m in front of the camera, lit by the sun by day and
         // by the moon (opposite to it) by night.
         glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));
@@ -232,7 +255,7 @@ namespace Tomulo {
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
         commandbuffers->reset(currentFrame);
-        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), scene, alpha, descriptorsets, imageIndex, currentFrame, shadows, lightViewProj);
+        commandbuffers->record(framebuffers->get(), swapchain->getSwapchainExtent(), scene, alpha, descriptorsets, imageIndex, currentFrame, shadows, lightViewProj, shadowsEnabled);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

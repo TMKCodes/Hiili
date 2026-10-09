@@ -42,7 +42,7 @@ const float fogEnd = 165.0;
 // How much light reaches this point: 1 in the light, 0 in a shadow. 3 x 3 compared lookups, each already
 // filtered by the hardware, make a soft edge. Outside the map and near its edge it fades to the value outside
 // (1 in the open, 0 under a roof: far parts of a dungeon are out of the map, and they are dark).
-float shadowAmount(vec4 clip, float outside) {
+float shadowAmount(vec4 clip, float outside, float texel) {
     vec3 p = clip.xyz / clip.w;
     if (p.z >= 1.0 || p.z <= 0.0) {
         return outside;
@@ -52,7 +52,6 @@ float shadowAmount(vec4 clip, float outside) {
         return outside;
     }
     vec2 uv = p.xy * 0.5 + 0.5;
-    float texel = 1.0 / 2048.0;
     float lit = 0.0;
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
@@ -374,8 +373,10 @@ void main() {
         diffuse *= smoothstep(0.0, 0.1, lightDirection.y);
         float roofed = ubo.sun.w;
         // (Not for what is held up to the eyes: the HUD's icons, which would flicker in the shadow map.)
-        if (diffuse > 0.0 && fragDistance > 0.5) {
-            diffuse *= shadowAmount(fragShadow, 1.0 - roofed);
+        // The options menu's shadow setting: y is 1 when shadows are on, z the map's texel size (1 / its
+        // resolution), both packed into the otherwise unused end of pointCount (see Renderer::drawFrame).
+        if (ubo.pointCount.y > 0.5 && diffuse > 0.0 && fragDistance > 0.5) {
+            diffuse *= shadowAmount(fragShadow, 1.0 - roofed, ubo.pointCount.z);
         }
         // Under a roof the sky gives no ambient light either: caves are dark.
         ambient *= mix(1.0, 0.12, roofed) * (1.0 - 0.2 * ubo.water.z);

@@ -53,4 +53,21 @@ namespace Tomulo {
     VkDescriptorSet DescriptorSets::get(uint32_t currentFrame) {
         return descriptorSets[currentFrame];
     }
+    void DescriptorSets::updateShadowMap(VkImageView shadowView, VkSampler shadowSampler) {
+        for (VkDescriptorSet set : descriptorSets) {
+            VkDescriptorImageInfo shadowInfo{};
+            shadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+            shadowInfo.imageView = shadowView;
+            shadowInfo.sampler = shadowSampler;
+            VkWriteDescriptorSet write{};
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = set;
+            write.dstBinding = 1;
+            write.dstArrayElement = 0;
+            write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            write.descriptorCount = 1;
+            write.pImageInfo = &shadowInfo;
+            vkUpdateDescriptorSets(device->logical(), 1, &write, 0, nullptr);
+        }
+    }
 }

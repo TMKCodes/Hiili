@@ -230,6 +230,7 @@ namespace Tomulo {
     static const size_t HudCoordGlyphs = 48;
     static const size_t HudBossGlyphs = 64;
     static const size_t HudHtnGlyphs = 32;
+    static const size_t HudFpsGlyphs = 16;
     // Chat: lines kept on screen, characters per line (longer messages wrap), and seconds a line stays.
     static const size_t ChatLineCount = 8;
     static const size_t ChatLineGlyphs = 56;
@@ -897,6 +898,7 @@ namespace Tomulo {
                 if (config.printStats) {
                     printStats(statsSeconds, statsFrames, simulation->getTick() - statsTick, simulation->getDroppedSteps() - statsDropped);
                 }
+                displayFps = statsFrames / statsSeconds;
                 predictionSecond = PredictionStats();
                 terrainTotal.add(terrainSecond);
                 terrainSecond = TerrainStats();
@@ -4079,7 +4081,7 @@ namespace Tomulo {
         const float shoulder = bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow ? 1.0f : 0.0f;
         bowShoulder += (shoulder - bowShoulder) * std::min(1.0f, deltaTime * 9.0f);
         // (Less in third person: the camera has come in over the shoulder already.)
-        camera->setFov(60.0f - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
+        camera->setFov(baseFov - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
     }
 
     float Application::bowDraw() const {
@@ -6311,6 +6313,14 @@ namespace Tomulo {
         constexpr int RenderDistanceLevels[] = {4, 6, 10, 14, 20};
         constexpr const char* RenderDistanceNames[] = {"LOW", "MEDIUM", "HIGH", "FAR", "EXTREME"};
         constexpr int RenderDistanceLevelCount = 5;
+        // Shadow map resolution presets, in texels. The default (Tomulo::Shadows::DefaultSize) is Medium.
+        constexpr uint32_t ShadowQualityLevels[] = {512, 1024, 2048, 4096};
+        constexpr const char* ShadowQualityNames[] = {"LOW", "MEDIUM", "HIGH", "ULTRA"};
+        constexpr int ShadowQualityLevelCount = 4;
+        // Field of view presets, in degrees. The default matches Application::baseFov.
+        constexpr float FovLevels[] = {55.0f, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f};
+        constexpr const char* FovNames[] = {"55", "60", "70", "80", "90", "100"};
+        constexpr int FovLevelCount = 6;
     }
 
     void Application::createMenu() {
@@ -6682,8 +6692,14 @@ namespace Tomulo {
             }
         };
 
-        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.2f, -0.02f);
-        label(0.0f, 0.4f, 0.09f, "OPTIONS", true);
+        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.5f, -0.02f);
+        label(0.0f, 0.62f, 0.08f, "OPTIONS", true);
+
+        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = 0.095f, rowStep = 0.135f;
+        float rowY = 0.42f;
+        auto row = [&](const char* name) {
+            label(rowX, rowY, 0.036f, name, false);
+        };
 
         int renderDistanceLevel = 2;
         for (int i = 0; i < RenderDistanceLevelCount; i++) {
@@ -6692,22 +6708,64 @@ namespace Tomulo {
                 break;
             }
         }
-        label(-0.62f, 0.18f, 0.042f, "RENDER DISTANCE", false);
-        if (button(0.38f, 0.18f, 0.46f, 0.11f, RenderDistanceNames[renderDistanceLevel], 0.05f)) {
+        row("RENDER DISTANCE");
+        if (button(valueX, rowY, valueW, rowH, RenderDistanceNames[renderDistanceLevel], 0.045f)) {
             renderDistanceLevel = (renderDistanceLevel + 1) % RenderDistanceLevelCount;
             terrainView->setViewChunks(RenderDistanceLevels[renderDistanceLevel]);
         }
+        rowY -= rowStep;
 
-        label(-0.62f, 0.02f, 0.042f, "VSYNC", false);
-        if (button(0.38f, 0.02f, 0.46f, 0.11f, renderer->getVsync() ? "ON" : "OFF", 0.05f)) {
+        row("SHADOWS");
+        if (button(valueX, rowY, valueW, rowH, renderer->getShadowsEnabled() ? "ON" : "OFF", 0.045f)) {
+            renderer->setShadowsEnabled(!renderer->getShadowsEnabled());
+        }
+        rowY -= rowStep;
+
+        int shadowQualityLevel = 2;
+        for (int i = 0; i < ShadowQualityLevelCount; i++) {
+            if (ShadowQualityLevels[i] == renderer->getShadowSize()) {
+                shadowQualityLevel = i;
+                break;
+            }
+        }
+        row("SHADOW QUALITY");
+        if (button(valueX, rowY, valueW, rowH, ShadowQualityNames[shadowQualityLevel], 0.045f)) {
+            shadowQualityLevel = (shadowQualityLevel + 1) % ShadowQualityLevelCount;
+            renderer->setShadowSize(ShadowQualityLevels[shadowQualityLevel]);
+        }
+        rowY -= rowStep;
+
+        int fovLevel = 1;
+        for (int i = 0; i < FovLevelCount; i++) {
+            if (std::fabs(FovLevels[i] - baseFov) < 0.5f) {
+                fovLevel = i;
+                break;
+            }
+        }
+        row("FIELD OF VIEW");
+        if (button(valueX, rowY, valueW, rowH, FovNames[fovLevel], 0.045f)) {
+            fovLevel = (fovLevel + 1) % FovLevelCount;
+            baseFov = FovLevels[fovLevel];
+        }
+        rowY -= rowStep;
+
+        row("SHOW FPS");
+        if (button(valueX, rowY, valueW, rowH, showFps ? "ON" : "OFF", 0.045f)) {
+            showFps = !showFps;
+        }
+        rowY -= rowStep;
+
+        row("VSYNC");
+        if (button(valueX, rowY, valueW, rowH, renderer->getVsync() ? "ON" : "OFF", 0.045f)) {
             renderer->setVsync(!renderer->getVsync());
         }
+        rowY -= rowStep;
 
-        if (button(0.0f, -0.26f, 0.4f, 0.1f, "BACK", 0.05f)) {
+        if (button(0.0f, rowY - 0.03f, 0.4f, 0.1f, "BACK", 0.05f)) {
             menuPage = 0;
         }
-        label(0.0f, -0.42f, 0.028f, "LOWER THE RENDER DISTANCE IF THE GAME RUNS SLOWLY", true);
-        label(0.0f, -0.48f, 0.028f, "ESC: BACK", true);
+        label(0.0f, rowY - 0.18f, 0.026f, "LOWER THESE IF THE GAME RUNS SLOWLY", true);
+        label(0.0f, rowY - 0.24f, 0.026f, "ESC: BACK", true);
 
         if (clicked) {
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
@@ -6780,6 +6838,15 @@ namespace Tomulo {
             glyph.visible = false;
             bindRenderResources(glyph);
             htnGlyphIds.push_back(glyph.id);
+        }
+        for (size_t i = 0; i < HudFpsGlyphs; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("hud:fps", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            fpsGlyphIds.push_back(glyph.id);
         }
         // The name of the item under the mouse.
         for (size_t i = 0; i < 24; i++) {
@@ -7034,6 +7101,34 @@ namespace Tomulo {
                     glyph->model = resolveModel(model);
                 }
                 glyph->transform = Tomulo::Transform(topRight - right * (glyphWidth * (static_cast<float>(length - g) - 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
+            }
+        }
+        // Frames per second, top left corner (the options menu's Show FPS; empty, so hidden, when it is off).
+        {
+            const float glyphWidth = slotSize * 0.26f * 0.8f;
+            const float glyphHeight = glyphWidth * (32.0f / 24.0f);
+            const float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
+            const float margin = 2.0f * halfHeight * 0.025f;
+            const std::string line = showFps ? "FPS " + std::to_string(static_cast<int>(std::lround(displayFps))) : std::string();
+            const size_t length = std::min(line.size(), fpsGlyphIds.size());
+            const glm::vec3 topLeft = glm::vec3(0.0f) + front * distance + up * (halfHeight - margin - glyphHeight * 0.5f) - right * (halfWidth - margin);
+            for (size_t g = 0; g < fpsGlyphIds.size(); g++) {
+                Tomulo::GameObject* glyph = scene->findById(fpsGlyphIds[g]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = g < length;
+                if (g >= length) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(line[g]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(topLeft + right * (glyphWidth * (static_cast<float>(g) + 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
                 glyph->snap();
             }
         }

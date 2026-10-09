@@ -252,6 +252,11 @@ namespace Tomulo {
             std::vector<uint32_t> chatInputGlyphIds;
             // Position readout in the top right corner.
             std::vector<uint32_t> coordGlyphIds;
+            // Frames per second, top left corner (the options menu's Show FPS). Updated once a second,
+            // from the same frame count the --stats console printout uses (see printStats).
+            std::vector<uint32_t> fpsGlyphIds;
+            bool showFps = false;
+            double displayFps = 0.0;
             // The boss's name and state (text) and its health (a GUI bar) while it is awake near us (over the hotbar's lines).
             std::vector<uint32_t> bossGlyphIds;
             std::vector<uint32_t> bossBarIds;
@@ -678,6 +683,8 @@ namespace Tomulo {
             float bowZoom = 0.0f;
             // 0 to 1: how far the third-person camera has moved in over the right shoulder for a drawn bow.
             float bowShoulder = 0.0f;
+            // The options menu's field of view: updateBowZoom narrows it from here while a bow is drawn.
+            float baseFov = 60.0f;
             void applyArrow(const Net::ArrowMessage& message);
             void updateArrows(float deltaTime);
             double bowDrawStart = -1.0;
