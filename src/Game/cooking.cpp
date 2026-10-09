@@ -12,6 +12,7 @@ namespace Tomulo {
                 case 2: return Tomulo::Terrain::CookedBeefLoot;
                 case Tomulo::Terrain::RawDuckLoot: return Tomulo::Terrain::CookedDuckLoot;
                 case Tomulo::Terrain::FrogLegsLoot: return Tomulo::Terrain::CookedFrogLegsLoot;
+                case Tomulo::Terrain::RawMeatLoot: return Tomulo::Terrain::CookedMeatLoot;
                 default: break;
             }
             // The fish of Game/fishing.hpp; the last two catches are an old boot and a pearl.
@@ -28,6 +29,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::CookedDuckLoot: return 7.0f;
                 case Tomulo::Terrain::CookedFrogLegsLoot: return 4.0f;
                 case Tomulo::Terrain::CookedFishLoot: return 5.0f;
+                case Tomulo::Terrain::CookedMeatLoot: return 7.0f;
                 default: return 0.0f;
             }
         }
@@ -39,6 +41,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::CookedDuckLoot: return 0.3f;
                 case Tomulo::Terrain::CookedFrogLegsLoot: return 0.15f;
                 case Tomulo::Terrain::CookedFishLoot: return 0.2f;
+                case Tomulo::Terrain::CookedMeatLoot: return 0.35f;
                 default: return 0.0f;
             }
         }

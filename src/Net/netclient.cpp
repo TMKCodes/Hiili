@@ -253,6 +253,7 @@ namespace Tomulo {
                         ownPoseState = poseOf(state.flags);
                         ownBoatState = boatOf(state.flags);
                         ownPassengerState = (state.flags & Net::EntityState::Passenger) != 0;
+                        ownMountState = state.mount;
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
@@ -262,6 +263,7 @@ namespace Tomulo {
                     it->second.pose = poseOf(state.flags);
                     it->second.boat = boatOf(state.flags);
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
+                    it->second.mount = state.mount;
                     it->second.armour = state.armour;
                     it->second.shield = state.shield;
                     auto& history = it->second.history;
@@ -747,6 +749,12 @@ namespace Tomulo {
     }
     bool NetClient::ownPassenger() const {
         return ownPassengerState;
+    }
+    uint8_t NetClient::ownMount() const {
+        return ownMountState;
+    }
+    void NetClient::sendMount(uint32_t animal) {
+        sendSeat(animal | Net::SeatMessage::RowerBit | Net::SeatMessage::MountBit);
     }
     const Tomulo::Transform& NetClient::ownServerTransform() const {
         return ownTransform;

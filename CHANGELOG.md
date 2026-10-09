@@ -2,12 +2,21 @@
 
 ## Unreleased
 
-Network protocol 70: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, and experience is now synced).
+Network protocol 73: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, and snapshots carry what a player rides).
 
 ### Food
 - Health no longer comes back by itself: eat to heal. Leaving the server and joining again does not heal you either.
 - Campfires: crafted from wood and stone (`_W_ / WWW / SSS`) and put down like a torch (an empty hand right click, X / Delete, or an axe or pickaxe swing, picks it back up); they give light. Select raw chicken, beef, duck, frog legs or fish on the hotbar and left click a campfire to put one piece on the fire: it turns over the flames and is cooked after 4 to 8 seconds, if you stay by the fire. E at a fire with your own piece on it takes it off before it's done. Everyone near sees it roasting.
 - Cooked food: put it on the hotbar and hold the right mouse button for 1.2 seconds to eat one piece; press again for the next. Cooked beef gives back 40 % health, duck 30 %, chicken 25 %, fish 20 % and frog legs 15 %.
+
+### Animals
+- Sheep, wolves, horses and unicorns. Unlike the old animals they do not come everywhere: each lives in hotspots of its own and comes by the time of day. Sheep and horses come by day in herds, wolves at night in packs (by day only in the heart of their woods), and the very rare unicorn only at night in a few glades.
+- Sheep and horses flee when hit. Wolves fight back like cows, the whole pack joins in, and at night they hunt players who come close (not inside a parcel).
+- Pigs root about near the players like chickens and cows, and run squealing from a blow.
+- Crocodiles at the water's edge: they lie on the shore, wade and swim, and go for any player who comes close, day or night.
+- Life in deep lake water: pods of dolphins that whistle and leap away when hit; sharks with their fins out of the water; rare whales in the biggest, deepest water, whose tail slap throws you far; and octopuses on the bottom that grab and pull in swimmers. Sharks, whales and octopuses go for anyone who comes into the water near them.
+- New loot: wool (sheep), bones (wolves), a unicorn's horn, and raw meat (sheep, wolves, horses, unicorns, pigs and crocodiles), which cooks on a campfire into cooked meat (35 % health). Crocodiles also drop leather.
+- Riding: E at a horse, a unicorn, a cow or a pig gets on, W A S D ride, Shift gallops, Space jumps and E gets off. Unicorns are the fastest, cows the slowest. A cow's ram throws you off.
 
 ### Combat
 - The first boss, Krikkenkakkelkookel, sleeps in the deepest room of every dungeon: antlers, a dragon's body, pig's hooves, a pony's tail, camel's humps, eagle's wings, octopus tentacles round its neck and a snake's eyes. Its charge, quake, tentacle lash, wing gust, burning gaze and tail swish each come from one of its parts and have a wind-up to see; enraged under half its health it also leaps. Arrows glance off its scales. A health bar shows while it is awake near you, and everyone who fought it takes a share of its hoard.

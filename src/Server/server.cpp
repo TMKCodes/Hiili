@@ -1015,6 +1015,7 @@ namespace {
         if (Tomulo::GameObject* body = scene.findById(id)) {
             leavePassenger(it->second, *body);
             leaveBoat(it->second, *body);
+            dismount(it->second, *body);
         }
         endTrade(id, Net::TradeStateMessage::EventPartnerCancelled, Net::TradeStateMessage::EventNone);
         if (it->second.cookFire != 0) {
@@ -1147,11 +1148,15 @@ namespace {
                 const uint8_t fresh = static_cast<uint8_t>(input.buttons & ~player.lastButtons);
                 player.yaw = input.yaw;
                 player.blocking = (input.buttons & Tomulo::PlayerInput::Block) != 0 && player.inventory.shield != 0 && player.boatWood < 0 && player.passengerOf == 0
-                                  && player.seat == 0;
+                                  && player.seat == 0 && !player.riding;
                 player.lastButtons = input.buttons;
                 constexpr uint8_t GetUp = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left
                                           | Tomulo::PlayerInput::Right | Tomulo::PlayerInput::Jump;
-                if (player.passengerOf != 0) {
+                if (player.riding) {
+                    // On horseback the movement keys ride the animal (Space jumps it, Shift gallops); E gets off (handleSeat).
+                    const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
+                    Tomulo::World::ride(object->transform, player.verticalSpeed, input, deltaTime, mountKind(player), &terrain, &colliders, &others, &player.push, &animals);
+                } else if (player.passengerOf != 0) {
                     // A passenger is carried (carryPassengers); jump gets off.
                     if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
                         leavePassenger(player, *object);
@@ -1183,6 +1188,10 @@ namespace {
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
             }
+            // A hard blow (a cow's ram, a heavy strike) throws a rider off.
+            if (player.riding && glm::length(player.push) > 9.0f) {
+                dismount(player, *object);
+            }
             updateVitals(player, *object, deltaTime);
             updateCooking(player, *object);
             // Refill build and dig tokens.
@@ -1209,11 +1218,13 @@ namespace {
                         const glm::vec3& at = body->transform.position;
                         // (The boss's quake passes under a player in the air.)
                         const bool grounded = std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
-                        targets.push_back({entry.first, at, entry.second.yaw, grounded});
+                        targets.push_back({entry.first, at, entry.second.yaw, grounded, parcelMap.safe(at.x, at.z)});
                     }
                 }
             }
             std::vector<Tomulo::Chickens::Ram> rams;
+            // The animals of the hotspots come by the time of day (as the clients' sky shows it).
+            flock.setNight(Fishing::nightAt(unixSeconds()));
             flock.update(deltaTime, targets, rams);
             // A cow that reached the one who hit it rams it, the boss strikes: hurt, and thrown away from the animal.
             for (const Tomulo::Chickens::Ram& ram : rams) {
@@ -1234,7 +1245,8 @@ namespace {
                 const bool boss = animal->species == Net::Species::Krikkenkakkelkookel;
                 victim->second.hitBy = boss ? Tomulo::Chickens::speciesName(animal->species) : std::string("a ") + Tomulo::Chickens::speciesName(animal->species);
                 victim->second.hitByAnimal = true;
-                if (ram.throwSpeed <= 0.0f && ram.lift <= 0.0f) {
+                // (A negative throw pulls the player toward the animal: an octopus's grip.)
+                if (ram.throwSpeed == 0.0f && ram.lift <= 0.0f) {
                     continue;
                 }
                 glm::vec3 away(body->transform.position.x - ram.from.x, 0.0f, body->transform.position.z - ram.from.z);
@@ -1534,7 +1546,7 @@ namespace {
     // Breath goes down while the head is under water and comes back in the air; with no breath left the health runs
     // out and the player drowns: it comes up at a new place, with what it carries.
     void Server::updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime) {
-        const glm::vec3 head = object.transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        const glm::vec3 head = object.transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : Tomulo::World::PlayerEyeHeight, 0.0f);
         const bool underwater = terrain.waterTopAt(head.x, head.y, head.z) > -1.0e8f;
         if (underwater) {
             player.breath = std::max(0.0f, player.breath - deltaTime / BreathSeconds);
@@ -1577,9 +1589,11 @@ namespace {
         }
         uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : 0;
         if (player.health <= 0.0f) {
-            // Dead: back at the middle of the world (0, 0), with what the player carries. A boat stays on the water.
+            // Dead: back at the middle of the world (0, 0), with what the player carries. A boat stays on the water, a horse
+            // where it is.
             leavePassenger(player, object);
             leaveBoat(player, object);
+            dismount(player, object);
             const glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
             object.transform.position = start;
             object.snap();
@@ -1844,7 +1858,7 @@ namespace {
         sendInventory(player);
         const float draw = std::min(request.draw, 1.0f);
         const glm::vec3 direction = glm::normalize(request.direction);
-        const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
+        const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
         FlyingArrow arrow;
         arrow.id = nextArrowId++;
         arrow.shooter = player.id;
@@ -3428,15 +3442,23 @@ namespace {
         if (self == nullptr) {
             return;
         }
-        if (request.object == 0 || player.boatWood >= 0 || player.passengerOf != 0) {
-            // E gets up (in a boat: out of it).
-            if (player.passengerOf != 0) {
+        if (request.object == 0 || player.boatWood >= 0 || player.passengerOf != 0 || player.riding) {
+            // E gets up (in a boat: out of it; on horseback: off it).
+            if (player.riding) {
+                dismount(player, *self);
+            } else if (player.passengerOf != 0) {
                 leavePassenger(player, *self);
             } else if (player.boatWood >= 0) {
                 leaveBoat(player, *self);
             } else {
                 standUp(player, *self);
             }
+            return;
+        }
+        if ((request.object & Net::SeatMessage::RowerBit) != 0 && (request.object & Net::SeatMessage::MountBit) != 0) {
+            // Onto a horse or a unicorn.
+            standUp(player, *self);
+            mountAnimal(player, *self, request.object & ~Net::SeatMessage::MountBit);
             return;
         }
         if ((request.object & Net::SeatMessage::RowerBit) != 0) {
@@ -3659,6 +3681,70 @@ namespace {
             body->transform.position = rowerBody->transform.position + ahead * (Tomulo::World::BoatSeatBack + Tomulo::World::BoatPassengerAhead);
             body->transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
         }
+    }
+    Tomulo::World::Mount Server::mountKind(const Player& player) {
+        if (!player.riding) {
+            return Tomulo::World::Mount::None;
+        }
+        return Tomulo::Chickens::mountKind(player.mount.species);
+    }
+    void Server::mountAnimal(Player& player, Tomulo::GameObject& body, uint32_t animal) {
+        const Tomulo::Chickens::Chicken* found = flock.find(animal);
+        // A little more reach than the client allows (a horse is big, and the player may have moved on).
+        if (player.riding || player.boatWood >= 0 || player.passengerOf != 0 || found == nullptr || found->dead || !Tomulo::Chickens::rideable(found->species)
+            || glm::distance(body.transform.position, found->position) > Net::MeleeReach + 2.0f) {
+            reject(player, 0, Building::Result::NoSeat);
+            return;
+        }
+        Tomulo::Chickens::Chicken taken;
+        if (!flock.takeMount(animal, taken)) {
+            reject(player, 0, Building::Result::NoSeat);
+            return;
+        }
+        player.riding = true;
+        player.mount = taken;
+        // On its back: the rider's feet are the animal's, facing the way it faces.
+        body.transform.position = taken.position;
+        body.transform.rotation = glm::vec3(0.0f, taken.yaw, 0.0f);
+        body.snap();
+        player.verticalSpeed = 0.0f;
+        player.push = glm::vec3(0.0f);
+        player.crouched = false;
+        player.fallSpeed = 0.0f;
+        std::cout << "[server] " << player.name << " got on a " << Tomulo::Chickens::speciesName(taken.species) << std::endl;
+    }
+    void Server::dismount(Player& player, Tomulo::GameObject& body) {
+        if (!player.riding) {
+            return;
+        }
+        player.riding = false;
+        // The animal stays where it is, the way it faces; the rider gets down on its left side (else its right, else
+        // wherever the body fits nearest).
+        const glm::vec3 at = body.transform.position;
+        const float yaw = body.transform.rotation.y;
+        flock.releaseMount(player.mount, at, yaw);
+        const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
+        const glm::vec3 ahead = Tomulo::World::boatAhead(yaw);
+        const glm::vec3 left(-ahead.z, 0.0f, ahead.x);
+        const float out = Tomulo::Chickens::bodyRadius(player.mount.species) + Tomulo::World::PlayerRadius + 0.15f;
+        glm::vec3 spot = Tomulo::World::freeSpotNear(terrain, colliders, at);
+        for (const glm::vec3& side : {left, -left, -ahead}) {
+            glm::vec3 feet = at + side * out;
+            const float ground = terrain.groundHeight(feet.x, feet.z, at.y + 1.0f);
+            if (ground > -1000.0f && std::fabs(ground - at.y) < 1.0f) {
+                feet.y = ground;
+            }
+            if (Tomulo::World::bodyFits(terrain, colliders, feet)) {
+                spot = feet;
+                break;
+            }
+        }
+        body.transform.position = spot;
+        body.transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
+        body.snap();
+        player.verticalSpeed = 0.0f;
+        player.fallSpeed = 0.0f;
+        std::cout << "[server] " << player.name << " got off the " << Tomulo::Chickens::speciesName(player.mount.species) << std::endl;
     }
     void Server::standUp(Player& player, Tomulo::GameObject& body) {
         if (player.seat == 0) {
@@ -4214,6 +4300,9 @@ namespace {
                 }
                 state.armour = Combat::packWorn(Combat::wornArmour(entry.second.inventory));
                 state.shield = Combat::packShield(entry.second.inventory.shield, entry.second.blocking);
+                if (entry.second.riding) {
+                    state.mount = Tomulo::World::packMount(mountKind(entry.second), Tomulo::Chickens::coatOf(entry.second.mount.id));
+                }
                 if (entry.second.boatWood >= 0) {
                     state.flags |= Net::EntityState::Seated | Net::EntityState::Boat
                                    | static_cast<uint8_t>((entry.second.boatWood << Net::EntityState::BoatWoodShift) & Net::EntityState::BoatWoodMask);
@@ -4411,6 +4500,7 @@ namespace {
     void Server::teleport(Player& player, Tomulo::GameObject& body, const glm::vec3& to) {
         leavePassenger(player, body);
         leaveBoat(player, body);
+        dismount(player, body);
         body.transform.position = to;
         body.snap();
         player.seat = 0;

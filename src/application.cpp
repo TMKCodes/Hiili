@@ -39,6 +39,12 @@ namespace Tomulo {
     static const char* CookedDrumstickModel = "primitive:drumstick_cooked";
     static const char* CookedSteakModel = "primitive:steak_cooked";
     static const char* CookedFishModel = "primitive:fish_cooked";
+    // What the animals of the hotspots drop (sheep, wolves, horses, unicorns), and their meat cooked.
+    static const char* WoolModel = "primitive:wool";
+    static const char* BoneModel = "primitive:bone";
+    static const char* MeatModel = "primitive:meat";
+    static const char* CookedMeatModel = "primitive:meat_cooked";
+    static const char* UnicornHornModel = "primitive:unicorn_horn";
     static const char* CampfireModel = "primitive:campfire";
     static const char* BrickModel = "primitive:brick";
     static const char* GlassModel = "primitive:glass";
@@ -79,6 +85,11 @@ namespace Tomulo {
             case Tomulo::Terrain::CookedFrogLegsLoot: return CookedDrumstickModel;
             case Tomulo::Terrain::CookedBeefLoot: return CookedSteakModel;
             case Tomulo::Terrain::CookedFishLoot: return CookedFishModel;
+            case Tomulo::Terrain::WoolLoot: return WoolModel;
+            case Tomulo::Terrain::BoneLoot: return BoneModel;
+            case Tomulo::Terrain::RawMeatLoot: return MeatModel;
+            case Tomulo::Terrain::CookedMeatLoot: return CookedMeatModel;
+            case Tomulo::Terrain::UnicornHornLoot: return UnicornHornModel;
             default: break;
         }
         const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
@@ -554,6 +565,18 @@ namespace Tomulo {
                 Tomulo::Primitives::bucket(vertices, indices, name == FullBucketModel);
             } else {
                 Tomulo::Primitives::pickaxe(vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name == WoolModel || name == BoneModel || name == MeatModel || name == CookedMeatModel || name == UnicornHornModel) {
+            if (name == UnicornHornModel) {
+                Tomulo::Primitives::unicornHorn(vertices, indices);
+            } else if (name == WoolModel) {
+                Tomulo::Primitives::wool(vertices, indices);
+            } else if (name == BoneModel) {
+                Tomulo::Primitives::bone(vertices, indices);
+            } else {
+                Tomulo::Primitives::meat(vertices, indices, name == CookedMeatModel);
             }
             return assets->createModel(name, vertices, indices);
         }
@@ -1202,7 +1225,11 @@ namespace Tomulo {
                         showMessage("Ate " + (eatenName.empty() ? std::string("it") : eatenName) + ": health " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 2.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.5f);
                     } else if (event.vitals.event == 8) {
-                        showMessage("A cow rammed you!", 1.5);
+                        const Tomulo::GameObject* self = ownPlayerObject();
+                        const uint8_t attacker = chickenView != nullptr && self != nullptr ? chickenView->attackerNear(self->transform.position, 3.0f) : Tomulo::Net::Species::Count;
+                        showMessage(attacker == Tomulo::Net::Species::Wolf ? "A wolf bit you!" : attacker == Tomulo::Net::Species::Crocodile ? "A crocodile bit you!"
+                                    : attacker == Tomulo::Net::Species::Shark ? "A shark bit you!" : attacker == Tomulo::Net::Species::Whale ? "A whale's tail struck you!"
+                                    : attacker == Tomulo::Net::Species::Octopus ? "An octopus grabbed you!" : attacker == Tomulo::Net::Species::Krikkenkakkelkookel ? "Krikkenkakkelkookel struck you!" : "A cow rammed you!", 1.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Ram, 1.0f);
                         shakeAge = 0.0;
                         shakeStrength = 1.8f;
@@ -1231,6 +1258,8 @@ namespace Tomulo {
             return;
         }
         chickenView->update(net->getChickens(), static_cast<float>(frameSeconds));
+        chickenView->updateRidden(riddenThisFrame, static_cast<float>(frameSeconds));
+        riddenThisFrame.clear();
         for (const glm::vec3& spot : chickenView->takeDeaths()) {
             playSound(Tomulo::Sfx::Dull, spot, false, 0.6f);
         }
@@ -1275,6 +1304,55 @@ namespace Tomulo {
             if (call.species == Tomulo::Net::Species::Duck) {
                 // A quack: a chicken's voice, lower and rougher.
                 playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck, call.position, false, hurt ? 0.7f : 0.5f, 0.68f * call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Dolphin) {
+                // Whistling to its pod; shriller when hit.
+                playSound(Tomulo::Sfx::Whistle, call.position, false, hurt ? 0.6f : 0.4f, (hurt ? 1.2f : 1.0f) * call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Whale) {
+                // Its song carries; hit, it bellows and its tail churns the water.
+                playSound(hurt ? Tomulo::Sfx::Bellow : Tomulo::Sfx::WhaleSong, call.position, false, hurt ? 1.0f : 0.8f, (hurt ? 0.5f : 1.0f) * call.voice);
+                if (hurt) {
+                    playSound(Tomulo::Sfx::Splash, call.position, false, 0.9f, 0.6f);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Shark || call.species == Tomulo::Net::Species::Octopus) {
+                // Silent hunters: only the water they churn up (when hit, or as a shark turns to come for you).
+                if (hurt) {
+                    playSound(call.species == Tomulo::Net::Species::Shark ? Tomulo::Sfx::Splash : Tomulo::Sfx::DigWater, call.position, false, 0.8f,
+                              call.species == Tomulo::Net::Species::Shark ? 0.9f : 1.4f);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Pig) {
+                // Grunting as it roots about; a squeal when hit.
+                playSound(hurt ? Tomulo::Sfx::Squeal : Tomulo::Sfx::Oink, call.position, false, hurt ? 0.8f : 0.5f, call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Crocodile) {
+                // A deep rumble from the water; a hissing snarl when hit (it comes for you).
+                playSound(Tomulo::Sfx::Growl, call.position, false, hurt ? 1.0f : 0.5f, (hurt ? 0.75f : 0.5f) * call.voice);
+                if (hurt) {
+                    playSound(Tomulo::Sfx::DigWater, call.position, false, 0.6f, 1.8f);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Sheep) {
+                playSound(Tomulo::Sfx::Bleat, call.position, false, hurt ? 0.75f : 0.5f, (hurt ? 1.15f : 1.0f) * call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Wolf) {
+                // Howling now and then; a snarl when hit (it comes for you).
+                playSound(hurt ? Tomulo::Sfx::Growl : Tomulo::Sfx::Howl, call.position, false, hurt ? 0.9f : 0.55f, call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Horse || call.species == Tomulo::Net::Species::Unicorn) {
+                // (A unicorn's voice is higher and clearer.)
+                const float pitch = call.species == Tomulo::Net::Species::Unicorn ? 1.35f : 1.0f;
+                playSound(Tomulo::Sfx::Neigh, call.position, false, hurt ? 0.85f : 0.55f, (hurt ? 1.1f : 1.0f) * pitch * call.voice);
                 continue;
             }
             if (call.species == Tomulo::Net::Species::Frog) {
@@ -1489,6 +1567,31 @@ namespace Tomulo {
                 float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
                 yaw = from + diff * simulation->interpolationAlpha();
             }
+            // On horseback: the body faces the way the animal does (it turns on its own, World::ride), and the animal is drawn
+            // under it.
+            uint8_t mount = 0;
+            {
+                if (own) {
+                    mount = net->ownMount();
+                } else {
+                    auto ent = net->getEntities().find(entry.first);
+                    if (ent != net->getEntities().end()) mount = ent->second.mount;
+                }
+                const Tomulo::World::Mount kind = Tomulo::World::mountOf(mount);
+                if (kind != Tomulo::World::Mount::None) {
+                    const float from = root->previous.rotation.y;
+                    const float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
+                    yaw = from + diff * simulation->interpolationAlpha();
+                    riddenThisFrame.push_back({entry.first, Tomulo::Chickens::mountSpecies(kind), Tomulo::World::coatOf(mount), position, yaw});
+                }
+                if ((mount != 0) != (rig.ride > 0.5f)) {
+                    // Getting on or off moves the body at once: no run to get there.
+                    rig.hasLast = false;
+                }
+                rig.ride = mount != 0 ? 1.0f : 0.0f;
+            }
+            const float riding = rig.ride;
+            const Tomulo::World::Mount mounted = Tomulo::World::mountOf(mount);
             // On a seat: the body sits or lies as the server put it, facing the way the seat faces (not where we look).
             {
                 uint8_t pose = 0;
@@ -1543,7 +1646,8 @@ namespace Tomulo {
             if (rig.phase > 2000.0f * pi) {
                 rig.phase = std::fmod(rig.phase, 2.0f * pi);
             }
-            const float walk = std::clamp(rig.speed / 3.5f, 0.0f, 1.0f);
+            // (On horseback the animal walks, not the rider.)
+            const float walk = std::clamp(rig.speed / 3.5f, 0.0f, 1.0f) * (1.0f - riding);
 
             // In the air only when there is no ground below (not when stepping up a ledge), for a
             // moment, so a step down doesn't flicker into a fall. Hard landings crouch.
@@ -1562,7 +1666,7 @@ namespace Tomulo {
                 rig.fallSpeed = std::max(rig.fallSpeed, -vertical);
             }
             rig.landTimer = std::max(0.0f, rig.landTimer - dt);
-            const float air = std::clamp((rig.airTime - 0.07f) / 0.06f, 0.0f, 1.0f);
+            const float air = std::clamp((rig.airTime - 0.07f) / 0.06f, 0.0f, 1.0f) * (1.0f - riding);
             const bool rising = rig.climb > 0.3f;
             float crouch = std::clamp(rig.landTimer / 0.12f, 0.0f, 1.0f);
             {
@@ -1580,7 +1684,7 @@ namespace Tomulo {
             // Swimming: deep enough that the player floats (the same rule as World::applyInput). It lies down in the
             // water, the arms crawl and the legs kick.
             const float waterTop = terrain.waterTopAt(position.x, position.y + 0.1f, position.z);
-            const bool swimming = !posed && waterTop - position.y > Tomulo::World::SwimDepth;
+            const bool swimming = !posed && riding < 0.5f && waterTop - position.y > Tomulo::World::SwimDepth;
             rig.swim += ((swimming ? 1.0f : 0.0f) - rig.swim) * std::min(1.0f, dt * 3.0f);
             if (rig.swim < 0.001f) {
                 rig.swim = 0.0f;
@@ -1640,7 +1744,7 @@ namespace Tomulo {
             }
             // A foot lands at the front of its swing (phase Ï€/2, then 3Ï€/2), not when the legs pass
             // each other. The legs use sin(phase), so the plant is a quarter turn after a zero crossing.
-            if (!swimming && air < 0.25f && rig.speed > 0.8f) {
+            if (!swimming && air < 0.25f && rig.speed > 0.8f && riding < 0.5f) {
                 const float advanced = dt * rig.speed * (2.0f * pi / 2.4f);
                 const float plant = rig.phase - pi * 0.5f;
                 if (std::floor(plant / pi) != std::floor((plant - advanced) / pi)) {
@@ -1711,6 +1815,13 @@ namespace Tomulo {
                 armR = glm::mix(glm::mix(armR, 22.0f, sitting), 0.0f, lying);
                 legL = glm::mix(glm::mix(legL, 86.0f, sitting), 90.0f, lying);
                 legR = glm::mix(glm::mix(legR, 86.0f, sitting), 90.0f, lying);
+                // Astride: the legs a little forward down the flanks (on a pig, whose back is low, stuck out in front), the
+                // hands out in front on the reins.
+                const float astride = mounted == Tomulo::World::Mount::Pig ? 62.0f : mounted == Tomulo::World::Mount::Cow ? 30.0f : 24.0f;
+                legL = glm::mix(legL, astride, riding);
+                legR = glm::mix(legR, astride, riding);
+                armL = glm::mix(armL, 38.0f, riding);
+                armR = glm::mix(armR, 38.0f, riding);
             }
             // Using a tool: the right arm swings over.
             if (!own) {
@@ -1749,7 +1860,10 @@ namespace Tomulo {
             // Sitting up straight, or lying on the back (the upper body tips back by a right angle around the hips).
             lean = glm::mix(glm::mix(lean, -3.0f, rig.sit), 90.0f, rig.lie);
             bob *= 1.0f - std::max(rig.sit, rig.lie);
-            const float lift = 0.45f * swimming01;
+            // On horseback the hips are up on its back, bobbing with its stride (faster at a gallop).
+            const float gait = std::clamp(rig.speed / Tomulo::World::mountSpeed(mounted), 0.0f, 1.5f);
+            const float lift = 0.45f * swimming01
+                               + riding * (Tomulo::World::saddleHeight(mounted) - 0.76f + 0.05f * gait * std::fabs(std::sin(rig.time * (6.0f + 4.0f * gait))));
             const float chest = 1.0f + 0.012f * breath * idle;
 
             const bool visible = !(own && cameraMode == CameraMode::FirstPerson);
@@ -1802,8 +1916,10 @@ namespace Tomulo {
             place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, chest, 1.0f), true);
             place(2, glm::vec3(0.0f, 1.30f, -0.30f), armL, one, true);
             place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
-            place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL + swimTilt, one, false);
-            place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR + swimTilt, one, false);
+            // (Astride, the legs go round the animal's body.)
+            const float straddle = 0.115f + (mounted == Tomulo::World::Mount::Cow ? 0.26f : mounted == Tomulo::World::Mount::Pig ? 0.2f : 0.21f) * riding;
+            place(4, glm::vec3(0.0f, 0.76f, -straddle), legL + swimTilt, one, false);
+            place(5, glm::vec3(0.0f, 0.76f, straddle), legR + swimTilt, one, false);
             {
                 Tomulo::GameObject* shield = rig.shieldId != 0 ? scene->findById(rig.shieldId) : nullptr;
                 if (shield == nullptr) {
@@ -1952,8 +2068,15 @@ namespace Tomulo {
         }
         // Same code as the server, so this is where the server will have us after this input.
         beginConfirmedTerrain();
+        const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         if (rowing) {
             Tomulo::World::rowBoat(predicted, input, deltaTime, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
+        } else if (mount != Tomulo::World::Mount::None) {
+            std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+            const std::vector<glm::vec3> others = remotePositions();
+            const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
+            Tomulo::World::ride(predicted, predictedVerticalSpeed, input, deltaTime, mount, &terrain, &colliders, &others, &predictedPush, &animals);
+            predictedCrouched = false;
         } else {
             std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
             const std::vector<glm::vec3> others = remotePositions();
@@ -2019,6 +2142,13 @@ namespace Tomulo {
             }
             shownPose = net->ownPose();
         }
+        if (net->ownMount() != shownMount) {
+            if (net->ownMount() != 0) {
+                showMessage(std::string("On the ") + Tomulo::Chickens::speciesName(Tomulo::Chickens::mountSpecies(Tomulo::World::mountOf(net->ownMount())))
+                                + ": W, A, S, D ride, Shift gallops, Space jumps, E gets off", 5.0);
+            }
+            shownMount = net->ownMount();
+        }
         if (net->ownPose() != 0 && !rowing) {
             holdOnSeat(*object);
             return;
@@ -2032,9 +2162,12 @@ namespace Tomulo {
         float stepSeconds = static_cast<float>(simulation->getStepSeconds());
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+        const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         for (const PendingInput& pending : pendingInputs) {
             if (rowing) {
                 Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
+            } else if (mount != Tomulo::World::Mount::None) {
+                Tomulo::World::ride(replayed, replayedVerticalSpeed, pending.input, stepSeconds, mount, &terrain, &colliders, &others, &replayedPush, &animals);
             } else {
                 Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
             }
@@ -2096,6 +2229,7 @@ namespace Tomulo {
         // Our player moves in simulation steps; follow its interpolated position for smoothness.
         glm::vec3 position = glm::mix(player->previous.position, player->transform.position, simulation->interpolationAlpha());
         const bool lying = net != nullptr && net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie);
+        const bool riding = net != nullptr && net->ownMount() != 0;
         if (cameraMode == CameraMode::FirstPerson) {
             if (lying) {
                 // The head is on the pillow, behind the hips (the body lies along its facing, Building::seatSpot).
@@ -2104,11 +2238,11 @@ namespace Tomulo {
                 camera->setPosition(position + glm::vec3(0.0f, Tomulo::Building::HipHeight + 0.17f, 0.0f) - ahead * 0.78f);
                 return;
             }
-            const float eye = predictedCrouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
+            const float eye = riding ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : predictedCrouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
             camera->setPosition(position + glm::vec3(0.0f, eye, 0.0f));
             return;
         }
-        glm::vec3 target = position + glm::vec3(0.0f, lying ? 1.0f : 1.3f, 0.0f);
+        glm::vec3 target = position + glm::vec3(0.0f, lying ? 1.0f : riding ? 1.3f + Tomulo::World::saddleHeight(Tomulo::World::mountOf(net->ownMount())) - 0.76f : 1.3f, 0.0f);
         // Drawing a bow: in over the right shoulder, so the crosshair looks along the arrow's way.
         const float followAt = glm::mix(followDistance, std::min(followDistance, 2.1f), bowShoulder);
         target += (camera->getRight() * 0.6f + glm::vec3(0.0f, 0.3f, 0.0f)) * bowShoulder;
@@ -2316,10 +2450,25 @@ namespace Tomulo {
                     }
                 }
             }
+            // A horse or a unicorn under the crosshair, within reach: E gets on it.
+            uint32_t steed = 0;
+            if (aimed == Aimed::Nothing && net->ownMount() == 0 && net->ownBoat() < 0 && !net->ownPassenger() && chickenView != nullptr) {
+                glm::vec3 origin, direction;
+                const Tomulo::GameObject* self = ownPlayerObject();
+                if (self != nullptr && aimRay(origin, direction)) {
+                    const uint32_t animal = chickenView->aliveUnderRay(origin, direction, self->transform.position, 1.0e9f);
+                    if (animal != 0 && Tomulo::Chickens::rideable(chickenView->speciesOf(animal))) {
+                        steed = animal;
+                    }
+                }
+            }
             if (noticeOpen) {
                 closeBoard();
             } else if (net->ownPose() != 0 && !craftOpen && !storageOpen) {
                 // On a bench or in a bed: E gets up.
+                net->sendSeat(0);
+            } else if (net->ownMount() != 0 && !craftOpen && !storageOpen) {
+                // On horseback: E gets off.
                 net->sendSeat(0);
             } else if (sculpture != 0) {
                 net->sendSculptUse(sculpture);
@@ -2351,6 +2500,8 @@ namespace Tomulo {
                 net->sendSeat(aimedId);
             } else if (aimed == Aimed::Board) {
                 openBoard(aimedId);
+            } else if (steed != 0) {
+                net->sendMount(steed);
             } else if (const uint32_t rower = rowedBoatNear(); rower != 0) {
                 // Someone's boat by us, with the seat in front free: in as the passenger.
                 net->sendSeat(Net::SeatMessage::RowerBit | rower);
@@ -2360,7 +2511,7 @@ namespace Tomulo {
                 craftOpen = true;
                 inventoryOpen = false;
             } else {
-                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, or lies in a bed");
+                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, or gets on a horse");
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -3834,7 +3985,7 @@ namespace Tomulo {
             return false;
         }
         // From the eye toward what the view's ray meets (in third person the camera is behind the body).
-        eye = self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        eye = self->transform.position + glm::vec3(0.0f, net != nullptr && net->ownMount() != 0 ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : Tomulo::World::PlayerEyeHeight, 0.0f);
         glm::vec3 target = origin + direction * 300.0f;
         glm::vec3 point, normal;
         float distance = 0.0f;
@@ -5646,7 +5797,7 @@ namespace Tomulo {
             return Aimed::Nothing;
         }
         const glm::vec3 feet = self->transform.position;
-        const glm::vec3 eye = feet + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        const glm::vec3 eye = feet + glm::vec3(0.0f, net != nullptr && net->ownMount() != 0 ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : Tomulo::World::PlayerEyeHeight, 0.0f);
         // The third-person camera can sit far behind the player, so the ray reaches past the player by the reach.
         const float rayLength = glm::distance(origin, eye) + Tomulo::Building::DoorReach + 1.5f;
         Aimed kind = Aimed::Nothing;
@@ -7020,7 +7171,7 @@ namespace Tomulo {
 
     glm::vec3 Application::reachOrigin() {
         if (Tomulo::GameObject* player = ownPlayerObject()) {
-            return player->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+            return player->transform.position + glm::vec3(0.0f, net != nullptr && net->ownMount() != 0 ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : Tomulo::World::PlayerEyeHeight, 0.0f);
         }
         return camera->getPosition();
     }

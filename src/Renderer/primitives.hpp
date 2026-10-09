@@ -103,6 +103,13 @@ namespace Tomulo {
             // What a cow drops: a raw steak with a bone and a rim of fat, and a folded piece of leather.
             static void steak(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked = false);
             static void leather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // What the animals of the hotspots drop: a ball of wool, a bone (knobs at both ends) and a chunk of meat on the
+            // bone (raw, or roasted brown on a campfire).
+            static void wool(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void bone(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void meat(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked = false);
+            // A unicorn's horn: a golden spiral narrowing to its tip, standing up.
+            static void unicornHorn(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // What is made at a crafting table, drawn the same way: a stack of bricks, a pane of glass, two bars of a metal
             // (0 iron, 1 copper, 2 gold) and a torch.
             static void brick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

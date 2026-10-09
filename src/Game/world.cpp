@@ -327,12 +327,58 @@ namespace Tomulo {
         }
 
         namespace {
-            void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push, bool* crouched);
+            // How a body moves: walking (no gait) or on horseback (World::ride).
+            struct Gait {
+                float speed = PlayerSpeed;
+                float jump = JumpSpeed;
+                float height = PlayerHeight;
+            };
+            void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push, bool* crouched,
+                          const Gait* gait = nullptr);
+            void separate(Tomulo::Transform& player, const Tomulo::Terrain::Field* terrain, const std::vector<glm::vec3>* others, const std::vector<Body>* animals);
         }
 
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes,
                         const std::vector<glm::vec3>* others, glm::vec3* push, const std::vector<Body>* animals, bool* crouched) {
             stepBody(player, verticalSpeed, input, deltaTime, terrain, boxes, push, crouched);
+            separate(player, terrain, others, animals);
+        }
+
+        void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
+                  const std::vector<Box>* boxes, const std::vector<glm::vec3>* others, glm::vec3* push, const std::vector<Body>* animals) {
+            // No crouching and no shield on horseback.
+            Tomulo::PlayerInput riding = input;
+            riding.buttons &= static_cast<uint8_t>(~(PlayerInput::Crouch | PlayerInput::Block));
+            Gait gait;
+            gait.speed = mountSpeed(mount);
+            gait.jump = mountJump(mount);
+            gait.height = rideHeight(mount);
+            const float facing = player.rotation.y;
+            stepBody(player, verticalSpeed, riding, deltaTime, terrain, boxes, push, nullptr, &gait);
+            separate(player, terrain, others, animals);
+            // The animal turns toward where the keys send it (Transform yaw: forward is (cos, 0, -sin)), at most so fast;
+            // standing still it keeps facing the way it did.
+            const float yaw = glm::radians(input.yaw);
+            const glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
+            const glm::vec3 right(-std::sin(yaw), 0.0f, std::cos(yaw));
+            glm::vec3 direction(0.0f);
+            if (input.buttons & PlayerInput::Forward) direction += forward;
+            if (input.buttons & PlayerInput::Back) direction -= forward;
+            if (input.buttons & PlayerInput::Right) direction += right;
+            if (input.buttons & PlayerInput::Left) direction -= right;
+            player.rotation.y = facing;
+            if (glm::length(direction) > 1e-3f) {
+                // Only back held: it keeps its head the other way and walks backwards.
+                const bool backing = (input.buttons & (PlayerInput::Forward | PlayerInput::Left | PlayerInput::Right)) == 0;
+                const glm::vec3 heading = backing ? -direction : direction;
+                const float wanted = -glm::degrees(std::atan2(heading.z, heading.x));
+                const float turn = std::fmod(wanted - facing + 540.0f, 360.0f) - 180.0f;
+                player.rotation.y = std::fmod(facing + std::clamp(turn, -RideTurnSpeed * deltaTime, RideTurnSpeed * deltaTime) + 360.0f, 360.0f);
+            }
+        }
+
+        namespace {
+        void separate(Tomulo::Transform& player, const Tomulo::Terrain::Field* terrain, const std::vector<glm::vec3>* others, const std::vector<Body>* animals) {
             if (terrain == nullptr || (others == nullptr && animals == nullptr)) {
                 return;
             }
@@ -378,6 +424,7 @@ namespace Tomulo {
                     player.position = pushed;
                 }
             }
+        }
         }
 
         bool boatWater(const Tomulo::Terrain::Field& terrain, float x, float z, float& surface) {
@@ -433,7 +480,8 @@ namespace Tomulo {
         }
 
         namespace {
-        void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push, bool* crouchedOut) {
+        void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push, bool* crouchedOut,
+                      const Gait* gait) {
             float yaw = glm::radians(input.yaw);
             glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
             glm::vec3 right(-std::sin(yaw), 0.0f, std::cos(yaw));
@@ -442,8 +490,12 @@ namespace Tomulo {
             if (input.buttons & PlayerInput::Back) direction -= forward;
             if (input.buttons & PlayerInput::Right) direction += right;
             if (input.buttons & PlayerInput::Left) direction -= right;
-            // The body (which faces local +X) turns to where the player looks, so others can see it.
+            // The body (which faces local +X) turns to where the player looks, so others can see it (a rider's mount turns
+            // its own way: World::ride).
             player.rotation.y = -input.yaw;
+            const bool riding = gait != nullptr;
+            const float baseSpeed = riding ? gait->speed : PlayerSpeed;
+            const float jumpSpeed = riding ? gait->jump : JumpSpeed;
             glm::vec3& position = player.position;
             glm::vec3 start = position;
             glm::vec3 target = start;
@@ -453,7 +505,7 @@ namespace Tomulo {
             const float waterDepth = waterLevel - start.y;
             const bool swimming = waterDepth > SwimDepth;
             // Crouch/sprint decided after the obstacle set is built (need bodyFree). Speed filled in then.
-            float speed = PlayerSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f);
+            float speed = baseSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f);
             bool crouched = false;
             float bodyHeight = PlayerHeight;
             // Out of the water: swimming (or wading) up onto a bank takes a higher step than walking, as high as the
@@ -464,7 +516,7 @@ namespace Tomulo {
                 crouched = (input.buttons & PlayerInput::Crouch) != 0;
                 if (crouched) speed *= CrouchSpeed;
                 else if ((input.buttons & PlayerInput::Block) != 0) speed *= BlockSpeed;
-                else if ((input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) speed *= SprintSpeed;
+                else if ((input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) speed *= riding ? GallopSpeed : SprintSpeed;
                 if (glm::dot(direction, direction) >= 1e-6f) {
                     target += glm::normalize(direction) * speed * deltaTime;
                 }
@@ -503,15 +555,21 @@ namespace Tomulo {
             // Crouch is stateless: key held, or the standing box does not fit (can't stand up under a low ceiling).
             // Same on client and server so prediction matches. Sprint is forward only and not while crouched or swimming.
             const bool wantCrouch = (input.buttons & PlayerInput::Crouch) != 0;
-            crouched = wantCrouch || !bodyFree(world, start, 0.0f, PlayerHeight);
-            bodyHeight = crouched ? CrouchHeight : PlayerHeight;
+            if (riding) {
+                // On horseback: the rider and the animal, or where that does not fit the rider ducks.
+                crouched = false;
+                bodyHeight = bodyFree(world, start, 0.0f, gait->height) ? gait->height : PlayerHeight;
+            } else {
+                crouched = wantCrouch || !bodyFree(world, start, 0.0f, PlayerHeight);
+                bodyHeight = crouched ? CrouchHeight : PlayerHeight;
+            }
             if (crouched) {
                 speed *= CrouchSpeed;
             } else if ((input.buttons & PlayerInput::Block) != 0) {
                 // The shield up (Game/combat.hpp's BlockSpeed: the same here so the simulation needs no combat code).
                 speed *= BlockSpeed;
             } else if (!swimming && (input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) {
-                speed *= SprintSpeed;
+                speed *= riding ? GallopSpeed : SprintSpeed;
             }
             // Rebuild horizontal target with the final speed (displacement was not yet applied above — wait, it was).
             // speed was used earlier for displacement; recompute target from start with the adjusted speed.
@@ -577,7 +635,7 @@ namespace Tomulo {
                 }
             }
             if (grounded && (input.buttons & PlayerInput::Jump)) {
-                verticalSpeed = JumpSpeed;
+                verticalSpeed = jumpSpeed;
                 grounded = false;
                 stepped = false;
                 moved.y = start.y;

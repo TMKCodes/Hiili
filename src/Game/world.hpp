@@ -153,6 +153,43 @@ namespace Tomulo {
         // (predicting its own boat) must agree, so both pass the rower's own Sailing level through the same formula
         // (Skills::growthFactor).
         void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier = 1.0f);
+        // Riding a horse, a unicorn, a cow or a pig (Chickens::rideable: E at one gets on, E gets off). The rider's
+        // transform is the mount's: its feet on the ground, its yaw the way the animal faces. The movement keys walk it
+        // relative to the look (as walking does) at its speed, Shift gallops (forward only), Space jumps it; it turns toward
+        // where it goes at RideTurnSpeed. It collides like a player body rideHeight tall (rider and all), or PlayerHeight
+        // where that does not fit (the rider ducks); no crouching or shield in the saddle. Server and client run the same
+        // step, like applyInput.
+        enum class Mount : uint8_t { None = 0, Horse = 1, Unicorn = 2, Cow = 3, Pig = 4 };
+        constexpr float GallopSpeed = 1.6f;
+        constexpr float RideTurnSpeed = 300.0f;
+        // How fast it walks, how high it jumps (take-off speed), and the rider's hips over its feet (on its back): a
+        // unicorn is the fastest and jumps the highest, a cow plods, and on a pig the rider's feet nearly touch the ground.
+        inline float mountSpeed(Mount mount) {
+            return mount == Mount::Unicorn ? 7.5f : mount == Mount::Cow ? 4.0f : mount == Mount::Pig ? 4.5f : 6.0f;
+        }
+        inline float mountJump(Mount mount) {
+            return mount == Mount::Cow ? 7.0f : mount == Mount::Pig ? 6.5f : 8.5f;
+        }
+        inline float saddleHeight(Mount mount) {
+            return mount == Mount::Cow ? 1.33f : mount == Mount::Pig ? 0.8f : 1.45f;
+        }
+        // The rider's eye, and the height it collides with (the rider's head over the saddle).
+        inline float rideEyeHeight(Mount mount) { return saddleHeight(mount) + PlayerEyeHeight - 0.76f; }
+        inline float rideHeight(Mount mount) { return saddleHeight(mount) + 1.05f; }
+        // The kinds of coat a mount can have (by the animal's id: Chickens::coatOf), and the byte a snapshot carries for
+        // a rider (Net::EntityState::mount): the mount in the low bits, the coat over it; 0 on foot.
+        constexpr int CoatKinds = 4;
+        inline uint8_t packMount(Mount mount, int coat) {
+            return mount == Mount::None ? 0 : static_cast<uint8_t>(static_cast<int>(mount) | ((coat & 15) << 4));
+        }
+        inline Mount mountOf(uint8_t packed) {
+            const int kind = packed & 15;
+            return kind >= 1 && kind <= 4 ? static_cast<Mount>(kind) : Mount::None;
+        }
+        inline int coatOf(uint8_t packed) { return packed >> 4; }
+        void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
+                  const std::vector<Box>* boxes = nullptr, const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr,
+                  const std::vector<Body>* animals = nullptr);
         // How fast a shove fades (per second), and the fastest one.
         constexpr float PushDecay = 5.0f;
         constexpr float MaxPush = 14.0f;

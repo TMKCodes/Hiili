@@ -38,6 +38,8 @@ namespace Tomulo {
                 // The wood of the boat it rows (Net::EntityState::Boat), -1 for none, and whether it sits in someone's boat.
                 int boat = -1;
                 bool passenger = false;
+                // The horse or unicorn it rides and its coat (World::packMount), 0 on foot.
+                uint8_t mount = 0;
                 // The armour it wears (Combat::packWorn).
                 uint8_t armour = 0;
                 // The shield it wears and whether it is up (Combat::packShield).
@@ -173,6 +175,10 @@ namespace Tomulo {
             int ownBoat() const;
             // Whether we sit in someone else's boat as its passenger.
             bool ownPassenger() const;
+            // What we ride in the newest snapshot (World::packMount), 0 on foot.
+            uint8_t ownMount() const;
+            // Gets on a living horse or unicorn (Net::SeatMessage::MountBit); sendSeat(0) gets off again.
+            void sendMount(uint32_t animal);
             const Tomulo::Transform& ownServerTransform() const;
             // Land parcels (see Net/parcelprotocol.hpp): link our wallet, start buying a size, claim a signed (not yet sent)
             // payment, activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
@@ -242,6 +248,7 @@ namespace Tomulo {
             uint8_t ownPoseState = 0;
             int ownBoatState = -1;
             bool ownPassengerState = false;
+            uint8_t ownMountState = 0;
             Tomulo::Transform ownTransform;
             struct DelayedPacket {
                 double due = 0.0;

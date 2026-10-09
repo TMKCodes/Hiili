@@ -188,8 +188,9 @@ namespace Tomulo {
         // iron, gold; Game/combat.hpp): swords (27 + metal), and armour (30 + metal * 4 + piece: helmet, chestplate,
         // leggings, boots). Then a bow (42) and its arrows (43), Game/combat.hpp's archery, and shields: wooden (44) and
         // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
-        // fish (47 to 51).
-        constexpr int LootKinds = 52;
+        // fish (47 to 51). Then what the animals of the hotspots drop (Game/chickens.hpp): wool (52, a sheep's), a bone (53,
+        // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
+        constexpr int LootKinds = 57;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -203,6 +204,11 @@ namespace Tomulo {
         constexpr int CookedDuckLoot = 49;
         constexpr int CookedFrogLegsLoot = 50;
         constexpr int CookedFishLoot = 51;
+        constexpr int WoolLoot = 52;
+        constexpr int BoneLoot = 53;
+        constexpr int RawMeatLoot = 54;
+        constexpr int CookedMeatLoot = 55;
+        constexpr int UnicornHornLoot = 56;
         constexpr int ShieldKinds = 2;
         constexpr int MetalKinds = 3;
         constexpr int ArmourPieces = 4;

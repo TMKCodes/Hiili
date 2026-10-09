@@ -213,6 +213,10 @@ namespace Tomulo {
                 Tomulo::Skills::Experience experience;
                 // Steady clock seconds Sailing xp was last granted (it comes once a second while actually rowing).
                 double lastSailXp = -1.0e9;
+                // Riding a horse or a unicorn (Server::mountAnimal): the animal, taken out of the flock while it carries the
+                // player (World::ride), and put back where the rider gets off.
+                bool riding = false;
+                Tomulo::Chickens::Chicken mount;
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
@@ -400,6 +404,13 @@ namespace Tomulo {
             void carryPassengers();
             // Off a boat floating with its middle there: onto the nearest dry ground, else shallow water, else the water.
             void stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::vec3& middle, float surface, float yaw);
+            // Horseback (or on a cow or a pig): getting on one within reach (it leaves the flock and the player sits on its back,
+            // its feet where the animal stood), and getting off (it goes back to the flock where it is now, the player
+            // down beside it). Nothing if the player rides none.
+            void mountAnimal(Player& player, Tomulo::GameObject& body, uint32_t animal);
+            void dismount(Player& player, Tomulo::GameObject& body);
+            // The World::Mount of what the player rides (Mount::None on foot).
+            static Tomulo::World::Mount mountKind(const Player& player);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.

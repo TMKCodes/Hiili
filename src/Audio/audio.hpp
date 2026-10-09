@@ -30,7 +30,18 @@ namespace Tomulo {
         Squawk,
         Moo,
         Bellow,
-        Ram
+        Ram,
+        // A sheep's bleat, a wolf's howl and growl, and a horse's neigh (a unicorn's is higher).
+        Bleat,
+        Howl,
+        Growl,
+        Neigh,
+        // A pig's grunt, and its squeal when hit.
+        Oink,
+        Squeal,
+        // A dolphin's whistle, and a whale's long song.
+        Whistle,
+        WhaleSong
     };
 
     // Playback for the game. start() opens a device; if there is none the calls do nothing

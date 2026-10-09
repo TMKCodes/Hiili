@@ -269,16 +269,39 @@ row of walls (its glass is clear, but you can't walk through it). A lantern give
 anything: the ground, a table, a shelf.
 
 Health does not come back by itself: you heal by eating. Put a campfire down (any woods mix in it), select raw
-chicken, raw beef, raw duck, frog legs or a fish (not an old boot or a pearl) on the hotbar, aim at the fire within 4 m
-and left click it. One piece goes on the fire and turns over the flames: frog legs take 4 seconds, fish 5, chicken 6, duck 7
-and beef 8 (the message counts down). Stay within reach of the fire meanwhile: walk away, or let the piece leave your
+chicken, raw beef, raw duck, frog legs, raw meat or a fish (not an old boot or a pearl) on the hotbar, aim at the fire within 4 m
+and left click it. One piece goes on the fire and turns over the flames: frog legs take 4 seconds, fish 5, chicken 6, duck
+and meat 7 and beef 8 (the message counts down). Stay within reach of the fire meanwhile: walk away, or let the piece leave your
 bag, and it comes off uncooked (you keep the raw piece); E at the fire takes your own piece off on purpose before
 it's done, the same way. One piece at a time per player; others can cook on the same fire. Put cooked food on the
 hotbar, select it and hold the right mouse button for 1.2 seconds to eat one piece (you can still turn the view
-meanwhile); let go and hold it again for the next. Cooked beef gives back 40 % of your health, duck 30 %,
+meanwhile); let go and hold it again for the next. Cooked beef gives back 40 % of your health, meat 35 %, duck 30 %,
 chicken 25 %, fish 20 % and frog legs 15 %; at full health you can still eat, it just gives nothing. A campfire gives
 light like a torch, and an empty hand's right click (or X / Delete, aimed at it) picks it back up, same as a torch; an
 axe or a pickaxe takes it down too, in one swing.
+
+Chickens, cows, pigs, ducks and frogs are everywhere, but sheep, wolves, horses and unicorns live in hotspots of their own
+(the same places for everyone on a world), and when they come depends on the time of day. Herds of sheep graze their
+meadows and herds of horses their plains by day. Wolves come out in packs at night; by day only the heart of their woods
+has one about. Unicorns are very rare: one may show itself at night in one of a few far-between glades. Sheep and
+horses run from a blow (a unicorn fastest of all). A wolf fights back like a cow, its whole pack with it, and at night it
+hunts anyone who comes within about 16 m (not inside a parcel). A pig runs squealing from a blow. Crocodiles live at
+the water's edge, where the frogs are: they lie on the shore, wade and swim, and go for anyone who comes within about
+10 m, by day and by night, with a bite worse than a wolf's (they give up sooner than a cow, and keep to their water).
+Deep lake water has life of its own, and none of it can leave the water. Pods of dolphins swim near the surface
+(they whistle, and leap away when hit). A shark cruises with its fin out of the water and goes for anyone within about
+14 m who comes into the water or to its edge. A rare whale, only where the water is at least 4 m deep and wide, sings,
+and its tail slap throws you far and high. An octopus lurks on the bottom where the water is 1.5 to 4 m deep, and grabs
+and pulls in anyone who swims within about 6 m.
+
+Kill them and press F: a sheep drops wool and raw meat, a wolf bones and raw meat, a horse and a pig raw meat, a unicorn
+raw meat and its horn, a crocodile raw meat and leather, a whale a great deal of meat and bones, and a dolphin, a shark
+or an octopus raw meat. Raw meat cooks on a campfire like the rest.
+
+Aim at a horse, a unicorn, a cow or a pig within reach and press E to get on it. W, A, S, D ride it (it turns to where
+you go), Shift gallops, Space jumps it and E gets you off on its side. A unicorn is the fastest and jumps the highest,
+then the horse; a pig trots and a cow plods, and neither jumps as high as you do on foot. Everyone sees you in the
+saddle. A heavy blow, like a cow's ram, throws you off. Let go of it, and it is a wild animal again and wanders off.
 
 Aim at a bench or a stool and press E to sit down on it (a bench seats two, one on each half), or at a bed to lie
 down in it. You sit facing the side you came from. The server holds you there and everyone sees you sitting or lying;

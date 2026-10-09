@@ -303,8 +303,14 @@ namespace Tomulo {
                 uint8_t pose = 0;
                 float sit = 0.0f;
                 float lie = 0.0f;
+                // 0 on foot to 1 on horseback (World::ride): the rider sits astride high up, the legs down the flanks.
+                float ride = 0.0f;
             };
             std::unordered_map<uint32_t, PlayerRig> rigs;
+            // The horses and unicorns ridden this frame, under their riders as updateRigs drew them (ChickenView::updateRidden).
+            std::vector<Tomulo::ChickenView::Ridden> riddenThisFrame;
+            // What we rode in the last snapshot we told about (World::packMount), for the message on getting on.
+            uint8_t shownMount = 0;
             // Where our right hand is this frame (third person only), for the tool it holds.
             glm::vec3 ownHandWorld = glm::vec3(0.0f);
             bool ownHandValid = false;

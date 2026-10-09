@@ -7,7 +7,7 @@
 
 namespace Tomulo {
     // Food. Health does not come back by itself: it comes back by eating. Raw meat (raw chicken, raw beef, raw duck, frog
-    // legs) and fish are cooked on a campfire (the placeable asset CampfireAsset, a loot made at a crafting table): a left
+    // legs, and the raw meat of sheep, wolves, horses and pigs) and fish are cooked on a campfire (the placeable asset CampfireAsset, a loot made at a crafting table): a left
     // click on the fire with a raw piece selected on the hotbar puts that one piece on it, and after cookSeconds it is cooked, as long as
     // the cook stays by the fire. Holding the right button with cooked food on the hotbar for EatSeconds eats one (the
     // next takes pressing it again), and each gives back some health (eating at full health is allowed; it gives nothing then). The

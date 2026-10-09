@@ -176,6 +176,47 @@ namespace Tomulo {
                 {120.0f, 86.0f, 0.70f, 0.80f, 1.4f, 0.22f, 1200.0f, 2.2f, 0.0f},
                 {62.0f, 52.0f, 0.60f, 0.55f, 1.8f, 0.30f, 420.0f, 1.0f, 0.04f},
             };
+            // A nasal "baa": a wavering tone that sags, a second bleat on top of it.
+            static const Layer bleat[] = {
+                {390.0f, 330.0f, 0.55f, 0.55f, 2.2f, 0.08f, 2600.0f, 1.9f, 0.0f},
+                {430.0f, 350.0f, 0.42f, 0.30f, 2.6f, 0.10f, 2800.0f, 2.1f, 0.06f},
+            };
+            // A long howl at the night: up, held, and falling away.
+            static const Layer howl[] = {
+                {300.0f, 540.0f, 1.10f, 0.50f, 0.5f, 0.02f, 1900.0f, 0.6f, 0.0f},
+                {540.0f, 280.0f, 1.30f, 0.45f, 0.9f, 0.02f, 1700.0f, 0.6f, 1.0f},
+            };
+            // A low, rough snarl.
+            static const Layer growl[] = {
+                {96.0f, 82.0f, 0.55f, 0.70f, 1.6f, 0.45f, 760.0f, 2.0f, 0.0f},
+                {70.0f, 60.0f, 0.50f, 0.50f, 1.8f, 0.50f, 520.0f, 1.5f, 0.05f},
+            };
+            // A whinny: high and falling, then a second, lower one, and a snort at the end.
+            static const Layer neigh[] = {
+                {880.0f, 620.0f, 0.45f, 0.48f, 2.0f, 0.12f, 3200.0f, 1.4f, 0.0f},
+                {700.0f, 430.0f, 0.55f, 0.42f, 2.4f, 0.15f, 2600.0f, 1.6f, 0.32f},
+                {0.0f, 0.0f, 0.18f, 0.25f, 9.0f, 1.0f, 1400.0f, 0.0f, 0.82f},
+            };
+            // Two short nasal grunts through the snout.
+            static const Layer oink[] = {
+                {150.0f, 120.0f, 0.13f, 0.60f, 6.0f, 0.30f, 1300.0f, 2.2f, 0.0f},
+                {170.0f, 130.0f, 0.15f, 0.55f, 6.0f, 0.30f, 1300.0f, 2.2f, 0.19f},
+            };
+            // A shrill squeal, rising and breaking.
+            static const Layer squeal[] = {
+                {900.0f, 1700.0f, 0.30f, 0.50f, 2.5f, 0.25f, 4200.0f, 1.8f, 0.0f},
+                {1700.0f, 1100.0f, 0.35f, 0.45f, 3.0f, 0.30f, 4000.0f, 1.8f, 0.26f},
+            };
+            // A dolphin: two quick bright whistles, up and down.
+            static const Layer whistle[] = {
+                {2200.0f, 3400.0f, 0.18f, 0.32f, 4.0f, 0.02f, 8000.0f, 0.3f, 0.0f},
+                {3400.0f, 2500.0f, 0.16f, 0.28f, 4.0f, 0.02f, 8000.0f, 0.3f, 0.21f},
+            };
+            // A whale: a long low moan that rises, then a falling one.
+            static const Layer whaleSong[] = {
+                {170.0f, 260.0f, 1.60f, 0.50f, 0.4f, 0.03f, 900.0f, 0.8f, 0.0f},
+                {260.0f, 140.0f, 1.80f, 0.45f, 0.5f, 0.03f, 800.0f, 0.8f, 1.4f},
+            };
             // A heavy body hitting a player: a deep thump and a burst of cloth and breath.
             static const Layer ram[] = {
                 {78.0f, 34.0f, 0.26f, 0.85f, 9.0f, 0.30f, 420.0f, 0.4f, 0.0f},
@@ -187,6 +228,14 @@ namespace Tomulo {
                 case Sfx::Moo: count = 2; return moo;
                 case Sfx::Bellow: count = 2; return bellow;
                 case Sfx::Ram: count = 2; return ram;
+                case Sfx::Bleat: count = 2; return bleat;
+                case Sfx::Howl: count = 2; return howl;
+                case Sfx::Growl: count = 2; return growl;
+                case Sfx::Neigh: count = 3; return neigh;
+                case Sfx::Oink: count = 2; return oink;
+                case Sfx::Squeal: count = 2; return squeal;
+                case Sfx::Whistle: count = 2; return whistle;
+                case Sfx::WhaleSong: count = 2; return whaleSong;
                 case Sfx::DigSoil: count = 2; return digSoil;
                 case Sfx::DigClay: count = 3; return digClay;
                 case Sfx::DigRock: count = 3; return digRock;
@@ -303,7 +352,12 @@ namespace Tomulo {
                     case Sfx::Stroke: return 0.94f + 0.12f * u;
                     case Sfx::Cluck:
                     case Sfx::Squawk:
-                    case Sfx::Moo: return 0.93f + 0.14f * u;
+                    case Sfx::Moo:
+                    case Sfx::Bleat:
+                    case Sfx::Howl:
+                    case Sfx::Neigh:
+                    case Sfx::Oink:
+                    case Sfx::Squeal: return 0.93f + 0.14f * u;
                     default: return 0.98f + 0.04f * u;
                 }
             }

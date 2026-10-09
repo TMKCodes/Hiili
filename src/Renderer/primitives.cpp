@@ -386,6 +386,79 @@ namespace Tomulo {
         addBox(vertices, indices, {-0.09f, 0.03f, -0.02f}, {0.03f, 0.016f, 0.10f}, white, nullptr, spread, bone);
         addBox(vertices, indices, {-0.06f, 0.03f, -0.05f}, {0.08f, 0.016f, 0.025f}, white, nullptr, spread, bone);
     }
+    void Primitives::wool(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 light(0.97f, 0.96f, 0.92f), shade(0.88f, 0.86f, 0.80f);
+        // A fluffy ball: a core and tufts bulging out of it all round, and a loose strand.
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.22f, 0.20f, 0.20f}, white, nullptr, spread, light);
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.27f, 0.13f, 0.14f}, white, nullptr, spread, shade);
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.14f, 0.25f, 0.13f}, white, nullptr, spread, shade);
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.13f, 0.12f, 0.26f}, white, nullptr, spread, light);
+        addBox(vertices, indices, {0.07f, 0.08f, 0.05f}, {0.1f, 0.09f, 0.1f}, white, nullptr, spread, light);
+        addBox(vertices, indices, {-0.08f, -0.06f, -0.04f}, {0.1f, 0.09f, 0.1f}, white, nullptr, spread, shade);
+        addBox(vertices, indices, {0.15f, -0.08f, 0.0f}, {0.1f, 0.025f, 0.025f}, white, nullptr, spread, light);
+    }
+    void Primitives::bone(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 bone(0.95f, 0.92f, 0.84f), worn(0.86f, 0.82f, 0.72f);
+        // A shaft standing up with two knobs at each end.
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.05f, 0.26f, 0.05f}, white, nullptr, spread, bone);
+        for (float end : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {-0.03f, 0.14f * end, 0.0f}, {0.06f, 0.06f, 0.065f}, white, nullptr, spread, end > 0.0f ? bone : worn);
+            addBox(vertices, indices, {0.03f, 0.14f * end, 0.0f}, {0.06f, 0.06f, 0.065f}, white, nullptr, spread, end > 0.0f ? worn : bone);
+        }
+    }
+    void Primitives::meat(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // Cooked: a brown crust.
+        const glm::vec3 red = cooked ? glm::vec3(0.55f, 0.31f, 0.15f) : glm::vec3(0.78f, 0.24f, 0.24f);
+        const glm::vec3 redDark = cooked ? glm::vec3(0.40f, 0.21f, 0.10f) : glm::vec3(0.62f, 0.16f, 0.18f);
+        const glm::vec3 fat = cooked ? glm::vec3(0.84f, 0.62f, 0.34f) : glm::vec3(0.96f, 0.88f, 0.80f);
+        const glm::vec3 bone(0.95f, 0.92f, 0.84f);
+        // A round chunk (a leg roast) with a cap of fat, and the bone sticking out of one end.
+        addBox(vertices, indices, {-0.03f, 0.0f, 0.0f}, {0.22f, 0.15f, 0.15f}, white, nullptr, spread, red);
+        addBox(vertices, indices, {-0.03f, 0.0f, 0.0f}, {0.18f, 0.19f, 0.12f}, white, nullptr, spread, redDark);
+        addBox(vertices, indices, {-0.03f, 0.0f, 0.0f}, {0.17f, 0.12f, 0.19f}, white, nullptr, spread, red);
+        addBox(vertices, indices, {-0.05f, 0.085f, 0.0f}, {0.14f, 0.03f, 0.11f}, white, nullptr, spread, fat);
+        addBox(vertices, indices, {0.13f, 0.0f, 0.0f}, {0.12f, 0.035f, 0.035f}, white, nullptr, spread, bone);
+        addBox(vertices, indices, {0.19f, 0.0f, 0.0f}, {0.04f, 0.06f, 0.07f}, white, nullptr, spread, bone);
+    }
+    void Primitives::unicornHorn(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 gold(0.96f, 0.80f, 0.40f), groove(0.80f, 0.62f, 0.28f), pearl(0.98f, 0.95f, 0.88f);
+        // A pearly base where it grew, then stacked slices, each a little narrower and turned a little more (the spiral),
+        // the grooves between them darker.
+        addBox(vertices, indices, {0.0f, -0.16f, 0.0f}, {0.085f, 0.03f, 0.085f}, white, nullptr, spread, pearl);
+        const int slices = 9;
+        for (int i = 0; i < slices; i++) {
+            const float t = static_cast<float>(i) / static_cast<float>(slices - 1);
+            const float width = 0.075f * (1.0f - 0.8f * t);
+            const glm::vec3 center(0.012f * t, -0.13f + 0.034f * static_cast<float>(i), 0.0f);
+            const size_t first = vertices.size();
+            addBox(vertices, indices, center, {width, 0.03f, width}, white, nullptr, spread, i % 2 == 0 ? gold : groove);
+            const float angle = 0.45f * static_cast<float>(i);
+            const float c = std::cos(angle), s = std::sin(angle);
+            for (size_t v = first; v < vertices.size(); v++) {
+                const glm::vec3 p = vertices[v].pos - center;
+                vertices[v].pos = center + glm::vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+                const glm::vec3 n = vertices[v].normal;
+                vertices[v].normal = glm::vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
+            }
+        }
+        addBox(vertices, indices, {0.014f, 0.16f, 0.0f}, {0.012f, 0.03f, 0.012f}, white, nullptr, spread, pearl);
+    }
     void Primitives::leather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
