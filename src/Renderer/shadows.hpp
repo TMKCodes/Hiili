@@ -16,7 +16,7 @@ namespace Tomulo {
     class Shadows {
         public:
             static constexpr uint32_t DefaultSize = 2048;
-            static constexpr float Radius = 56.0f;
+            static constexpr float DefaultRadius = 56.0f;
             Shadows(Tomulo::Device* device, uint32_t size = DefaultSize);
             ~Shadows();
             VkImageView getView();
@@ -27,6 +27,11 @@ namespace Tomulo {
             // of them depend on size). The caller must wait for the device to go idle first (a frame in flight
             // may still be reading the old target) and rewrite any descriptor set bound to getView() afterwards.
             void resize(uint32_t newSize);
+            // How far around the camera the map reaches, in meters (the options menu's shadow distance presets).
+            // Pure math (fit() and record()'s culling), so unlike resize() this takes effect the same frame,
+            // no Vulkan object to rebuild or wait on.
+            float getRadius() const;
+            void setRadius(float meters);
             // The matrix (world to the light clip space) for light coming from lightDirection (unit, towards the
             // light), covering the area around center. Moves in whole texels, so shadows don't shimmer.
             glm::mat4 fit(const glm::vec3& lightDirection, const glm::vec3& center) const;
@@ -35,6 +40,7 @@ namespace Tomulo {
         private:
             Tomulo::Device* device;
             uint32_t size;
+            float radius = DefaultRadius;
             VkFormat format = VK_FORMAT_UNDEFINED;
             Tomulo::Image* image = nullptr;
             VkSampler sampler = VK_NULL_HANDLE;

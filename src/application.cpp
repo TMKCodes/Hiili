@@ -6317,6 +6317,11 @@ namespace Tomulo {
         constexpr uint32_t ShadowQualityLevels[] = {512, 1024, 2048, 4096};
         constexpr const char* ShadowQualityNames[] = {"LOW", "MEDIUM", "HIGH", "ULTRA"};
         constexpr int ShadowQualityLevelCount = 4;
+        // How far around the camera shadows reach, in meters: shrinking it cuts how many objects the shadow
+        // pass tests and draws (Shadows::record). The default (Tomulo::Shadows::DefaultRadius) is Medium.
+        constexpr float ShadowDistanceLevels[] = {28.0f, 56.0f, 84.0f};
+        constexpr const char* ShadowDistanceNames[] = {"NEAR", "MEDIUM", "FAR"};
+        constexpr int ShadowDistanceLevelCount = 3;
         // Field of view presets, in degrees. The default matches Application::baseFov.
         constexpr float FovLevels[] = {55.0f, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f};
         constexpr const char* FovNames[] = {"55", "60", "70", "80", "90", "100"};
@@ -6692,10 +6697,10 @@ namespace Tomulo {
             }
         };
 
-        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.5f, -0.02f);
+        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.55f, -0.02f);
         label(0.0f, 0.62f, 0.08f, "OPTIONS", true);
 
-        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = 0.095f, rowStep = 0.135f;
+        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = 0.088f, rowStep = 0.125f;
         float rowY = 0.42f;
         auto row = [&](const char* name) {
             label(rowX, rowY, 0.036f, name, false);
@@ -6732,6 +6737,20 @@ namespace Tomulo {
         if (button(valueX, rowY, valueW, rowH, ShadowQualityNames[shadowQualityLevel], 0.045f)) {
             shadowQualityLevel = (shadowQualityLevel + 1) % ShadowQualityLevelCount;
             renderer->setShadowSize(ShadowQualityLevels[shadowQualityLevel]);
+        }
+        rowY -= rowStep;
+
+        int shadowDistanceLevel = 1;
+        for (int i = 0; i < ShadowDistanceLevelCount; i++) {
+            if (std::fabs(ShadowDistanceLevels[i] - renderer->getShadowDistance()) < 0.5f) {
+                shadowDistanceLevel = i;
+                break;
+            }
+        }
+        row("SHADOW DISTANCE");
+        if (button(valueX, rowY, valueW, rowH, ShadowDistanceNames[shadowDistanceLevel], 0.045f)) {
+            shadowDistanceLevel = (shadowDistanceLevel + 1) % ShadowDistanceLevelCount;
+            renderer->setShadowDistance(ShadowDistanceLevels[shadowDistanceLevel]);
         }
         rowY -= rowStep;
 

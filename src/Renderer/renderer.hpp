@@ -60,6 +60,10 @@ namespace Tomulo {
             // The shadow map's resolution in texels: higher looks crisper but costs more to render and sample.
             uint32_t getShadowSize() const;
             void setShadowSize(uint32_t size);
+            // How far around the camera shadows reach, in meters: shrinking it also shrinks how many objects
+            // the shadow pass has to test and draw each frame (Shadows::record's clip-space culling).
+            float getShadowDistance() const;
+            void setShadowDistance(float meters);
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;

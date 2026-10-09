@@ -203,6 +203,12 @@ namespace Tomulo {
         shadows->resize(size);
         descriptorsets->updateShadowMap(shadows->getView(), shadows->getSampler());
     }
+    float Renderer::getShadowDistance() const {
+        return shadows->getRadius();
+    }
+    void Renderer::setShadowDistance(float meters) {
+        shadows->setRadius(meters);
+    }
     GLFWwindow* Renderer::getWindow() {
         return window->get();
     }

@@ -1,5 +1,6 @@
 #include "shadows.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
@@ -205,6 +206,12 @@ namespace Tomulo {
     uint32_t Shadows::getSize() const {
         return size;
     }
+    float Shadows::getRadius() const {
+        return radius;
+    }
+    void Shadows::setRadius(float meters) {
+        radius = std::clamp(meters, 8.0f, 200.0f);
+    }
     void Shadows::createTarget() {
         image = new Tomulo::Image(device, size, size, format, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
         VkImageView view = image->getView();
@@ -235,11 +242,11 @@ namespace Tomulo {
         glm::vec3 up = std::fabs(toLight.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
         glm::mat4 view = glm::lookAt(center + toLight * LightDistance, center, up);
         // Slide the area in whole texels of the map.
-        const float texel = 2.0f * Radius / static_cast<float>(size);
+        const float texel = 2.0f * radius / static_cast<float>(size);
         glm::vec3 middle = glm::vec3(view * glm::vec4(center, 1.0f));
         glm::vec2 snapped = glm::floor(glm::vec2(middle) / texel) * texel;
         view = glm::translate(glm::mat4(1.0f), glm::vec3(snapped.x - middle.x, snapped.y - middle.y, 0.0f)) * view;
-        glm::mat4 projection = glm::orthoRH_ZO(-Radius, Radius, -Radius, Radius, 0.0f, LightDepth);
+        glm::mat4 projection = glm::orthoRH_ZO(-radius, radius, -radius, radius, 0.0f, LightDepth);
         return projection * view;
     }
 
@@ -276,7 +283,7 @@ namespace Tomulo {
             // Does the sphere around the mesh reach into the area?
             const float scale = std::max(glm::length(glm::vec3(push.model[0])), std::max(glm::length(glm::vec3(push.model[1])), glm::length(glm::vec3(push.model[2]))));
             const glm::vec4 clip = lightViewProj * (push.model * glm::vec4(object.model->boundsCenter(), 1.0f));
-            const float limit = reach + object.model->boundsRadius() * scale / Radius;
+            const float limit = reach + object.model->boundsRadius() * scale / radius;
             if (std::fabs(clip.x) > limit || std::fabs(clip.y) > limit) {
                 continue;
             }
