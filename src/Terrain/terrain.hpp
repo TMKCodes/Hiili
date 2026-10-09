@@ -187,8 +187,9 @@ namespace Tomulo {
         // Then what a duck (25 raw duck) and a frog (26 frog legs) drop, and arms made of the metals mined and smelted (copper,
         // iron, gold; Game/combat.hpp): swords (27 + metal), and armour (30 + metal * 4 + piece: helmet, chestplate,
         // leggings, boots). Then a bow (42) and its arrows (43), Game/combat.hpp's archery, and shields: wooden (44) and
-        // iron (45).
-        constexpr int LootKinds = 46;
+        // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
+        // fish (47 to 51).
+        constexpr int LootKinds = 52;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -196,6 +197,12 @@ namespace Tomulo {
         constexpr int BowLoot = 42;
         constexpr int ArrowLoot = 43;
         constexpr int FirstShieldLoot = 44;
+        constexpr int CampfireLoot = 46;
+        constexpr int CookedChickenLoot = 47;
+        constexpr int CookedBeefLoot = 48;
+        constexpr int CookedDuckLoot = 49;
+        constexpr int CookedFrogLegsLoot = 50;
+        constexpr int CookedFishLoot = 51;
         constexpr int ShieldKinds = 2;
         constexpr int MetalKinds = 3;
         constexpr int ArmourPieces = 4;
@@ -430,6 +437,19 @@ namespace Tomulo {
 
         // Rooms and corridors under the ground, generated from the seed (terrain.cpp).
         struct Dungeon;
+        // The room of a dungeon a boss lives in: the biggest room of the middle row (which always joins the stairs) on its
+        // deepest level. Meters; walls and pillars are the room's edges (the floor can be dug, the walls too).
+        struct Lair {
+            // The dungeon's 256 m cell, packed (one lair per dungeon).
+            uint64_t key = 0;
+            glm::vec2 center = glm::vec2(0.0f);
+            // Half its size along x and z.
+            glm::vec2 half = glm::vec2(0.0f);
+            float floor = 0.0f;
+            float height = 0.0f;
+            // The pillars standing in it: (x0, z0, x1, z1).
+            std::vector<glm::vec4> pillars;
+        };
 
         class Field {
             public:
@@ -507,6 +527,8 @@ namespace Tomulo {
                 void waterSquares(int tileX, int tileZ, std::vector<glm::vec2>& squares) const;
                 // The entrance of the dungeon nearest to (x, z), in meters; false if none is within about 800 m.
                 bool nearestDungeon(float x, float z, float& entranceX, float& entranceZ) const;
+                // The lairs whose rooms come within reach meters (along the ground) of (x, z).
+                void lairsNear(float x, float z, float reach, std::vector<Lair>& lairs) const;
 
                 // Trees that fell (see Terrain/trees.hpp), by Trees::keyOf. Part of the terrain's state: saved
                 // with it, dropped by generate().

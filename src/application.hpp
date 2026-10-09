@@ -244,6 +244,8 @@ namespace Tomulo {
             std::vector<uint32_t> chatInputGlyphIds;
             // Position readout in the top right corner.
             std::vector<uint32_t> coordGlyphIds;
+            // The boss's name and health while it is awake near us (over the hotbar's lines).
+            std::vector<uint32_t> bossGlyphIds;
             // The material right click and G put down (Tab changes it): soil, clay or rock.
             uint8_t selectedMaterial = Tomulo::Terrain::Soil;
             // Radius of a G dump pile in tenths of a meter (Z smaller, C larger).
@@ -475,6 +477,27 @@ namespace Tomulo {
             bool craftOpen = false;
             // The inventory that arrives after a craft is "Crafted", not a torch picked back up.
             bool craftAwaiting = false;
+            // What we last asked to eat (Game/cooking.hpp), for the message when the server says we ate it. Holding the right
+            // button with cooked food eats one piece: since when (glfwGetTime seconds, -1 when not eating), the last frame it
+            // was held, and whether one was eaten in this press (the next takes letting go and pressing again).
+            std::string eatenName;
+            double eatStart = -1.0;
+            double eatSeen = -1.0;
+            bool eatWaitRelease = false;
+            // Pieces of meat on campfires, by the player cooking them (Net::CookMessage): the fire, the raw kind, when it went on
+            // and when it is done (glfwGetTime seconds), and the object drawn turning over the fire. Ours also counts down.
+            struct CookView {
+                uint32_t fire = 0;
+                Tomulo::Terrain::ItemKind kind = 0;
+                double start = 0.0;
+                double end = 0.0;
+                uint32_t objectId = 0;
+            };
+            std::map<uint32_t, CookView> cookViews;
+            int cookShownSeconds = -1;
+            void applyCook(const Net::CookMessage& message);
+            void updateCooking();
+            void removeCookView(uint32_t cook);
             bool craftShown = false;
             uint32_t craftPanelId = 0;
             // What is in the cells of the grid (Crafting::Grid), and the kind of item picked below it to put in them (0: none).
@@ -510,7 +533,7 @@ namespace Tomulo {
             void updateDoors(float deltaTime);
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
-            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board };
+            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Campfire };
             Aimed interactAimed(uint32_t& id);
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
@@ -590,6 +613,12 @@ namespace Tomulo {
             // Swords (Game/combat.hpp): the metal of the one selected on the hotbar (-1: none), F1 to F4 (useSkills), and what
             // the server says was used (applySkill): glfwGetTime seconds when each skill is ready again, and the guard.
             int heldSwordMetal() const;
+            // The cooked food selected on the hotbar (its item kind), 0 for none. Holding the right button eats (eatHeld sends one).
+            Tomulo::Terrain::ItemKind heldFood() const;
+            void eatHeld();
+            // The raw meat or fish selected on the hotbar (its item kind), 0 for none. A left click on a campfire puts one on it (cookAt).
+            Tomulo::Terrain::ItemKind heldRaw() const;
+            void cookAt(uint32_t fire);
             void useSkills();
             void applySkill(const Net::SkillMessage& message);
             double skillReadyAt[Tomulo::Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};

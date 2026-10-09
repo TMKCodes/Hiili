@@ -28,6 +28,8 @@ namespace Tomulo {
                 case ReasonBadAccount: return "name or password not allowed (the password needs 4-64 characters)";
                 case ReasonLocked: return "too many wrong passwords, wait a little";
                 case ReasonAlreadyOnline: return "this account is already playing";
+                case ReasonKicked: return "kicked by an admin";
+                case ReasonBanned: return "banned from this server";
                 default: return "unknown reason";
             }
         }
@@ -976,6 +978,37 @@ namespace Tomulo {
             message.items = r.u32();
             return finish(r);
         }
+        std::vector<uint8_t> encode(const CookMessage& message) {
+            Writer w = begin(MessageType::Cook);
+            w.u8(message.state);
+            w.u32(message.fire);
+            w.u32(message.cook);
+            w.u16(message.kind);
+            w.f32(message.seconds);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, CookMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Cook)) return false;
+            message.state = r.u8();
+            message.fire = r.u32();
+            message.cook = r.u32();
+            message.kind = r.u16();
+            message.seconds = r.f32();
+            return finish(r) && message.state <= CookMessage::Cancelled && std::isfinite(message.seconds) && message.seconds >= 0.0f
+                   && message.seconds < 3600.0f;
+        }
+        std::vector<uint8_t> encode(const EatMessage& message) {
+            Writer w = begin(MessageType::Eat);
+            w.u16(message.kind);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, EatMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Eat)) return false;
+            message.kind = r.u16();
+            return finish(r);
+        }
         bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Seat)) return false;
@@ -1070,6 +1103,7 @@ namespace Tomulo {
                 w.vec3(chicken.position);
                 w.f32(chicken.yaw);
                 w.u8(chicken.state);
+                w.u8(chicken.health);
             }
             return w.data();
         }
@@ -1086,7 +1120,9 @@ namespace Tomulo {
                 chicken.position = r.vec3();
                 chicken.yaw = r.f32();
                 chicken.state = r.u8();
-                if (chicken.id < ChickenIdBase || chicken.species > Species::Frog || chicken.state > ChickenState::Dead) return false;
+                chicken.health = r.u8();
+                const bool boss = chicken.species == Species::Krikkenkakkelkookel;
+                if (chicken.id < ChickenIdBase || chicken.species >= Species::Count || chicken.state > (boss ? BossState::Last : ChickenState::Dead)) return false;
                 message.chickens.push_back(chicken);
             }
             return finish(r);

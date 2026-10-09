@@ -3,12 +3,15 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace Tomulo {
     // The accounts of a server: a player name and a password. Passwords are never stored, only a random
     // salt and a hash made from them (SHA-256, repeated 20000 times so guessing is slow). Names are not
     // case sensitive ("Alice" and "alice" are one account) and keep the capitals they were registered
     // with. The passwords travel unencrypted over the network for now (see docs/TERRAFORGE_DESIGN.md).
+    // An account can be flagged admin (runs the server with commands in the chat) or banned (cannot log in): by
+    // writing the flag at the end of its line in the file while the server is stopped, or in the game (/op, /ban).
     class Accounts {
         public:
             enum class Result {
@@ -35,6 +38,17 @@ namespace Tomulo {
             // is the name as registered (capitals), set on Ok and Registered.
             Result login(const std::string& name, const std::string& password, bool createIfMissing, std::string& canonical, std::string& error);
             size_t count() const;
+            // Is there an account of this name? canonical: the name as registered.
+            bool find(const std::string& name, std::string& canonical) const;
+            bool isAdmin(const std::string& name) const;
+            bool isBanned(const std::string& name) const;
+            // Sets the flag of an existing account and saves the file. False: no such account, or it already was so;
+            // error is set if saving failed (the flag holds for this run anyway).
+            bool setAdmin(const std::string& name, bool admin, std::string& error);
+            bool setBanned(const std::string& name, bool banned, std::string& error);
+            // The accounts with the flag, as registered.
+            std::vector<std::string> admins() const;
+            std::vector<std::string> banned() const;
             static const char* resultText(Result result);
 
             // SHA-256 of a text, 32 raw bytes (exposed for tests).
@@ -46,6 +60,8 @@ namespace Tomulo {
                 std::string salt;
                 std::string hash;
                 int64_t created = 0;
+                bool admin = false;
+                bool banned = false;
                 // Wrong passwords in a row, and when the next try is allowed (seconds, steady clock).
                 int failures = 0;
                 double lockedUntil = 0.0;

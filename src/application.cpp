@@ -3,6 +3,7 @@
 #include "Game/sculpt.hpp"
 #include "Game/combat.hpp"
 #include "Game/fishing.hpp"
+#include "Game/cooking.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -33,6 +34,12 @@ namespace Tomulo {
     static const char* FeatherModel = "primitive:feather";
     static const char* SteakModel = "primitive:steak";
     static const char* LeatherModel = "primitive:leather";
+    // Food cooked on a campfire (Game/cooking.hpp): the drumstick (chicken, duck and frog legs), the steak and a fish, browned.
+    // The campfire fills the unit cube, placed and as a picture.
+    static const char* CookedDrumstickModel = "primitive:drumstick_cooked";
+    static const char* CookedSteakModel = "primitive:steak_cooked";
+    static const char* CookedFishModel = "primitive:fish_cooked";
+    static const char* CampfireModel = "primitive:campfire";
     static const char* BrickModel = "primitive:brick";
     static const char* GlassModel = "primitive:glass";
     static const char* TorchModel = "primitive:torch";
@@ -66,6 +73,12 @@ namespace Tomulo {
             case 8: return "primitive:ingot_2";
             case 9: return TorchModel;
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
+            case Tomulo::Terrain::CampfireLoot: return CampfireModel;
+            case Tomulo::Terrain::CookedChickenLoot:
+            case Tomulo::Terrain::CookedDuckLoot:
+            case Tomulo::Terrain::CookedFrogLegsLoot: return CookedDrumstickModel;
+            case Tomulo::Terrain::CookedBeefLoot: return CookedSteakModel;
+            case Tomulo::Terrain::CookedFishLoot: return CookedFishModel;
             default: break;
         }
         const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
@@ -166,9 +179,9 @@ namespace Tomulo {
             material = ItemsMaterial;
             return;
         }
-        if (Tomulo::Terrain::isLoot(kind) && Tomulo::Terrain::lootOf(kind) >= Tomulo::Terrain::FirstArmourLoot) {
-            const int index = Tomulo::Terrain::lootOf(kind) - Tomulo::Terrain::FirstArmourLoot;
-            model = "primitive:armouricon_" + std::to_string(index / Tomulo::Terrain::ArmourPieces) + "_" + std::to_string(index % Tomulo::Terrain::ArmourPieces);
+        // Only the armour's own loot kinds: what came after it (the campfire, cooked food) has its own picture.
+        if (int metal = 0, piece = 0; Tomulo::Combat::armourOf(kind, metal, piece)) {
+            model = "primitive:armouricon_" + std::to_string(metal) + "_" + std::to_string(piece);
             material = PlayerMaterial;
             return;
         }
@@ -182,7 +195,8 @@ namespace Tomulo {
     }
     // A model that fills the unit cube, so a slot draws it at the size of a block and not of a tool picture.
     static bool fillsSlot(const std::string& model) {
-        return model == "models/cube.obj" || model.rfind(StatueIconPrefix, 0) == 0 || model == CraftingTableModel || model.rfind("primitive:wood_", 0) == 0;
+        return model == "models/cube.obj" || model.rfind(StatueIconPrefix, 0) == 0 || model == CraftingTableModel || model == CampfireModel
+               || model.rfind("primitive:wood_", 0) == 0;
     }
     // How long the body takes to turn round in a whirlwind (Combat::Whirlwind).
     static constexpr float WhirlwindSeconds = 0.45f;
@@ -204,6 +218,7 @@ namespace Tomulo {
     static const size_t HudBagGlyphs = 64;
     static const size_t HudVitalsGlyphs = 40;
     static const size_t HudCoordGlyphs = 48;
+    static const size_t HudBossGlyphs = 64;
     static const size_t HudHtnGlyphs = 32;
     // Chat: lines kept on screen, characters per line (longer messages wrap), and seconds a line stays.
     static const size_t ChatLineCount = 8;
@@ -543,6 +558,24 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name == CookedDrumstickModel || name == CookedSteakModel || name == CookedFishModel || name == CampfireModel) {
+            if (name == CookedDrumstickModel) {
+                Tomulo::Primitives::drumstick(vertices, indices, true);
+            } else if (name == CookedSteakModel) {
+                Tomulo::Primitives::steak(vertices, indices, true);
+            } else if (name == CampfireModel) {
+                Tomulo::Primitives::campfire(vertices, indices);
+            } else {
+                // A carp as an item picture (as a caught fish is drawn), grilled brown, keeping its light and dark.
+                Tomulo::Primitives::fish(1, vertices, indices);
+                for (Tomulo::Vertex& vertex : vertices) {
+                    vertex.pos *= 1.3f;
+                    const float light = glm::dot(vertex.color, glm::vec3(0.3f, 0.5f, 0.2f));
+                    vertex.color = glm::vec3(0.78f, 0.48f, 0.22f) * (0.45f + 0.75f * light);
+                }
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == CraftingTableModel) {
             // Already fitted to the unit cube. The asset scales that cube by (1, 0.9, 0.6).
             Tomulo::Primitives::craftingTable(vertices, indices);
@@ -783,6 +816,7 @@ namespace Tomulo {
             updateRigs(frameSeconds);
             updateHeldTool();
             updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
+            updateCooking();
             updateBowZoom(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
@@ -1026,6 +1060,9 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Arrow:
                     applyArrow(event.arrow);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Cook:
+                    applyCook(event.cook);
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Kills:
                     killCounts[event.kills.id] = event.kills.kills;
                     if (net != nullptr && event.kills.id == net->getPlayerId() && event.kills.victim != 0) {
@@ -1145,6 +1182,9 @@ namespace Tomulo {
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.8f);
                         shakeAge = 0.0;
                         shakeStrength = 1.0f;
+                    } else if (event.vitals.event == 9) {
+                        showMessage("Ate " + (eatenName.empty() ? std::string("it") : eatenName) + ": health " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 2.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.5f);
                     } else if (event.vitals.event == 8) {
                         showMessage("A cow rammed you!", 1.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Ram, 1.0f);
@@ -1178,9 +1218,44 @@ namespace Tomulo {
         for (const glm::vec3& spot : chickenView->takeDeaths()) {
             playSound(Tomulo::Sfx::Dull, spot, false, 0.6f);
         }
+        // The boss's hooves shake the floor: dust and chips fly in a ring round it.
+        for (const Tomulo::ChickenView::Quake& quake : chickenView->takeQuakes()) {
+            playSound(Tomulo::Sfx::Dull, quake.position, false, 1.0f, 0.6f);
+            if (digEffects != nullptr) {
+                for (int i = 0; i < 8; i++) {
+                    const float angle = static_cast<float>(i) * 0.785398f;
+                    const glm::vec3 spot = quake.position + glm::vec3(std::cos(angle), 0.05f, std::sin(angle)) * (2.0f * quake.strength);
+                    digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Rock, static_cast<int>(6.0f * quake.strength), 1.2f * quake.strength);
+                }
+            }
+        }
+        const Tomulo::GameObject* listener = ownPlayerObject();
         for (const Tomulo::ChickenView::Call& call : chickenView->takeCalls()) {
             const bool cow = call.species == Tomulo::Net::Species::Cow;
             const bool hurt = call.kind == Tomulo::ChickenView::Call::Kind::Hurt;
+            if (call.species == Tomulo::Net::Species::Krikkenkakkelkookel) {
+                // The boss: deep and loud, a sound for each of its moves.
+                using Kind = Tomulo::ChickenView::Call::Kind;
+                switch (call.kind) {
+                    case Kind::Idle: playSound(Tomulo::Sfx::Moo, call.position, false, 0.6f, 0.32f); break;
+                    case Kind::Hurt: playSound(Tomulo::Sfx::Bellow, call.position, false, 0.7f, 0.8f * call.voice); break;
+                    case Kind::Roar:
+                        playSound(Tomulo::Sfx::Bellow, call.position, false, 1.0f, 0.42f * call.voice);
+                        playSound(Tomulo::Sfx::Squawk, call.position, false, 0.5f, 0.35f * call.voice);
+                        break;
+                    case Kind::Charge: playSound(Tomulo::Sfx::Bellow, call.position, false, 1.0f, 0.6f); break;
+                    case Kind::Stomp: playSound(Tomulo::Sfx::Ram, call.position, false, 1.0f, 0.45f); break;
+                    case Kind::Lash: playSound(Tomulo::Sfx::Chop, call.position, false, 0.9f, 1.4f); break;
+                    case Kind::Gust: playSound(Tomulo::Sfx::Dump, call.position, false, 1.0f, 0.5f * call.voice); break;
+                    case Kind::Hiss: playSound(Tomulo::Sfx::DigWater, call.position, false, 0.9f, 1.8f); break;
+                    case Kind::Swish: playSound(Tomulo::Sfx::Stroke, call.position, false, 0.8f, 1.4f); break;
+                }
+                // Its stare hurts whoever looks into its eyes: say so to those near.
+                if (call.kind == Kind::Hiss && listener != nullptr && glm::distance(listener->transform.position, call.position) < 30.0f) {
+                    showMessage("ITS EYES BURN - LOOK AWAY!", 2.2);
+                }
+                continue;
+            }
             if (call.species == Tomulo::Net::Species::Duck) {
                 // A quack: a chicken's voice, lower and rougher.
                 playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck, call.position, false, hurt ? 0.7f : 0.5f, 0.68f * call.voice);
@@ -2242,6 +2317,8 @@ namespace Tomulo {
             } else if (aimed == Aimed::Table) {
                 craftOpen = true;
                 inventoryOpen = false;
+            } else if (aimed == Aimed::Campfire) {
+                showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
             } else if (aimed == Aimed::Seat) {
                 net->sendSeat(aimedId);
             } else if (aimed == Aimed::Board) {
@@ -2395,6 +2472,46 @@ namespace Tomulo {
         }
         double clickX = 0.0, clickY = 0.0;
         bool rightClicked = cameraController->takeLookClick(clickX, clickY);
+        // Cooked food in hand: holding the right button for Cooking::EatSeconds eats one piece (the view still turns
+        // meanwhile), and a click picks nothing up. Let go, or away from this for a moment (a window open), and it starts over.
+        // After a piece nothing more is eaten until the button is let go and pressed again.
+        const bool rightDown = cameraController->mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
+        if (!rightDown) {
+            eatWaitRelease = false;
+        }
+        if (const Tomulo::Terrain::ItemKind food = heldFood(); food != 0) {
+            rightClicked = false;
+            const double now = glfwGetTime();
+            if (net != nullptr && rightDown && !eatWaitRelease) {
+                if (eatStart < 0.0 || now - eatSeen > 0.25) {
+                    eatStart = now;
+                }
+                eatSeen = now;
+                showMessage(std::string("Eating ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food)) + "... health "
+                            + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 0.4);
+                // Chewing: the hand bobs.
+                if (swingAge > 0.3) {
+                    swingAge = 0.0;
+                }
+                if (now - eatStart >= Tomulo::Cooking::EatSeconds) {
+                    eatHeld();
+                    eatStart = -1.0;
+                    eatWaitRelease = true;
+                }
+            } else {
+                eatStart = -1.0;
+            }
+        } else {
+            eatStart = -1.0;
+        }
+        // Raw meat or fish in hand: a left click on a campfire within reach puts one on the fire (and strikes nothing).
+        if (leftPressed && heldRaw() != 0 && net != nullptr && net->ownPose() == 0) {
+            uint32_t fire = 0;
+            if (interactAimed(fire) == Aimed::Campfire) {
+                cookAt(fire);
+                leftPressed = false;
+            }
+        }
         bool removeKey = cameraController->keyPressed(GLFW_KEY_X);
         removeKey = cameraController->keyPressed(GLFW_KEY_DELETE) || removeKey;
         const Tomulo::Items::Item& item = heldItem();
@@ -3460,6 +3577,140 @@ namespace Tomulo {
     int Application::heldSwordMetal() const {
         const size_t at = hotbar.getSelectedIndex();
         return at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 ? Tomulo::Combat::swordMetal(barCells[at].material) : -1;
+    }
+
+    Tomulo::Terrain::ItemKind Application::heldFood() const {
+        const size_t at = hotbar.getSelectedIndex();
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Cooking::edible(barCells[at].material)) {
+            return barCells[at].material;
+        }
+        return 0;
+    }
+
+    void Application::eatHeld() {
+        const Tomulo::Terrain::ItemKind food = heldFood();
+        if (net == nullptr || food == 0) {
+            return;
+        }
+        eatenName = Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food));
+        net->sendEat(food);
+        swingAge = 0.0;
+    }
+
+    Tomulo::Terrain::ItemKind Application::heldRaw() const {
+        const size_t at = hotbar.getSelectedIndex();
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Cooking::cooks(barCells[at].material)) {
+            return barCells[at].material;
+        }
+        return 0;
+    }
+
+    void Application::cookAt(uint32_t fire) {
+        if (net == nullptr) {
+            return;
+        }
+        if (cookViews.count(net->getPlayerId()) != 0) {
+            showMessage("Already cooking: wait for it", 1.5);
+            return;
+        }
+        const Tomulo::Terrain::ItemKind raw = heldRaw();
+        if (raw == 0) {
+            showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
+            return;
+        }
+        net->sendCook(fire, raw);
+    }
+
+    void Application::applyCook(const Net::CookMessage& message) {
+        const bool own = net != nullptr && message.cook == net->getPlayerId();
+        if (message.state == Net::CookMessage::Cooking) {
+            removeCookView(message.cook);
+            CookView& view = cookViews[message.cook];
+            view.fire = message.fire;
+            view.kind = message.kind;
+            // Already on the fire for a while when we hear of it late (a newcomer): its time is what is left.
+            const double now = glfwGetTime();
+            const float total = std::max(message.seconds, Tomulo::Cooking::cookSeconds(Tomulo::Terrain::lootOf(message.kind)));
+            view.end = now + message.seconds;
+            view.start = view.end - total;
+            if (own) {
+                cookShownSeconds = -1;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.4f);
+            }
+            return;
+        }
+        removeCookView(message.cook);
+        if (!own) {
+            return;
+        }
+        const int cooked = Tomulo::Cooking::cookedOf(Tomulo::Terrain::lootOf(message.kind));
+        if (message.state == Net::CookMessage::Done && cooked >= 0) {
+            showMessage(std::string("Cooked: 1 ") + Tomulo::Terrain::lootName(cooked), 3.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f);
+        } else if (message.state == Net::CookMessage::Cancelled) {
+            showMessage(std::string("The ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(message.kind)) + " came off the fire uncooked: stay by the fire while it cooks", 3.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+        }
+    }
+
+    void Application::removeCookView(uint32_t cook) {
+        auto found = cookViews.find(cook);
+        if (found == cookViews.end()) {
+            return;
+        }
+        if (found->second.objectId != 0) {
+            scene->removeObject(found->second.objectId);
+        }
+        cookViews.erase(found);
+    }
+
+    void Application::updateCooking() {
+        const double now = glfwGetTime();
+        const uint32_t self = net != nullptr ? net->getPlayerId() : 0;
+        std::map<uint32_t, int> onFire;
+        for (auto it = cookViews.begin(); it != cookViews.end();) {
+            CookView& view = it->second;
+            const Tomulo::Building::PlacedObject* fire = placed.find(view.fire);
+            // A piece the server never ended (it should): gone a while after its time.
+            if (fire == nullptr || now > view.end + 5.0) {
+                const uint32_t cook = it->first;
+                ++it;
+                removeCookView(cook);
+                continue;
+            }
+            const double length = std::max(0.1, view.end - view.start);
+            const float done = static_cast<float>(std::clamp((now - view.start) / length, 0.0, 1.0));
+            // Raw at first, browned for the last part.
+            std::string model, material;
+            const int cooked = Tomulo::Cooking::cookedOf(Tomulo::Terrain::lootOf(view.kind));
+            itemKindVisual(done >= 0.65f && cooked >= 0 ? Tomulo::Terrain::lootItem(cooked) : view.kind, model, material);
+            Tomulo::GameObject* object = view.objectId != 0 ? scene->findById(view.objectId) : nullptr;
+            if (object == nullptr) {
+                object = &scene->addObject("cooking", resolveModel(model), renderer->getAssets()->loadMaterial(material));
+                object->modelName = model;
+                object->materialName = material;
+                object->solid = false;
+                view.objectId = object->id;
+            } else if (object->modelName != model) {
+                object->modelName = model;
+                object->model = resolveModel(model);
+            }
+            // Over the flames, turning as on a spit; a second piece on the same fire beside the first.
+            const int place = onFire[view.fire]++;
+            const glm::vec3 beside(place % 2 == 0 ? 0.0f : 0.22f, 0.0f, place == 0 ? 0.0f : (place % 2 == 0 ? 0.22f : -0.22f));
+            const float turn = static_cast<float>(std::fmod(now * 70.0, 360.0));
+            object->transform = Tomulo::Transform(fire->position + glm::vec3(0.0f, 0.36f, 0.0f) + beside, glm::vec3(0.0f, turn, 0.0f), glm::vec3(0.75f));
+            object->snap();
+            object->visible = true;
+            if (it->first == self) {
+                const int left = static_cast<int>(std::ceil(std::max(0.0, view.end - now)));
+                if (left != cookShownSeconds) {
+                    cookShownSeconds = left;
+                    showMessage(std::string("Cooking ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(view.kind)) + ": " + std::to_string(left) + " s (stay by the fire)", 1.5);
+                }
+            }
+            ++it;
+        }
     }
 
     void Application::useSkills() {
@@ -5368,6 +5619,9 @@ namespace Tomulo {
                 } else if (object->asset == Tomulo::Crafting::TableAsset && reach <= Tomulo::Crafting::TableReach) {
                     kind = Aimed::Table;
                     id = object->id;
+                } else if (Tomulo::Cooking::isCampfire(object->asset) && reach <= Tomulo::Cooking::Reach) {
+                    kind = Aimed::Campfire;
+                    id = object->id;
                 } else if (const Tomulo::Building::Asset* seat = Tomulo::Building::findAsset(object->asset);
                            seat != nullptr && Tomulo::Building::seatPose(*seat) != Tomulo::Building::SeatPose::None && reach <= Tomulo::Building::SeatReach) {
                     kind = Aimed::Seat;
@@ -6160,6 +6414,15 @@ namespace Tomulo {
             bindRenderResources(glyph);
             (i < HudMessageGlyphs ? glyphIds : i < HudMessageGlyphs + HudBagGlyphs ? bagGlyphIds : vitalsGlyphIds).push_back(glyph.id);
         }
+        for (size_t i = 0; i < HudBossGlyphs; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("hud:boss", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            bossGlyphIds.push_back(glyph.id);
+        }
         for (size_t i = 0; i < HudCoordGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:coord", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
@@ -6324,6 +6587,25 @@ namespace Tomulo {
                 vitals += std::string(vitals.empty() ? "" : "   ") + "HEALTH " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%";
             }
             layoutLine(vitalsGlyphIds, vitals, bagHeight + glyphHeight * 2.6f);
+            // The boss's health while it is awake near us, and what to do about what it does.
+            std::string bossLine;
+            float bossHealth = 0.0f;
+            uint8_t bossState = 0;
+            const Tomulo::GameObject* me = ownPlayerObject();
+            if (chickenView != nullptr && me != nullptr && chickenView->nearestBoss(me->transform.position, 45.0f, bossHealth, bossState)) {
+                const int steps = std::clamp(static_cast<int>(std::lround(bossHealth * 24.0f)), 0, 24);
+                bossLine = "KRIKKENKAKKELKOOKEL [" + std::string(static_cast<size_t>(steps), '#') + std::string(static_cast<size_t>(24 - steps), '_') + "]";
+                if (bossState == Tomulo::Net::BossState::Gaze) {
+                    bossLine += "  LOOK AWAY!";
+                } else if (bossState == Tomulo::Net::BossState::Dazed) {
+                    bossLine += "  DAZED: STRIKE!";
+                } else if (bossState == Tomulo::Net::BossState::Rear) {
+                    bossLine += "  JUMP!";
+                } else if (bossState == Tomulo::Net::BossState::Coil) {
+                    bossLine += "  BACK OFF!";
+                }
+            }
+            layoutLine(bossGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bossLine, bagHeight + glyphHeight * 3.9f);
             updateFishMeters(center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, slotSize);
             {
                 // The bow's crosshair: while looking around (the right button held) the aim is the middle of the screen.

@@ -467,6 +467,9 @@ namespace Tomulo {
         };
         struct Dungeon {
             std::vector<Shape> shapes;
+            // The boss's room (Lair): the index of its box in shapes and how many pillar boxes follow it; -1 for none.
+            int lairShape = -1;
+            int lairPillars = 0;
         };
         namespace {
             std::unique_ptr<Dungeon> buildDungeon(int32_t cellX, int32_t cellZ, uint32_t seed) {
@@ -548,6 +551,7 @@ namespace Tomulo {
                 // The stairs down are 30 m long, so the room they arrive in begins where they end (v = 30 m): then
                 // their floor meets the floor of the room, with no drop.
                 const int32_t stairsLength = LevelHeightMm * 5 / 2;
+                int64_t lairArea = 0;
                 for (int level = 0; level < levels; level++) {
                     const int32_t levelFloor = floorY - level * LevelHeightMm;
                     const int32_t o = 100 * level;
@@ -581,6 +585,14 @@ namespace Tomulo {
                                 continue;
                             }
                             const int32_t cu = centerU(i), cv = roomCenterV(i, j);
+                            // The lair: the biggest room of the middle row on the deepest level (the first of equals).
+                            const bool lair = level + 1 == levels && j == 2
+                                              && (dungeon->lairShape < 0 || static_cast<int64_t>(halfU[i][j]) * halfV[i][j] > lairArea);
+                            if (lair) {
+                                dungeon->lairShape = static_cast<int>(dungeon->shapes.size());
+                                dungeon->lairPillars = 0;
+                                lairArea = static_cast<int64_t>(halfU[i][j]) * halfV[i][j];
+                            }
                             box(cu - halfU[i][j], cu + halfU[i][j], cv - halfV[i][j], cv + halfV[i][j], levelFloor, levelFloor + height[i][j], ShapeAir);
                             // Pillars in the bigger rooms (not where stairs come or go).
                             const bool stairsHere = (j == 2 && i == depart) || (j == 3 && i == arrive);
@@ -589,6 +601,9 @@ namespace Tomulo {
                                     int32_t pu = cu + ((sign & 1) ? 1 : -1) * (halfU[i][j] / 2);
                                     int32_t pv = cv + ((sign & 2) ? 1 : -1) * (halfV[i][j] / 2);
                                     box(pu - 750, pu + 750, pv - 750, pv + 750, levelFloor, levelFloor + height[i][j], ShapeSolid);
+                                    if (lair) {
+                                        dungeon->lairPillars++;
+                                    }
                                 }
                             }
                             // Corridors on to the next rooms (the row of the entrance always). Next to the arrival room they
@@ -777,7 +792,8 @@ namespace Tomulo {
                                                     "copper sword", "iron sword", "gold sword",
                                                     "copper helmet", "copper chestplate", "copper leggings", "copper boots",
                                                     "iron helmet", "iron chestplate", "iron leggings", "iron boots",
-                                                    "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow", "wooden shield", "iron shield"};
+                                                    "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow", "wooden shield", "iron shield",
+                                                    "campfire", "cooked chicken", "cooked beef", "cooked duck", "cooked frog legs", "cooked fish"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {
@@ -1172,6 +1188,44 @@ namespace Tomulo {
                 }
             }
             return any;
+        }
+
+        void Field::lairsNear(float x, float z, float reach, std::vector<Lair>& lairs) const {
+            lairs.clear();
+            // A dungeon's rooms reach up to about 250 m from its entrance, which is in its own cell: two cells round cover it.
+            const int32_t cellX = floorDiv(static_cast<int32_t>(std::floor(x * 1000.0f)), DungeonCellMm);
+            const int32_t cellZ = floorDiv(static_cast<int32_t>(std::floor(z * 1000.0f)), DungeonCellMm);
+            for (int32_t cz = cellZ - 2; cz <= cellZ + 2; cz++) {
+                for (int32_t cx = cellX - 2; cx <= cellX + 2; cx++) {
+                    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+                    auto found = dungeons.find(key);
+                    if (found == dungeons.end()) {
+                        found = dungeons.emplace(key, buildDungeon(cx, cz, seed)).first;
+                    }
+                    if (!found->second || found->second->lairShape < 0) {
+                        continue;
+                    }
+                    const Dungeon& dungeon = *found->second;
+                    const Shape& room = dungeon.shapes[static_cast<size_t>(dungeon.lairShape)];
+                    Lair lair;
+                    lair.key = key;
+                    lair.center = glm::vec2(static_cast<float>(room.x0 + room.x1) * 0.0005f, static_cast<float>(room.z0 + room.z1) * 0.0005f);
+                    lair.half = glm::vec2(static_cast<float>(room.x1 - room.x0) * 0.0005f, static_cast<float>(room.z1 - room.z0) * 0.0005f);
+                    lair.floor = static_cast<float>(room.y0) * 0.001f;
+                    lair.height = static_cast<float>(room.y1 - room.y0) * 0.001f;
+                    const float outX = std::max(0.0f, std::fabs(x - lair.center.x) - lair.half.x);
+                    const float outZ = std::max(0.0f, std::fabs(z - lair.center.y) - lair.half.y);
+                    if (outX * outX + outZ * outZ > reach * reach) {
+                        continue;
+                    }
+                    for (int p = 1; p <= dungeon.lairPillars; p++) {
+                        const Shape& pillar = dungeon.shapes[static_cast<size_t>(dungeon.lairShape + p)];
+                        lair.pillars.push_back(glm::vec4(static_cast<float>(pillar.x0), static_cast<float>(pillar.z0), static_cast<float>(pillar.x1),
+                                                         static_cast<float>(pillar.z1)) * 0.001f);
+                    }
+                    lairs.push_back(lair);
+                }
+            }
         }
 
         float Field::waterLevelAt(float x, float z) const {

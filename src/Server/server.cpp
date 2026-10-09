@@ -17,6 +17,7 @@
 #include "Game/crafting.hpp"
 #include "Game/combat.hpp"
 #include "Game/fishing.hpp"
+#include "Game/cooking.hpp"
 #include "Wallet/hash.hpp"
 
 #include <algorithm>
@@ -93,7 +94,8 @@ namespace {
             if (!accounts.load(accountsError)) {
                 throw std::runtime_error("Accounts file: " + accountsError);
             }
-            std::cout << "[server] accounts: " << accounts.count() << " in " << this->config.accountsPath << " (clients log in, or register with --register)" << std::endl;
+            std::cout << "[server] accounts: " << accounts.count() << " in " << this->config.accountsPath << " (clients log in, or register with --register), "
+                      << accounts.admins().size() << " admin, " << accounts.banned().size() << " banned" << std::endl;
         } else {
             std::cout << "[server] accounts are off: anyone can join under any name" << std::endl;
         }
@@ -412,8 +414,17 @@ namespace {
                         break;
                     }
                 }
+                if (config.requireAccounts && accounts.isBanned(playerName)) {
+                    std::cout << "[server] " << playerName << " from " << peerAddress(peer) << " is banned" << std::endl;
+                    disconnectLater(peer, Net::ReasonBanned);
+                    break;
+                }
                 Player& player = addPlayer(playerName, peer, false);
                 setPeerPlayer(peer, player.id);
+                player.admin = config.requireAccounts && accounts.isAdmin(playerName);
+                if (player.admin) {
+                    std::cout << "[server] " << playerName << " is an admin" << std::endl;
+                }
                 Net::WelcomeMessage welcome;
                 welcome.playerId = player.id;
                 welcome.tickRate = static_cast<float>(simulation.getTickRate());
@@ -490,6 +501,11 @@ namespace {
                     }
                 }
                 for (const auto& entry : players) {
+                    if (entry.second.cookFire != 0) {
+                        send(peer, Net::encode(cookMessage(entry.second, Net::CookMessage::Cooking)), Net::ReliableChannel, true);
+                    }
+                }
+                for (const auto& entry : players) {
                     if (entry.second.held != 0) {
                         Net::HeldMessage known;
                         known.id = entry.first;
@@ -498,6 +514,10 @@ namespace {
                     }
                 }
                 sendInventory(player);
+                if (player.health < 1.0f) {
+                    sendVitals(player, 0);
+                    player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+                }
                 sendWeather(peer);
                 // The land parcels: where they are, what this player owns, and what is on sale.
                 {
@@ -769,6 +789,32 @@ namespace {
                 handleDestroy(it->second, message);
                 break;
             }
+            case Net::MessageType::Cook: {
+                Net::CookMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleCook(it->second, message);
+                break;
+            }
+            case Net::MessageType::Eat: {
+                Net::EatMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleEat(it->second, message);
+                break;
+            }
             case Net::MessageType::StatueName: {
                 Net::StatueNameMessage message;
                 auto it = players.find(id);
@@ -937,6 +983,9 @@ namespace {
         player.peer = peer;
         player.bot = bot;
         player.inventory = bot ? Terrain::Inventory() : world.getInventory(name);
+        if (auto hurt = leftHealth.find(name); !bot && hurt != leftHealth.end()) {
+            player.health = std::clamp(hurt->second, 0.01f, 1.0f);
+        }
         // The first time a person joins they get one shovel, one pickaxe, one axe and one crafting table.
         if (!bot && !world.hasGear(name)) {
             player.inventory.giveStarterTools();
@@ -965,7 +1014,15 @@ namespace {
             leaveBoat(it->second, *body);
         }
         endTrade(id, Net::TradeStateMessage::EventPartnerCancelled, Net::TradeStateMessage::EventNone);
+        if (it->second.cookFire != 0) {
+            endCooking(it->second, Net::CookMessage::Cancelled);
+        }
         rememberPosition(it->second, true);
+        if (!it->second.bot && it->second.health < 1.0f) {
+            leftHealth[it->second.name] = it->second.health;
+        } else {
+            leftHealth.erase(it->second.name);
+        }
         players.erase(it);
         // Written at once: the server may be closed right after the last player leaves.
         saveWorld();
@@ -1117,6 +1174,7 @@ namespace {
                 player.inputQueue.pop_front();
             }
             updateVitals(player, *object, deltaTime);
+            updateCooking(player, *object);
             // Refill build and dig tokens.
             player.buildTokens = std::min(BuildBurst, player.buildTokens + BuildRate * deltaTime);
             player.digTokens = std::min(DigBurst, player.digTokens + DigRate * deltaTime);
@@ -1138,38 +1196,66 @@ namespace {
             for (const auto& entry : players) {
                 if (!entry.second.bot) {
                     if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
-                        targets.push_back({entry.first, body->transform.position});
+                        const glm::vec3& at = body->transform.position;
+                        // (The boss's quake passes under a player in the air.)
+                        const bool grounded = std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
+                        targets.push_back({entry.first, at, entry.second.yaw, grounded});
                     }
                 }
             }
             std::vector<Tomulo::Chickens::Ram> rams;
             flock.update(deltaTime, targets, rams);
-            // A cow that reached the one who hit it rams it: hurt, and thrown away from the cow.
+            // A cow that reached the one who hit it rams it, the boss strikes: hurt, and thrown away from the animal.
             for (const Tomulo::Chickens::Ram& ram : rams) {
                 auto victim = players.find(ram.player);
-                const Tomulo::Chickens::Chicken* cow = flock.find(ram.animal);
+                const Tomulo::Chickens::Chicken* animal = flock.find(ram.animal);
                 Tomulo::GameObject* body = victim != players.end() ? scene.findById(ram.player) : nullptr;
-                if (cow == nullptr || body == nullptr) {
+                if (animal == nullptr || body == nullptr) {
                     continue;
                 }
-                // Armour and a guard take their share of a ram too.
+                // A raised shield, armour and a guard take their share of it too.
                 const double rammedAt = steadySeconds();
-                const float blocked = shieldTakes(victim->second, *body, cow->position, false);
+                const float blocked = shieldTakes(victim->second, *body, ram.from, false);
                 const float armour = Combat::protection(Combat::wornArmour(victim->second.inventory));
-                victim->second.hitDamage += Net::CowRamDamage * (1.0f - blocked) * (1.0f - armour) * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
+                victim->second.hitDamage += ram.damage * (1.0f - blocked) * (1.0f - armour) * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
                 if (armour > 0.0f) {
                     wearArmour(victim->second);
                 }
-                victim->second.hitBy = "a cow";
+                const bool boss = animal->species == Net::Species::Krikkenkakkelkookel;
+                victim->second.hitBy = boss ? Tomulo::Chickens::speciesName(animal->species) : std::string("a ") + Tomulo::Chickens::speciesName(animal->species);
                 victim->second.hitByAnimal = true;
-                glm::vec3 away(body->transform.position.x - cow->position.x, 0.0f, body->transform.position.z - cow->position.z);
+                if (ram.throwSpeed <= 0.0f && ram.lift <= 0.0f) {
+                    continue;
+                }
+                glm::vec3 away(body->transform.position.x - ram.from.x, 0.0f, body->transform.position.z - ram.from.z);
                 away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
-                glm::vec3 push = victim->second.push + away * (14.0f * (blocked > 0.0f ? Combat::BlockThrow : 1.0f));
+                glm::vec3 push = victim->second.push + away * (ram.throwSpeed * (blocked > 0.0f ? Combat::BlockThrow : 1.0f));
                 if (glm::length(push) > Tomulo::World::MaxPush) {
                     push = glm::normalize(push) * Tomulo::World::MaxPush;
                 }
                 victim->second.push = push;
-                victim->second.verticalSpeed = std::max(victim->second.verticalSpeed, 4.5f);
+                victim->second.verticalSpeed = std::max(victim->second.verticalSpeed, ram.lift * (blocked > 0.0f ? 0.5f : 1.0f));
+            }
+            // The boss's news, to everyone near it.
+            for (const Tomulo::Chickens::Shout& shout : flock.takeShouts()) {
+                Net::ChatMessage chat;
+                chat.name = "Krikkenkakkelkookel";
+                if (shout.kind == Tomulo::Chickens::Shout::Kind::Wake) {
+                    chat.text = "wakes, rears up and roars!";
+                } else if (shout.kind == Tomulo::Chickens::Shout::Kind::Enrage) {
+                    chat.text = "is enraged! Its wings beat and its eyes burn.";
+                } else {
+                    auto killer = players.find(shout.player);
+                    chat.text = "has been slain" + (killer != players.end() ? " by " + killer->second.name : std::string()) + "! Press F by it for a share of its hoard.";
+                    std::cout << "[server] Krikkenkakkelkookel was slain" << (killer != players.end() ? " by " + killer->second.name : std::string()) << std::endl;
+                }
+                const std::vector<uint8_t> bytes = Net::encode(chat, Net::MessageType::Chat);
+                for (const auto& entry : players) {
+                    const Tomulo::GameObject* listener = scene.findById(entry.first);
+                    if (entry.second.peer != nullptr && listener != nullptr && glm::distance(listener->transform.position, shout.position) <= Net::ChickenRange) {
+                        send(entry.second.peer, bytes, Net::ReliableChannel, true);
+                    }
+                }
             }
         }
         updateWeather(deltaTime);
@@ -1465,11 +1551,9 @@ namespace {
             hurt = true;
             crushed = true;
         }
+        // Health does not come back by itself: eating cooked food gives it back (handleEat).
         if (underwater && player.breath <= 0.0f) {
             player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
-        } else if (!underwater && !hurt) {
-            // Slowly better in the air.
-            player.health = std::min(1.0f, player.health + deltaTime * 0.1f);
         }
         uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : 0;
         if (player.health <= 0.0f) {
@@ -1531,6 +1615,12 @@ namespace {
         }
         Net::ChatMessage message;
         message.text = Net::sanitizeChat(text);
+        if (!message.text.empty() && message.text[0] == '/') {
+            // A command: it goes to nobody (an admin key in it must not be heard).
+            player.lastChat = now;
+            handleCommand(player, message.text);
+            return;
+        }
         const Tomulo::GameObject* speaker = scene.findById(player.id);
         if (message.text.empty() || speaker == nullptr) {
             return;
@@ -1560,14 +1650,15 @@ namespace {
             return;
         }
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        if (now - player.lastStrike < Net::MeleeSeconds * 0.8 || glm::distance(self->transform.position, chicken->position) > Net::MeleeReach + 1.0f) {
+        // (The boss is big: its middle is further away when the blade reaches it.)
+        const float bulk = chicken->species == Net::Species::Krikkenkakkelkookel ? Tomulo::Chickens::bodyRadius(chicken->species) : 0.0f;
+        if (now - player.lastStrike < Net::MeleeSeconds * 0.8 || glm::distance(self->transform.position, chicken->position) > Net::MeleeReach + 1.0f + bulk) {
             return;
         }
         player.lastStrike = now;
-        const char* name = chicken->species == Net::Species::Cow ? "cow" : chicken->species == Net::Species::Duck ? "duck" : chicken->species == Net::Species::Frog ? "frog" : "chicken";
         const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
         if (flock.hit(*chicken, Net::weaponDamage(weapon), {player.id, self->transform.position})) {
-            std::cout << "[server] " << player.name << " killed a " << name << std::endl;
+            std::cout << "[server] " << player.name << " killed a " << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
         }
     }
     void Server::handleLoot(Player& player, const Net::LootRequestMessage& request) {
@@ -1576,7 +1667,7 @@ namespace {
         if (chicken == nullptr || !chicken->dead || self == nullptr || glm::distance(self->transform.position, chicken->position) > Net::LootReach + 1.0f) {
             return;
         }
-        const Tomulo::Chickens::Loot dropped = flock.loot(*chicken);
+        const Tomulo::Chickens::Loot dropped = flock.loot(*chicken, player.id);
         // (What does not fit in the bag is lost, like wood.)
         for (int kind = 0; kind < Terrain::LootKinds; kind++) {
             player.inventory.loot[static_cast<size_t>(kind)] += std::min(dropped.pieces[kind], player.inventory.roomFor(Terrain::lootItem(kind)));
@@ -1887,7 +1978,7 @@ namespace {
                     std::cout << "[server] " << shooter->second.name << "'s arrow hit " << target->second.name << std::endl;
                 }
             } else if (Tomulo::Chickens::Chicken* animal = flock.find(victim)) {
-                if (flock.hit(*animal, arrow.damage, {arrow.shooter, cameFrom}) && shooter != players.end()) {
+                if (flock.hit(*animal, arrow.damage, {arrow.shooter, cameFrom}, true) && shooter != players.end()) {
                     std::cout << "[server] " << shooter->second.name << " shot an animal" << std::endl;
                 }
             }
@@ -1916,10 +2007,10 @@ namespace {
         const glm::vec3 look(std::cos(yaw), 0.0f, std::sin(yaw));
         const glm::vec3 from = self->transform.position;
         // Who it may hit: within reach, and for all but the whirlwind ahead of the player.
-        auto inReach = [&](const glm::vec3& at) {
+        auto inReach = [&](const glm::vec3& at, float bulk = 0.0f) {
             glm::vec3 to(at.x - from.x, 0.0f, at.z - from.z);
-            const float distance = glm::length(to);
-            if (distance > reach + 0.6f || std::fabs(at.y - from.y) > 2.0f) {
+            const float distance = glm::length(to) - bulk;
+            if (distance > reach + 0.6f || std::fabs(at.y - from.y) > 2.0f + bulk) {
                 return -1.0f;
             }
             if (skill != Combat::Whirlwind && distance > 0.3f && glm::dot(to / distance, look) < std::cos(glm::radians(Combat::AheadAngle))) {
@@ -1958,7 +2049,8 @@ namespace {
                 }
             }
             for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
-                const float distance = animal.dead ? -1.0f : inReach(animal.position);
+                const float bulk = animal.species == Net::Species::Krikkenkakkelkookel ? Tomulo::Chickens::bodyRadius(animal.species) : 0.0f;
+                const float distance = animal.dead ? -1.0f : inReach(animal.position, bulk);
                 if (distance < 0.0f) {
                     continue;
                 }
@@ -3009,6 +3101,109 @@ namespace {
         sendInventory(player);
         std::cout << "[server] " << player.name << " destroyed " << moved << " " << Crafting::kindName(request.kind) << std::endl;
     }
+    void Server::handleCook(Player& player, const Net::CookMessage& request) {
+        if (request.state != Net::CookMessage::Start) {
+            reject(player, 0, Building::Result::BadRequest);
+            return;
+        }
+        const Building::PlacedObject* fire = world.find(request.fire);
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        // A little more reach than the client allows: the player may have moved on.
+        if (fire == nullptr || !Cooking::isCampfire(fire->asset) || self == nullptr
+            || glm::distance(self->transform.position, fire->position) > Cooking::Reach + 2.5f) {
+            reject(player, 0, Building::Result::NoFire);
+            return;
+        }
+        if (player.cookFire != 0) {
+            reject(player, 0, Building::Result::AlreadyCooking);
+            return;
+        }
+        if (!Cooking::cooks(request.kind)) {
+            reject(player, 0, Building::Result::NothingToCook);
+            return;
+        }
+        if (player.inventory.items(request.kind) == 0) {
+            reject(player, 0, Building::Result::NeedIngredients);
+            sendInventory(player);
+            return;
+        }
+        if (player.digTokens < 1.0) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        player.cookFire = fire->id;
+        player.cookKind = request.kind;
+        player.cookDoneAt = steadySeconds() + Cooking::cookSeconds(Terrain::lootOf(request.kind));
+        broadcast(Net::encode(cookMessage(player, Net::CookMessage::Cooking)), Net::ReliableChannel, true);
+        std::cout << "[server] " << player.name << " put " << Crafting::kindName(request.kind) << " on campfire " << fire->id << std::endl;
+    }
+    Net::CookMessage Server::cookMessage(const Player& player, uint8_t state) const {
+        Net::CookMessage message;
+        message.state = state;
+        message.fire = player.cookFire;
+        message.cook = player.id;
+        message.kind = player.cookKind;
+        message.seconds = state == Net::CookMessage::Cooking ? static_cast<float>(std::max(0.0, player.cookDoneAt - steadySeconds())) : 0.0f;
+        return message;
+    }
+    void Server::endCooking(Player& player, uint8_t state) {
+        broadcast(Net::encode(cookMessage(player, state)), Net::ReliableChannel, true);
+        player.cookFire = 0;
+        player.cookKind = 0;
+        player.cookDoneAt = 0.0;
+    }
+    void Server::updateCooking(Player& player, const Tomulo::GameObject& object) {
+        if (player.cookFire == 0) {
+            return;
+        }
+        const Building::PlacedObject* fire = world.find(player.cookFire);
+        if (fire == nullptr || !Cooking::isCampfire(fire->asset) || glm::distance(object.transform.position, fire->position) > Cooking::Reach + 2.5f
+            || player.inventory.items(player.cookKind) == 0) {
+            std::cout << "[server] " << player.name << " took " << Crafting::kindName(player.cookKind) << " off the fire uncooked" << std::endl;
+            endCooking(player, Net::CookMessage::Cancelled);
+            return;
+        }
+        if (steadySeconds() < player.cookDoneAt) {
+            return;
+        }
+        if (!Cooking::cookOne(player.inventory, player.cookKind)) {
+            reject(player, 0, Building::Result::NoRoom);
+            endCooking(player, Net::CookMessage::Cancelled);
+            return;
+        }
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        std::cout << "[server] " << player.name << " cooked " << Crafting::kindName(player.cookKind) << std::endl;
+        endCooking(player, Net::CookMessage::Done);
+    }
+    void Server::handleEat(Player& player, const Net::EatMessage& request) {
+        if (!Cooking::edible(request.kind)) {
+            reject(player, 0, Building::Result::NotFood);
+            return;
+        }
+        uint32_t& pieces = player.inventory.loot[static_cast<size_t>(Terrain::lootOf(request.kind))];
+        if (pieces == 0) {
+            reject(player, 0, Building::Result::NeedIngredients);
+            sendInventory(player);
+            return;
+        }
+        // Eating takes holding the button for Cooking::EatSeconds; a little less is let through for the network's jitter.
+        const double now = steadySeconds();
+        if (player.health <= 0.0f || now - player.lastEat < Cooking::EatSeconds * 0.75) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.lastEat = now;
+        pieces -= 1;
+        player.health = std::min(1.0f, player.health + Cooking::healthOf(Terrain::lootOf(request.kind)));
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        sendVitals(player, 9);
+        player.sentBreath = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
+        player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+        std::cout << "[server] " << player.name << " ate " << Crafting::kindName(request.kind) << " (health " << player.health << ")" << std::endl;
+    }
     void Server::handleFish(Player& player, const Net::FishMessage& request) {
         static std::mt19937 random{std::random_device{}()};
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
@@ -3938,7 +4133,12 @@ namespace {
                 shown.species = chicken.species;
                 shown.position = chicken.position;
                 shown.yaw = chicken.yaw;
-                shown.state = chicken.dead ? Net::ChickenState::Dead : (chicken.panic > 0.0f || chicken.rage > 0.0f) ? Net::ChickenState::Running : Net::ChickenState::Walking;
+                if (chicken.species == Net::Species::Krikkenkakkelkookel) {
+                    shown.state = chicken.dead ? Net::BossState::Dead : chicken.move;
+                } else {
+                    shown.state = chicken.dead ? Net::ChickenState::Dead : (chicken.panic > 0.0f || chicken.rage > 0.0f) ? Net::ChickenState::Running : Net::ChickenState::Walking;
+                }
+                shown.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(chicken.health / Net::maxHealth(chicken.species) * 255.0f)), 0, 255));
                 message.chickens.push_back(shown);
             }
             send(entry.second.peer, Net::encode(message), Net::UnreliableChannel, false);
@@ -4068,6 +4268,226 @@ namespace {
             }
         }
         return nullptr;
+    }
+
+    Server::Player* Server::findOnline(const std::string& name) {
+        auto lower = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return text;
+        };
+        const std::string wanted = lower(name);
+        for (auto& entry : players) {
+            if (!entry.second.bot && entry.second.peer != nullptr && lower(entry.second.name) == wanted) {
+                return &entry.second;
+            }
+        }
+        return nullptr;
+    }
+
+    void Server::tellPlayer(const Player& player, const std::string& text) {
+        if (player.peer == nullptr) {
+            return;
+        }
+        Net::ChatMessage chat;
+        chat.name = "Server";
+        chat.text = text;
+        send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+    }
+
+    void Server::kick(Player& player, uint32_t reason, const std::string& why) {
+        if (player.peer == nullptr) {
+            return;
+        }
+        // The line goes out before the disconnect (disconnect_later sends what is queued first).
+        tellPlayer(player, why);
+        disconnectLater(player.peer, reason);
+    }
+
+    void Server::teleport(Player& player, Tomulo::GameObject& body, const glm::vec3& to) {
+        leavePassenger(player, body);
+        leaveBoat(player, body);
+        body.transform.position = to;
+        body.snap();
+        player.seat = 0;
+        player.seatPose = Building::SeatPose::None;
+        player.verticalSpeed = 0.0f;
+        player.push = glm::vec3(0.0f);
+        // Not a fall: no damage for the drop from where the player was.
+        player.fallSpeed = 0.0f;
+        player.inputQueue.clear();
+        rememberPosition(player, true);
+    }
+
+    void Server::handleCommand(Player& player, const std::string& text) {
+        std::istringstream in(text.substr(1));
+        std::string command;
+        in >> command;
+        std::transform(command.begin(), command.end(), command.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::vector<std::string> args;
+        for (std::string word; in >> word;) {
+            args.push_back(word);
+        }
+        // The words after the first argument, for a reason.
+        std::string rest;
+        for (size_t i = 1; i < args.size(); i++) {
+            rest += (rest.empty() ? "" : " ") + args[i];
+        }
+        if (!player.admin) {
+            tellPlayer(player, "Unknown command /" + command + " (commands are for admins)");
+            return;
+        }
+        if (command == "help") {
+            tellPlayer(player, "/tp <x> <z>, /tp <x> <y> <z>, /tp <player>, /where");
+            tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
+            tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
+            return;
+        }
+
+        Tomulo::GameObject* body = scene.findById(player.id);
+        if (command == "where") {
+            if (body != nullptr) {
+                const glm::vec3 at = body->transform.position;
+                std::ostringstream out;
+                out << std::fixed << std::setprecision(1) << "You are at x " << at.x << ", y " << at.y << ", z " << at.z;
+                tellPlayer(player, out.str());
+            }
+            return;
+        }
+        if (command == "tp") {
+            // Numbers only: no "nan", "inf" or trailing letters.
+            auto number = [](const std::string& word, float& value) {
+                char* end = nullptr;
+                value = std::strtof(word.c_str(), &end);
+                return !word.empty() && end == word.c_str() + word.size() && std::isfinite(value);
+            };
+            const float edge = Tomulo::World::PlayerAreaHalfSize;
+            const float bottom = Terrain::OriginY + 1.0f;
+            const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
+            float x = 0.0f, y = 0.0f, z = 0.0f;
+            glm::vec3 to(0.0f);
+            if (body == nullptr) {
+                return;
+            }
+            if (args.size() == 1 && !number(args[0], x)) {
+                Player* target = findOnline(args[0]);
+                const Tomulo::GameObject* there = target != nullptr ? scene.findById(target->id) : nullptr;
+                if (there == nullptr) {
+                    tellPlayer(player, "No one called " + args[0] + " is playing");
+                    return;
+                }
+                to = there->transform.position;
+            } else if (args.size() == 2 && number(args[0], x) && number(args[1], z)) {
+                // On the ground there, searched from the top of the world.
+                x = std::clamp(x, -edge, edge);
+                z = std::clamp(z, -edge, edge);
+                to = glm::vec3(x, terrain.groundHeight(x, z, top), z);
+            } else if (args.size() == 3 && number(args[0], x) && number(args[1], y) && number(args[2], z)) {
+                to = glm::vec3(std::clamp(x, -edge, edge), std::clamp(y, bottom, top), std::clamp(z, -edge, edge));
+            } else {
+                tellPlayer(player, "Usage: /tp <x> <z>, /tp <x> <y> <z> or /tp <player>");
+                return;
+            }
+            teleport(player, *body, to);
+            std::ostringstream out;
+            out << std::fixed << std::setprecision(1) << "Teleported to x " << to.x << ", y " << to.y << ", z " << to.z;
+            std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
+            tellPlayer(player, out.str());
+            return;
+        }
+        if (command == "kick") {
+            Player* target = args.empty() ? nullptr : findOnline(args[0]);
+            if (args.empty()) {
+                tellPlayer(player, "Usage: /kick <player> [reason]");
+            } else if (target == nullptr) {
+                tellPlayer(player, "No one called " + args[0] + " is playing");
+            } else if (target == &player) {
+                tellPlayer(player, "You cannot kick yourself");
+            } else if (target->admin) {
+                tellPlayer(player, target->name + " is an admin: admins cannot be kicked");
+            } else {
+                std::cout << "[server] admin " << player.name << " kicked " << target->name << (rest.empty() ? "" : ": " + rest) << std::endl;
+                tellPlayer(player, "Kicked " + target->name);
+                kick(*target, Net::ReasonKicked, "Kicked by " + player.name + (rest.empty() ? "" : ": " + rest));
+            }
+            return;
+        }
+        if (command == "ban" || command == "unban" || command == "op") {
+            if (args.empty() || (command != "ban" && args.size() != 1)) {
+                tellPlayer(player, "Usage: /" + command + " <player>" + (command == "ban" ? " [reason]" : ""));
+                return;
+            }
+            // The account's own spelling.
+            std::string name;
+            if (!accounts.find(args[0], name)) {
+                tellPlayer(player, "There is no account called " + args[0]);
+                return;
+            }
+            Player* target = findOnline(name);
+            std::string error;
+            if (command == "ban") {
+                if (target == &player) {
+                    tellPlayer(player, "You cannot ban yourself");
+                    return;
+                }
+                if (accounts.isAdmin(name)) {
+                    tellPlayer(player, name + " is an admin: take the admin flag off in the accounts file first");
+                    return;
+                }
+                if (!accounts.setBanned(name, true, error)) {
+                    tellPlayer(player, name + " is already banned");
+                    return;
+                }
+                std::cout << "[server] admin " << player.name << " banned " << name << (rest.empty() ? "" : ": " + rest) << std::endl;
+                tellPlayer(player, "Banned " + name);
+                if (target != nullptr) {
+                    kick(*target, Net::ReasonBanned, "Banned by " + player.name + (rest.empty() ? "" : ": " + rest));
+                }
+            } else if (command == "unban") {
+                if (!accounts.setBanned(name, false, error)) {
+                    tellPlayer(player, name + " is not banned");
+                    return;
+                }
+                std::cout << "[server] admin " << player.name << " unbanned " << name << std::endl;
+                tellPlayer(player, "Unbanned " + name);
+            } else {
+                if (accounts.isBanned(name)) {
+                    tellPlayer(player, name + " is banned: /unban first");
+                    return;
+                }
+                if (!accounts.setAdmin(name, true, error)) {
+                    tellPlayer(player, name + " is already an admin");
+                    return;
+                }
+                std::cout << "[server] admin " << player.name << " made " << name << " an admin" << std::endl;
+                tellPlayer(player, name + " is an admin now");
+                if (target != nullptr) {
+                    target->admin = true;
+                    tellPlayer(*target, "You are an admin now: /help lists the commands");
+                }
+            }
+            if (!error.empty()) {
+                std::cout << "[server] saving the accounts failed: " << error << std::endl;
+                tellPlayer(player, "Done for now, but saving the accounts failed (see the server log)");
+            }
+            return;
+        }
+        if (command == "bans" || command == "admins") {
+            const std::vector<std::string> names = command == "bans" ? accounts.banned() : accounts.admins();
+            std::string line = command == "bans" ? "Banned:" : "Admins:";
+            if (names.empty()) {
+                line += " none";
+            }
+            for (const std::string& name : names) {
+                if (line.size() + name.size() + 1 > Net::MaxChatLength) {
+                    tellPlayer(player, line);
+                    line.clear();
+                }
+                line += " " + name;
+            }
+            tellPlayer(player, line);
+            return;
+        }
+        tellPlayer(player, "Unknown command /" + command + " (/help lists them)");
     }
 
     const Parcels::Parcel* Server::foreignParcel(const Player& player, const glm::vec3& point, float reach) const {

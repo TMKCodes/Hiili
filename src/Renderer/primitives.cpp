@@ -331,12 +331,16 @@ namespace Tomulo {
             addBox(vertices, indices, {0.0f, top - 0.035f, 0.0f}, {0.17f, 0.01f, 0.17f}, MetalUV, nullptr, 0.1f, glm::vec3(0.25f, 0.5f, 0.95f));
         }
     }
-    void Primitives::drumstick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::drumstick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked) {
         vertices.clear();
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
-        const glm::vec3 meat(0.93f, 0.60f, 0.52f), meatDark(0.86f, 0.50f, 0.44f), skin(0.97f, 0.80f, 0.66f), bone(0.95f, 0.92f, 0.84f);
+        // Cooked: the skin roasted golden brown, the meat under it browned.
+        const glm::vec3 meat = cooked ? glm::vec3(0.66f, 0.38f, 0.18f) : glm::vec3(0.93f, 0.60f, 0.52f);
+        const glm::vec3 meatDark = cooked ? glm::vec3(0.52f, 0.27f, 0.12f) : glm::vec3(0.86f, 0.50f, 0.44f);
+        const glm::vec3 skin = cooked ? glm::vec3(0.78f, 0.50f, 0.22f) : glm::vec3(0.97f, 0.80f, 0.66f);
+        const glm::vec3 bone(0.95f, 0.92f, 0.84f);
         // The meat: a rounded bulb of stacked blocks, narrowing to the bone.
         addBox(vertices, indices, {0.0f, 0.145f, 0.0f}, {0.10f, 0.04f, 0.09f}, white, nullptr, spread, skin);
         addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.15f, 0.07f, 0.13f}, white, nullptr, spread, meat);
@@ -364,12 +368,16 @@ namespace Tomulo {
             addBox(vertices, indices, {lean, y, 0.0f}, {widths[i], 0.03f, 0.008f}, white, nullptr, spread, tint);
         }
     }
-    void Primitives::steak(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::steak(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked) {
         vertices.clear();
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
-        const glm::vec3 red(0.80f, 0.20f, 0.22f), redDark(0.68f, 0.14f, 0.18f), fat(0.97f, 0.92f, 0.84f), bone(0.95f, 0.92f, 0.84f);
+        // Cooked: browned all over, the fat crisp and golden.
+        const glm::vec3 red = cooked ? glm::vec3(0.50f, 0.28f, 0.15f) : glm::vec3(0.80f, 0.20f, 0.22f);
+        const glm::vec3 redDark = cooked ? glm::vec3(0.36f, 0.19f, 0.10f) : glm::vec3(0.68f, 0.14f, 0.18f);
+        const glm::vec3 fat = cooked ? glm::vec3(0.86f, 0.66f, 0.36f) : glm::vec3(0.97f, 0.92f, 0.84f);
+        const glm::vec3 bone(0.95f, 0.92f, 0.84f);
         // A thick slab seen from above (lying in the XZ plane, the item turns it), a stripe of fat round the edge and a T bone.
         addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.24f, 0.05f, 0.17f}, white, nullptr, spread, red);
         addBox(vertices, indices, {-0.03f, 0.028f, 0.01f}, {0.15f, 0.014f, 0.10f}, white, nullptr, spread, redDark);
@@ -447,6 +455,52 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.07f, 0.05f, 0.07f}, white, nullptr, spread, glm::vec3(1.46f, 0.55f, 0.12f));
         addBox(vertices, indices, {0.0f, 0.19f, 0.0f}, {0.05f, 0.05f, 0.05f}, white, nullptr, spread, glm::vec3(1.46f, 0.78f, 0.20f));
         addBox(vertices, indices, {0.0f, 0.225f, 0.0f}, {0.025f, 0.04f, 0.025f}, white, nullptr, spread, glm::vec3(1.46f, 0.95f, 0.60f));
+    }
+    void Primitives::campfire(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const float pi = 3.14159265f;
+        // A ring of grey stones round the edge, each a little different.
+        const int stones = 10;
+        for (int i = 0; i < stones; i++) {
+            const float angle = 2.0f * pi * static_cast<float>(i) / static_cast<float>(stones);
+            const float size = 0.17f + 0.03f * static_cast<float>(i % 3);
+            const glm::vec3 center(std::cos(angle) * 0.39f, -0.5f + size * 0.45f, std::sin(angle) * 0.39f);
+            const glm::vec3 grey(0.50f + 0.06f * static_cast<float>(i % 4));
+            addBox(vertices, indices, center, {size, size * 0.9f, size}, white, nullptr, spread, grey);
+        }
+        // Ashes in the middle, and four logs leaning in over them, their inner ends charred.
+        addBox(vertices, indices, {0.0f, -0.49f, 0.0f}, {0.56f, 0.02f, 0.56f}, white, nullptr, spread, glm::vec3(0.22f, 0.20f, 0.19f));
+        const float tilt = glm::radians(28.0f);
+        const float ct = std::cos(tilt), st = std::sin(tilt);
+        for (int i = 0; i < 4; i++) {
+            const float angle = pi * 0.25f + pi * 0.5f * static_cast<float>(i);
+            const float c = std::cos(angle), s = std::sin(angle);
+            const glm::vec3 center(c * 0.17f, -0.35f, s * 0.17f);
+            const size_t first = vertices.size();
+            // Built along +X from the center (its inner end at -X), then tilted so that end rises and turned to point inward.
+            addBox(vertices, indices, center, {0.42f, 0.11f, 0.11f}, white, nullptr, spread, glm::vec3(0.50f, 0.33f, 0.18f));
+            addBox(vertices, indices, center - glm::vec3(0.18f, 0.0f, 0.0f), {0.08f, 0.115f, 0.115f}, white, nullptr, spread, glm::vec3(0.14f, 0.12f, 0.11f));
+            for (size_t v = first; v < vertices.size(); v++) {
+                glm::vec3 p = vertices[v].pos - center;
+                glm::vec3 n = vertices[v].normal;
+                p = glm::vec3(p.x * ct + p.y * st, -p.x * st + p.y * ct, p.z);
+                n = glm::vec3(n.x * ct + n.y * st, -n.x * st + n.y * ct, n.z);
+                // -X (the inner end) ends up pointing from the log toward the middle: -(c, s).
+                p = glm::vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+                n = glm::vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
+                vertices[v].pos = center + p;
+                vertices[v].normal = n;
+            }
+        }
+        // Glowing embers, then the flame narrowing upwards. Red in (1.42, 1.5) marks it for shader.frag, as in the torch.
+        addBox(vertices, indices, {0.0f, -0.42f, 0.0f}, {0.26f, 0.06f, 0.26f}, white, nullptr, spread, glm::vec3(1.46f, 0.35f, 0.06f));
+        addBox(vertices, indices, {0.0f, -0.30f, 0.0f}, {0.24f, 0.18f, 0.24f}, white, nullptr, spread, glm::vec3(1.46f, 0.50f, 0.10f));
+        addBox(vertices, indices, {0.02f, -0.14f, -0.01f}, {0.17f, 0.18f, 0.17f}, white, nullptr, spread, glm::vec3(1.46f, 0.72f, 0.18f));
+        addBox(vertices, indices, {-0.01f, 0.02f, 0.02f}, {0.11f, 0.16f, 0.11f}, white, nullptr, spread, glm::vec3(1.46f, 0.88f, 0.40f));
+        addBox(vertices, indices, {0.0f, 0.16f, 0.0f}, {0.05f, 0.12f, 0.05f}, white, nullptr, spread, glm::vec3(1.46f, 0.97f, 0.70f));
     }
     void Primitives::axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();

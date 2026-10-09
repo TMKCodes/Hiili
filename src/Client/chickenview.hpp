@@ -14,6 +14,8 @@
 namespace Tomulo {
     // Draws the animals (chickens, cows, ducks and frogs) the server tells about (Net::ChickensMessage) as figures made of cubes: they walk,
     // peck or graze while standing and lie on their side when dead. Client only; the server decides everything.
+    // The boss Krikkenkakkelkookel is drawn the same way, with a skeleton of its own (bossview.cpp): wings that fold and beat,
+    // tentacles that hang and lash, a swishing tail, a jaw and a tongue, and eyes that light the dark room it lives in.
     class ChickenView {
         public:
             ChickenView(Tomulo::Assets* assets, Tomulo::Scene* scene);
@@ -27,9 +29,10 @@ namespace Tomulo {
             // Where chickens that were seen alive and are dead now lay down since the last call.
             std::vector<glm::vec3> takeDeaths();
             bool alive(uint32_t id) const;
-            // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows).
+            // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows). The boss
+            // makes one for each of its moves too.
             struct Call {
-                enum class Kind { Idle, Hurt };
+                enum class Kind { Idle, Hurt, Roar, Charge, Stomp, Lash, Gust, Hiss, Swish };
                 Kind kind = Kind::Idle;
                 uint8_t species = Net::Species::Chicken;
                 glm::vec3 position = glm::vec3(0.0f);
@@ -39,6 +42,15 @@ namespace Tomulo {
             std::vector<Call> takeCalls();
             // The living animals as solid bodies (where the server last told they are), for the player's own movement.
             std::vector<Tomulo::World::Body> solidBodies() const;
+            // Where the boss's hooves (or its landing) shook the floor since the last call.
+            struct Quake {
+                glm::vec3 position = glm::vec3(0.0f);
+                float strength = 1.0f;
+            };
+            std::vector<Quake> takeQuakes();
+            // The nearest living boss within range of a point that is awake: its health (0 to 1) and what it does
+            // (Net::BossState). False if there is none.
+            bool nearestBoss(const glm::vec3& from, float range, float& health, uint8_t& state) const;
         private:
             struct View {
                 glm::vec3 position = glm::vec3(0.0f);
@@ -56,14 +68,27 @@ namespace Tomulo {
                 // Seconds until it calls on its own.
                 float callIn = 5.0f;
                 std::vector<uint32_t> parts;
+                // What is left of its health (0 to 255), and seconds since its state last changed.
+                uint8_t health = 255;
+                float stateTime = 0.0f;
+                // Seconds before it grunts at a blow again.
+                float hurtQuiet = 0.0f;
+                // The boss's pose, eased toward what its move wants (bossview.cpp), and how far its tentacles have whirled.
+                std::vector<float> pose;
+                float spin = 0.0f;
             };
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
             std::map<uint32_t, View> chickens;
             std::vector<glm::vec3> deaths;
             std::vector<Call> calls;
+            std::vector<Quake> quakes;
             void createParts(View& view);
             void place(View& view);
             void remove(View& view);
+            // The boss (bossview.cpp): its parts, where they are this frame (by real time), and the noises of a new state.
+            void createBossParts(View& view);
+            void placeBoss(View& view, float deltaTime);
+            void bossStateChanged(View& view, uint8_t from, uint32_t id);
     };
 }

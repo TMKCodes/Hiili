@@ -47,7 +47,8 @@ namespace Tomulo {
             // World edits from the server, in the order they happened.
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
-                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow };
+                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
+                                  Cook };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -70,6 +71,8 @@ namespace Tomulo {
                 Net::SkillMessage skill;
                 // An arrow shot, stuck, striking or gone.
                 Net::ArrowMessage arrow;
+                // Someone's piece of meat on a campfire: cooking, done or taken off.
+                Net::CookMessage cook;
                 // Cells of a sculpting table's block (whole, or what changed).
                 Net::SculptMessage sculpt;
                 // A sculpture's behaviours, and whether it is lit or spinning.
@@ -133,6 +136,11 @@ namespace Tomulo {
             void sendSeat(uint32_t object);
             // Destroys items we carry, for good (Net::DestroyMessage); the Inventory event shows what is left.
             void sendDestroy(Tomulo::Terrain::ItemKind kind, uint32_t items);
+            // Puts one raw piece of that kind from our bag on a campfire within reach (Net::CookMessage); answered with Cook events
+            // (to everyone: on the fire, done, or taken off), or a Rejected one.
+            void sendCook(uint32_t fire, Tomulo::Terrain::ItemKind kind);
+            // Eats one of a cooked food we carry (Net::EatMessage); answered with Inventory and Vitals events, or Rejected.
+            void sendEat(Tomulo::Terrain::ItemKind kind);
             // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.
             void sendFish(uint8_t action, const glm::vec3& point);
             // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.

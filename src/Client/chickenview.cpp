@@ -103,10 +103,12 @@ namespace Tomulo {
             {ChickenParts, sizeof(ChickenParts) / sizeof(ChickenParts[0]), 0.30f, 0.14f, 0.20f, 0.07f, 0.07f, 0.28f, 0.6f, 0.3f, 0.4f},
             {CowParts, sizeof(CowParts) / sizeof(CowParts[0]), 0.95f, 0.33f, 0.45f, 0.12f, 0.20f, 0.8f, 0.5f, 0.95f, 0.85f},
             {DuckParts, sizeof(DuckParts) / sizeof(DuckParts[0]), 0.08f, 0.10f, 0.16f, 0.06f, 0.0f, 0.3f, 0.3f, 0.12f, 0.3f},
-            {FrogParts, sizeof(FrogParts) / sizeof(FrogParts[0]), 0.05f, 0.05f, 0.01f, 0.0f, 0.06f, 0.4f, 0.5f, 0.06f, 0.22f}
+            {FrogParts, sizeof(FrogParts) / sizeof(FrogParts[0]), 0.05f, 0.05f, 0.01f, 0.0f, 0.06f, 0.4f, 0.5f, 0.06f, 0.22f},
+            // The boss has parts of its own (bossview.cpp); this is its stride and where it is struck.
+            {nullptr, 0, 1.4f, 0.65f, 0.0f, 0.0f, 0.0f, 1.8f, 2.0f, 1.5f, 1.5f}
         };
         const SpeciesLook& lookOf(uint8_t species) {
-            return Looks[species <= Net::Species::Frog ? species : 0];
+            return Looks[species < Net::Species::Count ? species : 0];
         }
         constexpr float Pi = 3.14159265f;
     }
@@ -121,6 +123,10 @@ namespace Tomulo {
     }
 
     void ChickenView::createParts(View& view) {
+        if (view.species == Net::Species::Krikkenkakkelkookel) {
+            createBossParts(view);
+            return;
+        }
         Tomulo::Model* model = assets->loadModel("models/cube.obj");
         const SpeciesLook& look = lookOf(view.species);
         for (size_t i = 0; i < look.count; i++) {
@@ -210,6 +216,7 @@ namespace Tomulo {
                 view.time = static_cast<float>(entry.id % 97);
                 view.callIn = 2.0f + static_cast<float>((entry.id * 7919u) % 100u) * (entry.species == Net::Species::Cow ? 0.2f : 0.1f);
                 view.lying = entry.state == Net::ChickenState::Dead ? 1.0f : 0.0f;
+                view.health = entry.health;
                 createParts(view);
                 found = chickens.emplace(entry.id, view).first;
             }
@@ -221,6 +228,20 @@ namespace Tomulo {
             if (view.state == Net::ChickenState::Walking && entry.state == Net::ChickenState::Running) {
                 calls.push_back({Call::Kind::Hurt, view.species, entry.position, 0.88f + 0.26f * static_cast<float>((entry.id * 31u) % 10u) / 9.0f});
             }
+            if (view.species == Net::Species::Krikkenkakkelkookel) {
+                // (Hurt: a grunt, at most every so often, as the blows rain on it.)
+                if (entry.health + 2 < view.health && view.hurtQuiet <= 0.0f && entry.state != Net::BossState::Dead) {
+                    view.hurtQuiet = 0.45f;
+                    calls.push_back({Call::Kind::Hurt, view.species, entry.position, 1.0f});
+                }
+                if (entry.state != view.state) {
+                    const uint8_t from = view.state;
+                    view.state = entry.state;
+                    view.stateTime = 0.0f;
+                    bossStateChanged(view, from, entry.id);
+                }
+            }
+            view.health = entry.health;
             view.state = entry.state;
             view.target = entry.position;
             view.targetYaw = entry.yaw;
@@ -239,10 +260,12 @@ namespace Tomulo {
             const float travelled = glm::length(glm::vec2(view.position.x - before.x, view.position.z - before.z)) / dt;
             view.speed += (travelled - view.speed) * std::min(1.0f, dt * 8.0f);
             view.time += dt;
+            view.stateTime += dt;
+            view.hurtQuiet -= dt;
             view.callIn -= dt;
             if (view.callIn <= 0.0f) {
-                // The next call: cows are slower to speak than chickens.
-                const bool cow = view.species == Net::Species::Cow;
+                // The next call: cows are slower to speak than chickens (and the boss growls, or snores in its sleep).
+                const bool cow = view.species == Net::Species::Cow || view.species == Net::Species::Krikkenkakkelkookel;
                 view.callIn = (cow ? 9.0f : 4.0f) + std::fmod(view.time * 7.31f, 1.0f) * (cow ? 18.0f : 11.0f);
                 if (view.state != Net::ChickenState::Dead) {
                     calls.push_back({Call::Kind::Idle, view.species, view.position, 0.88f + 0.26f * static_cast<float>((entry.first * 31u) % 10u) / 9.0f});
@@ -254,6 +277,12 @@ namespace Tomulo {
                 view.phase = std::fmod(view.phase, 2.0f * Pi);
             }
             const float lyingTarget = view.state == Net::ChickenState::Dead ? 1.0f : 0.0f;
+            if (view.species == Net::Species::Krikkenkakkelkookel) {
+                // The boss falls slowly, and has a skeleton of its own.
+                view.lying += (lyingTarget - view.lying) * std::min(1.0f, dt * 2.5f);
+                placeBoss(view, dt);
+                continue;
+            }
             view.lying += (lyingTarget - view.lying) * std::min(1.0f, dt * 10.0f);
             place(view);
         }
@@ -265,8 +294,8 @@ namespace Tomulo {
         for (const auto& entry : chickens) {
             const View& view = entry.second;
             const SpeciesLook& look = lookOf(view.species);
-            // (A cow is big: its middle is further from the player when they touch.)
-            const float reach = Net::MeleeReach + (view.species == Net::Species::Cow ? 0.8f : 0.0f);
+            // (A cow is big: its middle is further from the player when they touch. The boss is bigger still.)
+            const float reach = Net::MeleeReach + (view.species == Net::Species::Cow ? 0.8f : view.species == Net::Species::Krikkenkakkelkookel ? 1.3f : 0.0f);
             if (view.state == Net::ChickenState::Dead || glm::distance(view.position, from) > reach) {
                 continue;
             }
@@ -315,6 +344,29 @@ namespace Tomulo {
         std::vector<Call> taken;
         taken.swap(calls);
         return taken;
+    }
+
+    std::vector<ChickenView::Quake> ChickenView::takeQuakes() {
+        std::vector<Quake> taken;
+        taken.swap(quakes);
+        return taken;
+    }
+
+    bool ChickenView::nearestBoss(const glm::vec3& from, float range, float& health, uint8_t& state) const {
+        float best = range;
+        bool found = false;
+        for (const auto& entry : chickens) {
+            const View& view = entry.second;
+            const float distance = glm::distance(view.position, from);
+            if (view.species != Net::Species::Krikkenkakkelkookel || view.state == Net::BossState::Dead || view.state == Net::BossState::Asleep || distance > best) {
+                continue;
+            }
+            best = distance;
+            health = static_cast<float>(view.health) / 255.0f;
+            state = view.state;
+            found = true;
+        }
+        return found;
     }
 
     std::vector<glm::vec3> ChickenView::takeDeaths() {

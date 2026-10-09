@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 68: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, and cooking and eating are new requests).
+
+### Food
+- Health no longer comes back by itself: eat to heal. Leaving the server and joining again does not heal you either.
+- Campfires: crafted from wood and stone (`_W_ / WWW / SSS`) and put down like a torch; they give light. Select raw chicken, beef, duck, frog legs or fish on the hotbar and left click a campfire to put one piece on the fire: it turns over the flames and is cooked after 4 to 8 seconds, if you stay by the fire. Everyone near sees it roasting.
+- Cooked food: put it on the hotbar and hold the right mouse button for 1.2 seconds to eat one piece; press again for the next. Cooked beef gives back 40 % health, duck 30 %, chicken 25 %, fish 20 % and frog legs 15 %.
+
+### Combat
+- The first boss, Krikkenkakkelkookel, sleeps in the deepest room of every dungeon: antlers, a dragon's body, pig's hooves, a pony's tail, camel's humps, eagle's wings, octopus tentacles round its neck and a snake's eyes. Its charge, quake, tentacle lash, wing gust, burning gaze and tail swish each come from one of its parts and have a wind-up to see; enraged under half its health it also leaps. Arrows glance off its scales. A health bar shows while it is awake near you, and everyone who fought it takes a share of its hoard.
+
 ## 0.26.0 (7.10.2026)
 
 Network protocol 65: clients and servers of 0.25.0 do not talk to this one. Worlds saved by 0.25.0 load as they are.

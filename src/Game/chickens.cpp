@@ -225,7 +225,7 @@ namespace Tomulo {
                     return;
                 }
                 if (distance < RamReach && target->position.y - chicken.position.y < 1.5f && chicken.ramCooldown <= 0.0f) {
-                    rams.push_back({chicken.id, target->id});
+                    rams.push_back({chicken.id, target->id, Net::CowRamDamage, chicken.position, 14.0f, 4.5f});
                     chicken.ramCooldown = RamPause;
                     chicken.backOff = 0.9f;
                     return;
@@ -281,9 +281,12 @@ namespace Tomulo {
 
         void Flock::update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
             solidPlayers = &players;
+            clock += deltaTime;
             for (Chicken& chicken : chickens) {
                 if (chicken.dead) {
                     chicken.deadTime -= deltaTime;
+                } else if (chicken.species == Net::Species::Krikkenkakkelkookel) {
+                    stepBoss(chicken, deltaTime, players, rams);
                 } else {
                     step(chicken, deltaTime, players, rams);
                 }
@@ -305,6 +308,12 @@ namespace Tomulo {
                 }
                 return true;
             }), chickens.end());
+            // A boss in the lairs players come near.
+            lairClock += deltaTime;
+            if (lairClock >= 1.0f) {
+                lairClock = 0.0f;
+                visitLairs(players);
+            }
             // New ones near players that have few around, one at a time (so they do not pop up in a bunch).
             spawnClock += deltaTime;
             if (spawnClock < 1.5f || chickens.size() >= MaxChickens) {
@@ -336,11 +345,36 @@ namespace Tomulo {
             }
         }
 
-        bool Flock::hit(Chicken& chicken, float damage, const Target& by) {
+        bool Flock::hit(Chicken& chicken, float damage, const Target& by, bool arrow) {
             if (chicken.dead) {
                 return false;
             }
+            const bool boss = chicken.species == Net::Species::Krikkenkakkelkookel;
+            if (boss) {
+                // Arrows glance off its dragon's scales; dazed, it is open to every blow.
+                damage *= (arrow ? 0.5f : 1.0f) * (chicken.move == Net::BossState::Dazed ? 1.5f : 1.0f);
+            }
             chicken.health -= damage;
+            if (boss && chicken.health <= 0.0f) {
+                chicken.dead = true;
+                chicken.deadTime = BossCorpseSeconds;
+                chicken.move = Net::BossState::Dead;
+                lairEmptyUntil[chicken.lair.key] = clock + LairRespawnSeconds;
+                shouts.push_back({Shout::Kind::Slain, chicken.id, by.id, chicken.position});
+                return true;
+            }
+            if (boss) {
+                // It turns on whoever hurt it, unless it is after someone already (and wakes, if it slept).
+                if (chicken.aggro <= 0.0f || chicken.target == 0) {
+                    chicken.target = by.id;
+                    chicken.aggro = 6.0f;
+                }
+                if (chicken.move == Net::BossState::Asleep) {
+                    bossBegin(chicken, Net::BossState::Roar);
+                    shouts.push_back({Shout::Kind::Wake, chicken.id, by.id, chicken.position});
+                }
+                return false;
+            }
             if (chicken.health <= 0.0f) {
                 chicken.dead = true;
                 chicken.walking = false;
@@ -361,9 +395,25 @@ namespace Tomulo {
             return false;
         }
 
-        Loot Flock::loot(Chicken& chicken) {
+        Loot Flock::loot(Chicken& chicken, uint32_t looter) {
             Loot dropped;
             if (!chicken.dead || chicken.deadTime <= 0.0f) {
+                return dropped;
+            }
+            if (chicken.species == Net::Species::Krikkenkakkelkookel) {
+                // Everyone who comes takes a share once (the eagle's feathers, the hide, the meat and its hoard); it lies
+                // there until its time is up.
+                if (std::find(chicken.looted.begin(), chicken.looted.end(), looter) != chicken.looted.end()) {
+                    return dropped;
+                }
+                chicken.looted.push_back(looter);
+                auto some = [&](int low, int high) { return static_cast<uint32_t>(low) + static_cast<uint32_t>(uniform(0.0f, static_cast<float>(high - low) + 0.999f)); };
+                dropped.pieces[1] = some(10, 14);
+                dropped.pieces[3] = some(6, 9);
+                dropped.pieces[2] = some(5, 8);
+                dropped.pieces[6] = some(4, 6);
+                dropped.pieces[8] = some(3, 5);
+                dropped.pieces[Tomulo::Terrain::FirstFishLoot + 11] = some(2, 3);
                 return dropped;
             }
             if (chicken.species == Net::Species::Cow) {
@@ -381,6 +431,12 @@ namespace Tomulo {
             // The next update removes it.
             chicken.deadTime = 0.0f;
             return dropped;
+        }
+
+        std::vector<Shout> Flock::takeShouts() {
+            std::vector<Shout> taken;
+            taken.swap(shouts);
+            return taken;
         }
     }
 }

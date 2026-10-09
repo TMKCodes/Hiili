@@ -148,6 +148,60 @@ namespace Tomulo {
         return accounts.size();
     }
 
+    bool Accounts::find(const std::string& name, std::string& canonical) const {
+        auto found = accounts.find(key(name));
+        if (found == accounts.end()) {
+            return false;
+        }
+        canonical = found->second.name;
+        return true;
+    }
+
+    bool Accounts::isAdmin(const std::string& name) const {
+        auto found = accounts.find(key(name));
+        return found != accounts.end() && found->second.admin;
+    }
+    bool Accounts::isBanned(const std::string& name) const {
+        auto found = accounts.find(key(name));
+        return found != accounts.end() && found->second.banned;
+    }
+    bool Accounts::setAdmin(const std::string& name, bool admin, std::string& error) {
+        auto found = accounts.find(key(name));
+        if (found == accounts.end() || found->second.admin == admin) {
+            return false;
+        }
+        found->second.admin = admin;
+        save(error);
+        return true;
+    }
+    bool Accounts::setBanned(const std::string& name, bool banned, std::string& error) {
+        auto found = accounts.find(key(name));
+        if (found == accounts.end() || found->second.banned == banned) {
+            return false;
+        }
+        found->second.banned = banned;
+        save(error);
+        return true;
+    }
+    std::vector<std::string> Accounts::admins() const {
+        std::vector<std::string> names;
+        for (const auto& entry : accounts) {
+            if (entry.second.admin) {
+                names.push_back(entry.second.name);
+            }
+        }
+        return names;
+    }
+    std::vector<std::string> Accounts::banned() const {
+        std::vector<std::string> names;
+        for (const auto& entry : accounts) {
+            if (entry.second.banned) {
+                names.push_back(entry.second.name);
+            }
+        }
+        return names;
+    }
+
     const char* Accounts::resultText(Result result) {
         switch (result) {
             case Result::Ok: return "ok";
@@ -161,7 +215,7 @@ namespace Tomulo {
     }
 
     // File format (text): '#' starts a comment line, then one account per line:
-    //   account <name> <salt, 32 hex digits> <hash, 64 hex digits> <created, seconds since 1970>
+    //   account <name> <salt, 32 hex digits> <hash, 64 hex digits> <created, seconds since 1970> [admin] [banned]
     bool Accounts::load(std::string& error) {
         accounts.clear();
         if (path.empty()) {
@@ -190,6 +244,16 @@ namespace Tomulo {
                 error = path + " line " + std::to_string(lineNumber) + " is not an account";
                 return false;
             }
+            for (std::string flag; in >> flag;) {
+                if (flag == "admin") {
+                    account.admin = true;
+                } else if (flag == "banned") {
+                    account.banned = true;
+                } else {
+                    error = path + " line " + std::to_string(lineNumber) + ": unknown flag " + flag + " (admin or banned)";
+                    return false;
+                }
+            }
             account.salt = salt;
             account.hash = hash;
             accounts[key(account.name)] = account;
@@ -208,10 +272,12 @@ namespace Tomulo {
                 error = "cannot write " + temporary;
                 return false;
             }
-            file << "# TerraForge accounts. One per line: account <name> <salt> <password hash> <created>\n"
-                 << "# Passwords are not stored. Delete a line to let that name be registered again.\n";
+            file << "# TerraForge accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned]\n"
+                 << "# Passwords are not stored. Delete a line to let that name be registered again.\n"
+                 << "# admin: runs the server (/help in the game's chat). banned: cannot log in. Edit only while the server is stopped.\n";
             for (const auto& entry : accounts) {
-                file << "account " << entry.second.name << " " << entry.second.salt << " " << entry.second.hash << " " << entry.second.created << "\n";
+                file << "account " << entry.second.name << " " << entry.second.salt << " " << entry.second.hash << " " << entry.second.created
+                     << (entry.second.admin ? " admin" : "") << (entry.second.banned ? " banned" : "") << "\n";
             }
             file.flush();
             if (!file) {

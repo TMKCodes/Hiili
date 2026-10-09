@@ -421,6 +421,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Cook: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.cook)) {
+                    event.type = WorldEvent::Type::Cook;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Notices: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.notices)) {
@@ -699,6 +707,18 @@ namespace Tomulo {
         Net::DestroyMessage message;
         message.kind = kind;
         message.items = items;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendCook(uint32_t fire, Tomulo::Terrain::ItemKind kind) {
+        Net::CookMessage message;
+        message.state = Net::CookMessage::Start;
+        message.fire = fire;
+        message.kind = kind;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendEat(Tomulo::Terrain::ItemKind kind) {
+        Net::EatMessage message;
+        message.kind = kind;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendSeat(uint32_t object) {

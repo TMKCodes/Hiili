@@ -143,7 +143,14 @@ namespace Tomulo {
             NoSeat = 27,
             SeatTaken = 28,
             // A boat not on water deep enough for it (World::boatWater).
-            NeedsWater = 29
+            NeedsWater = 29,
+            // Cooking and eating (Game/cooking.hpp): no campfire within reach, nothing raw in the bag to cook, and something
+            // that is not food.
+            NoFire = 30,
+            NothingToCook = 31,
+            NotFood = 33,
+            // Something of yours is already on the fire.
+            AlreadyCooking = 34
         };
         const char* resultText(Result result);
 

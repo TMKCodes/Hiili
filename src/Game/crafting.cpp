@@ -16,6 +16,7 @@ namespace Tomulo {
             const Tomulo::Terrain::ItemKind Feather = Tomulo::Terrain::lootItem(1);
             const Tomulo::Terrain::ItemKind Leather = Tomulo::Terrain::lootItem(3);
             const Tomulo::Terrain::ItemKind FishingRod = Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot);
+            const Tomulo::Terrain::ItemKind Campfire = Tomulo::Terrain::lootItem(Tomulo::Terrain::CampfireLoot);
 
             bool isWood(Tomulo::Terrain::ItemKind kind) {
                 return kind >= Tomulo::Terrain::MaterialCount && kind < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds;
@@ -200,6 +201,8 @@ namespace Tomulo {
                 {"boat", "Boat", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBoat},
                 {"fishing_rod", "Fishing rod", {"  W", " WF", "W  "}, {{'W', AnyWood}, {'F', Feather}}, {FishingRod, 1}},
                 {"lantern", "Lantern", {" I ", "GTG", " W "}, {{'I', IronIngot}, {'G', Glass}, {'T', Torch}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceLantern},
+                // A campfire: logs stacked on a ring of stones, any wood. Raw meat and fish cook on it (Game/cooking.hpp).
+                {"campfire", "Campfire", {" W ", "WWW", "SSS"}, {{'W', AnyWood}, {'S', Tomulo::Terrain::Rock}}, {Campfire, 1}},
             };
             return all;
         }

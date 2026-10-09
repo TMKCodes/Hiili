@@ -1,4 +1,5 @@
 #include "building.hpp"
+#include "Game/cooking.hpp"
 #include "Game/world.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -31,6 +32,8 @@ namespace Tomulo {
         static const char* TableModel = "primitive:crafting_table";
         // A statue's own model: nothing to see (the sculpture is drawn from its cells), but a box to aim at and bump into.
         static const char* StatueModel = "primitive:statue";
+        // The campfire mesh fills the unit cube (Primitives::campfire), like the workbench.
+        static const char* CampfireModel = "primitive:campfire";
 
         static std::vector<Asset> makePalette() {
             std::vector<Asset> assets = {
@@ -44,6 +47,10 @@ namespace Tomulo {
                 // A sculpture put down in the world (Game/sculpt.hpp): its 1 m block, solid as a box.
                 {StatueAsset, "statue", StatueModel, "textures/wood_oak.png", glm::vec3(Tomulo::Sculpt::BlockSize, Tomulo::Sculpt::BlockSize + StatueBase, Tomulo::Sculpt::BlockSize), 0},
                 {TorchAsset, "torch", TorchModel, "textures/items.png", glm::vec3(0.14f, 0.7f, 0.14f), 0, TorchLoot, 1, true, 12.0f, glm::vec3(1.15f, 0.62f, 0.24f), glm::vec3(0.0f, 0.26f, 0.0f)},
+                // A campfire from the bag (made at the crafting table): logs on a ring of stones, low and wide. E at it cooks
+                // (Game/cooking.hpp). It lights up further than a torch, a little redder.
+                {Tomulo::Cooking::CampfireAsset, "campfire", CampfireModel, "textures/player_base.png", glm::vec3(0.9f, 0.5f, 0.9f), 0, Tomulo::Terrain::CampfireLoot, 1,
+                 true, 14.0f, glm::vec3(1.2f, 0.55f, 0.2f), glm::vec3(0.0f, 0.05f, 0.0f)},
             };
             // Same order as Terrain::WoodPiece. The mesh fills the unit cube; size is the placed box.
             const glm::vec3 shapeSize[Tomulo::Terrain::WoodPieceCount] = {
@@ -157,7 +164,7 @@ namespace Tomulo {
             return Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood);
         }
         bool occupiesBox(const std::string& model) {
-            return model == CubeModel || model == TableModel || model == StatueModel || model.rfind("primitive:wood_", 0) == 0;
+            return model == CubeModel || model == TableModel || model == StatueModel || model == CampfireModel || model.rfind("primitive:wood_", 0) == 0;
         }
         bool isDoor(const std::string& assetId) {
             const Asset* asset = findAsset(assetId);
@@ -176,7 +183,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceSculptTable:
                     return true;
                 default:
-                    return asset.model == TableModel;
+                    return asset.model == TableModel || asset.model == CampfireModel;
             }
         }
         bool isStairsModel(const std::string& model) {
@@ -345,6 +352,10 @@ namespace Tomulo {
                 case Result::SeatTaken: return "someone is already there";
                 case Result::ParcelProtected: return "that is someone else's parcel";
                 case Result::NeedsWater: return "a boat goes on a lake, pond or river deep enough for it";
+                case Result::NoFire: return "no campfire within reach";
+                case Result::NothingToCook: return "that doesn't cook: raw chicken, beef, duck, frog legs and fish do";
+                case Result::AlreadyCooking: return "you are already cooking something: wait for it";
+                case Result::NotFood: return "that can't be eaten (cook it on a campfire first)";
                 case Result::RateLimited: return "too fast, slow down";
                 case Result::NotRemovable: return "that object can't be removed";
                 case Result::BadRequest: return "bad request";

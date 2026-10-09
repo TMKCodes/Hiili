@@ -28,6 +28,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Swords and armour: copper, iron and gold swords (two ingots on a wooden grip) and armour (helmet, chestplate, leggings, boots of ingots), crafted at the crafting table. Armour is put on in the inventory's armour slots (left of the bag) and shown on the body: a full set takes 20 % (copper), 35 % (iron) or 50 % (gold) off every hit, and every hit wears each piece down until it breaks (copper 40 hits, gold 60, iron 80; the slot shows what is left). With a sword in hand F1 lunges, F2 whirls round striking everyone near, F3 lands a heavy blow, F4 guards (hits take a quarter and throw the striker back).
 10.2026 Bow and arrows: a bow (a bent stave of wood strung with leather: `_WL / W_L / _WL` at the crafting table, W any wood, L leather) and arrows (stone over wood over a feather, a column: four arrows). With the bow in hand hold the left button to draw it (a full draw takes about a second; the line above the hotbar shows how far) and let go to shoot where you aim. The longer the draw, the farther and harder the arrow flies (up to about a gold sword's strike); arrows fall as they fly, so aim above far targets. An arrow that hits a player or an animal is used up; one that hits the ground, a tree or a building sticks there for 90 seconds, and walking over it picks it back up. Armour takes its share of arrow hits too, and nobody is hurt by arrows in a parcel. Aiming: when you start drawing, the view turns to where the cursor points; from then on the mouse turns the view (no need to hold the right button) and the arrow goes to the crosshair in the middle of the screen. In third person the camera moves in over your right shoulder while you draw. The view zooms in a little, a dotted arc shows the arrow's real flight (it drops with distance) and a marker shows where it will land.
 10.2026 Shields: a wooden shield (`WWW / WIW / WWW`, W any wood, I an iron ingot) and an iron shield (`III / IWI / III`). Put one on in the shield slot under the armour slots in the inventory (I). Hold Q (or the middle mouse button) to raise it: you walk slower and can't strike or shoot, but a hit from in front takes 60 % (wooden) or 80 % (iron) less damage and barely throws you, and an arrow from in front is stopped. Hits from behind get past it. Every blocked hit wears it down (wooden 50 hits, iron 140) until it breaks. Others see the shield on your left arm, and raised in front of you when you block.
+10.2026 The first boss, Krikkenkakkelkookel: antlers, a dragon's body, pig's hooves, a pony's tail, camel's humps, eagle's wings, octopus tentacles round its neck and a snake's eyes. It sleeps in the deepest room of every dungeon and wakes when you step in; each of its attacks comes from one of its parts and can be seen coming (see The first boss).
 
 # Building
 
@@ -260,11 +261,22 @@ is carried like what animals drop and is saved with the player.
 | 2 windows | wood wood wood / wood glass wood / wood wood wood |
 | 1 barrel | wood iron ingot wood / wood (empty) wood / wood wood wood |
 | 1 lantern | (empty) iron ingot (empty) / glass torch glass / (empty) wood (empty) |
+| 1 campfire | (empty) wood (empty) / wood wood wood / stone stone stone |
 
 Everything from planks down is a building piece of one kind of wood: oak wood makes oak planks, and a mix of woods
 makes nothing. The table, bench, bed, barrel and lantern are furniture. A window is as big as a wall and stands in a
 row of walls (its glass is clear, but you can't walk through it). A lantern gives light like a torch and stands on
 anything: the ground, a table, a shelf.
+
+Health does not come back by itself: you heal by eating. Put a campfire down (any woods mix in it), select raw
+chicken, raw beef, raw duck, frog legs or a fish (not an old boot or a pearl) on the hotbar, aim at the fire within 4 m
+and left click it. One piece goes on the fire and turns over the flames: frog legs take 4 seconds, fish 5, chicken 6, duck 7
+and beef 8 (the message counts down). Stay within reach of the fire meanwhile: walk away, or let the piece leave your
+bag, and it comes off uncooked (you keep the raw piece). One piece at a time per player; others can cook on the same
+fire. Put cooked food on the hotbar, select it and hold the right mouse button for 1.2 seconds to eat one piece
+(you can still turn the view meanwhile); let go and hold it again for the next. Cooked beef gives back 40 % of your health, duck 30 %,
+chicken 25 %, fish 20 % and frog legs 15 %; at full health you can still eat, it just gives nothing. A campfire gives light
+like a torch, and the hand picks it back up.
 
 Aim at a bench or a stool and press E to sit down on it (a bench seats two, one on each half), or at a bed to lie
 down in it. You sit facing the side you came from. The server holds you there and everyone sees you sitting or lying;
@@ -317,6 +329,33 @@ Recipes are in `src/Game/crafting.cpp` (shared with the server). A new material 
 `src/Terrain/terrain.hpp` plus a picture in `src/Renderer/primitives.cpp`. A new wooden piece is another
 `Terrain::WoodPiece` (added at the end, so saved item kinds stay put) with a size in `Building::palette()` and a mesh
 in `Primitives::woodForm`.
+
+## The first boss
+
+Krikkenkakkelkookel sleeps in the deepest level of every dungeon, in the biggest room of the middle row (the row the
+stairs always lead along). It is too big for the corridors, so it never leaves its room. Its eyes glow and light the
+room, dimly while it sleeps. Step into its room (or hit it) and it wakes, rears up and roars; everyone near is told in the
+chat. A bar over the hotbar shows its health while it is awake near you, and what to do when it matters. Every attack
+comes from one of its parts and has a wind-up you can see:
+
+| Part | Wind-up | Attack | What to do |
+| --- | --- | --- | --- |
+| Antlers | Paws the floor, head down | Charges in a straight line and gores whoever is in the way | Step aside. Into a pillar it is dazed for a while (stars over its head) and every blow takes half again; into a wall only for a moment |
+| Pig's hooves | Rears up on its hind legs | Stamps a quake through the floor, 7.5 m all round | Jump as it comes down |
+| Octopus tentacles | They spread stiff round its neck | Lash everyone within about 5 m, all round, and fling them away | Back off |
+| Eagle's wings | Raised high | One beat that blows everyone in front of it away (13 m) | Get out from in front of it, or raise a shield |
+| Snake's eyes | Its eyes burn, it hisses | Hurts whoever looks at it (the camera turned toward it) while they burn | Look away, or keep a pillar between you |
+| Pony's tail | (none) | Swishes at whoever stands behind it | Don't loiter behind it |
+
+Its dragon's scales take half of every arrow's damage, so it is best fought up close. Under half its health it is enraged:
+it winds up quicker and also flies up on its wings and crashes down where its prey stood. It has 40 health: about a
+hundred blows of a gold sword (a cow has 1.2). Shields, armour and a sword's guard work against all of its blows. Every so often it turns on another player in its room. When everyone leaves its room it goes back to the
+middle, heals, and in a while lies down to sleep again.
+
+Killed, it lies there for five minutes, and every player who comes takes a share of it once (F by it): feathers, leather,
+raw beef, iron and gold ingots and pearls. Its lair stays empty for 30 minutes after that (the server forgets this when
+it restarts). The boss is in `src/Game/boss.cpp` (server) and `src/Client/bossview.cpp` (how it looks); its textures come
+from `python3 tools/generate_boss_textures.py`.
 
 # Assets
 
@@ -411,6 +450,14 @@ once at a time, and three wrong passwords in a row make the account wait (1 to 6
 refuses a wrong login with the reason, which the client prints. `--no-accounts` turns accounts off (anyone
 joins under any name, as before). The passwords are sent over the network unencrypted for now, so do not
 reuse one that matters. `run-multiplayer.ps1` starts the local server and one client at the login screen.
+
+Admins: stop the server, add the word `admin` at the end of your account's line in `accounts.txt`
+(`account <name> <salt> <hash> <created> admin`) and start it again. An admin types commands in the chat; only the
+admin sees them and their answers: `/tp <x> <z>` (onto the ground there), `/tp <x> <y> <z>`, `/tp <player>`,
+`/where`, `/kick <player> [reason]`, `/ban <player> [reason]` (kicks too, and the account cannot log in again),
+`/unban <player>`, `/bans`, `/op <player>` (makes another account an admin), `/admins` and `/help`. `/op` and `/ban`
+write the `admin` and `banned` flags into `accounts.txt`. Admins cannot kick or ban each other; take an admin's flag off
+in the file (with the server stopped, as it rewrites the file). With `--no-accounts` there are no admins.
 
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),

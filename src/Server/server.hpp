@@ -167,6 +167,13 @@ namespace Tomulo {
                 int sentHealth = 255;
                 // The storage chest this player has open (object id), 0 for none.
                 uint32_t openChest = 0;
+                // A raw piece on a campfire (Game/cooking.hpp): the fire (object id, 0 for none), the raw item kind, and when it
+                // is cooked (steady clock seconds). The piece stays in the bag until then (updateCooking).
+                uint32_t cookFire = 0;
+                Terrain::ItemKind cookKind = 0;
+                double cookDoneAt = 0.0;
+                // Steady clock seconds of the last piece eaten (one per Cooking::EatSeconds of holding the button).
+                double lastEat = -1.0e9;
                 // The notice board this player has open (object id), 0 for none.
                 uint32_t openBoard = 0;
                 // The bench, stool or bed the player is on (object id), 0 for none; which place, the side faced and the pose.
@@ -200,6 +207,8 @@ namespace Tomulo {
                 // The fish is on the hook since hookedAt: landing it takes at least Fishing::minFightSeconds.
                 bool hooked = false;
                 double hookedAt = 0.0;
+                // An admin (kicks, bans, teleports): the account is flagged admin in the accounts file.
+                bool admin = false;
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
@@ -356,6 +365,14 @@ namespace Tomulo {
             void handleStatueName(Player& player, const Net::StatueNameMessage& request);
             // Destroys items the player carries, for good (not the crafting table).
             void handleDestroy(Player& player, const Net::DestroyMessage& request);
+            // Cooking on a campfire and eating (Game/cooking.hpp).
+            void handleCook(Player& player, const Net::CookMessage& request);
+            void handleEat(Player& player, const Net::EatMessage& request);
+            // Each tick: a piece on the fire is cooked when its time is up, or taken off when the cook walked away, the fire is
+            // gone or the piece left the bag. Every change is told to everyone (a Cook message, state Cooking, Done or Cancelled).
+            void updateCooking(Player& player, const Tomulo::GameObject& object);
+            void endCooking(Player& player, uint8_t state);
+            Net::CookMessage cookMessage(const Player& player, uint8_t state) const;
             // Casts the fishing rod's float, or reels in (a fish in the bag if it was biting).
             void handleFish(Player& player, const Net::FishMessage& request);
             // Tells everyone the cells and behaviours of a table's or statue's block (object id) as they are now.
@@ -401,6 +418,9 @@ namespace Tomulo {
             void sendTreesSync(_ENetPeer* peer);
             // Stores where a player stands in the world (saved with it), so they continue there.
             void rememberPosition(const Player& player, bool markDirty);
+            // The health of players who left hurt, by name, so leaving and coming back does not heal (health only comes back by
+            // eating). Kept while the server runs.
+            std::map<std::string, float> leftHealth;
             void broadcastSnapshot();
             Net::SpawnMessage spawnMessage(const Player& player);
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
@@ -442,6 +462,17 @@ namespace Tomulo {
             // Chain answers in, questions out, players told; called from the main loop.
             void updateParcels();
             Player* findPlayerByName(const std::string& name);
+
+            // Admin commands: chat lines starting with '/' (never passed on to anyone), for accounts flagged admin.
+            void handleCommand(Player& player, const std::string& text);
+            // A line only this player sees, from "Server".
+            void tellPlayer(const Player& player, const std::string& text);
+            // A connected player by name, any capitals (not a bot), or null.
+            Player* findOnline(const std::string& name);
+            // Moves a player there at once (off any seat or boat); the client jumps there with the next snapshot.
+            void teleport(Player& player, Tomulo::GameObject& body, const glm::vec3& to);
+            // Tells the player why and disconnects it.
+            void kick(Player& player, uint32_t reason, const std::string& why);
             // The parcel of someone other than the player that a point (with some reach) is in, or null.
             const Parcels::Parcel* foreignParcel(const Player& player, const glm::vec3& point, float reach = 0.0f) const;
     };
