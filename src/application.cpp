@@ -394,6 +394,9 @@ namespace Tomulo {
     }
 
     void Application::cleanup() {
+        if (videoRecorder.isRecording() && renderer != nullptr) {
+            finishRecording();
+        }
         if (bagDirty) {
             saveBag();
             bagDirty = false;
@@ -962,7 +965,9 @@ namespace Tomulo {
                     rainObject->visible = rain > 0.01f && !roofed;
                 }
             }
+            updateRecording(frameSeconds);
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
+            collectRecordedFrames();
             camera->setPosition(cameraPosition);
 
             statsFrames++;
@@ -6718,7 +6723,15 @@ namespace Tomulo {
             if (button(0.0f, -0.18f, 0.8f, 0.11f, Tomulo::Audio::muted() ? "SOUND: OFF" : "SOUND: ON", 0.055f)) {
                 Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
             }
-            if (button(0.0f, -0.33f, 0.8f, 0.11f, "QUIT GAME", 0.055f)) {
+            if (videoRecorder.isRecording() ? button(0.0f, -0.33f, 0.8f, 0.11f, "STOP RECORDING " + recordingClock(), 0.05f)
+                                            : button(0.0f, -0.33f, 0.8f, 0.11f, "RECORD VIDEO", 0.055f)) {
+                if (videoRecorder.isRecording()) {
+                    stopRecording();
+                } else {
+                    startRecording();
+                }
+            }
+            if (button(0.0f, -0.48f, 0.8f, 0.11f, "QUIT GAME", 0.055f)) {
                 glfwSetWindowShouldClose(renderer->getWindow(), GLFW_TRUE);
             }
             label(0.0f, -0.72f, 0.03f, "ESC: BACK TO THE GAME", true);
@@ -7014,6 +7027,12 @@ namespace Tomulo {
             }
             rowY -= rowStep;
 
+            row("HUD IN VIDEO");
+            if (button(valueX, rowY, valueW, rowH, hudInVideo ? "ON" : "OFF", 0.045f)) {
+                hudInVideo = !hudInVideo;
+            }
+            rowY -= rowStep;
+
             if (button(0.0f, rowY - 0.03f, 0.4f, 0.1f, "BACK", 0.05f)) {
                 menuPage = 9;
             }
@@ -7053,6 +7072,7 @@ namespace Tomulo {
             else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
             else if (key == "fov") baseFov = static_cast<float>(value);
             else if (key == "showFps") showFps = value != 0.0;
+            else if (key == "hudInVideo") hudInVideo = value != 0.0;
             else if (key == "vsync") renderer->setVsync(value != 0.0);
             else if (key == "fullscreen") fullscreen = value != 0.0;
             else if (key == "resWidth") resWidth = static_cast<int>(value);
@@ -7072,6 +7092,7 @@ namespace Tomulo {
              << "shadowDistance " << renderer->getShadowDistance() << "\n"
              << "fov " << baseFov << "\n"
              << "showFps " << (showFps ? 1 : 0) << "\n"
+             << "hudInVideo " << (hudInVideo ? 1 : 0) << "\n"
              << "vsync " << (renderer->getVsync() ? 1 : 0) << "\n"
              << "fullscreen " << (renderer->getFullscreen() ? 1 : 0) << "\n"
              << "resWidth " << resWidth << "\n"
@@ -7620,6 +7641,10 @@ namespace Tomulo {
               << " L, stone " << std::lround(Tomulo::Terrain::unitsToLiters(carrying.units[Tomulo::Terrain::Rock])) << " L";
         if (!hudMessage.empty()) {
             title << " | " << hudMessage;
+        }
+        // The title isn't in the video, so it is where the recording shows its time.
+        if (videoRecorder.isRecording()) {
+            title << " | REC " << recordingClock() << (recordPaused ? " (paused)" : "");
         }
         glfwSetWindowTitle(renderer->getWindow(), title.str().c_str());
     }

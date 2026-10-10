@@ -63,6 +63,9 @@ namespace Tomulo {
     Renderer::~Renderer() {
         // Wait for the GPU to finish the frames in flight before destroying anything they use.
         vkDeviceWaitIdle(device->logical());
+        for (CaptureSlot& slot : captureSlots) {
+            destroyCaptureSlot(slot);
+        }
         delete synobjects;
         delete commandbuffers;
         delete assets;
@@ -263,6 +266,104 @@ namespace Tomulo {
     std::vector<std::pair<int, int>> Renderer::getSupportedResolutions() const {
         return window->getSupportedResolutions();
     }
+    bool Renderer::captureFormat(bool& bgra) const {
+        switch (swapchain->getSwapchainImageFormat()) {
+            case VK_FORMAT_B8G8R8A8_SRGB:
+            case VK_FORMAT_B8G8R8A8_UNORM:
+                bgra = true;
+                return true;
+            case VK_FORMAT_R8G8B8A8_SRGB:
+            case VK_FORMAT_R8G8B8A8_UNORM:
+                bgra = false;
+                return true;
+            default:
+                return false;
+        }
+    }
+    bool Renderer::setCapturing(bool on) {
+        if (on == capturing) {
+            return true;
+        }
+        if (on) {
+            bool bgra = false;
+            if (!captureFormat(bgra)) {
+                return false;
+            }
+            captureSlots.resize(MAX_FRAMES_IN_FLIGHT);
+            capturing = true;
+            return true;
+        }
+        // The copies on their way: wait for them and hand them out in the order they were drawn, oldest first (the slot
+        // about to be used next is the one submitted longest ago).
+        vkDeviceWaitIdle(device->logical());
+        for (uint32_t i = 0; i < captureSlots.size(); i++) {
+            collectCapture((currentFrame + i) % static_cast<uint32_t>(captureSlots.size()));
+        }
+        for (CaptureSlot& slot : captureSlots) {
+            destroyCaptureSlot(slot);
+        }
+        captureSlots.clear();
+        captureRequest = 0;
+        capturing = false;
+        return true;
+    }
+    bool Renderer::getCaptureFormat(uint32_t& width, uint32_t& height, bool& bgra) const {
+        width = sceneExtent.width;
+        height = sceneExtent.height;
+        return captureFormat(bgra);
+    }
+    bool Renderer::isCapturing() const {
+        return capturing;
+    }
+    void Renderer::requestCapture(uint32_t repeat) {
+        if (capturing) {
+            captureRequest += repeat;
+        }
+    }
+    bool Renderer::takeCapturedFrame(std::vector<uint8_t>& pixels, uint32_t& width, uint32_t& height, uint32_t& repeat, bool& bgra) {
+        if (capturedFrames.empty()) {
+            return false;
+        }
+        CapturedFrame& frame = capturedFrames.front();
+        if (pixels.capacity() > 0 && captureSpares.size() < 4) {
+            captureSpares.push_back(std::move(pixels));
+        }
+        pixels = std::move(frame.pixels);
+        width = frame.width;
+        height = frame.height;
+        repeat = frame.repeat;
+        captureFormat(bgra);
+        capturedFrames.pop_front();
+        return true;
+    }
+    void Renderer::collectCapture(uint32_t slotIndex) {
+        if (slotIndex >= captureSlots.size() || !captureSlots[slotIndex].pending) {
+            return;
+        }
+        CaptureSlot& slot = captureSlots[slotIndex];
+        CapturedFrame frame;
+        if (!captureSpares.empty()) {
+            frame.pixels = std::move(captureSpares.back());
+            captureSpares.pop_back();
+        }
+        frame.pixels.resize(static_cast<size_t>(slot.size));
+        std::memcpy(frame.pixels.data(), slot.mapped, frame.pixels.size());
+        frame.width = slot.extent.width;
+        frame.height = slot.extent.height;
+        frame.repeat = slot.repeat;
+        capturedFrames.push_back(std::move(frame));
+        slot.pending = false;
+    }
+    void Renderer::destroyCaptureSlot(CaptureSlot& slot) {
+        if (slot.buffer != nullptr) {
+            vkUnmapMemory(device->logical(), slot.buffer->getMemory());
+            delete slot.buffer;
+        }
+        slot = CaptureSlot();
+    }
+    void Renderer::setOverlaysHidden(bool hidden) {
+        overlaysHidden = hidden;
+    }
     GLFWwindow* Renderer::getWindow() {
         return window->get();
     }
@@ -283,6 +384,7 @@ namespace Tomulo {
     }
     void Renderer::drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene, float alpha) {
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
+        collectCapture(currentFrame);
         // Meshes replaced at runtime are freed once no submitted frame can use them anymore.
         assets->collectRetired(submittedFrames);
         uint32_t imageIndex;
@@ -315,7 +417,32 @@ namespace Tomulo {
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
         commandbuffers->reset(currentFrame);
-        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, shadowsEnabled);
+        VkBuffer captureBuffer = VK_NULL_HANDLE;
+        if (capturing && captureRequest > 0) {
+            // This slot's last copy was collected after its fence above, so its buffer is free (or the wrong size, after a
+            // resize: then it is made again).
+            CaptureSlot& slot = captureSlots[currentFrame];
+            const VkDeviceSize size = static_cast<VkDeviceSize>(sceneExtent.width) * sceneExtent.height * 4;
+            if (slot.buffer == nullptr || slot.size != size) {
+                destroyCaptureSlot(slot);
+                // Cached memory if there is such, so reading 8 MB a frame back is a plain memory copy rather than a crawl
+                // through uncached memory.
+                try {
+                    slot.buffer = new Tomulo::Buffer(device, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+                } catch (const std::runtime_error&) {
+                    slot.buffer = new Tomulo::Buffer(device, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                }
+                vkMapMemory(device->logical(), slot.buffer->getMemory(), 0, size, 0, &slot.mapped);
+                slot.size = size;
+            }
+            slot.pending = true;
+            slot.repeat = captureRequest;
+            slot.extent = sceneExtent;
+            captureRequest = 0;
+            captureBuffer = slot.buffer->getBuffer();
+        }
+        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, shadowsEnabled, !overlaysHidden, captureBuffer);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

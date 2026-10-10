@@ -29,6 +29,7 @@
 #include "Client/chickenview.hpp"
 #include "Client/waterlife.hpp"
 #include "Client/rig.hpp"
+#include "Client/videorecorder.hpp"
 #include "Wallet/wallet.hpp"
 #include "Game/parcels.hpp"
 
@@ -431,6 +432,33 @@ namespace Tomulo {
             // yet, so render distance waits here for createScene to apply it once it does.
             void loadOptions();
             void saveOptions();
+            // Video recording (the menu's RECORD VIDEO, Client/videorecorder.hpp), into recordings/ in the working directory.
+            // It pauses while the menu is open, so the menu never shows in the video. With hudInVideo off (the display
+            // options' HUD IN VIDEO) the HUD isn't drawn while recording, the held tool still is; opening a window that is
+            // part of the HUD (the inventory, the chat line...) pauses the recording then, and shows the HUD for it.
+            // applicationrecording.cpp.
+            Tomulo::VideoRecorder videoRecorder;
+            bool hudInVideo = false;
+            // Seconds recorded (pauses don't count), and how many of the video's frames have been asked of the renderer.
+            double recordSeconds = 0.0;
+            uint64_t recordFramesAsked = 0;
+            // Frames still left out after a pause: the frame a menu closes on still shows it.
+            int recordHoldFrames = 0;
+            bool recordPaused = false;
+            // A buffer passed back and forth between the renderer and the recorder (Renderer::takeCapturedFrame).
+            std::vector<uint8_t> recordPixels;
+            void startRecording();
+            // reason: why it stopped by itself, for the message (empty: the player stopped it).
+            void stopRecording(const std::string& reason = std::string());
+            // Quitting while recording: stops it and waits until the file is complete.
+            void finishRecording();
+            // Each frame before drawing: pauses, asks the renderer for this frame's picture when the video needs one, and
+            // tells when a stopped recording's file is finished.
+            void updateRecording(double frameSeconds);
+            // Each frame after drawing: hands the pictures the GPU has finished to the recorder.
+            void collectRecordedFrames();
+            // "1:05" for the window title and the menu.
+            std::string recordingClock() const;
             int pendingRenderDistanceChunks = -1;
             // The monitor's actual video modes (Renderer::getSupportedResolutions), cached the first time
             // the display options page asks for it: picking one of these is what makes a fullscreen

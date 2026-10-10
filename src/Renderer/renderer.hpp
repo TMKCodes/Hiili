@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <vector>
+#include <deque>
 #include <iostream>
 #include <cstring>
 
@@ -26,6 +27,7 @@
 #include "commandbuffer.hpp"
 #include "synobjects.hpp"
 #include "shadows.hpp"
+#include "buffer.hpp"
 
 
 namespace Tomulo {
@@ -80,6 +82,23 @@ namespace Tomulo {
             // The primary monitor's actual video modes (see Window::getSupportedResolutions): the options
             // menu's resolution presets, so picking one actually changes the picture in fullscreen.
             std::vector<std::pair<int, int>> getSupportedResolutions() const;
+            // Video recording (Client/videorecorder.hpp). While capturing, a frame asked for with requestCapture is copied
+            // from the scene image (the picture as drawn, at the render scale's size) into memory the CPU can read, and
+            // handed out by takeCapturedFrame when the GPU has finished it: a frame or two later, so the game never waits
+            // for the copy. Turning capturing off waits for the copies still on their way and hands them out too.
+            // False when the picture's format can't be recorded (it isn't 8-bit RGBA or BGRA).
+            bool setCapturing(bool on);
+            bool isCapturing() const;
+            // Copy this frame's picture, to last repeat frames of the video. Asked again before a frame was drawn (the swap
+            // chain was being rebuilt), the counts add up.
+            void requestCapture(uint32_t repeat);
+            // The oldest finished copy: pixels gets it (four bytes a pixel, top row first, B G R A when bgra, else R G B A),
+            // and the buffer passed in is kept for a later copy. False when there is none.
+            bool takeCapturedFrame(std::vector<uint8_t>& pixels, uint32_t& width, uint32_t& height, uint32_t& repeat, bool& bgra);
+            // The size and byte order captured frames have now; false when the picture can't be recorded.
+            bool getCaptureFormat(uint32_t& width, uint32_t& height, bool& bgra) const;
+            // While hidden, the HUD and the menus (GameObject::overlay) aren't drawn at all (a clean picture to record).
+            void setOverlaysHidden(bool hidden);
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;
@@ -118,6 +137,31 @@ namespace Tomulo {
             // original behaviour before the options menu could change this.
             bool vsyncEnabled = false;
             bool shadowsEnabled = true;
+            bool overlaysHidden = false;
+            // One readback buffer per frame in flight: pending while the GPU may still be copying into it.
+            struct CaptureSlot {
+                Tomulo::Buffer* buffer = nullptr;
+                void* mapped = nullptr;
+                VkDeviceSize size = 0;
+                bool pending = false;
+                uint32_t repeat = 0;
+                VkExtent2D extent{};
+            };
+            struct CapturedFrame {
+                std::vector<uint8_t> pixels;
+                uint32_t width = 0;
+                uint32_t height = 0;
+                uint32_t repeat = 0;
+            };
+            bool capturing = false;
+            uint32_t captureRequest = 0;
+            std::vector<CaptureSlot> captureSlots;
+            std::deque<CapturedFrame> capturedFrames;
+            std::vector<std::vector<uint8_t>> captureSpares;
+            // Copies the slot's finished frame out (its fence has been waited for) into capturedFrames.
+            void collectCapture(uint32_t slot);
+            void destroyCaptureSlot(CaptureSlot& slot);
+            bool captureFormat(bool& bgra) const;
 
             void createSurface();
             void createValidation();

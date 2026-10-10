@@ -18,7 +18,13 @@ namespace Tomulo {
         VkMemoryAllocateInfo allocInfo{};
         allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
         allocInfo.allocationSize = memRequirements.size;
-        allocInfo.memoryTypeIndex = device->findMemoryType(memRequirements.memoryTypeBits, properties);
+        try {
+            allocInfo.memoryTypeIndex = device->findMemoryType(memRequirements.memoryTypeBits, properties);
+        } catch (...) {
+            // No such memory here: the caller may try other properties, so don't leave the buffer behind.
+            vkDestroyBuffer(device->logical(), buffer, nullptr);
+            throw;
+        }
 
         if (vkAllocateMemory(device->logical(), &allocInfo, nullptr, &bufferMemory) != VK_SUCCESS) {
             throw std::runtime_error("Failed to allocate vertex buffer memory!");

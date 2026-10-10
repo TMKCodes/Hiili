@@ -4,6 +4,9 @@
 
 Network protocol 73: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, and snapshots carry what a player rides).
 
+### Video
+- Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video, and the HUD is left out unless Options, Display, HUD IN VIDEO is on. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).
+
 ### Food
 - Health no longer comes back by itself: eat to heal. Leaving the server and joining again does not heal you either.
 - Campfires: crafted from wood and stone (`_W_ / WWW / SSS`) and put down like a torch (an empty hand right click, X / Delete, or an axe or pickaxe swing, picks it back up); they give light. Select raw chicken, beef, duck, frog legs or fish on the hotbar and left click a campfire to put one piece on the fire: it turns over the flames and is cooked after 4 to 8 seconds, if you stay by the fire. E at a fire with your own piece on it takes it off before it's done. Everyone near sees it roasting.

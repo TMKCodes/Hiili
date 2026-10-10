@@ -142,6 +142,25 @@ into a hole you dug. Hold the right mouse button to look around, V switches betw
 item low on the right: a tool as a small model, anything else as a small block, swaying as you walk and swinging
 when you dig, chop or put something down) and Ctrl + mouse wheel zooms the third person camera.
 
+## Recording video
+
+Esc, RECORD VIDEO records what the game shows to `recordings/TerraForge-<date>_<time>.mp4` (in the working
+directory, so `build/recordings/`): H.264 at 60 frames per second, at the window's size (times the render scale).
+Esc, STOP RECORDING ends it; quitting the game ends it too, and the file is finished before the game closes. The
+window title shows `REC` and the time while it records. The recording pauses while the menu is open, so the menu is
+never in the video.
+
+The HUD is left out by default (Options, Display, HUD IN VIDEO turns it on): while recording without it the HUD is
+not drawn at all, your hands and tools still are. Opening a window that is part of the HUD (the inventory, crafting,
+the chat line...) pauses the recording and shows the HUD until it is closed.
+
+Recording needs [ffmpeg](https://ffmpeg.org/) (Windows: `winget install Gyan.FFmpeg`), found next to the game
+(`ffmpeg.exe` or `ffmpeg/bin/ffmpeg.exe`) or on the PATH. It encodes on the graphics card when it can (NVIDIA NVENC,
+AMD AMF, Intel Quick Sync, tried in that order the first time), else on the processor (x264). The game hands it the
+pictures from a thread of its own; if the encoder falls behind, frames are left out (the console says how many)
+rather than slowing the game down. When the game draws slower than 60 frames per second, frames repeat so the
+video still runs in real time. Changing the window size or the render scale while recording ends the recording.
+
 ## Hotbar and building
 
 There is no separate build mode: building is part of normal play. You always have a hotbar (shown
