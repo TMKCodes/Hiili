@@ -288,11 +288,14 @@ namespace Tomulo {
             addBox(vertices, indices, {0.057f * side, -0.165f, -0.004f}, {0.012f, 0.08f, 0.02f}, MetalUV);
         }
     }
-    void Primitives::bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool full) {
+    void Primitives::bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int contents, bool iron) {
         vertices.clear();
         indices.clear();
         // Twelve staves around, a little wider at the top, standing on a bottom; two metal bands; a handle that arches
-        // from the two ears over the middle.
+        // from the two ears over the middle. The iron one is the same shape in thin iron sheet (the panels a little wider,
+        // so the sides close), with a rolled rim at the top, a darker seam band near the bottom and a bare wire bail.
+        const glm::vec3 metal = metalTint(1);
+        const glm::vec2 sideUV = iron ? MetalUV : WoodUV;
         const float pi = 3.14159265f;
         const int staves = 12;
         const float bottom = -0.19f;
@@ -306,7 +309,11 @@ namespace Tomulo {
                 const float radius = part == 0 ? 0.085f : 0.095f;
                 const glm::vec3 center(std::cos(angle) * radius, (y0 + y1) * 0.5f, std::sin(angle) * radius);
                 const size_t first = vertices.size();
-                addBox(vertices, indices, center, {0.014f, y1 - y0, 0.047f}, WoodUV, nullptr, 0.1f, glm::vec3(i % 2 == 0 ? 1.0f : 0.86f));
+                if (iron) {
+                    addBox(vertices, indices, center, {0.008f, y1 - y0, 0.05f}, sideUV, nullptr, 0.1f, metal * (i % 2 == 0 ? 1.0f : 0.94f));
+                } else {
+                    addBox(vertices, indices, center, {0.014f, y1 - y0, 0.047f}, sideUV, nullptr, 0.1f, glm::vec3(i % 2 == 0 ? 1.0f : 0.86f));
+                }
                 // Turn the stave to face out.
                 const float c = std::cos(angle), s = std::sin(angle);
                 for (size_t v = first; v < vertices.size(); v++) {
@@ -317,14 +324,21 @@ namespace Tomulo {
                 }
             }
         }
-        addBox(vertices, indices, {0.0f, bottom + 0.008f, 0.0f}, {0.15f, 0.016f, 0.15f}, WoodUV, nullptr, 0.1f, glm::vec3(0.8f));
+        addBox(vertices, indices, {0.0f, bottom + 0.008f, 0.0f}, {0.15f, 0.016f, 0.15f}, sideUV, nullptr, 0.1f, iron ? metal * 0.75f : glm::vec3(0.8f));
         for (float y : {bottom + 0.035f, top - 0.03f}) {
-            const float radius = y < (bottom + top) * 0.5f ? 0.093f : 0.103f;
+            const bool low = y < (bottom + top) * 0.5f;
+            const float radius = low ? 0.093f : 0.103f;
             for (int i = 0; i < staves; i++) {
                 const float angle = 2.0f * pi * (static_cast<float>(i) + 0.5f) / static_cast<float>(staves);
-                const glm::vec3 center(std::cos(angle) * radius, y, std::sin(angle) * radius);
+                // The iron pail's rim is rolled over at the very top and stands out further; its low band is a dark seam.
+                const glm::vec3 center(std::cos(angle) * (iron && !low ? radius + 0.002f : radius), iron && !low ? top - 0.008f : y, std::sin(angle) * (iron && !low ? radius + 0.002f : radius));
                 const size_t first = vertices.size();
-                addBox(vertices, indices, center, {0.006f, 0.018f, 0.056f}, MetalUV);
+                if (iron) {
+                    addBox(vertices, indices, center, low ? glm::vec3(0.006f, 0.012f, 0.058f) : glm::vec3(0.012f, 0.016f, 0.058f), MetalUV, nullptr, 0.1f,
+                           low ? metal * 0.6f : metal * 1.12f);
+                } else {
+                    addBox(vertices, indices, center, {0.006f, 0.018f, 0.056f}, MetalUV);
+                }
                 const float c = std::cos(angle), s = std::sin(angle);
                 for (size_t v = first; v < vertices.size(); v++) {
                     glm::vec3 p = vertices[v].pos - center;
@@ -334,17 +348,29 @@ namespace Tomulo {
                 }
             }
         }
-        // Ears and the handle: up from each side, then across the top.
+        // Ears and the handle: up from each side, then across the top. The iron pail's ears are riveted on (a dark rivet
+        // on each), and its bail is bare wire with no wooden grip.
+        const glm::vec3 fitting = iron ? metal * 0.85f : glm::vec3(1.0f);
         for (float side : {-1.0f, 1.0f}) {
-            addBox(vertices, indices, {0.104f * side, top - 0.02f, 0.0f}, {0.012f, 0.03f, 0.02f}, MetalUV);
-            addBox(vertices, indices, {0.1f * side, top + 0.06f, 0.0f}, {0.008f, 0.13f, 0.008f}, MetalUV);
-            addBox(vertices, indices, {0.07f * side, top + 0.14f, 0.0f}, {0.06f, 0.008f, 0.008f}, MetalUV);
-            addBox(vertices, indices, {0.085f * side, top + 0.127f, 0.0f}, {0.012f, 0.03f, 0.008f}, MetalUV);
+            addBox(vertices, indices, {0.104f * side, top - 0.02f, 0.0f}, {0.012f, 0.03f, 0.02f}, MetalUV, nullptr, 0.1f, fitting);
+            addBox(vertices, indices, {0.1f * side, top + 0.06f, 0.0f}, {0.008f, 0.13f, 0.008f}, MetalUV, nullptr, 0.1f, fitting);
+            addBox(vertices, indices, {0.07f * side, top + 0.14f, 0.0f}, {0.06f, 0.008f, 0.008f}, MetalUV, nullptr, 0.1f, fitting);
+            addBox(vertices, indices, {0.085f * side, top + 0.127f, 0.0f}, {0.012f, 0.03f, 0.008f}, MetalUV, nullptr, 0.1f, fitting);
+            if (iron) {
+                addBox(vertices, indices, {0.111f * side, top - 0.02f, 0.0f}, {0.004f, 0.008f, 0.008f}, MetalUV, nullptr, 0.1f, metal * 0.45f);
+            }
         }
-        addBox(vertices, indices, {0.0f, top + 0.15f, 0.0f}, {0.09f, 0.022f, 0.022f}, WoodUV);
-        if (full) {
+        if (iron) {
+            addBox(vertices, indices, {0.0f, top + 0.145f, 0.0f}, {0.09f, 0.008f, 0.008f}, MetalUV, nullptr, 0.1f, fitting);
+        } else {
+            addBox(vertices, indices, {0.0f, top + 0.15f, 0.0f}, {0.09f, 0.022f, 0.022f}, WoodUV);
+        }
+        if (contents == 1) {
             // The water a little under the rim (the items texture's metal, tinted blue).
             addBox(vertices, indices, {0.0f, top - 0.035f, 0.0f}, {0.17f, 0.01f, 0.17f}, MetalUV, nullptr, 0.1f, glm::vec3(0.25f, 0.5f, 0.95f));
+        } else if (contents == 2) {
+            // Lava: red in (1.42, 1.5) makes shader.frag light it like a flame, so it glows.
+            addBox(vertices, indices, {0.0f, top - 0.035f, 0.0f}, {0.17f, 0.01f, 0.17f}, MetalUV, nullptr, 0.1f, glm::vec3(1.46f, 0.42f, 0.06f));
         }
     }
     void Primitives::drumstick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked) {
@@ -531,6 +557,16 @@ namespace Tomulo {
             addBox(vertices, indices, {shift, y, 0.0f}, {0.30f, 0.05f, 0.13f}, white, nullptr, spread, base);
             addBox(vertices, indices, {shift, y + 0.04f, 0.0f}, {0.24f, 0.03f, 0.09f}, white, nullptr, spread, top);
         }
+    }
+    void Primitives::flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // Red in (1.42, 1.5) marks the flame for shader.frag, as in the torch. Green and blue are the colour.
+        addBox(vertices, indices, {0.0f, -0.25f, 0.0f}, {1.0f, 0.5f, 1.0f}, white, nullptr, spread, glm::vec3(1.46f, 0.42f, 0.08f));
+        addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.7f, 0.4f, 0.7f}, white, nullptr, spread, glm::vec3(1.46f, 0.72f, 0.18f));
+        addBox(vertices, indices, {0.0f, 0.42f, 0.0f}, {0.35f, 0.25f, 0.35f}, white, nullptr, spread, glm::vec3(1.46f, 0.95f, 0.55f));
     }
     void Primitives::torch(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();

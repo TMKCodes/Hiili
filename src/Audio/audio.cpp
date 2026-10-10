@@ -222,7 +222,13 @@ namespace Tomulo {
                 {78.0f, 34.0f, 0.26f, 0.85f, 9.0f, 0.30f, 420.0f, 0.4f, 0.0f},
                 {0.0f, 0.0f, 0.12f, 0.45f, 22.0f, 1.0f, 1000.0f, 0.0f, 0.0f},
             };
+            // Steam: a bright rush of noise that dies away slowly, and a crackle of bubbles under it.
+            static const Layer hiss[] = {
+                {0.0f, 0.0f, 1.10f, 0.34f, 2.4f, 1.0f, 9500.0f, 0.0f, 0.0f, 2400.0f, 0.0f},
+                {0.0f, 0.0f, 0.70f, 0.20f, 3.5f, 1.0f, 4200.0f, 0.0f, 0.03f, 900.0f, 1.0f},
+            };
             switch (sfx) {
+                case Sfx::Hiss: count = 2; return hiss;
                 case Sfx::Cluck: count = 2; return cluck;
                 case Sfx::Squawk: count = 2; return squawk;
                 case Sfx::Moo: count = 2; return moo;

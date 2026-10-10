@@ -1166,8 +1166,8 @@ namespace Tomulo {
             bool droppedTorch = false;
             bool storeyKnown = false;
             bool stairsKnown = false;
-            // Item kinds in chest lines: files without "item-kinds" were written when MaterialCount was 11 (no snow or ice).
-            int kindShift = Tomulo::Terrain::MaterialCount - Tomulo::Terrain::MaterialCountBeforeSnow;
+            // Item kinds in chest lines: files without "item-kinds" were written when the materials ended at 11 (no snow or ice).
+            int kindShift = Tomulo::Terrain::MaterialItemEnd - Tomulo::Terrain::MaterialCountBeforeSnow;
             bool raised = false;
             std::vector<uint64_t> openDoors;
             while (std::getline(file, line)) {
@@ -1429,7 +1429,7 @@ namespace Tomulo {
                     target.chisels = inventory.chisels;
                     target.buckets = inventory.buckets;
                 } else if (keyword == "stash") {
-                    // Another material a player carries (sand, gravel, ores): stash <material id> <items units> <name>.
+                    // Another material a player carries (sand, gravel, ores, lava): stash <material id> <units> <name>.
                     int material = 0;
                     uint32_t units = 0;
                     in >> material >> units;
@@ -1464,7 +1464,7 @@ namespace Tomulo {
                 } else if (keyword == "item-kinds") {
                     int count = 0;
                     in >> count;
-                    kindShift = Tomulo::Terrain::MaterialCount - (in.fail() ? Tomulo::Terrain::MaterialCountBeforeSnow : count);
+                    kindShift = Tomulo::Terrain::MaterialItemEnd - (in.fail() ? Tomulo::Terrain::MaterialCountBeforeSnow : count);
                 } else if (keyword == "storey") {
                     storeyKnown = true;
                 } else if (keyword == "stair-rise") {
@@ -1628,10 +1628,10 @@ namespace Tomulo {
                     Tomulo::Terrain::Inventory one;
                     bool known = !in.fail() && uid != 0 && kind > 0 && kind < Tomulo::Terrain::ItemKindEnd;
                     const Tomulo::Terrain::ItemKind k = static_cast<Tomulo::Terrain::ItemKind>(kind);
-                    if (known && k < Tomulo::Terrain::MaterialCount) {
-                        one.units[k] = count;
-                    } else if (known && k < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) {
-                        one.woods[static_cast<size_t>(k - Tomulo::Terrain::MaterialCount)] = count;
+                    if (known && Tomulo::Terrain::isMaterialItem(k)) {
+                        one.units[Tomulo::Terrain::itemMaterial(k)] = count;
+                    } else if (known && k < Tomulo::Terrain::MaterialItemEnd + Tomulo::Terrain::WoodKinds) {
+                        one.woods[static_cast<size_t>(k - Tomulo::Terrain::MaterialItemEnd)] = count;
                     } else if (known && Tomulo::Terrain::isLoot(k)) {
                         one.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(k))] = count;
                     } else if (known && Tomulo::Terrain::isChisel(k)) {
@@ -1756,7 +1756,7 @@ namespace Tomulo {
                      << "# chest <uid> <item kind> <count>   (what a storage chest holds)\n"
                      << "# door <uid> 1   (an open door)\n"
                      << "# xp <attack> <mining> <woodcutting> <fishing> <cooking> <construction> <sailing> <player name>\n"
-                     << "item-kinds " << Tomulo::Terrain::MaterialCount << "\n"
+                     << "item-kinds " << Tomulo::Terrain::MaterialItemEnd << "\n"
                      << "storey " << StoreyHeight << "\n"
                      << "stair-rise " << StairRise << "\n"
                      << "next-uid " << nextUid << "\n";
@@ -1874,12 +1874,12 @@ namespace Tomulo {
                     const Tomulo::Terrain::Inventory& contents = entry.second;
                     for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
                         if (contents.units[static_cast<size_t>(m)] > 0) {
-                            file << "chest " << entry.first << " " << m << " " << contents.units[static_cast<size_t>(m)] << "\n";
+                            file << "chest " << entry.first << " " << Tomulo::Terrain::materialItem(static_cast<uint8_t>(m)) << " " << contents.units[static_cast<size_t>(m)] << "\n";
                         }
                     }
-                    for (int kind = Tomulo::Terrain::MaterialCount; kind < Tomulo::Terrain::ItemKindEnd; kind++) {
+                    for (int kind = Tomulo::Terrain::MaterialItemEnd; kind < Tomulo::Terrain::ItemKindEnd; kind++) {
                         const Tomulo::Terrain::ItemKind k = static_cast<Tomulo::Terrain::ItemKind>(kind);
-                        if (k == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(k)) {
+                        if (k == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(k) || Tomulo::Terrain::isMaterialItem(k)) {
                             continue;
                         }
                         const uint32_t count = contents.items(k);

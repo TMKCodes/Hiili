@@ -41,7 +41,9 @@ namespace Tomulo {
         Squeal,
         // A dolphin's whistle, and a whale's long song.
         Whistle,
-        WhaleSong
+        WhaleSong,
+        // Water boiling away on lava, or lava cooling in water: a burst of steam.
+        Hiss
     };
 
     // Playback for the game. start() opens a device; if there is none the calls do nothing

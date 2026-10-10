@@ -68,6 +68,15 @@ namespace Tomulo {
             // The nearest living boss within range of a point that is awake: its health (0 to 1) and what it does
             // (Net::BossState). False if there is none.
             bool nearestBoss(const glm::vec3& from, float range, float& health, uint8_t& state) const;
+            // The living animals standing in lava (the server burns them there, Chickens::Flock::burnInLava): where each is
+            // drawn, and how tall and wide it is, for its flames.
+            struct Burning {
+                uint32_t id = 0;
+                glm::vec3 position = glm::vec3(0.0f);
+                float height = 0.0f;
+                float radius = 0.0f;
+            };
+            std::vector<Burning> burning(const Tomulo::Terrain::Field& terrain) const;
         private:
             struct View {
                 glm::vec3 position = glm::vec3(0.0f);

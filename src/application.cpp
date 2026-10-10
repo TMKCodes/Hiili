@@ -37,8 +37,14 @@ namespace Tomulo {
     static const std::string ChiselModel = chiselModel(0);
     // A statue's own model: draws nothing (Building's statue asset).
     static const char* StatueBaseModel = "primitive:statue";
+    // The buckets (Primitives::bucket): wood or iron, empty, with water or with lava.
     static const char* BucketModel = "primitive:bucket";
-    static const char* FullBucketModel = "primitive:bucket_full";
+    static const char* IronBucketModel = "primitive:iron_bucket";
+    static const char* bucketModel(bool iron, int contents) {
+        static const char* names[2][3] = {{BucketModel, "primitive:bucket_full", "primitive:bucket_lava"},
+                                          {IronBucketModel, "primitive:iron_bucket_full", "primitive:iron_bucket_lava"}};
+        return names[iron ? 1 : 0][std::clamp(contents, 0, 2)];
+    }
     static const char* DrumstickModel = "primitive:drumstick";
     static const char* FeatherModel = "primitive:feather";
     static const char* SteakModel = "primitive:steak";
@@ -115,7 +121,7 @@ namespace Tomulo {
     }
     // The planks texture of a kind of wood (Terrain::woodItem(kind) as an item kind, or the number of the wood).
     static std::string woodTexture(Tomulo::Terrain::ItemKind kind) {
-        const int wood = kind >= Tomulo::Terrain::MaterialCount ? kind - Tomulo::Terrain::MaterialCount : kind;
+        const int wood = kind >= Tomulo::Terrain::MaterialItemEnd ? kind - Tomulo::Terrain::MaterialItemEnd : kind;
         return std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
     }
     // Chips from an axe: the piece's own wood when it has one, otherwise the old plank picture.
@@ -159,7 +165,7 @@ namespace Tomulo {
             return;
         }
         if (Tomulo::Terrain::isBucket(kind)) {
-            model = BucketModel;
+            model = bucketModel(Tomulo::Terrain::bucketIsIron(kind), 0);
             material = ItemsMaterial;
             return;
         }
@@ -231,7 +237,7 @@ namespace Tomulo {
             return;
         }
         model = "models/cube.obj";
-        material = kind >= Tomulo::Terrain::MaterialCount ? woodTexture(kind) : Tomulo::DigEffects::materialTexture(kind);
+        material = Tomulo::Terrain::isMaterialItem(kind) ? Tomulo::DigEffects::materialTexture(Tomulo::Terrain::itemMaterial(kind)) : woodTexture(kind);
     }
     // A model that fills the unit cube, so a slot draws it at the size of a block and not of a tool picture.
     static bool fillsSlot(const std::string& model) {
@@ -277,6 +283,16 @@ namespace Tomulo {
         }
     }
 
+    // What the bucket in the hand holds (Primitives::bucket's contents): lava (only an iron bucket holds it), else water,
+    // else nothing.
+    static int heldBucketContents(const Tomulo::Terrain::Inventory& carrying) {
+        const bool iron = Tomulo::Terrain::bestBucketTier(carrying) >= Tomulo::Terrain::TierIron;
+        return iron && carrying.units[Tomulo::Terrain::Lava] > 0 ? 2 : carrying.units[Tomulo::Terrain::Water] > 0 ? 1 : 0;
+    }
+    // The bucket in the hand: the best one we have (it is the one that works, as the best pickaxe is), holding what we carry.
+    static const char* heldBucketModel(const Tomulo::Terrain::Inventory& carrying) {
+        return bucketModel(Tomulo::Terrain::bestBucketTier(carrying) >= Tomulo::Terrain::TierIron, heldBucketContents(carrying));
+    }
     // The terrain tool an item works with (shovel for anything else).
     static Tomulo::Terrain::Tool terrainTool(const Tomulo::Items::Item& item) {
         return item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::Tool::Pickaxe
@@ -285,6 +301,8 @@ namespace Tomulo {
     static Tomulo::Sfx digSound(uint8_t material) {
         if (material == Tomulo::Terrain::Clay) return Tomulo::Sfx::DigClay;
         if (material == Tomulo::Terrain::Snow) return Tomulo::Sfx::DigSoil;
+        // Lava is scooped like thick water.
+        if (material == Tomulo::Terrain::Lava) return Tomulo::Sfx::DigWater;
         if (material == Tomulo::Terrain::Rock || material >= Tomulo::Terrain::Gravel) return Tomulo::Sfx::DigRock;
         if (material == Tomulo::Terrain::Water) return Tomulo::Sfx::DigWater;
         return Tomulo::Sfx::DigSoil;
@@ -580,7 +598,7 @@ namespace Tomulo {
             return assets->createModel(name, vertices, indices);
         }
         if (name == HudQuadModel || name == HandModel || name == ShovelModel
-            || name == BucketModel || name == FullBucketModel || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel
+            || name.rfind(BucketModel, 0) == 0 || name.rfind(IronBucketModel, 0) == 0 || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel
             || name == StatueBaseModel) {
             // Generated meshes are cached by name, so this builds each one once.
             if (name == HudQuadModel) {
@@ -602,7 +620,10 @@ namespace Tomulo {
             } else if (name == LeatherModel) {
                 Tomulo::Primitives::leather(vertices, indices);
             } else {
-                Tomulo::Primitives::bucket(vertices, indices, name == FullBucketModel);
+                const auto endsWith = [&](const std::string& suffix) {
+                    return name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+                };
+                Tomulo::Primitives::bucket(vertices, indices, endsWith("_lava") ? 2 : endsWith("_full") ? 1 : 0, name.rfind(IronBucketModel, 0) == 0);
             }
             return assets->createModel(name, vertices, indices);
         }
@@ -814,7 +835,7 @@ namespace Tomulo {
         }
         std::cout << "). Left click: place / use, right click: pick up (hand), the axe chops a wooden piece (four hits if someone else placed it), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation. Left Ctrl: crouch, Shift while moving: sprint." << std::endl;
         std::cout << "Crafting table (E), one kind of wood: WWW planks, W/W beams, WW/WW crate, W/W/W pillar, a full grid walls, a stair of steps, W W over W W fence, WW three high a door, WWW over W W a shelf, W over WWW a stool. Oak and pine make different pieces." << std::endl;
-        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water. Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
+        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water (an iron bucket also scoops lava). Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
         while(!renderer->shouldClose()) {
@@ -1290,6 +1311,14 @@ namespace Tomulo {
                     } else if (event.vitals.event == 7) {
                         showMessage("You were killed! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
+                    } else if (event.vitals.event == 10) {
+                        showMessage("You are burning in lava: get out!", 2.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.8f, 0.7f);
+                        shakeAge = 0.0;
+                        shakeStrength = 1.0f;
+                    } else if (event.vitals.event == 11) {
+                        showMessage("You burned to death in lava! You respawn at the middle of the world (0, 0)", 5.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 3) {
                         showMessage("Ouch! A hard landing", 2.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.8f);
@@ -1312,6 +1341,10 @@ namespace Tomulo {
             return;
         }
         chickenView->update(net->getChickens(), static_cast<float>(frameSeconds));
+        // Animals in lava burn (the server takes their health): flames lick up them as up a burning player.
+        for (const Tomulo::ChickenView::Burning& animal : chickenView->burning(terrain)) {
+            digEffects->flames(animal.id, animal.position, animal.height, 1.0f, static_cast<float>(std::min(frameSeconds, 0.1)), animal.radius + 0.06f);
+        }
         chickenView->updateRidden(riddenThisFrame, static_cast<float>(frameSeconds));
         riddenThisFrame.clear();
         for (const glm::vec3& spot : chickenView->takeDeaths()) {
@@ -1660,6 +1693,21 @@ namespace Tomulo {
             }
             const float riding = rig.ride;
             const Tomulo::World::Mount mounted = Tomulo::World::mountOf(mount);
+            // On fire: standing in lava (the test the server burns by, Terrain::Field::lavaAt; not on horseback or a seat),
+            // flames lick up the body and it lights the ground round it like a torch. They die down for a second after it
+            // steps out. In first person they stay below the eyes, so we see our legs burn without being blinded.
+            {
+                const bool inLava = mount == 0 && rig.sit < 0.5f && rig.lie < 0.5f && terrain.lavaAt(root->transform.position);
+                rig.burn = inLava ? std::min(1.0f, rig.burn + dt * 6.0f) : std::max(0.0f, rig.burn - dt);
+                const bool firstPerson = own && cameraMode == CameraMode::FirstPerson;
+                if (rig.burn > 0.0f) {
+                    digEffects->flames(entry.first, position, firstPerson ? 1.0f : 1.75f, rig.burn, dt);
+                }
+                if (rig.parts[1] != nullptr) {
+                    rig.parts[1]->lightRadius = rig.burn > 0.0f ? 7.0f * rig.burn : 0.0f;
+                    rig.parts[1]->lightColor = glm::vec3(1.0f, 0.5f, 0.16f);
+                }
+            }
             // On a seat: the body sits or lies as the server put it, facing the way the seat faces (not where we look).
             {
                 uint8_t pose = 0;
@@ -2039,7 +2087,9 @@ namespace Tomulo {
                 if (known && otherHandValid && swimming01 < 0.5f) {
                     // (A bow says how far it is drawn where a sword says its metal.)
                     const int bowStep = held != heldKinds.end() ? std::min((held->second >> 4) & 7, BowDrawSteps) : 0;
-                    const std::string model = bucket ? BucketModel : chisel ? ChiselModel : rod ? FishingRodModel
+                    // (A bucket says it is iron in bit 4 and what it holds in bits 5 and 6.)
+                    const int bucketBits = held != heldKinds.end() ? held->second >> 4 : 0;
+                    const std::string model = bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? FishingRodModel
                                               : bow ? BowModelPrefix + std::to_string(bowStep)
                                               : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(swordMetal) : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
@@ -2891,6 +2941,8 @@ namespace Tomulo {
         // A stack of material selected on the hotbar is put down with the right button (G dumps a pile).
         const uint8_t placingMat = placingMaterial();
         const bool placing = placingMat != 0;
+        // The bucket in hand pours what it holds with the right button (lava, else water).
+        const uint8_t pourMat = digging && item.kind == Tomulo::Items::Kind::Bucket ? bucketContents() : 0;
         Tomulo::GameObject* marker = aimMarker();
         marker->visible = false;
         if (placing && hasHit && hit.terrain) {
@@ -2902,9 +2954,9 @@ namespace Tomulo {
         } else if (digging && hasHit && hit.terrain) {
             Tomulo::Terrain::Tool tool = terrainTool(item);
             bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
-            const int pickaxeTier = tool == Tomulo::Terrain::Tool::Pickaxe ? Tomulo::Terrain::bestPickaxeTier(carried()) : Tomulo::Terrain::TierWood;
+            const int tier = Tomulo::Terrain::toolTier(tool, carried());
             bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Bucket && Tomulo::Terrain::hasBucket(carried())
-                                     : Tomulo::Terrain::toolWorks(tool, pickaxeTier, terrain.materialAt(hit.point, hit.normal))) && carried().roomAny() > 0;
+                                     : Tomulo::Terrain::toolWorks(tool, tier, terrain.materialAt(hit.point, hit.normal))) && carried().roomAny() > 0;
             showAimMarker(hit.point, inReach && works, inReach);
         } else if (hasHit && (item.kind == Tomulo::Items::Kind::Hand || item.kind == Tomulo::Items::Kind::Axe) && !torchStack && asset == nullptr) {
             // The empty hand and the axe show where they aim too (green within reach).
@@ -2960,13 +3012,13 @@ namespace Tomulo {
         }
         // With a stack selected the left button puts a small mound down, the right button dumps a pile.
         double stillX = 0.0, stillY = 0.0;
-        bool dumpHeld = placing && cameraController->lookHeldStill(stillX, stillY);
+        bool dumpHeld = (placing || pourMat != 0) && cameraController->lookHeldStill(stillX, stillY);
         if (!digging && !placing) {
             toolQueued = false;
             toolQueuedPut = false;
         } else if (leftPressed) {
             toolQueued = true;
-        } else if (placing && rightClicked) {
+        } else if ((placing || pourMat != 0) && rightClicked) {
             toolQueuedPut = true;
             rightClicked = false;
         }
@@ -2999,9 +3051,14 @@ namespace Tomulo {
                 useHit.normal = glm::vec3(0.0f, 1.0f, 0.0f);
                 useHasHit = ground > -1000.0f;
             }
+            // The bucket pours (a bucketful, as a stack's left click puts a small mound) where a stack would dump a pile.
+            const bool pour = pourMat != 0 && action == Net::TerrainRequestMessage::Dump;
+            if (pour) {
+                action = Net::TerrainRequestMessage::Place;
+            }
             if (useHasHit) {
                 if (useHit.terrain) {
-                    useTerrainTool(useHit, action);
+                    useTerrainTool(useHit, action, pour ? pourMat : 0);
                 } else {
                     showMessage(wantDig ? "Aim at the ground to dig" : "Aim at the ground to put it down");
                 }
@@ -3305,7 +3362,7 @@ namespace Tomulo {
             case Tomulo::Items::Kind::Shovel: model = ShovelModel; break;
             case Tomulo::Items::Kind::Pickaxe: model = PickaxeModel; break;
             case Tomulo::Items::Kind::Axe: model = AxeModel; break;
-            case Tomulo::Items::Kind::Bucket: model = BucketModel; break;
+            case Tomulo::Items::Kind::Bucket: model = bucketModel(item.id == "iron_bucket", 0); break;
             case Tomulo::Items::Kind::Chisel: model = ChiselModel; break;
             default: model = HandModel; break;
         }
@@ -3468,12 +3525,21 @@ namespace Tomulo {
         return "terraforge-inventory-" + player + ".txt";
     }
 
+    uint8_t Application::bucketContents() const {
+        const Tomulo::Terrain::Inventory bag = carried();
+        const bool iron = Tomulo::Terrain::bestBucketTier(bag) >= Tomulo::Terrain::TierIron;
+        if (bag.units[Tomulo::Terrain::Lava] > 0 && (iron || bag.units[Tomulo::Terrain::Water] == 0)) {
+            return Tomulo::Terrain::Lava;
+        }
+        return bag.units[Tomulo::Terrain::Water] > 0 ? static_cast<uint8_t>(Tomulo::Terrain::Water) : static_cast<uint8_t>(0);
+    }
+
     uint8_t Application::placingMaterial() const {
         const size_t at = hotbar.getSelectedIndex();
         if (inventoryOpen || at >= barCells.size() || barCells[at].type != 2 || barCells[at].count == 0) {
             return 0;
         }
-        return barCells[at].material;
+        return Tomulo::Terrain::itemMaterial(barCells[at].material);
     }
 
     // ---- Sculpting ----
@@ -3491,6 +3557,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
                 case Tomulo::Terrain::Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
                 case Tomulo::Terrain::Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
+                case Tomulo::Terrain::Lava: return glm::vec3(1.0f, 0.42f, 0.06f);
             }
             return glm::vec3(0.8f);
         }
@@ -3523,7 +3590,11 @@ namespace Tomulo {
                     // The face's corner: on the far side of the cell for a positive normal.
                     const glm::vec3 base = glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * s
                         + glm::max(face.normal, glm::vec3(0.0f)) * s;
-                    const glm::vec3 tint = color * face.shade;
+                    glm::vec3 tint = color * face.shade;
+                    if (material == Tomulo::Terrain::Lava) {
+                        // Red in (1.42, 1.5) makes shader.frag light it like a flame: lava glows in a sculpture too.
+                        tint.r = 1.46f;
+                    }
                     const uint32_t first = static_cast<uint32_t>(vertices.size());
                     vertices.push_back({base, tint, white, face.normal});
                     vertices.push_back({base + face.u * s, tint, white, face.normal});
@@ -4405,7 +4476,7 @@ namespace Tomulo {
             file << " " << hotbar.slot(i).id;
         }
         file << "\n";
-        file << "kinds " << Tomulo::Terrain::MaterialCount << "\n";
+        file << "kinds " << Tomulo::Terrain::MaterialItemEnd << "\n";
         for (size_t i = 0; i < barCells.size(); i++) {
             if (barCells[i].type >= 2) {
                 file << "bar " << i << " " << static_cast<int>(barCells[i].type) << " " << static_cast<int>(barCells[i].material) << " " << barCells[i].count << "\n";
@@ -4436,13 +4507,13 @@ namespace Tomulo {
         bagHadGear = false;
         std::ifstream file(bagFile(config.playerName));
         std::string word;
-        // Item kinds count on from MaterialCount: a file without "kinds" is from before snow and ice.
-        int kindShift = Tomulo::Terrain::MaterialCount - Tomulo::Terrain::MaterialCountBeforeSnow;
+        // Item kinds count on from MaterialItemEnd: a file without "kinds" is from before snow and ice.
+        int kindShift = Tomulo::Terrain::MaterialItemEnd - Tomulo::Terrain::MaterialCountBeforeSnow;
         while (file >> word) {
             if (word == "kinds") {
                 int count = 0;
                 file >> count;
-                kindShift = Tomulo::Terrain::MaterialCount - count;
+                kindShift = Tomulo::Terrain::MaterialItemEnd - count;
             } else if (word == "hotbar") {
                 std::vector<std::string> ids;
                 std::string rest;
@@ -4477,7 +4548,7 @@ namespace Tomulo {
                 cell.type = static_cast<uint8_t>(type);
                 cell.tool = tool == "-" ? std::string() : tool;
                 cell.material = static_cast<Tomulo::Terrain::ItemKind>(material);
-                if (type == 3 && (material < Tomulo::Terrain::MaterialCount || material >= Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds)) {
+                if (type == 3 && (material < Tomulo::Terrain::MaterialItemEnd || material >= Tomulo::Terrain::MaterialItemEnd + Tomulo::Terrain::WoodKinds)) {
                     // Saved before there were kinds of wood: it was oak.
                     cell.material = Tomulo::Terrain::woodItem(0);
                 }
@@ -4500,7 +4571,7 @@ namespace Tomulo {
                     type = 0;
                 }
                 const bool valid = file && type >= 1 && type <= 8 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
-                    && (type != 2 || (material > 0 && material < Tomulo::Terrain::MaterialCount)) && count > 0 && count <= Tomulo::Terrain::StackSize;
+                    && (type != 2 || (material > 0 && material < Tomulo::Terrain::ItemKindEnd && Tomulo::Terrain::isMaterialItem(static_cast<Tomulo::Terrain::ItemKind>(material)))) && count > 0 && count <= Tomulo::Terrain::StackSize;
                 if (valid && (type == 5 || type == 6)) {
                     bagHadGear = true;
                 }
@@ -4602,7 +4673,7 @@ namespace Tomulo {
         barCells.resize(hotbar.size());
         std::vector<Tomulo::Terrain::ItemKind> kinds;
         for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
+            kinds.push_back(Tomulo::Terrain::materialItem(static_cast<uint8_t>(m)));
         }
         for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
             kinds.push_back(Tomulo::Terrain::woodItem(wood));
@@ -4637,8 +4708,8 @@ namespace Tomulo {
                 : Tomulo::Terrain::isWoodPiece(kind) ? 7
                 : kind == Tomulo::Terrain::TableItem ? 6
                 : Tomulo::Terrain::isTool(kind) ? 5
-                : kind >= Tomulo::Terrain::lootItem(0) ? 4
-                : kind >= Tomulo::Terrain::MaterialCount ? 3 : 2;
+                : Tomulo::Terrain::isMaterialItem(kind) ? 2
+                : kind >= Tomulo::Terrain::lootItem(0) ? 4 : 3;
             const uint32_t limit = kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(kind) ? 1u : StackSize;
             const uint32_t wanted = carrying.items(kind);
             auto matches = [&](const BagCell& c) { return c.type == type && c.material == kind; };
@@ -4702,10 +4773,11 @@ namespace Tomulo {
             return item != nullptr ? upperCase(item->displayName) : std::string();
         }
         if (cell.type == 2) {
-            std::string name = upperCase(Tomulo::Terrain::carriedName(cell.material));
+            const uint8_t material = Tomulo::Terrain::itemMaterial(cell.material);
+            std::string name = upperCase(Tomulo::Terrain::carriedName(material));
             // A part used item counts as one in the slot; the exact amount is on the last stack of the material.
             const Tomulo::Terrain::Inventory carrying = carried();
-            const float exact = static_cast<float>(carrying.units[cell.material]) / static_cast<float>(Tomulo::Terrain::itemUnits(cell.material));
+            const float exact = static_cast<float>(carrying.units[material]) / static_cast<float>(Tomulo::Terrain::itemUnits(material));
             const float partial = static_cast<float>(carrying.items(cell.material)) - exact;
             const BagCell* last = nullptr;
             for (const BagCell& c : bagCells) {
@@ -4738,7 +4810,7 @@ namespace Tomulo {
             auto found = list.find(cell.material - Tomulo::Terrain::StatueItemBase);
             return found != list.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
         }
-        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(cell.material - Tomulo::Terrain::MaterialCount)) + " WOOD" : std::string();
+        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(cell.material - Tomulo::Terrain::MaterialItemEnd)) + " WOOD" : std::string();
     }
 
     std::string Application::hotbarName(size_t slot) const {
@@ -4808,7 +4880,7 @@ namespace Tomulo {
     // Every kind of item in the order the bag lists them, and the kind of bag cell each is (see BagCell::type).
     static std::vector<Tomulo::Terrain::ItemKind> storageKinds() {
         std::vector<Tomulo::Terrain::ItemKind> kinds;
-        for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
+        for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) kinds.push_back(Tomulo::Terrain::materialItem(static_cast<uint8_t>(m)));
         for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodItem(wood));
         for (int loot = 0; loot < Tomulo::Terrain::LootKinds; loot++) kinds.push_back(Tomulo::Terrain::lootItem(loot));
         for (int tool = 0; tool < Tomulo::Terrain::ToolKinds; tool++) kinds.push_back(Tomulo::Terrain::toolItem(tool));
@@ -4829,8 +4901,8 @@ namespace Tomulo {
             : Tomulo::Terrain::isWoodPiece(kind) ? 7
             : kind == Tomulo::Terrain::TableItem ? 6
             : Tomulo::Terrain::isTool(kind) ? 5
-            : kind >= Tomulo::Terrain::lootItem(0) ? 4
-            : kind >= Tomulo::Terrain::MaterialCount ? 3 : 2;
+            : Tomulo::Terrain::isMaterialItem(kind) ? 2
+            : kind >= Tomulo::Terrain::lootItem(0) ? 4 : 3;
     }
 
     void Application::updateInventory() {
@@ -5216,7 +5288,7 @@ namespace Tomulo {
                 destroyKind = target->material;
                 destroyCount = target->count;
                 destroyUntil = now + 3.0;
-                const std::string what = target->type == 2 ? upperCase(Tomulo::Terrain::carriedName(target->material)) + " " + std::to_string(target->count)
+                const std::string what = target->type == 2 ? upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(target->material))) + " " + std::to_string(target->count)
                                                            : cellName(*target) + (target->count > 1 ? " x" + std::to_string(target->count) : std::string());
                 destroyNote("Destroy " + what + " for good? Press Delete (or X) again");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -5236,7 +5308,7 @@ namespace Tomulo {
                 const BagCell& cell = chestCells[static_cast<size_t>(hoverChest)];
                 if (cell.type == 2) {
                     std::ostringstream text;
-                    text << upperCase(Tomulo::Terrain::carriedName(cell.material)) << " " << cell.count;
+                    text << upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(cell.material))) << " " << cell.count;
                     tooltipText = text.str();
                 } else {
                     tooltipText = cellName(cell);
@@ -5288,7 +5360,7 @@ namespace Tomulo {
                             lower = 0.0f;
                         }
                     } else {
-                        material = cell.type == 3 ? woodTexture(cell.material) : Tomulo::DigEffects::materialTexture(cell.material);
+                        material = cell.type == 3 ? woodTexture(cell.material) : Tomulo::DigEffects::materialTexture(Tomulo::Terrain::itemMaterial(cell.material));
                     }
                     if (icon->modelName != model) {
                         icon->modelName = model;
@@ -5352,7 +5424,7 @@ namespace Tomulo {
             put(slot.frameId, spots[i], -0.002f, slotSize, slotSize);
             if (Tomulo::GameObject* frame = scene->findById(slot.frameId)) {
                 // The hovered slot, and the stacks of the material that is put down (right click, G), are marked.
-                const bool marked = static_cast<int>(i) == hoverBag || (cell.type == 2 && cell.material == selectedMaterial);
+                const bool marked = static_cast<int>(i) == hoverBag || (cell.type == 2 && Tomulo::Terrain::itemMaterial(cell.material) == selectedMaterial);
                 frame->material = renderer->getAssets()->loadMaterial(marked ? HudSelectedMaterial : HudSlotMaterial);
             }
             drawCell(cell, slot.iconId, slot.digitIds, spots[i], 0.0f);
@@ -5430,7 +5502,7 @@ namespace Tomulo {
 
 
     // ---- Trading ----
-    // Kinds in a trade: the materials 1 to 10, the kinds of wood, then the shovel, pickaxe and axe. Loot and the crafting table are not traded.
+    // Kinds in a trade: the materials (lava last), the kinds of wood, then the shovel, pickaxe and axe. Loot and the crafting table are not traded.
     static const size_t TradeKinds = Net::MaxTradeKinds;
     // One more column after the kinds: the sculptures (each its own item kind), counted together.
     static const size_t TradeColumns = TradeKinds + 1;
@@ -5441,9 +5513,14 @@ namespace Tomulo {
         if (column == static_cast<int>(TradeKinds)) {
             return SculptureColumn;
         }
-        const int goods = Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds;
+        // The materials (lava last of them), the woods, then the first tools.
+        const int materials = Tomulo::Terrain::MaterialCount - 1;
+        if (column < materials) {
+            return Tomulo::Terrain::materialItem(static_cast<uint8_t>(column + 1));
+        }
+        const int goods = materials + Tomulo::Terrain::WoodKinds;
         if (column < goods) {
-            return static_cast<Tomulo::Terrain::ItemKind>(column + 1);
+            return Tomulo::Terrain::woodItem(column - materials);
         }
         return Tomulo::Terrain::toolItem(column - goods);
     }
@@ -5455,7 +5532,8 @@ namespace Tomulo {
         if (Tomulo::Terrain::isTool(kind)) {
             return upperCase(Tomulo::Crafting::kindName(kind));
         }
-        return kind >= Tomulo::Terrain::MaterialCount ? upperCase(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialCount)) + " WOOD" : upperCase(Tomulo::Terrain::carriedName(kind));
+        return Tomulo::Terrain::isMaterialItem(kind) ? upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(kind)))
+                                                     : upperCase(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialItemEnd)) + " WOOD";
     }
 
     void Application::createTrade() {
@@ -6312,7 +6390,7 @@ namespace Tomulo {
         {
             std::vector<Tomulo::Terrain::ItemKind> kinds;
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-                kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
+                kinds.push_back(Tomulo::Terrain::materialItem(static_cast<uint8_t>(m)));
             }
             for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
                 kinds.push_back(Tomulo::Terrain::woodItem(wood));
@@ -7459,7 +7537,7 @@ namespace Tomulo {
                         hudSlots[i].iconScale = fillsSlot(model) ? glm::vec3(0.6f) : glm::vec3(0.62f / 0.36f);
                     } else if (stack.type >= 2) {
                         model = "models/cube.obj";
-                        material = stack.type == 3 ? woodTexture(stack.material) : Tomulo::DigEffects::materialTexture(stack.material);
+                        material = stack.type == 3 ? woodTexture(stack.material) : Tomulo::DigEffects::materialTexture(Tomulo::Terrain::itemMaterial(stack.material));
                         hudSlots[i].iconScale = glm::vec3(0.6f);
                     } else {
                         itemVisual(hotbar.slot(i), model, material, hudSlots[i].iconScale);
@@ -7517,7 +7595,7 @@ namespace Tomulo {
                 }
                 // The material of the selected stack is what right click and G put down.
                 if (selected && stack.type == 2) {
-                    selectedMaterial = stack.material;
+                    selectedMaterial = Tomulo::Terrain::itemMaterial(stack.material);
                 }
             }
         }
@@ -7637,17 +7715,24 @@ namespace Tomulo {
         return camera->getPosition();
     }
 
-    bool Application::useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t requestAction) {
+    bool Application::useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t requestAction, uint8_t pour) {
         const Tomulo::Items::Item& item = heldItem();
-        const uint8_t placingMat = placingMaterial();
+        const uint8_t placingMat = pour != 0 ? pour : placingMaterial();
         const bool digRequest = requestAction == Net::TerrainRequestMessage::Dig;
         if (!hit.terrain || (digRequest ? !Tomulo::Items::digs(item) : placingMat == 0)) {
             return false;
         }
-        // Putting down is not done with a tool; the server wants the tool that fits the material (the bucket for water).
-        Tomulo::Terrain::Tool tool = digRequest ? terrainTool(item) : placingMat == Tomulo::Terrain::Water ? Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::Tool::Shovel;
+        // Putting down is not done with a tool; the server wants the tool that fits the material (the bucket for water
+        // and lava).
+        const bool liquid = placingMat == Tomulo::Terrain::Water || placingMat == Tomulo::Terrain::Lava;
+        Tomulo::Terrain::Tool tool = digRequest ? terrainTool(item) : liquid ? Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::Tool::Shovel;
         if (tool == Tomulo::Terrain::Tool::Bucket && !Tomulo::Terrain::hasBucket(carried())) {
             showMessage("You have no bucket");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            return false;
+        }
+        if (!digRequest && placingMat == Tomulo::Terrain::Lava && Tomulo::Terrain::bestBucketTier(carried()) < Tomulo::Terrain::TierIron) {
+            showMessage("Lava can only be poured from an iron bucket");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return false;
         }
@@ -7660,12 +7745,30 @@ namespace Tomulo {
             swingAge = 0.0;
             return false;
         }
+        // Lava poured onto water sinks: it goes down on the bottom under the point aimed at (where it cools into stone, in
+        // a lake, or boils poured water away). The server looks for the ground only a little way along the aim, so the
+        // request names the bottom.
+        Tomulo::Building::RayHit target = hit;
+        if (!digRequest && placingMat == Tomulo::Terrain::Lava && hit.water) {
+            const float bottom = terrain.groundHeight(hit.point.x, hit.point.z, hit.point.y);
+            if (bottom < -1000.0f || glm::distance(reachOrigin(), glm::vec3(hit.point.x, bottom, hit.point.z)) > Tomulo::Terrain::Reach) {
+                showMessage("Too deep here: pour the lava where the water is shallower");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                return false;
+            }
+            target.point = glm::vec3(hit.point.x, bottom, hit.point.z);
+            target.normal = terrain.normal(target.point + glm::vec3(0.0f, 0.05f, 0.0f));
+            if (!(glm::length(target.normal) > 0.5f)) {
+                target.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            }
+        }
         Tomulo::Terrain::Inventory carrying = carried();
         Tomulo::Terrain::Edit edit;
         uint8_t action = requestAction;
         uint8_t material = 0;
         if (action == Net::TerrainRequestMessage::Dig) {
-            uint32_t capacityLeft = tool == Tomulo::Terrain::Tool::Bucket ? carrying.roomFor(Tomulo::Terrain::Water) : carrying.roomAny();
+            uint32_t capacityLeft = tool == Tomulo::Terrain::Tool::Bucket
+                ? std::max(carrying.roomFor(Tomulo::Terrain::Water), carrying.roomFor(Tomulo::Terrain::LavaItem)) : carrying.roomAny();
             if (capacityLeft == 0 || !terrain.dig(tool, hit.point, hit.normal, carrying, edit)) {
                 // A dull knock: the bag is full or the tool can't work this material.
                 shakeAge = 0.0;
@@ -7678,8 +7781,10 @@ namespace Tomulo {
                                 + " L): put some down with a stack on the hotbar (left or right click)");
                 } else if (tool == Tomulo::Terrain::Tool::Shovel && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Rock) {
                     showMessage("Rock is too hard for the shovel: use the pickaxe (7)");
+                } else if (tool == Tomulo::Terrain::Tool::Bucket && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Lava) {
+                    showMessage("Lava would melt this bucket: scoop it with an iron one");
                 } else if (tool == Tomulo::Terrain::Tool::Bucket) {
-                    showMessage("No water here to scoop: aim at a lake or a pool");
+                    showMessage("No water here to scoop: aim at a lake, a pool or (with an iron bucket) lava");
                 } else {
                     showMessage("Nothing to dig here");
                 }
@@ -7695,7 +7800,7 @@ namespace Tomulo {
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.32f);
                 return false;
             }
-            if (!terrain.place(material, dump ? Tomulo::Terrain::dumpRadius(dumpTenths) : Tomulo::Terrain::PlaceRadius, hit.point, hit.normal, available, edit)) {
+            if (!terrain.place(material, dump ? Tomulo::Terrain::dumpRadius(dumpTenths) : Tomulo::Terrain::PlaceRadius, target.point, target.normal, available, edit)) {
                 showMessage("No room to put it here");
                 Tomulo::Audio::play(Tomulo::Sfx::Dull, hit.point, 0.45f);
                 return false;
@@ -7705,13 +7810,13 @@ namespace Tomulo {
         terrainView->markWater(terrain, edit.water);
         // Shown right away; the server's answer replaces it (applyTerrainEdit) or takes it back.
         PendingTerrainEdit pending;
-        pending.requestId = net->sendTerrain(action, tool, material, hit.point, hit.normal, dumpTenths);
+        pending.requestId = net->sendTerrain(action, tool, material, target.point, target.normal, dumpTenths);
         pending.action = action;
         pending.tool = tool;
         pending.material = material;
         pending.dumpTenths = dumpTenths;
-        pending.point = hit.point;
-        pending.normal = hit.normal;
+        pending.point = target.point;
+        pending.normal = target.normal;
         pending.edit = edit;
         pending.sentAt = glfwGetTime();
         pendingTerrain.push_back(pending);
@@ -7729,6 +7834,9 @@ namespace Tomulo {
                 pitch = 0.86f;
             } else if (!dig && material == Tomulo::Terrain::Water) {
                 sfx = Tomulo::Sfx::DigWater;
+            } else if (!dig && material == Tomulo::Terrain::Lava) {
+                sfx = Tomulo::Sfx::DigWater;
+                pitch = 0.7f;
             }
             Tomulo::Audio::play(sfx, hit.point, volume, pitch);
         }
@@ -7782,6 +7890,50 @@ namespace Tomulo {
         const Net::TerrainEditMessage& message = event.terrain;
         bool ours = message.requestId != 0 && message.playerId == net->getPlayerId();
         undoPendingTerrain();
+        // Steam where water meets lava: lava turning to stone (in a lake, or cooled by ground water), and below, water boiling
+        // away on it. A few puffs and a hiss, near us.
+        if (digEffects != nullptr) {
+            const glm::vec3 eye = camera->getPosition();
+            int puffs = 0;
+            for (const Tomulo::Terrain::VoxelChange& change : message.changes) {
+                if (puffs >= 3 || change.material != Tomulo::Terrain::Rock || change.fill == 0) {
+                    continue;
+                }
+                const bool cooled = terrain.at(change.index).material == Tomulo::Terrain::Lava
+                                    || (message.material == Tomulo::Terrain::Lava && terrain.underLake(change.index));
+                int x, y, z;
+                Tomulo::Terrain::Field::coords(change.index, x, y, z);
+                const glm::vec3 spot = Tomulo::Terrain::Field::voxelCenter(x, y, z) + glm::vec3(0.0f, 0.25f, 0.0f);
+                if (cooled && glm::distance(spot, eye) < 40.0f) {
+                    digEffects->steam(spot, 5);
+                    if (puffs == 0) {
+                        Tomulo::Audio::play(Tomulo::Sfx::Hiss, spot, 0.8f, 0.85f);
+                    }
+                    puffs++;
+                }
+            }
+            for (size_t i = 0; i < message.water.size() && puffs < 3; i++) {
+                const Tomulo::Terrain::WaterChange& change = message.water[i];
+                const int x = static_cast<int>(change.column % Tomulo::Terrain::SizeX);
+                const int z = static_cast<int>(change.column / Tomulo::Terrain::SizeX);
+                if (change.depth >= terrain.waterDepth(x, z) || !terrain.lavaTouches(x, z)) {
+                    continue;
+                }
+                const glm::vec3 spot(Tomulo::Terrain::OriginX + (static_cast<float>(x) + 0.5f) * Tomulo::Terrain::VoxelSize,
+                                     terrain.columnSupport(x, z) + 0.05f,
+                                     Tomulo::Terrain::OriginZ + (static_cast<float>(z) + 0.5f) * Tomulo::Terrain::VoxelSize);
+                if (glm::distance(spot, eye) < 40.0f) {
+                    digEffects->steam(spot, 3);
+                    // (A hiss now and then while it boils, not one per step.)
+                    const double now = glfwGetTime();
+                    if (now - lastHiss > 0.6) {
+                        lastHiss = now;
+                        Tomulo::Audio::play(Tomulo::Sfx::Hiss, spot, 0.65f, 1.0f);
+                    }
+                    puffs++;
+                }
+            }
+        }
         terrain.apply(message.changes);
         if (message.kind == static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow) && digEffects != nullptr && !message.water.empty()) {
             // Running water throws up a few drops where a good lump of it arrives, near us.
@@ -8055,7 +8207,7 @@ namespace Tomulo {
         glm::vec3 itemCenter = hand;
         auto rotation = [](float degrees, const glm::vec3& axis) { return glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axis)); };
         if (tool) {
-            model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
+            model = bucket ? heldBucketModel(carried())
                   : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
                   : kind == Tomulo::Items::Kind::Shovel ? ShovelModel
                   : kind == Tomulo::Items::Kind::Pickaxe ? pickaxeModel(Tomulo::Terrain::bestPickaxeTier(carried()))
@@ -9177,8 +9329,15 @@ namespace Tomulo {
         // Others see what we hold.
         // (A sword says its metal in the high bits: Items::Kind in the low four, metal + 1 above.)
         // (A bow says how far it is drawn there, in steps.)
+        // (A bucket says it is iron in bit 4 and what it holds, Primitives::bucket's contents, in bits 5 and 6.)
         const int bowStep = item.kind == Tomulo::Items::Kind::Bow ? static_cast<int>(std::lround(bowDraw() * BowDrawSteps)) : 0;
-        const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0) | (bowStep << 4);
+        int bucketBits = 0;
+        if (item.kind == Tomulo::Items::Kind::Bucket) {
+            const Tomulo::Terrain::Inventory bag = carried();
+            bucketBits = (Tomulo::Terrain::bestBucketTier(bag) >= Tomulo::Terrain::TierIron ? 1 : 0) | (heldBucketContents(bag) << 1);
+        }
+        const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0) | (bowStep << 4)
+                             | (bucketBits << 4);
         if (net != nullptr && sentHeldKind != heldCode) {
             sentHeldKind = heldCode;
             net->sendHeld(static_cast<uint8_t>(heldCode));
@@ -9199,7 +9358,7 @@ namespace Tomulo {
             const bool chisel = item.kind == Tomulo::Items::Kind::Chisel;
             const bool rod = item.kind == Tomulo::Items::Kind::FishingRod;
             const bool bow = item.kind == Tomulo::Items::Kind::Bow;
-            std::string model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
+            std::string model = bucket ? heldBucketModel(carried())
                               : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? FishingRodModel : bow ? BowModelPrefix + std::to_string(bowStep)
                               : item.kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel

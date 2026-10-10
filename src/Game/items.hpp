@@ -29,8 +29,9 @@ namespace Tomulo {
             // when someone else placed it, one when you did. An item, so it can be traded. Tiers above wood (stone,
             // copper, iron, gold) are made at a crafting table and chop faster.
             Axe,
-            // Bucket: left button scoops water (a lake or poured water), a right click pours it, G pours a lot. Made
-            // at a crafting table; an iron bucket is for lava, once there is lava to scoop.
+            // Bucket: left button scoops water (a lake or poured water), a right click pours what it holds (lava first,
+            // else water; hold the right button still to keep pouring). Made at a crafting table; only an iron bucket
+            // scoops (and pours) lava.
             Bucket,
             // Chisel: on the block over a sculpting table (Game/sculpt.hpp) the left button adds the material picked for putting
             // down from the bag, X (or Delete) carves; Shift makes the brush bigger. Made at a crafting table, like the pickaxe

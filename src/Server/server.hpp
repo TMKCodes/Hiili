@@ -162,6 +162,8 @@ namespace Tomulo {
                 // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
                 float breath = 1.0f;
                 float health = 1.0f;
+                // Standing in lava (Terrain::Field::lavaAt) the last vitals update: the player is told when it starts.
+                bool burning = false;
                 // What the client was last told (0 to 255).
                 int sentBreath = 255;
                 int sentHealth = 255;
@@ -284,7 +286,7 @@ namespace Tomulo {
                 uint32_t b = 0;
                 // false until b accepted the invitation from a.
                 bool open = false;
-                // Offered items per kind (Terrain::Material, MaterialCount for wood), for a and for b.
+                // Offered items per kind (Terrain::Material, MaterialItemEnd for wood), for a and for b.
                 std::map<Terrain::ItemKind, uint32_t> offer[2];
                 bool confirmed[2] = {false, false};
             };

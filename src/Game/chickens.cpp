@@ -284,13 +284,16 @@ namespace Tomulo {
             if (chicken.species == Net::Species::Duck) {
                 return swimmable(x, z, height);
             }
+            bool can = false;
             if (chicken.species == Net::Species::Frog) {
-                return frogSpot(x, z, chicken.position.y, height);
+                can = frogSpot(x, z, chicken.position.y, height);
+            } else if (chicken.species == Net::Species::Crocodile) {
+                can = crocodileSpot(x, z, chicken.position.y, height);
+            } else {
+                can = standable(x, z, chicken.position.y, height);
             }
-            if (chicken.species == Net::Species::Crocodile) {
-                return crocodileSpot(x, z, chicken.position.y, height);
-            }
-            return standable(x, z, chicken.position.y, height);
+            // An animal keeps off lava. (One already in it may cross more of it to get out: burnInLava.)
+            return can && (!terrain.lavaAt(glm::vec3(x, height, z)) || terrain.lavaAt(chicken.position));
         }
 
         bool Flock::crocodileSpot(float x, float z, float fromY, float& height) const {
@@ -646,7 +649,7 @@ namespace Tomulo {
                     chicken.deadTime -= deltaTime;
                 } else if (chicken.species == Net::Species::Krikkenkakkelkookel) {
                     stepBoss(chicken, deltaTime, players, rams);
-                } else {
+                } else if (!burnInLava(chicken, deltaTime)) {
                     step(chicken, deltaTime, players, rams);
                 }
                 // A duck rides on the water as the lake rises and falls (a dead one floats too), and the sea animals keep their
@@ -705,6 +708,47 @@ namespace Tomulo {
                     return;
                 }
             }
+        }
+
+        bool Flock::burnInLava(Chicken& chicken, float deltaTime) {
+            if (seaAnimal(chicken.species) || !terrain.lavaAt(chicken.position)) {
+                return false;
+            }
+            chicken.health -= Net::maxHealth(chicken.species) * Tomulo::Terrain::LavaBurnPerSecond * deltaTime;
+            if (chicken.health <= 0.0f) {
+                chicken.dead = true;
+                chicken.burned = true;
+                chicken.walking = false;
+                chicken.panic = 0.0f;
+                chicken.rage = 0.0f;
+                chicken.deadTime = CorpseSeconds;
+                return true;
+            }
+            // Out the nearest way: the ways round it (the way it faces first), each looked along a little further, until one
+            // reaches ground that is not lava. If none does, it runs on the way it faces.
+            const glm::vec2 here(chicken.position.x, chicken.position.z);
+            const float facing = glm::radians(chicken.yaw);
+            glm::vec2 way(std::cos(facing), -std::sin(facing));
+            bool found = false;
+            for (float reach : {0.7f, 1.5f, 2.5f}) {
+                for (int i = 0; i < 8 && !found; i++) {
+                    const float angle = facing + static_cast<float>((i + 1) / 2) * (i % 2 == 0 ? 0.785f : -0.785f);
+                    const glm::vec2 dir(std::cos(angle), -std::sin(angle));
+                    const glm::vec2 to = here + dir * reach;
+                    const float ground = terrain.groundHeight(to.x, to.y, chicken.position.y + 1.0f);
+                    if (ground > -1000.0f && std::fabs(ground - chicken.position.y) < 1.0f && !terrain.lavaAt(glm::vec3(to.x, ground, to.y))) {
+                        way = dir;
+                        found = true;
+                    }
+                }
+                if (found) {
+                    break;
+                }
+            }
+            chicken.walking = false;
+            chicken.rest = uniform(0.5f, 1.5f);
+            move(chicken, way, RunSpeed * deltaTime);
+            return true;
         }
 
         bool Flock::hit(Chicken& chicken, float damage, const Target& by, bool arrow) {
@@ -825,6 +869,20 @@ namespace Tomulo {
             } else {
                 dropped.pieces[0] = 1;
                 dropped.pieces[1] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
+            }
+            if (chicken.burned) {
+                // Burned to death in lava: the meat is cooked, the feathers and the wool are gone (bone and hide stay).
+                auto cook = [&](int raw, int cooked) {
+                    dropped.pieces[static_cast<size_t>(cooked)] += dropped.pieces[static_cast<size_t>(raw)];
+                    dropped.pieces[static_cast<size_t>(raw)] = 0;
+                };
+                cook(0, Tomulo::Terrain::CookedChickenLoot);
+                cook(2, Tomulo::Terrain::CookedBeefLoot);
+                cook(Tomulo::Terrain::RawDuckLoot, Tomulo::Terrain::CookedDuckLoot);
+                cook(Tomulo::Terrain::FrogLegsLoot, Tomulo::Terrain::CookedFrogLegsLoot);
+                cook(Tomulo::Terrain::RawMeatLoot, Tomulo::Terrain::CookedMeatLoot);
+                dropped.pieces[1] = 0;
+                dropped.pieces[Tomulo::Terrain::WoolLoot] = 0;
             }
             // The next update removes it.
             chicken.deadTime = 0.0f;

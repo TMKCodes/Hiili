@@ -391,6 +391,19 @@ void main() {
             float flick = 0.84 + 0.16 * sin(ubo.water.x * 13.0 + fragWorld.y * 9.0);
             emission = vec3(1.15, 0.52, 0.10) * flick * (fragOverlay > 0.5 ? 0.22 : 1.0);
         }
+        // Lava (ground with u below 0, see Terrain::buildChunkMesh): plates of dark crust drifting slowly over a melt that
+        // glows by itself, brightest in the cracks between them. It blends out over the edge of a pool.
+        float lava = fragTexCoord.y > 2048.0 ? clamp(-fragTexCoord.x, 0.0, 1.0) : 0.0;
+        if (lava > 0.0) {
+            float t = ubo.water.x;
+            vec2 p = fragWorld.xz + vec2(fragWorld.y * 0.7, -fragWorld.y * 0.4);
+            float churn = noise2(p * 1.1 + vec2(t * 0.06, t * 0.04)) * 0.65 + noise2(p * 2.9 - vec2(t * 0.09, -t * 0.07)) * 0.35;
+            float crust = smoothstep(0.5, 0.7, churn);
+            vec3 melt = mix(vec3(0.95, 0.18, 0.02), vec3(1.25, 0.72, 0.18), smoothstep(0.25, 0.5, churn) * (1.0 - crust));
+            float pulse = 0.88 + 0.12 * sin(t * 1.7 + churn * 9.0);
+            albedo.rgb *= mix(1.0, 0.35, crust);
+            emission += melt * (1.0 - 0.85 * crust) * pulse * 1.5 * lava;
+        }
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
         color = mix(albedo.rgb * lighting + emission, fogColor, smoothstep(fogStart, fogEnd, fragDistance));

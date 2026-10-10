@@ -584,6 +584,21 @@ namespace Tomulo {
         return best;
     }
 
+    std::vector<ChickenView::Burning> ChickenView::burning(const Tomulo::Terrain::Field& terrain) const {
+        std::vector<Burning> found;
+        for (const auto& entry : chickens) {
+            const View& view = entry.second;
+            if (view.state == Net::ChickenState::Dead || view.species == Net::Species::Krikkenkakkelkookel || Tomulo::Chickens::seaAnimal(view.species)) {
+                continue;
+            }
+            // Where the server has it (the drawn spot trails it a little).
+            if (terrain.lavaAt(view.target)) {
+                found.push_back({entry.first, view.position, Tomulo::Chickens::bodyHeight(view.species), Tomulo::Chickens::bodyRadius(view.species)});
+            }
+        }
+        return found;
+    }
+
     uint32_t ChickenView::deadNear(const glm::vec3& position) const {
         uint32_t best = 0;
         float bestDistance = Net::LootReach;

@@ -1355,7 +1355,8 @@ namespace {
         Terrain::Edit edit;
         const char* verb = "dug";
         if (request.action == Net::TerrainRequestMessage::Dig) {
-            uint32_t capacityLeft = tool == Terrain::Tool::Bucket ? player.inventory.roomFor(Terrain::Water) : player.inventory.roomAny();
+            uint32_t capacityLeft = tool == Terrain::Tool::Bucket
+                ? std::max(player.inventory.roomFor(Terrain::Water), player.inventory.roomFor(Terrain::LavaItem)) : player.inventory.roomAny();
             if (capacityLeft == 0) {
                 reject(player, request.requestId, Building::Result::InventoryFull);
                 return;
@@ -1368,9 +1369,14 @@ namespace {
             // Either tool puts down any carried material: the player chooses which.
             uint8_t material = request.material;
             bool dump = request.action == Net::TerrainRequestMessage::Dump;
-            // Water is poured with the bucket, and the bucket pours only water.
-            if (material == Terrain::Air || material >= Terrain::MaterialCount || (material == Terrain::Water) != (tool == Terrain::Tool::Bucket)) {
+            // Water and lava are poured with the bucket, and the bucket pours only those. Lava wants an iron one.
+            const bool liquid = material == Terrain::Water || material == Terrain::Lava;
+            if (material == Terrain::Air || material >= Terrain::MaterialCount || liquid != (tool == Terrain::Tool::Bucket)) {
                 reject(player, request.requestId, Building::Result::WrongTool);
+                return;
+            }
+            if (material == Terrain::Lava && Terrain::bestBucketTier(player.inventory) < Terrain::TierIron) {
+                reject(player, request.requestId, Building::Result::NeedTool);
                 return;
             }
             uint32_t available = player.inventory.units[material];
@@ -1592,7 +1598,15 @@ namespace {
         if (underwater && player.breath <= 0.0f) {
             player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
         }
-        uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : 0;
+        // Lava burns whoever stands in it (not someone up on a horse or in a boat over it).
+        const bool burning = !player.riding && player.seat == 0 && terrain.lavaAt(feet);
+        const bool startedBurning = burning && !player.burning;
+        player.burning = burning;
+        if (burning) {
+            player.health = std::max(0.0f, player.health - deltaTime * Terrain::LavaBurnPerSecond);
+        }
+        const bool burned = burning && player.health <= 0.0f;
+        uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : startedBurning ? 10 : 0;
         if (player.health <= 0.0f) {
             // Dead: back at the middle of the world (0, 0), with what the player carries. A boat stays on the water, a horse
             // where it is.
@@ -1610,7 +1624,8 @@ namespace {
             player.breath = 1.0f;
             player.health = 1.0f;
             player.fallSpeed = 0.0f;
-            event = struck ? 7 : crushed ? 5 : fell ? 2 : 1;
+            player.burning = false;
+            event = struck ? 7 : crushed ? 5 : fell ? 2 : burned ? 11 : 1;
             if (struck) {
                 for (auto& killer : players) {
                     if (!player.hitByAnimal && killer.second.name == player.hitBy && killer.first != player.id && killer.second.kills < 65535) {
@@ -1624,7 +1639,7 @@ namespace {
                 player.kills = 0;
                 sendKills(player);
             }
-            std::cout << "[server] " << player.name << (struck ? (" was killed by " + player.hitBy + " and respawns at (") : crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
+            std::cout << "[server] " << player.name << (struck ? (" was killed by " + player.hitBy + " and respawns at (") : crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : burned ? " burned to death in lava and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
         }
         const int breathByte = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
         const int healthByte = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
@@ -2270,17 +2285,18 @@ namespace {
             unitsTaken = items;
             return true;
         }
-        if (kind >= Terrain::MaterialCount + Terrain::WoodKinds) return false;
-        if (kind >= Terrain::MaterialCount) {
-            uint32_t& pieces = inventory.woods[static_cast<size_t>(kind - Terrain::MaterialCount)];
-            if (pieces < items) return false;
-            pieces -= items;
-            unitsTaken = items;
+        if (Terrain::isMaterialItem(kind)) {
+            const uint8_t material = Terrain::itemMaterial(kind);
+            if (items > inventory.items(kind)) return false;
+            unitsTaken = std::min<uint32_t>(items * Terrain::itemUnits(material), inventory.units[material]);
+            inventory.units[material] -= unitsTaken;
             return true;
         }
-        if (items > inventory.items(kind)) return false;
-        unitsTaken = std::min<uint32_t>(items * Terrain::itemUnits(kind), inventory.units[kind]);
-        inventory.units[kind] -= unitsTaken;
+        if (kind < Terrain::MaterialItemEnd || kind >= Terrain::MaterialItemEnd + Terrain::WoodKinds) return false;
+        uint32_t& pieces = inventory.woods[static_cast<size_t>(kind - Terrain::MaterialItemEnd)];
+        if (pieces < items) return false;
+        pieces -= items;
+        unitsTaken = items;
         return true;
     }
     static bool giveUnits(Terrain::Inventory& inventory, Terrain::ItemKind kind, uint32_t units) {
@@ -2295,10 +2311,10 @@ namespace {
             inventory.buckets[static_cast<size_t>(kind - Terrain::BucketItemBase)] += units;
         } else if (Terrain::isTool(kind)) {
             inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))] += units;
-        } else if (kind >= Terrain::MaterialCount && kind < Terrain::MaterialCount + Terrain::WoodKinds) {
-            inventory.woods[static_cast<size_t>(kind - Terrain::MaterialCount)] += units;
-        } else if (kind < Terrain::MaterialCount) {
-            inventory.units[kind] += units;
+        } else if (kind >= Terrain::MaterialItemEnd && kind < Terrain::MaterialItemEnd + Terrain::WoodKinds) {
+            inventory.woods[static_cast<size_t>(kind - Terrain::MaterialItemEnd)] += units;
+        } else if (Terrain::isMaterialItem(kind)) {
+            inventory.units[Terrain::itemMaterial(kind)] += units;
         } else {
             return false;
         }
@@ -2960,7 +2976,7 @@ namespace {
             Sculpt::carve(block, box, changes, gained);
             // What is carved goes back to the bag; if it does not fit, nothing is carved.
             for (int m = 0; m < Terrain::MaterialCount; m++) {
-                if (gained[static_cast<size_t>(m)] > 0 && player.inventory.roomFor(static_cast<uint8_t>(m)) < gained[static_cast<size_t>(m)]) {
+                if (gained[static_cast<size_t>(m)] > 0 && player.inventory.roomFor(Terrain::materialItem(static_cast<uint8_t>(m))) < gained[static_cast<size_t>(m)]) {
                     reject(player, 0, Building::Result::InventoryFull);
                     return;
                 }
@@ -4540,6 +4556,50 @@ namespace {
         rememberPosition(player, true);
     }
 
+    // An item /give can hand out, by the name Crafting::kindName gives it ("iron pickaxe", "oak wood", "lava"; a material
+    // also by Terrain::materialName, so "rock" is stone), ignoring case, spaces, underscores and dashes, or by its item
+    // kind number. Sculptures are not given (each is one of a kind). Without an exact match, close holds the names that
+    // contain what was typed.
+    static bool giveableKind(const std::string& typed, Terrain::ItemKind& kind, std::vector<std::string>& close) {
+        auto squash = [](const std::string& name) {
+            std::string out;
+            for (char c : name) {
+                if (c != ' ' && c != '_' && c != '-') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return out;
+        };
+        const std::string wanted = squash(typed);
+        if (wanted.empty()) {
+            return false;
+        }
+        auto giveable = [](Terrain::ItemKind k) { return k != 0 && Crafting::validKind(k) && !Terrain::isStatueItem(k); };
+        if (std::all_of(wanted.begin(), wanted.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; })) {
+            const long number = std::strtol(wanted.c_str(), nullptr, 10);
+            if (number > 0 && number < Terrain::ItemKindEnd && giveable(static_cast<Terrain::ItemKind>(number))) {
+                kind = static_cast<Terrain::ItemKind>(number);
+                return true;
+            }
+            return false;
+        }
+        for (int k = 1; k < Terrain::ItemKindEnd; k++) {
+            const Terrain::ItemKind candidate = static_cast<Terrain::ItemKind>(k);
+            if (!giveable(candidate)) {
+                continue;
+            }
+            const std::string name = Crafting::kindName(candidate);
+            const std::string squashed = squash(name);
+            const bool material = Terrain::isMaterialItem(candidate);
+            if (squashed == wanted || (material && squash(Terrain::materialName(Terrain::itemMaterial(candidate))) == wanted)) {
+                kind = candidate;
+                return true;
+            }
+            if (squashed.find(wanted) != std::string::npos) {
+                close.push_back(name);
+            }
+        }
+        return false;
+    }
+
     void Server::handleCommand(Player& player, const std::string& text) {
         std::istringstream in(text.substr(1));
         std::string command;
@@ -4563,6 +4623,8 @@ namespace {
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
             tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
+            tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
+            tellPlayer(player, "/give <part of a name> lists the items it matches");
             return;
         }
 
@@ -4616,6 +4678,70 @@ namespace {
             out << std::fixed << std::setprecision(1) << "Teleported to x " << to.x << ", y " << to.y << ", z " << to.z;
             std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
             tellPlayer(player, out.str());
+            return;
+        }
+        if (command == "give") {
+            // /give <item name, any words> [count]: the last word is the count when it is a number and there is a name before it.
+            uint32_t count = 1;
+            std::vector<std::string> words = args;
+            if (words.size() >= 2) {
+                const std::string& last = words.back();
+                char* end = nullptr;
+                const unsigned long value = std::strtoul(last.c_str(), &end, 10);
+                if (!last.empty() && end == last.c_str() + last.size()) {
+                    if (value < 1 || value > Terrain::CarryCapacity) {
+                        tellPlayer(player, "The count must be 1 to " + std::to_string(Terrain::CarryCapacity));
+                        return;
+                    }
+                    count = static_cast<uint32_t>(value);
+                    words.pop_back();
+                }
+            }
+            std::string name;
+            for (const std::string& word : words) {
+                name += (name.empty() ? "" : " ") + word;
+            }
+            if (name.empty()) {
+                tellPlayer(player, "Usage: /give <item> [count], e.g. /give iron pickaxe or /give lava 20");
+                return;
+            }
+            Terrain::ItemKind kind = 0;
+            std::vector<std::string> close;
+            if (!giveableKind(name, kind, close)) {
+                if (close.empty()) {
+                    tellPlayer(player, "No item called \"" + name + "\"");
+                } else {
+                    std::string list;
+                    for (size_t i = 0; i < close.size() && i < 6; i++) {
+                        list += (i == 0 ? "" : ", ") + close[i];
+                    }
+                    tellPlayer(player, "Did you mean: " + list + (close.size() > 6 ? ", ... (" + std::to_string(close.size()) + " in all)" : std::string()));
+                }
+                return;
+            }
+            uint32_t given = 0;
+            if (kind == Terrain::TableItem) {
+                // There is only ever the one crafting table.
+                if (player.inventory.table > 0) {
+                    tellPlayer(player, "You already have a crafting table");
+                    return;
+                }
+                if (player.inventory.freeSlots() > 0) {
+                    player.inventory.table = 1;
+                    given = 1;
+                }
+            } else {
+                given = Storage::conjure(player.inventory, Terrain::InventorySlots, kind, count);
+            }
+            const std::string what = Crafting::kindName(kind);
+            if (given == 0) {
+                tellPlayer(player, "No room in your bag for " + what);
+                return;
+            }
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+            std::cout << "[server] admin " << player.name << " gave themselves " << given << " " << what << std::endl;
+            tellPlayer(player, "Gave you " + std::to_string(given) + " " + what + (given < count ? " (the bag is full)" : ""));
             return;
         }
         if (command == "unicorn") {

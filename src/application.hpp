@@ -313,8 +313,12 @@ namespace Tomulo {
                 float lie = 0.0f;
                 // 0 on foot to 1 on horseback (World::ride): the rider sits astride high up, the legs down the flanks.
                 float ride = 0.0f;
+                // On fire (standing in lava): 1 while in it, dying down for a second after stepping out.
+                float burn = 0.0f;
             };
             std::unordered_map<uint32_t, PlayerRig> rigs;
+            // When steam last hissed (water boiling on lava keeps sending edits: one hiss a moment is enough).
+            double lastHiss = 0.0;
             // The horses and unicorns ridden this frame, under their riders as updateRigs drew them (ChickenView::updateRidden).
             std::vector<Tomulo::ChickenView::Ridden> riddenThisFrame;
             // What we rode in the last snapshot we told about (World::packMount), for the message on getting on.
@@ -665,6 +669,9 @@ namespace Tomulo {
             void layStarterBar();
             // The material of the stack selected on the hotbar (what right click and G put down), 0 if the slot is not one.
             uint8_t placingMaterial() const;
+            // What a right click with the bucket in hand pours: lava when we carry some (it needs an iron bucket; useTerrainTool
+            // says so), else water, 0 when the bucket is empty.
+            uint8_t bucketContents() const;
             // What the selected slot places as an object: a placeable item, or a stack of torches, crates or pillars. Null for none.
             const Tomulo::Building::Asset* placeableAsset(const Tomulo::Items::Item& item) const;
             // The item the selected slot acts as: a tool stack or the crafting table on the hotbar, otherwise the slot's tool.
@@ -824,8 +831,9 @@ namespace Tomulo {
             Tomulo::Terrain::Inventory carried() const;
             // Digs (primary) or places (secondary) terrain with the selected shovel or pickaxe at a
             // ray hit. Returns true if something changed.
-            // action: Net::TerrainRequestMessage::Dig, Place or Dump.
-            bool useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t action);
+            // action: Net::TerrainRequestMessage::Dig, Place or Dump. pour: a material the bucket in hand pours (bucketContents)
+            // instead of the stack selected on the hotbar.
+            bool useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t action, uint8_t pour = 0);
             // Where reach is measured from: our player's eyes, or the camera without a player.
             glm::vec3 reachOrigin();
             // Building::raycast, but with a digging tool the surface of water is hit too (to scoop and to pour).

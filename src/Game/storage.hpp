@@ -35,5 +35,9 @@ namespace Tomulo {
         // there and fit (a material's part used item goes along when everything of it moves). Nothing is created or lost:
         // what leaves `from` arrives in `to`. moved: the items that moved.
         Outcome move(Tomulo::Terrain::Inventory& from, Tomulo::Terrain::Inventory& to, uint32_t toSlots, Tomulo::Terrain::ItemKind kind, uint32_t items, uint32_t* moved = nullptr);
+        // Items of a kind made out of nothing (an admin's /give, a notice board's payment) into an inventory whose limit is
+        // slots stacks: as many of `items` as fit, the way they would come out of a chest. Returns how many went in. Only
+        // what a chest takes, and not a sculpture (each is one of a kind): 0 for anything else.
+        uint32_t conjure(Tomulo::Terrain::Inventory& to, uint32_t slots, Tomulo::Terrain::ItemKind kind, uint32_t items);
     }
 }

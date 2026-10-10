@@ -37,6 +37,8 @@ namespace Tomulo {
             float yaw = 0.0f;
             float health = 0.0f;
             bool dead = false;
+            // It burned to death in lava: its meat comes out cooked, its feathers and wool are gone (Flock::loot).
+            bool burned = false;
             // Seconds until a dead one is gone.
             float deadTime = 0.0f;
             // Where it walks to (valid while walking), and how long it stands still before the next walk.
@@ -303,6 +305,10 @@ namespace Tomulo {
                 static const Fighting* fightingOf(uint8_t species);
                 // Where the animal can be at x, z, by its kind.
                 bool canBe(const Chicken& chicken, float x, float z, float& height) const;
+                // Lava burns an animal standing in it (Terrain::LavaBurnPerSecond of its full health a second, as it burns a
+                // player) and it runs for the nearest ground that is not lava. True if it is in lava (it did that this step,
+                // or burned to death).
+                bool burnInLava(Chicken& chicken, float deltaTime);
                 // Moves along a direction (unit, x z), turning aside up to 90 degrees if something is in the way; false if stuck.
                 bool move(Chicken& chicken, glm::vec2 direction, float distance);
                 // The players the animals walk around (set by update).

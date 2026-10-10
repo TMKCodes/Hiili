@@ -94,9 +94,12 @@ namespace Tomulo {
             static void fishingLine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void lilyPad(bool flower, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void reeds(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17); with water in
-            // it when full.
-            static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool full);
+            // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17), with what is in
+            // it: 0 nothing, 1 water, 2 glowing lava. iron: the same pail in iron sheet, with a rolled rim and a wire bail.
+            static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int contents, bool iron = false);
+            // A tongue of fire about one unit tall (centered at the origin), three blocks narrowing upwards from orange to a
+            // pale tip, marked as a flame for shader.frag like the torch's (draw it with the player atlas): DigEffects::flames.
+            static void flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // What a chicken drops: a raw drumstick (meat round the bone) and a feather, about 0.36 units tall, centered at the
             // origin. They sample the white cell of the player atlas (textures/player_base.png) and take their colours from the vertices.
             // Cooked (on a campfire, Game/cooking.hpp), the meat is browned.
