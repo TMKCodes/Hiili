@@ -108,7 +108,7 @@ Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.vert'), '-o', (Join-Pat
 Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.frag'), '-o', (Join-Path $packageDir 'shaders\frag.spv'))
 Invoke-Checked $glslc @((Join-Path $root 'shaders\shadow.vert'), '-o', (Join-Path $packageDir 'shaders\shadow.vert.spv'))
 Copy-Item (Join-Path $root 'textures\*') (Join-Path $packageDir 'textures') -Include '*.png', '*.jpg'
-Copy-Item (Join-Path $root 'models\*') (Join-Path $packageDir 'models') -Include '*.obj', '*.mtl'
+Copy-Item (Join-Path $root 'models\*') (Join-Path $packageDir 'models') -Include '*.obj', '*.mtl', '*.gltf', '*.glb', '*.bin'
 
 # DLLs the exe needs that Windows (or the graphics driver: vulkan-1.dll) does not have: copied from MinGW.
 if (Get-Command objdump -ErrorAction SilentlyContinue) {

@@ -21,6 +21,9 @@ namespace Tomulo {
         for (auto& entry : retiredModels) {
             delete entry.first;
         }
+        for (auto& entry : gltfAssets) {
+            delete entry.second;
+        }
     }
     Tomulo::Model* Assets::createDynamicModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
         Tomulo::Model* model = new Tomulo::Model(device, commandpool, vertices, indices);
@@ -66,6 +69,15 @@ namespace Tomulo {
         Tomulo::Model* model = new Tomulo::Model(device, commandpool, vertices, indices);
         models[name] = model;
         return model;
+    }
+    Tomulo::GltfAsset* Assets::loadGltfAsset(const std::string& filename) {
+        auto found = gltfAssets.find(filename);
+        if (found != gltfAssets.end()) {
+            return found->second;
+        }
+        Tomulo::GltfAsset* asset = new Tomulo::GltfAsset(filename);
+        gltfAssets[filename] = asset;
+        return asset;
     }
     Tomulo::Material* Assets::loadMaterial(const std::string& textureFilename) {
         auto found = materials.find(textureFilename);

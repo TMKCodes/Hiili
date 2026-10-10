@@ -40,8 +40,9 @@ Builds with CMake on Linux and on Windows (MinGW).
     * GLM -- 3D mathematics
     * CMake -- Building
 
-    Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models) and ENet (networking),
-    with their licenses. The client also compiles in a Hoosat (HTN) wallet (libsecp256k1, BLAKE3,
+    Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models), tinygltf (glTF models
+    and animations, see `docs/adding-3d-models-and-animations.md`) and ENet (networking), with their
+    licenses. The client also compiles in a Hoosat (HTN) wallet (libsecp256k1, BLAKE3,
     Argon2 and Monocypher, under `external/`). Keys stay in `terraforge-wallet.json` in the directory
     the game is started from. The server never holds a key: it only links the hashing and address code
     (and libsecp256k1 to check signatures) to check land parcel payments on the chain (see Land parcels).
@@ -421,6 +422,10 @@ from `Tomulo::Primitives`. Meshes that change at runtime (terrain chunks) use
 old mesh once no frame in flight still draws it. Objects can be moved at runtime through
 `scene->find("box")->transform`. Up to `MAX_MATERIALS` (32, in `src/Renderer/assets.hpp`)
 materials are supported. Re-run `cmake` after adding new asset files so they get copied to `build/`.
+
+`loadModel` also reads a glTF file (`.gltf`/`.glb`), not just OBJ. For a file with a skeleton and
+animation clips, use `Tomulo::Rig` (`src/Client/rig.hpp`) instead of `loadModel` directly: see
+`docs/adding-3d-models-and-animations.md` for the whole path from modeling to a moving object.
 
 Per frame the camera's view and projection go in a uniform buffer (descriptor set 0). Each object's
 model and normal matrix are sent as push constants and its material's texture is bound as

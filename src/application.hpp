@@ -28,6 +28,7 @@
 #include "Client/digeffects.hpp"
 #include "Client/chickenview.hpp"
 #include "Client/waterlife.hpp"
+#include "Client/rig.hpp"
 #include "Wallet/wallet.hpp"
 #include "Game/parcels.hpp"
 
@@ -200,6 +201,10 @@ namespace Tomulo {
             Tomulo::ChickenView* chickenView = nullptr;
             // Fish, lily pads and reeds in the water around us (only for the eyes).
             Tomulo::WaterLife* waterLife = nullptr;
+            // A glTF smoke test / tutorial example near spawn (docs/adding-3d-models-and-animations.md):
+            // a rigid hierarchy swinging and, separately, a skinned mesh bending.
+            Tomulo::Rig* demoRigSwing = nullptr;
+            Tomulo::Rig* demoRigWave = nullptr;
             double lootHintTime = -100.0;
             double lastSlumpCrumb = 0.0;
             struct PendingTerrainEdit {
@@ -320,6 +325,9 @@ namespace Tomulo {
             // Which way our body faces this frame (degrees around Y).
             float ownYaw = 0.0f;
             void updateRigs(double frameSeconds);
+            // Spawns one Tomulo::Rig instance of a glTF file, materials it and starts a clip
+            // (docs/adding-3d-models-and-animations.md). rig receives the new instance.
+            void placeDemoRig(Tomulo::Rig*& rig, const std::string& path, const std::string& namePrefix, float x, float z, const std::string& clip);
             // The sky dome around the camera.
             uint32_t skyId = 0;
             // The carried counters blink while the bag is full and we try to dig.

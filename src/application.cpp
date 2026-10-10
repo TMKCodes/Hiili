@@ -394,6 +394,10 @@ namespace Tomulo {
         chickenView = nullptr;
         delete waterLife;
         waterLife = nullptr;
+        delete demoRigSwing;
+        demoRigSwing = nullptr;
+        delete demoRigWave;
+        demoRigWave = nullptr;
         delete terrainView;
         terrainView = nullptr;
         // The scene only references assets, which the renderer owns, so it goes first.
@@ -453,6 +457,10 @@ namespace Tomulo {
             rainId = rainObject.id;
         }
         bindRenderResources();
+        // A glTF smoke test / tutorial example near spawn (docs/adding-3d-models-and-animations.md): a
+        // rigid hierarchy (Post/Board) swinging, and, a few meters over, a skinned strip bending.
+        placeDemoRig(demoRigSwing, "models/demo_rig.gltf", "demo_rig#swing", 3.0f, 9.0f, "Swing");
+        placeDemoRig(demoRigWave, "models/demo_rig.gltf", "demo_rig#wave", 3.0f, 5.0f, "Wave");
         auto start = std::chrono::steady_clock::now();
         // The first view is built before the first frame. Doing it in one go takes longer than the
         // server waits for an answer (the ground around you is several hundred chunks), and it then
@@ -882,6 +890,8 @@ namespace Tomulo {
                 sky->snap();
             }
             updateRigs(frameSeconds);
+            if (demoRigSwing != nullptr) demoRigSwing->update(frameSeconds);
+            if (demoRigWave != nullptr) demoRigWave->update(frameSeconds);
             updateHeldTool();
             updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateCooking();
@@ -1471,6 +1481,20 @@ namespace Tomulo {
             // The body is drawn by its rig (updateRigs); this object only carries the position.
             object->visible = false;
         }
+    }
+
+    void Application::placeDemoRig(Tomulo::Rig*& rig, const std::string& path, const std::string& namePrefix, float x, float z, const std::string& clip) {
+        rig = new Tomulo::Rig(renderer->getAssets(), scene, path, namePrefix);
+        for (uint32_t id : rig->partIds()) {
+            Tomulo::GameObject* part = scene->findById(id);
+            if (part == nullptr) continue;
+            // Tomulo::Rig only knows the file's geometry, skeleton and animation clips: the texture is
+            // assigned here, the same way as any other GameObject (see docs/adding-3d-models-and-animations.md).
+            part->materialName = "textures/tomulo.png";
+            bindRenderResources(*part);
+        }
+        rig->root = Tomulo::Transform(glm::vec3(x, terrain.groundHeight(x, z, 20.0f), z));
+        rig->play(clip);
     }
 
     void Application::updateRigs(double frameSeconds) {

@@ -178,7 +178,8 @@ if (TERRAFORGE_BUILD_CLIENT)
   # Copy texture and model assets next to the executable so it can be run from the build directory.
   # Only asset files are copied. Re-run cmake after adding new asset files.
   file(GLOB TEXTURE_ASSETS "${PROJECT_SOURCE_DIR}/textures/*.png" "${PROJECT_SOURCE_DIR}/textures/*.jpg")
-  file(GLOB MODEL_ASSETS "${PROJECT_SOURCE_DIR}/models/*.obj" "${PROJECT_SOURCE_DIR}/models/*.mtl")
+  file(GLOB MODEL_ASSETS "${PROJECT_SOURCE_DIR}/models/*.obj" "${PROJECT_SOURCE_DIR}/models/*.mtl"
+    "${PROJECT_SOURCE_DIR}/models/*.gltf" "${PROJECT_SOURCE_DIR}/models/*.glb" "${PROJECT_SOURCE_DIR}/models/*.bin")
   add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/textures" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/models"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TEXTURE_ASSETS} "$<TARGET_FILE_DIR:${PROJECT_NAME}>/textures"
@@ -203,6 +204,7 @@ if (TERRAFORGE_BUILD_CLIENT)
       ${PROJECT_SOURCE_DIR}/src
       ${Vulkan_INCLUDE_DIRS}
       ${TINYOBJ_PATH}
+      ${PROJECT_SOURCE_DIR}/external/tinygltf
       ${GLFW_INCLUDE_DIRS}
       ${GLM_PATH}
       )
@@ -218,6 +220,7 @@ if (TERRAFORGE_BUILD_CLIENT)
       target_include_directories(${PROJECT_NAME} PUBLIC
         ${PROJECT_SOURCE_DIR}/src
         ${TINYOBJ_PATH}
+        ${PROJECT_SOURCE_DIR}/external/tinygltf
       )
       target_link_libraries(${PROJECT_NAME} glfw ${Vulkan_LIBRARIES} pthread dl)
   endif()
@@ -247,6 +250,18 @@ if (TERRAFORGE_BUILD_CLIENT)
   if (WIN32)
     target_link_libraries(htn_selftest bcrypt)
   endif()
+
+  # Loads and samples a glTF file (tools/generate_demo_rig.py's models/demo_rig.gltf) through
+  # Tomulo::GltfAsset alone: no Vulkan or GLFW, so it builds and runs without a GPU, the same role
+  # htn_selftest plays for wallet code. See docs/adding-3d-models-and-animations.md.
+  add_executable(gltf_selftest
+    tools/gltf_selftest.cpp
+    src/Renderer/gltfasset.cpp)
+  target_compile_features(gltf_selftest PRIVATE cxx_std_17)
+  target_include_directories(gltf_selftest PRIVATE
+    ${PROJECT_SOURCE_DIR}/src
+    ${PROJECT_SOURCE_DIR}/external/tinygltf
+    ${GLM_PATH})
 
   ############## Build SHADERS #######################
 

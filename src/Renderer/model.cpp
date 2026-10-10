@@ -5,12 +5,22 @@
 
 #define TINYOBJLOADER_IMPLEMENTATION
 #include "tinyobjloader/tiny_obj_loader.h"
+#include "gltfasset.hpp"
 
 namespace Tomulo {
+    namespace {
+        bool hasSuffix(const std::string& value, const std::string& suffix) {
+            return value.size() >= suffix.size() && value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0;
+        }
+    }
     Model::Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::string& filename) {
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
-        loadObj(filename, vertices, indices);
+        if (hasSuffix(filename, ".gltf") || hasSuffix(filename, ".glb")) {
+            loadGltfFlattened(filename, vertices, indices);
+        } else {
+            loadObj(filename, vertices, indices);
+        }
         upload(device, commandpool, vertices, indices);
     }
     Model::Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
@@ -137,6 +147,39 @@ namespace Tomulo {
                     vertices.push_back(vertex);
                 }
                 indices.push_back(uniqueVertices[vertex]);
+            }
+        }
+        if (vertices.empty() || indices.empty()) {
+            throw std::runtime_error("Model " + filename + " has no triangles!");
+        }
+    }
+    void Model::loadGltfFlattened(const std::string& filename, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        Tomulo::GltfAsset asset(filename);
+        // Bind pose, no animation: every node's local transform composed down from its roots once.
+        std::vector<GltfLocalTransform> bindPose(asset.nodes().size());
+        for (size_t i = 0; i < asset.nodes().size(); i++) {
+            bindPose[i].translation = asset.nodes()[i].translation;
+            bindPose[i].rotation = asset.nodes()[i].rotation;
+            bindPose[i].scale = asset.nodes()[i].scale;
+        }
+        std::vector<glm::mat4> world = asset.worldTransforms(bindPose);
+        for (size_t i = 0; i < asset.nodes().size(); i++) {
+            int meshIndex = asset.nodes()[i].mesh;
+            if (meshIndex < 0) continue;
+            const GltfMesh& mesh = asset.meshes()[static_cast<size_t>(meshIndex)];
+            glm::mat4 transform = world[i];
+            glm::mat3 normalMatrix = glm::mat3(glm::transpose(glm::inverse(transform)));
+            uint32_t base = static_cast<uint32_t>(vertices.size());
+            for (const GltfVertex& gltfVertex : mesh.vertices) {
+                Vertex vertex{};
+                vertex.pos = glm::vec3(transform * glm::vec4(gltfVertex.pos, 1.0f));
+                vertex.normal = glm::length(gltfVertex.normal) > 0.0f ? glm::normalize(normalMatrix * gltfVertex.normal) : glm::vec3(0.0f);
+                vertex.texCoord = gltfVertex.texCoord;
+                vertex.color = glm::vec3(1.0f);
+                vertices.push_back(vertex);
+            }
+            for (uint32_t index : mesh.indices) {
+                indices.push_back(base + index);
             }
         }
         if (vertices.empty() || indices.empty()) {
