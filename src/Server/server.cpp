@@ -1444,6 +1444,8 @@ namespace {
                 const Terrain::ItemKind kind = Terrain::lootItem(Gems::uncutLoot(std::max(gem, 0)));
                 if (gem >= 0 && player.inventory.roomFor(kind) > 0) {
                     player.inventory.loot[static_cast<size_t>(Gems::uncutLoot(gem))] += 1;
+                    // At most one gem from a blow.
+                    break;
                 }
             }
         }

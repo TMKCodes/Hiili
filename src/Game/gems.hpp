@@ -45,7 +45,7 @@ namespace Tomulo {
                    || material == Terrain::RuniteOre;
         }
         // The chance a mined voxel's worth (255 units) holds a gem: ore is richer than plain rock.
-        constexpr float chancePerVoxel(uint8_t material) { return material == Terrain::Rock ? 0.03f : 0.06f; }
+        constexpr float chancePerVoxel(uint8_t material) { return material == Terrain::Rock ? 0.006f : 0.02f; }
         // The gem found among `units` of a material mined with a pickaxe of `tier`, or -1.
         template <class Random>
         int roll(Random& random, uint8_t material, uint32_t units, int tier) {
