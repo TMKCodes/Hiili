@@ -149,6 +149,8 @@ namespace Tomulo {
             void sendCookCancel();
             // Eats one of a cooked food we carry (Net::EatMessage); answered with Inventory and Vitals events, or Rejected.
             void sendEat(Tomulo::Terrain::ItemKind kind);
+            // Cuts one uncut gem we carry with the chisel (Net::CutGemMessage); answered with Inventory and Experience, or Rejected.
+            void sendCutGem(Tomulo::Terrain::ItemKind kind);
             // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.
             void sendFish(uint8_t action, const glm::vec3& point);
             // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.

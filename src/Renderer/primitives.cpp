@@ -616,6 +616,25 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.11f, 0.05f, 0.11f}, white, nullptr, spread, base * 1.2f);
         addBox(vertices, indices, {-0.05f, 0.05f, 0.1f}, {0.03f, 0.08f, 0.03f}, white, nullptr, spread, glm::vec3(1.0f));
     }
+    void Primitives::uncutGem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 tints[10] = {
+            glm::vec3(0.86f, 0.90f, 0.94f), glm::vec3(0.22f, 0.68f, 0.38f), glm::vec3(0.84f, 0.26f, 0.20f), glm::vec3(0.16f, 0.32f, 0.86f),
+            glm::vec3(0.10f, 0.74f, 0.30f), glm::vec3(0.84f, 0.10f, 0.16f), glm::vec3(0.88f, 0.96f, 1.00f), glm::vec3(0.60f, 0.26f, 0.76f),
+            glm::vec3(0.12f, 0.12f, 0.15f), glm::vec3(0.94f, 0.58f, 0.16f)};
+        // Dull: the colour of the stone half way to the grey of the rock round it.
+        const glm::vec3 base = glm::mix(tints[kind < 0 ? 0 : kind > 9 ? 9 : kind], glm::vec3(0.45f), 0.35f) * 0.85f;
+        const glm::vec3 rock(0.42f, 0.40f, 0.38f);
+        // A rough lump: a few boxes of the stone set off each other at odd places, and crusts of rock on two sides.
+        addBox(vertices, indices, {0.0f, -0.02f, 0.0f}, {0.20f, 0.14f, 0.17f}, white, nullptr, spread, base);
+        addBox(vertices, indices, {0.04f, 0.06f, -0.02f}, {0.13f, 0.08f, 0.12f}, white, nullptr, spread, base * 1.08f);
+        addBox(vertices, indices, {-0.06f, -0.08f, 0.03f}, {0.12f, 0.06f, 0.11f}, white, nullptr, spread, base * 0.9f);
+        addBox(vertices, indices, {-0.09f, 0.03f, -0.05f}, {0.06f, 0.10f, 0.08f}, white, nullptr, spread, rock);
+        addBox(vertices, indices, {0.08f, -0.07f, 0.06f}, {0.08f, 0.05f, 0.07f}, white, nullptr, spread, rock * 0.9f);
+    }
     void Primitives::flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

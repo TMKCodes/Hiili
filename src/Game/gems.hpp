@@ -5,12 +5,30 @@
 #include <random>
 
 namespace Tomulo {
-    // The gems of Old School RuneScape, found by mining: every swing of a pickaxe that breaks rock or ore may turn one up.
-    // The rarer a gem, the better the pickaxe it takes (dragonstone iron, onyx and zenyte gold).
+    // The gems of Old School RuneScape, found by mining: every swing of a pickaxe that breaks rock or ore may turn one up,
+    // uncut. The rarer a gem, the better the pickaxe it takes (dragonstone iron, onyx and zenyte gold). With the chisel held
+    // the left button (not at a sculpting table) cuts one, as in OSRS: each gem takes its Crafting level and gives its xp.
     namespace Gems {
         enum Gem : int { Opal = 0, Jade, RedTopaz, Sapphire, Emerald, Ruby, Diamond, Dragonstone, Onyx, Zenyte };
-        // The loot number of a gem (Terrain::lootItem(...) is its item kind).
+        // The loot number of a cut gem and of an uncut one (Terrain::lootItem(...) is its item kind).
         constexpr int loot(int gem) { return Terrain::FirstGemLoot + gem; }
+        constexpr int uncutLoot(int gem) { return Terrain::FirstUncutGemLoot + gem; }
+        // The gem a loot number is, cut or uncut; -1 for anything else.
+        constexpr int cutGemOf(int loot) { return loot >= Terrain::FirstGemLoot && loot < Terrain::FirstGemLoot + Terrain::GemKinds ? loot - Terrain::FirstGemLoot : -1; }
+        constexpr int uncutGemOf(int loot) {
+            return loot >= Terrain::FirstUncutGemLoot && loot < Terrain::FirstUncutGemLoot + Terrain::GemKinds ? loot - Terrain::FirstUncutGemLoot : -1;
+        }
+        // The Crafting level cutting a gem takes, and the Crafting xp it gives (OSRS's).
+        constexpr int cutLevel(int gem) {
+            constexpr int levels[Terrain::GemKinds] = {1, 13, 16, 20, 27, 34, 43, 55, 67, 89};
+            return levels[gem];
+        }
+        constexpr float cutXp(int gem) {
+            constexpr float xp[Terrain::GemKinds] = {15.0f, 20.0f, 25.0f, 50.0f, 67.5f, 85.0f, 107.5f, 137.5f, 167.5f, 200.0f};
+            return xp[gem];
+        }
+        // How long cutting one takes with a wood chisel (a better chisel is faster: Terrain::toolTierSpeed).
+        constexpr double CutSeconds = 1.2;
         // The best pickaxe tier below which a gem cannot be found.
         constexpr int minTier(int gem) {
             return gem == Dragonstone ? Terrain::TierIron : gem >= Onyx ? Terrain::TierGold : Terrain::TierWood;

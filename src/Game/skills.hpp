@@ -29,7 +29,7 @@ namespace Tomulo {
             Sailing = 6,
             // Landing a shot arrow.
             Ranged = 7,
-            // Making something at a crafting table that is not Smithing or Fletching.
+            // Making something at a crafting table that is not Smithing or Fletching, and cutting gems with the chisel.
             Crafting = 8,
             // Carving or adding cells with the chisel at a sculpting table.
             Sculpting = 9,

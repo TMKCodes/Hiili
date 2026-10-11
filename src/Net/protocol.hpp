@@ -118,6 +118,8 @@ namespace Tomulo {
     //                                                piece is gone)
     //   Eat            client -> server  reliable    kind u16 (item kind): eat one of that cooked food from the bag; answered with an
     //                                                Inventory event and Vitals (event 9, the health it gave back), or Rejected
+    //   CutGem         client -> server  reliable    kind u16 (item kind): cut one of that uncut gem from the bag with the chisel
+    //                                                (Game/gems.hpp); answered with an Inventory event and Experience, or Rejected
     //   Experience     server -> client  reliable    skill u8 (Skills::Skill), xp u32: that skill's total xp, sent for every skill right
     //                                                after Welcome and again whenever one changes (Game/skills.hpp)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
@@ -138,7 +140,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 86;
+        constexpr uint16_t ProtocolVersion = 87;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -223,7 +225,8 @@ namespace Tomulo {
             Arrow = 62,
             Cook = 63,
             Eat = 64,
-            Experience = 65
+            Experience = 65,
+            CutGem = 66
         };
 
         // Sent as ENet disconnect data.
@@ -844,6 +847,10 @@ namespace Tomulo {
         struct EatMessage {
             Tomulo::Terrain::ItemKind kind = 0;
         };
+        // The uncut gem to cut (Terrain::lootItem of a Gems::uncutLoot).
+        struct CutGemMessage {
+            Tomulo::Terrain::ItemKind kind = 0;
+        };
         // One skill's total xp (Game/skills.hpp): sent for every skill right after Welcome, and again whenever one
         // changes. The client works the level out of the xp itself (Skills::levelForXp); the server never sends it.
         struct ExperienceMessage {
@@ -962,6 +969,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const DestroyMessage& message);
         std::vector<uint8_t> encode(const CookMessage& message);
         std::vector<uint8_t> encode(const EatMessage& message);
+        std::vector<uint8_t> encode(const CutGemMessage& message);
         std::vector<uint8_t> encode(const ExperienceMessage& message);
         std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const NoticeRequestMessage& message);
@@ -1021,6 +1029,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message);
         bool decode(const uint8_t* data, size_t size, CookMessage& message);
         bool decode(const uint8_t* data, size_t size, EatMessage& message);
+        bool decode(const uint8_t* data, size_t size, CutGemMessage& message);
         bool decode(const uint8_t* data, size_t size, ExperienceMessage& message);
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);

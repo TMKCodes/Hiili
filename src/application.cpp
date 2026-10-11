@@ -4,6 +4,7 @@
 #include "Game/combat.hpp"
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
+#include "Game/gems.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -81,8 +82,9 @@ namespace Tomulo {
     static const char* CraftingTableModel = "primitive:crafting_table";
     // "primitive:ingot_0" to "primitive:ingot_8": iron, copper, gold, bronze, steel, silver, mithril, adamant and rune.
     static const char* IngotModelPrefix = "primitive:ingot_";
-    // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp.
+    // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp, and "primitive:uncut_gem_0" to 9 the same uncut.
     static const char* GemModelPrefix = "primitive:gem_";
+    static const char* UncutGemModelPrefix = "primitive:uncut_gem_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
@@ -111,6 +113,16 @@ namespace Tomulo {
             case 70: return "primitive:ingot_6";
             case 71: return "primitive:ingot_7";
             case 72: return "primitive:ingot_8";
+            case 103: return "primitive:uncut_gem_0";
+            case 104: return "primitive:uncut_gem_1";
+            case 105: return "primitive:uncut_gem_2";
+            case 106: return "primitive:uncut_gem_3";
+            case 107: return "primitive:uncut_gem_4";
+            case 108: return "primitive:uncut_gem_5";
+            case 109: return "primitive:uncut_gem_6";
+            case 110: return "primitive:uncut_gem_7";
+            case 111: return "primitive:uncut_gem_8";
+            case 112: return "primitive:uncut_gem_9";
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
             case Tomulo::Terrain::CampfireLoot: return CampfireModel;
             case Tomulo::Terrain::CookedChickenLoot:
@@ -796,6 +808,10 @@ namespace Tomulo {
             Tomulo::Primitives::gem(vertices, indices, std::atoi(name.c_str() + std::strlen(GemModelPrefix)));
             return assets->createModel(name, vertices, indices);
         }
+        if (name.rfind(UncutGemModelPrefix, 0) == 0) {
+            Tomulo::Primitives::uncutGem(vertices, indices, std::atoi(name.c_str() + std::strlen(UncutGemModelPrefix)));
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == BrickModel || name == GlassModel || name == TorchModel || name.rfind(IngotModelPrefix, 0) == 0) {
             if (name == BrickModel) {
                 Tomulo::Primitives::brick(vertices, indices);
@@ -1126,12 +1142,16 @@ namespace Tomulo {
                             const size_t k = static_cast<size_t>(kind);
                             if (event.inventory.loot[k] > inventory.loot[k]) {
                                 // What animals dropped is looted. A craft we just asked for is crafted. A torch picked
-                                // back up is only the count on the hotbar (the remove already sounded).
+                                // back up is only the count on the hotbar (the remove already sounded). Gems mining turns
+                                // up are found, and the chisel cuts them (the uncut one went).
+                                const int cutGem = Tomulo::Gems::cutGemOf(kind);
+                                const bool cut = cutGem >= 0 && event.inventory.loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(cutGem))]
+                                                                    < inventory.loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(cutGem))];
                                 const bool made = kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot;
                                 if (made && !craftAwaiting) {
                                     continue;
                                 }
-                                text << (gained ? ", " : made ? "Crafted: " : kind >= Tomulo::Terrain::FirstGemLoot ? "Found: " : "Looted: ") << (event.inventory.loot[k] - inventory.loot[k]) << " " << Tomulo::Terrain::lootName(kind);
+                                text << (gained ? ", " : made ? "Crafted: " : cut ? "Cut: " : kind >= Tomulo::Terrain::FirstGemLoot ? "Found: " : "Looted: ") << (event.inventory.loot[k] - inventory.loot[k]) << " " << Tomulo::Terrain::lootName(kind);
                                 gained = true;
                             }
                         }
@@ -3943,8 +3963,31 @@ namespace Tomulo {
             return;
         }
         if (bestTable == 0) {
-            if (leftPressed || carvePressed) {
-                showMessage("Aim the chisel at the block over a sculpting table within reach: the left button adds, X carves");
+            // Away from a sculpting table the left button cuts the uncut gems we carry, the best our Crafting level allows
+            // first (Game/gems.hpp).
+            const Tomulo::Terrain::Inventory bag = carried();
+            int cut = -1, locked = -1;
+            for (int gem = Tomulo::Terrain::GemKinds - 1; gem >= 0 && add; gem--) {
+                if (bag.loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(gem))] == 0) {
+                    continue;
+                }
+                if (skills.level(Tomulo::Skills::Crafting) >= Tomulo::Gems::cutLevel(gem)) {
+                    cut = gem;
+                    break;
+                }
+                locked = gem;
+            }
+            if (cut >= 0) {
+                net->sendCutGem(Tomulo::Terrain::lootItem(Tomulo::Gems::uncutLoot(cut)));
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.8f);
+                chiselReadyTime = now + Tomulo::Gems::CutSeconds / Tomulo::Terrain::toolTierSpeed(chiselTier);
+                swingAge = 0.0;
+            } else if (locked >= 0 && leftPressed) {
+                showMessage("You need Crafting level " + std::to_string(Tomulo::Gems::cutLevel(locked)) + " to cut an "
+                            + Tomulo::Terrain::lootName(Tomulo::Gems::uncutLoot(locked)));
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (leftPressed || carvePressed) {
+                showMessage("Aim the chisel at the block over a sculpting table within reach: the left button adds, X carves (or cuts uncut gems away from one)");
             }
             return;
         }
@@ -7394,6 +7437,12 @@ namespace Tomulo {
                 std::string name = material != 0 ? Tomulo::Terrain::carriedName(material) : "nothing";
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 bag << "CHISEL: " << name << "   Z C: MATERIAL   LEFT: ADD   X: CARVE";
+                for (int gem = 0; gem < Tomulo::Terrain::GemKinds; gem++) {
+                    if (carried().loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(gem))] > 0) {
+                        bag << "   LEFT (NO TABLE): CUT GEMS";
+                        break;
+                    }
+                }
             } else if (selectedMaterial != 0) {
                 std::string name = Tomulo::Terrain::materialName(selectedMaterial);
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });

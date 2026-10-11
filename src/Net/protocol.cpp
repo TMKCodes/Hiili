@@ -1041,6 +1041,17 @@ namespace Tomulo {
             message.kind = r.u16();
             return finish(r);
         }
+        std::vector<uint8_t> encode(const CutGemMessage& message) {
+            Writer w = begin(MessageType::CutGem);
+            w.u16(message.kind);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, CutGemMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::CutGem)) return false;
+            message.kind = r.u16();
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const ExperienceMessage& message) {
             Writer w = begin(MessageType::Experience);
             w.u8(message.skill);

@@ -737,6 +737,11 @@ namespace Tomulo {
         message.kind = kind;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendCutGem(Tomulo::Terrain::ItemKind kind) {
+        Net::CutGemMessage message;
+        message.kind = kind;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendSeat(uint32_t object) {
         Net::SeatMessage message;
         message.object = object;

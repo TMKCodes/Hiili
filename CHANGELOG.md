@@ -21,6 +21,7 @@ Network protocol 81: clients and servers of 0.26.0 do not talk to this one (the 
 
 ### Gems
 - The gems of Old School RuneScape: opal, jade, red topaz, sapphire, emerald, ruby, diamond, dragonstone, onyx and zenyte. Mining rock, coal and ore with a pickaxe sometimes turns one up (ore more often than plain rock; the rarer the gem, the rarer the find). Dragonstone needs an iron pickaxe, onyx and zenyte a gold one. Gems stack in the bag and chests like other loot.
+- Mining turns gems up uncut (network protocol 87). Hold the chisel and press the left button away from a sculpting table to cut one (hold it to keep cutting, one about every 1.2 s, faster with a better chisel); it goes for the best gem your Crafting level allows. Each gem takes its OSRS Crafting level and gives its xp: opal 1 (15 xp), jade 13 (20), red topaz 16 (25), sapphire 20 (50), emerald 27 (67.5), ruby 34 (85), diamond 43 (107.5), dragonstone 55 (137.5), onyx 67 (167.5), zenyte 89 (200). Gems already cut in bags and chests stay cut.
 
 ### Metals
 - More of the metals of Old School RuneScape. New ores in the rock, deeper the better: tin (2.5 m, a stone pickaxe), silver (6 m, iron), mithril (12 m), adamantite (20 m) and runite (35 m), the last three needing a gold pickaxe. New bars made at a crafting table: bronze (copper ore, tin ore, coal), steel (iron ore, two coal), silver, and mithril, adamant and rune (three ore and three, then six, coal). Ores can also hide gems, and they earn mining xp.

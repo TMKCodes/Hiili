@@ -818,6 +818,19 @@ namespace {
                 handleEat(it->second, message);
                 break;
             }
+            case Net::MessageType::CutGem: {
+                Net::CutGemMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleCutGem(it->second, message);
+                break;
+            }
             case Net::MessageType::StatueName: {
                 Net::StatueNameMessage message;
                 auto it = players.find(id);
@@ -1419,7 +1432,7 @@ namespace {
                 miningXp += static_cast<double>(edit.units[m]) * Skills::miningXpPerUnit(static_cast<Terrain::Material>(m));
             }
         }
-        // Gems turn up in the rock and ore a pickaxe breaks.
+        // Gems turn up uncut in the rock and ore a pickaxe breaks (the chisel cuts them: handleCutGem).
         if (request.action == Net::TerrainRequestMessage::Dig && tool == Terrain::Tool::Pickaxe) {
             static std::mt19937 gemRandom{std::random_device{}()};
             const int tier = Terrain::bestPickaxeTier(player.inventory);
@@ -1428,9 +1441,9 @@ namespace {
                     continue;
                 }
                 const int gem = Gems::roll(gemRandom, static_cast<uint8_t>(m), static_cast<uint32_t>(edit.units[m]), tier);
-                const Terrain::ItemKind kind = Terrain::lootItem(Gems::loot(std::max(gem, 0)));
+                const Terrain::ItemKind kind = Terrain::lootItem(Gems::uncutLoot(std::max(gem, 0)));
                 if (gem >= 0 && player.inventory.roomFor(kind) > 0) {
-                    player.inventory.loot[static_cast<size_t>(Gems::loot(gem))] += 1;
+                    player.inventory.loot[static_cast<size_t>(Gems::uncutLoot(gem))] += 1;
                 }
             }
         }
@@ -3445,6 +3458,47 @@ namespace {
         player.sentBreath = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
         player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
         std::cout << "[server] " << player.name << " ate " << Crafting::kindName(request.kind) << " (health " << player.health << ")" << std::endl;
+    }
+    void Server::handleCutGem(Player& player, const Net::CutGemMessage& request) {
+        const int gem = Terrain::isLoot(request.kind) ? Gems::uncutGemOf(Terrain::lootOf(request.kind)) : -1;
+        if (gem < 0) {
+            reject(player, 0, Building::Result::BadRequest);
+            return;
+        }
+        const int chiselTier = Terrain::bestChiselTier(player.inventory);
+        if (chiselTier < 0) {
+            reject(player, 0, Building::Result::NeedTool);
+            return;
+        }
+        uint32_t& uncut = player.inventory.loot[static_cast<size_t>(Gems::uncutLoot(gem))];
+        if (uncut == 0) {
+            reject(player, 0, Building::Result::NeedIngredients);
+            sendInventory(player);
+            return;
+        }
+        if (player.experience.level(Skills::Crafting) < Gems::cutLevel(gem)) {
+            reject(player, 0, Building::Result::NeedLevel);
+            return;
+        }
+        // One cut takes Gems::CutSeconds (less with a better chisel); a little less is let through for the network's jitter.
+        const double now = steadySeconds();
+        if (now - player.lastCut < Gems::CutSeconds / Terrain::toolTierSpeed(chiselTier) * 0.75) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        // The uncut stone leaves the bag first: its place may be the one the cut gem takes.
+        uncut -= 1;
+        if (player.inventory.roomFor(Terrain::lootItem(Gems::loot(gem))) == 0) {
+            uncut += 1;
+            reject(player, 0, Building::Result::NoRoom);
+            return;
+        }
+        player.lastCut = now;
+        player.inventory.loot[static_cast<size_t>(Gems::loot(gem))] += 1;
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        grantXp(player, Skills::Crafting, Gems::cutXp(gem));
+        std::cout << "[server] " << player.name << " cut " << Terrain::lootName(Gems::uncutLoot(gem)) << std::endl;
     }
     void Server::handleFish(Player& player, const Net::FishMessage& request) {
         static std::mt19937 random{std::random_device{}()};

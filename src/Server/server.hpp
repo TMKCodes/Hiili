@@ -176,6 +176,8 @@ namespace Tomulo {
                 double cookDoneAt = 0.0;
                 // Steady clock seconds of the last piece eaten (one per Cooking::EatSeconds of holding the button).
                 double lastEat = -1.0e9;
+                // Steady clock seconds of the last gem cut with the chisel (handleCutGem).
+                double lastCut = -1.0e9;
                 // The notice board this player has open (object id), 0 for none.
                 uint32_t openBoard = 0;
                 // The bench, stool or bed the player is on (object id), 0 for none; which place, the side faced and the pose.
@@ -391,6 +393,8 @@ namespace Tomulo {
             // Cooking on a campfire and eating (Game/cooking.hpp).
             void handleCook(Player& player, const Net::CookMessage& request);
             void handleEat(Player& player, const Net::EatMessage& request);
+            // Cuts one uncut gem from the bag with the chisel (Game/gems.hpp).
+            void handleCutGem(Player& player, const Net::CutGemMessage& request);
             // Each tick: a piece on the fire is cooked when its time is up, or taken off when the cook walked away, the fire is
             // gone or the piece left the bag. Every change is told to everyone (a Cook message, state Cooking, Done or Cancelled).
             void updateCooking(Player& player, const Tomulo::GameObject& object);

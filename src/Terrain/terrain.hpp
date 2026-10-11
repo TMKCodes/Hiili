@@ -231,7 +231,7 @@ namespace Tomulo {
         // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
         // fish (47 to 51). Then what the animals of the hotspots drop (Game/chickens.hpp): wool (52, a sheep's), a bone (53,
         // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
-        constexpr int LootKinds = 103;
+        constexpr int LootKinds = 113;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -251,7 +251,7 @@ namespace Tomulo {
         constexpr int CookedMeatLoot = 55;
         constexpr int UnicornHornLoot = 56;
         // Gems (Game/gems.hpp), from Old School RuneScape: opal, jade, red topaz, sapphire, emerald, ruby, diamond, dragonstone,
-        // onyx and zenyte (57 to 66). Found by mining rock and ore. They are the loot that sits at item kinds from GemItemBase
+        // onyx and zenyte (57 to 66). Cut with the chisel from the uncut ones mining finds (FirstUncutGemLoot). They are the loot that sits at item kinds from GemItemBase
         // (lootItem), since the numbers from LaterLootBase up to the statues are used up.
         constexpr int GemKinds = 10;
         constexpr int FirstGemLoot = 57;
@@ -266,6 +266,9 @@ namespace Tomulo {
         constexpr int FirstNewMetal = 3;
         constexpr int FirstNewSwordLoot = 73;
         constexpr int FirstNewArmourLoot = 79;
+        // The same gems uncut, as mining turns them up (103 to 112, item kinds after the new armour's): the chisel cuts them
+        // into the gems above (Game/gems.hpp).
+        constexpr int FirstUncutGemLoot = 103;
         constexpr int ArmourPieces = 4;
         constexpr int FirstLaterLoot = 12;
         constexpr ItemKind LaterLootBase = 150;
