@@ -40,9 +40,10 @@ namespace Tomulo {
             int metal[Tomulo::Terrain::ArmourPieces] = {-1, -1, -1, -1};
         };
         Worn wornArmour(const Tomulo::Terrain::Inventory& bag);
-        // The Defence level a metal's armour takes to put on (by how much it protects): copper 1, bronze 5, silver 10, iron 15,
-        // steel 20, gold 25, mithril 30, adamant 40, rune 50.
+        // The level a metal's arms take, as in Old School RuneScape: Defence to put its armour on, Attack to wield its sword
+        // (the same number): copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.
         int armourLevel(int metal);
+        inline int swordLevel(int metal) { return armourLevel(metal); }
         // The metal and the piece of an armour item kind (false if it is none).
         bool armourOf(Tomulo::Terrain::ItemKind kind, int& metal, int& piece);
         // How many hits a piece takes before it breaks: copper 40, gold 60, iron 80, up to rune 240.

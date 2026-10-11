@@ -18,7 +18,7 @@ Network protocol 80: clients and servers of 0.26.0 do not talk to this one (the 
 
 ### Level requirements
 - Ores take a Mining level: rock, coal, copper and tin 1, iron 15, silver 20, gold 40, mithril 55, adamantite 70, runite 85 (the pickaxe tier they need still counts). Under the level the aim marker stays red and the server says what it takes.
-- Armour takes a Defence level to put on: copper 1, bronze 5, silver 10, iron 15, steel 20, gold 25, mithril 30, adamant 40, rune 50.
+- Armour takes a Defence level to put on and a sword an Attack level to wield (below it the blow is a fist's), as in Old School RuneScape: copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.
 
 ### Video
 - Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video, and the HUD is left out unless Options, Display, HUD IN VIDEO is on. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).

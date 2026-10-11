@@ -1737,7 +1737,7 @@ namespace {
             return;
         }
         player.lastStrike = now;
-        const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
+        const uint8_t weapon = wieldedWeapon(player, request.weapon);
         player.combatStyle = request.style;
         const float damage = Net::weaponDamage(weapon) * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
         if (flock.hit(*chicken, damage, {player.id, self->transform.position})) {
@@ -1791,7 +1791,7 @@ namespace {
         }
         player.lastStrike = now;
         player.combatStyle = request.style;
-        const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon))
+        const float damage = Net::weaponDamage(wieldedWeapon(player, request.weapon))
                              * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
         if (strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage)) {
             grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
@@ -2095,7 +2095,7 @@ namespace {
     }
     void Server::handleSkill(Player& player, const Net::SkillRequestMessage& request) {
         Tomulo::GameObject* self = scene.findById(player.id);
-        const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
+        const uint8_t weapon = wieldedWeapon(player, request.weapon);
         if (self == nullptr || weapon < Net::FirstSword || weapon >= Net::WeaponCount || player.boatWood >= 0 || player.passengerOf != 0 || player.seat != 0
             || player.blocking) {
             return;
@@ -2386,6 +2386,27 @@ namespace {
             return static_cast<uint8_t>(Net::Weapon::Fist);
         }
         return weapon < Net::WeaponCount ? weapon : static_cast<uint8_t>(Net::Weapon::Fist);
+    }
+
+    uint8_t Server::wieldedWeapon(Player& player, uint8_t weapon) {
+        const uint8_t owned = ownedWeapon(player.inventory, weapon);
+        if (owned < Net::FirstSword || owned >= Net::WeaponCount) {
+            return owned;
+        }
+        const int metal = owned - Net::FirstSword;
+        if (player.experience.level(Skills::Attack) >= Combat::swordLevel(metal)) {
+            return owned;
+        }
+        // (Said at most every few seconds: a swing is asked for twice a second.)
+        const double now = steadySeconds();
+        if (player.peer != nullptr && now >= player.levelNoticeAt) {
+            player.levelNoticeAt = now + 4.0;
+            Net::ChatMessage chat;
+            chat.name = "Attack";
+            chat.text = "You need Attack level " + std::to_string(Combat::swordLevel(metal)) + " to wield " + Crafting::kindName(Combat::swordItem(metal));
+            send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+        }
+        return static_cast<uint8_t>(Net::Weapon::Fist);
     }
 
     bool Server::executeTrade(Trade& trade) {

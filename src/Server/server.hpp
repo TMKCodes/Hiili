@@ -193,6 +193,8 @@ namespace Tomulo {
                 double skillReady[Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
                 // The melee combat style (Combat::Style) of the last hit asked for: what melee xp trains.
                 uint8_t combatStyle = 0;
+                // Steady clock seconds before the next "you need level" notice about a sword.
+                double levelNoticeAt = 0.0;
                 double guardUntil = 0.0;
                 // Sitting in the boat of the player with this id as its passenger (0: in none): carried along with it.
                 uint32_t passengerOf = 0;
@@ -283,6 +285,8 @@ namespace Tomulo {
             void grantXp(Player& player, Tomulo::Skills::Skill skill, double amount);
             // The xp of a landed melee hit, paid to the skill(s) of the player's combat style.
             void grantMeleeXp(Player& player, double amount);
+            // The weapon a request names, or the fist when the player has none of it or lacks the Attack level for the sword.
+            uint8_t wieldedWeapon(Player& player, uint8_t weapon);
             // Trading: two players put items from their bags into offers and both confirm; the server then moves
             // everything at once, after checking both bags again (nothing is locked, so nothing can be offered twice).
             struct Trade {

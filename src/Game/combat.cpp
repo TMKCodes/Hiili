@@ -72,7 +72,7 @@ namespace Tomulo {
         }
 
         int armourLevel(int metal) {
-            static const int levels[Tomulo::Terrain::MetalKinds] = {1, 15, 25, 5, 20, 10, 30, 40, 50};
+            static const int levels[Tomulo::Terrain::MetalKinds] = {1, 1, 10, 1, 5, 5, 20, 30, 40};
             return metal >= 0 && metal < Tomulo::Terrain::MetalKinds ? levels[metal] : 1;
         }
 
