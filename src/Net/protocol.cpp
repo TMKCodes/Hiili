@@ -183,6 +183,7 @@ namespace Tomulo {
             w.u8(look.hair);
             w.u8(look.shirt);
             w.u8(look.trousers);
+            w.u8(look.body);
         }
         static bool readLook(Reader& r, Tomulo::Appearance::Look& look) {
             look.skin = r.u8();
@@ -190,6 +191,7 @@ namespace Tomulo {
             look.hair = r.u8();
             look.shirt = r.u8();
             look.trousers = r.u8();
+            look.body = r.u8();
             return Tomulo::Appearance::valid(look);
         }
         std::vector<uint8_t> encode(const SpawnMessage& message) {

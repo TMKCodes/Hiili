@@ -25,7 +25,7 @@ namespace Tomulo {
     //   Hello          client -> server  reliable    version u16, name str, password str, register u8
     //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32,
     //                                                hasLook u8 (0: the player has not made a character yet)
-    //   Spawn          server -> client  reliable    id u32, look (5 x u8: skin, hair style, hair, shirt, trousers), name str, transform
+    //   Spawn          server -> client  reliable    id u32, look (6 x u8: skin, hair style, hair, shirt, trousers, body), name str, transform
     //   LookRequest    client -> server  reliable    look (the character the player made)
     //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 80;
+        constexpr uint16_t ProtocolVersion = 81;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;

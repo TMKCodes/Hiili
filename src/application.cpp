@@ -6516,7 +6516,7 @@ namespace Tomulo {
         constexpr size_t MenuQuads = 36;
         constexpr size_t MenuGlyphs = 700;
         const Tomulo::Appearance::Part MenuParts[Tomulo::Appearance::PartCount] = {
-            Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
+            Tomulo::Appearance::Part::Body, Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
             Tomulo::Appearance::Part::Shirt, Tomulo::Appearance::Part::Trousers};
         // Graphics options: render distance presets, in chunks around the camera (16 m each), from
         // lightest to heaviest. The default (Tomulo::TerrainView::DefaultViewChunks) is High.
@@ -6785,7 +6785,7 @@ namespace Tomulo {
         } else {
             put(menuPanelId, 0.0f, 0.0f, 1.5f, 1.5f, -0.02f);
             label(0.0f, 0.6f, 0.08f, "YOUR CHARACTER", true);
-            const float rowY[Tomulo::Appearance::PartCount] = {0.4f, 0.26f, 0.12f, -0.02f, -0.16f};
+            const float rowY[Tomulo::Appearance::PartCount] = {0.44f, 0.31f, 0.18f, 0.05f, -0.08f, -0.21f};
             for (int i = 0; i < Tomulo::Appearance::PartCount; i++) {
                 const Tomulo::Appearance::Part part = MenuParts[i];
                 label(-0.62f, rowY[i], 0.042f, Tomulo::Appearance::partName(part), false);

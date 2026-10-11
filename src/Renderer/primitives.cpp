@@ -86,7 +86,10 @@ namespace Tomulo {
         auto cell = [](int column, int row) { return glm::vec2((static_cast<float>(column) + 0.5f) / 4.0f, (static_cast<float>(row) + 0.5f) / 4.0f); };
         const glm::vec2 skin = cell(1, 0), hair = cell(2, 0), shirt = cell(3, 0);
         const glm::vec2 sleeve = cell(0, 1), trousers = cell(1, 1), shoes = cell(2, 1), belt = cell(3, 1), darkSkin = cell(0, 2);
-        const glm::vec4 face(0.01f, 0.01f, 0.24f, 0.24f);
+        // A female body has its own face (cell (1, 2): lashes and fuller lips), a waist and a bust, slimmer forearms and
+        // smaller shoes. The shoulders stay as wide: the arms hang at the same joints.
+        const bool female = look.body == Tomulo::Appearance::Female;
+        const glm::vec4 face = female ? glm::vec4(0.26f, 0.51f, 0.49f, 0.74f) : glm::vec4(0.01f, 0.01f, 0.24f, 0.24f);
         const float spread = 0.06f;
         // The texture is white: the colours come from the vertices.
         const glm::vec3 skinTint = Tomulo::Appearance::skinColor(look.skin);
@@ -128,6 +131,21 @@ namespace Tomulo {
                         box({0.0f, 0.348f, 0.0f}, {0.355f, 0.05f, 0.355f}, hair, hairTint);
                         box({-0.165f, 0.25f, 0.0f}, {0.03f, 0.16f, 0.355f}, hair, hairTint);
                         break;
+                    case 4:
+                        // Ponytail: the short cap pulled back, tied at the back of the head and hanging down.
+                        box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair, hairTint);
+                        box({-0.14f, 0.19f, 0.0f}, {0.09f, 0.30f, 0.37f}, hair, hairTint);
+                        box({0.176f, 0.33f, 0.0f}, {0.02f, 0.04f, 0.35f}, hair, hairTint);
+                        box({-0.2f, 0.27f, 0.0f}, {0.05f, 0.05f, 0.1f}, hair, hairTint * 0.45f);
+                        box({-0.225f, 0.1f, 0.0f}, {0.06f, 0.3f, 0.09f}, hair, hairTint);
+                        break;
+                    case 5:
+                        // Bun: the short cap pulled back, with a knot on the back of the crown.
+                        box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair, hairTint);
+                        box({-0.14f, 0.19f, 0.0f}, {0.09f, 0.30f, 0.37f}, hair, hairTint);
+                        box({0.176f, 0.33f, 0.0f}, {0.02f, 0.04f, 0.35f}, hair, hairTint);
+                        box({-0.19f, 0.34f, 0.0f}, {0.12f, 0.12f, 0.14f}, hair, hairTint);
+                        break;
                     default:
                         // Bald.
                         break;
@@ -135,19 +153,32 @@ namespace Tomulo {
                 break;
             case PlayerTorso:
                 // Origin at the hips.
-                box({0.0f, 0.33f, 0.0f}, {0.26f, 0.58f, 0.44f}, shirt, shirtTint);
-                box({0.0f, 0.03f, 0.0f}, {0.28f, 0.07f, 0.46f}, belt, beltTint);
-                box({0.0f, 0.63f, 0.0f}, {0.12f, 0.07f, 0.14f}, skin, skinTint);
+                if (female) {
+                    // The waist narrower than the shoulders and the hips, and a bust (inside a chestplate's front).
+                    box({0.0f, 0.21f, 0.0f}, {0.22f, 0.32f, 0.36f}, shirt, shirtTint);
+                    box({0.0f, 0.49f, 0.0f}, {0.24f, 0.28f, 0.44f}, shirt, shirtTint);
+                    box({0.125f, 0.45f, 0.0f}, {0.04f, 0.12f, 0.34f}, shirt, shirtTint);
+                    box({0.0f, 0.03f, 0.0f}, {0.26f, 0.07f, 0.46f}, belt, beltTint);
+                    box({0.0f, 0.63f, 0.0f}, {0.11f, 0.07f, 0.12f}, skin, skinTint);
+                } else {
+                    box({0.0f, 0.33f, 0.0f}, {0.26f, 0.58f, 0.44f}, shirt, shirtTint);
+                    box({0.0f, 0.03f, 0.0f}, {0.28f, 0.07f, 0.46f}, belt, beltTint);
+                    box({0.0f, 0.63f, 0.0f}, {0.12f, 0.07f, 0.14f}, skin, skinTint);
+                }
                 break;
             case PlayerArm:
                 // Origin at the shoulder, hanging down.
                 box({0.0f, -0.17f, 0.0f}, {0.15f, 0.34f, 0.15f}, sleeve, sleeveTint);
-                box({0.0f, -0.49f, 0.0f}, {0.12f, 0.30f, 0.12f}, skin, skinTint);
+                box({0.0f, -0.49f, 0.0f}, female ? glm::vec3(0.105f, 0.30f, 0.105f) : glm::vec3(0.12f, 0.30f, 0.12f), skin, skinTint);
                 break;
             case PlayerLeg:
                 // Origin at the hip, the shoe's sole is 0.76 below.
-                box({0.0f, -0.30f, 0.0f}, {0.17f, 0.60f, 0.17f}, trousers, trouserTint);
-                box({0.04f, -0.68f, 0.0f}, {0.28f, 0.16f, 0.19f}, shoes, shoeTint);
+                box({0.0f, -0.30f, 0.0f}, female ? glm::vec3(0.16f, 0.60f, 0.16f) : glm::vec3(0.17f, 0.60f, 0.17f), trousers, trouserTint);
+                if (female) {
+                    box({0.035f, -0.69f, 0.0f}, {0.25f, 0.14f, 0.17f}, shoes, shoeTint);
+                } else {
+                    box({0.04f, -0.68f, 0.0f}, {0.28f, 0.16f, 0.19f}, shoes, shoeTint);
+                }
                 break;
         }
     }

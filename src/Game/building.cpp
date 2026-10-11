@@ -1441,20 +1441,25 @@ namespace Tomulo {
                         continue;
                     }
                     inventories[name].units[static_cast<size_t>(material)] = units;
-                } else if (keyword == "look") {
-                    int skin = 0, style = 0, hair = 0, shirt = 0, trousers = 0;
+                } else if (keyword == "look" || keyword == "look2") {
+                    // "look2" starts with the body (0 male, 1 female); an older "look" line is a male body.
+                    int body = 0, skin = 0, style = 0, hair = 0, shirt = 0, trousers = 0;
+                    if (keyword == "look2") {
+                        in >> body;
+                    }
                     in >> skin >> style >> hair >> shirt >> trousers;
                     std::string name;
                     std::getline(in, name);
                     size_t start = name.find_first_not_of(" \t");
                     name = start == std::string::npos ? std::string() : name.substr(start);
                     Tomulo::Appearance::Look look;
+                    look.body = static_cast<uint8_t>(body);
                     look.skin = static_cast<uint8_t>(skin);
                     look.hairStyle = static_cast<uint8_t>(style);
                     look.hair = static_cast<uint8_t>(hair);
                     look.shirt = static_cast<uint8_t>(shirt);
                     look.trousers = static_cast<uint8_t>(trousers);
-                    if (in.fail() || name.empty() || skin < 0 || style < 0 || hair < 0 || shirt < 0 || trousers < 0 || !Tomulo::Appearance::valid(look)) {
+                    if (in.fail() || name.empty() || body < 0 || skin < 0 || style < 0 || hair < 0 || shirt < 0 || trousers < 0 || !Tomulo::Appearance::valid(look)) {
                         if (warnings != nullptr) {
                             warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad look");
                         }
@@ -1866,7 +1871,7 @@ namespace Tomulo {
                     file << " " << name << "\n";
                 }
                 for (const auto& entry : looks) {
-                    file << "look " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)
+                    file << "look2 " << static_cast<int>(entry.second.body) << " " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)
                          << " " << static_cast<int>(entry.second.shirt) << " " << static_cast<int>(entry.second.trousers) << " " << entry.first << "\n";
                 }
                 for (const auto& entry : sculpts) {

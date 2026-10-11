@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-Network protocol 80: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, and birds fly).
+Network protocol 81: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, birds fly, and a character's look carries its body).
+
+### Characters
+- Female characters. The character screens (after the first login, and CHARACTER in the menu) have a new first row, BODY: MALE or FEMALE. A female body has its own face (lashes, arched brows, fuller lips), a narrower waist with a bust, slimmer forearms and smaller shoes; the shoulders are as wide, so armour, tools and the bow sit the same. RANDOM picks either.
+- Two new hair styles for everyone: PONYTAIL and BUN.
+- The world file keeps the body in a "look2" line; an older "look" line still loads, as a male body.
 
 ### Gems
 - The gems of Old School RuneScape: opal, jade, red topaz, sapphire, emerald, ruby, diamond, dragonstone, onyx and zenyte. Mining rock, coal and ore with a pickaxe sometimes turns one up (ore more often than plain rock; the rarer the gem, the rarer the find). Dragonstone needs an iron pickaxe, onyx and zenyte a gold one. Gems stack in the bag and chests like other loot.
