@@ -17,6 +17,8 @@ namespace Tomulo {
                 case Ranged: return "Ranged";
                 case Crafting: return "Crafting";
                 case Sculpting: return "Sculpting";
+                case Strength: return "Strength";
+                case Defence: return "Defence";
             }
             return "?";
         }

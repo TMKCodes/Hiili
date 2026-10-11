@@ -1239,7 +1239,7 @@ namespace {
                 const double rammedAt = steadySeconds();
                 const float blocked = shieldTakes(victim->second, *body, ram.from, false);
                 const float armour = Combat::protection(Combat::wornArmour(victim->second.inventory));
-                victim->second.hitDamage += ram.damage * (1.0f - blocked) * (1.0f - armour) * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
+                victim->second.hitDamage += ram.damage * (1.0f - blocked) * (1.0f - armour) * Skills::defenceFactor(victim->second.experience.level(Skills::Defence)) * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
                 if (armour > 0.0f) {
                     wearArmour(victim->second);
                 }
@@ -1728,11 +1728,12 @@ namespace {
         }
         player.lastStrike = now;
         const uint8_t weapon = ownedWeapon(player.inventory, request.weapon);
-        const float damage = Net::weaponDamage(weapon) * Skills::growthFactor(player.experience.level(Skills::Attack));
+        player.combatStyle = request.style;
+        const float damage = Net::weaponDamage(weapon) * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
         if (flock.hit(*chicken, damage, {player.id, self->transform.position})) {
             std::cout << "[server] " << player.name << " killed a " << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
         }
-        grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+        grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
     }
     void Server::handleLoot(Player& player, const Net::LootRequestMessage& request) {
         Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
@@ -1779,9 +1780,11 @@ namespace {
             return;
         }
         player.lastStrike = now;
-        const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon)) * Skills::growthFactor(player.experience.level(Skills::Attack));
+        player.combatStyle = request.style;
+        const float damage = Net::weaponDamage(ownedWeapon(player.inventory, request.weapon))
+                             * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
         if (strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage)) {
-            grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+            grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
         }
     }
 
@@ -1829,7 +1832,7 @@ namespace {
         damage *= 1.0f - blocked;
         throwSpeed *= blocked > 0.0f ? Combat::BlockThrow : 1.0f;
         const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
-        victim.hitDamage += damage * (1.0f - armour) * (guarding ? Combat::GuardShare : 1.0f);
+        victim.hitDamage += damage * (1.0f - armour) * Skills::defenceFactor(victim.experience.level(Skills::Defence)) * (guarding ? Combat::GuardShare : 1.0f);
         if (armour > 0.0f && damage > 0.0f) {
             wearArmour(victim);
         }
@@ -2082,7 +2085,9 @@ namespace {
         }
         player.skillReady[skill] = now + Combat::skillCooldown(skill);
         player.lastStrike = now;
-        const float damage = Net::weaponDamage(weapon) * Combat::skillDamage(skill) * Skills::growthFactor(player.experience.level(Skills::Attack));
+        player.combatStyle = request.style;
+        const float damage = Net::weaponDamage(weapon) * Combat::skillDamage(skill)
+                             * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
         const float reach = Combat::skillReach(skill);
         const float yaw = glm::radians(request.yaw);
         const glm::vec3 look(std::cos(yaw), 0.0f, std::sin(yaw));
@@ -2123,7 +2128,7 @@ namespace {
                 if (all) {
                     if (strikePlayer(player, from, entry.second, *body, damage, Combat::skillThrow(skill))) {
                         hits++;
-                        grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+                        grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
                     }
                 } else if (distance < nearest) {
                     nearest = distance;
@@ -2142,7 +2147,7 @@ namespace {
                 if (all) {
                     flock.hit(*found, damage, {player.id, from});
                     hits++;
-                    grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+                    grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
                 } else if (distance < nearest) {
                     nearest = distance;
                     nearestPlayer = nullptr;
@@ -2152,12 +2157,12 @@ namespace {
             if (nearestPlayer != nullptr) {
                 if (strikePlayer(player, from, *nearestPlayer, *nearestBody, damage, Combat::skillThrow(skill))) {
                     hits++;
-                    grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+                    grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
                 }
             } else if (nearestAnimal != nullptr) {
                 flock.hit(*nearestAnimal, damage, {player.id, from});
                 hits++;
-                grantXp(player, Skills::Attack, damage * Skills::AttackXpPerDamage);
+                grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
             }
         }
         std::cout << "[server] " << player.name << " used " << Combat::skillName(skill) << " (" << hits << " hit)" << std::endl;
@@ -2191,6 +2196,18 @@ namespace {
             message.skill = static_cast<uint8_t>(i);
             message.xp = static_cast<uint32_t>(player.experience.xp[i]);
             send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+        }
+    }
+    void Server::grantMeleeXp(Player& player, double amount) {
+        switch (player.combatStyle) {
+            case Combat::Aggressive: grantXp(player, Skills::Strength, amount); break;
+            case Combat::Defensive: grantXp(player, Skills::Defence, amount); break;
+            case Combat::Controlled:
+                grantXp(player, Skills::Attack, amount / 3.0);
+                grantXp(player, Skills::Strength, amount / 3.0);
+                grantXp(player, Skills::Defence, amount / 3.0);
+                break;
+            default: grantXp(player, Skills::Attack, amount); break;
         }
     }
     void Server::grantXp(Player& player, Skills::Skill skill, double amount) {

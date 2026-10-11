@@ -191,6 +191,8 @@ namespace Tomulo {
                 // Sword skills (Game/combat.hpp): steady clock seconds when each can be used again, and until when the
                 // player guards.
                 double skillReady[Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
+                // The melee combat style (Combat::Style) of the last hit asked for: what melee xp trains.
+                uint8_t combatStyle = 0;
                 double guardUntil = 0.0;
                 // Sitting in the boat of the player with this id as its passenger (0: in none): carried along with it.
                 uint32_t passengerOf = 0;
@@ -279,6 +281,8 @@ namespace Tomulo {
             // Adds xp to a skill (Game/skills.hpp), saves it, tells the player its new total, and on a level up tells
             // them so (a line from "Skills", like a level-up banner).
             void grantXp(Player& player, Tomulo::Skills::Skill skill, double amount);
+            // The xp of a landed melee hit, paid to the skill(s) of the player's combat style.
+            void grantMeleeXp(Player& player, double amount);
             // Trading: two players put items from their bags into offers and both confirm; the server then moves
             // everything at once, after checking both bags again (nothing is locked, so nothing can be offered twice).
             struct Trade {

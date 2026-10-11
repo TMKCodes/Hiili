@@ -641,6 +641,8 @@ namespace Tomulo {
             // U opens and closes the skills panel: our level and xp in every skill (Game/skills.hpp), drawn as a panel
             // of text over the middle of the view, like a notice board's (updateSkillsPanel).
             bool skillsOpen = false;
+            // The melee combat style (Combat::Style): H changes it; what a landed melee hit trains (sent with every attack).
+            uint8_t combatStyle = 0;
             uint32_t skillsPanelId = 0;
             std::vector<uint32_t> skillsGlyphIds;
             void updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);

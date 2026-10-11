@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 79;
+        constexpr uint16_t ProtocolVersion = 80;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -487,6 +487,8 @@ namespace Tomulo {
             uint8_t skill = 0;
             uint8_t weapon = 0;
             float yaw = 0.0f;
+            // The melee combat style (Combat::Style) the player has chosen: what the hit trains.
+            uint8_t style = 0;
         };
         // Puts on a piece of armour from the bag (kind, into its own slot), or takes the one on a slot off (kind 0).
         struct EquipMessage {
@@ -519,6 +521,8 @@ namespace Tomulo {
         struct AttackRequestMessage {
             uint32_t target = 0;
             uint8_t weapon = 0;
+            // The melee combat style (Combat::Style) the player has chosen: what the hit trains.
+            uint8_t style = 0;
         };
         // Chickens are the server's and have ids of their own, from ChickenIdBase up (players' ids are small).
         constexpr uint32_t ChickenIdBase = 0x80000000u;

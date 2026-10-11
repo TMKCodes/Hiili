@@ -634,10 +634,11 @@ namespace Tomulo {
         message.offer = offer;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendAttack(uint32_t target, uint8_t weapon) {
+    void NetClient::sendAttack(uint32_t target, uint8_t weapon, uint8_t style) {
         Net::AttackRequestMessage message;
         message.target = target;
         message.weapon = weapon;
+        message.style = style;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendLoot(uint32_t chicken) {

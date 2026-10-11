@@ -2524,6 +2524,13 @@ namespace Tomulo {
             craftOpen = false;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
+        // H changes the melee combat style (Shift: the other way): what a landed melee hit trains, as in Old School RuneScape.
+        if (cameraController->keyPressed(GLFW_KEY_H) && !tradeOpen && !chatOpen && !menuOpen) {
+            const int step = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) ? Tomulo::Combat::StyleCount - 1 : 1;
+            combatStyle = static_cast<uint8_t>((combatStyle + step) % Tomulo::Combat::StyleCount);
+            showMessage(std::string("Combat style: ") + Tomulo::Combat::styleName(combatStyle) + " (trains " + Tomulo::Combat::styleTrains(combatStyle) + ")", 2.5);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
         // U opens and closes the skills panel (our level and xp in every skill).
         if (cameraController->keyPressed(GLFW_KEY_U) && !tradeOpen) {
             skillsOpen = !skillsOpen;
@@ -2998,7 +3005,7 @@ namespace Tomulo {
                 showMessage("Nobody fights in a parcel");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (now >= attackReadyTime) {
-                net->sendAttack(strikeTarget, weapon);
+                net->sendAttack(strikeTarget, weapon, combatStyle);
                 attackReadyTime = now + Net::MeleeSeconds;
                 swingAge = 0.0;
                 Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.6f);
@@ -4121,6 +4128,7 @@ namespace Tomulo {
             request.weapon = static_cast<uint8_t>(Net::FirstSword + std::max(0, heldSwordMetal()));
             const glm::vec3 front = camera->getFront();
             request.yaw = glm::degrees(std::atan2(front.z, front.x));
+            request.style = combatStyle;
             net->sendSkill(request);
             // Held back until the server answers (a little longer than the round trip would take).
             skillReadyAt[skill] = now + 0.5;
@@ -7296,7 +7304,9 @@ namespace Tomulo {
             if (heldItem().kind == Tomulo::Items::Kind::Sword) {
                 // The sword's skills, with the seconds until each is ready again.
                 const char* names[Tomulo::Combat::SkillCount] = {"LUNGE", "WHIRLWIND", "HEAVY BLOW", "GUARD"};
-                bag << "SWORD ";
+                std::string styleName = Tomulo::Combat::styleName(combatStyle);
+                std::transform(styleName.begin(), styleName.end(), styleName.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                bag << "SWORD (" << styleName << ", H: STYLE) ";
                 for (int skill = 0; skill < Tomulo::Combat::SkillCount; skill++) {
                     bag << "  F" << (skill + 1) << " " << names[skill];
                     if (now < skillReadyAt[skill]) {
@@ -8731,7 +8741,7 @@ namespace Tomulo {
 
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
         constexpr size_t Columns = 56;
-        constexpr size_t Rows = 15;
+        constexpr size_t Rows = 23;
         if (skillsPanelId == 0) {
             Tomulo::GameObject& panel = scene->addObject("hud:skills panel", nullptr, nullptr);
             panel.modelName = HudQuadModel;
@@ -8753,9 +8763,10 @@ namespace Tomulo {
         std::vector<std::string> lines;
         if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
             // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
-            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Woodcutting,
+            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Woodcutting,
                                                            Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Crafting, Tomulo::Skills::Construction,
                                                            Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
+
             lines.push_back("SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel()));
             lines.push_back("");
             for (Tomulo::Skills::Skill skill : order) {
@@ -8771,6 +8782,17 @@ namespace Tomulo {
                 } else {
                     line << " MAX";
                 }
+                lines.push_back(line.str());
+            }
+            lines.push_back("");
+            lines.push_back("COMBAT STYLE   H: CHANGE");
+            for (int style = 0; style < Tomulo::Combat::StyleCount; style++) {
+                std::string name = Tomulo::Combat::styleName(style);
+                std::string trains = Tomulo::Combat::styleTrains(style);
+                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                std::transform(trains.begin(), trains.end(), trains.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                std::ostringstream line;
+                line << (style == combatStyle ? "> " : "  ") << std::left << std::setw(11) << name << " TRAINS " << trains;
                 lines.push_back(line.str());
             }
             lines.push_back("");

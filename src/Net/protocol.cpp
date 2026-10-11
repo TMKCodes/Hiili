@@ -928,6 +928,7 @@ namespace Tomulo {
             w.u8(message.skill);
             w.u8(message.weapon);
             w.f32(message.yaw);
+            w.u8(message.style);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message) {
@@ -936,7 +937,8 @@ namespace Tomulo {
             message.skill = r.u8();
             message.weapon = r.u8();
             message.yaw = r.f32();
-            return finish(r) && message.skill < Tomulo::Combat::SkillCount && std::isfinite(message.yaw);
+            message.style = r.u8();
+            return finish(r) && message.skill < Tomulo::Combat::SkillCount && std::isfinite(message.yaw) && message.style < Tomulo::Combat::StyleCount;
         }
         std::vector<uint8_t> encode(const SkillMessage& message) {
             Writer w = begin(MessageType::Skill);
@@ -1121,6 +1123,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::AttackRequest);
             w.u32(message.target);
             w.u8(message.weapon);
+            w.u8(message.style);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, AttackRequestMessage& message) {
@@ -1128,7 +1131,8 @@ namespace Tomulo {
             if (!expect(r, MessageType::AttackRequest)) return false;
             message.target = r.u32();
             message.weapon = r.u8();
-            return finish(r) && message.weapon < WeaponCount;
+            message.style = r.u8();
+            return finish(r) && message.weapon < WeaponCount && message.style < Tomulo::Combat::StyleCount;
         }
 
         std::vector<uint8_t> encode(const ChickensMessage& message) {

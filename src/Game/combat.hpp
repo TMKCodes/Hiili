@@ -108,6 +108,29 @@ namespace Tomulo {
             return kind < 0 ? 0 : static_cast<uint8_t>((kind + 1) | (raised ? ShieldRaised : 0));
         }
 
+        // ---- Melee combat styles, as in Old School RuneScape: what a landed melee hit trains. The player picks one (H) and the
+        // damage of the hit is paid out as experience of that style's skill (the same amount in all, only the skill differs):
+        // accurate trains Attack, aggressive Strength, defensive Defence, controlled shares it between the three. ----
+        enum Style : uint8_t { Accurate = 0, Aggressive = 1, Defensive = 2, Controlled = 3 };
+        constexpr int StyleCount = 4;
+        inline const char* styleName(int style) {
+            switch (style) {
+                case Accurate: return "accurate";
+                case Aggressive: return "aggressive";
+                case Defensive: return "defensive";
+                default: return "controlled";
+            }
+        }
+        // The skill(s) a style trains, for the panel.
+        inline const char* styleTrains(int style) {
+            switch (style) {
+                case Accurate: return "attack";
+                case Aggressive: return "strength";
+                case Defensive: return "defence";
+                default: return "attack, strength and defence";
+            }
+        }
+
         // ---- Archery: a bow (crafted of wood and leather) shoots arrows (a stone tip, a shaft and a feather) carried in the
         // bag. Holding the left button draws it (up to BowDrawSeconds), letting go looses an arrow, the farther and harder
         // the longer it was drawn. The server flies every arrow (stepArrow, the clients the same to draw it): one that meets

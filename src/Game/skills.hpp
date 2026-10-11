@@ -32,9 +32,16 @@ namespace Tomulo {
             // Making something at a crafting table.
             Crafting = 8,
             // Carving or adding cells with the chisel at a sculpting table.
-            Sculpting = 9
+            Sculpting = 9,
+            // Melee hits in the aggressive combat style: raises the damage of every blow (Combat::Style).
+            Strength = 10,
+            // Melee hits in the defensive combat style: takes a share off every hit taken.
+            Defence = 11
         };
-        constexpr size_t Count = 10;
+        constexpr size_t Count = 12;
+        // The skills the world file's "xp" line holds (a world saved before Strength and Defence has just these; the two
+        // newer ones are saved in an "xp2" line of their own).
+        constexpr size_t LegacyCount = 10;
         // "Attack", "Mining", ... ("?" for anything out of range).
         const char* name(Skill skill);
 
@@ -100,5 +107,11 @@ namespace Tomulo {
         // For what should shrink with the level: the time or the dig/build budget an action costs. 1 at level 1, 1 -
         // HighLevelBonus at MaxLevel (half, at the high end).
         inline float reductionFactor(int level) { return 1.0f - HighLevelBonus * levelShare(level); }
+        // How hard a melee blow lands: Attack makes it up to 20 % harder, Strength up to 40 % (at level 99 of each).
+        inline float meleeFactor(int attackLevel, int strengthLevel) {
+            return (1.0f + 0.2f * levelShare(attackLevel)) * (1.0f + 0.4f * levelShare(strengthLevel));
+        }
+        // How much of a hit taken is left after Defence: 1 at level 1, 0.7 at level 99. Armour takes its share on top.
+        inline float defenceFactor(int defenceLevel) { return 1.0f - 0.3f * levelShare(defenceLevel); }
     }
 }

@@ -125,7 +125,7 @@ namespace Tomulo {
             // Trading with another player (see Net::TradeRequestMessage); answered with Trade events.
             void sendTrade(uint8_t action, uint32_t partner, const std::vector<Net::TradeOffer>& offer = {});
             // Strikes a player with a weapon (Net::Weapon); the server decides whether it lands.
-            void sendAttack(uint32_t target, uint8_t weapon);
+            void sendAttack(uint32_t target, uint8_t weapon, uint8_t style);
             // Takes what a dead chicken dropped (it must be within Net::LootReach).
             void sendLoot(uint32_t chicken);
             // Crafts what the items in the cells of the crafting grid make (see Crafting::Grid) from our bag; the server wants a

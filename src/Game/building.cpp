@@ -1679,7 +1679,7 @@ namespace Tomulo {
                     // xp <attack> <mining> <woodcutting> <fishing> <cooking> <construction> <sailing> <player name>
                     // (Game/skills.hpp; a skill from a later version than this file's reads as 0 and stays there).
                     Tomulo::Skills::Experience value;
-                    for (size_t i = 0; i < Tomulo::Skills::Count; i++) {
+                    for (size_t i = 0; i < Tomulo::Skills::LegacyCount; i++) {
                         in >> value.xp[i];
                     }
                     std::string name;
@@ -1692,7 +1692,30 @@ namespace Tomulo {
                         }
                         continue;
                     }
+                    // (An "xp2" line may already have been read: keep what it gave.)
+                    for (size_t i = Tomulo::Skills::LegacyCount; i < Tomulo::Skills::Count; i++) {
+                        value.xp[i] = experience[name].xp[i];
+                    }
                     experience[name] = value;
+                } else if (keyword == "xp2") {
+                    // xp2 <strength> <defence> <player name>: the skills that came after the "xp" line was fixed.
+                    uint64_t later[Tomulo::Skills::Count - Tomulo::Skills::LegacyCount] = {};
+                    for (uint64_t& xp : later) {
+                        in >> xp;
+                    }
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty()) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad xp2 line");
+                        }
+                        continue;
+                    }
+                    for (size_t i = Tomulo::Skills::LegacyCount; i < Tomulo::Skills::Count; i++) {
+                        experience[name].xp[i] = later[i - Tomulo::Skills::LegacyCount];
+                    }
                 } else if (warnings != nullptr) {
                     warnings->push_back("line " + std::to_string(lineNumber) + " skipped: unknown keyword " + keyword);
                 }
@@ -1913,8 +1936,13 @@ namespace Tomulo {
                         continue;
                     }
                     file << "xp";
-                    for (uint64_t xp : value.xp) {
-                        file << " " << xp;
+                    for (size_t i = 0; i < Tomulo::Skills::LegacyCount; i++) {
+                        file << " " << value.xp[i];
+                    }
+                    file << " " << entry.first << "\n";
+                    file << "xp2";
+                    for (size_t i = Tomulo::Skills::LegacyCount; i < Tomulo::Skills::Count; i++) {
+                        file << " " << value.xp[i];
                     }
                     file << " " << entry.first << "\n";
                 }
