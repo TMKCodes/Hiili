@@ -404,6 +404,39 @@ namespace Tomulo {
             {{-0.40f, 0.32f, 0.19f}, {0.18f, 0.64f, 0.18f}, ManticoreHide, false, -1},
             {{-0.40f, 0.32f, -0.19f}, {0.18f, 0.64f, 0.18f}, ManticoreHide, false, 1}
         };
+        // Scylla: a long dark green sea body with three dogs' heads on necks at the front, tentacles round them and a finned tail.
+        // (A sea animal's parts stand on the bottom of its body in the water: the back breaks the surface.)
+        const char* ScyllaSkin = "textures/croc_skin.png";
+        const char* ScyllaBelly = "textures/croc_belly.png";
+        const char* ScyllaTentacle = "textures/boss_tentacle.png";
+        const char* ScyllaEye = "textures/boss_eye.png";
+        const char* ScyllaFin = "textures/boss_scales.png";
+        const Part ScyllaParts[] = {
+            {{0.00f, 0.30f, 0.00f}, {1.50f, 0.56f, 0.60f}, ScyllaSkin, false, 0},
+            {{0.00f, 0.06f, 0.00f}, {1.30f, 0.08f, 0.46f}, ScyllaBelly, false, 0},
+            {{0.85f, 0.46f, 0.00f}, {0.30f, 0.24f, 0.24f}, ScyllaSkin, true, 0},
+            {{1.18f, 0.66f, 0.00f}, {0.44f, 0.24f, 0.26f}, ScyllaSkin, true, 0},
+            {{1.44f, 0.68f, 0.00f}, {0.22f, 0.14f, 0.16f}, ScyllaBelly, true, 0},
+            {{0.85f, 0.52f, 0.30f}, {0.30f, 0.20f, 0.20f}, ScyllaSkin, true, 0},
+            {{1.12f, 0.66f, 0.40f}, {0.38f, 0.22f, 0.24f}, ScyllaSkin, true, 0},
+            {{1.36f, 0.68f, 0.40f}, {0.20f, 0.12f, 0.14f}, ScyllaBelly, true, 0},
+            {{0.85f, 0.52f, -0.30f}, {0.30f, 0.20f, 0.20f}, ScyllaSkin, true, 0},
+            {{1.12f, 0.66f, -0.40f}, {0.38f, 0.22f, 0.24f}, ScyllaSkin, true, 0},
+            {{1.36f, 0.68f, -0.40f}, {0.20f, 0.12f, 0.14f}, ScyllaBelly, true, 0},
+            {{1.50f, 0.74f, 0.07f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
+            {{1.50f, 0.74f, -0.07f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
+            {{1.42f, 0.74f, 0.47f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
+            {{1.42f, 0.74f, 0.33f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
+            {{1.42f, 0.74f, -0.47f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
+            {{1.42f, 0.74f, -0.33f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
+            {{0.30f, 0.76f, 0.00f}, {0.40f, 0.34f, 0.05f}, ScyllaFin, false, 0},
+            {{0.50f, 0.12f, 0.50f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, 1},
+            {{0.50f, 0.12f, -0.50f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, -1},
+            {{0.10f, 0.12f, 0.55f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, -1},
+            {{0.10f, 0.12f, -0.55f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, 1},
+            {{-1.10f, 0.32f, 0.00f}, {0.70f, 0.30f, 0.26f}, ScyllaSkin, false, 0},
+            {{-1.55f, 0.50f, 0.00f}, {0.16f, 0.56f, 0.05f}, ScyllaFin, false, 1}
+        };
         const SpeciesLook Looks[] = {
             {ChickenParts, sizeof(ChickenParts) / sizeof(ChickenParts[0]), 0.30f, 0.14f, 0.20f, 0.07f, 0.07f, 0.28f, 0.6f, 0.3f, 0.4f},
             {CowParts, sizeof(CowParts) / sizeof(CowParts[0]), 0.95f, 0.33f, 0.45f, 0.12f, 0.20f, 0.8f, 0.5f, 0.95f, 0.85f},
@@ -424,7 +457,8 @@ namespace Tomulo {
             {CrowParts, sizeof(CrowParts) / sizeof(CrowParts[0]), 0.17f, 0.07f, 0.08f, 0.05f, 0.05f, 0.25f, 0.3f, 0.18f, 0.25f},
             {EagleParts, sizeof(EagleParts) / sizeof(EagleParts[0]), 0.374f, 0.155f, 0.12f, 0.08f, 0.1f, 0.45f, 0.3f, 0.4f, 0.45f},
             {ChimeraParts, sizeof(ChimeraParts) / sizeof(ChimeraParts[0]), 0.80f, 0.23f, 0.30f, 0.10f, 0.30f, 1.2f, 0.6f, 0.9f, 0.7f},
-            {ManticoreParts, sizeof(ManticoreParts) / sizeof(ManticoreParts[0]), 0.86f, 0.26f, 0.30f, 0.10f, 0.32f, 1.2f, 0.6f, 1.0f, 0.75f}
+            {ManticoreParts, sizeof(ManticoreParts) / sizeof(ManticoreParts[0]), 0.86f, 0.26f, 0.30f, 0.10f, 0.32f, 1.2f, 0.6f, 1.0f, 0.75f},
+            {ScyllaParts, sizeof(ScyllaParts) / sizeof(ScyllaParts[0]), 0.30f, 0.30f, 0.0f, 0.0f, 0.15f, 1.5f, 1.0f, 0.4f, 0.8f}
         };
         const SpeciesLook& lookOf(uint8_t species) {
             return Looks[species < Net::Species::Count ? species : 0];
@@ -455,6 +489,7 @@ namespace Tomulo {
                 case Net::Species::Dolphin: return 0.5f;
                 case Net::Species::Shark: return 0.6f;
                 case Net::Species::Whale: return 2.0f;
+                case Net::Species::Scylla: return 0.8f;
                 case Net::Species::Octopus: return 0.4f;
                 case Net::Species::Wolf: return 0.2f;
                 case Net::Species::Chimera: return 0.5f;
@@ -844,7 +879,7 @@ namespace Tomulo {
         float bestDistance = range;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
-            const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Chimera || view.species == Net::Species::Manticore || view.species == Net::Species::Krikkenkakkelkookel
+            const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Scylla || view.species == Net::Species::Chimera || view.species == Net::Species::Manticore || view.species == Net::Species::Krikkenkakkelkookel
                                 || view.species == Net::Species::Crocodile || view.species == Net::Species::Shark || view.species == Net::Species::Whale
                                 || view.species == Net::Species::Octopus;
             const float distance = glm::distance(view.position, position) - Tomulo::Chickens::bodyRadius(view.species);

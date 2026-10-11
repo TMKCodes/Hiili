@@ -104,19 +104,19 @@ namespace Tomulo {
 
         // How big an animal is (by Net::Species): the radius of its round body (meters) and its height.
         inline float bodyRadius(uint8_t species) {
-            static const float radii[] = {0.22f, 0.65f, 0.2f, 0.08f, 1.3f, 0.4f, 0.35f, 0.6f, 0.6f, 0.42f, 0.6f, 0.55f, 0.65f, 1.7f, 0.5f, 0.16f, 0.35f, 0.7f, 0.75f};
-            return species < 19 ? radii[species] : 0.22f;
+            static const float radii[] = {0.22f, 0.65f, 0.2f, 0.08f, 1.3f, 0.4f, 0.35f, 0.6f, 0.6f, 0.42f, 0.6f, 0.55f, 0.65f, 1.7f, 0.5f, 0.16f, 0.35f, 0.7f, 0.75f, 0.8f};
+            return species < 20 ? radii[species] : 0.22f;
         }
         inline float bodyHeight(uint8_t species) {
             // (A sea animal's position is the bottom of its body in the water, see Flock::seaSpot.)
-            static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f, 0.4f, 0.85f, 1.3f, 1.4f};
-            return species < 19 ? heights[species] : 0.65f;
+            static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f, 0.4f, 0.85f, 1.3f, 1.4f, 0.8f};
+            return species < 20 ? heights[species] : 0.65f;
         }
         // What it is called (for the log and for what killed a player).
         inline const char* speciesName(uint8_t species) {
             static const char* const names[] = {"chicken", "cow", "duck", "frog", "Krikkenkakkelkookel", "sheep", "wolf", "horse", "unicorn", "pig", "crocodile",
-                                                "dolphin", "shark", "whale", "octopus", "crow", "eagle", "chimera", "manticore"};
-            return species < 19 ? names[species] : "animal";
+                                                "dolphin", "shark", "whale", "octopus", "crow", "eagle", "chimera", "manticore", "Scylla"};
+            return species < 20 ? names[species] : "animal";
         }
         // The birds (Net::Species::Crow and Eagle): they fly.
         inline bool bird(uint8_t species) { return species == 15 || species == 16; }
@@ -151,11 +151,11 @@ namespace Tomulo {
         // (Crows for any species that is not a bird.)
         const BirdKind& birdKind(uint8_t species);
         // The animals of deep water (dolphins, sharks, whales, octopuses): they never leave it.
-        inline bool seaAnimal(uint8_t species) { return species >= 11 && species <= 14; }
+        inline bool seaAnimal(uint8_t species) { return (species >= 11 && species <= 14) || species == 19; }
         // How deep the water must be where one swims (meters), and where its middle is, under the surface (the octopus
         // sits on the bottom instead: its middle is a little over the ground).
-        inline float seaDepth(uint8_t species) { return species == 13 ? 4.0f : species == 12 ? 2.0f : 1.5f; }
-        inline float seaDraft(uint8_t species) { return species == 13 ? 0.75f : species == 12 ? 0.4f : 0.32f; }
+        inline float seaDepth(uint8_t species) { return species == 13 ? 4.0f : species == 19 ? 3.0f : species == 12 ? 2.0f : 1.5f; }
+        inline float seaDraft(uint8_t species) { return species == 13 ? 0.75f : species == 19 ? 0.5f : species == 12 ? 0.4f : 0.32f; }
         // An octopus keeps to water no deeper than this, where swimmers come.
         constexpr float OctopusMaxDepth = 4.0f;
         // What a player can ride on (Net::Species): a horse, a unicorn, a cow or a pig, as the World::Mount it is, and
@@ -248,6 +248,10 @@ namespace Tomulo {
                 static constexpr float ManticoreWalkSpeed = 1.0f;
                 static constexpr float ManticoreChargeSpeed = 7.5f;
                 static constexpr float ManticoreSense = 18.0f;
+                // Scylla: one near a player at deep water, only one try in ScyllaOdds finds a place for it.
+                static constexpr size_t WantedScyllas = 1;
+                static constexpr int ScyllaOdds = 5;
+                static constexpr float ScyllaSwimSpeed = 1.8f;
                 static constexpr float CrocodileWalkSpeed = 0.5f;
                 static constexpr float CrocodileChargeSpeed = 5.0f;
                 // A crocodile bites this close, then waits this long; it goes for a player this close (any time of day, not

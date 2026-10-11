@@ -9,6 +9,7 @@ Network protocol 81: clients and servers of 0.26.0 do not talk to this one (the 
 - The first chimera (network protocol 83): a lion's body, a goat's head on its back, a snake's tail and small wings. It spawns wherever there is no light (under a roof, in caves and dungeons), at any hour, and hunts players.
 - Two chimeras guard the room of the Krikkenkakkelkookel in each dungeon (they come back with the boss).
 - The manticore, a second chimera (protocol 84): a bull's body, a bearded face, bat wings and a scorpion's tail. It lives deep underground (25 m of ground over it), by itself, and stings hard.
+- Scylla, a third chimera that lives in water (protocol 85): a long sea body with three dogs' heads and tentacles. It lurks in deep water (seldom), goes for players near the water and hunts dolphins and ducks.
 - Monsters and aggressive animals also attack other animals: a chimera goes for anything that walks, a wolf (at night) for chickens, sheep, pigs, ducks and frogs, a crocodile for small animals and cows, a shark for dolphins. The prey runs.
 
 ### Characters

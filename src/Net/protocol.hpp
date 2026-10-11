@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 84;
+        constexpr uint16_t ProtocolVersion = 85;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -566,6 +566,9 @@ namespace Tomulo {
         // The manticore, the second chimera: deeper down, tougher, and its tail stings hard.
         constexpr float ManticoreHealth = 4.5f;
         constexpr float ManticoreStingDamage = 0.3f;
+        // Scylla, the third chimera, of deep water.
+        constexpr float ScyllaHealth = 4.0f;
+        constexpr float ScyllaBiteDamage = 0.25f;
         namespace Species {
             constexpr uint8_t Chicken = 0;
             constexpr uint8_t Cow = 1;
@@ -608,7 +611,10 @@ namespace Tomulo {
             // The second chimera, the manticore: a bull's body, a bearded man's face, bat wings and a scorpion's tail. It lives
             // deep under the ground (far below the surface), by itself.
             constexpr uint8_t Manticore = 18;
-            constexpr uint8_t Count = 19;
+            // The third chimera, Scylla: a sea serpent's long body with three snarling dogs' heads and a ring of tentacles. It
+            // lurks in deep water, rarely, and goes for players near the water and for dolphins and ducks.
+            constexpr uint8_t Scylla = 19;
+            constexpr uint8_t Count = 20;
         }
         inline float maxHealth(uint8_t species) {
             switch (species) {
@@ -630,6 +636,7 @@ namespace Tomulo {
                 case Species::Eagle: return EagleHealth;
                 case Species::Chimera: return ChimeraHealth;
                 case Species::Manticore: return ManticoreHealth;
+                case Species::Scylla: return ScyllaHealth;
                 default: return ChickenHealth;
             }
         }

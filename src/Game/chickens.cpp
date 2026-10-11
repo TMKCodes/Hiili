@@ -124,6 +124,7 @@ namespace Tomulo {
                 case Net::Species::Dolphin: return WantedDolphins;
                 case Net::Species::Shark: return WantedSharks;
                 case Net::Species::Whale: return WantedWhales;
+                case Net::Species::Scylla: return WantedScyllas;
                 case Net::Species::Octopus: return WantedOctopuses;
                 case Net::Species::Crow:
                 case Net::Species::Eagle: return night ? 0 : birdKind(species).wanted;
@@ -236,6 +237,7 @@ namespace Tomulo {
             static const Fighting crocodile{CrocodileSense, CrocodileGiveUp, CrocodileChargeSpeed, CrocodileReach, 1.4f, CrocodilePause, 0.3f, Net::CrocodileBiteDamage, 4.0f, 1.0f};
             static const Fighting chimera{ChimeraSense, 40.0f, ChimeraChargeSpeed, 2.0f, 1.4f, 1.1f, 0.4f, Net::ChimeraBiteDamage, 6.0f, 2.0f};
             static const Fighting manticore{ManticoreSense, 45.0f, ManticoreChargeSpeed, 2.4f, 1.6f, 1.3f, 0.5f, Net::ManticoreStingDamage, 8.0f, 2.5f};
+            static const Fighting scylla{12.0f, 30.0f, 5.5f, 2.6f, 1.6f, 1.2f, 0.4f, Net::ScyllaBiteDamage, 5.0f, 1.5f};
             static const Fighting shark{14.0f, 30.0f, 6.0f, 2.1f, 1.3f, 1.4f, 0.4f, Net::SharkBiteDamage, 4.0f, 1.0f};
             static const Fighting whale{18.0f, 35.0f, 3.5f, 3.8f, 3.0f, 5.0f, 1.2f, Net::WhaleSlapDamage, 9.0f, 4.0f};
             static const Fighting octopus{6.0f, 9.0f, 2.5f, 2.4f, 1.0f, 1.1f, 0.2f, Net::OctopusGripDamage, -6.0f, 0.0f};
@@ -247,6 +249,7 @@ namespace Tomulo {
                 case Net::Species::Manticore: return &manticore;
                 case Net::Species::Shark: return &shark;
                 case Net::Species::Whale: return &whale;
+                case Net::Species::Scylla: return &scylla;
                 case Net::Species::Octopus: return &octopus;
                 default: return nullptr;
             }
@@ -392,6 +395,9 @@ namespace Tomulo {
             }
             if (seaAnimal(species)) {
                 // In deep enough water with room round it, out of the player's reach; dolphins in a pod; a whale seldom.
+                if (species == Net::Species::Scylla && static_cast<int>(uniform(0.0f, static_cast<float>(ScyllaOdds))) != 0) {
+                    return false;
+                }
                 if (species == Net::Species::Whale && static_cast<int>(uniform(0.0f, static_cast<float>(WhaleOdds))) != 0) {
                     return false;
                 }
@@ -683,6 +689,7 @@ namespace Tomulo {
                 case Net::Species::Dolphin: walkSpeed = DolphinSwimSpeed; break;
                 case Net::Species::Shark: walkSpeed = SharkSwimSpeed; break;
                 case Net::Species::Whale: walkSpeed = WhaleSwimSpeed; break;
+                case Net::Species::Scylla: walkSpeed = ScyllaSwimSpeed; break;
                 case Net::Species::Octopus: walkSpeed = OctopusCrawlSpeed; break;
                 default: break;
             }
@@ -1105,6 +1112,7 @@ namespace Tomulo {
                 case S::Wolf: return other == S::Chicken || other == S::Sheep || other == S::Pig || other == S::Duck || other == S::Frog;
                 case S::Crocodile: return other == S::Chicken || other == S::Duck || other == S::Frog || other == S::Pig || other == S::Sheep || other == S::Cow;
                 case S::Shark: return other == S::Dolphin;
+                case S::Scylla: return other == S::Dolphin || other == S::Duck;
                 default: return false;
             }
         }
@@ -1112,7 +1120,7 @@ namespace Tomulo {
         bool Flock::huntAnimals(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
             const Fighting* fighting = fightingOf(chicken.species);
             if (fighting == nullptr || chicken.rage > 0.0f || chicken.dead || (chicken.species == Net::Species::Wolf && !night)
-                || !(chicken.species == Net::Species::Chimera || chicken.species == Net::Species::Manticore || chicken.species == Net::Species::Wolf || chicken.species == Net::Species::Crocodile || chicken.species == Net::Species::Shark)) {
+                || !(chicken.species == Net::Species::Chimera || chicken.species == Net::Species::Manticore || chicken.species == Net::Species::Wolf || chicken.species == Net::Species::Crocodile || chicken.species == Net::Species::Shark || chicken.species == Net::Species::Scylla)) {
                 return false;
             }
             const glm::vec2 here(chicken.position.x, chicken.position.z);
@@ -1298,6 +1306,9 @@ namespace Tomulo {
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
             } else if (chicken.species == Net::Species::Dolphin || chicken.species == Net::Species::Octopus) {
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 2.0f));
+            } else if (chicken.species == Net::Species::Scylla) {
+                dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 3 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
+                dropped.pieces[Tomulo::Terrain::BoneLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
             } else if (chicken.species == Net::Species::Shark) {
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 2 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
             } else if (chicken.species == Net::Species::Whale) {
