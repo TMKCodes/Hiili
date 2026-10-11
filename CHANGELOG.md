@@ -21,7 +21,7 @@ Network protocol 80: clients and servers of 0.26.0 do not talk to this one (the 
 - Armour takes a Defence level to put on and a sword an Attack level to wield (below it the blow is a fist's), as in Old School RuneScape: copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.
 
 ### Sound
-- Every effect made over, softer and less like an old console, still synthesized on the client (no audio files). Wood and stone ring in their own tones when struck (chopping, building, a pick on rock), digging and footsteps are a crunch of grit, the animals have throats and mouths (a cow's "mmoo" opens up, a sheep's bleat quavers, a horse whinnies and snorts), and no two digs or steps are quite the same.
+- Every effect made over, softer and less like an old console, still synthesized on the client (no audio files). Wood and stone ring in their own tones when struck (chopping, building), digging and footsteps are a crunch of grit, the animals have throats and mouths (a cow's "mmoo" opens up, a sheep's bleat quavers, a horse whinnies and snorts), and no two digs or steps are quite the same.
 - New sounds of their own for things that borrowed another's: the duck quacks, the crow caws, the frog says ribbit, the eagle cries, birds' wings flutter as they take off, and the boss roars. The sword swishes, the bow twangs (higher at a full draw), an arrow strikes home with a thunk, being hit is a thump, eating is three bites, and a level up, a good catch or a kill play three rising notes.
 - The HUD's click is a soft marimba tick, and "can't do that" two gentle falling notes instead of a buzz.
 - A pick on rock is a short dull tick with chips, not a ringing clink: it is heard several times a second while mining.
