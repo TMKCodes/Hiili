@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <iostream>
 #include <vector>
 
@@ -26,244 +27,617 @@ namespace Tomulo {
         // Four buffers of this size is about 50 ms, short enough that a dig is not late.
         constexpr int FramesPerBuffer = 512;
         constexpr int BufferCount = 4;
-        constexpr int MaxVoices = 48;
+        // Pitches, filters and envelopes move once per block (0.7 ms); samples in between are cheap.
+        constexpr int Block = 32;
+        constexpr int MaxVoices = 72;
+        constexpr int MaxLayers = 12;
+        constexpr float Dt = 1.0f / static_cast<float>(Rate);
         constexpr float Pi = 3.14159265f;
         constexpr float TwoPi = 6.2831853f;
         // Beyond this a one-shot is too faint to be worth a voice.
         constexpr float MaxDistance = 46.0f;
+        constexpr int SfxCount = static_cast<int>(Sfx::Eat) + 1;
+
+        // A sine by table: there can be a hundred oscillators going at once.
+        constexpr int SineSize = 4096;
+        float SineTable[SineSize + 1];
+
+        void fillSines() {
+            for (int i = 0; i <= SineSize; i++) {
+                SineTable[i] = std::sin(TwoPi * static_cast<float>(i) / static_cast<float>(SineSize));
+            }
+        }
+
+        // phase in turns, any value.
+        inline float sine(float phase) {
+            phase -= std::floor(phase);
+            float x = phase * static_cast<float>(SineSize);
+            int i = static_cast<int>(x);
+            if (i >= SineSize) {
+                i = SineSize - 1;
+            }
+            float f = x - static_cast<float>(i);
+            return SineTable[i] + f * (SineTable[i + 1] - SineTable[i]);
+        }
+
+        inline float smooth(float x) {
+            x = std::clamp(x, 0.0f, 1.0f);
+            return x * x * (3.0f - 2.0f * x);
+        }
+
+        // From a to b on a log scale, the way an ear hears a slide.
+        inline float glide(float a, float b, float x) {
+            if (a <= 0.0f || b <= 0.0f) {
+                return a + (b - a) * x;
+            }
+            return a * std::pow(b / a, x);
+        }
+
+        inline float white(uint32_t& state) {
+            state = state * 1664525u + 1013904223u;
+            return static_cast<float>(static_cast<int32_t>(state)) * (1.0f / 2147483648.0f);
+        }
+
+        inline float onePole(float hz) {
+            return std::clamp(1.0f - std::exp(-TwoPi * hz / static_cast<float>(Rate)), 0.0f, 1.0f);
+        }
+
+        // Band-limited saw: no aliasing whine on a high voice.
+        inline float polyBlep(float t, float dt) {
+            if (t < dt) {
+                t /= dt;
+                return t + t - t * t - 1.0f;
+            }
+            if (t > 1.0f - dt) {
+                t = (t - 1.0f) / dt;
+                return t * t + t + t + 1.0f;
+            }
+            return 0.0f;
+        }
+
+        // Paul Kellet's pink noise: softer than white, the hiss of wind and rain and not of a radio.
+        struct Pink {
+            float b0 = 0.0f, b1 = 0.0f, b2 = 0.0f;
+            float next(float w) {
+                b0 = 0.99765f * b0 + w * 0.0990460f;
+                b1 = 0.96300f * b1 + w * 0.2965164f;
+                b2 = 0.57000f * b2 + w * 1.0526913f;
+                return (b0 + b1 + b2 + w * 0.1848f) * 0.22f;
+            }
+        };
+
+        // A state-variable filter (Simper's): it can ring, so it gives formants and wind their shape.
+        struct Svf {
+            float ic1 = 0.0f, ic2 = 0.0f, a1 = 1.0f, a2 = 0.0f, a3 = 0.0f, k = 1.414f;
+            void set(float hz, float q) {
+                hz = std::clamp(hz, 16.0f, 0.47f * static_cast<float>(Rate));
+                float g = std::tan(Pi * hz / static_cast<float>(Rate));
+                k = 1.0f / std::max(q, 0.05f);
+                a1 = 1.0f / (1.0f + g * (g + k));
+                a2 = g * a1;
+                a3 = g * a2;
+            }
+            void run(float x, float& low, float& band) {
+                float v3 = x - ic2;
+                float v1 = a1 * ic1 + a2 * v3;
+                float v2 = ic2 + a2 * ic1 + a3 * v3;
+                ic1 = 2.0f * v1 - ic1;
+                ic2 = 2.0f * v2 - ic2;
+                low = v2;
+                band = v1;
+            }
+            float lowpass(float x) {
+                float low, band;
+                run(x, low, band);
+                return low;
+            }
+            // Peak gain 1 at the centre, whatever the q.
+            float bandpass(float x) {
+                float low, band;
+                run(x, low, band);
+                return band * k;
+            }
+            float highpass(float x) {
+                float low, band;
+                run(x, low, band);
+                return x - k * band - low;
+            }
+            void reset() {
+                ic1 = 0.0f;
+                ic2 = 0.0f;
+            }
+        };
+
+        // How a layer makes its sound.
+        // Noise: filtered noise (a swish, a splash, steam). Grit: many soft grains (dirt, gravel, a footstep).
+        // Knock: a struck body ringing in a few modes (wood, stone, a marimba bar). Tone: a sine with a
+        // little FM (birds, bubbles, the music). Voice: a throat through three formants (the animals).
+        enum class Kind : uint8_t { Noise, Grit, Knock, Tone, Voice };
+        enum class Pass : uint8_t { Low, Band, High };
+        enum Bus : uint8_t { Effects = 0, Nature = 1, Music = 2 };
 
         struct Layer {
-            float freq;
-            float freqEnd;
-            float duration;
-            float amplitude;
-            float decay;
-            float noise;
-            float cutoff;
-            float partial;
-            float delay;
-            // High-pass corner, Hz. With cutoff this is a band.
+            Kind kind = Kind::Noise;
+            float delay = 0.0f;
+            float duration = 0.2f;
+            // Envelope: a smooth rise, then exp(-decay t), and a smooth fade over the last release seconds.
+            float attack = 0.003f;
+            float decay = 0.0f;
+            float release = 0.03f;
+            float gain = 0.5f;
+            // Pitch (Tone, Voice, Knock) or filter corner (Noise, Grit): f0 to f2, through f1 at bend if f1 is set.
+            float f0 = 440.0f;
+            float f1 = 0.0f;
+            float f2 = 440.0f;
+            float bend = 0.5f;
+            float q = 0.707f;
+            Pass pass = Pass::Low;
             float hip = 0.0f;
-            // 0 a hit (tone and noise, fast decay). 1 grit: many soft grains under a contact.
-            // 2 a swish: noise whose filter falls, loudest in the middle of the gesture.
-            float texture = 0.0f;
+            // 0 white, 1 pink, 2 brown.
+            float color = 0.0f;
+            float grains = 120.0f;
+            // Amplitude wobble: wing beats, a snort, a frog's pulses. A negative rate is that times the pitch (a rough throat).
+            float flutter = 0.0f;
+            float flutterRate = 0.0f;
+            float vibrato = 0.0f;
+            float vibratoRate = 5.0f;
+            float jitter = 0.0f;
+            // Tone: FM (modulator at ratio, index fading at indexDecay), and one more partial.
+            float ratio = 1.0f;
+            float index = 0.0f;
+            float indexDecay = 0.0f;
+            float harmonic = 0.0f;
+            float ratio2 = 2.0f;
+            float harmonicDecay = 0.0f;
+            // Voice: how many harmonics the throat has (times the pitch), breath noise, the plain throat under the formants.
+            float bright = 8.0f;
+            float breath = 0.0f;
+            float body = 0.35f;
+            float formantQ = 6.0f;
+            float formant[3] = {0.0f, 0.0f, 0.0f};
+            float formantTo[3] = {0.0f, 0.0f, 0.0f};
+            float formantGain[3] = {1.0f, 0.55f, 0.28f};
+            // Knock: mode ratios, decay rates (1/s) and levels. hardness is how bright the strike is.
+            float mode[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+            float modeDecay[4] = {20.0f, 0.0f, 0.0f, 0.0f};
+            float modeGain[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+            float hardness = 3000.0f;
+            float click = 0.2f;
+            // How much of it goes to the echo.
+            float send = 0.12f;
+            float pan = 0.0f;
         };
+
+        Layer noise(float duration, float gain, float from, float to, Pass pass = Pass::Low, float q = 0.707f) {
+            Layer l;
+            l.kind = Kind::Noise;
+            l.duration = duration;
+            l.gain = gain;
+            l.f0 = from;
+            l.f2 = to;
+            l.pass = pass;
+            l.q = q;
+            l.release = std::min(0.06f, duration * 0.35f);
+            return l;
+        }
+
+        // The band low..high, grains per second.
+        Layer grit(float duration, float gain, float low, float high, float grains) {
+            Layer l;
+            l.kind = Kind::Grit;
+            l.duration = duration;
+            l.gain = gain;
+            l.f0 = high;
+            l.f2 = high;
+            l.hip = low;
+            l.grains = grains;
+            l.attack = 0.004f;
+            l.release = std::min(0.05f, duration * 0.5f);
+            return l;
+        }
+
+        Layer knock(float duration, float gain, float freq, std::initializer_list<float> ratios, std::initializer_list<float> decays,
+                    std::initializer_list<float> gains, float hardness = 3000.0f, float click = 0.2f) {
+            Layer l;
+            l.kind = Kind::Knock;
+            l.duration = duration;
+            l.gain = gain;
+            l.f0 = freq;
+            l.f2 = freq;
+            l.attack = 0.0f;
+            l.release = std::min(0.04f, duration * 0.3f);
+            l.hardness = hardness;
+            l.click = click;
+            int i = 0;
+            for (float r : ratios) {
+                if (i < 4) l.mode[i++] = r;
+            }
+            i = 0;
+            for (float d : decays) {
+                if (i < 4) l.modeDecay[i++] = d;
+            }
+            i = 0;
+            for (float g : gains) {
+                if (i < 4) l.modeGain[i++] = g;
+            }
+            for (; i < 4; i++) {
+                l.modeGain[i] = 0.0f;
+            }
+            return l;
+        }
+
+        // A wooden block (a free bar's modes), stone (closer, denser), a soft body (a thud), a marimba bar.
+        Layer wood(float duration, float gain, float freq, float hardness = 3200.0f, float click = 0.35f) {
+            return knock(duration, gain, freq, {1.0f, 2.76f, 5.40f, 8.93f}, {22.0f, 38.0f, 60.0f, 95.0f}, {0.62f, 0.34f, 0.18f, 0.08f}, hardness, click);
+        }
+
+        Layer stone(float duration, float gain, float freq, float hardness = 6000.0f, float click = 0.45f) {
+            return knock(duration, gain, freq, {1.0f, 1.59f, 2.37f, 3.31f}, {34.0f, 44.0f, 58.0f, 76.0f}, {0.5f, 0.36f, 0.24f, 0.14f}, hardness, click);
+        }
+
+        Layer thud(float duration, float gain, float freq, float hardness = 700.0f, float click = 0.2f) {
+            return knock(duration, gain, freq, {1.0f, 2.25f, 3.9f}, {24.0f, 40.0f, 70.0f}, {0.7f, 0.26f, 0.1f}, hardness, click);
+        }
+
+        Layer tone(float duration, float gain, float from, float to) {
+            Layer l;
+            l.kind = Kind::Tone;
+            l.duration = duration;
+            l.gain = gain;
+            l.f0 = from;
+            l.f2 = to;
+            l.release = std::min(0.05f, duration * 0.3f);
+            return l;
+        }
+
+        // A bubble: its pitch rises as it closes.
+        Layer bubble(float delay, float gain, float freq, float length = 0.06f) {
+            Layer l = tone(length, gain, freq, freq * 1.8f);
+            l.delay = delay;
+            l.attack = 0.002f;
+            l.decay = 46.0f;
+            l.release = 0.012f;
+            return l;
+        }
+
+        Layer vocal(float duration, float gain, float from, float peak, float to, float bend = 0.4f) {
+            Layer l;
+            l.kind = Kind::Voice;
+            l.duration = duration;
+            l.gain = gain;
+            l.f0 = from;
+            l.f1 = peak;
+            l.f2 = to;
+            l.bend = bend;
+            l.attack = std::min(0.05f, duration * 0.2f);
+            l.release = std::min(0.15f, duration * 0.3f);
+            return l;
+        }
+
+        void vowel(Layer& l, float a, float b, float c, float a2 = 0.0f, float b2 = 0.0f, float c2 = 0.0f) {
+            l.formant[0] = a;
+            l.formant[1] = b;
+            l.formant[2] = c;
+            l.formantTo[0] = a2 > 0.0f ? a2 : a;
+            l.formantTo[1] = b2 > 0.0f ? b2 : b;
+            l.formantTo[2] = c2 > 0.0f ? c2 : c;
+        }
+
+        float envelope(const Layer& p, float t) {
+            if (t < 0.0f || t >= p.duration) {
+                return 0.0f;
+            }
+            float level = 1.0f;
+            if (p.attack > 0.0f && t < p.attack) {
+                level = smooth(t / p.attack);
+            } else if (p.decay > 0.0f) {
+                level = std::exp(-p.decay * (t - p.attack));
+            }
+            float left = p.duration - t;
+            if (p.release > 0.0f && left < p.release) {
+                level *= smooth(left / p.release);
+            }
+            return level;
+        }
+
+        float contour(const Layer& p, float u) {
+            if (p.f1 > 0.0f) {
+                float bend = std::clamp(p.bend, 0.02f, 0.98f);
+                if (u < bend) {
+                    return glide(p.f0, p.f1, smooth(u / bend));
+                }
+                return glide(p.f1, p.f2, smooth((u - bend) / (1.0f - bend)));
+            }
+            return glide(p.f0, p.f2, u);
+        }
 
         struct Voice {
             bool on = false;
+            uint8_t bus = Effects;
+            Layer p;
             float age = 0.0f;
-            float delay = 0.0f;
-            float duration = 0.0f;
-            float freq = 0.0f;
-            float freqEnd = 0.0f;
-            float amplitude = 0.0f;
-            float decay = 0.0f;
-            float noise = 0.0f;
-            float cutoff = 0.0f;
-            float hip = 0.0f;
-            float partial = 0.0f;
-            float texture = 0.0f;
-            float phase = 0.0f;
-            float lowpass = 0.0f;
-            float highpass = 0.0f;
-            // Grit only: smoothed grain level, and seconds until the next grain.
-            float rough = 0.0f;
-            float grainIn = 0.0f;
             float left = 0.7f;
             float right = 0.7f;
+            float send = 0.1f;
+            // Air between us and the sound eats its top: a one-pole on the way out.
+            float air = 1.0f;
+            float airState = 0.0f;
+            float phase = 0.0f;
+            float phase2 = 0.0f;
+            float modPhase = 0.0f;
+            float vibPhase = 0.0f;
+            float flutterPhase = 0.0f;
+            float jitter = 0.0f;
+            Pink pink;
+            float brown = 0.0f;
+            float rough = 0.0f;
+            float grain = 0.5f;
+            float grainIn = 0.0f;
+            float src1 = 0.0f;
+            float src2 = 0.0f;
+            float excite = 0.0f;
+            float clickLeft = 0.0f;
+            float modeRe[4] = {};
+            float modeIm[4] = {};
+            Svf filter;
+            Svf hip;
+            Svf formant[3];
             uint32_t rng = 1;
+
+            float colored(float w) {
+                if (p.color < 0.5f) {
+                    return w;
+                }
+                if (p.color < 1.5f) {
+                    return pink.next(w);
+                }
+                brown = 0.985f * brown + 0.08f * w;
+                return brown * 1.8f;
+            }
+
+            float wobble(float freq) {
+                if (p.flutter <= 0.0f) {
+                    return 1.0f;
+                }
+                float rate = p.flutterRate < 0.0f ? -p.flutterRate * freq : p.flutterRate;
+                flutterPhase += rate * Dt;
+                if (flutterPhase > 1.0f) {
+                    flutterPhase -= std::floor(flutterPhase);
+                }
+                return 1.0f - p.flutter * (0.5f + 0.5f * sine(flutterPhase));
+            }
+
+            // Adds n samples to out; switches itself off once the layer has finished.
+            void render(float* out, int n) {
+                float blockTime = static_cast<float>(n) * Dt;
+                if (age + blockTime <= p.delay) {
+                    age += blockTime;
+                    return;
+                }
+                float t0 = age - p.delay;
+                int start = 0;
+                if (t0 < 0.0f) {
+                    start = std::min(n, static_cast<int>(std::ceil(-t0 * static_cast<float>(Rate))));
+                    t0 += static_cast<float>(start) * Dt;
+                }
+                age += blockTime;
+                if (t0 >= p.duration) {
+                    on = false;
+                    return;
+                }
+                int count = n - start;
+                float t1 = t0 + static_cast<float>(count) * Dt;
+                float e0 = envelope(p, t0) * p.gain;
+                float e1 = envelope(p, t1) * p.gain;
+                float de = (e1 - e0) / static_cast<float>(std::max(count, 1));
+                float u = std::clamp((t0 + 0.5f * static_cast<float>(count) * Dt) / p.duration, 0.0f, 1.0f);
+                float freq = contour(p, u);
+                if (p.vibrato > 0.0f) {
+                    vibPhase += p.vibratoRate * blockTime;
+                    freq *= 1.0f + p.vibrato * sine(vibPhase);
+                }
+                if (p.jitter > 0.0f) {
+                    jitter += 0.08f * (white(rng) * p.jitter - jitter);
+                    freq *= 1.0f + jitter;
+                }
+                float env = e0;
+                switch (p.kind) {
+                    case Kind::Noise: {
+                        filter.set(freq, p.q);
+                        if (p.hip > 0.0f) {
+                            hip.set(p.hip, 0.707f);
+                        }
+                        for (int i = start; i < n; i++) {
+                            float x = colored(white(rng));
+                            float low, band;
+                            filter.run(x, low, band);
+                            float y = p.pass == Pass::Low ? low : p.pass == Pass::Band ? band * filter.k : x - filter.k * band - low;
+                            if (p.hip > 0.0f) {
+                                y = hip.highpass(y);
+                            }
+                            out[i] += y * wobble(freq) * env;
+                            env += de;
+                        }
+                        break;
+                    }
+                    case Kind::Grit: {
+                        filter.set(freq, p.q);
+                        if (p.hip > 0.0f) {
+                            hip.set(p.hip, 0.707f);
+                        }
+                        // About 2 ms per grain, so a grain is texture and not a click.
+                        const float grainFollow = 1.0f - std::exp(-1.0f / (static_cast<float>(Rate) * 0.002f));
+                        for (int i = start; i < n; i++) {
+                            grainIn -= Dt;
+                            if (grainIn <= 0.0f) {
+                                float u01 = 0.5f + 0.5f * white(rng);
+                                grainIn = (0.45f + 0.9f * u01) / std::max(24.0f, p.grains);
+                                grain = 0.12f + 0.88f * (0.5f + 0.5f * white(rng));
+                            }
+                            rough += grainFollow * (grain - rough);
+                            float x = colored(white(rng));
+                            float y = filter.lowpass(x);
+                            if (p.hip > 0.0f) {
+                                y = hip.highpass(y);
+                            }
+                            out[i] += y * (0.22f + 0.78f * rough) * 2.2f * wobble(freq) * env;
+                            env += de;
+                        }
+                        break;
+                    }
+                    case Kind::Knock: {
+                        float cr[4], ci[4];
+                        int modes = 0;
+                        for (int k = 0; k < 4; k++) {
+                            if (p.modeGain[k] <= 0.0f) {
+                                break;
+                            }
+                            float hz = std::min(freq * p.mode[k], 0.45f * static_cast<float>(Rate));
+                            float w = TwoPi * hz * Dt;
+                            float r = std::exp(-p.modeDecay[k] * Dt);
+                            cr[k] = r * std::cos(w);
+                            ci[k] = r * std::sin(w);
+                            modes = k + 1;
+                        }
+                        const float hard = onePole(p.hardness);
+                        const float clickScale = 1.0f + std::sqrt(3000.0f / std::max(p.hardness, 100.0f));
+                        for (int i = start; i < n; i++) {
+                            float y = 0.0f;
+                            for (int k = 0; k < modes; k++) {
+                                float re = modeRe[k] * cr[k] - modeIm[k] * ci[k];
+                                float im = modeRe[k] * ci[k] + modeIm[k] * cr[k];
+                                modeRe[k] = re;
+                                modeIm[k] = im;
+                                y += im;
+                            }
+                            if (clickLeft > 0.0f) {
+                                float shape = clickLeft / 0.005f;
+                                excite += hard * (white(rng) * shape * shape - excite);
+                                clickLeft -= Dt;
+                            } else {
+                                excite *= 0.9f;
+                            }
+                            y += p.click * excite * clickScale;
+                            out[i] += y * env;
+                            env += de;
+                        }
+                        break;
+                    }
+                    case Kind::Tone: {
+                        float index = p.index > 0.0f ? p.index * std::exp(-p.indexDecay * t0) / TwoPi : 0.0f;
+                        float partial = p.harmonic > 0.0f ? p.harmonic * std::exp(-p.harmonicDecay * t0) : 0.0f;
+                        float step = freq * Dt;
+                        for (int i = start; i < n; i++) {
+                            phase += step;
+                            if (phase >= 1.0f) phase -= 1.0f;
+                            float y;
+                            if (index > 0.0f) {
+                                modPhase += step * p.ratio;
+                                if (modPhase >= 1.0f) modPhase -= std::floor(modPhase);
+                                y = sine(phase + index * sine(modPhase));
+                            } else {
+                                y = sine(phase);
+                            }
+                            if (partial > 0.0f) {
+                                phase2 += step * p.ratio2;
+                                if (phase2 >= 1.0f) phase2 -= std::floor(phase2);
+                                y += partial * sine(phase2);
+                            }
+                            out[i] += y * wobble(freq) * env;
+                            env += de;
+                        }
+                        break;
+                    }
+                    case Kind::Voice: {
+                        float step = std::min(freq * Dt, 0.45f);
+                        float sourceCut = onePole(std::clamp(p.bright * freq, 150.0f, 15000.0f));
+                        float fu = smooth(u);
+                        float fg[3];
+                        for (int k = 0; k < 3; k++) {
+                            fg[k] = p.formant[k] > 0.0f ? p.formantGain[k] : 0.0f;
+                            if (fg[k] > 0.0f) {
+                                formant[k].set(glide(p.formant[k], p.formantTo[k], fu), p.formantQ * (1.0f + 0.25f * static_cast<float>(k)));
+                            }
+                        }
+                        float voiced = 1.0f - 0.6f * std::min(p.breath, 1.0f);
+                        for (int i = start; i < n; i++) {
+                            phase += step;
+                            if (phase >= 1.0f) phase -= 1.0f;
+                            float saw = 2.0f * phase - 1.0f - polyBlep(phase, step);
+                            src1 += sourceCut * (saw - src1);
+                            src2 += sourceCut * (src1 - src2);
+                            float throat = src2 * wobble(freq);
+                            float excitation = throat * voiced + white(rng) * p.breath;
+                            float y = throat * p.body;
+                            for (int k = 0; k < 3; k++) {
+                                if (fg[k] > 0.0f) {
+                                    y += fg[k] * formant[k].bandpass(excitation);
+                                }
+                            }
+                            out[i] += y * env;
+                            env += de;
+                        }
+                        break;
+                    }
+                }
+            }
         };
 
-        // One place the recipes live, so a new effect is a row here and a call site in the game.
-        const Layer* recipe(Sfx sfx, int& count) {
-            static const Layer digSoil[] = {
-                {78.0f, 40.0f, 0.16f, 0.55f, 9.0f, 0.08f, 480.0f, 0.35f, 0.0f},
-                {0.0f, 0.0f, 0.20f, 0.38f, 13.0f, 1.0f, 1100.0f, 0.0f, 0.0f},
-            };
-            static const Layer digClay[] = {
-                {54.0f, 32.0f, 0.22f, 0.50f, 6.5f, 0.22f, 340.0f, 0.25f, 0.0f},
-                {170.0f, 70.0f, 0.13f, 0.26f, 15.0f, 0.40f, 720.0f, 0.0f, 0.012f},
-                {0.0f, 0.0f, 0.26f, 0.30f, 9.0f, 1.0f, 640.0f, 0.0f, 0.0f},
-            };
-            static const Layer digRock[] = {
-                {1100.0f, 260.0f, 0.045f, 0.46f, 38.0f, 0.30f, 5200.0f, 0.15f, 0.0f},
-                {0.0f, 0.0f, 0.08f, 0.40f, 30.0f, 1.0f, 4400.0f, 0.0f, 0.0f},
-                {170.0f, 75.0f, 0.12f, 0.42f, 15.0f, 0.08f, 900.0f, 0.45f, 0.0f},
-            };
-            static const Layer digWater[] = {
-                {0.0f, 0.0f, 0.28f, 0.40f, 7.0f, 1.0f, 2100.0f, 0.0f, 0.0f},
-                {620.0f, 180.0f, 0.16f, 0.20f, 11.0f, 0.12f, 1800.0f, 0.0f, 0.02f},
-                {400.0f, 130.0f, 0.18f, 0.14f, 9.0f, 0.10f, 1500.0f, 0.0f, 0.07f},
-            };
-            static const Layer place[] = {
-                {96.0f, 50.0f, 0.15f, 0.42f, 10.0f, 0.22f, 860.0f, 0.30f, 0.0f},
-                {0.0f, 0.0f, 0.17f, 0.26f, 12.0f, 1.0f, 1300.0f, 0.0f, 0.0f},
-            };
-            static const Layer dump[] = {
-                {52.0f, 28.0f, 0.30f, 0.52f, 5.0f, 0.38f, 480.0f, 0.22f, 0.0f},
-                {0.0f, 0.0f, 0.36f, 0.36f, 4.5f, 1.0f, 860.0f, 0.0f, 0.02f},
-            };
-            static const Layer dull[] = {
-                {140.0f, 70.0f, 0.07f, 0.30f, 24.0f, 0.55f, 700.0f, 0.0f, 0.0f},
-            };
-            // A shoe in dirt. Grains under a soft contact, not a hit. decay is grains per second.
-            // hip..cutoff is the band. Pitch (the ground) slides it: rock brighter and shorter, clay duller and longer.
-            static const Layer footstep[] = {
-                {0.0f, 0.0f, 0.10f, 0.92f, 150.0f, 1.0f, 2600.0f, 0.0f, 0.0f, 420.0f, 1.0f},
-                {0.0f, 0.0f, 0.08f, 0.30f, 80.0f, 1.0f, 1100.0f, 0.0f, 0.010f, 200.0f, 1.0f},
-            };
-            static const Layer jump[] = {
-                {220.0f, 640.0f, 0.11f, 0.28f, 11.0f, 0.78f, 3200.0f, 0.0f, 0.0f},
-            };
-            static const Layer land[] = {
-                {82.0f, 36.0f, 0.15f, 0.58f, 10.0f, 0.28f, 520.0f, 0.30f, 0.0f},
-                {0.0f, 0.0f, 0.11f, 0.26f, 18.0f, 1.0f, 900.0f, 0.0f, 0.0f},
-            };
-            // Water thrown up: a falling swish, a spray of fine grains, then two bubbles.
-            static const Layer splash[] = {
-                {340.0f, 0.0f, 0.34f, 0.50f, 0.0f, 1.0f, 1900.0f, 3.2f, 0.0f, 150.0f, 2.0f},
-                {0.0f, 0.0f, 0.11f, 0.22f, 180.0f, 1.0f, 4600.0f, 0.0f, 0.015f, 1100.0f, 1.0f},
-                {480.0f, 760.0f, 0.07f, 0.09f, 12.0f, 0.22f, 2200.0f, 0.0f, 0.06f, 280.0f},
-                {320.0f, 540.0f, 0.09f, 0.07f, 10.0f, 0.30f, 1800.0f, 0.0f, 0.13f, 240.0f},
-            };
-            // One arm through the water. The swish is loudest mid-pull. The later layers are bubbles, not a knock.
-            static const Layer stroke[] = {
-                {300.0f, 0.0f, 0.26f, 0.58f, 0.0f, 1.0f, 1500.0f, 4.5f, 0.0f, 170.0f, 2.0f},
-                {380.0f, 640.0f, 0.06f, 0.07f, 14.0f, 0.28f, 2000.0f, 0.0f, 0.05f, 260.0f},
-                {260.0f, 480.0f, 0.08f, 0.06f, 11.0f, 0.35f, 1600.0f, 0.0f, 0.12f, 200.0f},
-            };
-            static const Layer chop[] = {
-                {210.0f, 130.0f, 0.09f, 0.50f, 16.0f, 0.18f, 2100.0f, 0.75f, 0.0f},
-                {520.0f, 280.0f, 0.03f, 0.26f, 42.0f, 0.25f, 3600.0f, 0.0f, 0.0f},
-            };
-            static const Layer fallTree[] = {
-                {155.0f, 58.0f, 0.48f, 0.26f, 3.2f, 0.16f, 880.0f, 0.85f, 0.0f},
-                {46.0f, 26.0f, 0.26f, 0.60f, 6.0f, 0.32f, 380.0f, 0.25f, 0.34f},
-            };
-            static const Layer build[] = {
-                {290.0f, 170.0f, 0.08f, 0.42f, 18.0f, 0.14f, 2300.0f, 0.65f, 0.0f},
-                {180.0f, 110.0f, 0.08f, 0.30f, 18.0f, 0.14f, 1800.0f, 0.45f, 0.055f},
-            };
-            static const Layer remove[] = {
-                {340.0f, 90.0f, 0.10f, 0.40f, 14.0f, 0.42f, 2600.0f, 0.28f, 0.0f},
-                {0.0f, 0.0f, 0.12f, 0.30f, 16.0f, 1.0f, 3200.0f, 0.0f, 0.0f},
-            };
-            static const Layer ui[] = {
-                {880.0f, 880.0f, 0.040f, 0.20f, 30.0f, 0.0f, 14000.0f, 0.0f, 0.0f},
-                {1320.0f, 1320.0f, 0.032f, 0.11f, 32.0f, 0.0f, 14000.0f, 0.0f, 0.026f},
-            };
-            static const Layer deny[] = {
-                {246.0f, 246.0f, 0.09f, 0.22f, 12.0f, 0.0f, 4000.0f, 0.0f, 0.0f},
-                {174.0f, 174.0f, 0.12f, 0.20f, 10.0f, 0.0f, 4000.0f, 0.0f, 0.07f},
-            };
-            // A short "buk": two quick falling chirps.
-            static const Layer cluck[] = {
-                {760.0f, 470.0f, 0.075f, 0.50f, 14.0f, 0.10f, 2600.0f, 0.9f, 0.0f},
-                {900.0f, 560.0f, 0.085f, 0.42f, 13.0f, 0.10f, 2600.0f, 0.9f, 0.11f},
-            };
-            // Hurt: a harsh, rising then falling shriek.
-            static const Layer squawk[] = {
-                {1050.0f, 1500.0f, 0.10f, 0.50f, 5.0f, 0.30f, 3800.0f, 1.2f, 0.0f},
-                {1500.0f, 720.0f, 0.22f, 0.50f, 6.0f, 0.38f, 3800.0f, 1.3f, 0.09f},
-            };
-            // A long low "mooo": the pitch swells up, then sags.
-            static const Layer moo[] = {
-                {96.0f, 138.0f, 0.42f, 0.78f, 1.2f, 0.05f, 820.0f, 1.6f, 0.0f},
-                {138.0f, 88.0f, 0.62f, 0.78f, 1.6f, 0.06f, 760.0f, 1.6f, 0.36f},
-            };
-            // An angry, rougher and lower bellow, with a growl under it.
-            static const Layer bellow[] = {
-                {120.0f, 86.0f, 0.70f, 0.80f, 1.4f, 0.22f, 1200.0f, 2.2f, 0.0f},
-                {62.0f, 52.0f, 0.60f, 0.55f, 1.8f, 0.30f, 420.0f, 1.0f, 0.04f},
-            };
-            // A nasal "baa": a wavering tone that sags, a second bleat on top of it.
-            static const Layer bleat[] = {
-                {390.0f, 330.0f, 0.55f, 0.55f, 2.2f, 0.08f, 2600.0f, 1.9f, 0.0f},
-                {430.0f, 350.0f, 0.42f, 0.30f, 2.6f, 0.10f, 2800.0f, 2.1f, 0.06f},
-            };
-            // A long howl at the night: up, held, and falling away.
-            static const Layer howl[] = {
-                {300.0f, 540.0f, 1.10f, 0.50f, 0.5f, 0.02f, 1900.0f, 0.6f, 0.0f},
-                {540.0f, 280.0f, 1.30f, 0.45f, 0.9f, 0.02f, 1700.0f, 0.6f, 1.0f},
-            };
-            // A low, rough snarl.
-            static const Layer growl[] = {
-                {96.0f, 82.0f, 0.55f, 0.70f, 1.6f, 0.45f, 760.0f, 2.0f, 0.0f},
-                {70.0f, 60.0f, 0.50f, 0.50f, 1.8f, 0.50f, 520.0f, 1.5f, 0.05f},
-            };
-            // A whinny: high and falling, then a second, lower one, and a snort at the end.
-            static const Layer neigh[] = {
-                {880.0f, 620.0f, 0.45f, 0.48f, 2.0f, 0.12f, 3200.0f, 1.4f, 0.0f},
-                {700.0f, 430.0f, 0.55f, 0.42f, 2.4f, 0.15f, 2600.0f, 1.6f, 0.32f},
-                {0.0f, 0.0f, 0.18f, 0.25f, 9.0f, 1.0f, 1400.0f, 0.0f, 0.82f},
-            };
-            // Two short nasal grunts through the snout.
-            static const Layer oink[] = {
-                {150.0f, 120.0f, 0.13f, 0.60f, 6.0f, 0.30f, 1300.0f, 2.2f, 0.0f},
-                {170.0f, 130.0f, 0.15f, 0.55f, 6.0f, 0.30f, 1300.0f, 2.2f, 0.19f},
-            };
-            // A shrill squeal, rising and breaking.
-            static const Layer squeal[] = {
-                {900.0f, 1700.0f, 0.30f, 0.50f, 2.5f, 0.25f, 4200.0f, 1.8f, 0.0f},
-                {1700.0f, 1100.0f, 0.35f, 0.45f, 3.0f, 0.30f, 4000.0f, 1.8f, 0.26f},
-            };
-            // A dolphin: two quick bright whistles, up and down.
-            static const Layer whistle[] = {
-                {2200.0f, 3400.0f, 0.18f, 0.32f, 4.0f, 0.02f, 8000.0f, 0.3f, 0.0f},
-                {3400.0f, 2500.0f, 0.16f, 0.28f, 4.0f, 0.02f, 8000.0f, 0.3f, 0.21f},
-            };
-            // A whale: a long low moan that rises, then a falling one.
-            static const Layer whaleSong[] = {
-                {170.0f, 260.0f, 1.60f, 0.50f, 0.4f, 0.03f, 900.0f, 0.8f, 0.0f},
-                {260.0f, 140.0f, 1.80f, 0.45f, 0.5f, 0.03f, 800.0f, 0.8f, 1.4f},
-            };
-            // A heavy body hitting a player: a deep thump and a burst of cloth and breath.
-            static const Layer ram[] = {
-                {78.0f, 34.0f, 0.26f, 0.85f, 9.0f, 0.30f, 420.0f, 0.4f, 0.0f},
-                {0.0f, 0.0f, 0.12f, 0.45f, 22.0f, 1.0f, 1000.0f, 0.0f, 0.0f},
-            };
-            // Steam: a bright rush of noise that dies away slowly, and a crackle of bubbles under it.
-            static const Layer hiss[] = {
-                {0.0f, 0.0f, 1.10f, 0.34f, 2.4f, 1.0f, 9500.0f, 0.0f, 0.0f, 2400.0f, 0.0f},
-                {0.0f, 0.0f, 0.70f, 0.20f, 3.5f, 1.0f, 4200.0f, 0.0f, 0.03f, 900.0f, 1.0f},
-            };
-            switch (sfx) {
-                case Sfx::Hiss: count = 2; return hiss;
-                case Sfx::Cluck: count = 2; return cluck;
-                case Sfx::Squawk: count = 2; return squawk;
-                case Sfx::Moo: count = 2; return moo;
-                case Sfx::Bellow: count = 2; return bellow;
-                case Sfx::Ram: count = 2; return ram;
-                case Sfx::Bleat: count = 2; return bleat;
-                case Sfx::Howl: count = 2; return howl;
-                case Sfx::Growl: count = 2; return growl;
-                case Sfx::Neigh: count = 3; return neigh;
-                case Sfx::Oink: count = 2; return oink;
-                case Sfx::Squeal: count = 2; return squeal;
-                case Sfx::Whistle: count = 2; return whistle;
-                case Sfx::WhaleSong: count = 2; return whaleSong;
-                case Sfx::DigSoil: count = 2; return digSoil;
-                case Sfx::DigClay: count = 3; return digClay;
-                case Sfx::DigRock: count = 3; return digRock;
-                case Sfx::DigWater: count = 3; return digWater;
-                case Sfx::Place: count = 2; return place;
-                case Sfx::Dump: count = 2; return dump;
-                case Sfx::Dull: count = 1; return dull;
-                case Sfx::Footstep: count = 2; return footstep;
-                case Sfx::Jump: count = 1; return jump;
-                case Sfx::Land: count = 2; return land;
-                case Sfx::Splash: count = 4; return splash;
-                case Sfx::Stroke: count = 3; return stroke;
-                case Sfx::Chop: count = 2; return chop;
-                case Sfx::FallTree: count = 2; return fallTree;
-                case Sfx::Build: count = 2; return build;
-                case Sfx::Remove: count = 2; return remove;
-                case Sfx::Ui: count = 2; return ui;
-                case Sfx::Deny: count = 2; return deny;
+        // A small feedback-delay-network echo: eight lines through a Householder mix. Outdoors it is
+        // only a little air round a sound; in a cave it is the cave.
+        struct Reverb {
+            static constexpr int Lines = 8;
+            int length[Lines] = {1087, 1283, 1447, 1613, 1789, 1951, 2131, 2297};
+            std::vector<float> line[Lines];
+            int pos[Lines] = {};
+            float damp[Lines] = {};
+            float gain[Lines] = {};
+            std::vector<float> pre;
+            int prePos = 0;
+            float dampCoef = 0.5f;
+            Svf inLow;
+            Svf inHigh;
+
+            Reverb() {
+                for (int k = 0; k < Lines; k++) {
+                    line[k].assign(static_cast<size_t>(length[k]), 0.0f);
+                }
+                pre.assign(530, 0.0f);
+                inLow.set(220.0f, 0.707f);
+                inHigh.set(7000.0f, 0.707f);
+                tune(1.2f, 5000.0f);
             }
-            count = 0;
-            return nullptr;
-        }
+
+            void tune(float seconds, float dampHz) {
+                for (int k = 0; k < Lines; k++) {
+                    gain[k] = std::pow(10.0f, -3.0f * static_cast<float>(length[k]) / (static_cast<float>(Rate) * seconds));
+                }
+                dampCoef = onePole(dampHz);
+            }
+
+            void process(float in, float& outL, float& outR) {
+                // No rumble or fizz into the tail: those are what make an echo muddy or metallic.
+                float x = inHigh.lowpass(inLow.highpass(in));
+                float delayed = pre[static_cast<size_t>(prePos)];
+                pre[static_cast<size_t>(prePos)] = x;
+                prePos = (prePos + 1) % static_cast<int>(pre.size());
+                float y[Lines];
+                float sum = 0.0f;
+                for (int k = 0; k < Lines; k++) {
+                    float v = line[k][static_cast<size_t>(pos[k])];
+                    damp[k] += dampCoef * (v - damp[k]);
+                    y[k] = damp[k] * gain[k];
+                    sum += y[k];
+                }
+                sum *= 2.0f / static_cast<float>(Lines);
+                for (int k = 0; k < Lines; k++) {
+                    line[k][static_cast<size_t>(pos[k])] = y[k] - sum + delayed * ((k & 1) ? -0.35f : 0.35f);
+                    pos[k] = pos[k] + 1 >= length[k] ? 0 : pos[k] + 1;
+                }
+                outL = (y[0] - y[2] + y[4] - y[6]) * 0.5f;
+                outR = (y[1] - y[3] + y[5] - y[7]) * 0.5f;
+            }
+        };
 
         // Win32 threads and a critical section, not std::thread: this MinGW build does not link pthread.
         struct Lock {
@@ -285,6 +659,38 @@ namespace Tomulo {
             };
         };
 
+        // A cricket: a pure high tone in short pulses, a few pulses to a chirp.
+        struct Cricket {
+            float freq = 4600.0f;
+            float period = 0.7f;
+            float clock = 0.0f;
+            float phase = 0.0f;
+            float pan = 0.0f;
+            float gain = 1.0f;
+            int pulses = 3;
+        };
+
+        enum Instrument : uint8_t { Bell, Keys, Bass };
+
+        struct Note {
+            float time = 0.0f;
+            float midi = 60.0f;
+            float gain = 0.3f;
+            uint8_t instrument = Bell;
+        };
+
+        // A piece of music now and then, then a long quiet, so it never becomes a loop in the head.
+        struct Score {
+            static constexpr int MaxNotes = 320;
+            Note notes[MaxNotes];
+            int count = 0;
+            int next = 0;
+            float clock = 0.0f;
+            float end = 0.0f;
+            bool playing = false;
+            float wait = 35.0f;
+        };
+
         struct Mixer {
             Lock lock;
             Voice voices[MaxVoices];
@@ -295,15 +701,28 @@ namespace Tomulo {
             glm::vec3 listener = glm::vec3(0.0f);
             glm::vec3 listenerForward = glm::vec3(0.0f, 0.0f, -1.0f);
             glm::vec3 listenerRight = glm::vec3(1.0f, 0.0f, 0.0f);
+            float clock = 0.0f;
+            float lastStart[SfxCount] = {};
+            // Weather and place, each eased toward what the game last said.
             float rainTarget = 0.0f;
             float rainGain = 0.0f;
             bool underwater = false;
-            float waterCut = 16000.0f;
-            float waterLeft = 0.0f;
-            float waterRight = 0.0f;
             float wetMix = 0.0f;
-            float rainLow = 0.0f;
-            float rainHigh = 0.0f;
+            float day = 0.5f;
+            float undergroundTarget = 0.0f;
+            float underground = 0.0f;
+            float volumeTarget = 0.8f;
+            float masterGain = 0.0f;
+            bool musicOn = true;
+            bool natureOn = true;
+            float busGain[3] = {1.0f, 1.0f, 1.0f};
+            // Beds: wind, rain, the cave's hum, the water round a swimmer.
+            Pink windPinkL, windPinkR, rainPinkL, rainPinkR;
+            Svf windL, windR, rainLowL, rainLowR, rainHighL, rainHighR, rumble, waterL, waterR;
+            float rumbleBrown = 0.0f;
+            float gust = 0.4f;
+            float gustTarget = 0.4f;
+            float gustIn = 2.0f;
             float swimTarget = 0.0f;
             float swimGain = 0.0f;
             float swimLow = 0.0f;
@@ -313,6 +732,15 @@ namespace Tomulo {
             float swimPop = 0.5f;
             float dropletIn = 0.4f;
             float bubbleIn = 0.8f;
+            float birdIn = 4.0f;
+            float owlIn = 20.0f;
+            float dripIn = 2.0f;
+            Cricket crickets[3];
+            Reverb reverb;
+            float reverbReturn = 0.16f;
+            Score music;
+            float limit = 0.0f;
+            float dcInL = 0.0f, dcInR = 0.0f, dcOutL = 0.0f, dcOutR = 0.0f;
             std::atomic<bool> running{false};
             bool deviceOpen = false;
 #ifdef _WIN32
@@ -338,24 +766,58 @@ namespace Tomulo {
             CloseFn pcmClose = nullptr;
 #endif
 
-            Mixer() = default;
+            Mixer() {
+                fillSines();
+                masterGain = std::pow(volumeTarget, 1.7f);
+                for (int i = 0; i < 3; i++) {
+                    Cricket& c = crickets[i];
+                    c.freq = 4300.0f + 650.0f * unit();
+                    c.period = 0.55f + 0.35f * unit();
+                    c.clock = c.period * unit();
+                    c.pan = (static_cast<float>(i) - 1.0f) * 0.6f + 0.2f * (unit() - 0.5f);
+                    c.gain = 0.7f + 0.3f * unit();
+                    c.pulses = 3 + static_cast<int>(unit() * 2.0f);
+                }
+                for (float& t : lastStart) {
+                    t = -10.0f;
+                }
+            }
             Mixer(const Mixer&) = delete;
             Mixer& operator=(const Mixer&) = delete;
 
             float unit() {
                 rng = rng * 1664525u + 1013904223u;
-                return (rng >> 8) * (1.0f / 16777216.0f);
+                return static_cast<float>(rng >> 8) * (1.0f / 16777216.0f);
+            }
+
+            float range(float a, float b) {
+                return a + (b - a) * unit();
+            }
+
+            int pick(int n) {
+                return std::min(n - 1, static_cast<int>(unit() * static_cast<float>(n)));
+            }
+
+            float daylight() const {
+                float sun = std::sin(TwoPi * (day - 0.25f));
+                return smooth((sun + 0.08f) / 0.3f);
             }
 
             float vary(Sfx sfx) {
                 float u = unit();
                 switch (sfx) {
-                    case Sfx::Footstep: return 0.97f + 0.06f * u;
+                    case Sfx::Footstep: return 0.96f + 0.08f * u;
+                    case Sfx::Ui:
+                    case Sfx::Deny:
+                    case Sfx::Chime: return 1.0f;
                     case Sfx::DigSoil:
                     case Sfx::DigClay:
                     case Sfx::DigRock:
                     case Sfx::Chop:
-                    case Sfx::Stroke: return 0.94f + 0.12f * u;
+                    case Sfx::Build:
+                    case Sfx::Stroke:
+                    case Sfx::Swing:
+                    case Sfx::Thunk: return 0.93f + 0.14f * u;
                     case Sfx::Cluck:
                     case Sfx::Squawk:
                     case Sfx::Moo:
@@ -363,9 +825,734 @@ namespace Tomulo {
                     case Sfx::Howl:
                     case Sfx::Neigh:
                     case Sfx::Oink:
-                    case Sfx::Squeal: return 0.93f + 0.14f * u;
-                    default: return 0.98f + 0.04f * u;
+                    case Sfx::Squeal:
+                    case Sfx::Quack:
+                    case Sfx::Caw:
+                    case Sfx::Croak: return 0.92f + 0.16f * u;
+                    default: return 0.96f + 0.08f * u;
                 }
+            }
+
+            static bool voiced(Sfx sfx) {
+                switch (sfx) {
+                    case Sfx::Cluck: case Sfx::Squawk: case Sfx::Moo: case Sfx::Bellow: case Sfx::Bleat:
+                    case Sfx::Howl: case Sfx::Growl: case Sfx::Neigh: case Sfx::Oink: case Sfx::Squeal:
+                    case Sfx::Whistle: case Sfx::WhaleSong: case Sfx::Quack: case Sfx::Caw: case Sfx::Croak:
+                    case Sfx::Cry: case Sfx::Roar:
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+
+            // How loud each effect is against the others: matched to the mix the game's volumes were
+            // tuned on, and a little under it for the ones heard all the time (steps, digs, the HUD).
+            static float level(Sfx sfx) {
+                switch (sfx) {
+                    case Sfx::DigSoil: return 0.66f;
+                    case Sfx::DigClay: return 0.82f;
+                    case Sfx::DigRock: return 0.80f;
+                    case Sfx::DigWater: return 0.73f;
+                    case Sfx::Place: return 0.54f;
+                    case Sfx::Dump: return 0.55f;
+                    case Sfx::Dull: return 0.38f;
+                    case Sfx::Footstep: return 0.80f;
+                    case Sfx::Jump: return 0.55f;
+                    case Sfx::Land: return 0.60f;
+                    case Sfx::Splash: return 0.70f;
+                    case Sfx::Stroke: return 0.90f;
+                    case Sfx::Chop: return 0.55f;
+                    case Sfx::FallTree: return 0.80f;
+                    case Sfx::Build: return 0.50f;
+                    case Sfx::Remove: return 0.47f;
+                    case Sfx::Ui: return 0.60f;
+                    case Sfx::Deny: return 0.60f;
+                    case Sfx::Cluck: return 0.55f;
+                    case Sfx::Squawk: return 0.42f;
+                    case Sfx::Moo: return 0.90f;
+                    case Sfx::Bellow: return 1.00f;
+                    case Sfx::Ram: return 0.60f;
+                    case Sfx::Bleat: return 0.75f;
+                    case Sfx::Howl: return 0.33f;
+                    case Sfx::Growl: return 0.90f;
+                    case Sfx::Neigh: return 0.50f;
+                    case Sfx::Oink: return 0.80f;
+                    case Sfx::Squeal: return 0.48f;
+                    case Sfx::Whistle: return 0.41f;
+                    case Sfx::WhaleSong: return 0.45f;
+                    case Sfx::Hiss: return 0.70f;
+                    case Sfx::Quack: return 0.95f;
+                    case Sfx::Caw: return 0.57f;
+                    case Sfx::Croak: return 0.90f;
+                    case Sfx::Cry: return 0.40f;
+                    case Sfx::Wings: return 1.10f;
+                    case Sfx::Roar: return 0.77f;
+                    case Sfx::Swing: return 1.20f;
+                    case Sfx::Twang: return 0.70f;
+                    case Sfx::Thunk: return 0.87f;
+                    case Sfx::Hit: return 0.85f;
+                    case Sfx::Chime: return 0.48f;
+                    case Sfx::Eat: return 0.73f;
+                }
+                return 1.0f;
+            }
+
+            // One place the recipes live, so a new effect is a case here and a call site in the game.
+            // Each call rolls its own small differences: the tenth dig is not a copy of the first.
+            int compose(Sfx sfx, float pitch, Layer* out) {
+                int n = 0;
+                auto add = [&](const Layer& l) -> Layer& {
+                    if (n < MaxLayers) {
+                        out[n++] = l;
+                    }
+                    return out[n - 1];
+                };
+                switch (sfx) {
+                    case Sfx::DigSoil: {
+                        Layer& g = add(grit(0.17f, 0.85f, range(200.0f, 260.0f), range(1500.0f, 1900.0f), range(220.0f, 300.0f)));
+                        g.decay = 8.0f;
+                        g.attack = 0.006f;
+                        add(thud(0.22f, 0.5f, range(80.0f, 92.0f), 500.0f, 0.15f));
+                        Layer& b = add(noise(0.12f, 0.35f, 700.0f, 300.0f));
+                        b.color = 2.0f;
+                        b.decay = 14.0f;
+                        break;
+                    }
+                    case Sfx::DigClay: {
+                        Layer& g = add(grit(0.22f, 0.6f, 160.0f, range(950.0f, 1200.0f), range(130.0f, 170.0f)));
+                        g.decay = 6.0f;
+                        Layer& s = add(noise(0.14f, 0.32f, range(850.0f, 1000.0f), 300.0f, Pass::Band, 2.5f));
+                        s.delay = 0.01f;
+                        s.attack = 0.012f;
+                        add(thud(0.24f, 0.5f, range(66.0f, 74.0f), 450.0f, 0.12f));
+                        break;
+                    }
+                    case Sfx::DigRock: {
+                        // A pick on stone: a clear clink, the body of the rock under it, chips falling.
+                        add(stone(0.3f, 0.42f, range(1150.0f, 1350.0f), 5500.0f, 0.4f));
+                        Layer& g = add(grit(0.16f, 0.5f, 1000.0f, 4500.0f, 340.0f));
+                        g.delay = 0.015f;
+                        g.decay = 12.0f;
+                        add(thud(0.2f, 0.4f, range(140.0f, 165.0f), 900.0f, 0.2f));
+                        break;
+                    }
+                    case Sfx::DigWater: {
+                        Layer& s = add(noise(0.24f, 0.45f, range(1700.0f, 2000.0f), 650.0f, Pass::Band, 0.9f));
+                        s.attack = 0.01f;
+                        s.decay = 9.0f;
+                        Layer& p = add(noise(0.13f, 0.3f, 480.0f, 300.0f));
+                        p.color = 1.0f;
+                        p.decay = 14.0f;
+                        int bubbles = 2 + pick(2);
+                        for (int i = 0; i < bubbles; i++) {
+                            add(bubble(range(0.02f, 0.16f), range(0.16f, 0.26f), range(420.0f, 900.0f)));
+                        }
+                        break;
+                    }
+                    case Sfx::Place: {
+                        add(thud(0.22f, 0.55f, range(100.0f, 112.0f), 700.0f, 0.2f));
+                        add(grit(0.11f, 0.45f, 220.0f, range(1300.0f, 1600.0f), 200.0f));
+                        break;
+                    }
+                    case Sfx::Dump: {
+                        Layer& g = add(grit(0.42f, 0.65f, 180.0f, range(1400.0f, 1700.0f), 240.0f));
+                        g.attack = 0.05f;
+                        g.decay = 4.0f;
+                        Layer& b = add(noise(0.36f, 0.32f, 500.0f, 240.0f));
+                        b.color = 2.0f;
+                        b.attack = 0.03f;
+                        b.decay = 5.0f;
+                        Layer& t = add(thud(0.32f, 0.45f, range(58.0f, 66.0f), 500.0f, 0.15f));
+                        t.delay = 0.06f;
+                        break;
+                    }
+                    case Sfx::Dull: {
+                        add(thud(0.36f, 0.6f, range(115.0f, 128.0f), 900.0f, 0.25f));
+                        Layer& b = add(noise(0.08f, 0.22f, 900.0f, 300.0f));
+                        b.color = 1.0f;
+                        b.decay = 20.0f;
+                        break;
+                    }
+                    case Sfx::Footstep: {
+                        // Pitch is the ground, not a note: rock opens the band and shortens the step, clay does the opposite.
+                        float ground = std::clamp(pitch, 0.6f, 1.8f);
+                        Layer& a = add(grit(0.10f / ground, 0.8f, range(360.0f, 420.0f) * ground, range(2100.0f, 2600.0f) * ground, range(140.0f, 180.0f) * ground));
+                        a.decay = 12.0f;
+                        Layer& b = add(grit(0.08f / ground, 0.28f, 180.0f * ground, 1000.0f * ground, 90.0f));
+                        b.delay = 0.01f;
+                        add(thud(0.1f, 0.16f, range(88.0f, 104.0f), 400.0f, 0.04f));
+                        if (ground > 1.3f && unit() < 0.5f) {
+                            add(stone(0.09f, 0.05f, range(1900.0f, 2500.0f), 6000.0f, 0.1f));
+                        }
+                        break;
+                    }
+                    case Sfx::Jump: {
+                        Layer& w = add(noise(0.17f, 0.3f, 500.0f, 1300.0f, Pass::Band, 0.8f));
+                        w.color = 1.0f;
+                        w.attack = 0.05f;
+                        w.release = 0.08f;
+                        Layer& s = add(grit(0.05f, 0.35f, 300.0f, 1800.0f, 200.0f));
+                        s.decay = 20.0f;
+                        break;
+                    }
+                    case Sfx::Land: {
+                        add(thud(0.3f, 0.7f, range(76.0f, 86.0f), 600.0f, 0.2f));
+                        Layer& g = add(grit(0.12f, 0.55f, 250.0f, 1800.0f, 240.0f));
+                        g.decay = 10.0f;
+                        Layer& b = add(noise(0.1f, 0.22f, 600.0f, 300.0f));
+                        b.color = 1.0f;
+                        b.decay = 16.0f;
+                        break;
+                    }
+                    case Sfx::Splash: {
+                        // Water thrown up: a falling rush, a spray of fine drops, the plunge, then bubbles.
+                        Layer& r = add(noise(0.42f, 0.55f, range(2400.0f, 2800.0f), 650.0f, Pass::Band, 0.7f));
+                        r.attack = 0.008f;
+                        r.decay = 6.0f;
+                        Layer& s = add(grit(0.22f, 0.3f, 2500.0f, 7000.0f, 420.0f));
+                        s.delay = 0.012f;
+                        s.decay = 8.0f;
+                        Layer& p = add(noise(0.2f, 0.38f, 450.0f, 260.0f));
+                        p.color = 1.0f;
+                        p.decay = 12.0f;
+                        int bubbles = 3 + pick(3);
+                        for (int i = 0; i < bubbles; i++) {
+                            add(bubble(range(0.05f, 0.42f), range(0.1f, 0.18f), range(380.0f, 1100.0f), range(0.05f, 0.09f)));
+                        }
+                        break;
+                    }
+                    case Sfx::Stroke: {
+                        // An arm through the water: loudest mid-pull, and a bubble or two after.
+                        Layer& w = add(noise(0.3f, 0.5f, range(1200.0f, 1400.0f), 420.0f, Pass::Band, 0.9f));
+                        w.color = 1.0f;
+                        w.attack = 0.11f;
+                        w.release = 0.12f;
+                        int bubbles = 1 + pick(2);
+                        for (int i = 0; i < bubbles; i++) {
+                            add(bubble(range(0.1f, 0.22f), 0.07f, range(500.0f, 800.0f)));
+                        }
+                        break;
+                    }
+                    case Sfx::Chop: {
+                        // An axe into wood: a hollow tok, splinters, and the weight behind it.
+                        add(wood(0.32f, 0.55f, range(195.0f, 225.0f), 4000.0f, 0.45f));
+                        Layer& g = add(grit(0.06f, 0.3f, 900.0f, 3800.0f, 350.0f));
+                        g.decay = 25.0f;
+                        Layer& b = add(noise(0.06f, 0.18f, 1200.0f, 400.0f));
+                        b.color = 1.0f;
+                        b.decay = 30.0f;
+                        break;
+                    }
+                    case Sfx::FallTree: {
+                        // It creaks as it starts to lean, rushes through the air, and lands at 2.4 s (the fall in TerrainView).
+                        Layer& creak = add(vocal(1.1f, 0.32f, range(20.0f, 26.0f), range(30.0f, 36.0f), 18.0f, 0.55f));
+                        creak.bright = 40.0f;
+                        creak.breath = 0.08f;
+                        creak.jitter = 0.1f;
+                        creak.body = 0.1f;
+                        creak.attack = 0.15f;
+                        creak.release = 0.3f;
+                        vowel(creak, 520.0f, 1150.0f, 2300.0f, 600.0f, 1250.0f, 2400.0f);
+                        creak.formantQ = 5.0f;
+                        Layer& creak2 = add(creak);
+                        creak2.delay = 1.0f;
+                        creak2.duration = 0.6f;
+                        creak2.gain = 0.22f;
+                        creak2.f0 = 28.0f;
+                        creak2.f1 = 34.0f;
+                        creak2.f2 = 22.0f;
+                        Layer& rush = add(noise(0.95f, 0.36f, 300.0f, 1100.0f, Pass::Band, 0.7f));
+                        rush.color = 1.0f;
+                        rush.delay = 1.45f;
+                        rush.attack = 0.8f;
+                        rush.release = 0.12f;
+                        Layer& leaves = add(grit(0.9f, 0.16f, 2400.0f, 7000.0f, 300.0f));
+                        leaves.delay = 1.5f;
+                        leaves.attack = 0.7f;
+                        leaves.release = 0.3f;
+                        Layer& land = add(knock(1.1f, 0.85f, range(48.0f, 56.0f), {1.0f, 1.9f, 3.1f}, {6.0f, 11.0f, 18.0f}, {0.8f, 0.4f, 0.2f}, 600.0f, 0.4f));
+                        land.delay = 2.4f;
+                        Layer& rumble = add(noise(0.8f, 0.5f, 380.0f, 150.0f));
+                        rumble.color = 2.0f;
+                        rumble.delay = 2.4f;
+                        rumble.decay = 4.0f;
+                        Layer& branches = add(grit(0.4f, 0.4f, 300.0f, 2600.0f, 220.0f));
+                        branches.delay = 2.42f;
+                        branches.decay = 6.0f;
+                        break;
+                    }
+                    case Sfx::Build: {
+                        // Two taps of a mallet on wood.
+                        add(wood(0.34f, 0.55f, range(180.0f, 200.0f), 2500.0f, 0.35f));
+                        Layer& second = add(wood(0.3f, 0.36f, range(245.0f, 270.0f), 2500.0f, 0.3f));
+                        second.delay = 0.085f;
+                        Layer& b = add(noise(0.07f, 0.18f, 700.0f, 300.0f));
+                        b.color = 1.0f;
+                        b.decay = 25.0f;
+                        break;
+                    }
+                    case Sfx::Remove: {
+                        Layer& pull = add(noise(0.16f, 0.32f, 1500.0f, 400.0f, Pass::Band, 0.8f));
+                        pull.color = 1.0f;
+                        pull.attack = 0.02f;
+                        Layer& k = add(wood(0.26f, 0.42f, range(140.0f, 160.0f), 1500.0f, 0.25f));
+                        k.delay = 0.03f;
+                        Layer& g = add(grit(0.15f, 0.32f, 300.0f, 2400.0f, 220.0f));
+                        g.delay = 0.04f;
+                        g.decay = 9.0f;
+                        break;
+                    }
+                    case Sfx::Ui: {
+                        // A soft marimba tick, not a beep. C6, and the HUD's pitches move it by whole steps.
+                        Layer& m = add(knock(0.16f, 0.36f, 1046.5f, {1.0f, 3.93f}, {40.0f, 120.0f}, {0.6f, 0.1f}, 2600.0f, 0.06f));
+                        m.send = 0.06f;
+                        break;
+                    }
+                    case Sfx::Deny: {
+                        // A gentle "uh-uh": two soft wooden notes falling a minor third.
+                        Layer& a = add(knock(0.2f, 0.34f, 392.0f, {1.0f, 2.92f}, {28.0f, 70.0f}, {0.6f, 0.1f}, 1200.0f, 0.1f));
+                        a.send = 0.06f;
+                        Layer& b = add(knock(0.24f, 0.34f, 329.6f, {1.0f, 2.92f}, {26.0f, 70.0f}, {0.6f, 0.1f}, 1200.0f, 0.1f));
+                        b.delay = 0.11f;
+                        b.send = 0.06f;
+                        break;
+                    }
+                    case Sfx::Chime: {
+                        // Three notes of a kalimba going up (and sometimes a fourth).
+                        const float notes[4] = {1046.5f, 1318.5f, 1568.0f, 2093.0f};
+                        int count = unit() < 0.35f ? 4 : 3;
+                        for (int i = 0; i < count; i++) {
+                            Layer& k = add(tone(1.0f, 0.24f, notes[i], notes[i]));
+                            k.delay = 0.085f * static_cast<float>(i);
+                            k.attack = 0.003f;
+                            k.decay = 3.2f;
+                            k.release = 0.3f;
+                            k.index = 1.1f;
+                            k.indexDecay = 10.0f;
+                            k.harmonic = 0.12f;
+                            k.ratio2 = 4.0f;
+                            k.harmonicDecay = 14.0f;
+                            k.send = 0.32f;
+                        }
+                        break;
+                    }
+                    case Sfx::Cluck: {
+                        // "Buk-buk": short, bright, breathy chirps, sometimes a longer one at the end.
+                        int count = 2 + (unit() < 0.4f ? 1 : 0);
+                        for (int i = 0; i < count; i++) {
+                            float f = range(400.0f, 450.0f) * (1.0f + 0.06f * static_cast<float>(i));
+                            Layer& c = add(vocal(0.075f, 0.5f, f, f * 1.1f, f * 0.78f, 0.3f));
+                            c.delay = 0.12f * static_cast<float>(i);
+                            c.attack = 0.006f;
+                            c.release = 0.03f;
+                            c.bright = 10.0f;
+                            c.breath = 0.25f;
+                            c.jitter = 0.03f;
+                            vowel(c, 800.0f, 1700.0f, 3000.0f);
+                            c.formantQ = 5.0f;
+                        }
+                        if (unit() < 0.3f) {
+                            Layer& c = add(vocal(0.16f, 0.42f, 500.0f, 640.0f, 420.0f, 0.3f));
+                            c.delay = 0.12f * static_cast<float>(count) + 0.04f;
+                            c.bright = 9.0f;
+                            c.breath = 0.25f;
+                            vowel(c, 850.0f, 1750.0f, 3000.0f);
+                            c.formantQ = 5.0f;
+                        }
+                        break;
+                    }
+                    case Sfx::Squawk: {
+                        Layer& a = add(vocal(0.32f, 0.5f, 950.0f, 1350.0f, 800.0f, 0.3f));
+                        a.attack = 0.01f;
+                        a.release = 0.08f;
+                        a.bright = 6.0f;
+                        a.breath = 0.35f;
+                        a.flutter = 0.35f;
+                        a.flutterRate = -0.5f;
+                        a.jitter = 0.04f;
+                        a.vibrato = 0.03f;
+                        a.vibratoRate = 22.0f;
+                        vowel(a, 1000.0f, 1900.0f, 3100.0f);
+                        a.formantQ = 4.0f;
+                        Layer& b = add(a);
+                        b.delay = 0.27f;
+                        b.duration = 0.18f;
+                        b.gain = 0.34f;
+                        b.f0 = 1100.0f;
+                        b.f1 = 1250.0f;
+                        b.f2 = 850.0f;
+                        break;
+                    }
+                    case Sfx::Moo: {
+                        // "Mmmooo": closed and nasal, opening, the pitch swelling up then sagging.
+                        Layer& m = add(vocal(range(0.85f, 1.1f), 0.65f, 92.0f, 128.0f, 84.0f, 0.35f));
+                        m.attack = 0.14f;
+                        m.release = 0.3f;
+                        m.decay = 0.4f;
+                        m.bright = 5.0f;
+                        m.breath = 0.06f;
+                        m.body = 0.6f;
+                        m.vibrato = 0.008f;
+                        m.jitter = 0.01f;
+                        vowel(m, 260.0f, 800.0f, 2200.0f, 400.0f, 850.0f, 2350.0f);
+                        m.formantGain[1] = 0.35f;
+                        m.formantGain[2] = 0.12f;
+                        m.formantQ = 5.0f;
+                        m.send = 0.18f;
+                        break;
+                    }
+                    case Sfx::Bellow: {
+                        Layer& b = add(vocal(1.05f, 0.7f, 120.0f, 150.0f, 88.0f, 0.3f));
+                        b.attack = 0.08f;
+                        b.release = 0.3f;
+                        b.bright = 8.0f;
+                        b.breath = 0.2f;
+                        b.flutter = 0.45f;
+                        b.flutterRate = -0.5f;
+                        b.jitter = 0.03f;
+                        vowel(b, 650.0f, 1100.0f, 2500.0f, 500.0f, 950.0f, 2400.0f);
+                        b.formantQ = 4.5f;
+                        b.send = 0.2f;
+                        break;
+                    }
+                    case Sfx::Ram: {
+                        add(knock(0.4f, 0.8f, range(64.0f, 72.0f), {1.0f, 2.1f}, {14.0f, 26.0f}, {0.8f, 0.3f}, 900.0f, 0.4f));
+                        Layer& b = add(noise(0.09f, 0.36f, 1500.0f, 500.0f));
+                        b.color = 1.0f;
+                        b.decay = 18.0f;
+                        Layer& huff = add(noise(0.16f, 0.22f, 900.0f, 700.0f, Pass::Band, 1.0f));
+                        huff.delay = 0.03f;
+                        huff.attack = 0.02f;
+                        break;
+                    }
+                    case Sfx::Bleat: {
+                        // "Baa", with the sheep's quaver in it.
+                        Layer& b = add(vocal(range(0.55f, 0.7f), 0.5f, 290.0f, 320.0f, 250.0f, 0.3f));
+                        b.attack = 0.04f;
+                        b.release = 0.15f;
+                        b.bright = 9.0f;
+                        b.breath = 0.12f;
+                        b.vibrato = 0.045f;
+                        b.vibratoRate = range(7.5f, 9.5f);
+                        b.jitter = 0.02f;
+                        vowel(b, 700.0f, 1600.0f, 2600.0f, 800.0f, 1450.0f, 2500.0f);
+                        if (unit() < 0.3f) {
+                            Layer& c = add(b);
+                            c.delay = b.duration + 0.12f;
+                            c.duration = 0.35f;
+                            c.gain = 0.35f;
+                        }
+                        break;
+                    }
+                    case Sfx::Howl: {
+                        // Up, held, and falling away; now and then a second wolf joins a little higher.
+                        Layer& h = add(vocal(range(1.7f, 2.1f), 0.48f, 330.0f, 600.0f, 400.0f, 0.3f));
+                        h.attack = 0.25f;
+                        h.release = 0.5f;
+                        h.bright = 3.5f;
+                        h.breath = 0.07f;
+                        h.body = 0.7f;
+                        h.vibrato = 0.012f;
+                        vowel(h, 450.0f, 900.0f, 2600.0f, 550.0f, 1000.0f, 2600.0f);
+                        h.formantQ = 5.0f;
+                        h.send = 0.5f;
+                        if (unit() < 0.4f) {
+                            Layer& w = add(h);
+                            w.delay = range(0.5f, 0.9f);
+                            w.gain = 0.28f;
+                            w.f0 *= 1.19f;
+                            w.f1 *= 1.19f;
+                            w.f2 *= 1.12f;
+                            w.send = 0.65f;
+                            w.pan = unit() < 0.5f ? -0.4f : 0.4f;
+                        }
+                        break;
+                    }
+                    case Sfx::Growl: {
+                        Layer& g = add(vocal(0.7f, 0.62f, 78.0f, 88.0f, 70.0f, 0.4f));
+                        g.attack = 0.06f;
+                        g.release = 0.15f;
+                        g.bright = 10.0f;
+                        g.breath = 0.4f;
+                        g.flutter = 0.8f;
+                        g.flutterRate = 26.0f;
+                        g.jitter = 0.06f;
+                        vowel(g, 420.0f, 1150.0f, 2400.0f);
+                        g.formantQ = 4.0f;
+                        break;
+                    }
+                    case Sfx::Neigh: {
+                        // A whinny: high, trembling and falling; then a snort through the lips.
+                        Layer& w = add(vocal(0.95f, 0.46f, 950.0f, 1000.0f, 480.0f, 0.1f));
+                        w.attack = 0.03f;
+                        w.release = 0.25f;
+                        w.bright = 7.0f;
+                        w.breath = 0.2f;
+                        w.vibrato = 0.07f;
+                        w.vibratoRate = 13.0f;
+                        w.jitter = 0.03f;
+                        vowel(w, 850.0f, 1550.0f, 2900.0f, 700.0f, 1300.0f, 2600.0f);
+                        w.formantQ = 5.0f;
+                        w.send = 0.2f;
+                        Layer& s = add(noise(0.22f, 0.32f, 650.0f, 550.0f, Pass::Band, 1.2f));
+                        s.color = 1.0f;
+                        s.delay = 1.0f;
+                        s.attack = 0.01f;
+                        s.flutter = 0.8f;
+                        s.flutterRate = 32.0f;
+                        break;
+                    }
+                    case Sfx::Oink: {
+                        int count = 1 + pick(3);
+                        for (int i = 0; i < count; i++) {
+                            Layer& o = add(vocal(0.14f, 0.58f, 125.0f, 135.0f, 105.0f, 0.3f));
+                            o.delay = 0.19f * static_cast<float>(i);
+                            o.attack = 0.01f;
+                            o.release = 0.04f;
+                            o.bright = 12.0f;
+                            o.breath = 0.3f;
+                            o.flutter = 0.6f;
+                            o.flutterRate = -0.5f;
+                            vowel(o, 500.0f, 1250.0f, 2500.0f);
+                            o.formantQ = 7.0f;
+                        }
+                        break;
+                    }
+                    case Sfx::Squeal: {
+                        Layer& a = add(vocal(0.55f, 0.42f, 950.0f, 1500.0f, 1150.0f, 0.35f));
+                        a.attack = 0.02f;
+                        a.release = 0.12f;
+                        a.bright = 6.0f;
+                        a.breath = 0.18f;
+                        a.flutter = 0.25f;
+                        a.flutterRate = -0.5f;
+                        a.vibrato = 0.03f;
+                        a.vibratoRate = 9.0f;
+                        vowel(a, 1100.0f, 2100.0f, 3300.0f);
+                        a.formantQ = 4.5f;
+                        Layer& b = add(a);
+                        b.delay = 0.42f;
+                        b.duration = 0.45f;
+                        b.f0 *= 0.92f;
+                        b.f1 *= 0.92f;
+                        b.f2 *= 0.92f;
+                        break;
+                    }
+                    case Sfx::Whistle: {
+                        Layer& a = add(tone(0.28f, 0.3f, 2300.0f, 2900.0f));
+                        a.f1 = 3600.0f;
+                        a.bend = 0.6f;
+                        a.attack = 0.02f;
+                        a.release = 0.06f;
+                        a.vibrato = 0.02f;
+                        a.vibratoRate = 11.0f;
+                        a.send = 0.3f;
+                        Layer& b = add(tone(0.22f, 0.26f, 3400.0f, 2500.0f));
+                        b.delay = 0.24f;
+                        b.attack = 0.02f;
+                        b.release = 0.06f;
+                        b.vibrato = 0.02f;
+                        b.vibratoRate = 11.0f;
+                        b.send = 0.3f;
+                        break;
+                    }
+                    case Sfx::WhaleSong: {
+                        Layer& s = add(vocal(2.6f, 0.46f, 150.0f, 270.0f, 130.0f, 0.45f));
+                        s.attack = 0.6f;
+                        s.release = 0.8f;
+                        s.bright = 3.0f;
+                        s.breath = 0.04f;
+                        s.body = 0.8f;
+                        s.vibrato = 0.01f;
+                        s.vibratoRate = 3.0f;
+                        vowel(s, 350.0f, 900.0f, 2000.0f, 600.0f, 1100.0f, 2100.0f);
+                        s.formantQ = 4.0f;
+                        s.send = 0.7f;
+                        Layer& g = add(tone(2.4f, 0.12f, 300.0f, 260.0f));
+                        g.f1 = 520.0f;
+                        g.delay = 0.4f;
+                        g.attack = 0.5f;
+                        g.release = 0.8f;
+                        g.send = 0.8f;
+                        break;
+                    }
+                    case Sfx::Hiss: {
+                        Layer& h = add(noise(1.1f, 0.32f, 4200.0f, 3000.0f, Pass::Band, 0.5f));
+                        h.attack = 0.02f;
+                        h.decay = 2.2f;
+                        h.release = 0.3f;
+                        Layer& c = add(grit(0.7f, 0.18f, 900.0f, 4200.0f, 260.0f));
+                        c.delay = 0.03f;
+                        c.decay = 3.5f;
+                        int bubbles = 2 + pick(2);
+                        for (int i = 0; i < bubbles; i++) {
+                            add(bubble(range(0.05f, 0.5f), 0.12f, range(240.0f, 420.0f), 0.09f));
+                        }
+                        break;
+                    }
+                    case Sfx::Quack: {
+                        // Nasal and flat; now and then the three falling quacks of a laughing mallard.
+                        int count = unit() < 0.3f ? 3 : 1;
+                        for (int i = 0; i < count; i++) {
+                            float drop = 1.0f - 0.06f * static_cast<float>(i);
+                            Layer& q = add(vocal(0.17f, 0.52f, 230.0f * drop, 260.0f * drop, 200.0f * drop, 0.25f));
+                            q.delay = 0.2f * static_cast<float>(i);
+                            q.attack = 0.008f;
+                            q.release = 0.05f;
+                            q.bright = 14.0f;
+                            q.breath = 0.15f;
+                            q.flutter = 0.25f;
+                            q.flutterRate = -0.5f;
+                            vowel(q, 900.0f, 1450.0f, 2600.0f, 750.0f, 1300.0f, 2500.0f);
+                            q.formantQ = 8.0f;
+                        }
+                        break;
+                    }
+                    case Sfx::Caw: {
+                        int count = 1 + pick(3);
+                        for (int i = 0; i < count; i++) {
+                            Layer& c = add(vocal(0.3f, 0.5f, 520.0f, 560.0f, 430.0f, 0.25f));
+                            c.delay = 0.42f * static_cast<float>(i);
+                            c.attack = 0.015f;
+                            c.release = 0.08f;
+                            c.bright = 9.0f;
+                            c.breath = 0.35f;
+                            c.flutter = 0.5f;
+                            c.flutterRate = -0.5f;
+                            c.jitter = 0.04f;
+                            vowel(c, 1000.0f, 1600.0f, 2700.0f, 850.0f, 1400.0f, 2500.0f);
+                            c.formantQ = 5.0f;
+                            c.send = 0.3f;
+                        }
+                        break;
+                    }
+                    case Sfx::Croak: {
+                        // "Rib-bit": a fast train of pulses, twice.
+                        for (int i = 0; i < 2; i++) {
+                            Layer& c = add(vocal(i == 0 ? 0.13f : 0.15f, 0.5f, 170.0f, 180.0f, 160.0f, 0.4f));
+                            c.delay = 0.17f * static_cast<float>(i);
+                            c.attack = 0.01f;
+                            c.release = 0.03f;
+                            if (i == 1) {
+                                c.f0 *= 1.15f;
+                                c.f1 *= 1.15f;
+                                c.f2 *= 1.15f;
+                            }
+                            c.bright = 12.0f;
+                            c.breath = 0.15f;
+                            c.flutter = 1.0f;
+                            c.flutterRate = 38.0f;
+                            vowel(c, 600.0f, 1400.0f, 2400.0f);
+                            c.formantQ = 6.0f;
+                        }
+                        break;
+                    }
+                    case Sfx::Cry: {
+                        // A hawk's "kee-eeer": thin, hoarse, falling, from high up.
+                        Layer& c = add(vocal(0.85f, 0.38f, 2300.0f, 2500.0f, 1700.0f, 0.15f));
+                        c.attack = 0.03f;
+                        c.release = 0.3f;
+                        c.bright = 4.0f;
+                        c.breath = 0.55f;
+                        c.body = 0.5f;
+                        c.vibrato = 0.02f;
+                        c.vibratoRate = 25.0f;
+                        vowel(c, 2600.0f, 3400.0f, 4500.0f);
+                        c.formantQ = 3.0f;
+                        c.send = 0.5f;
+                        break;
+                    }
+                    case Sfx::Wings: {
+                        Layer& w = add(noise(0.7f, 0.48f, 700.0f, 450.0f, Pass::Band, 0.9f));
+                        w.color = 1.0f;
+                        w.attack = 0.03f;
+                        w.decay = 2.5f;
+                        w.release = 0.2f;
+                        w.flutter = 0.85f;
+                        w.flutterRate = range(10.0f, 13.0f);
+                        break;
+                    }
+                    case Sfx::Roar: {
+                        Layer& r = add(vocal(1.7f, 0.7f, 70.0f, 98.0f, 55.0f, 0.3f));
+                        r.attack = 0.12f;
+                        r.release = 0.45f;
+                        r.bright = 9.0f;
+                        r.breath = 0.35f;
+                        r.flutter = 0.7f;
+                        r.flutterRate = -0.5f;
+                        r.jitter = 0.05f;
+                        vowel(r, 550.0f, 950.0f, 2300.0f, 450.0f, 850.0f, 2200.0f);
+                        r.formantQ = 4.0f;
+                        r.send = 0.35f;
+                        add(knock(1.2f, 0.45f, 42.0f, {1.0f, 1.8f}, {5.0f, 10.0f}, {0.8f, 0.3f}, 300.0f, 0.0f));
+                        Layer& b = add(noise(1.5f, 0.38f, 300.0f, 200.0f));
+                        b.color = 2.0f;
+                        b.attack = 0.2f;
+                        b.decay = 1.2f;
+                        break;
+                    }
+                    case Sfx::Swing: {
+                        // A blade through the air: a band of noise that rises and falls with the speed of it.
+                        Layer& s = add(noise(0.22f, 0.45f, 700.0f, 900.0f, Pass::Band, 1.4f));
+                        s.f1 = 2200.0f;
+                        s.bend = 0.45f;
+                        s.color = 1.0f;
+                        s.attack = 0.08f;
+                        s.release = 0.09f;
+                        break;
+                    }
+                    case Sfx::Twang: {
+                        Layer& s = add(tone(0.35f, 0.26f, 190.0f, 176.0f));
+                        s.attack = 0.001f;
+                        s.decay = 9.0f;
+                        s.index = 2.0f;
+                        s.indexDecay = 25.0f;
+                        s.harmonic = 0.45f;
+                        s.ratio2 = 2.01f;
+                        s.harmonicDecay = 12.0f;
+                        Layer& a = add(noise(0.14f, 0.22f, 1800.0f, 900.0f, Pass::Band, 1.0f));
+                        a.delay = 0.01f;
+                        a.color = 1.0f;
+                        add(knock(0.14f, 0.18f, 330.0f, {1.0f, 2.7f}, {40.0f, 70.0f}, {0.6f, 0.2f}, 2000.0f, 0.2f));
+                        break;
+                    }
+                    case Sfx::Thunk: {
+                        // An arrow striking home, and its shaft quivering.
+                        add(knock(0.24f, 0.52f, range(240.0f, 280.0f), {1.0f, 2.6f, 4.3f}, {30.0f, 50.0f, 80.0f}, {0.6f, 0.3f, 0.12f}, 3000.0f, 0.5f));
+                        Layer& q = add(tone(0.22f, 0.12f, 150.0f, 145.0f));
+                        q.delay = 0.01f;
+                        q.decay = 14.0f;
+                        q.flutter = 0.9f;
+                        q.flutterRate = 42.0f;
+                        q.harmonic = 0.4f;
+                        break;
+                    }
+                    case Sfx::Hit: {
+                        add(thud(0.28f, 0.7f, range(90.0f, 100.0f), 1200.0f, 0.5f));
+                        Layer& b = add(noise(0.06f, 0.36f, 1800.0f, 600.0f));
+                        b.color = 1.0f;
+                        b.decay = 25.0f;
+                        Layer& oof = add(vocal(0.16f, 0.16f, 165.0f, 178.0f, 130.0f, 0.2f));
+                        oof.delay = 0.02f;
+                        oof.attack = 0.012f;
+                        oof.release = 0.06f;
+                        oof.bright = 6.0f;
+                        oof.breath = 0.4f;
+                        vowel(oof, 600.0f, 1100.0f, 2500.0f);
+                        break;
+                    }
+                    case Sfx::Eat: {
+                        for (int i = 0; i < 3; i++) {
+                            Layer& g = add(grit(0.07f, 0.55f, range(600.0f, 800.0f), range(3000.0f, 3800.0f), 300.0f));
+                            g.delay = 0.21f * static_cast<float>(i) + range(0.0f, 0.03f);
+                            g.decay = 18.0f;
+                            Layer& k = add(thud(0.08f, 0.18f, range(260.0f, 320.0f), 900.0f, 0.1f));
+                            k.delay = g.delay;
+                        }
+                        break;
+                    }
+                }
+                return n;
             }
 
             Voice* allocate() {
@@ -375,7 +1562,11 @@ namespace Tomulo {
                     if (!voice.on) {
                         return &voice;
                     }
-                    float left = voice.delay + voice.duration - voice.age;
+                    // The music gives way first, then whatever is nearly done.
+                    float left = voice.p.delay + voice.p.duration - voice.age;
+                    if (voice.bus == Music) {
+                        left *= 0.25f;
+                    }
                     if (left < least) {
                         least = left;
                         oldest = &voice;
@@ -384,66 +1575,81 @@ namespace Tomulo {
                 return oldest;
             }
 
-            void spawn(const Layer& layer, float gain, float pan, float pitch, float cutoffScale) {
-                if (gain <= 0.0008f || layer.duration <= 0.0f) {
+            void spawn(const Layer& layer, float gain, float pan, float air, float sendAdd, uint8_t bus = Effects) {
+                if (gain * layer.gain <= 0.0004f || layer.duration <= 0.0f) {
                     return;
                 }
                 Voice& voice = *allocate();
+                voice = Voice();
                 voice.on = true;
-                voice.age = 0.0f;
-                voice.delay = layer.delay;
-                voice.duration = layer.duration;
-                voice.freq = layer.freq * pitch;
-                voice.freqEnd = layer.freqEnd * pitch;
-                voice.amplitude = layer.amplitude * gain;
-                voice.decay = layer.decay;
-                voice.noise = std::clamp(layer.noise, 0.0f, 1.0f);
-                voice.cutoff = std::max(40.0f, layer.cutoff * cutoffScale);
-                voice.hip = layer.hip > 1.0f ? std::max(20.0f, layer.hip * cutoffScale) : 0.0f;
-                voice.partial = layer.partial;
-                voice.texture = layer.texture;
-                voice.phase = voice.noise > 0.5f ? unit() : 0.0f;
-                voice.lowpass = 0.0f;
-                voice.highpass = 0.0f;
-                voice.rough = 0.0f;
-                voice.grainIn = 0.0f;
-                // A swish sweeps from cutoff down to freq. freq is already scaled by pitch; move the top with it.
-                if (voice.texture >= 1.5f) {
-                    float spread = std::clamp(pitch, 0.5f, 2.0f);
-                    voice.cutoff = std::max(80.0f, voice.cutoff * spread);
-                    voice.freq = std::max(40.0f, voice.freq);
-                } else if (voice.texture >= 0.5f) {
-                    // Faster grains on a brighter step. phase holds the current grain until the clock fires.
-                    voice.decay = std::max(24.0f, layer.decay * std::clamp(pitch, 0.55f, 1.8f));
-                    voice.phase = 0.55f;
-                }
+                voice.bus = bus;
+                voice.p = layer;
+                voice.p.gain = layer.gain * gain;
+                voice.send = std::clamp(layer.send + sendAdd, 0.0f, 1.0f);
+                voice.air = air;
                 voice.rng = rng ^ 0x9E3779B9u;
                 unit();
-                pan = std::clamp(pan, -1.0f, 1.0f);
+                if (layer.kind == Kind::Knock) {
+                    for (int k = 0; k < 4; k++) {
+                        // A soft strike barely reaches the high modes.
+                        float hz = layer.f0 * layer.mode[k];
+                        float soft = 1.0f / (1.0f + (hz / std::max(layer.hardness, 50.0f)) * (hz / std::max(layer.hardness, 50.0f)));
+                        voice.modeRe[k] = layer.modeGain[k] * (0.35f + 0.65f * soft);
+                        voice.modeIm[k] = 0.0f;
+                    }
+                    voice.clickLeft = 0.005f;
+                }
+                // Hard left or right in one ear is tiring: keep a little of everything in both.
+                pan = std::clamp(pan + layer.pan, -0.85f, 0.85f);
                 voice.left = std::sqrt(0.5f * (1.0f - pan));
                 voice.right = std::sqrt(0.5f * (1.0f + pan));
             }
 
-            void play(Sfx sfx, float gain, float pan, float pitch, float cutoffScale) {
+            void play(Sfx sfx, float gain, float pan, float pitch, float air, float sendAdd) {
                 if (!audible || muted || gain <= 0.0008f) {
                     return;
                 }
-                pitch = std::clamp(pitch, 0.25f, 4.0f) * vary(sfx);
-                // Pitch is the ground, not a note: rock opens the band and shortens the step, clay does the opposite.
-                float durationScale = 1.0f;
-                if (sfx == Sfx::Footstep) {
-                    float ground = std::clamp(pitch, 0.6f, 1.8f);
-                    cutoffScale *= ground;
-                    durationScale = 1.0f / ground;
+                int index = static_cast<int>(sfx);
+                if (index < 0 || index >= SfxCount) {
+                    return;
                 }
-                int count = 0;
-                const Layer* layers = recipe(sfx, count);
+                // The same sound twice in one moment (two clicks, a burst of digs) is one sound a little louder, not a crack.
+                float since = clock - lastStart[index];
+                if (since < 0.03f && (sfx == Sfx::Ui || sfx == Sfx::Deny)) {
+                    return;
+                }
+                if (since < 0.05f) {
+                    gain *= 0.55f;
+                }
+                lastStart[index] = clock;
+                pitch = std::clamp(pitch, 0.25f, 4.0f);
+                Layer layers[MaxLayers];
+                int count = compose(sfx, pitch, layers);
+                float scale = sfx == Sfx::Footstep ? 1.0f : pitch * vary(sfx);
+                // Small voices are quick, big ones slow: a frog's croak is short, the boss's long.
+                float time = voiced(sfx) ? std::pow(scale, -0.35f) : 1.0f;
+                const float trim = level(sfx);
                 for (int i = 0; i < count; i++) {
-                    Layer layer = layers[i];
-                    if (sfx == Sfx::Footstep && layer.texture >= 0.5f && layer.texture < 1.5f) {
-                        layer.duration *= durationScale;
+                    Layer& l = layers[i];
+                    l.f0 *= scale;
+                    l.f1 *= scale;
+                    l.f2 *= scale;
+                    if (l.kind == Kind::Noise || l.kind == Kind::Grit) {
+                        l.hip *= scale;
                     }
-                    spawn(layer, gain, pan, pitch, cutoffScale);
+                    if (l.kind == Kind::Voice) {
+                        float shift = std::sqrt(scale);
+                        for (int k = 0; k < 3; k++) {
+                            l.formant[k] *= shift;
+                            l.formantTo[k] *= shift;
+                        }
+                    }
+                    l.delay *= time;
+                    l.duration *= time;
+                    l.attack *= time;
+                    l.release *= time;
+                    l.decay /= time;
+                    spawn(l, gain * trim, pan, air, sendAdd);
                 }
             }
 
@@ -451,7 +1657,8 @@ namespace Tomulo {
             void place(Sfx sfx, const glm::vec3& position, float volume, float pitch) {
                 float gain = volume;
                 float pan = 0.0f;
-                float cutoffScale = 1.0f;
+                float air = 1.0f;
+                float sendAdd = 0.0f;
                 if (listenerSet) {
                     glm::vec3 offset = position - listener;
                     float distance = glm::length(offset);
@@ -469,111 +1676,326 @@ namespace Tomulo {
                         if (rightLength > 0.001f) {
                             right /= rightLength;
                         }
-                        pan = std::clamp(glm::dot(dir, right), -1.0f, 1.0f);
+                        // Right beside us a sound is in both ears; it pans as it moves off.
+                        pan = std::clamp(glm::dot(dir, right), -1.0f, 1.0f) * std::min(1.0f, distance / 1.5f);
                         // A little quieter behind the head than in front of it.
                         glm::vec3 forward = listenerForward;
                         float forwardLength = glm::length(forward);
                         if (forwardLength > 0.001f) {
-                            gain *= 0.72f + 0.28f * std::clamp(glm::dot(dir, forward / forwardLength), -1.0f, 1.0f);
+                            gain *= 0.76f + 0.24f * std::clamp(glm::dot(dir, forward / forwardLength), -1.0f, 1.0f);
                         }
                     }
-                    // Far sounds lose their crack, the way air eats the high end.
-                    cutoffScale = std::clamp(1.15f - distance / 36.0f, 0.4f, 1.0f);
+                    // Far sounds lose their top, the way air eats it, and are more echo than sound.
+                    air = onePole(16000.0f * std::pow(2000.0f / 16000.0f, distance / MaxDistance));
+                    sendAdd = 0.3f * distance / MaxDistance;
                 }
-                play(sfx, gain, pan, pitch, cutoffScale);
+                play(sfx, gain, pan, pitch, air, sendAdd);
             }
 
-            float sampleVoice(Voice& voice) {
-                if (!voice.on) {
-                    return 0.0f;
+            // The countryside, by itself: birds by day, crickets and an owl by night, drips in a cave.
+            void natureEvents(float dt) {
+                if (!natureOn || muted) {
+                    return;
                 }
-                voice.age += 1.0f / static_cast<float>(Rate);
-                if (voice.age < voice.delay) {
-                    return 0.0f;
+                const float light = daylight();
+                const float outside = (1.0f - underground) * (1.0f - wetMix);
+                const float dry = (1.0f - rainGain) * (1.0f - rainGain);
+                // Most birds at dawn, and again before dusk.
+                const float dawn = std::exp(-std::pow((day - 0.28f) / 0.05f, 2.0f)) + 0.6f * std::exp(-std::pow((day - 0.72f) / 0.05f, 2.0f));
+                const float birds = light * outside * dry * (0.45f + dawn);
+                birdIn -= dt * std::max(birds, 0.0f);
+                if (birds > 0.05f && birdIn <= 0.0f) {
+                    birdIn = range(2.5f, 8.0f);
+                    bird(std::min(1.0f, birds));
                 }
-                float t = voice.age - voice.delay;
-                if (t >= voice.duration) {
-                    voice.on = false;
-                    return 0.0f;
+                const float night = (1.0f - light) * outside * dry;
+                owlIn -= dt;
+                if (owlIn <= 0.0f) {
+                    owlIn = range(25.0f, 70.0f);
+                    if (night > 0.5f) {
+                        owl();
+                    }
                 }
-                float u = voice.duration > 0.0f ? t / voice.duration : 1.0f;
-                uint32_t bits = voice.rng * 1664525u + 1013904223u;
-                voice.rng = bits;
-                float white = (static_cast<int32_t>(bits & 0xFFFFFFu) - 0x800000) * (1.0f / 8388608.0f);
+                dripIn -= dt;
+                if (underground > 0.6f && !underwater && dripIn <= 0.0f) {
+                    dripIn = range(1.4f, 4.5f);
+                    float f = range(900.0f, 1700.0f);
+                    Layer d = tone(0.06f, range(0.05f, 0.09f), f, f * 1.6f);
+                    d.attack = 0.001f;
+                    d.decay = 55.0f;
+                    d.send = 0.9f;
+                    spawn(d, underground, range(-0.8f, 0.8f), 1.0f, 0.0f, Nature);
+                }
+            }
 
-                // Swish: no attack spike. The level rises and falls, and the band falls with it.
-                if (voice.texture >= 1.5f) {
-                    float env = std::sin(Pi * u);
-                    env = std::pow(std::max(env, 0.0f), 1.35f);
-                    if (voice.partial > 0.4f) {
-                        env *= 0.84f + 0.16f * std::sin(TwoPi * voice.partial * t);
+            void bird(float level) {
+                float pan = range(-0.85f, 0.85f);
+                float gain = range(0.05f, 0.1f) * level;
+                float p = range(0.9f, 1.15f);
+                float air = onePole(range(6000.0f, 14000.0f));
+                int kind = pick(day < 0.4f ? 4 : 3);
+                float t = 0.0f;
+                if (kind == 0) {
+                    // A warble: quick notes wandering about, each sliding a little.
+                    int notes = 4 + pick(5);
+                    for (int i = 0; i < notes; i++) {
+                        float f = range(2600.0f, 4600.0f) * p;
+                        Layer l = tone(range(0.05f, 0.09f), range(0.6f, 1.0f), f, f * range(0.75f, 1.1f));
+                        l.f1 = f * range(1.05f, 1.2f);
+                        l.bend = 0.3f;
+                        l.attack = 0.006f;
+                        l.release = 0.02f;
+                        l.delay = t;
+                        l.send = 0.45f;
+                        spawn(l, gain, pan, air, 0.0f, Nature);
+                        t += l.duration + range(0.02f, 0.06f);
                     }
-                    float ratio = voice.freq / std::max(voice.cutoff, 40.0f);
-                    ratio = std::clamp(ratio, 0.05f, 8.0f);
-                    float cutNow = std::max(40.0f, voice.cutoff * std::pow(ratio, u));
-                    float coef = 1.0f - std::exp(-TwoPi * cutNow / static_cast<float>(Rate));
-                    coef = std::clamp(coef, 0.0f, 1.0f);
-                    voice.lowpass += coef * (white - voice.lowpass);
-                    float band = voice.lowpass;
-                    if (voice.hip > 20.0f) {
-                        float highCoef = 1.0f - std::exp(-TwoPi * voice.hip / static_cast<float>(Rate));
-                        highCoef = std::clamp(highCoef, 0.0f, 1.0f);
-                        voice.highpass += highCoef * (band - voice.highpass);
-                        band -= voice.highpass;
+                } else if (kind == 1) {
+                    // "Tea-cher, tea-cher": high then low, two to four times.
+                    int reps = 2 + pick(3);
+                    for (int i = 0; i < reps; i++) {
+                        Layer hi = tone(0.11f, 1.0f, 4200.0f * p, 4000.0f * p);
+                        hi.attack = 0.008f;
+                        hi.release = 0.03f;
+                        hi.delay = t;
+                        hi.send = 0.45f;
+                        spawn(hi, gain, pan, air, 0.0f, Nature);
+                        Layer lo = tone(0.12f, 0.9f, 3200.0f * p, 3050.0f * p);
+                        lo.attack = 0.008f;
+                        lo.release = 0.03f;
+                        lo.delay = t + 0.15f;
+                        lo.send = 0.45f;
+                        spawn(lo, gain, pan, air, 0.0f, Nature);
+                        t += 0.36f;
                     }
-                    return band * env * voice.amplitude * 1.8f;
+                } else if (kind == 2) {
+                    // A trill: one note shivering.
+                    float f = range(3800.0f, 4400.0f) * p;
+                    Layer l = tone(range(0.5f, 0.9f), 0.8f, f, f * 0.9f);
+                    l.attack = 0.05f;
+                    l.release = 0.1f;
+                    l.flutter = 1.0f;
+                    l.flutterRate = range(22.0f, 28.0f);
+                    l.send = 0.45f;
+                    spawn(l, gain, pan, air, 0.0f, Nature);
+                } else {
+                    // A wood pigeon in the morning: "hoo-HOO-hoo, hoo-hoo", low and soft.
+                    const float at[5] = {0.0f, 0.35f, 0.75f, 1.25f, 1.55f};
+                    const float len[5] = {0.22f, 0.3f, 0.2f, 0.2f, 0.22f};
+                    const float up[5] = {1.0f, 1.08f, 1.0f, 1.0f, 0.97f};
+                    float f = range(480.0f, 560.0f);
+                    for (int i = 0; i < 5; i++) {
+                        Layer l = tone(len[i], 0.9f, f * up[i], f * up[i] * 0.97f);
+                        l.attack = 0.04f;
+                        l.release = 0.08f;
+                        l.harmonic = 0.1f;
+                        l.delay = at[i];
+                        l.send = 0.5f;
+                        spawn(l, gain * 0.9f, pan, 1.0f, 0.0f, Nature);
+                    }
                 }
+            }
 
-                // Grit: a contact envelope full of soft grains. A single decaying burst is a drum.
-                if (voice.texture >= 0.5f) {
-                    float rise = std::min(1.0f, t / 0.016f);
-                    float env = rise * std::pow(1.0f - u, 0.5f);
-                    voice.grainIn -= 1.0f / static_cast<float>(Rate);
-                    if (voice.grainIn <= 0.0f) {
-                        float rateHz = std::max(24.0f, voice.decay);
-                        voice.grainIn = (0.45f + 0.9f * unit()) / rateHz;
-                        voice.phase = 0.12f + 0.88f * unit();
-                    }
-                    // About 2 ms, so a grain is texture and not a click.
-                    float grainFollow = 1.0f - std::exp(-1.0f / (static_cast<float>(Rate) * 0.002f));
-                    voice.rough += grainFollow * (voice.phase - voice.rough);
-                    float crackle = 0.22f + 0.78f * voice.rough;
-                    float coef = 1.0f - std::exp(-TwoPi * voice.cutoff / static_cast<float>(Rate));
-                    coef = std::clamp(coef, 0.0f, 1.0f);
-                    voice.lowpass += coef * (white - voice.lowpass);
-                    float band = voice.lowpass;
-                    if (voice.hip > 20.0f) {
-                        float highCoef = 1.0f - std::exp(-TwoPi * voice.hip / static_cast<float>(Rate));
-                        highCoef = std::clamp(highCoef, 0.0f, 1.0f);
-                        voice.highpass += highCoef * (band - voice.highpass);
-                        band -= voice.highpass;
-                    }
-                    return band * env * crackle * voice.amplitude * 2.2f;
+            void owl() {
+                // "Hoo... hoo-hoo-hooo."
+                const float at[4] = {0.0f, 0.9f, 1.15f, 1.4f};
+                const float len[4] = {0.35f, 0.18f, 0.18f, 0.55f};
+                float f = range(340.0f, 390.0f);
+                float pan = range(-0.8f, 0.8f);
+                for (int i = 0; i < 4; i++) {
+                    Layer l = tone(len[i], 1.0f, f, i == 3 ? f * 0.94f : f);
+                    l.attack = 0.05f;
+                    l.release = 0.12f;
+                    l.harmonic = 0.15f;
+                    l.vibrato = 0.006f;
+                    l.delay = at[i];
+                    l.send = 0.6f;
+                    spawn(l, 0.06f, pan, 1.0f, 0.0f, Nature);
                 }
+            }
 
-                float attackTime = std::min(0.004f, voice.duration * 0.25f);
-                float attack = attackTime > 0.0f ? std::min(1.0f, t / attackTime) : 1.0f;
-                float env = std::exp(-voice.decay * t) * (1.0f - t / voice.duration) * attack;
-                float freq = voice.freq + (voice.freqEnd - voice.freq) * u;
-                voice.phase += freq / static_cast<float>(Rate);
-                voice.phase -= std::floor(voice.phase);
-                float tone = std::sin(voice.phase * TwoPi);
-                if (voice.partial > 0.001f && voice.partial < 4.0f) {
-                    tone += voice.partial * std::sin(voice.phase * TwoPi * 2.02f);
-                    tone /= 1.0f + voice.partial;
+            static float midiHz(float midi) {
+                return 440.0f * std::pow(2.0f, (midi - 69.0f) / 12.0f);
+            }
+
+            void addNote(float time, float midi, float gain, uint8_t instrument) {
+                if (music.count < Score::MaxNotes) {
+                    Note& note = music.notes[music.count++];
+                    note.time = time;
+                    note.midi = midi;
+                    note.gain = gain;
+                    note.instrument = instrument;
                 }
-                float src = tone * (1.0f - voice.noise) + white * voice.noise;
-                float coef = 1.0f - std::exp(-TwoPi * voice.cutoff / static_cast<float>(Rate));
-                coef = std::clamp(coef, 0.0f, 1.0f);
-                voice.lowpass += coef * (src - voice.lowpass);
-                float band = voice.lowpass;
-                if (voice.hip > 20.0f) {
-                    float highCoef = 1.0f - std::exp(-TwoPi * voice.hip / static_cast<float>(Rate));
-                    highCoef = std::clamp(highCoef, 0.0f, 1.0f);
-                    voice.highpass += highCoef * (band - voice.highpass);
-                    band -= voice.highpass;
+            }
+
+            // Sixteen bars: a bass note under each chord, the chord broken softly on keys, and a
+            // pentatonic tune on a kalimba over it that rests now and then. Major by day; minor at night
+            // and under ground, and slower there.
+            void composePiece() {
+                static const int majorScale[7] = {0, 2, 4, 5, 7, 9, 11};
+                static const int minorScale[7] = {0, 2, 3, 5, 7, 8, 10};
+                static const int majorPenta[5] = {0, 2, 4, 7, 9};
+                static const int minorPenta[5] = {0, 3, 5, 7, 10};
+                static const int majorProgressions[6][4] = {{0, 4, 5, 3}, {0, 3, 5, 4}, {5, 3, 0, 4}, {0, 5, 3, 4}, {3, 0, 4, 5}, {0, 2, 3, 0}};
+                static const int minorProgressions[4][4] = {{0, 5, 2, 6}, {0, 3, 5, 4}, {0, 6, 5, 6}, {0, 5, 3, 4}};
+                static const int tonics[5] = {60, 62, 65, 57, 55};
+                static const float rhythms[6][6] = {
+                    {0.0f, 1.0f, 2.0f, -1.0f}, {0.0f, 1.5f, 2.0f, 3.0f, -1.0f}, {0.0f, 2.0f, 3.0f, -1.0f},
+                    {0.5f, 1.0f, 2.0f, -1.0f}, {0.0f, 2.0f, -1.0f}, {0.0f, 0.5f, 1.0f, 2.0f, 3.0f, -1.0f}};
+                music.count = 0;
+                music.next = 0;
+                music.clock = 0.0f;
+                const bool cave = underground > 0.5f;
+                const bool minor = cave || daylight() < 0.5f;
+                const int* scale = minor ? minorScale : majorScale;
+                const int* penta = minor ? minorPenta : majorPenta;
+                const int* progression = minor ? minorProgressions[pick(4)] : majorProgressions[pick(6)];
+                const int tonic = tonics[pick(5)];
+                const float bpm = cave ? range(54.0f, 60.0f) : minor ? range(60.0f, 68.0f) : range(68.0f, 78.0f);
+                const float beat = 60.0f / bpm;
+                const int arp = pick(3);
+                // The tune's notes: the pentatonic from a fourth above the tonic to two octaves up.
+                int tune[16];
+                int tuneCount = 0;
+                for (int octave = 0; octave < 3 && tuneCount < 16; octave++) {
+                    for (int i = 0; i < 5 && tuneCount < 16; i++) {
+                        int midi = tonic + 12 * octave + penta[i];
+                        if (midi >= tonic + 5 && midi <= tonic + 27) {
+                            tune[tuneCount++] = midi;
+                        }
+                    }
                 }
-                return band * env * voice.amplitude;
+                int at = 3 + pick(3);
+                const float start = 0.5f;
+                for (int bar = 0; bar < 16; bar++) {
+                    const int degree = progression[(bar / 2) % 4];
+                    int chord[3];
+                    for (int j = 0; j < 3; j++) {
+                        int k = degree + 2 * j;
+                        chord[j] = scale[k % 7] + 12 * (k / 7);
+                    }
+                    const float barStart = start + static_cast<float>(bar) * 4.0f * beat;
+                    if (bar % 2 == 0) {
+                        int bass = tonic - 12 + chord[0];
+                        while (bass > tonic - 5) bass -= 12;
+                        addNote(barStart, static_cast<float>(bass), 0.42f, Bass);
+                    }
+                    static const float arpBeats[3][4] = {{0.0f, 1.0f, 2.0f, 3.0f}, {0.0f, 1.5f, 3.0f, -1.0f}, {0.0f, 2.0f, 2.5f, -1.0f}};
+                    static const int arpTones[3][4] = {{0, 1, 2, 1}, {0, 2, 1, 0}, {0, 2, 1, 0}};
+                    for (int j = 0; j < 4; j++) {
+                        float b = arpBeats[arp][j];
+                        if (b < 0.0f) break;
+                        int midi = tonic + chord[arpTones[arp][j]];
+                        if (midi > tonic + 14) midi -= 12;
+                        addNote(barStart + b * beat + range(-0.01f, 0.01f), static_cast<float>(midi), range(0.19f, 0.24f), Keys);
+                    }
+                    // Two bars of only the chords first; then the tune, resting a bar now and then.
+                    if (bar < 2 || (bar % 4 != 3 && unit() < 0.22f)) {
+                        continue;
+                    }
+                    const float* rhythm = bar % 4 == 3 ? rhythms[4] : rhythms[pick(6)];
+                    for (int j = 0; j < 6 && rhythm[j] >= 0.0f; j++) {
+                        const float b = rhythm[j];
+                        const bool strong = std::fmod(b, 2.0f) < 0.01f;
+                        if (strong) {
+                            // On the strong beats, the nearest note of the chord.
+                            int best = at;
+                            int bestDistance = 99;
+                            for (int s = std::max(0, at - 3); s <= std::min(tuneCount - 1, at + 3); s++) {
+                                int pc = ((tune[s] - tonic) % 12 + 12) % 12;
+                                bool inChord = pc == chord[0] % 12 || pc == chord[1] % 12 || pc == chord[2] % 12;
+                                if (inChord && std::abs(s - at) < bestDistance) {
+                                    best = s;
+                                    bestDistance = std::abs(s - at);
+                                }
+                            }
+                            at = best;
+                        } else {
+                            static const int steps[6] = {-2, -1, -1, 1, 1, 2};
+                            at = std::clamp(at + steps[pick(6)], 0, tuneCount - 1);
+                        }
+                        addNote(barStart + b * beat + range(-0.012f, 0.012f), static_cast<float>(tune[at]), (strong ? 0.3f : 0.24f) * range(0.9f, 1.0f), Bell);
+                    }
+                }
+                const float end = start + 16.0f * 4.0f * beat;
+                addNote(end, static_cast<float>(tonic - 12), 0.4f, Bass);
+                addNote(end, static_cast<float>(tonic), 0.2f, Keys);
+                addNote(end + 0.02f, static_cast<float>(tonic + 7), 0.18f, Keys);
+                addNote(end + 0.04f, static_cast<float>(tonic + 12), 0.24f, Bell);
+                std::sort(music.notes, music.notes + music.count, [](const Note& a, const Note& b) { return a.time < b.time; });
+                music.end = end + 5.0f;
+            }
+
+            void playNote(const Note& note, float delay) {
+                const float hz = midiHz(note.midi);
+                Layer l = tone(2.4f, note.gain, hz, hz);
+                l.delay = delay;
+                float pan = 0.0f;
+                if (note.instrument == Bell) {
+                    // A kalimba: a bright touch that settles into a pure tone.
+                    l.attack = 0.003f;
+                    l.decay = 1.9f;
+                    l.release = 0.4f;
+                    l.index = 1.3f;
+                    l.indexDecay = 9.0f;
+                    l.harmonic = 0.1f;
+                    l.ratio2 = 4.0f;
+                    l.harmonicDecay = 14.0f;
+                    l.send = 0.42f;
+                    pan = range(-0.35f, 0.35f);
+                } else if (note.instrument == Keys) {
+                    // Soft electric-piano keys.
+                    l.duration = 3.2f;
+                    l.attack = 0.008f;
+                    l.decay = 1.1f;
+                    l.release = 0.6f;
+                    l.index = 0.9f;
+                    l.indexDecay = 3.5f;
+                    l.harmonic = 0.1f;
+                    l.ratio2 = 2.0f;
+                    l.harmonicDecay = 2.0f;
+                    l.send = 0.45f;
+                    pan = range(-0.25f, 0.25f);
+                } else {
+                    l.duration = 4.0f;
+                    l.attack = 0.02f;
+                    l.decay = 0.55f;
+                    l.release = 0.8f;
+                    l.index = 0.5f;
+                    l.indexDecay = 2.0f;
+                    l.harmonic = 0.25f;
+                    l.ratio2 = 2.0f;
+                    l.harmonicDecay = 1.2f;
+                    l.send = 0.25f;
+                }
+                spawn(l, 1.0f, pan, 1.0f, 0.0f, Music);
+            }
+
+            void musicEvents(float dt) {
+                if (!musicOn || muted) {
+                    if (music.playing) {
+                        music.playing = false;
+                        music.wait = range(20.0f, 40.0f);
+                    }
+                    return;
+                }
+                if (!music.playing) {
+                    music.wait -= dt;
+                    if (music.wait <= 0.0f) {
+                        composePiece();
+                        music.playing = true;
+                    }
+                    return;
+                }
+                music.clock += dt;
+                while (music.next < music.count && music.notes[music.next].time <= music.clock + dt) {
+                    const Note& note = music.notes[music.next++];
+                    playNote(note, std::max(0.0f, note.time - music.clock));
+                }
+                if (music.clock > music.end) {
+                    music.playing = false;
+                    music.wait = range(90.0f, 210.0f);
+                }
             }
 
             void render(int16_t* destination, int frames) {
@@ -582,95 +2004,214 @@ namespace Tomulo {
                     std::fill(destination, destination + frames * Channels, static_cast<int16_t>(0));
                     return;
                 }
-                float dt = static_cast<float>(frames) / static_cast<float>(Rate);
-                float follow = 1.0f - std::exp(-dt * 25.0f);
+                for (int done = 0; done < frames; done += Block) {
+                    int n = std::min(Block, frames - done);
+                    renderBlock(destination + done * Channels, n);
+                }
+            }
+
+            void renderBlock(int16_t* destination, int n) {
+                const float dt = static_cast<float>(n) * Dt;
+                clock += dt;
+                // Everything that drifts is eased per block, so a change of weather or place is never a jump.
+                const float follow = 1.0f - std::exp(-dt * 6.0f);
+                const float slow = 1.0f - std::exp(-dt * 1.2f);
                 rainGain += (rainTarget - rainGain) * follow;
                 swimGain += (swimTarget - swimGain) * follow;
-                float cutTarget = underwater ? 480.0f : 16000.0f;
-                waterCut += (cutTarget - waterCut) * follow;
                 wetMix += ((underwater ? 1.0f : 0.0f) - wetMix) * follow;
+                underground += (undergroundTarget - underground) * slow;
+                masterGain += (std::pow(volumeTarget, 1.7f) - masterGain) * follow;
+                busGain[Nature] += ((natureOn ? 1.0f : 0.0f) - busGain[Nature]) * follow;
+                // The music sits well under everything else: something to notice, not to listen past.
+                busGain[Music] += ((musicOn ? 0.17f : 0.0f) - busGain[Music]) * follow;
+                const float light = daylight();
+                const float outside = (1.0f - underground) * (1.0f - wetMix);
+                const float nature = busGain[Nature];
 
-                // Drops in the rain, and the odd bubble under the surface. One-shots, so they pan a little.
+                // The echo: a little air outdoors, a big dark hall underground, a murky one under water.
+                float seconds = 0.9f + 2.0f * underground;
+                float dampHz = 5200.0f - 2200.0f * underground;
+                float wetReturn = 0.16f + 0.34f * underground;
+                seconds += (1.6f - seconds) * wetMix;
+                dampHz += (900.0f - dampHz) * wetMix;
+                wetReturn += (0.42f - wetReturn) * wetMix;
+                reverb.tune(seconds, dampHz);
+                reverbReturn = wetReturn;
+
+                natureEvents(dt);
+                musicEvents(dt);
+
+                // Drops in the rain, and the odd bubble under the surface.
                 dropletIn -= dt;
                 if (rainGain > 0.08f && dropletIn <= 0.0f) {
-                    dropletIn = (0.07f + 0.28f * unit()) / std::max(rainGain, 0.25f);
-                    Layer drop{1800.0f, 700.0f, 0.03f, 0.16f * rainGain, 40.0f, 0.85f, 6000.0f, 0.0f, 0.0f};
-                    spawn(drop, 1.0f, unit() * 1.6f - 0.8f, 0.85f + 0.3f * unit(), 1.0f);
+                    dropletIn = (0.05f + 0.22f * unit()) / std::max(rainGain, 0.25f);
+                    float roof = 1.0f - 0.7f * underground;
+                    if (unit() < 0.8f) {
+                        Layer drop = noise(0.035f, 0.1f * rainGain * roof, range(2200.0f, 4800.0f) * roof, 1500.0f * roof, Pass::Band, 3.0f);
+                        drop.attack = 0.001f;
+                        drop.decay = 90.0f;
+                        spawn(drop, 1.0f, range(-0.8f, 0.8f), 1.0f, 0.05f);
+                    } else {
+                        float f = range(1100.0f, 1800.0f) * roof;
+                        Layer plip = tone(0.04f, 0.05f * rainGain * roof, f, f * 2.0f);
+                        plip.attack = 0.001f;
+                        plip.decay = 70.0f;
+                        spawn(plip, 1.0f, range(-0.8f, 0.8f), 1.0f, 0.05f);
+                    }
                 }
                 bubbleIn -= dt;
                 if (underwater && bubbleIn <= 0.0f) {
                     bubbleIn = 0.45f + 0.7f * unit();
-                    Layer bubble{520.0f, 180.0f, 0.12f, 0.08f, 12.0f, 0.15f, 1600.0f, 0.0f, 0.0f};
-                    spawn(bubble, 1.0f, unit() * 0.6f - 0.3f, 0.9f + 0.2f * unit(), 1.0f);
+                    spawn(bubble(0.0f, 0.1f, range(380.0f, 620.0f), 0.1f), 1.0f, range(-0.3f, 0.3f), 1.0f, 0.1f);
                 }
                 // A bubble now and then while we are moving through the water. Quiet, and high, so it is not a hit.
                 if (swimGain > 0.35f) {
                     swimPop -= dt;
                     if (swimPop <= 0.0f) {
                         swimPop = (0.16f + 0.40f * unit()) / std::max(swimGain, 0.45f);
-                        float start = 280.0f + 180.0f * unit();
-                        Layer bubble{start, start + 220.0f + 160.0f * unit(), 0.07f, 0.045f * swimGain, 13.0f, 0.25f, 1900.0f, 0.0f, 0.0f, 240.0f};
-                        spawn(bubble, 1.0f, unit() * 0.7f - 0.35f, 0.92f + 0.16f * unit(), 1.0f);
+                        spawn(bubble(0.0f, 0.05f * swimGain, range(280.0f, 460.0f), 0.07f), 1.0f, range(-0.35f, 0.35f), 1.0f, 0.05f);
                     }
                 }
 
-                float masterCut = 1.0f - std::exp(-TwoPi * waterCut / static_cast<float>(Rate));
-                masterCut = std::clamp(masterCut, 0.0f, 1.0f);
-                float lowCoef = 1.0f - std::exp(-TwoPi * 420.0f / static_cast<float>(Rate));
-                float highCoef = 1.0f - std::exp(-TwoPi * 2400.0f / static_cast<float>(Rate));
-                float swimBodyCoef = 1.0f - std::exp(-TwoPi * 520.0f / static_cast<float>(Rate));
-                float swimHipCoef = 1.0f - std::exp(-TwoPi * 110.0f / static_cast<float>(Rate));
-                float swimSheenCoef = 1.0f - std::exp(-TwoPi * 1600.0f / static_cast<float>(Rate));
-                float gainTrim = 1.0f - 0.30f * wetMix;
+                // Wind: a slow wander of gusts, quieter at night, more in the rain, none in a cave.
+                gustIn -= dt;
+                if (gustIn <= 0.0f) {
+                    gustIn = range(1.5f, 5.5f);
+                    gustTarget = unit();
+                }
+                gust += (gustTarget - gust) * (1.0f - std::exp(-dt * 0.6f));
+                const float windLevel = nature * outside * (0.012f + 0.006f * light + 0.03f * rainGain) * (0.5f + 0.5f * gust);
+                windL.set(260.0f + 380.0f * gust, 0.6f);
+                windR.set(290.0f + 360.0f * gust, 0.6f);
+                const float roofCut = 5200.0f - 4400.0f * underground;
+                rainLowL.set(roofCut, 0.6f);
+                rainLowR.set(roofCut * 0.92f, 0.6f);
+                rainHighL.set(380.0f, 0.707f);
+                rainHighR.set(420.0f, 0.707f);
+                const float rainLevel = rainGain * 0.085f * (1.0f - 0.45f * underground);
+                rumble.set(140.0f, 0.707f);
+                const float rumbleLevel = nature * underground * (1.0f - wetMix) * 0.018f + wetMix * 0.04f;
+                const float chirp = nature * (1.0f - light) * outside * (1.0f - rainGain) * 0.011f;
+                const float waterCut = 16000.0f - (16000.0f - 520.0f) * wetMix;
+                waterL.set(waterCut, 0.8f);
+                waterR.set(waterCut, 0.8f);
+                const float swimBodyCoef = onePole(520.0f);
+                const float swimHipCoef = onePole(110.0f);
+                const float swimSheenCoef = onePole(1600.0f);
 
-                for (int frame = 0; frame < frames; frame++) {
-                    float left = 0.0f;
-                    float right = 0.0f;
-                    for (Voice& voice : voices) {
-                        float sample = sampleVoice(voice);
-                        left += sample * voice.left;
-                        right += sample * voice.right;
+                float dryL[Block] = {};
+                float dryR[Block] = {};
+                float wet[Block] = {};
+                float mono[Block];
+                for (Voice& voice : voices) {
+                    if (!voice.on) {
+                        continue;
                     }
-                    if (rainGain > 0.004f) {
-                        uint32_t bits = rng * 1664525u + 1013904223u;
-                        rng = bits;
-                        float white = (static_cast<int32_t>(bits & 0xFFFFFFu) - 0x800000) * (1.0f / 8388608.0f);
-                        rainLow += lowCoef * (white - rainLow);
-                        rainHigh += highCoef * (white - rainHigh);
-                        float hiss = white - rainHigh;
-                        float bed = rainGain * (0.11f * rainLow + 0.05f * hiss);
-                        left += bed;
-                        right += bed * 0.82f + rainGain * 0.04f * hiss;
+                    std::fill(mono, mono + n, 0.0f);
+                    voice.render(mono, n);
+                    const float bus = busGain[voice.bus];
+                    const float l = voice.left * bus;
+                    const float r = voice.right * bus;
+                    const float s = voice.send * bus;
+                    for (int i = 0; i < n; i++) {
+                        voice.airState += voice.air * (mono[i] - voice.airState);
+                        const float x = voice.airState;
+                        dryL[i] += x * l;
+                        dryR[i] += x * r;
+                        wet[i] += x * s;
+                    }
+                }
+
+                const float trim = 1.0f - 0.25f * wetMix;
+                for (int i = 0; i < n; i++) {
+                    float left = dryL[i];
+                    float right = dryR[i];
+                    if (windLevel > 0.0005f) {
+                        left += windL.bandpass(windPinkL.next(white(rng))) * windLevel * 3.0f;
+                        right += windR.bandpass(windPinkR.next(white(rng))) * windLevel * 3.0f;
+                    }
+                    if (rainLevel > 0.0005f) {
+                        left += rainHighL.highpass(rainLowL.lowpass(rainPinkL.next(white(rng)))) * rainLevel;
+                        right += rainHighR.highpass(rainLowR.lowpass(rainPinkR.next(white(rng)))) * rainLevel;
+                    }
+                    if (rumbleLevel > 0.0005f) {
+                        rumbleBrown = 0.985f * rumbleBrown + 0.08f * white(rng);
+                        float hum = rumble.lowpass(rumbleBrown) * rumbleLevel * 2.0f;
+                        left += hum;
+                        right += hum;
+                    }
+                    if (chirp > 0.0002f) {
+                        for (Cricket& c : crickets) {
+                            c.clock += Dt;
+                            if (c.clock >= c.period) {
+                                c.clock -= c.period;
+                            }
+                            const int pulse = static_cast<int>(c.clock / 0.032f);
+                            float gate = 0.0f;
+                            if (pulse < c.pulses) {
+                                const float inPulse = c.clock - static_cast<float>(pulse) * 0.032f;
+                                if (inPulse < 0.018f) {
+                                    gate = sine(inPulse / 0.036f);
+                                }
+                            }
+                            c.phase += c.freq * Dt;
+                            if (c.phase >= 1.0f) c.phase -= 1.0f;
+                            if (gate > 0.0f) {
+                                float y = sine(c.phase) * gate * chirp * c.gain;
+                                left += y * (0.5f - 0.5f * c.pan);
+                                right += y * (0.5f + 0.5f * c.pan);
+                                wet[i] += y * 0.3f;
+                            }
+                        }
                     }
                     if (swimGain > 0.004f) {
-                        uint32_t bits = rng * 1664525u + 1013904223u;
-                        rng = bits;
-                        float white = (static_cast<int32_t>(bits & 0xFFFFFFu) - 0x800000) * (1.0f / 8388608.0f);
+                        float w = white(rng);
                         // Two slow laps, so the water around the body is not a steady hiss.
-                        swimLap += TwoPi * 0.85f / static_cast<float>(Rate);
+                        swimLap += TwoPi * 0.85f * Dt;
                         if (swimLap > TwoPi) {
                             swimLap -= TwoPi;
                         }
                         float lap = 0.68f + 0.32f * std::sin(swimLap);
                         float lap2 = 0.80f + 0.20f * std::sin(swimLap * 2.3f + 0.7f);
-                        swimLow += swimBodyCoef * (white - swimLow);
-                        swimHigh += swimHipCoef * (white - swimHigh);
-                        swimSheen += swimSheenCoef * (white - swimSheen);
+                        swimLow += swimBodyCoef * (w - swimLow);
+                        swimHigh += swimHipCoef * (w - swimHigh);
+                        swimSheen += swimSheenCoef * (w - swimSheen);
                         float body = swimLow - swimHigh;
-                        float sheen = white - swimSheen;
-                        float wash = swimGain * lap * (0.075f * body + 0.014f * sheen * lap2);
+                        float sheen = w - swimSheen;
+                        float wash = swimGain * lap * (0.075f * body + 0.012f * sheen * lap2);
                         left += wash;
                         right += wash * 0.9f;
                     }
-                    waterLeft += masterCut * (left - waterLeft);
-                    waterRight += masterCut * (right - waterRight);
-                    // A soft knee, so two effects at once squash instead of cracking.
-                    float shapedL = waterLeft / (1.0f + std::fabs(waterLeft) * 0.35f);
-                    float shapedR = waterRight / (1.0f + std::fabs(waterRight) * 0.35f);
-                    shapedL = std::clamp(shapedL, -1.0f, 1.0f) * gainTrim;
-                    shapedR = std::clamp(shapedR, -1.0f, 1.0f) * gainTrim;
-                    destination[frame * 2] = static_cast<int16_t>(shapedL * 28000.0f);
-                    destination[frame * 2 + 1] = static_cast<int16_t>(shapedR * 28000.0f);
+                    float echoL, echoR;
+                    reverb.process(wet[i], echoL, echoR);
+                    left += echoL * reverbReturn;
+                    right += echoR * reverbReturn;
+                    // Under water everything is muffled.
+                    if (wetMix > 0.001f) {
+                        left = waterL.lowpass(left);
+                        right = waterR.lowpass(right);
+                    }
+                    left *= masterGain * trim;
+                    right *= masterGain * trim;
+                    // DC off, then a limiter that rides the peaks down instead of clipping them.
+                    dcOutL = left - dcInL + 0.9995f * dcOutL;
+                    dcInL = left;
+                    dcOutR = right - dcInR + 0.9995f * dcOutR;
+                    dcInR = right;
+                    left = dcOutL;
+                    right = dcOutR;
+                    const float peak = std::max(std::fabs(left), std::fabs(right));
+                    limit += (peak > limit ? 0.35f : 0.00012f) * (peak - limit);
+                    const float threshold = 0.55f;
+                    const float squeeze = limit > threshold ? threshold / limit : 1.0f;
+                    left *= squeeze;
+                    right *= squeeze;
+                    left = std::clamp(left, -3.0f, 3.0f);
+                    right = std::clamp(right, -3.0f, 3.0f);
+                    left = left * (27.0f + left * left) / (27.0f + 9.0f * left * left);
+                    right = right * (27.0f + right * right) / (27.0f + 9.0f * right * right);
+                    destination[i * 2] = static_cast<int16_t>(std::clamp(left, -1.0f, 1.0f) * 30000.0f);
+                    destination[i * 2 + 1] = static_cast<int16_t>(std::clamp(right, -1.0f, 1.0f) * 30000.0f);
                 }
             }
 
@@ -900,6 +2441,13 @@ namespace Tomulo {
         mix.underwater = underwater;
     }
 
+    void Audio::setEnvironment(float day, float underground) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.day = day - std::floor(day);
+        mix.undergroundTarget = std::clamp(underground, 0.0f, 1.0f);
+    }
+
     void Audio::setSwim(float amount) {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
@@ -929,6 +2477,42 @@ namespace Tomulo {
         return mix.muted;
     }
 
+    void Audio::setVolume(float volume) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.volumeTarget = std::clamp(volume, 0.0f, 1.0f);
+    }
+
+    float Audio::volume() {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        return mix.volumeTarget;
+    }
+
+    void Audio::setMusic(bool on) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.musicOn = on;
+    }
+
+    bool Audio::music() {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        return mix.musicOn;
+    }
+
+    void Audio::setNature(bool on) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.natureOn = on;
+    }
+
+    bool Audio::nature() {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        return mix.natureOn;
+    }
+
     void Audio::play(Sfx sfx, const glm::vec3& position, float volume, float pitch) {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
@@ -939,7 +2523,7 @@ namespace Tomulo {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
         // Not placed in the world, so the camera distance does not thin it out.
-        mix.play(sfx, volume, pan, pitch, 1.0f);
+        mix.play(sfx, volume, pan, pitch, 1.0f, 0.0f);
     }
 
 #ifdef TOMULO_AUDIO_TEST
@@ -950,6 +2534,7 @@ namespace Tomulo {
 }
 
 #ifdef TOMULO_AUDIO_TEST
+#include <cstdlib>
 #include <fstream>
 #include <string>
 
@@ -984,6 +2569,7 @@ struct ClipStats {
     int peak = 0;
     double rms = 0.0;
     double bright = 0.0;
+    double energy = 0.0;
 };
 
 static ClipStats measure(const std::vector<int16_t>& samples) {
@@ -997,65 +2583,83 @@ static ClipStats measure(const std::vector<int16_t>& samples) {
             stats.peak = absValue;
         }
         sum += static_cast<double>(value) * static_cast<double>(value);
-        if (i > 0) {
-            double d = static_cast<double>(value - samples[i - 1]);
+        if (i >= 2) {
+            double d = static_cast<double>(value - samples[i - 2]);
             diff += d < 0.0 ? -d : d;
         }
     }
     stats.rms = std::sqrt(sum / static_cast<double>(samples.size()));
+    // As loud as a second of sound would be, however long the clip: the energy, not the average.
+    stats.energy = std::sqrt(sum / (44100.0 * 2.0));
     stats.bright = diff / static_cast<double>(samples.size());
     return stats;
 }
 
-int main() {
+// Renders every effect to its own file (and a run of them all) so they can be listened to, and checks
+// levels, distance, the underwater muffle, mute, and that the beds and music make sound at all.
+// Usage: audio_test [folder for the wav files]
+int main(int argc, char** argv) {
     using Tomulo::Audio;
     using Tomulo::Sfx;
-    // Mix straight into memory: this build does not open a device.
-    Tomulo::audioTestMixer().audible = true;
-    const Tomulo::Sfx effects[] = {
-        Sfx::DigSoil, Sfx::DigClay, Sfx::DigRock, Sfx::DigWater, Sfx::Place, Sfx::Dump, Sfx::Dull,
-        Sfx::Footstep, Sfx::Jump, Sfx::Land, Sfx::Splash, Sfx::Stroke, Sfx::Chop, Sfx::FallTree,
-        Sfx::Build, Sfx::Remove, Sfx::Ui, Sfx::Deny, Sfx::Cluck, Sfx::Squawk, Sfx::Moo, Sfx::Bellow, Sfx::Ram
-    };
+    std::string folder = argc > 1 ? argv[1] : ".";
+    auto& mix = Tomulo::audioTestMixer();
+    // Mix straight into memory: this build does not open a device. The beds and music stay off
+    // while the effects are measured.
+    mix.audible = true;
+    Audio::setNature(false);
+    Audio::setMusic(false);
+    Audio::setVolume(1.0f);
+    std::vector<int16_t> settle(static_cast<size_t>(4410) * 2);
+    mix.render(settle.data(), 4410);
     const char* names[] = {
-        "dig-soil", "dig-clay", "dig-rock", "dig-water", "place", "dump", "dull",
-        "footstep", "jump", "land", "splash", "stroke", "chop", "tree",
-        "build", "remove", "ui", "deny", "cluck", "squawk", "moo", "bellow", "ram"
-    };
+        "dig-soil", "dig-clay", "dig-rock", "dig-water", "place", "dump", "dull", "footstep", "jump", "land",
+        "splash", "stroke", "chop", "tree", "build", "remove", "ui", "deny", "cluck", "squawk", "moo", "bellow",
+        "ram", "bleat", "howl", "growl", "neigh", "oink", "squeal", "whistle", "whale", "hiss", "quack", "caw",
+        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat"};
+    static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(Tomulo::SfxCount), "a name for every effect");
     bool ok = true;
-    const int frames = 44100;
+    const int frames = 44100 * 4;
     std::vector<int16_t> clip(static_cast<size_t>(frames) * 2);
     std::vector<int16_t> demo;
     ClipStats soil{};
     ClipStats rock{};
-    for (int i = 0; i < 23; i++) {
+    for (int i = 0; i < Tomulo::SfxCount; i++) {
+        const Sfx sfx = static_cast<Sfx>(i);
         std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
-        Audio::playUi(effects[i], 1.0f);
-        Tomulo::audioTestMixer().render(clip.data(), frames);
+        Audio::playUi(sfx, 1.0f);
+        mix.render(clip.data(), frames);
         ClipStats stats = measure(clip);
-        std::cout << names[i] << " peak " << stats.peak << " rms " << static_cast<int>(stats.rms)
-                  << " bright " << static_cast<int>(stats.bright) << std::endl;
+        // Trim the silence at the end for the files.
+        size_t last = 0;
+        for (size_t s = 0; s < clip.size(); s++) {
+            if (clip[s] > 40 || clip[s] < -40) last = s;
+        }
+        std::vector<int16_t> trimmed(clip.begin(), clip.begin() + static_cast<long>(std::min(clip.size(), (last / 2 + 4410) * 2)));
+        writeWav(folder + "/sfx-" + names[i] + ".wav", trimmed);
+        std::cout << names[i] << " peak " << stats.peak << " level " << static_cast<int>(stats.energy)
+                  << " bright " << static_cast<int>(stats.bright) << " length " << trimmed.size() / 2 / 441 << "cs" << std::endl;
         if (stats.peak < 800 || stats.peak > 30000) {
             std::cout << "  FAIL range" << std::endl;
             ok = false;
         }
-        if (effects[i] == Sfx::DigSoil) soil = stats;
-        if (effects[i] == Sfx::DigRock) rock = stats;
-        demo.insert(demo.end(), clip.begin(), clip.begin() + 22050);
+        if (sfx == Sfx::DigSoil) soil = stats;
+        if (sfx == Sfx::DigRock) rock = stats;
+        demo.insert(demo.end(), trimmed.begin(), trimmed.end());
     }
     if (!(rock.bright > soil.bright)) {
         std::cout << "FAIL rock should be brighter than soil" << std::endl;
         ok = false;
     }
+    writeWav(folder + "/sfx-all.wav", demo);
 
     Audio::setListener(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
     Audio::play(Sfx::DigRock, glm::vec3(0.0f), 1.0f);
-    Tomulo::audioTestMixer().render(clip.data(), frames);
+    mix.render(clip.data(), frames / 4);
     int closePeak = measure(clip).peak;
     std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
     Audio::play(Sfx::DigRock, glm::vec3(30.0f, 0.0f, 0.0f), 1.0f);
-    Tomulo::audioTestMixer().render(clip.data(), frames);
+    mix.render(clip.data(), frames / 4);
     int farPeak = measure(clip).peak;
     std::cout << "close " << closePeak << " far " << farPeak << std::endl;
     if (!(farPeak > 0 && farPeak < closePeak * 0.45f)) {
@@ -1063,40 +2667,119 @@ int main() {
         ok = false;
     }
     std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
+    mix.render(clip.data(), frames / 2);
     Audio::play(Sfx::DigRock, glm::vec3(80.0f, 0.0f, 0.0f), 1.0f);
-    Tomulo::audioTestMixer().render(clip.data(), frames);
-    if (measure(clip).peak != 0) {
+    std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
+    mix.render(clip.data(), frames / 4);
+    if (measure(clip).peak > 30) {
         std::cout << "FAIL cull" << std::endl;
         ok = false;
     }
 
+    // A busy moment: digging four times a second while walking, with animals and splashes about.
+    // The limiter should hold it under full scale without flattening it.
+    const int second = 44100;
+    std::vector<int16_t> scene(static_cast<size_t>(second) * 2);
+    {
+        std::vector<int16_t> take;
+        std::vector<int16_t> slice(static_cast<size_t>(4410) * 2);
+        for (int tick = 0; tick < 100; tick++) {
+            if (tick % 2 == 0) Audio::play(Sfx::DigRock, glm::vec3(1.0f, 0.0f, -1.0f), 1.0f, 1.0f);
+            if (tick % 2 == 1) Audio::play(Sfx::DigSoil, glm::vec3(1.0f, 0.0f, -1.0f), 1.0f, 1.0f);
+            if (tick % 4 == 0) Audio::playUi(Sfx::Footstep, 0.3f, 1.0f, -0.18f);
+            if (tick % 4 == 2) Audio::playUi(Sfx::Footstep, 0.3f, 1.0f, 0.18f);
+            if (tick % 17 == 3) Audio::play(Sfx::Moo, glm::vec3(-4.0f, 0.0f, 2.0f), 0.8f);
+            if (tick % 23 == 5) Audio::play(Sfx::Splash, glm::vec3(3.0f, 0.0f, 3.0f), 1.0f);
+            if (tick % 9 == 4) Audio::playUi(Sfx::Ui, 0.3f);
+            mix.render(slice.data(), 4410);
+            take.insert(take.end(), slice.begin(), slice.end());
+        }
+        ClipStats stats = measure(take);
+        int pinned = 0;
+        for (int16_t v : take) {
+            if (v >= 29900 || v <= -29900) pinned++;
+        }
+        std::cout << "busy peak " << stats.peak << " rms " << static_cast<int>(stats.rms) << " pinned " << pinned << std::endl;
+        if (stats.peak > 29000 || stats.rms < 300.0) {
+            std::cout << "FAIL busy mix" << std::endl;
+            ok = false;
+        }
+        writeWav(folder + "/busy.wav", take);
+    }
+
+    // Rain in the open, then under water.
     Audio::setAmbient(1.0f, false);
-    std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
-    Tomulo::audioTestMixer().render(clip.data(), frames / 2);
-    ClipStats dryRain = measure(clip);
+    for (int s = 0; s < 2; s++) mix.render(scene.data(), second);
+    ClipStats dryRain = measure(scene);
     Audio::setAmbient(1.0f, true);
-    std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
-    Tomulo::audioTestMixer().render(clip.data(), frames / 2);
-    std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
-    Tomulo::audioTestMixer().render(clip.data(), frames / 2);
-    ClipStats wetRain = measure(clip);
+    for (int s = 0; s < 2; s++) mix.render(scene.data(), second);
+    ClipStats wetRain = measure(scene);
     std::cout << "rain dry rms " << static_cast<int>(dryRain.rms) << " bright " << static_cast<int>(dryRain.bright)
               << " wet bright " << static_cast<int>(wetRain.bright) << std::endl;
     if (dryRain.rms < 150.0 || !(wetRain.bright < dryRain.bright * 0.75)) {
         std::cout << "FAIL rain or underwater" << std::endl;
         ok = false;
     }
+    Audio::setAmbient(0.0f, false);
+
+    // Ten seconds of each place, with the beds on: a morning, a night, a cave, rain.
+    struct Place { const char* name; float day; float underground; float rain; };
+    const Place places[] = {{"morning", 0.29f, 0.0f, 0.0f}, {"noon", 0.5f, 0.0f, 0.0f}, {"night", 0.9f, 0.0f, 0.0f},
+                            {"cave", 0.5f, 1.0f, 0.0f}, {"rain", 0.5f, 0.0f, 0.8f}};
+    Audio::setNature(true);
+    for (const Place& place : places) {
+        Audio::setEnvironment(place.day, place.underground);
+        Audio::setAmbient(place.rain, false);
+        mix.underground = place.underground;
+        mix.birdIn = 0.5f;
+        mix.owlIn = 3.0f;
+        std::vector<int16_t> take;
+        for (int s = 0; s < 12; s++) {
+            mix.render(scene.data(), second);
+            take.insert(take.end(), scene.begin(), scene.end());
+        }
+        ClipStats stats = measure(take);
+        std::cout << "bed " << place.name << " peak " << stats.peak << " rms " << static_cast<int>(stats.rms) << std::endl;
+        if (stats.rms < 20.0 || stats.peak > 20000) {
+            std::cout << "  FAIL bed level" << std::endl;
+            ok = false;
+        }
+        writeWav(folder + "/bed-" + place.name + ".wav", take);
+    }
+    Audio::setAmbient(0.0f, false);
+    Audio::setNature(false);
+
+    // A piece of music, by day and by night.
+    for (int piece = 0; piece < 2; piece++) {
+        Audio::setEnvironment(piece == 0 ? 0.45f : 0.95f, 0.0f);
+        Audio::setMusic(true);
+        mix.music.playing = false;
+        mix.music.wait = 0.0f;
+        std::vector<int16_t> take;
+        for (int s = 0; s < 70; s++) {
+            mix.render(scene.data(), second);
+            take.insert(take.end(), scene.begin(), scene.end());
+        }
+        ClipStats stats = measure(take);
+        std::cout << "music " << (piece == 0 ? "day" : "night") << " notes " << mix.music.count << " peak " << stats.peak
+                  << " rms " << static_cast<int>(stats.rms) << std::endl;
+        if (mix.music.count < 30 || stats.rms < 100.0 || stats.peak > 24000) {
+            std::cout << "  FAIL music" << std::endl;
+            ok = false;
+        }
+        writeWav(folder + std::string("/music-") + (piece == 0 ? "day" : "night") + ".wav", take);
+        Audio::setMusic(false);
+    }
 
     Audio::setMuted(true);
     Audio::playUi(Sfx::DigRock, 1.0f);
     std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
-    Tomulo::audioTestMixer().render(clip.data(), frames / 8);
+    mix.render(clip.data(), frames / 8);
     if (measure(clip).peak != 0) {
         std::cout << "FAIL mute" << std::endl;
         ok = false;
     }
 
-    writeWav("C:/Users/tonil/AppData/Local/Temp/tomulo-sfx-demo.wav", demo);
     std::cout << (ok ? "OK" : "FAILED") << std::endl;
     return ok ? 0 : 1;
 }

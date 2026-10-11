@@ -884,6 +884,7 @@ namespace Tomulo {
             if (cameraController->keyPressed(GLFW_KEY_M)) {
                 Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
                 showMessage(Tomulo::Audio::muted() ? "Sound off" : "Sound on");
+                saveOptions();
             }
             if (!chatOpen) {
                 handleMenuKeys();
@@ -972,6 +973,8 @@ namespace Tomulo {
                 rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
                 // Rain is heard everywhere (even muffled through a roof), but only seen falling where it's actually visible.
                 Tomulo::Audio::setAmbient(rain, underwater);
+                // Birds by day, crickets by night; ground overhead is a cave, with no wind and an echo.
+                Tomulo::Audio::setEnvironment(dayFraction(), undergroundAmount);
                 renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
                 if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
                     rainObject->visible = rain > 0.01f && !roofed;
@@ -1188,7 +1191,7 @@ namespace Tomulo {
                         // never a level up, however high it starts.
                         if (skillsKnown[index] && after > before) {
                             showMessage(std::string(Tomulo::Skills::name(skill)) + " level up: " + std::to_string(after), 4.0);
-                            Tomulo::Audio::playUi(Tomulo::Sfx::Build, 0.8f);
+                            Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.8f);
                         }
                         skillsKnown[index] = true;
                     }
@@ -1199,7 +1202,7 @@ namespace Tomulo {
                     if (net != nullptr && event.kills.id == net->getPlayerId() && event.kills.victim != 0) {
                         auto victim = net->getEntities().find(event.kills.victim);
                         showMessage("You killed " + (victim != net->getEntities().end() ? victim->second.name : std::string("a player")) + "! Kills: " + std::to_string(event.kills.kills), 4.0);
-                        Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.8f);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.6f, 0.84f);
                     }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Trade:
@@ -1310,12 +1313,12 @@ namespace Tomulo {
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 6) {
                         showMessage("Ouch! You were hit", 1.5);
-                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.8f);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Hit, 0.8f);
                         shakeAge = 0.0;
                         shakeStrength = 1.0f;
                     } else if (event.vitals.event == 9) {
                         showMessage("Ate " + (eatenName.empty() ? std::string("it") : eatenName) + ": health " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 2.5);
-                        Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.5f);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
                     } else if (event.vitals.event == 8) {
                         const Tomulo::GameObject* self = ownPlayerObject();
                         const uint8_t attacker = chickenView != nullptr && self != nullptr ? chickenView->attackerNear(self->transform.position, 3.0f) : Tomulo::Net::Species::Count;
@@ -1386,18 +1389,17 @@ namespace Tomulo {
                 // The boss: deep and loud, a sound for each of its moves.
                 using Kind = Tomulo::ChickenView::Call::Kind;
                 switch (call.kind) {
-                    case Kind::Idle: playSound(Tomulo::Sfx::Moo, call.position, false, 0.6f, 0.32f); break;
+                    case Kind::Idle: playSound(Tomulo::Sfx::Growl, call.position, false, 0.6f, 0.55f); break;
                     case Kind::Hurt: playSound(Tomulo::Sfx::Bellow, call.position, false, 0.7f, 0.8f * call.voice); break;
                     case Kind::Roar:
-                        playSound(Tomulo::Sfx::Bellow, call.position, false, 1.0f, 0.42f * call.voice);
-                        playSound(Tomulo::Sfx::Squawk, call.position, false, 0.5f, 0.35f * call.voice);
+                        playSound(Tomulo::Sfx::Roar, call.position, false, 1.0f, call.voice);
                         break;
                     case Kind::Charge: playSound(Tomulo::Sfx::Bellow, call.position, false, 1.0f, 0.6f); break;
                     case Kind::Stomp: playSound(Tomulo::Sfx::Ram, call.position, false, 1.0f, 0.45f); break;
-                    case Kind::Lash: playSound(Tomulo::Sfx::Chop, call.position, false, 0.9f, 1.4f); break;
-                    case Kind::Gust: playSound(Tomulo::Sfx::Dump, call.position, false, 1.0f, 0.5f * call.voice); break;
+                    case Kind::Lash: playSound(Tomulo::Sfx::Swing, call.position, false, 1.0f, 0.7f); break;
+                    case Kind::Gust: playSound(Tomulo::Sfx::Wings, call.position, false, 1.0f, 0.45f * call.voice); break;
                     case Kind::Hiss: playSound(Tomulo::Sfx::DigWater, call.position, false, 0.9f, 1.8f); break;
-                    case Kind::Swish: playSound(Tomulo::Sfx::Stroke, call.position, false, 0.8f, 1.4f); break;
+                    case Kind::Swish: playSound(Tomulo::Sfx::Swing, call.position, false, 1.0f, 0.55f); break;
                 }
                 // Its stare hurts whoever looks into its eyes: say so to those near.
                 if (call.kind == Kind::Hiss && listener != nullptr && glm::distance(listener->transform.position, call.position) < 30.0f) {
@@ -1406,27 +1408,27 @@ namespace Tomulo {
                 continue;
             }
             if (call.species == Tomulo::Net::Species::Duck) {
-                // A quack: a chicken's voice, lower and rougher.
-                playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck, call.position, false, hurt ? 0.7f : 0.5f, 0.68f * call.voice);
+                // A quack; higher and louder when hit.
+                playSound(Tomulo::Sfx::Quack, call.position, false, hurt ? 0.75f : 0.5f, (hurt ? 1.25f : 1.0f) * call.voice);
                 continue;
             }
             if (call.species == Tomulo::Net::Species::Crow) {
-                // A caw: a chicken's squawk, low and harsh; louder when hit. Taking off, a whoosh of wings.
+                // A caw, louder and higher when hit. Taking off, a flutter of wings.
                 if (call.kind == Tomulo::ChickenView::Call::Kind::Gust) {
-                    playSound(Tomulo::Sfx::Stroke, call.position, false, 0.35f, 2.0f * call.voice);
+                    playSound(Tomulo::Sfx::Wings, call.position, false, 0.45f, 1.2f * call.voice);
                 } else {
-                    playSound(Tomulo::Sfx::Squawk, call.position, false, hurt ? 0.8f : 0.5f, (hurt ? 0.62f : 0.5f) * call.voice);
+                    playSound(Tomulo::Sfx::Caw, call.position, false, hurt ? 0.8f : 0.5f, (hurt ? 1.15f : 1.0f) * call.voice);
                 }
                 continue;
             }
             if (call.species == Tomulo::Net::Species::Eagle) {
-                // A thin, shrill cry from high up (a whistle, higher); a screech when hit. Its big wings whoosh deeper.
+                // A thin, hoarse cry from high up; a screech when hit. Its big wings beat slower and deeper.
                 if (call.kind == Tomulo::ChickenView::Call::Kind::Gust) {
-                    playSound(Tomulo::Sfx::Stroke, call.position, false, 0.5f, 1.1f * call.voice);
+                    playSound(Tomulo::Sfx::Wings, call.position, false, 0.6f, 0.7f * call.voice);
                 } else if (hurt) {
                     playSound(Tomulo::Sfx::Squawk, call.position, false, 0.85f, 1.2f * call.voice);
                 } else {
-                    playSound(Tomulo::Sfx::Whistle, call.position, false, 0.55f, 1.3f * call.voice);
+                    playSound(Tomulo::Sfx::Cry, call.position, false, 0.6f, call.voice);
                 }
                 continue;
             }
@@ -1480,8 +1482,8 @@ namespace Tomulo {
                 continue;
             }
             if (call.species == Tomulo::Net::Species::Frog) {
-                // A croak: a short, very high moo; a squeak when hit.
-                playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Moo, call.position, false, hurt ? 0.35f : 0.3f, (hurt ? 1.9f : 2.8f) * call.voice);
+                // A ribbit; a squeak when hit.
+                playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Croak, call.position, false, hurt ? 0.35f : 0.4f, (hurt ? 1.9f : 1.0f) * call.voice);
                 continue;
             }
             // (A cow's voice is lower than a chicken's.)
@@ -3213,7 +3215,7 @@ namespace Tomulo {
             if (!secondary && now >= attackReadyTime) {
                 attackReadyTime = now + Net::MeleeSeconds;
                 swingAge = 0.0;
-                Tomulo::Audio::playUi(Tomulo::Sfx::Chop, 0.25f, 1.6f);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Swing, 0.35f, 1.15f);
             }
             return;
         }
@@ -4162,8 +4164,8 @@ namespace Tomulo {
                 at = body->transform.position + glm::vec3(0.0f, 1.2f, 0.0f);
             }
         }
-        const float pitch = message.skill == Tomulo::Combat::HeavyBlow ? 0.6f : message.skill == Tomulo::Combat::Guard ? 1.6f : 1.1f;
-        playSound(message.skill == Tomulo::Combat::Guard ? Tomulo::Sfx::Ram : Tomulo::Sfx::Chop, at, own, 0.8f, pitch);
+        const float pitch = message.skill == Tomulo::Combat::HeavyBlow ? 0.6f : message.skill == Tomulo::Combat::Guard ? 1.3f : 1.1f;
+        playSound(message.skill == Tomulo::Combat::Guard ? Tomulo::Sfx::Thunk : Tomulo::Sfx::Swing, at, own, 0.8f, pitch);
     }
 
     bool Application::wantsBlock() {
@@ -4335,7 +4337,7 @@ namespace Tomulo {
         shown.position = eye + aim * 0.6f;
         shown.velocity = aim * Tomulo::Combat::arrowSpeed(draw);
         shownArrows[OwnArrowBase + (nextOwnArrow++ % 0x10000u)] = shown;
-        Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, 0.6f, 1.9f);
+        Tomulo::Audio::playUi(Tomulo::Sfx::Twang, 0.6f, 0.85f + 0.3f * draw);
     }
 
     void Application::applyArrow(const Net::ArrowMessage& message) {
@@ -4362,7 +4364,7 @@ namespace Tomulo {
                 shown.velocity = message.velocity;
                 shownArrows[message.id] = shown;
                 if (!own) {
-                    playSound(Tomulo::Sfx::Stroke, message.position, false, 0.5f, 1.9f);
+                    playSound(Tomulo::Sfx::Twang, message.position, false, 0.5f);
                 }
                 break;
             }
@@ -4376,7 +4378,7 @@ namespace Tomulo {
                 }
                 shown.flying = false;
                 if (known) {
-                    playSound(Tomulo::Sfx::Chop, message.position, false, 0.45f, 1.8f);
+                    playSound(Tomulo::Sfx::Thunk, message.position, false, 0.55f, 1.1f);
                 }
                 break;
             }
@@ -6527,6 +6529,10 @@ namespace Tomulo {
         constexpr float FovLevels[] = {55.0f, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f};
         constexpr const char* FovNames[] = {"55", "60", "70", "80", "90", "100"};
         constexpr int FovLevelCount = 6;
+        // Sound volume presets (Audio::setVolume). The default matches Audio's own, 80%.
+        constexpr float VolumeLevels[] = {0.2f, 0.4f, 0.6f, 0.8f, 1.0f};
+        constexpr const char* VolumeNames[] = {"20%", "40%", "60%", "80%", "100%"};
+        constexpr int VolumeLevelCount = 5;
         // Render scale presets: the fraction of the window's pixels the 3D scene renders at before being
         // blitted (and upscaled) back up to it. The one setting that cuts every pixel's cost at once, so
         // it is the main lever against a weak GPU's fill-rate limit once render distance and shadows are
@@ -6594,6 +6600,8 @@ namespace Tomulo {
                 menuPage = 0;
             } else if (menuPage == 10) {
                 menuPage = 9;
+            } else if (menuPage == 11) {
+                menuPage = 0;
             } else if (menuPage == 6 || menuPage == 1 || menuPage == 2) {
                 if (menuPage == 2) wipeWalletEntry();
                 menuPage = menuPage == 1 || menuPage == 2 ? 0 : 2;
@@ -6629,7 +6637,7 @@ namespace Tomulo {
             }
             return;
         }
-        if (menuPage == 9 || menuPage == 10) {
+        if (menuPage == 9 || menuPage == 10 || menuPage == 11) {
             updateOptionsMenu();
             return;
         }
@@ -6751,8 +6759,9 @@ namespace Tomulo {
                 menuPage = 9;
                 opened = true;
             }
-            if (button(0.0f, -0.18f, 0.8f, 0.11f, Tomulo::Audio::muted() ? "SOUND: OFF" : "SOUND: ON", 0.055f)) {
-                Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
+            if (button(0.0f, -0.18f, 0.8f, 0.11f, "SOUND", 0.055f)) {
+                menuPage = 11;
+                opened = true;
             }
             if (videoRecorder.isRecording() ? button(0.0f, -0.33f, 0.8f, 0.11f, "STOP RECORDING " + recordingClock(), 0.05f)
                                             : button(0.0f, -0.33f, 0.8f, 0.11f, "RECORD VIDEO", 0.055f)) {
@@ -6916,7 +6925,7 @@ namespace Tomulo {
         };
 
         put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.3f, -0.02f);
-        label(0.0f, 0.56f, 0.08f, menuPage == 9 ? "GRAPHICS" : "DISPLAY", true);
+        label(0.0f, 0.56f, 0.08f, menuPage == 9 ? "GRAPHICS" : menuPage == 10 ? "DISPLAY" : "SOUND", true);
 
         const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = 0.088f, rowStep = 0.125f;
         float rowY = 0.36f;
@@ -6995,6 +7004,44 @@ namespace Tomulo {
             }
             label(0.0f, rowY - 0.18f, 0.026f, "LOWER THESE IF THE GAME RUNS SLOWLY", true);
             label(0.0f, rowY - 0.24f, 0.026f, "ESC: BACK", true);
+        } else if (menuPage == 11) {
+            row("SOUND");
+            if (button(valueX, rowY, valueW, rowH, Tomulo::Audio::muted() ? "OFF" : "ON", 0.045f)) {
+                Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
+            }
+            rowY -= rowStep;
+
+            int volumeLevel = VolumeLevelCount - 1;
+            for (int i = 0; i < VolumeLevelCount; i++) {
+                if (std::fabs(VolumeLevels[i] - Tomulo::Audio::volume()) < 0.01f) {
+                    volumeLevel = i;
+                    break;
+                }
+            }
+            row("VOLUME");
+            if (button(valueX, rowY, valueW, rowH, VolumeNames[volumeLevel], 0.045f)) {
+                volumeLevel = (volumeLevel + 1) % VolumeLevelCount;
+                Tomulo::Audio::setVolume(VolumeLevels[volumeLevel]);
+            }
+            rowY -= rowStep;
+
+            row("MUSIC");
+            if (button(valueX, rowY, valueW, rowH, Tomulo::Audio::music() ? "ON" : "OFF", 0.045f)) {
+                Tomulo::Audio::setMusic(!Tomulo::Audio::music());
+            }
+            rowY -= rowStep;
+
+            row("NATURE");
+            if (button(valueX, rowY, valueW, rowH, Tomulo::Audio::nature() ? "ON" : "OFF", 0.045f)) {
+                Tomulo::Audio::setNature(!Tomulo::Audio::nature());
+            }
+            rowY -= rowStep;
+
+            if (button(0.0f, rowY - 0.03f, 0.4f, 0.1f, "BACK", 0.05f)) {
+                menuPage = 0;
+            }
+            label(0.0f, rowY - 0.18f, 0.026f, "NATURE: WIND, BIRDS, CRICKETS, CAVE DRIPS", true);
+            label(0.0f, rowY - 0.24f, 0.026f, "M: SOUND ON OR OFF   ESC: BACK", true);
         } else {
             if (resolutionOptions.empty()) {
                 resolutionOptions = renderer->getSupportedResolutions();
@@ -7108,6 +7155,10 @@ namespace Tomulo {
             else if (key == "fullscreen") fullscreen = value != 0.0;
             else if (key == "resWidth") resWidth = static_cast<int>(value);
             else if (key == "resHeight") resHeight = static_cast<int>(value);
+            else if (key == "sound") Tomulo::Audio::setMuted(value == 0.0);
+            else if (key == "volume") Tomulo::Audio::setVolume(static_cast<float>(value));
+            else if (key == "music") Tomulo::Audio::setMusic(value != 0.0);
+            else if (key == "nature") Tomulo::Audio::setNature(value != 0.0);
         }
         renderer->setDisplayMode(fullscreen, resWidth, resHeight);
     }
@@ -7127,7 +7178,11 @@ namespace Tomulo {
              << "vsync " << (renderer->getVsync() ? 1 : 0) << "\n"
              << "fullscreen " << (renderer->getFullscreen() ? 1 : 0) << "\n"
              << "resWidth " << resWidth << "\n"
-             << "resHeight " << resHeight << "\n";
+             << "resHeight " << resHeight << "\n"
+             << "sound " << (Tomulo::Audio::muted() ? 0 : 1) << "\n"
+             << "volume " << Tomulo::Audio::volume() << "\n"
+             << "music " << (Tomulo::Audio::music() ? 1 : 0) << "\n"
+             << "nature " << (Tomulo::Audio::nature() ? 1 : 0) << "\n";
     }
 
     void Application::createHud() {
@@ -9201,7 +9256,7 @@ namespace Tomulo {
             } else {
                 showMessage(std::string(rarity == Tomulo::Fishing::Legendary ? "Legendary! " : rarity == Tomulo::Fishing::Rare ? "Rare! " : "")
                             + "You caught a " + name + (rarity == Tomulo::Fishing::Uncommon ? " (uncommon)!" : "!"), 5.0);
-                Tomulo::Audio::playUi(Tomulo::Sfx::Build, 0.7f, rarity == Tomulo::Fishing::Legendary ? 0.7f : 1.0f);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.7f, rarity == Tomulo::Fishing::Legendary ? 0.75f : 1.0f);
             }
             digEffects->burst(fishFloat, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 14, 0.8f);
             Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.8f, 1.2f);

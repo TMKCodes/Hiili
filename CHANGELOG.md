@@ -20,6 +20,15 @@ Network protocol 80: clients and servers of 0.26.0 do not talk to this one (the 
 - Ores take a Mining level: rock, coal, copper and tin 1, iron 15, silver 20, gold 40, mithril 55, adamantite 70, runite 85 (the pickaxe tier they need still counts). Under the level the aim marker stays red and the server says what it takes.
 - Armour takes a Defence level to put on and a sword an Attack level to wield (below it the blow is a fist's), as in Old School RuneScape: copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.
 
+### Sound
+- Every effect made over, softer and less like an old console, still synthesized on the client (no audio files). Wood and stone ring in their own tones when struck (chopping, building, a pick on rock), digging and footsteps are a crunch of grit, the animals have throats and mouths (a cow's "mmoo" opens up, a sheep's bleat quavers, a horse whinnies and snorts), and no two digs or steps are quite the same.
+- New sounds of their own for things that borrowed another's: the duck quacks, the crow caws, the frog says ribbit, the eagle cries, birds' wings flutter as they take off, and the boss roars. The sword swishes, the bow twangs (higher at a full draw), an arrow strikes home with a thunk, being hit is a thump, eating is three bites, and a level up, a good catch or a kill play three rising notes.
+- The HUD's click is a soft marimba tick, and "can't do that" two gentle falling notes instead of a buzz.
+- An echo: a little air round every sound outdoors, far sounds more echo than sound, and a long dark echo underground.
+- Nature: wind that comes and goes, birds by day (most at dawn and before dusk), crickets and now and then an owl at night, drips in caves. Rain is softer, and muffled under a roof.
+- Music: now and then a short, quiet piece on kalimba and soft keys (major by day, minor at night and under ground), then a long quiet.
+- Esc, SOUND: sound on or off (M still toggles it), the volume, and the music and the nature sounds each on or off. Kept in terraforge-options.txt.
+
 ### Video
 - Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video, and the HUD is left out unless Options, Display, HUD IN VIDEO is on. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).
 
