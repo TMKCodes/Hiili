@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.27.0 (11.10.2026)
+## 0.28.0 (11.10.2026)
 
 Network protocol 87: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, birds fly, and a character's look carries its body).
 
