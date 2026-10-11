@@ -807,10 +807,10 @@ namespace Tomulo {
                 const glm::vec3 eye = camera->getPosition();
                 const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
                 rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
-                Tomulo::Audio::setAmbient(rain, underwater);
+                Tomulo::Audio::setAmbient(rain * (1.0f - undergroundAmount), underwater);
                 renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
                 if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
-                    rainObject->visible = rain > 0.01f;
+                    rainObject->visible = rain > 0.01f && undergroundAmount < 0.5f;
                 }
             }
             {

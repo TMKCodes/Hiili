@@ -112,6 +112,9 @@ namespace Tomulo {
             constexpr int32_t OriginZMm = static_cast<int32_t>(OriginZ * 1000.0f);
             constexpr int32_t VoxelMm = 500;
             constexpr int32_t NoClay = -1000000;
+            // Caves lie between the surface and this deep, under a roof this thick (except at their mouths).
+            constexpr int32_t CaveMaxDepthMm = 45000;
+            constexpr int32_t CaveRoofMm = 2500;
             // The surface never gets closer than this to the top of the grid.
             constexpr int64_t MaxSurfaceMm = 180000;
             constexpr int VoxelsPerChunk = ChunkVoxels * ChunkVoxels * ChunkVoxels;
@@ -433,6 +436,53 @@ namespace Tomulo {
                     material = Gravel;
                 }
                 return Voxel{static_cast<uint8_t>(fill), material};
+            }
+
+            // Smooth 3D value noise in 0..1000 (cells of cellMm, squashed to cellYMm up and down).
+            int32_t valueNoise3(int32_t xMm, int32_t yMm, int32_t zMm, int32_t cellMm, int32_t cellYMm, uint32_t seed) {
+                const int32_t cx = floorDiv(xMm, cellMm);
+                const int32_t cy = floorDiv(yMm, cellYMm);
+                const int32_t cz = floorDiv(zMm, cellMm);
+                auto smooth = [](int64_t f) { return f * f * (3 * 1024 - 2 * f) / (1024 * 1024); };
+                const int64_t sx = smooth(static_cast<int64_t>(xMm - cx * cellMm) * 1024 / cellMm);
+                const int64_t sy = smooth(static_cast<int64_t>(yMm - cy * cellYMm) * 1024 / cellYMm);
+                const int64_t sz = smooth(static_cast<int64_t>(zMm - cz * cellMm) * 1024 / cellMm);
+                auto corner = [&](int dx, int dy, int dz) {
+                    return static_cast<int64_t>(hash(cx + dx, cz + dz, seed + static_cast<uint32_t>(cy + dy) * 0x9E3779B1u) % 1001);
+                };
+                int64_t layer[2];
+                for (int dy = 0; dy < 2; dy++) {
+                    const int64_t top = corner(0, dy, 0) * (1024 - sx) + corner(1, dy, 0) * sx;
+                    const int64_t bottom = corner(0, dy, 1) * (1024 - sx) + corner(1, dy, 1) * sx;
+                    layer[dy] = (top * (1024 - sz) + bottom * sz) / (1024 * 1024);
+                }
+                return static_cast<int32_t>((layer[0] * (1024 - sy) + layer[1] * sy) / 1024);
+            }
+            // Caves: winding tunnels where two noise fields are both near zero (a tube along the crossing), and now and then
+            // a wide cavern. They keep a roof over them except at a few mouths, where a tunnel breaks out into the open.
+            bool caveAt(const Column& column, int x, int y, int z, uint32_t seed) {
+                const int32_t xMm = OriginXMm + VoxelMm * x + VoxelMm / 2;
+                const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
+                const int32_t zMm = OriginZMm + VoxelMm * z + VoxelMm / 2;
+                const int32_t depth = column.surface - yMm;
+                if (depth < 0 || depth > CaveMaxDepthMm || y < 4) {
+                    return false;
+                }
+                if (depth < CaveRoofMm) {
+                    // A mouth: only where a slow noise peaks, and not on a beach or ice.
+                    if (column.beach || column.iceMm > 0 || valueNoise(xMm, zMm, 36000, seed + 0xCA7E) < 880) {
+                        return false;
+                    }
+                }
+                const int32_t a = valueNoise3(xMm, yMm, zMm, 22000, 14000, seed + 0xC001) - 500;
+                const int32_t b = valueNoise3(xMm, yMm, zMm, 22000, 14000, seed + 0xC002) - 500;
+                // The tunnel gets wider and narrower along its way.
+                const int32_t width = 56 + valueNoise(xMm, zMm, 15000, seed + 0xC003) / 14;
+                if (a * a + b * b < width * width) {
+                    return true;
+                }
+                // A cavern: a big soft blob, only deep enough to have a thick roof.
+                return depth > 7000 && valueNoise3(xMm, yMm, zMm, 30000, 16000, seed + 0xC004) > 885;
             }
 
             int columnIndex(int x, int z) {
@@ -1242,6 +1292,12 @@ namespace Tomulo {
                     }
                 }
             }
+            if (ground.fill > 0 && caveAt(column, x, y, z, seed)) {
+                const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
+                if (lastTile->shapes.empty() || yMm < lastTile->shapeMinY - 2000 || yMm >= lastTile->shapeMaxY + 2000) {
+                    return Voxel{};
+                }
+            }
             return ground;
         }
 
@@ -1326,6 +1382,10 @@ namespace Tomulo {
                 return false;
             }
             if (allGround) {
+                // Caves in it have surfaces of their own.
+                if (bottom < highest - CaveRoofMm && top > lowest - CaveMaxDepthMm) {
+                    return true;
+                }
                 // A dungeon in it has surfaces of its own.
                 if (!tile.shapes.empty() && top > tile.shapeMinY && bottom < tile.shapeMaxY) {
                     return true;
@@ -2500,8 +2560,12 @@ namespace Tomulo {
                     if (voxel.fill == 0) {
                         continue;
                     }
+                    if (voxel.material == Rock || voxel.material == Coal || voxel.material == IronOre || voxel.material == CopperOre || voxel.material == GoldOre) {
+                        // Stone is stone: it stays where it is, whatever is under it.
+                        continue;
+                    }
                     if (reposeUnits(voxel.material) == 0) {
-                        // Structural rock: only drop chips and lonely bits, not a ceiling.
+                        // Other solid material: only drop chips and lonely bits, not a ceiling.
                         if (voxel.fill >= FullFill) {
                             static const int dirs[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
                             int solid = 0;
