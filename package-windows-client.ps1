@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-    Builds the TerraForge client for Windows and packs it into a zip to give to other players.
+    Builds the Hiili client for Windows and packs it into a zip to give to other players.
 
 .DESCRIPTION
     Windows / MinGW, set up as for run-multiplayer.ps1 (MINGW_PATH and VULKAN_SDK_PATH in .env.cmake).
     Builds in build-dist\ (not build\, so a game running from build\ is left alone), compiles the shaders, and
-    puts the game with everything it loads into dist\TerraForge\:
-        TerraForge.exe, shaders\*.spv, textures\, models\, README.txt
-    then zips that folder to dist\TerraForge-<version>-windows.zip.
+    puts the game with everything it loads into dist\Hiili\:
+        Hiili.exe, shaders\*.spv, textures\, models\, README.txt
+    then zips that folder to dist\Hiili-<version>-windows.zip.
     The game needs only Windows' own DLLs and vulkan-1.dll, which every graphics driver installs; any other DLL
     the exe turns out to need (a MinGW runtime) is copied in too.
 
@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $buildDir = Join-Path $root 'build-dist'
 $distDir = Join-Path $root 'dist'
-$packageDir = Join-Path $distDir 'TerraForge'
+$packageDir = Join-Path $distDir 'Hiili'
 
 function Read-EnvCmake([string]$name) {
     $envFile = Join-Path $root '.env.cmake'
@@ -74,17 +74,17 @@ if ($Clean -and (Test-Path $buildDir)) {
     Write-Host 'Removing build-dist\' -ForegroundColor Yellow
     Remove-Item -Recurse -Force $buildDir
 }
-Write-Host "== Building TerraForge $version (release) in build-dist\" -ForegroundColor Cyan
+Write-Host "== Building Hiili $version (release) in build-dist\" -ForegroundColor Cyan
 Invoke-Checked 'cmake' @('-S', $root, '-B', $buildDir, '-G', 'MinGW Makefiles', '-DCMAKE_BUILD_TYPE=Release')
-Invoke-Checked 'cmake' @('--build', $buildDir, '--target', 'TerraForge', '-j', "$Jobs")
+Invoke-Checked 'cmake' @('--build', $buildDir, '--target', 'Hiili', '-j', "$Jobs")
 
 # ---- Package folder
-Write-Host '== Collecting the game into dist\TerraForge' -ForegroundColor Cyan
+Write-Host '== Collecting the game into dist\Hiili' -ForegroundColor Cyan
 # A copy of the game running from dist\ locks its exe: stop it (the build in build-dist\ and in build\ are left alone).
-$running = Get-Process -Name 'TerraForge' -ErrorAction SilentlyContinue |
+$running = Get-Process -Name 'Hiili' -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith($packageDir, [StringComparison]::OrdinalIgnoreCase) }
 foreach ($p in $running) {
-    Write-Host "Stopping TerraForge running from dist\ (pid $($p.Id))" -ForegroundColor Yellow
+    Write-Host "Stopping Hiili running from dist\ (pid $($p.Id))" -ForegroundColor Yellow
     Stop-Process -Id $p.Id -Force
     $p.WaitForExit(5000) | Out-Null
 }
@@ -92,15 +92,15 @@ if (Test-Path $packageDir) {
     try {
         Remove-Item -Recurse -Force $packageDir
     } catch {
-        throw "Cannot replace dist\TerraForge (is the game or a folder window open there? close it and run again): $($_.Exception.Message)"
+        throw "Cannot replace dist\Hiili (is the game or a folder window open there? close it and run again): $($_.Exception.Message)"
     }
 }
 New-Item -ItemType Directory -Force (Join-Path $packageDir 'shaders') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $packageDir 'textures') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $packageDir 'models') | Out-Null
 
-$exe = Join-Path $packageDir 'TerraForge.exe'
-Copy-Item (Join-Path $buildDir 'TerraForge.exe') $exe
+$exe = Join-Path $packageDir 'Hiili.exe'
+Copy-Item (Join-Path $buildDir 'Hiili.exe') $exe
 # Smaller without the symbols.
 if (Get-Command strip -ErrorAction SilentlyContinue) { & strip $exe }
 
@@ -126,22 +126,22 @@ if (Get-Command objdump -ErrorAction SilentlyContinue) {
             Write-Host "Adding $dll" -ForegroundColor Yellow
             Copy-Item $found $packageDir
         } else {
-            Write-Warning "TerraForge.exe needs $dll, which was not found to include"
+            Write-Warning "Hiili.exe needs $dll, which was not found to include"
         }
     }
 }
 
 if ($Server) {
     # The login screen starts with this server filled in (the player's own choice is saved over it).
-    Set-Content -Path (Join-Path $packageDir 'terraforge-login.txt') -Value "server $Server" -Encoding ascii
+    Set-Content -Path (Join-Path $packageDir 'hiili-login.txt') -Value "server $Server" -Encoding ascii
 }
 
 $readme = @"
-TerraForge $version
+Hiili $version
 
 Requirements: Windows 10 or 11 (64-bit) and a graphics card with Vulkan support (keep its driver up to date).
 
-Start: unzip the whole folder anywhere and run TerraForge.exe (keep the shaders, textures and models folders
+Start: unzip the whole folder anywhere and run Hiili.exe (keep the shaders, textures and models folders
 next to it). On the login screen enter the server (host, or host:port; the default port is 7777), a name and
 a password. The first time, tick "Create a new account" to make your account on that server.
 
@@ -160,9 +160,9 @@ Controls
 Set-Content -Path (Join-Path $packageDir 'README.txt') -Value $readme -Encoding utf8
 
 # ---- Zip
-$zip = Join-Path $distDir "TerraForge-$version-windows.zip"
+$zip = Join-Path $distDir "Hiili-$version-windows.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $packageDir -DestinationPath $zip
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
 Write-Host "== Done: $zip ($size MB)" -ForegroundColor Green
-Write-Host '   Share the zip; players unzip it and run TerraForge\TerraForge.exe.'
+Write-Host '   Share the zip; players unzip it and run Hiili\Hiili.exe.'

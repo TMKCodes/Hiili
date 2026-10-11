@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds TerraForge (client) and TerraForgeServer, then starts a local server and one client.
+    Builds Hiili (client) and HiiliServer, then starts a local server and one client.
 
 .DESCRIPTION
     Windows / MinGW. Reads MINGW_PATH and VULKAN_SDK_PATH from .env.cmake (see README) so that
@@ -24,17 +24,17 @@ param(
     [switch]$Clean,
     [int]$Port = 7777,
     [int]$Jobs = [Environment]::ProcessorCount,
-    # Extra arguments for TerraForgeServer.exe, e.g. '--stats','--bots','2'.
+    # Extra arguments for HiiliServer.exe, e.g. '--stats','--bots','2'.
     [string[]]$ServerArgs = @(),
-    # Extra arguments for TerraForge.exe, e.g. '--stats' or '--sim-latency','100'.
+    # Extra arguments for Hiili.exe, e.g. '--stats' or '--sim-latency','100'.
     [string[]]$ClientArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $buildDir = Join-Path $root 'build'
-$clientExe = Join-Path $buildDir 'TerraForge.exe'
-$serverExe = Join-Path $buildDir 'TerraForgeServer.exe'
+$clientExe = Join-Path $buildDir 'Hiili.exe'
+$serverExe = Join-Path $buildDir 'HiiliServer.exe'
 
 function Read-EnvCmake([string]$name) {
     $envFile = Join-Path $root '.env.cmake'
@@ -52,7 +52,7 @@ function Invoke-Checked([string]$exe, [string[]]$arguments) {
 
 # A running client or server locks its .exe, so the linker could not replace it.
 function Stop-RunningBuilds {
-    $running = Get-Process -Name 'TerraForge', 'TerraForgeServer' -ErrorAction SilentlyContinue |
+    $running = Get-Process -Name 'Hiili', 'HiiliServer' -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith($buildDir, [StringComparison]::OrdinalIgnoreCase) }
     foreach ($p in $running) {
         Write-Host "Stopping running $($p.ProcessName) (pid $($p.Id))" -ForegroundColor Yellow
@@ -92,7 +92,7 @@ if (-not $SkipBuild) {
     Write-Host '== Configuring' -ForegroundColor Cyan
     Invoke-Checked 'cmake' @('-S', $root, '-B', $buildDir, '-G', 'MinGW Makefiles')
 
-    Write-Host '== Building TerraForge and TerraForgeServer' -ForegroundColor Cyan
+    Write-Host '== Building Hiili and HiiliServer' -ForegroundColor Cyan
     Invoke-Checked 'cmake' @('--build', $buildDir, '-j', "$Jobs")
 }
 
@@ -109,7 +109,7 @@ $server = Start-Process -FilePath $serverExe -WorkingDirectory $buildDir -PassTh
 
 # Give the server a moment to bind its port before the client connects.
 Start-Sleep -Milliseconds 1000
-if ($server.HasExited) { throw "TerraForgeServer exited right away (exit code $($server.ExitCode))" }
+if ($server.HasExited) { throw "HiiliServer exited right away (exit code $($server.ExitCode))" }
 
 Write-Host '== Starting the client (log in or register in its window)' -ForegroundColor Cyan
 $client = Start-Process -FilePath $clientExe -WorkingDirectory $buildDir -PassThru `
@@ -117,4 +117,4 @@ $client = Start-Process -FilePath $clientExe -WorkingDirectory $buildDir -PassTh
 
 Write-Host ''
 Write-Host "Server pid $($server.Id); client pid $($client.Id)" -ForegroundColor Green
-Write-Host 'Close the windows to stop, or run: Stop-Process -Name TerraForge,TerraForgeServer' -ForegroundColor Green
+Write-Host 'Close the windows to stop, or run: Stop-Process -Name Hiili,HiiliServer' -ForegroundColor Green

@@ -6,7 +6,7 @@
 
 #include "server.hpp"
 
-// TerraForgeServer: headless game server.
+// HiiliServer: headless game server.
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
 //          --snapshot-interval N (ticks, default automatic), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the

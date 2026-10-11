@@ -348,7 +348,7 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
         return false;
     }
     ParcelConfig defaults;
-    out << "# TerraForge land parcels, bought with HTN (Hoosat). Players pay this address from their own wallet in the game;\n"
+    out << "# Hiili land parcels, bought with HTN (Hoosat). Players pay this address from their own wallet in the game;\n"
            "# the server only reads the chain to see the payment. Restart the server after changing this file.\n"
            "#\n"
            "# 1 to sell parcels, 0 not to.\n"

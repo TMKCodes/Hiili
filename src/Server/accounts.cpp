@@ -272,7 +272,7 @@ namespace Tomulo {
                 error = "cannot write " + temporary;
                 return false;
             }
-            file << "# TerraForge accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned]\n"
+            file << "# Hiili accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned]\n"
                  << "# Passwords are not stored. Delete a line to let that name be registered again.\n"
                  << "# admin: runs the server (/help in the game's chat). banned: cannot log in. Edit only while the server is stopped.\n";
             for (const auto& entry : accounts) {

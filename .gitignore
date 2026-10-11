@@ -15,8 +15,8 @@ world.terrain
 *.terrain
 *.tmp
 *__pycache__
-# Packaging (package-windows-client.ps1) and the Linux server's data (terraforge-server-linux.sh)
+# Packaging (package-windows-client.ps1) and the Linux server's data (hiili-server-linux.sh)
 build-dist/
 dist/
 server-data/
-terraforge-inventory-*.txt
+hiili-inventory-*.txt

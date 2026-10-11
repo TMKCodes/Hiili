@@ -2,9 +2,11 @@
 #include "Audio/audio.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 
 namespace Tomulo {
@@ -14,7 +16,7 @@ namespace Tomulo {
         const std::string FontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~" "\xC5\xC4\xD6\xE5\xE4\xF6";
         const char* FontMaterial = "textures/hud_font_name.png";
         const char* QuadModel = "primitive:hud_quad";
-        const char* LoginFile = "terraforge-login.txt";
+        const char* LoginFile = "hiili-login.txt";
         constexpr size_t GlyphPool = 420;
         // Characters of a field that are shown (a longer text scrolls: the end is shown).
         constexpr size_t VisibleChars = 20;
@@ -441,7 +443,7 @@ namespace Tomulo {
                 continue;
             }
             shape(panel, "textures/ui_panel.png", 1.02f);
-            text("TERRAFORGE", 0.0f, 0.5f, 0.15f, true);
+            text("HIILI", 0.0f, 0.5f, 0.15f, true);
             text("DIG  BUILD  CHOP  EXPLORE", 0.0f, 0.385f, 0.04f, true);
             const bool cursorOn = std::fmod(now, 1.0) < 0.55;
             const char* labels[3] = {"SERVER", "NAME", "PASSWORD"};
@@ -518,5 +520,132 @@ namespace Tomulo {
         // The window was closed without logging in.
         cleanup();
         quitRequested = true;
+    }
+
+    void Application::loadGround() {
+        // The first view is built before the first frame. Doing it in one go takes longer than the
+        // server waits for an answer (the ground around you is several hundred chunks), and it then
+        // drops the connection. Mesh a slice at a time and keep the socket alive. Once the server
+        // has said where we stand, aim the slices there instead of at the middle of the world.
+        // Meanwhile the loading screen shows: the name of the game and how far the ground is.
+        glfwSetWindowTitle(renderer->getWindow(), "Hiili - loading the ground");
+        auto start = std::chrono::steady_clock::now();
+
+        // The screen is flat shapes and text in front of the camera, like the login. The camera waits high above
+        // the world, so no ground comes between it and the screen.
+        const glm::vec3 cameraWas = camera->getPosition();
+        camera->setPosition(cameraWas + glm::vec3(0.0f, 3000.0f, 0.0f));
+        auto makeObject = [&](const char* model, const char* material) {
+            GameObject& object = scene->addObject("loading", nullptr, nullptr);
+            object.modelName = model;
+            object.materialName = material;
+            object.solid = false;
+            bindRenderResources(object);
+            return &object;
+        };
+        GameObject* backdrop = makeObject(QuadModel, "textures/ui_loading.png");
+        GameObject* barTrack = makeObject(QuadModel, "textures/ui_field.png");
+        GameObject* barFill = makeObject(QuadModel, "textures/ui_button.png");
+        std::vector<GameObject*> glyphs;
+        for (size_t i = 0; i < 64; i++) {
+            glyphs.push_back(makeObject("primitive:glyph_0", FontMaterial));
+        }
+        const float barWidth = 0.9f, barHeight = 0.05f, barY = -0.32f;
+        float progress = 0.0f;
+
+        auto drawScreen = [&]() {
+            int width = 0, windowHeight = 0;
+            glfwGetWindowSize(renderer->getWindow(), &width, &windowHeight);
+            const float aspect = width > 0 && windowHeight > 0 ? static_cast<float>(width) / static_cast<float>(windowHeight) : 1.0f;
+            const float halfHeight = std::tan(glm::radians(camera->getFov()) * 0.5f);
+            glm::vec3 front = camera->getFront();
+            glm::vec3 right = camera->getRight();
+            glm::vec3 up = glm::normalize(glm::cross(right, front));
+            glm::mat3 facing(right, up, -front);
+            const float pitch = std::asin(std::clamp(-facing[2][1], -1.0f, 1.0f));
+            const float yaw = std::atan2(facing[2][0], facing[2][2]);
+            const float roll = std::atan2(facing[0][1], facing[1][1]);
+            const glm::vec3 turn = glm::degrees(glm::vec3(pitch, yaw, roll));
+            // Screen units: y from -1 to 1 (up), x reaching the aspect ratio sideways; depth along the view.
+            auto place = [&](GameObject* object, float x, float y, float w, float h, float depth) {
+                glm::vec3 center = camera->getPosition() + front * depth + right * (x * halfHeight * depth) + up * (y * halfHeight * depth);
+                object->transform = Transform(center, turn, glm::vec3(w * halfHeight * depth, h * halfHeight * depth, 1.0f));
+                object->snap();
+            };
+            size_t used = 0;
+            auto text = [&](const std::string& line, float y, float h) {
+                const float w = h * 0.75f;
+                const float x = -w * static_cast<float>(line.size()) * 0.5f;
+                for (size_t i = 0; i < line.size() && used < glyphs.size(); i++) {
+                    size_t cell = FontChars.find(line[i]);
+                    GameObject* glyph = glyphs[used++];
+                    std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                    place(glyph, x + w * (static_cast<float>(i) + 0.5f), y, w, h, 0.95f);
+                    glyph->visible = true;
+                }
+            };
+            for (GameObject* glyph : glyphs) {
+                glyph->visible = false;
+            }
+            // The backdrop covers the whole window (a little more, so no edge shows).
+            place(backdrop, 0.0f, 0.0f, aspect * 2.2f, 2.2f, 1.1f);
+            text("HIILI", 0.22f, 0.32f);
+            text("DIG  BUILD  CHOP  EXPLORE", 0.0f, 0.045f);
+            place(barTrack, 0.0f, barY, barWidth, barHeight, 1.0f);
+            // The fill grows from the left end of the track, inside its border.
+            const float fillWidth = std::max(progress * (barWidth - 0.02f), 0.001f);
+            place(barFill, -(barWidth - 0.02f) * 0.5f + fillWidth * 0.5f, barY, fillWidth, barHeight - 0.016f, 0.98f);
+            // The dots count up; the line keeps its place as they do.
+            const int dots = static_cast<int>(glfwGetTime() * 2.0) % 4;
+            text("LOADING THE WORLD" + std::string(dots, '.') + std::string(3 - dots, ' '), barY - 0.1f, 0.045f);
+            renderer->drawFrame(*camera, *scene, 0.0f);
+        };
+
+        glm::vec3 around(0.0f, terrain.groundHeight(0.0f, 7.0f, 20.0f), 7.0f);
+        while (net->isConnected() && !renderer->shouldClose()) {
+            glfwPollEvents();
+            drawScreen();
+            net->service();
+            const auto& entities = net->getEntities();
+            auto me = entities.find(net->getPlayerId());
+            if (me != entities.end()) {
+                around = me->second.spawnTransform.position;
+            }
+            const int built = terrainView->rebuild(terrain, around, 200.0);
+            const size_t loaded = terrainView->loadedChunks(), waiting = terrainView->waitingChunks();
+            if (loaded + waiting > 0) {
+                // Never backwards (the count waiting grows when the server moves us).
+                progress = std::max(progress, static_cast<float>(loaded) / static_cast<float>(loaded + waiting));
+            }
+            if (waiting == 0 && built == 0) {
+                break;
+            }
+            // The rest streams in once the frame loop is running. Don't sit here forever.
+            if (std::chrono::steady_clock::now() - start > std::chrono::seconds(45)) {
+                break;
+            }
+        }
+        // Full, for a moment, before the game.
+        progress = 1.0f;
+        if (!renderer->shouldClose()) {
+            drawScreen();
+        }
+
+        for (GameObject* object : {backdrop, barTrack, barFill}) {
+            scene->removeObject(object->id);
+        }
+        for (GameObject* glyph : glyphs) {
+            scene->removeObject(glyph->id);
+        }
+        camera->setPosition(cameraWas);
+        terrainView->resetStats();
+        std::cout << std::fixed << std::setprecision(1) << "Terrain meshed: " << terrainView->loadedChunks() << " chunks in view in "
+                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms" << std::endl;
+        std::cout.unsetf(std::ios::floatfield);
+        std::cout.precision(6);
     }
 }

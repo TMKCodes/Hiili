@@ -1,4 +1,4 @@
-# Terraforge — HTN Sandbox MMORPG Design Document
+# Hiili — HTN Sandbox MMORPG Design Document
 
 Oct 5, 2026 · @Someone · revised Oct 5, 2026 with the decisions below
 
@@ -15,7 +15,7 @@ Oct 5, 2026 · @Someone · revised Oct 5, 2026 with the decisions below
 
 ## Vision and pillars
 
-Terraforge (working title) is a persistent MMORPG sandbox where players dig, shape and build a single, enormous open world, import their own 3D models and creatures, script behaviour in Lua, build attractions such as dungeons and rollercoasters, and trade with Hoosat Network (HTN) coins straight from their own wallets. Everything in the world can be changed by someone holding a shovel, and anything a player creates can become a tradeable item.
+Hiili (working title) is a persistent MMORPG sandbox where players dig, shape and build a single, enormous open world, import their own 3D models and creatures, script behaviour in Lua, build attractions such as dungeons and rollercoasters, and trade with Hoosat Network (HTN) coins straight from their own wallets. Everything in the world can be changed by someone holding a shovel, and anything a player creates can become a tradeable item.
 
 **Elevator pitch:** a planet-scale shared world where the terrain is physical earth, the economy is real HTN that never leaves the players' own wallets until they pay, and the content is made by the players themselves.
 

@@ -363,7 +363,7 @@ namespace Tomulo {
 
     Application::Application(const ApplicationConfig& config) : config{config} {
         try {
-            baseTitle = "TerraForge";
+            baseTitle = "Hiili";
             renderer = new Tomulo::Renderer(800, 600, baseTitle, false);
             // Render distance can't apply yet (createScene hasn't made the terrain view); everything
             // else the options menu controls lives on the renderer, already built above.
@@ -406,7 +406,7 @@ namespace Tomulo {
                 std::cout << "Simulating network: +" << config.simLatencyMs << " ms round trip, jitter " << config.simJitterMs
                           << " ms, loss " << config.simLossPercent << "%" << std::endl;
             }
-            baseTitle = "TerraForge - " + this->config.playerName;
+            baseTitle = "Hiili - " + this->config.playerName;
             createScene();
             // The client steps at the server's rate: one step = one input = one server tick.
             simulation = new Tomulo::Simulation(scene, net->getTickRate(), config.maxStepsPerFrame);
@@ -504,35 +504,7 @@ namespace Tomulo {
             rainId = rainObject.id;
         }
         bindRenderResources();
-        auto start = std::chrono::steady_clock::now();
-        // The first view is built before the first frame. Doing it in one go takes longer than the
-        // server waits for an answer (the ground around you is several hundred chunks), and it then
-        // drops the connection. Mesh a slice at a time and keep the socket alive. Once the server
-        // has said where we stand, aim the slices there instead of at the middle of the world.
-        glfwSetWindowTitle(renderer->getWindow(), "TerraForge - loading the ground");
-        glm::vec3 around(0.0f, terrain.groundHeight(0.0f, 7.0f, 20.0f), 7.0f);
-        while (net->isConnected() && !renderer->shouldClose()) {
-            glfwPollEvents();
-            net->service();
-            const auto& entities = net->getEntities();
-            auto me = entities.find(net->getPlayerId());
-            if (me != entities.end()) {
-                around = me->second.spawnTransform.position;
-            }
-            const int built = terrainView->rebuild(terrain, around, 200.0);
-            if (terrainView->waitingChunks() == 0 && built == 0) {
-                break;
-            }
-            // The rest streams in once the frame loop is running. Don't sit here forever.
-            if (std::chrono::steady_clock::now() - start > std::chrono::seconds(45)) {
-                break;
-            }
-        }
-        terrainView->resetStats();
-        std::cout << std::fixed << std::setprecision(1) << "Terrain meshed: " << terrainView->loadedChunks() << " chunks in view in "
-                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms" << std::endl;
-        std::cout.unsetf(std::ios::floatfield);
-        std::cout.precision(6);
+        loadGround();
         createHud();
     }
 
@@ -3574,7 +3546,7 @@ namespace Tomulo {
 
     // Where the layout of the inventory and hotbar is kept, per player (the amounts are the server's).
     static std::string bagFile(const std::string& player) {
-        return "terraforge-inventory-" + player + ".txt";
+        return "hiili-inventory-" + player + ".txt";
     }
 
     uint8_t Application::bucketContents() const {
@@ -7171,7 +7143,7 @@ namespace Tomulo {
         if (clicked) {
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
             // Any click on this page may have changed a setting (cheap to re-save even when it didn't,
-            // e.g. a click on BACK or DISPLAY): keeps terraforge-options.txt current without a save button.
+            // e.g. a click on BACK or DISPLAY): keeps hiili-options.txt current without a save button.
             saveOptions();
         }
         for (size_t i = quads; i < menuQuadIds.size(); i++) show(menuQuadIds[i], false);
@@ -7179,7 +7151,7 @@ namespace Tomulo {
     }
 
     namespace {
-        const char* OptionsFile = "terraforge-options.txt";
+        const char* OptionsFile = "hiili-options.txt";
     }
 
     void Application::loadOptions() {

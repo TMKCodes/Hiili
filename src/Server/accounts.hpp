@@ -9,7 +9,7 @@ namespace Tomulo {
     // The accounts of a server: a player name and a password. Passwords are never stored, only a random
     // salt and a hash made from them (SHA-256, repeated 20000 times so guessing is slow). Names are not
     // case sensitive ("Alice" and "alice" are one account) and keep the capitals they were registered
-    // with. The passwords travel unencrypted over the network for now (see docs/TERRAFORGE_DESIGN.md).
+    // with. The passwords travel unencrypted over the network for now (see docs/HIILI_DESIGN.md).
     // An account can be flagged admin (runs the server with commands in the chat) or banned (cannot log in): by
     // writing the flag at the end of its line in the file while the server is stopped, or in the game (/op, /ban).
     class Accounts {

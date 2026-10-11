@@ -6,6 +6,7 @@ textures/ui_field.png        an input box; ui_field_focus.png the same with the 
 textures/ui_button.png       the main button (green); ui_button_hot.png under the mouse
 textures/ui_button2.png      a quieter button (slate); ui_button2_hot.png under the mouse
 textures/ui_check.png        a checkbox; ui_check_on.png ticked
+textures/ui_loading.png      the loading screen behind the name of the game: opaque, dark blue at the top to black
 Pure Python, no dependencies. Run: python3 tools/generate_ui_textures.py
 """
 import math
@@ -55,6 +56,15 @@ def rounded(width, height, radius, top, bottom, border, border_width=2, alpha=25
     return px
 
 
+def backdrop(width, height, top, bottom):
+    """An opaque vertical gradient, filling the whole image."""
+    px = []
+    for y in range(height):
+        color = mix(top, bottom, y / max(1, height - 1))
+        px.append([(clamp(color[0]), clamp(color[1]), clamp(color[2]), 255)] * width)
+    return px
+
+
 def checkbox(on):
     px = rounded(32, 32, 6, (14, 20, 32), (8, 12, 20), (110, 140, 190), 2, 235)
     if on:
@@ -86,6 +96,7 @@ if __name__ == "__main__":
         "ui_button2_hot.png": rounded(192, 32, 10, (112, 130, 164), (64, 80, 108), (205, 220, 245), 2, 255),
         "ui_check.png": checkbox(False),
         "ui_check_on.png": checkbox(True),
+        "ui_loading.png": backdrop(16, 256, (24, 34, 58), (4, 6, 12)),
     }
     for name, px in files.items():
         write_png_rgba(os.path.join(out, name), px)

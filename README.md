@@ -1,6 +1,6 @@
-# TerraForge
+# Hiili
 
-TerraForge is a sandbox game: a voxel world to dig, build and chop trees in, with multiplayer. It is written in C++ on the Vulkan based Tomulo engine (the `Tomulo` namespace in the code). 
+Hiili is a sandbox game: a voxel world to dig, build and chop trees in, with multiplayer. It is written in C++ on the Vulkan based Tomulo engine (the `Tomulo` namespace in the code). 
 
 # Background
 
@@ -13,7 +13,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Descriptor sets, depth buffer, textures, OBJ model loading and a fly camera.  
 10.2026 Scene with multiple objects, transforms, shared models and materials and a ground plane.  
 10.2026 Mipmapped textures and a fixed-timestep game loop with render interpolation.  
-10.2026 Client-server multiplayer prototype (ENet): headless TerraForgeServer, players with bodies, snapshot interpolation.  
+10.2026 Client-server multiplayer prototype (ENet): headless HiiliServer, players with bodies, snapshot interpolation.  
 10.2026 Client-side prediction with reconciliation; building as part of normal play with a hotbar (no build mode): place and remove objects, synced by the server and saved to a world file. Server ticks at 20 Hz by default.  
 10.2026 Voxel terrain you can dig: shovel and pickaxe, soil / clay / rock, carried material counted in liters (conserved), loose soil slumps to its angle of repose; synced by the server and saved.
 10.2026 Sound: procedural effects for digging, footsteps, water and rain (M mutes). No audio files.
@@ -45,7 +45,7 @@ Builds with CMake on Linux and on Windows (MinGW).
     Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models), tinygltf (glTF models
     and animations, see `docs/adding-3d-models-and-animations.md`) and ENet (networking), with their
     licenses. The client also compiles in a Hoosat (HTN) wallet (libsecp256k1, BLAKE3,
-    Argon2 and Monocypher, under `external/`). Keys stay in `terraforge-wallet.json` in the directory
+    Argon2 and Monocypher, under `external/`). Keys stay in `hiili-wallet.json` in the directory
     the game is started from. The server never holds a key: it only links the hashing and address code
     (and libsecp256k1 to check signatures) to check land parcel payments on the chain (see Land parcels).
 
@@ -71,7 +71,7 @@ Builds with CMake on Linux and on Windows (MinGW).
     glslc shaders/shader.frag -o build/shaders/frag.spv
     cmake -S . -B build
     cmake --build build -j 8
-    cd build && ./TerraForge
+    cd build && ./Hiili
     ```
     `tomulo-linux.sh` does the same in one go.
 
@@ -90,31 +90,31 @@ Builds with CMake on Linux and on Windows (MinGW).
     glslc shaders\shader.frag -o build\shaders\frag.spv
     cmake -S . -B build -G "MinGW Makefiles"
     cmake --build build -j 8
-    cd build; .\TerraForge.exe
+    cd build; .\Hiili.exe
     ```
 
-5. Server only (headless machines): `TERRAFORGE_BUILD_CLIENT=OFF` builds just `TerraForgeServer`, which needs
+5. Server only (headless machines): `HIILI_BUILD_CLIENT=OFF` builds just `HiiliServer`, which needs
    only a C/C++ compiler, CMake and GLM (no Vulkan SDK, GLFW or shaders).
     ```
     # Linux (Debian/Ubuntu: sudo apt install cmake g++ libglm-dev)
-    cmake -S . -B build-server -DTERRAFORGE_BUILD_CLIENT=OFF
+    cmake -S . -B build-server -DHIILI_BUILD_CLIENT=OFF
     cmake --build build-server -j 8
-    ./build-server/TerraForgeServer
+    ./build-server/HiiliServer
     ```
     ```
     # Windows (PowerShell, .env.cmake needs MINGW_PATH and GLM_PATH)
-    cmake -S . -B build-server -G "MinGW Makefiles" -DTERRAFORGE_BUILD_CLIENT=OFF
+    cmake -S . -B build-server -G "MinGW Makefiles" -DHIILI_BUILD_CLIENT=OFF
     cmake --build build-server -j 8
-    .\build-server\TerraForgeServer.exe
+    .\build-server\HiiliServer.exe
     ```
-   The normal build (step 3 or 4) builds both `TerraForge` and `TerraForgeServer`.
+   The normal build (step 3 or 4) builds both `Hiili` and `HiiliServer`.
 
 6. Scripts:
-    - `terraforge-server-linux.sh`: builds the server alone (as in step 5) and runs it, with the world and the
+    - `hiili-server-linux.sh`: builds the server alone (as in step 5) and runs it, with the world and the
       accounts kept in `server-data/` (`--data DIR` to choose). Other options go to the server, e.g.
-      `./terraforge-server-linux.sh --port 7800`; `--skip-build` runs the last build. Ctrl+C stops and saves.
+      `./hiili-server-linux.sh --port 7800`; `--skip-build` runs the last build. Ctrl+C stops and saves.
     - `package-windows-client.ps1`: builds the Windows client in `build-dist\` (a game running from `build\` is
-      left alone) and zips it with its shaders, textures and models to `dist\TerraForge-<version>-windows.zip`
+      left alone) and zips it with its shaders, textures and models to `dist\Hiili-<version>-windows.zip`
       to give to players (it needs only a Vulkan capable graphics driver). `-Server host:port` fills in the
       server on the login screen.
 
@@ -122,8 +122,8 @@ Always run the engine from `build/`. Shaders, textures and models are loaded rel
 directory, and the build copies `textures/` and `models/` there. Re-run `cmake` after adding new
 source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation layers.
 
-TerraForge is played on a server (see Multiplayer; `run-multiplayer.ps1` starts a local one and a client). Options:
-`--stats` prints simulation and render rates once per second, e.g. `./TerraForge --stats`.
+Hiili is played on a server (see Multiplayer; `run-multiplayer.ps1` starts a local one and a client). Options:
+`--stats` prints simulation and render rates once per second, e.g. `./Hiili --stats`.
 
 # Controls
 
@@ -145,7 +145,7 @@ when you dig, chop or put something down) and Ctrl + mouse wheel zooms the third
 
 ## Recording video
 
-Esc, RECORD VIDEO records what the game shows to `recordings/TerraForge-<date>_<time>.mp4` (in the working
+Esc, RECORD VIDEO records what the game shows to `recordings/Hiili-<date>_<time>.mp4` (in the working
 directory, so `build/recordings/`): H.264 at 60 frames per second, at the window's size (times the render scale).
 Esc, STOP RECORDING ends it; quitting the game ends it too, and the file is finished before the game closes. The
 window title shows `REC` and the time while it records. The recording pauses while the menu is open, so the menu is
@@ -193,7 +193,7 @@ at the same time.
 | Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead; with the shovel or pickaxe, holding it still puts material down again and again |
 
 Pieces go on the ground or on top of other objects, or next to a side you point at, on a 0.25 m
-grid, rotated in 15 degree steps (as in `docs/TERRAFORGE_DESIGN.md`). A wall is one storey, 3.25 m tall
+grid, rotated in 15 degree steps (as in `docs/HIILI_DESIGN.md`). A wall is one storey, 3.25 m tall
 (1 x 3.25 x 0.16 m; a jump does not reach the ceiling), and a door has the very same outer size: a frame
 with posts and a header around a 0.76 x 2.5 m opening and a hinged leaf in it. So a row of walls and
 doors has a flat top and a plank ceiling between the walls is flush with it; a wall of the next storey
@@ -488,22 +488,22 @@ input latency.
 
 # Multiplayer
 
-`TerraForgeServer` is a headless, authoritative server (Linux and Windows, no Vulkan). It runs the same
+`HiiliServer` is a headless, authoritative server (Linux and Windows, no Vulkan). It runs the same
 world simulation as the client, applies each player's input, sends snapshots and keeps (and saves)
 the objects players build. Each connected client gets a player: a blocky body in one of four colors
 that turns to where its player looks (the nose shows the direction).
 
 Linux, from `build/` (three terminals):
 ```
-./TerraForgeServer --bind 127.0.0.1
-./TerraForge --connect 127.0.0.1 --name alice
-./TerraForge --connect 127.0.0.1 --name bob
+./HiiliServer --bind 127.0.0.1
+./Hiili --connect 127.0.0.1 --name alice
+./Hiili --connect 127.0.0.1 --name bob
 ```
 Windows (PowerShell, from `build\`):
 ```
-Start-Process .\TerraForgeServer.exe -ArgumentList '--bind','127.0.0.1'
-Start-Process .\TerraForge.exe -ArgumentList '--connect','127.0.0.1:7777','--name','alice'
-Start-Process .\TerraForge.exe -ArgumentList '--connect','127.0.0.1:7777','--name','bob'
+Start-Process .\HiiliServer.exe -ArgumentList '--bind','127.0.0.1'
+Start-Process .\Hiili.exe -ArgumentList '--connect','127.0.0.1:7777','--name','alice'
+Start-Process .\Hiili.exe -ArgumentList '--connect','127.0.0.1:7777','--name','bob'
 ```
 Without `--connect` the client opens the login screen.
 
@@ -511,9 +511,10 @@ Accounts: a player is a name and a password. The game starts with a login screen
 between them) and type the server (`127.0.0.1` for a server on this computer, `host:port` otherwise), your
 name and your password (shown as stars). Click the "new account" switch to create the account (the button then
 says REGISTER), and click LOG IN or press Enter. A wrong login shows why under the buttons (wrong password, no
-such account, ...). The server and your name are remembered in
-`terraforge-login.txt` next to the game (never the password). The login screen is skipped with `--connect HOST --name NAME --password PASSWORD` (the password can also come from
-the environment variable `TERRAFORGE_PASSWORD`; add `--register` to create the account). The server keeps the accounts in `accounts.txt` (`--accounts
+such account, ...). After the login a loading screen shows HIILI and a bar for how much of the ground around
+you is ready (at most 45 seconds; the rest streams in while you play). The server and your name are remembered in
+`hiili-login.txt` next to the game (never the password). The login screen is skipped with `--connect HOST --name NAME --password PASSWORD` (the password can also come from
+the environment variable `HIILI_PASSWORD`; add `--register` to create the account). The server keeps the accounts in `accounts.txt` (`--accounts
 PATH`): only a random salt and a SHA-256 hash that was run 20000 times, never the password, so deleting a
 line frees the name. Names are not case sensitive, a password has 4-64 characters, an account can only play
 once at a time, and three wrong passwords in a row make the account wait (1 to 60 seconds). The server
@@ -568,7 +569,7 @@ a warning when the server starts.
 
 How it works:
 - `src/Scene`, `src/Simulation`, `src/Game` (world content, player rules, building) and `src/Net` (protocol
-  and client connection) build the `TerraForgeShared` library without Vulkan or GLFW; `src/Server` is the
+  and client connection) build the `HiiliShared` library without Vulkan or GLFW; `src/Server` is the
   server program on top of it.
 - Clients send their input (W/A/S/D as bits plus the camera yaw) every tick on an unreliable channel,
   numbered, and each packet repeats the last 8 inputs so a lost packet costs nothing. The server

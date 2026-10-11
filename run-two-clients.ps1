@@ -27,11 +27,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $buildDir = Join-Path $root 'build'
-$clientExe = Join-Path $buildDir 'TerraForge.exe'
-$serverExe = Join-Path $buildDir 'TerraForgeServer.exe'
+$clientExe = Join-Path $buildDir 'Hiili.exe'
+$serverExe = Join-Path $buildDir 'HiiliServer.exe'
 
 # A running client or server locks its .exe (and a server on the same port would clash).
-$running = Get-Process -Name 'TerraForge', 'TerraForgeServer' -ErrorAction SilentlyContinue |
+$running = Get-Process -Name 'Hiili', 'HiiliServer' -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith($buildDir, [StringComparison]::OrdinalIgnoreCase) }
 foreach ($p in $running) {
     Write-Host "Stopping running $($p.ProcessName) (pid $($p.Id))" -ForegroundColor Yellow
@@ -52,7 +52,7 @@ Write-Host "== Starting server on 127.0.0.1:$Port" -ForegroundColor Cyan
 $server = Start-Process -FilePath $serverExe -WorkingDirectory $buildDir -PassThru `
     -ArgumentList (@('--bind', '127.0.0.1', '--port', "$Port") + $ServerArgs)
 Start-Sleep -Milliseconds 1000
-if ($server.HasExited) { throw "TerraForgeServer exited right away (exit code $($server.ExitCode))" }
+if ($server.HasExited) { throw "HiiliServer exited right away (exit code $($server.ExitCode))" }
 
 $clients = @()
 foreach ($name in @($NameA, $NameB)) {
@@ -66,4 +66,4 @@ foreach ($name in @($NameA, $NameB)) {
 
 Write-Host ''
 Write-Host "Server pid $($server.Id); clients $($clients.Id -join ', ')" -ForegroundColor Green
-Write-Host 'Close the windows to stop, or run: Stop-Process -Name TerraForge,TerraForgeServer' -ForegroundColor Green
+Write-Host 'Close the windows to stop, or run: Stop-Process -Name Hiili,HiiliServer' -ForegroundColor Green

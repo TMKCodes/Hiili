@@ -69,7 +69,7 @@ namespace Tomulo {
                 error = "bad address";
                 return false;
             }
-            HINTERNET session = WinHttpOpen(L"TerraForge", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET session = WinHttpOpen(L"Hiili", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (session == nullptr) {
                 error = "no answer";
                 return false;

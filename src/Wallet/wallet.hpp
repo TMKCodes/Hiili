@@ -7,11 +7,11 @@
 
 namespace Tomulo {
 
-// The player's own Hoosat wallet. Keys stay in this process, in terraforge-wallet.json.
+// The player's own Hoosat wallet. Keys stay in this process, in hiili-wallet.json.
 // The game never holds the coins and never sends the phrase or the password anywhere.
 class HtnWallet {
     public:
-        static constexpr const char* fileName = "terraforge-wallet.json";
+        static constexpr const char* fileName = "hiili-wallet.json";
 
         HtnWallet();
         ~HtnWallet();

@@ -3,7 +3,7 @@ message(STATUS "Local .env.cmake: ${LOCAL_ENV}")
 
 cmake_minimum_required(VERSION 3.11.0)
 
-set(NAME TerraForge)
+set(NAME Hiili)
 
 message(STATUS "using ${CMAKE_GENERATOR}")
 if (CMAKE_GENERATOR STREQUAL "MinGW Makefiles")
@@ -22,12 +22,12 @@ if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# OFF builds only the headless TerraForgeServer (plus the shared code and ENet), so a server machine
-# needs neither the Vulkan SDK nor GLFW: cmake -S . -B build-server -DTERRAFORGE_BUILD_CLIENT=OFF
-option(TERRAFORGE_BUILD_CLIENT "Build the Vulkan client (needs the Vulkan SDK and GLFW)" ON)
-message(STATUS "Build client: ${TERRAFORGE_BUILD_CLIENT}")
+# OFF builds only the headless HiiliServer (plus the shared code and ENet), so a server machine
+# needs neither the Vulkan SDK nor GLFW: cmake -S . -B build-server -DHIILI_BUILD_CLIENT=OFF
+option(HIILI_BUILD_CLIENT "Build the Vulkan client (needs the Vulkan SDK and GLFW)" ON)
+message(STATUS "Build client: ${HIILI_BUILD_CLIENT}")
 
-if (TERRAFORGE_BUILD_CLIENT)
+if (HIILI_BUILD_CLIENT)
   # 1. Set VULKAN_SDK_PATH in .env.cmake to target specific vulkan version
   if (DEFINED VULKAN_SDK_PATH)
     set(Vulkan_INCLUDE_DIRS "${VULKAN_SDK_PATH}/Include") # 1.1 Make sure this include path is correct
@@ -99,16 +99,16 @@ file(GLOB_RECURSE SHARED_SOURCES
   ${PROJECT_SOURCE_DIR}/src/Game/*.cpp
   ${PROJECT_SOURCE_DIR}/src/Terrain/*.cpp
   ${PROJECT_SOURCE_DIR}/src/Net/*.cpp)
-add_library(TerraForgeShared STATIC ${SHARED_SOURCES})
-target_compile_features(TerraForgeShared PUBLIC cxx_std_17)
-target_include_directories(TerraForgeShared PUBLIC ${PROJECT_SOURCE_DIR}/src)
+add_library(HiiliShared STATIC ${SHARED_SOURCES})
+target_compile_features(HiiliShared PUBLIC cxx_std_17)
+target_include_directories(HiiliShared PUBLIC ${PROJECT_SOURCE_DIR}/src)
 if (DEFINED GLM_PATH)
-  target_include_directories(TerraForgeShared PUBLIC ${GLM_PATH})
+  target_include_directories(HiiliShared PUBLIC ${GLM_PATH})
 endif()
-target_link_libraries(TerraForgeShared PUBLIC enet)
+target_link_libraries(HiiliShared PUBLIC enet)
 if (WIN32)
   # Net/http.cpp
-  target_link_libraries(TerraForgeShared PUBLIC winhttp)
+  target_link_libraries(HiiliShared PUBLIC winhttp)
 endif()
 
 # Hoosat code: the client's wallet signs with it; the server only checks parcel payments with it (hashes, addresses,
@@ -149,23 +149,23 @@ target_compile_definitions(htn_vendor PUBLIC ARGON2_NO_THREADS)
 
 # Headless server (with the few wallet files that check parcel payments, see Server/parcelledger.hpp).
 file(GLOB SERVER_SOURCES ${PROJECT_SOURCE_DIR}/src/Server/*.cpp)
-add_executable(TerraForgeServer ${SERVER_SOURCES}
+add_executable(HiiliServer ${SERVER_SOURCES}
   ${PROJECT_SOURCE_DIR}/src/Wallet/hash.cpp
   ${PROJECT_SOURCE_DIR}/src/Wallet/coding.cpp
   ${PROJECT_SOURCE_DIR}/src/Wallet/parcelpay.cpp)
-target_include_directories(TerraForgeServer PRIVATE
+target_include_directories(HiiliServer PRIVATE
   ${PROJECT_SOURCE_DIR}/external/blake3
   ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
-target_link_libraries(TerraForgeServer TerraForgeShared htn_vendor secp256k1)
+target_link_libraries(HiiliServer HiiliShared htn_vendor secp256k1)
 if (WIN32)
-  target_link_libraries(TerraForgeServer bcrypt winhttp)
+  target_link_libraries(HiiliServer bcrypt winhttp)
 else()
   set(THREADS_PREFER_PTHREAD_FLAG ON)
   find_package(Threads REQUIRED)
-  target_link_libraries(TerraForgeServer Threads::Threads)
+  target_link_libraries(HiiliServer Threads::Threads)
 endif()
 
-if (TERRAFORGE_BUILD_CLIENT)
+if (HIILI_BUILD_CLIENT)
   # Client: everything else under src/ except the server.
   file(GLOB_RECURSE SOURCES ${PROJECT_SOURCE_DIR}/src/*.cpp)
   list(FILTER SOURCES EXCLUDE REGEX "/src/(Scene|Simulation|Game|Terrain|Net|Server)/")
@@ -173,7 +173,7 @@ if (TERRAFORGE_BUILD_CLIENT)
   add_executable(${PROJECT_NAME} ${SOURCES})
 
   target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
-  target_link_libraries(${PROJECT_NAME} TerraForgeShared)
+  target_link_libraries(${PROJECT_NAME} HiiliShared)
 
   # Copy texture and model assets next to the executable so it can be run from the build directory.
   # Only asset files are copied. Re-run cmake after adding new asset files.

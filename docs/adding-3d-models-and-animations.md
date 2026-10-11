@@ -1,6 +1,6 @@
 # Adding 3D models and animations
 
-Until now, everything you see in TerraForge was either a hand-coded shape in
+Until now, everything you see in Hiili was either a hand-coded shape in
 `src/Renderer/primitives.cpp` (a box, a tool, a torch...), or a creature built from a C++ table of boxes
 with hand-written trig driving them (`src/Client/chickenview.cpp`'s `ChickenParts`/`CowParts`/etc.,
 `Application::updateRigs` for a player's body). The textures those shapes wear are made by the scripts in
@@ -21,7 +21,7 @@ handful of boxes), or once you want it to *bend* somewhere instead of just havin
 
 ## Two kinds of animation
 
-TerraForge's "animation" has always meant several rigid GameObjects (a head, a torso, an arm...) with
+Hiili's "animation" has always meant several rigid GameObjects (a head, a torso, an arm...) with
 their own `Transform`s, repositioned every frame by code. `Tomulo::Rig` (`src/Client/rig.hpp`) generalizes
 exactly that, driven by a file instead of hand-written trig, and adds one more thing hand-written trig
 never gave this engine: a single mesh that actually bends.

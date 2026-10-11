@@ -82,6 +82,9 @@ namespace Tomulo {
             // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,
             // log in or register. Sets net on success (quitRequested if the window was closed instead).
             void runLogin();
+            // The loading screen after the login (also src/applicationlogin.cpp): the name of the game while the
+            // ground around us is meshed, before the first frame of the game.
+            void loadGround();
             // Connects as an account; false and an error text if the server says no.
             bool connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, std::string& error);
             bool quitRequested = false;
@@ -417,7 +420,7 @@ namespace Tomulo {
             void handleMenuKeys();
             void updateMenu();
             // Graphics (menu page 9) and display (page 10) options. Click a setting to cycle it; every
-            // click re-saves terraforge-options.txt.
+            // click re-saves hiili-options.txt.
             void updateOptionsMenu();
             // Applied as soon as the objects they need exist: loadOptions (called right after the renderer
             // is constructed) sets everything renderer-owned directly, but the terrain view doesn't exist

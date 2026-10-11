@@ -47,7 +47,7 @@ namespace Tomulo {
             int wood = -1;
         };
 
-        // Building parts snap to a 0.25 m grid and rotate in 15 degree steps (docs/TERRAFORGE_DESIGN.md).
+        // Building parts snap to a 0.25 m grid and rotate in 15 degree steps (docs/HIILI_DESIGN.md).
         constexpr float GridSize = 0.25f;
         // One storey: how tall a wall and a door are (meters).
         constexpr float StoreyHeight = 3.25f;

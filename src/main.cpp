@@ -1,13 +1,15 @@
 #include <iostream>
 #include <stdexcept>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
 #include <string>
 
 #include "application.hpp"
 
 // Options: --stats (print rates once per second),
-//          --connect HOST[:PORT] (join a TerraForgeServer, default port 7777), --name NAME,
-//          --password PASSWORD (else TERRAFORGE_PASSWORD, else the login screen asks), --register (create the account if
+//          --connect HOST[:PORT] (join a HiiliServer, default port 7777), --name NAME,
+//          --password PASSWORD (else HIILI_PASSWORD, else the login screen asks), --register (create the account if
 //          the server has none for the name), --time HOUR (a fixed hour of the day),
 //          --demo-input (player walks in a circle by itself, for tests), --sim-latency MS, --sim-jitter MS,
 //          --sim-loss PERCENT (simulate a slower network on this client's connection).
@@ -51,7 +53,7 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
     }
     // The password from the environment if not given (else the login screen asks for it).
     if (config.password.empty()) {
-        if (const char* fromEnvironment = std::getenv("TERRAFORGE_PASSWORD")) {
+        if (const char* fromEnvironment = std::getenv("HIILI_PASSWORD")) {
             config.password = fromEnvironment;
         }
     }
@@ -65,8 +67,26 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
     return config;
 }
 
+// The game was called TerraForge up to 0.28.0: its files next to the game (the wallet, the login, the options and the
+// inventory layouts) take the new name, so nobody loses their wallet or settings. Never over a newer file.
+static void renameOldFiles() {
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(".", error)) {
+        const std::string name = entry.path().filename().string();
+        if (name.rfind("terraforge-", 0) != 0) {
+            continue;
+        }
+        const std::filesystem::path renamed = "hiili-" + name.substr(std::strlen("terraforge-"));
+        std::error_code renameError;
+        if (!std::filesystem::exists(renamed, renameError)) {
+            std::filesystem::rename(entry.path(), renamed, renameError);
+        }
+    }
+}
+
 int main(int argc, char* argv[]) {
     try {
+        renameOldFiles();
         Tomulo::Application app(parseArguments(argc, argv));
         app.run();
     } catch (const std::exception& e) {

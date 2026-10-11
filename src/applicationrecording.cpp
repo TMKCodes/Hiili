@@ -12,15 +12,15 @@ namespace Tomulo {
     namespace {
         const char* RecordingsFolder = "recordings";
 
-        // recordings/TerraForge-2026-10-10_18-30-05.mp4: sorts by when it was made, and never overwrites an earlier one.
+        // recordings/Hiili-2026-10-10_18-30-05.mp4: sorts by when it was made, and never overwrites an earlier one.
         std::string newRecordingPath() {
             const std::time_t now = std::time(nullptr);
             char stamp[32] = {};
             std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
-            std::string path = std::string(RecordingsFolder) + "/TerraForge-" + stamp;
+            std::string path = std::string(RecordingsFolder) + "/Hiili-" + stamp;
             std::error_code error;
             for (int n = 2; std::filesystem::exists(path + ".mp4", error); n++) {
-                path = std::string(RecordingsFolder) + "/TerraForge-" + stamp + "-" + std::to_string(n);
+                path = std::string(RecordingsFolder) + "/Hiili-" + stamp + "-" + std::to_string(n);
             }
             return path + ".mp4";
         }

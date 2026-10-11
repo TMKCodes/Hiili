@@ -9,5 +9,5 @@ mv shaders/frag.spv build/shaders/frag.spv
 mv shaders/shadow.vert.spv build/shaders/shadow.vert.spv
 cd build
 cmake -S ../ -B .
-make && ./TerraForge
+make && ./Hiili
 cd ..

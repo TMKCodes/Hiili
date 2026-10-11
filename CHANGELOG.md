@@ -4,6 +4,10 @@
 
 Network protocol 87: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, birds fly, and a character's look carries its body).
 
+### Hiili
+- The game is now called Hiili (it was TerraForge): the window, the login screen, `Hiili.exe` and `HiiliServer.exe`, the scripts (`hiili-linux.sh`, `hiili-server-linux.sh`), the CMake option `HIILI_BUILD_CLIENT` and the environment variables `HIILI_PASSWORD`, `HIILI_HTN_API` and `HIILI_DATA`. The files next to the game have the new name too (`hiili-wallet.json`, `hiili-login.txt`, `hiili-options.txt`, `hiili-inventory-*.txt`): the old `terraforge-` ones are renamed when the game starts, so wallets and settings carry over.
+- A loading screen after the login: HIILI, and a bar for how much of the ground around you is ready, instead of the login screen standing still.
+
 ### Caves and monsters
 - Caves: winding tunnels and large caverns under the ground, cut in stone only (so they do not cave in), with a few mouths that open to the surface. `/regen [radius]` (admin) puts the ground around you back to generated terrain.
 - The first chimera (network protocol 83): a lion's body, a goat's head on its back, a snake's tail and small wings. It spawns wherever there is no light (under a roof, in caves and dungeons), at any hour, and hunts players.

@@ -67,7 +67,7 @@ struct Site {
 
 std::vector<Site> sites() {
     std::vector<Site> list;
-    const char* env = std::getenv("TERRAFORGE_HTN_API");
+    const char* env = std::getenv("HIILI_HTN_API");
     if (env != nullptr && env[0] != '\0') {
         std::string base = env;
         while (!base.empty() && base.back() == '/') base.pop_back();
@@ -98,7 +98,7 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
         error = "the Hoosat network did not answer";
         return false;
     }
-    HINTERNET session = WinHttpOpen(L"TerraForge", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET session = WinHttpOpen(L"Hiili", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (session == nullptr) {
         error = "the Hoosat network did not answer";
         return false;

@@ -59,6 +59,7 @@ void parcelTransactionId(const Net::ParcelTx& tx, uint8_t out[32]) {
 }
 
 void parcelLinkDigest(const uint8_t challenge[32], const std::string& playerName, const std::string& address, uint8_t out[32]) {
+    // Kept from when the game was called TerraForge: the server checks links signed with it.
     static const char domain[] = "TerraForge parcel wallet link v1";
     std::vector<uint8_t> message(domain, domain + sizeof(domain));
     message.insert(message.end(), challenge, challenge + 32);
