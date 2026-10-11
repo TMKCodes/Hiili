@@ -21,6 +21,7 @@
 #include "Game/chickens.hpp"
 #include "accounts.hpp"
 #include "parcelledger.hpp"
+#include "workers.hpp"
 #include "Net/protocol.hpp"
 #include "Net/parcelprotocol.hpp"
 #include "Terrain/terrain.hpp"
@@ -44,6 +45,8 @@ namespace Tomulo {
         // Stop after this many seconds, 0 = run until Ctrl+C.
         double duration = 0.0;
         bool printStats = false;
+        // Threads that move the players besides the tick's own (--threads), -1: all the machine's other threads.
+        int threads = -1;
         // World file with the objects players placed: loaded at start, saved after changes (at most
         // every SaveIntervalSeconds) and at shutdown. "none" = keep the world in memory only.
         std::string worldPath = "world.txt";
@@ -87,6 +90,13 @@ namespace Tomulo {
             static constexpr size_t MaxQueuedInputs = 30;
 
             std::thread saveThread;
+            // The players' movement, spread over these threads each tick (step).
+            std::unique_ptr<Workers> movers;
+            // The boxes players collide with (World::collectColliders), made again only when the placed objects change
+            // (PlacedObjects::getRevision): going through every object each tick was a good part of a busy tick.
+            std::vector<Tomulo::World::Box> colliderCache;
+            uint64_t colliderRevision = ~0ull;
+            const std::vector<Tomulo::World::Box>& currentColliders();
             std::atomic<bool> saveRunning{false};
 
             // Networking (ENet) runs on its own thread so a tick of game logic is never held up waiting on

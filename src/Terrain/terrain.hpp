@@ -1,10 +1,13 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -752,6 +755,12 @@ namespace Tomulo {
                 // the thread that uses the field. A tile nobody prepared is made when it is first read, as always, so
                 // the answers are the same either way.
                 void startPreparing(int threads);
+                // Between these two, the reads that player movement makes (sample, get, columnAt, groundHeight,
+                // drawnGround, isLakeColumn, waterDepth, waterLevelAt, waterTopAt, treeBlocked and what Trees and Clutter
+                // read) may run on several threads at once, and nothing may change the field. Outside them the field
+                // belongs to one thread, as always. (The caches those reads fill are shared, or per thread: see Local.)
+                void beginParallel();
+                void endParallel();
                 void prepareTiles(float x, float z, float radius);
                 size_t takePreparedTiles();
                 // How many tiles to keep (32 KB each), 4096 by default: a server with players spread out needs a few
@@ -854,24 +863,37 @@ namespace Tomulo {
                 uint32_t seed = DefaultSeed;
                 struct Chunk;
                 struct Tile;
-                // Dungeons of the 256 m cells (null where a cell has none), made when first needed.
+                // Dungeons of the 256 m cells (null where a cell has none), made when first needed (nearestDungeon and the
+                // like; the tiles are made with the dungeons of the thread making them, Local::dungeons).
                 mutable std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
                 // Voxels of the chunks that were edited; the others are null and read as generated.
                 std::unordered_map<int, std::unique_ptr<Chunk>> chunks;
-                mutable int lastChunkId = -1;
-                mutable const Chunk* lastChunk = nullptr;
                 // Generated surface of every 32 x 32 columns, made when first needed and dropped
-                // again (oldest first) when too many pile up: it is cheap to make again.
+                // again (oldest first) when too many pile up: it is cheap to make again. Shared by the threads
+                // (tileMutex); dropped only outside beginParallel/endParallel.
                 mutable std::unordered_map<int, std::unique_ptr<Tile>> tiles;
+                mutable std::shared_mutex tileMutex;
                 size_t maxTiles = 4096;
                 // The threads making tiles ahead (startPreparing), null when there are none.
                 struct Preparer;
                 std::unique_ptr<Preparer> preparer;
                 int preparerThreads = 0;
                 mutable uint64_t tileClock = 0;
-                mutable const Tile* lastTile = nullptr;
-                mutable int lastTileX = -1;
-                mutable int lastTileZ = -1;
+                uint64_t parallelStamp = 0;
+                // Marks a tile as just read (Tile::used).
+                void touch(const Tile& tile) const;
+                // This field, among all of them (a new seed makes it a new one): what a thread's Local belongs to.
+                uint64_t id = 0;
+                // Count up when tiles are dropped or chunks added, so no thread goes on with a pointer it kept.
+                mutable uint64_t tileEpoch = 0;
+                uint64_t chunkEpoch = 0;
+                bool parallel = false;
+                // What each thread remembers of its last reads: the tile and chunk it read last, a few bricks of
+                // generated voxels, and the dungeons of the tiles it made. One per thread (thread local storage), for
+                // the field that thread used last.
+                struct Local;
+                Local& local() const;
+                static Local* currentLocal();
                 std::unordered_set<uint32_t> markedSet;
                 std::unordered_map<uint64_t, double> felledTrees;
                 std::unordered_map<uint64_t, std::vector<uint64_t>> felledCells;
@@ -898,7 +920,7 @@ namespace Tomulo {
                 // same few voxels around each of them every tick, and nearly all of them are still as generated. Holds
                 // nothing but the generator's output (it depends on the seed alone), so it never goes stale; edits are in
                 // the chunks. A set-associative table (BrickWays bricks per set, the least recently used one replaced),
-                // allocated on first use: a lookup is a few compares, not a hash map's.
+                // shared by the threads with a lock per set; each thread copies the bricks it reads into its Local.
                 static constexpr int BrickVoxels = 4;
                 static constexpr size_t BrickWays = 4;
                 struct Brick {
@@ -908,9 +930,8 @@ namespace Tomulo {
                 };
                 size_t brickSets = size_t(1) << 15;
                 mutable std::vector<Brick> bricks;
-                mutable const Brick* lastBrick = nullptr;
-                mutable uint64_t lastBrickKey = ~0ull;
-                mutable uint64_t brickClock = 0;
+                mutable std::unique_ptr<std::atomic<uint8_t>[]> brickLocks;
+                void allocateBricks() const;
                 // Voxel by grid coordinates / index, which must be inside the grid.
                 Voxel read(int x, int y, int z) const;
                 Voxel readIndex(VoxelIndex index) const;
@@ -928,15 +949,22 @@ namespace Tomulo {
                 // Columns whose ground was changed (the ground water may fill them).
                 std::unordered_set<uint32_t> dugColumns;
                 // The ground on the fine grid (latticeGround), and the lowest generated ground within GroundWaterReach of a column (mm).
+                // (cacheMutex: they are not on the movement's path, but a lock costs little.)
                 mutable std::unordered_map<uint64_t, float> groundCache;
                 mutable std::unordered_map<uint32_t, int32_t> lakeNearCache;
+                mutable std::mutex cacheMutex;
                 struct Growth {
                     int32_t xMm = 0;
                     int32_t zMm = 0;
                     float ground = 0.0f;
                 };
-                // recalledGrowth, by column.
-                mutable std::unordered_map<uint32_t, Growth> growthCache;
+                // recalledGrowth, by column, in shards of their own lock each (column % GrowthShards).
+                static constexpr size_t GrowthShards = 64;
+                struct GrowthShard {
+                    std::mutex mutex;
+                    std::unordered_map<uint32_t, Growth> columns;
+                };
+                mutable std::array<GrowthShard, GrowthShards> growthShards;
                 void setDepth(uint32_t column, int depth, Edit* edit);
                 // The top of the solid voxels of a column (columnSupport), with that voxel and its height (-1: none).
                 float supportAt(int x, int z, int& top, Voxel& voxel) const;

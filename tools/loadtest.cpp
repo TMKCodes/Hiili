@@ -9,7 +9,8 @@
 // Options: --host HOST (default 127.0.0.1), --port N (default 7777), --bots N (default 100),
 //          --join-rate N (logins per second, default 20), --duration SECONDS (0 = until Ctrl+C),
 //          --name PREFIX (bot names PREFIX1, PREFIX2..., default lt), --password TEXT (registers the accounts if
-//          the server keeps accounts), --latency MS and --loss PERCENT (simulated on every bot).
+//          the server keeps accounts), --latency MS and --loss PERCENT (simulated on every bot), --threads N (that
+//          many threads play the bots, each a share of them; default about half the machine's, at most 8).
 // Run it on another machine than the server for real numbers: here the bots and the server share the CPU.
 #include "Net/netclient.hpp"
 #include "Game/appearance.hpp"
@@ -48,6 +49,7 @@ struct Options {
     std::string password = "loadtest";
     double latencyMs = 0.0;
     double lossPercent = 0.0;
+    int threads = 0;
 };
 
 // Logins run on this many threads: each waits for its Welcome (a tick or two), so one alone could not keep up.
@@ -66,8 +68,12 @@ struct Bot {
     float yaw = 0.0f;
     uint8_t buttons = 0;
     double nextTurn = 0.0;
-    // Snapshots taken in the current stats window, and whether it played for the whole window.
-    uint32_t snapshots = 0;
+    // Written by the thread that plays the bot, read for the stats once a second: snapshots taken since, the
+    // round trip time, and how many others are in its snapshots.
+    std::atomic<uint32_t> snapshots{0};
+    std::atomic<uint32_t> rtt{0};
+    std::atomic<uint32_t> inView{0};
+    // (Stats only.) Played for the whole of the last stats window.
     bool wholeWindow = false;
 };
 
@@ -104,8 +110,11 @@ Options parseArguments(int argc, char* argv[]) {
             options.latencyMs = std::stod(argv[++i]);
         } else if (arg == "--loss" && hasValue) {
             options.lossPercent = std::stod(argv[++i]);
+        } else if (arg == "--threads" && hasValue) {
+            options.threads = std::stoi(argv[++i]);
+            if (options.threads < 1 || options.threads > 64) throw std::invalid_argument("--threads must be 1-64");
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --host HOST, --port N, --bots N, --join-rate N, --duration SECONDS, --name PREFIX, --password TEXT, --latency MS, --loss PERCENT)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --host HOST, --port N, --bots N, --join-rate N, --duration SECONDS, --name PREFIX, --password TEXT, --latency MS, --loss PERCENT, --threads N)");
         }
     }
     return options;
@@ -194,103 +203,128 @@ int main(int argc, char* argv[]) {
         });
     }
 
-    std::mt19937 random(1234);
+    // The players: each thread plays every threads-th bot, 20 times a second like a client.
+    const int threads = options.threads > 0 ? options.threads : std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 8);
     const double tickSeconds = 1.0 / 20.0;
-    auto nextFrame = start;
-    auto last = start;
-    auto statsStart = start;
-    double busySeconds = 0.0;
+    std::mutex problemsMutex;
     std::map<std::string, int> problems;
-    while (!stopRequested) {
-        nextFrame += std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(tickSeconds));
-        std::this_thread::sleep_until(nextFrame);
-        const auto woke = Clock::now();
-        const double time = std::chrono::duration<double>(woke - start).count();
-        const double frame = std::chrono::duration<double>(woke - last).count();
-        last = woke;
-        if (woke - nextFrame > std::chrono::seconds(1)) {
-            // Far behind (this machine is the bottleneck): don't try to make up the lost frames.
-            nextFrame = woke;
-        }
+    // Microseconds each thread spent working (not sleeping) since the last stats line.
+    std::vector<std::atomic<uint64_t>> busy(static_cast<size_t>(threads));
+    std::vector<std::thread> players;
+    for (int t = 0; t < threads; t++) {
+        players.emplace_back([&, t]() {
+            std::mt19937 random(1234 + t);
+            auto nextFrame = start;
+            auto last = start;
+            uint64_t frames = 0;
+            while (!stopRequested) {
+                nextFrame += std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(tickSeconds));
+                std::this_thread::sleep_until(nextFrame);
+                const auto woke = Clock::now();
+                const double time = std::chrono::duration<double>(woke - start).count();
+                const double frame = std::chrono::duration<double>(woke - last).count();
+                last = woke;
+                if (woke - nextFrame > std::chrono::seconds(1)) {
+                    // Far behind (this machine is the bottleneck): don't try to make up the lost frames.
+                    nextFrame = woke;
+                }
+                const bool countView = ++frames % 20 == 0;
+                for (size_t index = static_cast<size_t>(t); index < bots.size(); index += static_cast<size_t>(threads)) {
+                    Bot& bot = *bots[index];
+                    if (bot.state != State::Playing) {
+                        continue;
+                    }
+                    Tomulo::NetClient& net = *bot.net;
+                    net.advanceClock(frame);
+                    net.service();
+                    if (!net.isConnected()) {
+                        bot.state = State::Dropped;
+                        std::lock_guard<std::mutex> lock(problemsMutex);
+                        problems["dropped: " + net.getDisconnectReason()]++;
+                        continue;
+                    }
+                    net.takeWorldEvents();
+                    uint32_t ack;
+                    Tomulo::Transform transform;
+                    float verticalSpeed;
+                    glm::vec3 push;
+                    net.takeOwnState(ack, transform, verticalSpeed, push);
+                    bot.snapshots += net.takeSnapshotCount();
+                    bot.rtt = net.getRoundTripMs();
+                    if (countView) {
+                        uint32_t seen = 0;
+                        for (const auto& entity : net.getEntities()) {
+                            seen += entity.second.inRange && entity.first != net.getPlayerId() ? 1 : 0;
+                        }
+                        bot.inView = seen;
+                    }
+                    steer(bot, time, random);
+                    Tomulo::PlayerInput input;
+                    input.buttons = bot.buttons;
+                    input.yaw = bot.yaw;
+                    net.sendInput(input);
+                }
+                busy[static_cast<size_t>(t)] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(Clock::now() - woke).count());
+            }
+        });
+    }
 
+    auto statsStart = start;
+    while (!stopRequested) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        const auto now = Clock::now();
+        const double time = std::chrono::duration<double>(now - start).count();
+        const double statsSeconds = std::chrono::duration<double>(now - statsStart).count();
+        statsStart = now;
+        int counts[5] = {};
+        std::vector<uint32_t> rtts;
+        std::vector<uint32_t> rates;
+        // Other players in the bots' snapshots (near them, Net::SnapshotRange).
+        uint64_t inView = 0;
+        uint32_t mostInView = 0;
         for (auto& entry : bots) {
             Bot& bot = *entry;
-            if (bot.state != State::Playing) {
-                continue;
+            State state = bot.state;
+            counts[static_cast<int>(state)]++;
+            if (state == State::Failed && !bot.error.empty()) {
+                std::lock_guard<std::mutex> lock(problemsMutex);
+                problems["failed: " + bot.error]++;
+                bot.error.clear();
             }
-            Tomulo::NetClient& net = *bot.net;
-            net.advanceClock(frame);
-            net.service();
-            if (!net.isConnected()) {
-                bot.state = State::Dropped;
-                problems["dropped: " + net.getDisconnectReason()]++;
-                continue;
+            const uint32_t snapshots = bot.snapshots.exchange(0);
+            if (state == State::Playing) {
+                rtts.push_back(bot.rtt);
+                inView += bot.inView;
+                mostInView = std::max(mostInView, bot.inView.load());
+                if (bot.wholeWindow) {
+                    rates.push_back(static_cast<uint32_t>(snapshots / statsSeconds + 0.5));
+                }
+                bot.wholeWindow = true;
             }
-            net.takeWorldEvents();
-            uint32_t ack;
-            Tomulo::Transform transform;
-            float verticalSpeed;
-            glm::vec3 push;
-            net.takeOwnState(ack, transform, verticalSpeed, push);
-            bot.snapshots += net.takeSnapshotCount();
-            steer(bot, time, random);
-            Tomulo::PlayerInput input;
-            input.buttons = bot.buttons;
-            input.yaw = bot.yaw;
-            net.sendInput(input);
         }
-        busySeconds += std::chrono::duration<double>(Clock::now() - woke).count();
-
-        const double statsSeconds = std::chrono::duration<double>(woke - statsStart).count();
-        if (statsSeconds >= 1.0) {
-            int counts[5] = {};
-            std::vector<uint32_t> rtts;
-            std::vector<uint32_t> rates;
-            // Other players in the bots' snapshots (near them, Net::SnapshotRange).
-            uint64_t inView = 0;
-            uint32_t mostInView = 0;
-            for (auto& entry : bots) {
-                Bot& bot = *entry;
-                State state = bot.state;
-                counts[static_cast<int>(state)]++;
-                if (state == State::Failed && !bot.error.empty()) {
-                    problems["failed: " + bot.error]++;
-                    bot.error.clear();
-                }
-                if (state == State::Playing) {
-                    rtts.push_back(bot.net->getRoundTripMs());
-                    uint32_t seen = 0;
-                    for (const auto& entity : bot.net->getEntities()) {
-                        seen += entity.second.inRange && entity.first != bot.net->getPlayerId() ? 1 : 0;
-                    }
-                    inView += seen;
-                    mostInView = std::max(mostInView, seen);
-                    if (bot.wholeWindow) {
-                        rates.push_back(static_cast<uint32_t>(bot.snapshots / statsSeconds + 0.5));
-                    }
-                    bot.wholeWindow = true;
-                }
-                bot.snapshots = 0;
-            }
-            double rttSum = 0.0;
-            for (uint32_t rtt : rtts) rttSum += rtt;
-            const double rttAverage = rtts.empty() ? 0.0 : rttSum / rtts.size();
-            const double rttP99 = percentile(rtts, 0.99);
-            const double rateLow = percentile(rates, 0.01);
-            const double rateMedian = percentile(rates, 0.5);
-            std::cout << std::fixed << std::setprecision(1) << "[loadtest] " << time << " s: playing " << counts[static_cast<int>(State::Playing)]
-                      << ", joining " << counts[static_cast<int>(State::Connecting)] + counts[static_cast<int>(State::Waiting)]
-                      << ", failed " << counts[static_cast<int>(State::Failed)] << ", dropped " << counts[static_cast<int>(State::Dropped)]
-                      << ", rtt avg " << rttAverage << " ms p99 " << rttP99 << " ms"
-                      << ", snapshots/s median " << rateMedian << " low 1% " << rateLow
-                      << ", in view avg " << (rtts.empty() ? 0.0 : static_cast<double>(inView) / rtts.size()) << " max " << mostInView
-                      << ", loadtest busy " << 100.0 * busySeconds / statsSeconds << "%" << std::endl;
+        double busiest = 0.0;
+        for (auto& spent : busy) {
+            busiest = std::max(busiest, static_cast<double>(spent.exchange(0)) * 1e-6 / statsSeconds);
+        }
+        double rttSum = 0.0;
+        for (uint32_t rtt : rtts) rttSum += rtt;
+        const double rttAverage = rtts.empty() ? 0.0 : rttSum / rtts.size();
+        const double rttP99 = percentile(rtts, 0.99);
+        const double rateLow = percentile(rates, 0.01);
+        const double rateMedian = percentile(rates, 0.5);
+        std::cout << std::fixed << std::setprecision(1) << "[loadtest] " << time << " s: playing " << counts[static_cast<int>(State::Playing)]
+                  << ", joining " << counts[static_cast<int>(State::Connecting)] + counts[static_cast<int>(State::Waiting)]
+                  << ", failed " << counts[static_cast<int>(State::Failed)] << ", dropped " << counts[static_cast<int>(State::Dropped)]
+                  << ", rtt avg " << rttAverage << " ms p99 " << rttP99 << " ms"
+                  << ", snapshots/s median " << rateMedian << " low 1% " << rateLow
+                  << ", in view avg " << (rtts.empty() ? 0.0 : static_cast<double>(inView) / rtts.size()) << " max " << mostInView
+                  << ", loadtest busiest thread " << 100.0 * busiest << "% (" << threads << " threads)" << std::endl;
+        {
+            std::lock_guard<std::mutex> lock(problemsMutex);
             for (const auto& problem : problems) {
                 std::cout << "[loadtest]   " << problem.second << " x " << problem.first << std::endl;
             }
             problems.clear();
-            statsStart = woke;
-            busySeconds = 0.0;
         }
         if (options.duration > 0.0 && time >= options.duration) {
             break;
@@ -300,6 +334,9 @@ int main(int argc, char* argv[]) {
     stopRequested = true;
     for (std::thread& connector : connectors) {
         connector.join();
+    }
+    for (std::thread& player : players) {
+        player.join();
     }
     // Leave properly, so the server frees the players now and not after its timeout. Each waits for the
     // server's acknowledgement, so many threads share the waiting.

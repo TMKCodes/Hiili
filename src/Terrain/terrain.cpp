@@ -751,7 +751,8 @@ namespace Tomulo {
             // Lowest and highest surface in the tile (mm), for skipping empty and solid chunks.
             int32_t minSurface = 0;
             int32_t maxSurface = 0;
-            uint64_t used = 0;
+            // When it was last read (Field::touch), for dropping the oldest. Written by every thread that reads it.
+            mutable std::atomic<uint64_t> used{0};
             // The dungeon parts over this tile (mm) and the height range they cover.
             std::vector<Shape> shapes;
             int32_t shapeMinY = 0;
@@ -1130,6 +1131,74 @@ namespace Tomulo {
             material = Air;
         }
 
+        namespace {
+            std::atomic<uint64_t> nextFieldId{1};
+        }
+        struct Field::Local {
+            uint64_t field = 0;
+            uint64_t tileEpoch = ~0ull;
+            uint64_t chunkEpoch = ~0ull;
+            const Tile* tile = nullptr;
+            int tileX = -1;
+            int tileZ = -1;
+            int chunkId = -1;
+            const Chunk* chunk = nullptr;
+            // Bricks copied out of the shared table, by the low bits of their key.
+            static constexpr size_t Slots = 8;
+            std::array<uint64_t, Slots> brickKeys;
+            std::array<std::array<Voxel, BrickVoxels * BrickVoxels * BrickVoxels>, Slots> bricks;
+            std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
+        };
+        Field::Local* Field::currentLocal() {
+#ifdef _WIN32
+            // (TlsGetValue: MinGW's thread_local goes through an emulation that costs some 30 ns a read.)
+            static const DWORD slot = TlsAlloc();
+            if (void* found = TlsGetValue(slot)) {
+                return static_cast<Local*>(found);
+            }
+            thread_local std::unique_ptr<Local> owned;
+            owned = std::make_unique<Local>();
+            TlsSetValue(slot, owned.get());
+            return owned.get();
+#else
+            thread_local Local mine;
+            return &mine;
+#endif
+        }
+        Field::Local& Field::local() const {
+            Local& mine = *currentLocal();
+            if (mine.field != id) {
+                mine.field = id;
+                mine.dungeons.clear();
+                mine.brickKeys.fill(~0ull);
+                mine.tileEpoch = ~0ull;
+                mine.chunkEpoch = ~0ull;
+            }
+            if (mine.tileEpoch != tileEpoch) {
+                mine.tile = nullptr;
+                mine.tileX = mine.tileZ = -1;
+                mine.tileEpoch = tileEpoch;
+            }
+            if (mine.chunkEpoch != chunkEpoch) {
+                mine.chunk = nullptr;
+                mine.chunkId = -1;
+                mine.chunkEpoch = chunkEpoch;
+            }
+            return mine;
+        }
+        void Field::beginParallel() {
+            allocateBricks();
+            parallelStamp = ++tileClock;
+            parallel = true;
+        }
+        void Field::endParallel() {
+            parallel = false;
+            std::unique_lock<std::shared_mutex> lock(tileMutex);
+            if (tiles.size() > maxTiles) {
+                evictTiles();
+            }
+        }
+
         Field::Field(uint32_t seed) {
             generate(seed);
         }
@@ -1143,16 +1212,15 @@ namespace Tomulo {
             if (preparer) {
                 preparer = std::make_unique<Preparer>(seed, preparerThreads);
             }
+            // A new field as far as the threads' Locals are concerned.
+            id = nextFieldId++;
             chunks.clear();
-            lastChunkId = -1;
-            lastChunk = nullptr;
+            chunkEpoch++;
             tiles.clear();
-            lastTile = nullptr;
-            lastTileX = lastTileZ = -1;
+            tileEpoch++;
             bricks.clear();
             bricks.shrink_to_fit();
-            lastBrick = nullptr;
-            lastBrickKey = ~0ull;
+            brickLocks.reset();
             markedSet.clear();
             markedColumns.clear();
             waterQueue.clear();
@@ -1162,7 +1230,9 @@ namespace Tomulo {
             dugColumns.clear();
             groundCache.clear();
             lakeNearCache.clear();
-            growthCache.clear();
+            for (GrowthShard& shard : growthShards) {
+                shard.columns.clear();
+            }
             felledTrees.clear();
             felledCells.clear();
             dungeons.clear();
@@ -1261,23 +1331,23 @@ namespace Tomulo {
             std::vector<uint64_t> stamps;
             stamps.reserve(tiles.size());
             for (const auto& entry : tiles) {
-                stamps.push_back(entry.second->used);
+                stamps.push_back(entry.second->used.load(std::memory_order_relaxed));
             }
             std::nth_element(stamps.begin(), stamps.begin() + static_cast<std::ptrdiff_t>(stamps.size() / 4), stamps.end());
             const uint64_t cutoff = stamps[stamps.size() / 4];
             for (auto it = tiles.begin(); it != tiles.end();) {
-                it = it->second->used < cutoff ? tiles.erase(it) : std::next(it);
+                it = it->second->used.load(std::memory_order_relaxed) < cutoff ? tiles.erase(it) : std::next(it);
             }
-            lastTile = nullptr;
-            lastTileX = lastTileZ = -1;
+            tileEpoch++;
         }
         const Field::Chunk* Field::chunkPtr(int chunk) const {
-            if (chunk != lastChunkId) {
+            Local& mine = local();
+            if (chunk != mine.chunkId) {
                 auto found = chunks.find(chunk);
-                lastChunk = found != chunks.end() ? found->second.get() : nullptr;
-                lastChunkId = chunk;
+                mine.chunk = found != chunks.end() ? found->second.get() : nullptr;
+                mine.chunkId = chunk;
             }
-            return lastChunk;
+            return mine.chunk;
         }
 
         namespace {
@@ -1333,23 +1403,46 @@ namespace Tomulo {
                 }
             }
         }
-        const Field::Tile& Field::tileAt(int tileX, int tileZ) const {
-            const int key = tileZ * ChunksX + tileX;
-            auto found = tiles.find(key);
-            if (found != tiles.end()) {
-                found->second->used = ++tileClock;
-                return *found->second;
+        void Field::touch(const Tile& tile) const {
+            // One stamp for the whole of a parallel phase (no counter for the threads to fight over), else one a read.
+            const uint64_t stamp = parallel ? parallelStamp : ++tileClock;
+            if (tile.used.load(std::memory_order_relaxed) < stamp) {
+                tile.used.store(stamp, std::memory_order_relaxed);
             }
-            // Keep maxTiles of them at most (32 KB each).
-            if (tiles.size() >= maxTiles) {
+        }
+        const Field::Tile& Field::tileAt(int tileX, int tileZ) const {
+            Local& mine = local();
+            if (mine.tile != nullptr && mine.tileX == tileX && mine.tileZ == tileZ) {
+                touch(*mine.tile);
+                return *mine.tile;
+            }
+            const int key = tileZ * ChunksX + tileX;
+            {
+                std::shared_lock<std::shared_mutex> lock(tileMutex);
+                auto found = tiles.find(key);
+                if (found != tiles.end()) {
+                    touch(*found->second);
+                    mine.tile = found->second.get();
+                    mine.tileX = tileX;
+                    mine.tileZ = tileZ;
+                    return *mine.tile;
+                }
+            }
+            // Made here, outside the lock (the other threads go on reading), with this thread's dungeons.
+            auto made = std::make_unique<Tile>();
+            buildTile(*made, tileX, tileZ, seed, mine.dungeons);
+            std::unique_lock<std::shared_mutex> lock(tileMutex);
+            // Keep maxTiles of them at most (32 KB each); not while other threads may hold one.
+            if (!parallel && tiles.size() >= maxTiles) {
                 evictTiles();
             }
-            std::unique_ptr<Tile>& slot = tiles[key];
-            slot = std::make_unique<Tile>();
-            Tile& tile = *slot;
-            tile.used = ++tileClock;
-            buildTile(tile, tileX, tileZ, seed, dungeons);
-            return tile;
+            auto placed = tiles.emplace(key, std::move(made)).first;
+            touch(*placed->second);
+            mine.tile = placed->second.get();
+            mine.tileX = tileX;
+            mine.tileZ = tileZ;
+            mine.tileEpoch = tileEpoch;
+            return *mine.tile;
         }
 
         // The threads making tiles ahead (Field::startPreparing). They share nothing with the field but the queues
@@ -1420,6 +1513,7 @@ namespace Tomulo {
             const int z0 = std::max(0, static_cast<int>(std::floor((z - radius - OriginZ) / (VoxelSize * ChunkVoxels))));
             const int z1 = std::min(ChunksZ - 1, static_cast<int>(std::floor((z + radius - OriginZ) / (VoxelSize * ChunkVoxels))));
             std::vector<int> missing;
+            std::shared_lock<std::shared_mutex> tilesLock(tileMutex);
             for (int tz = z0; tz <= z1; tz++) {
                 for (int tx = x0; tx <= x1; tx++) {
                     const int key = tz * ChunksX + tx;
@@ -1428,6 +1522,7 @@ namespace Tomulo {
                     }
                 }
             }
+            tilesLock.unlock();
             if (missing.empty()) {
                 return;
             }
@@ -1458,6 +1553,7 @@ namespace Tomulo {
                 }
             }
             size_t taken = 0;
+            std::unique_lock<std::shared_mutex> lock(tileMutex);
             for (auto& entry : finished) {
                 if (tiles.count(entry.first) != 0) {
                     // Made on this thread meanwhile (read before it was ready): the same tile.
@@ -1466,7 +1562,7 @@ namespace Tomulo {
                 if (tiles.size() >= maxTiles) {
                     evictTiles();
                 }
-                entry.second->used = ++tileClock;
+                entry.second->used.store(++tileClock, std::memory_order_relaxed);
                 tiles.emplace(entry.first, std::move(entry.second));
                 taken++;
             }
@@ -1597,22 +1693,39 @@ namespace Tomulo {
             }
         }
 
+        void Field::allocateBricks() const {
+            if (bricks.empty()) {
+                bricks.resize(brickSets * BrickWays);
+                brickLocks = std::make_unique<std::atomic<uint8_t>[]>(brickSets);
+                for (size_t i = 0; i < brickSets; i++) {
+                    brickLocks[i].store(0, std::memory_order_relaxed);
+                }
+            }
+        }
         Voxel Field::generated(int x, int y, int z) const {
             const uint64_t key = (static_cast<uint64_t>(x / BrickVoxels) << 32) | (static_cast<uint64_t>(z / BrickVoxels) << 12) | static_cast<uint64_t>(y / BrickVoxels);
             const size_t local = (static_cast<size_t>(y % BrickVoxels) * BrickVoxels + static_cast<size_t>(z % BrickVoxels)) * BrickVoxels + static_cast<size_t>(x % BrickVoxels);
-            if (key == lastBrickKey) {
-                return lastBrick->voxels[local];
+            Local& mine = this->local();
+            const size_t slot = static_cast<size_t>(key ^ (key >> 12) ^ (key >> 32)) & (Local::Slots - 1);
+            if (mine.brickKeys[slot] == key) {
+                return mine.bricks[slot][local];
             }
             if (bricks.empty()) {
-                bricks.resize(brickSets * BrickWays);
+                // (Never during beginParallel/endParallel: beginParallel allocates them.)
+                allocateBricks();
             }
             const size_t set = static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> 40) & (brickSets - 1);
+            std::atomic<uint8_t>& lock = brickLocks[set];
+            while (lock.exchange(1, std::memory_order_acquire) != 0) {
+                std::this_thread::yield();
+            }
             Brick* ways = &bricks[set * BrickWays];
             Brick* brick = nullptr;
+            uint64_t newest = 0;
             for (size_t w = 0; w < BrickWays; w++) {
+                newest = std::max(newest, ways[w].used);
                 if (ways[w].key == key) {
                     brick = &ways[w];
-                    break;
                 }
             }
             if (brick == nullptr) {
@@ -1633,10 +1746,11 @@ namespace Tomulo {
                 }
                 brick->key = key;
             }
-            brick->used = ++brickClock;
-            lastBrick = brick;
-            lastBrickKey = key;
-            return brick->voxels[local];
+            brick->used = newest + 1;
+            mine.bricks[slot] = brick->voxels;
+            mine.brickKeys[slot] = key;
+            lock.store(0, std::memory_order_release);
+            return mine.bricks[slot][local];
         }
         void Field::setGeneratedCache(size_t sets) {
             size_t power = 1;
@@ -1646,21 +1760,14 @@ namespace Tomulo {
             brickSets = power;
             bricks.clear();
             bricks.shrink_to_fit();
-            lastBrick = nullptr;
-            lastBrickKey = ~0ull;
+            brickLocks.reset();
         }
         Voxel Field::generateVoxel(int x, int y, int z) const {
             if (y == 0) {
                 // Bedrock, can't be dug.
                 return Voxel{FullFill, Rock};
             }
-            int tileX = x / ChunkVoxels;
-            int tileZ = z / ChunkVoxels;
-            if (lastTile == nullptr || tileX != lastTileX || tileZ != lastTileZ) {
-                lastTile = &tileAt(tileX, tileZ);
-                lastTileX = tileX;
-                lastTileZ = tileZ;
-            }
+            const Tile* lastTile = &tileAt(x / ChunkVoxels, z / ChunkVoxels);
             const Column& column = lastTile->columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
             Voxel ground = groundVoxel(column, x, y, z);
             if (!lastTile->shapes.empty()) {
@@ -1712,7 +1819,7 @@ namespace Tomulo {
         Field::Chunk& Field::materialize(int chunk) {
             std::unique_ptr<Chunk>& slot = chunks[chunk];
             if (!slot) {
-                lastChunkId = -1;
+                chunkEpoch++;
                 slot = std::make_unique<Chunk>();
                 int cx, cy, cz;
                 chunkCoords(chunk, cx, cy, cz);
@@ -2244,8 +2351,11 @@ namespace Tomulo {
             if (!columnInside(x, z)) {
                 return false;
             }
-            auto found = growthCache.find(columnOf(x, z));
-            if (found == growthCache.end() || found->second.xMm != xMm || found->second.zMm != zMm) {
+            const uint32_t column = columnOf(x, z);
+            GrowthShard& shard = growthShards[column % GrowthShards];
+            std::lock_guard<std::mutex> lock(shard.mutex);
+            auto found = shard.columns.find(column);
+            if (found == shard.columns.end() || found->second.xMm != xMm || found->second.zMm != zMm) {
                 return false;
             }
             ground = found->second.ground;
@@ -2258,10 +2368,13 @@ namespace Tomulo {
                 return;
             }
             // About 16 MB at most.
-            if (growthCache.size() >= 262144) {
-                growthCache.clear();
+            const uint32_t column = columnOf(x, z);
+            GrowthShard& shard = growthShards[column % GrowthShards];
+            std::lock_guard<std::mutex> lock(shard.mutex);
+            if (shard.columns.size() >= 262144 / GrowthShards) {
+                shard.columns.clear();
             }
-            growthCache[columnOf(x, z)] = Growth{xMm, zMm, ground};
+            shard.columns[column] = Growth{xMm, zMm, ground};
         }
         uint32_t Field::waterDepth(int x, int z) const {
             if (!columnInside(x, z)) {
@@ -2326,6 +2439,7 @@ namespace Tomulo {
             (void)y;
             // The cells x - 1 and x of the surface nets read this voxel; their vertices lie within a column and a half of
             // it and the triangles between them reach one more: the ground is drawn anew over the columns x - 2..x + 2.
+            std::unique_lock<std::mutex> groundLock(cacheMutex);
             for (int j = 4 * (z - 2); j <= 4 * (z + 3); j++) {
                 for (int i = 4 * (x - 2); i <= 4 * (x + 3); i++) {
                     if (i >= 0 && j >= 0) {
@@ -2333,12 +2447,14 @@ namespace Tomulo {
                     }
                 }
             }
-            if (!growthCache.empty()) {
-                for (int dz = -GrowthReach; dz <= GrowthReach; dz++) {
-                    for (int dx = -GrowthReach; dx <= GrowthReach; dx++) {
-                        if (columnInside(x + dx, z + dz)) {
-                            growthCache.erase(columnOf(x + dx, z + dz));
-                        }
+            groundLock.unlock();
+            for (int dz = -GrowthReach; dz <= GrowthReach; dz++) {
+                for (int dx = -GrowthReach; dx <= GrowthReach; dx++) {
+                    if (columnInside(x + dx, z + dz)) {
+                        const uint32_t column = columnOf(x + dx, z + dz);
+                        GrowthShard& shard = growthShards[column % GrowthShards];
+                        std::lock_guard<std::mutex> lock(shard.mutex);
+                        shard.columns.erase(column);
                     }
                 }
             }
@@ -2464,14 +2580,18 @@ namespace Tomulo {
             i = std::clamp(i, 4, 4 * SizeX - 4);
             j = std::clamp(j, 4, 4 * SizeZ - 4);
             const uint64_t key = static_cast<uint64_t>(j) * static_cast<uint64_t>(4 * SizeX + 1) + static_cast<uint64_t>(i);
-            auto found = groundCache.find(key);
-            if (found != groundCache.end()) {
-                return found->second;
+            {
+                std::lock_guard<std::mutex> lock(cacheMutex);
+                auto found = groundCache.find(key);
+                if (found != groundCache.end()) {
+                    return found->second;
+                }
             }
+            const float result = drawnGround(OriginX + static_cast<float>(i) * (VoxelSize / 4.0f), OriginZ + static_cast<float>(j) * (VoxelSize / 4.0f));
+            std::lock_guard<std::mutex> lock(cacheMutex);
             if (groundCache.size() > 4000000) {
                 groundCache.clear();
             }
-            const float result = drawnGround(OriginX + static_cast<float>(i) * (VoxelSize / 4.0f), OriginZ + static_cast<float>(j) * (VoxelSize / 4.0f));
             groundCache.emplace(key, result);
             return result;
         }
@@ -2573,11 +2693,17 @@ namespace Tomulo {
         }
         bool Field::nearLake(int x, int z) const {
             const uint32_t key = columnOf(x, z);
-            auto found = lakeNearCache.find(key);
             int32_t lowest = 0;
-            if (found != lakeNearCache.end()) {
-                lowest = found->second;
-            } else {
+            bool known = false;
+            {
+                std::lock_guard<std::mutex> lock(cacheMutex);
+                auto found = lakeNearCache.find(key);
+                if (found != lakeNearCache.end()) {
+                    lowest = found->second;
+                    known = true;
+                }
+            }
+            if (!known) {
                 // The lowest generated ground along eight directions out to GroundWaterReach.
                 lowest = std::numeric_limits<int32_t>::max();
                 static const float directions[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}};
@@ -2591,6 +2717,7 @@ namespace Tomulo {
                         }
                     }
                 }
+                std::lock_guard<std::mutex> lock(cacheMutex);
                 if (lakeNearCache.size() > 2000000) {
                     lakeNearCache.clear();
                 }

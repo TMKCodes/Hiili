@@ -106,6 +106,9 @@ namespace {
         // Players walking into new ground need the generator's tiles there, most of a millisecond each: other threads
         // make them ahead (prepareTiles in step), and the caches are sized for many players spread out.
         terrain.startPreparing(std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 8));
+        // The players move on every thread the machine has: the tick's own and these.
+        const int moverThreads = config.threads >= 0 ? config.threads : std::max(0, static_cast<int>(std::thread::hardware_concurrency()) - 1);
+        movers = std::make_unique<Workers>(moverThreads);
         terrain.setGeneratedCache(size_t(1) << 17);
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
             return world.anyWithin(static_cast<float>(xMm) * 0.001f, static_cast<float>(zMm) * 0.001f, 8.0f);
@@ -171,6 +174,11 @@ namespace {
             Net::shutdown();
             throw std::runtime_error("Failed to listen on port " + std::to_string(config.port) + " (in use?)");
         }
+        // Every client's snapshot goes out in one burst at the end of a tick, over this one socket: with hundreds of
+        // players that is megabytes, and what does not fit the socket's buffer ENet drops without a word (snapshots
+        // lost, reliable messages sent again and again). ENet's own 256 KB is for a handful of clients.
+        enet_socket_set_option(host->socket, ENET_SOCKOPT_SNDBUF, 16 * 1024 * 1024);
+        enet_socket_set_option(host->socket, ENET_SOCKOPT_RCVBUF, 16 * 1024 * 1024);
         for (int i = 0; i < config.bots; i++) {
             addPlayer("bot" + std::to_string(i + 1), nullptr, true);
         }
@@ -206,23 +214,33 @@ namespace {
     void Server::networkLoop() {
         while (networkRunning.load()) {
             std::vector<QueuedNetEvent> batch;
+            bool more = false;
             {
                 std::lock_guard<std::mutex> lock(enetMutex);
                 // Polls without blocking: a waiting enet_host_service holds enetMutex for the whole wait,
                 // which would starve the tick thread's send()/flush() of the lock almost completely (they
-                // need it every tick). Sleeping below, outside the lock, is what paces this loop instead.
-                ENetEvent event;
-                int result = enet_host_service(host, &event, 0);
-                while (result > 0) {
-                    QueuedNetEvent queued;
-                    queued.type = event.type;
-                    queued.peer = event.peer;
-                    if (event.type == ENET_EVENT_TYPE_RECEIVE) {
-                        queued.data.assign(event.packet->data, event.packet->data + event.packet->dataLength);
-                        enet_packet_destroy(event.packet);
+                // need it every tick). The wait for the socket below, outside the lock, paces this loop instead.
+                // One enet_host_service reads at most 256 datagrams; with hundreds of players more than that come
+                // in between two passes, so it goes again (a few times) while it keeps reading full loads.
+                for (int pass = 0; pass < 16; pass++) {
+                    const uint32_t before = host->totalReceivedPackets;
+                    ENetEvent event;
+                    int result = enet_host_service(host, &event, 0);
+                    while (result > 0) {
+                        QueuedNetEvent queued;
+                        queued.type = event.type;
+                        queued.peer = event.peer;
+                        if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                            queued.data.assign(event.packet->data, event.packet->data + event.packet->dataLength);
+                            enet_packet_destroy(event.packet);
+                        }
+                        batch.push_back(std::move(queued));
+                        result = enet_host_check_events(host, &event);
                     }
-                    batch.push_back(std::move(queued));
-                    result = enet_host_check_events(host, &event);
+                    more = host->totalReceivedPackets - before >= 256;
+                    if (!more) {
+                        break;
+                    }
                 }
             }
             if (!batch.empty()) {
@@ -231,8 +249,12 @@ namespace {
                     eventQueue.push_back(std::move(queued));
                 }
             }
-            // A packet waits here at most this long before being queued for the tick thread.
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (!more) {
+                // Until something arrives, at most a millisecond (ENet also has resends and timeouts to look after).
+                // Waking on the socket rather than sleeping: a plain 1 ms sleep is some 15 ms on Windows.
+                enet_uint32 condition = ENET_SOCKET_WAIT_RECEIVE;
+                enet_socket_wait(host->socket, &condition, 1);
+            }
         }
     }
 
@@ -1069,6 +1091,13 @@ namespace {
         return message;
     }
 
+    const std::vector<Tomulo::World::Box>& Server::currentColliders() {
+        if (world.getRevision() != colliderRevision) {
+            colliderCache = Tomulo::World::collectColliders(scene);
+            colliderRevision = world.getRevision();
+        }
+        return colliderCache;
+    }
     void Server::step(float deltaTime) {
         // The tiles the preparing threads made go in; every few ticks the ones around each player are asked for, far
         // enough ahead that a walking (or galloping) player finds them made.
@@ -1100,7 +1129,7 @@ namespace {
         // Trees that fell grow with the real time.
         terrain.setTreeClock(unixSeconds());
         double time = simulation.getTick() * simulation.getStepSeconds();
-        std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
+        std::vector<Tomulo::World::Box> colliders = currentColliders();
         // The other players are solid too: where the others are right now (the ones moved earlier this tick included).
         // Only players within a few metres can ever collide (World::PlayerRadius is 0.3 m), so they are bucketed
         // into a coarse grid once per tick: looking up "the others near me" then costs a handful of cell lookups
@@ -1145,36 +1174,19 @@ namespace {
                 animals.push_back({animal.position, Tomulo::Chickens::bodyRadius(animal.species), Tomulo::Chickens::bodyHeight(animal.species)});
             }
         }
-        for (auto& entry : players) {
-            Player& player = entry.second;
-            Tomulo::GameObject* object = scene.findById(player.id);
-            if (object == nullptr) {
-                continue;
+        // Material put onto the player (buried in the ground): hurt once, by how far it has to be pushed out.
+        auto checkBuried = [&](Player& player, const Tomulo::GameObject& object) {
+            const float shift = Tomulo::World::buriedDistance(terrain, object.transform.position);
+            if (shift > 0.15f && !player.buried) {
+                player.crushDamage = std::min(0.8f, 0.1f + 0.25f * shift);
             }
-            if (player.bot) {
-                const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
-                continue;
-            }
-            // Material put onto the player (buried in the ground): hurt once, by how far it has to be pushed out.
-            {
-                const float shift = Tomulo::World::buriedDistance(terrain, object->transform.position);
-                if (shift > 0.15f && !player.buried) {
-                    player.crushDamage = std::min(0.8f, 0.1f + 0.25f * shift);
-                }
-                player.buried = shift > 0.15f;
-            }
-            // One input per tick, exactly like the client predicted it. With nothing queued the
-            // player waits (its client is behind or packets are late); a backlog is worked off
-            // two inputs per tick.
-            // On a seat the body stays where it is held, unless the seat is gone or a strike throws the player off.
-            if (player.seat != 0) {
-                const Building::PlacedObject* seat = world.find(player.seat);
-                if (seat == nullptr || glm::length(player.push) > 1.0f) {
-                    standUp(player, *object);
-                    colliders = Tomulo::World::collectColliders(scene);
-                }
-            }
+            player.buried = shift > 0.15f;
+        };
+        // One input per tick, exactly like the client predicted it. With nothing queued the
+        // player waits (its client is behind or packets are late); a backlog is worked off
+        // two inputs per tick.
+        auto applyInputs = [&](Player& player, Tomulo::GameObject& body) {
+            Tomulo::GameObject* object = &body;
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
                 const Tomulo::PlayerInput& input = player.inputQueue.front().second;
@@ -1198,7 +1210,7 @@ namespace {
                     // In a boat the movement keys row it; jump gets out.
                     if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
                         leaveBoat(player, *object);
-                        colliders = Tomulo::World::collectColliders(scene);
+                        colliders = currentColliders();
                     } else {
                         Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain, Skills::growthFactor(player.experience.level(Skills::Sailing)));
                         // Sailing xp: once a second while actually under way (the oars moving it, not just sitting in it).
@@ -1220,6 +1232,62 @@ namespace {
                 }
                 player.lastAppliedSequence = player.inputQueue.front().first;
                 player.inputQueue.pop_front();
+            }
+        };
+        // Players on foot move on several threads at once (movers): walking reads the terrain, the colliders, the
+        // animals and where the others were at the start of the tick, and changes only the walker's own body and
+        // state, so the order does not matter. Riders, rowers, passengers and the seated change more than that
+        // (boats, mounts, the colliders) and go one by one after them, as before.
+        std::vector<std::pair<Player*, Tomulo::GameObject*>> walkers;
+        std::vector<std::pair<Player*, Tomulo::GameObject*>> oneByOne;
+        for (auto& entry : players) {
+            Player& player = entry.second;
+            Tomulo::GameObject* object = scene.findById(player.id);
+            if (object == nullptr) {
+                continue;
+            }
+            if (player.bot) {
+                const std::vector<glm::vec3> nearby = othersOf(player.id, object->transform.position);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &nearby, &player.push, &animals, &player.crouched);
+                continue;
+            }
+            // On a seat the body stays where it is held, unless the seat is gone or a strike throws the player off.
+            if (player.seat != 0) {
+                checkBuried(player, *object);
+                const Building::PlacedObject* seat = world.find(player.seat);
+                if (seat == nullptr || glm::length(player.push) > 1.0f) {
+                    standUp(player, *object);
+                    colliders = currentColliders();
+                }
+                oneByOne.emplace_back(&player, object);
+            } else if (player.riding || player.passengerOf != 0 || player.boatWood >= 0) {
+                checkBuried(player, *object);
+                oneByOne.emplace_back(&player, object);
+            } else {
+                walkers.emplace_back(&player, object);
+            }
+        }
+        auto walk = [&](size_t i) {
+            checkBuried(*walkers[i].first, *walkers[i].second);
+            applyInputs(*walkers[i].first, *walkers[i].second);
+        };
+        if (walkers.size() >= 16 && movers->threads() > 0) {
+            terrain.beginParallel();
+            movers->run(walkers.size(), walk);
+            terrain.endParallel();
+        } else {
+            for (size_t i = 0; i < walkers.size(); i++) {
+                walk(i);
+            }
+        }
+        for (const auto& entry : oneByOne) {
+            applyInputs(*entry.first, *entry.second);
+        }
+        for (auto& entry : players) {
+            Player& player = entry.second;
+            Tomulo::GameObject* object = player.bot ? nullptr : scene.findById(player.id);
+            if (object == nullptr) {
+                continue;
             }
             // A hard blow (a cow's ram, a heavy strike) throws a rider off.
             if (player.riding && glm::length(player.push) > 9.0f) {
@@ -2026,7 +2094,7 @@ namespace {
                 continue;
             }
             if (!boxesCollected) {
-                boxes = Tomulo::World::collectColliders(scene);
+                boxes = currentColliders();
                 boxesCollected = true;
             }
             const glm::vec3 from = arrow.position;
@@ -3797,7 +3865,7 @@ namespace {
     void Server::stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::vec3& here, float surface, float yawDegrees) {
         // Onto dry ground near the boat (the nearest that fits), else into shallow water to wade ashore, else into the water
         // beside it.
-        const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
+        const std::vector<Tomulo::World::Box> colliders = currentColliders();
         glm::vec3 spot = here;
         bool ashore = false;
         for (float wade : {0.12f, 0.6f}) {
@@ -3928,7 +3996,7 @@ namespace {
         const glm::vec3 at = body.transform.position;
         const float yaw = body.transform.rotation.y;
         flock.releaseMount(player.mount, at, yaw);
-        const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
+        const std::vector<Tomulo::World::Box> colliders = currentColliders();
         const glm::vec3 ahead = Tomulo::World::boatAhead(yaw);
         const glm::vec3 left(-ahead.z, 0.0f, ahead.x);
         const float out = Tomulo::Chickens::bodyRadius(player.mount.species) + Tomulo::World::PlayerRadius + 0.15f;
@@ -3959,7 +4027,7 @@ namespace {
         const Building::Asset* asset = piece != nullptr ? Building::findAsset(piece->asset) : nullptr;
         player.seat = 0;
         player.seatPose = Building::SeatPose::None;
-        const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(scene);
+        const std::vector<Tomulo::World::Box> colliders = currentColliders();
         // Where the hips were, on the floor under them.
         glm::vec3 base = body.transform.position + glm::vec3(0.0f, Building::HipHeight, 0.0f);
         glm::vec3 spot = base;

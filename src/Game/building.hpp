@@ -63,7 +63,8 @@ namespace Tomulo {
         // Placed objects stay inside the terrain area (16 x 16 km, up to a meter under the top of the grid), not inside the ground.
         constexpr float AreaHalfSize = -Tomulo::Terrain::OriginX - 1.0f;
         constexpr float MaxHeight = Tomulo::Terrain::OriginY + Tomulo::Terrain::SizeY * Tomulo::Terrain::VoxelSize - 1.0f;
-        constexpr size_t DefaultMaxObjects = 4096;
+        // No limit on how many objects players place (a server can still set one, --max-objects).
+        constexpr size_t DefaultMaxObjects = 0;
         constexpr float MaxReach = 40.0f;
 
         // Placeable assets. Players place them with hotbar items (see Items::catalog in items.hpp).
@@ -284,6 +285,10 @@ namespace Tomulo {
                 // Is any object's position closer than radius (horizontally) to the point? Through a grid, not all the objects:
                 // the trees ask it for every spot they might grow on.
                 bool anyWithin(float x, float z, float radius) const;
+                // Counts every change to the objects' boxes (added, removed, a door opened or shut, a statue fitted to its
+                // sculpture): World::collectColliders gives the same boxes as long as it stays the same.
+                uint64_t getRevision() const { return revision; }
+                // 0: no limit.
                 size_t getMaxObjects() const;
 
                 // World file: a text file, one object or inventory per line (see save()). Load adds the objects
@@ -364,6 +369,7 @@ namespace Tomulo {
                 // objects near it and not at all of them (a world with many players has many objects).
                 static constexpr float GridCell = 16.0f;
                 std::unordered_map<int64_t, std::vector<uint32_t>> grid;
+                uint64_t revision = 0;
                 void gridAdd(const PlacedObject& object);
                 void gridRemove(const PlacedObject& object);
                 using Entry = std::pair<const uint32_t, PlacedObject>;

@@ -762,7 +762,7 @@ namespace Tomulo {
             // Pieces may go into the ground and into each other (players build freely). The only refusal is the very same
             // piece at the very same spot and turn, which would be a duplicate nobody can see or aim at.
             (void)checkOverlap;
-            if (objects.size() >= maxObjects) {
+            if (maxObjects != 0 && objects.size() >= maxObjects) {
                 return Result::TooManyObjects;
             }
             std::vector<const Entry*> nearby;
@@ -947,6 +947,7 @@ namespace Tomulo {
             stored = object;
             blockTerrain(stored, 1);
             gridAdd(stored);
+            revision++;
             return stored;
         }
 
@@ -963,6 +964,7 @@ namespace Tomulo {
             if (Tomulo::GameObject* sceneObject = scene.findById(object.sceneId)) {
                 sceneObject->transform = Tomulo::Transform(center, object.rotation, size);
                 sceneObject->snap();
+                revision++;
             }
         }
         bool PlacedObjects::setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open) {
@@ -976,7 +978,10 @@ namespace Tomulo {
                 dirty = true;
             }
             if (Tomulo::GameObject* sceneObject = scene.findById(it->second.sceneId)) {
-                sceneObject->open = open;
+                if (sceneObject->open != open) {
+                    sceneObject->open = open;
+                    revision++;
+                }
             }
             return true;
         }
@@ -990,6 +995,7 @@ namespace Tomulo {
             blockTerrain(it->second, -1);
             gridRemove(it->second);
             objects.erase(it);
+            revision++;
             dirty = true;
             return true;
         }
@@ -1000,6 +1006,7 @@ namespace Tomulo {
             }
             objects.clear();
             grid.clear();
+            revision++;
             dirty = true;
         }
         const PlacedObject* PlacedObjects::find(uint32_t id) const {
