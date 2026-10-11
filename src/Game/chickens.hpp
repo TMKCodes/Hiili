@@ -91,6 +91,12 @@ namespace Tomulo {
             // A predator after another animal: its id, and the seconds until it looks for prey again.
             uint32_t animalTarget = 0;
             float huntClock = 0.0f;
+            // Getting nowhere: seconds since the anchor was taken, where it was, the seconds it stays calm after giving up a
+            // chase it could not make (no new hunt), and which way it turns aside first (1 or -1) when something is in its way.
+            float stuckClock = 0.0f;
+            glm::vec2 stuckAnchor = glm::vec2(0.0f);
+            float calm = 0.0f;
+            float sideBias = 1.0f;
         };
 
         // How a bird is flying (Chicken::flight): down on the ground, going up (after taking off, steeply), wheeling

@@ -575,15 +575,22 @@ namespace Tomulo {
         bool Flock::move(Chicken& chicken, glm::vec2 direction, float distance) {
             const glm::vec2 here(chicken.position.x, chicken.position.z);
             // Straight on, else a little to either side, else more.
-            for (float turn : {0.0f, 0.7f, -0.7f, 1.5f, -1.5f}) {
+            // (It turns the same way round an obstacle as the last time, so it follows a wall instead of zigzagging.)
+            for (float turn : {0.0f, 0.7f * chicken.sideBias, -0.7f * chicken.sideBias, 1.5f * chicken.sideBias, -1.5f * chicken.sideBias}) {
                 const float c = std::cos(turn), s = std::sin(turn);
                 const glm::vec2 way(direction.x * c - direction.y * s, direction.x * s + direction.y * c);
                 const glm::vec2 to = here + way * distance;
                 float ground = 0.0f;
                 if (canBe(chicken, to.x, to.y, ground) && !blockedByPlayer(chicken, to)) {
                     chicken.position = glm::vec3(to.x, ground, to.y);
-                    // The beak points where it goes (yaw: forward is (cos, 0, -sin)).
-                    chicken.yaw = glm::degrees(std::atan2(-way.y, way.x));
+                    // The beak points where it goes, but only half way round when it turns aside (yaw: forward is (cos, 0, -sin)).
+                    const float half = turn * 0.5f;
+                    const float hc = std::cos(half), hs = std::sin(half);
+                    const glm::vec2 face(direction.x * hc - direction.y * hs, direction.x * hs + direction.y * hc);
+                    chicken.yaw = glm::degrees(std::atan2(-face.y, face.x));
+                    if (turn != 0.0f) {
+                        chicken.sideBias = turn > 0.0f ? 1.0f : -1.0f;
+                    }
                     return true;
                 }
             }
@@ -600,7 +607,7 @@ namespace Tomulo {
             const Fighting* fighting = fightingOf(chicken.species);
             const bool fighter = fighting != nullptr;
             chicken.ramCooldown = std::max(0.0f, chicken.ramCooldown - deltaTime);
-            if (fighter && fighting->sense > 0.0f && (night || !wolf) && chicken.rage <= 0.0f) {
+            if (fighter && fighting->sense > 0.0f && (night || !wolf) && chicken.rage <= 0.0f && chicken.calm <= 0.0f) {
                 // At night a wolf hunts the nearest player that comes close (not one safe in a parcel, nor high above it); a
                 // crocodile, a shark, a whale and an octopus go for one that comes near them any time.
                 const Target* prey = nullptr;
@@ -751,6 +758,28 @@ namespace Tomulo {
                     // (In the air, or just taking off.)
                 } else if (!burnInLava(chicken, deltaTime) && !huntAnimals(chicken, deltaTime, players)) {
                     step(chicken, deltaTime, players, rams);
+                }
+                // Going nowhere while it tries to (a chase it cannot make, a goal it cannot reach, a flight it cannot make): it gives
+                // up, rests, and does not take up a hunt again for a while.
+                if (!chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel) {
+                    chicken.calm = std::max(0.0f, chicken.calm - deltaTime);
+                    chicken.stuckClock += deltaTime;
+                    if (chicken.stuckClock >= 1.5f) {
+                        const bool trying = chicken.walking || chicken.panic > 0.0f || chicken.rage > 0.0f || chicken.animalTarget != 0;
+                        const glm::vec2 now(chicken.position.x, chicken.position.z);
+                        if (trying && glm::distance(now, chicken.stuckAnchor) < 0.4f && chicken.backOff <= 0.0f && chicken.ramCooldown <= 0.0f) {
+                            chicken.walking = false;
+                            chicken.panic = 0.0f;
+                            chicken.rage = 0.0f;
+                            chicken.target = 0;
+                            chicken.animalTarget = 0;
+                            chicken.rest = uniform(2.0f, 5.0f);
+                            chicken.calm = 8.0f;
+                            chicken.sideBias = -chicken.sideBias;
+                        }
+                        chicken.stuckAnchor = now;
+                        chicken.stuckClock = 0.0f;
+                    }
                 }
                 // A duck rides on the water as the lake rises and falls (a dead one floats too), and the sea animals keep their
                 // depth.
@@ -1278,7 +1307,7 @@ namespace Tomulo {
 
         bool Flock::huntAnimals(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
             const Fighting* fighting = fightingOf(chicken.species);
-            if (fighting == nullptr || chicken.rage > 0.0f || chicken.dead || (chicken.species == Net::Species::Wolf && !night)
+            if (fighting == nullptr || chicken.rage > 0.0f || chicken.dead || chicken.calm > 0.0f || (chicken.species == Net::Species::Wolf && !night)
                 || !(chicken.species == Net::Species::Chimera || chicken.species == Net::Species::Manticore || chicken.species == Net::Species::Wolf || chicken.species == Net::Species::Crocodile || chicken.species == Net::Species::Shark || chicken.species == Net::Species::Scylla)) {
                 return false;
             }

@@ -11,6 +11,7 @@ Network protocol 81: clients and servers of 0.26.0 do not talk to this one (the 
 - The manticore, a second chimera (protocol 84): a bull's body, a bearded face, bat wings and a scorpion's tail. It lives deep underground (25 m of ground over it), by itself, and stings hard.
 - Scylla, a third chimera that lives in water (protocol 85): a long sea body with three dogs' heads and tentacles. It lurks in deep water (seldom), goes for players near the water and hunts dolphins and ducks.
 - The griffin, a fourth chimera that flies (protocol 86): an eagle's head, wings and forelegs on a lion's body. It circles over high ground, dives on players and small animals, strikes and climbs away.
+- Animals and monsters no longer spin on the spot trying to reach somewhere they cannot: they turn the same way round an obstacle every time, face half way round when they turn aside, and give up a chase or a walk that gets them nowhere for a second and a half (then rest, and do not hunt again for 8 seconds).
 - Monsters and aggressive animals also attack other animals: a chimera goes for anything that walks, a wolf (at night) for chickens, sheep, pigs, ducks and frogs, a crocodile for small animals and cows, a shark for dolphins. The prey runs.
 
 ### Characters
