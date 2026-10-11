@@ -3216,6 +3216,33 @@ namespace Tomulo {
             return any;
         }
 
+        size_t Field::regenerate(const glm::vec3& at, float radius, Edit& edit) {
+            edit.clear();
+            edit.kind = EditKind::Slump;
+            const int x0 = std::max(0, static_cast<int>(std::floor((at.x - radius - OriginX) / VoxelSize)));
+            const int x1 = std::min(SizeX - 1, static_cast<int>(std::floor((at.x + radius - OriginX) / VoxelSize)));
+            const int y0 = std::max(1, static_cast<int>(std::floor((at.y - radius - OriginY) / VoxelSize)));
+            const int y1 = std::min(SizeY - 1, static_cast<int>(std::floor((at.y + radius - OriginY) / VoxelSize)));
+            const int z0 = std::max(0, static_cast<int>(std::floor((at.z - radius - OriginZ) / VoxelSize)));
+            const int z1 = std::min(SizeZ - 1, static_cast<int>(std::floor((at.z + radius - OriginZ) / VoxelSize)));
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    for (int x = x0; x <= x1; x++) {
+                        const glm::vec3 center = voxelCenter(x, y, z);
+                        if (glm::dot(center - at, center - at) > radius * radius || chunkPtr(chunkOf(x, y, z)) == nullptr) {
+                            continue;
+                        }
+                        const Voxel wanted = generated(x, y, z);
+                        const VoxelIndex i = index(x, y, z);
+                        if (readIndex(i) != wanted) {
+                            change(i, wanted, edit);
+                        }
+                    }
+                }
+            }
+            return edit.changes.size();
+        }
+
         std::vector<VoxelChange> Field::modified() const {
             std::vector<VoxelChange> result;
             for (const auto& entry : chunks) {

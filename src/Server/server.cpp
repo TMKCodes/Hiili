@@ -4720,6 +4720,7 @@ namespace {
         }
         if (command == "help") {
             tellPlayer(player, "/tp <x> <z>, /tp <x> <y> <z>, /tp <player>, /where");
+            tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too");
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
             tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
@@ -4842,6 +4843,24 @@ namespace {
             sendInventory(player);
             std::cout << "[server] admin " << player.name << " gave themselves " << given << " " << what << std::endl;
             tellPlayer(player, "Gave you " + std::to_string(given) + " " + what + (given < count ? " (the bag is full)" : ""));
+            return;
+        }
+        if (command == "regen") {
+            // /regen [radius in meters]: the ground around you goes back to what the generator makes (also over edits).
+            float radius = 16.0f;
+            if (body == nullptr || (!args.empty() && (!number(args[0], radius) || radius < 1.0f || radius > 64.0f))) {
+                tellPlayer(player, "Usage: /regen [radius 1 to 64 m]");
+                return;
+            }
+            Terrain::Edit edit;
+            const size_t changed = terrain.regenerate(body->transform.position, radius, edit);
+            if (changed > 0) {
+                terrainDirty = true;
+                broadcastTerrainEdit(edit, 0, player.id);
+                fellTrees(edit);
+            }
+            std::cout << "[server] admin " << player.name << ": regenerated " << changed << " voxels within " << radius << " m" << std::endl;
+            tellPlayer(player, "Regenerated " + std::to_string(changed) + " voxels within " + std::to_string(static_cast<int>(radius)) + " m");
             return;
         }
         if (command == "unicorn") {

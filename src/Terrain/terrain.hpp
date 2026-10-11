@@ -800,6 +800,9 @@ namespace Tomulo {
 
                 // Every voxel that differs from the generated terrain.
                 std::vector<VoxelChange> modified() const;
+                // Puts the ground within radius meters of a point back to what the generator makes there (caves and all), over
+                // every edit in it. Returns how many voxels changed.
+                size_t regenerate(const glm::vec3& at, float radius, Edit& edit);
 
                 // Terrain file: binary, the seed, the modified voxels, the trees that fell and the poured water. Written to path + ".tmp"
                 // first, then replacing the file. A missing file loads nothing and returns true;
