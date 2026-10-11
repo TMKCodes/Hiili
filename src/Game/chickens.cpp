@@ -164,7 +164,7 @@ namespace Tomulo {
                 return false;
             }
             Chicken animal;
-            animal.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+            animal.id = newId();
             animal.species = species;
             animal.position = glm::vec3(x, ground, z);
             animal.yaw = uniform(0.0f, 360.0f);
@@ -351,7 +351,7 @@ namespace Tomulo {
                         continue;
                     }
                     Chicken animal;
-                    animal.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                    animal.id = newId();
                     animal.species = species;
                     animal.altitude = uniform(9.0f, 14.0f);
                     animal.position = glm::vec3(x, ground + animal.altitude, z);
@@ -380,7 +380,7 @@ namespace Tomulo {
                         continue;
                     }
                     Chicken animal;
-                    animal.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                    animal.id = newId();
                     animal.species = species;
                     animal.position = glm::vec3(x, ground, z);
                     animal.yaw = uniform(0.0f, 360.0f);
@@ -450,7 +450,7 @@ namespace Tomulo {
                             continue;
                         }
                         Chicken animal;
-                        animal.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                        animal.id = newId();
                         animal.species = species;
                         animal.position = glm::vec3(ax, height, az);
                         animal.yaw = uniform(0.0f, 360.0f);
@@ -505,7 +505,7 @@ namespace Tomulo {
                         }
                     }
                     Chicken animal;
-                    animal.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                    animal.id = newId();
                     animal.species = species;
                     animal.position = glm::vec3(x, height, z);
                     animal.yaw = uniform(0.0f, 360.0f);
@@ -541,7 +541,7 @@ namespace Tomulo {
                     continue;
                 }
                 Chicken animal;
-                animal.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                animal.id = newId();
                 animal.species = species;
                 animal.position = glm::vec3(x, ground, z);
                 animal.yaw = uniform(0.0f, 360.0f);
@@ -737,7 +737,17 @@ namespace Tomulo {
             }
         }
 
-        void Flock::update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
+        uint32_t Flock::newId() {
+            return Net::ChickenIdBase + idBase + (nextId++ & idMask);
+        }
+        void Flock::setIdRange(uint32_t base, uint32_t mask) {
+            idBase = base;
+            idMask = mask;
+        }
+        void Flock::setLairs(bool on) {
+            lairs = on;
+        }
+        void Flock::update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams, const std::vector<Chicken>* others) {
             solidPlayers = &players;
             clock += deltaTime;
             for (Chicken& chicken : chickens) {
@@ -817,6 +827,9 @@ namespace Tomulo {
             }
             std::vector<const Target*> places;
             for (const Target& player : players) {
+                if (player.remote) {
+                    continue;
+                }
                 const bool shared = std::any_of(places.begin(), places.end(), [&](const Target* place) {
                     return glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(place->position.x, place->position.z)) < ShareRadius;
                 });
@@ -828,26 +841,30 @@ namespace Tomulo {
                 const size_t index = (spawnTurn + turn) % places.size();
                 const Target& player = *places[index];
                 size_t near[Net::Species::Count] = {};
-                for (const Chicken& chicken : chickens) {
+                auto count = [&](const Chicken& chicken) {
                     if (!chicken.dead && chicken.species < Net::Species::Count
                         && glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(chicken.position.x, chicken.position.z)) < NearRadius) {
                         near[chicken.species]++;
                     }
+                };
+                std::for_each(chickens.begin(), chickens.end(), count);
+                if (others != nullptr) {
+                    std::for_each(others->begin(), others->end(), count);
                 }
                 // One of the kinds that are short here, picked at random (ducks and frogs only come where there is water,
                 // so a try for one of them may find no place; the others still get their turns). The animals of the
                 // hotspots are wanted only in theirs, and by the time of day (wantedNear).
                 uint8_t missing[Net::Species::Count];
-                int count = 0;
+                int kinds = 0;
                 for (uint8_t species = 0; species < Net::Species::Count; species++) {
                     if (species != Net::Species::Krikkenkakkelkookel && near[species] < wantedNear(species, player.position)) {
-                        missing[count++] = species;
+                        missing[kinds++] = species;
                     }
                 }
-                if (count > 0) {
+                if (kinds > 0) {
                     spawnClock = 0.0f;
                     spawnTurn = index + 1;
-                    spawnNear(player.position, missing[static_cast<int>(uniform(0.0f, static_cast<float>(count) - 0.001f))]);
+                    spawnNear(player.position, missing[static_cast<int>(uniform(0.0f, static_cast<float>(kinds) - 0.001f))]);
                     return;
                 }
             }
@@ -909,10 +926,10 @@ namespace Tomulo {
                 const float way = uniform(0.0f, 1.0f) < 0.5f ? 1.0f : -1.0f;
                 const float start = uniform(0.0f, 6.2831853f);
                 const float wheel = uniform(0.6f, 1.2f) * kind.wheelSeconds;
-                const uint32_t band = Net::ChickenIdBase + (nextId & 0x3fffffffu);
+                const uint32_t band = Net::ChickenIdBase + idBase + (nextId & idMask);
                 for (int member = 0; member < count; member++) {
                     Chicken bird;
-                    bird.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                    bird.id = newId();
                     bird.species = species;
                     bird.health = Net::maxHealth(species);
                     bird.band = band;

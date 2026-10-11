@@ -67,6 +67,10 @@ namespace Tomulo {
             u8(static_cast<uint8_t>(length));
             bytes.insert(bytes.end(), value.begin(), value.begin() + static_cast<std::ptrdiff_t>(length));
         }
+        void Writer::text(const std::string& value) {
+            var(static_cast<uint32_t>(value.size()));
+            bytes.insert(bytes.end(), value.begin(), value.end());
+        }
         void Writer::raw(const uint8_t* data, size_t count) {
             bytes.insert(bytes.end(), data, data + count);
         }
@@ -141,6 +145,13 @@ namespace Tomulo {
         }
         std::string Reader::str() {
             uint8_t length = u8();
+            if (!take(length)) return std::string();
+            std::string value(reinterpret_cast<const char*>(data + position), length);
+            position += length;
+            return value;
+        }
+        std::string Reader::text() {
+            const uint32_t length = var();
             if (!take(length)) return std::string();
             std::string value(reinterpret_cast<const char*>(data + position), length);
             position += length;
@@ -318,7 +329,7 @@ namespace Tomulo {
             }
             return offset;
         }
-        static void writeBody(Writer& w, const EntityState& state, bool exact) {
+        void writeBody(Writer& w, const EntityState& state, bool exact) {
             const glm::vec3& rotation = state.transform.rotation;
             const bool tilted = rotation.x != 0.0f || rotation.z != 0.0f;
             const bool scaled = state.transform.scale != glm::vec3(1.0f);
@@ -348,7 +359,7 @@ namespace Tomulo {
                 w.vec3(state.transform.scale);
             }
         }
-        static void readBody(Reader& r, EntityState& state, bool exact) {
+        void readBody(Reader& r, EntityState& state, bool exact) {
             state.flags = r.u8();
             const uint8_t extras = r.u8();
             state.armour = (extras & EntityState::HasArmour) != 0 ? r.u16() : 0;

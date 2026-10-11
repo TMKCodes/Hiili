@@ -175,6 +175,15 @@ else()
   target_link_libraries(hiili_loadtest Threads::Threads)
 endif()
 
+# Cluster test: two players on two servers of a cluster checking that they play one world. See tools/clustertest.cpp.
+add_executable(hiili_clustertest tools/clustertest.cpp)
+target_link_libraries(hiili_clustertest HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_clustertest winmm)
+else()
+  target_link_libraries(hiili_clustertest Threads::Threads)
+endif()
+
 if (HIILI_BUILD_CLIENT)
   # Client: everything else under src/ except the server.
   file(GLOB_RECURSE SOURCES ${PROJECT_SOURCE_DIR}/src/*.cpp)

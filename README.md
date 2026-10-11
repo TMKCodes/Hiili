@@ -554,7 +554,7 @@ beside it to see how busy its tick is:
 HiiliServer --world none --no-accounts --max-clients 1100 --stats
 hiili_loadtest --bots 1000 --join-rate 50 --duration 120
 ```
-Options: `--host HOST`, `--port N`, `--bots N`, `--join-rate N` (logins per second), `--duration SECONDS`,
+Options: `--host HOST`, `--port N`, `--ports N,N,...` (the bots take turns at these servers: a cluster), `--bots N`, `--join-rate N` (logins per second), `--duration SECONDS`,
 `--name PREFIX` (bots are PREFIX1, PREFIX2...), `--password TEXT` (they register accounts on a server that keeps
 them), `--latency MS` and `--loss PERCENT` (simulated on every bot), `--threads N` (threads playing the bots). For real numbers run the bots on another
 machine than the server. New players start at random places in the world, so the bots spread out; with
@@ -634,6 +634,40 @@ How it works:
   sent the same way. A player who joins later gets the modified voxels after the placed objects.
 - The protocol (message layout in `src/Net/protocol.hpp`) is versioned (now version 43); the server turns away clients
   with another version.
+
+### Clusters: several servers, one world
+
+Several servers can play one world together, so players connected to different servers see and meet each other
+(and each server's upload carries only its own players' snapshots). Start every server with the same list of all
+the servers, its own place in it and a shared key (or set `HIILI_CLUSTER_KEY` instead of `--cluster-key`):
+```
+HiiliServer --port 7777 --world w0.txt --cluster a.example:7777,b.example:7778 --node 0 --cluster-key SECRET
+HiiliServer --port 7778 --world w1.txt --cluster a.example:7777,b.example:7778 --node 1 --cluster-key SECRET
+```
+A later server connects to the earlier ones (and tries again every few seconds while one is down); they prove the
+key to each other first. Players connect to any of them. How it works (`src/Server/cluster.hpp`, `servercluster.cpp`):
+- Each server keeps the whole world and runs only its own players. With every snapshot it sends the others where
+  its players are, and shows theirs as players of its own, so clients need nothing new: they see everyone near
+  them, whatever server they are on. Chat, swings, sword skills and arrows reach the players near on every server.
+  A hit on a player of another server, an animal's ram on one, and the kill it earns are done by that player's server.
+- Changes to the world go as records: everything the world file keeps of one object (placed, removed, a door, a
+  chest's contents, a sculpture, a board) or of one player (bag, gear, look, xp, where they were), and the terrain
+  edits and fallen trees as the clients get them. They all go through server 0, which passes them on to the
+  rest, so every server applies them in the same order. Server 0 also runs the world's own clock: slumping,
+  running water, the weather, loot chests, bosses and parcel sales. Accounts registered on any server reach all.
+- When a server connects to server 0 it gets the whole world from it first (and drops what only it had). While a
+  server is out of touch with server 0 its players can still play, but not change the world.
+- Each server has the animals near its own players and shows the others'; where players of several servers meet
+  there are only one player's worth of animals. Hitting or looting another server's animal is done by its server.
+- Each server's world file is its own copy (server 0's is the one that counts). New objects get uids in a range
+  of their server's, so they never clash.
+- Not across servers yet: trading, riding in another player's boat, sitting on the same bench place, cooking
+  shown on the fire. Two players changing the same chest within a few milliseconds of each other on different
+  servers can still get different results on each.
+
+Test a cluster on one machine: start two servers as above with `127.0.0.1` addresses, `--no-accounts --fixed-spawn`,
+then `hiili_clustertest --ports 7777,7778` (two players, one on each server, check that they see each other, chat,
+build, dig, hit and carry their bags across), or `hiili_loadtest --ports 7777,7778` to spread bots over both.
 
 ## Land parcels
 

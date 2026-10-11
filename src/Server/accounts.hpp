@@ -49,6 +49,12 @@ namespace Tomulo {
             // The accounts with the flag, as registered.
             std::vector<std::string> admins() const;
             std::vector<std::string> banned() const;
+            // The servers of a cluster share the accounts (Server/servercluster.cpp): one account's line of the file (empty if
+            // there is none), a line from another server put in (replacing the account of that name) and saved, and every
+            // account's name.
+            std::string line(const std::string& name) const;
+            bool applyLine(const std::string& line, std::string& error);
+            std::vector<std::string> names() const;
             static const char* resultText(Result result);
 
             // SHA-256 of a text, 32 raw bytes (exposed for tests).
@@ -69,6 +75,8 @@ namespace Tomulo {
             std::string path;
             std::map<std::string, Account> accounts;
             bool save(std::string& error) const;
+            // One line of the file (false: it is not an account; error says why).
+            static bool parse(const std::string& line, Account& account, std::string& error);
             static std::string key(const std::string& name);
             static std::string stretch(const std::string& salt, const std::string& password);
     };

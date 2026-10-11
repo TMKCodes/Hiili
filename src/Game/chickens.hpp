@@ -213,6 +213,9 @@ namespace Tomulo {
             bool grounded = true;
             // In a parcel where nobody fights: the wolves do not hunt it.
             bool safe = false;
+            // A player of another server of a cluster: the animals here see it (flee, hunt, stay near it), but it brings no
+            // new ones (its own server does) and wakes no lair.
+            bool remote = false;
         };
         struct Ram {
             uint32_t animal = 0;
@@ -338,7 +341,13 @@ namespace Tomulo {
 
                 explicit Flock(const Tomulo::Terrain::Field& terrain);
                 // Moves them, drops the far ones and adds new ones near the players. The cows that reached a player are added to rams.
-                void update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
+                // others: the animals of the other servers of a cluster, counted with these when new ones are wanted (a place
+                // where players of several servers meet has the animals of one).
+                void update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams, const std::vector<Chicken>* others = nullptr);
+                // Ids from Net::ChickenIdBase + base, the counter masked with mask (each server of a cluster has its own range).
+                void setIdRange(uint32_t base, uint32_t mask);
+                // Bosses come to their lairs (true by default): in a cluster on one server only, so a lair has one.
+                void setLairs(bool on);
                 const std::vector<Chicken>& all() const;
                 Chicken* find(uint32_t id);
                 // A hit of this much health taken by this player (standing at from; an arrow or not); true if it killed the animal.
@@ -355,6 +364,10 @@ namespace Tomulo {
                 void releaseMount(Chicken animal, const glm::vec3& at, float yaw);
             private:
                 bool night = false;
+                uint32_t idBase = 0;
+                uint32_t idMask = 0x3fffffffu;
+                bool lairs = true;
+                uint32_t newId();
                 // Puts one animal of a species down at x, z (a spot spawnNear found), true if it fits there.
                 bool placeAnimal(uint8_t species, float x, float z, float fromY);
                 // How many of a species may be near a player there now (by its habitat and the time of day).

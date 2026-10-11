@@ -847,6 +847,8 @@ namespace Tomulo {
                 void markColumns(const glm::vec3& center, float radius);
                 bool slump(size_t budget, Edit& edit);
                 size_t pendingColumns() const;
+                // Drops the marked columns (a server of a cluster that leaves the slumping to another one).
+                void forgetMarkedColumns();
 
                 // Every voxel that differs from the generated terrain.
                 std::vector<VoxelChange> modified() const;

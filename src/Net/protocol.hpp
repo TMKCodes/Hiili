@@ -941,6 +941,8 @@ namespace Tomulo {
                 void var(uint32_t value);
                 void f32(float value);
                 void str(const std::string& value);
+                // Any length (the length a var first).
+                void text(const std::string& value);
                 // Bytes as they are (fixed length fields: hashes, keys, signatures).
                 void raw(const uint8_t* bytes, size_t count);
                 void vec3(const glm::vec3& value);
@@ -962,6 +964,7 @@ namespace Tomulo {
                 uint32_t var();
                 float f32();
                 std::string str();
+                std::string text();
                 // count bytes as they are; false (and zeros) past the end.
                 bool raw(uint8_t* bytes, size_t count);
                 glm::vec3 vec3();
@@ -976,6 +979,10 @@ namespace Tomulo {
                 bool take(size_t count);
         };
 
+        // The body of a player as a snapshot has it (flags, what it wears, holds and rides, its angles: exact as f32, or in
+        // 65536ths of a turn), for other messages about players (the servers of a cluster, Server/cluster.hpp).
+        void writeBody(Writer& w, const EntityState& state, bool exact);
+        void readBody(Reader& r, EntityState& state, bool exact);
         std::vector<uint8_t> encode(const HelloMessage& message);
         std::vector<uint8_t> encode(const WelcomeMessage& message);
         std::vector<uint8_t> encode(const SpawnMessage& message);

@@ -25,6 +25,7 @@
 #include "Net/protocol.hpp"
 #include "Net/parcelprotocol.hpp"
 #include "Terrain/terrain.hpp"
+#include "cluster.hpp"
 
 struct _ENetHost;
 struct _ENetPeer;
@@ -66,6 +67,12 @@ namespace Tomulo {
         std::string parcelConfigPath;
         // --follow-price 0 or 1: overrides follow-price in the parcel settings (-1: as the file says).
         int followPrice = -1;
+        // A cluster of servers playing one world (Server/cluster.hpp): every server's address (host:port, in node order,
+        // this one's too), this one's node (0: the first, which runs the world's clock and sells the parcels) and the key
+        // they share. No addresses: a server on its own.
+        std::vector<std::string> clusterAddresses;
+        int clusterNode = -1;
+        std::string clusterKey;
     };
 
     // Headless authoritative server: runs the shared world simulation, applies player input,
@@ -238,6 +245,13 @@ namespace Tomulo {
                 // player (World::ride), and put back where the rider gets off.
                 bool riding = false;
                 Tomulo::Chickens::Chicken mount;
+                // A player of another server of the cluster, shown here (a proxy, Server/servercluster.cpp): that server's
+                // node and the player's id there (-1: one of this server's own). Its body goes where that server says
+                // (remoteState); this one never moves it, saves it or changes what it carries.
+                int node = -1;
+                uint32_t originId = 0;
+                Net::EntityState remoteState;
+                bool remote() const { return node >= 0; }
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
@@ -473,12 +487,95 @@ namespace Tomulo {
             // eating). Kept while the server runs.
             std::map<std::string, float> leftHealth;
             void broadcastSnapshot();
+            // A player as a snapshot shows it (one of another server's: as its server told).
+            Net::EntityState stateOf(const Player& player, const Tomulo::GameObject& object) const;
+            static Net::ChickenEntry animalEntry(const Tomulo::Chickens::Chicken& chicken);
             Net::SpawnMessage spawnMessage(const Player& player);
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             void broadcast(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             // Reliably to the players within Net::ShowRange of a place (what only those who can see it need).
             void sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes);
+            // To this server's players within range of a point; showNear also to those of the other servers of the cluster.
+            void sendWithin(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes);
+            void showNear(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes);
             void shutdownClients();
+
+            // ---- The cluster (Server/cluster.hpp, servercluster.cpp). ----
+            struct ClusterLink {
+                int node = -1;
+                _ENetPeer* peer = nullptr;
+                // This server connects to the ones before it (lower nodes); the later ones connect to it.
+                bool outgoing = false;
+                // Both sides proved the key.
+                bool ready = false;
+                Cluster::Nonce nonce{};
+                double nextAttempt = 0.0;
+                // Its players shown here: their id there -> the proxy's id here.
+                std::unordered_map<uint32_t, uint32_t> proxies;
+                // Its animals as it last told (Cluster::AnimalsMessage), and as animals for the flock's count.
+                std::vector<Net::ChickenEntry> animals;
+                std::vector<Tomulo::Chickens::Chicken> animalBodies;
+                // The whole world coming from the first server (SyncBegin .. SyncEnd): the uids, voxels and water columns it
+                // told of, and the modified voxels and water there were here before.
+                bool syncing = false;
+                std::unordered_set<uint64_t> syncUids;
+                std::unordered_set<Terrain::VoxelIndex> syncVoxels;
+                std::unordered_set<uint32_t> syncWater;
+                std::vector<Terrain::VoxelChange> voxelsBefore;
+                std::vector<Terrain::WaterChange> waterBefore;
+                // Players whose records changed here and are still to be told to it.
+                std::set<std::string> pendingNames;
+            };
+            std::vector<ClusterLink> links;
+            std::unordered_map<_ENetPeer*, int> clusterPeers;
+            // The first server sent the whole world since this one connected to it (always true on the first server).
+            bool worldSynced = false;
+            double nextPlayerRecords = 0.0;
+            double lastWorldAwayNotice = -1.0e9;
+            // Applying what another server sent: not sent on again.
+            bool applyingRemote = false;
+            bool clustered() const { return !config.clusterAddresses.empty(); }
+            // The first server of a cluster, or a server on its own: it runs the world's clock.
+            bool worldClock() const { return !clustered() || config.clusterNode == 0; }
+            // May this server's players change the world (in touch with the first server, which sent the world)?
+            bool worldOpen() const;
+            void setupCluster();
+            // Each pass of the main loop: links made and kept, and the records of what changed sent.
+            void updateCluster(double now);
+            void flushJournal(double now, bool allPlayers);
+            // With each snapshot: where this server's players and animals are.
+            void sendClusterStates();
+            void clusterSend(int node, const std::vector<uint8_t>& bytes, bool reliable = true);
+            // To every linked server (but one, -1: none).
+            void clusterBroadcast(const std::vector<uint8_t>& bytes, bool reliable = true, int except = -1);
+            bool handleClusterConnect(_ENetPeer* peer);
+            bool handleClusterReceive(_ENetPeer* peer, const uint8_t* data, size_t size);
+            bool handleClusterDisconnect(_ENetPeer* peer);
+            void clusterLinkUp(ClusterLink& link);
+            void clusterLinkDown(ClusterLink& link);
+            void handleClusterMessage(ClusterLink& link, const uint8_t* data, size_t size);
+            void sendWorld(ClusterLink& link);
+            void finishSync(ClusterLink& link);
+            Player& addProxy(ClusterLink& link, const Cluster::JoinMessage& join);
+            void removeProxy(uint32_t id);
+            // The id here of a player of a node (this one's: its own id), 0 if unknown; and the other way round.
+            uint32_t localPlayer(int node, uint32_t id) const;
+            std::pair<int, uint32_t> globalPlayer(uint32_t id) const;
+            // A client message from another server with its players' ids put into this one's (0 for one not known).
+            bool remapPlayerIds(int node, std::vector<uint8_t>& bytes) const;
+            void applyObjectRecord(uint64_t uid, const std::string& text);
+            void applyRemoteTerrain(ClusterLink& link, const std::vector<uint8_t>& bytes);
+            // A blow at a player of another server: sent to it (true: sent).
+            void sendHit(const Player& victim, const Player* striker, const std::string& by, const glm::vec3& from, float damage, float throwSpeed, float lift,
+                         uint8_t flags);
+            // A ram (or another blow from an animal) at a player of this server.
+            void takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::vec3& from, float throwSpeed, float lift, const std::string& by);
+            // The animals of the other servers (Net::ChickenEntry, as told), and the one with this id (null if none).
+            const Net::ChickenEntry* remoteAnimal(uint32_t id, int* node = nullptr) const;
+            void hitRemoteAnimal(Player& player, uint32_t animal, const glm::vec3& from, float damage, bool arrow);
+            void sendAccount(const std::string& name);
+            // A world change from a player of a server out of touch with the first one: refused (told why now and then).
+            bool refuseWorldChange(Player& player, uint32_t requestId);
 
             // Land parcels (Game/parcels.hpp, Server/parcelledger.hpp).
             ParcelConfig parcelConfig;

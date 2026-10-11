@@ -6,7 +6,8 @@
 //   HiiliServer --world none --no-accounts --max-clients 2100 --stats
 //   hiili_loadtest --bots 2000 --join-rate 50 --duration 120
 //
-// Options: --host HOST (default 127.0.0.1), --port N (default 7777), --bots N (default 100),
+// Options: --host HOST (default 127.0.0.1), --port N (default 7777), --ports N,N,... (the bots take turns at these:
+//          the servers of a cluster on one machine, see Server/cluster.hpp), --bots N (default 100),
 //          --join-rate N (logins per second, default 20), --duration SECONDS (0 = until Ctrl+C),
 //          --name PREFIX (bot names PREFIX1, PREFIX2..., default lt), --password TEXT (registers the accounts if
 //          the server keeps accounts), --latency MS and --loss PERCENT (simulated on every bot), --threads N (that
@@ -42,6 +43,8 @@ namespace {
 struct Options {
     std::string host = "127.0.0.1";
     uint16_t port = Tomulo::Net::DefaultPort;
+    // More than one: bot n plays on ports[n % size].
+    std::vector<uint16_t> ports;
     int bots = 100;
     double joinRate = 20.0;
     double duration = 0.0;
@@ -94,6 +97,17 @@ Options parseArguments(int argc, char* argv[]) {
             int port = std::stoi(argv[++i]);
             if (port < 1 || port > 65535) throw std::invalid_argument("--port must be 1-65535");
             options.port = static_cast<uint16_t>(port);
+        } else if (arg == "--ports" && hasValue) {
+            const std::string list = argv[++i];
+            options.ports.clear();
+            for (size_t start = 0; start <= list.size();) {
+                const size_t comma = list.find(',', start);
+                const int port = std::stoi(list.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+                if (port < 1 || port > 65535) throw std::invalid_argument("--ports must be 1-65535 each");
+                options.ports.push_back(static_cast<uint16_t>(port));
+                if (comma == std::string::npos) break;
+                start = comma + 1;
+            }
         } else if (arg == "--bots" && hasValue) {
             options.bots = std::stoi(argv[++i]);
             if (options.bots < 1 || options.bots > 10000) throw std::invalid_argument("--bots must be 1-10000");
@@ -114,7 +128,7 @@ Options parseArguments(int argc, char* argv[]) {
             options.threads = std::stoi(argv[++i]);
             if (options.threads < 1 || options.threads > 64) throw std::invalid_argument("--threads must be 1-64");
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --host HOST, --port N, --bots N, --join-rate N, --duration SECONDS, --name PREFIX, --password TEXT, --latency MS, --loss PERCENT, --threads N)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --host HOST, --port N, --ports N,N,..., --bots N, --join-rate N, --duration SECONDS, --name PREFIX, --password TEXT, --latency MS, --loss PERCENT, --threads N)");
         }
     }
     return options;
@@ -187,7 +201,8 @@ int main(int argc, char* argv[]) {
                 Bot& bot = *bots[index];
                 bot.state = State::Connecting;
                 try {
-                    bot.net->connect(options.host, options.port, bot.name, options.password, true, 15.0);
+                    const uint16_t port = options.ports.empty() ? options.port : options.ports[static_cast<size_t>(index) % options.ports.size()];
+                    bot.net->connect(options.host, port, bot.name, options.password, true, 15.0);
                     if (options.latencyMs > 0.0 || options.lossPercent > 0.0) {
                         bot.net->simulateNetwork(options.latencyMs, options.latencyMs * 0.1, options.lossPercent);
                     }

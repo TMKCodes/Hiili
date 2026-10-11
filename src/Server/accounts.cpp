@@ -235,30 +235,69 @@ namespace Tomulo {
             if (line.empty() || line[0] == '#') {
                 continue;
             }
-            std::istringstream in(line);
-            std::string keyword;
             Account account;
-            std::string salt, hash;
-            in >> keyword >> account.name >> salt >> hash >> account.created;
-            if (in.fail() || keyword != "account" || !validName(account.name) || salt.size() != 32 || hash.size() != 64) {
-                error = path + " line " + std::to_string(lineNumber) + " is not an account";
+            std::string why;
+            if (!parse(line, account, why)) {
+                error = path + " line " + std::to_string(lineNumber) + why;
                 return false;
             }
-            for (std::string flag; in >> flag;) {
-                if (flag == "admin") {
-                    account.admin = true;
-                } else if (flag == "banned") {
-                    account.banned = true;
-                } else {
-                    error = path + " line " + std::to_string(lineNumber) + ": unknown flag " + flag + " (admin or banned)";
-                    return false;
-                }
-            }
-            account.salt = salt;
-            account.hash = hash;
             accounts[key(account.name)] = account;
         }
         return true;
+    }
+    bool Accounts::parse(const std::string& line, Account& account, std::string& error) {
+        std::istringstream in(line);
+        std::string keyword;
+        std::string salt, hash;
+        in >> keyword >> account.name >> salt >> hash >> account.created;
+        if (in.fail() || keyword != "account" || !validName(account.name) || salt.size() != 32 || hash.size() != 64) {
+            error = " is not an account";
+            return false;
+        }
+        for (std::string flag; in >> flag;) {
+            if (flag == "admin") {
+                account.admin = true;
+            } else if (flag == "banned") {
+                account.banned = true;
+            } else {
+                error = ": unknown flag " + flag + " (admin or banned)";
+                return false;
+            }
+        }
+        account.salt = salt;
+        account.hash = hash;
+        return true;
+    }
+    std::string Accounts::line(const std::string& name) const {
+        auto found = accounts.find(key(name));
+        if (found == accounts.end()) {
+            return std::string();
+        }
+        const Account& account = found->second;
+        return "account " + account.name + " " + account.salt + " " + account.hash + " " + std::to_string(account.created)
+               + (account.admin ? " admin" : "") + (account.banned ? " banned" : "");
+    }
+    bool Accounts::applyLine(const std::string& text, std::string& error) {
+        Account account;
+        if (!parse(text, account, error)) {
+            error = "an account from another server" + error;
+            return false;
+        }
+        // (Wrong passwords counted here stay counted.)
+        auto known = accounts.find(key(account.name));
+        if (known != accounts.end()) {
+            account.failures = known->second.failures;
+            account.lockedUntil = known->second.lockedUntil;
+        }
+        accounts[key(account.name)] = account;
+        return save(error);
+    }
+    std::vector<std::string> Accounts::names() const {
+        std::vector<std::string> list;
+        for (const auto& entry : accounts) {
+            list.push_back(entry.second.name);
+        }
+        return list;
     }
 
     bool Accounts::save(std::string& error) const {

@@ -12,7 +12,9 @@
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
 //          terrain goes next to it, e.g. world.terrain), --max-objects N (0, the default: no limit), --seed N (terrain of a new world),
 //          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file),
-//          --follow-price 0|1 (parcel prices: fixed htn-per-m2, or following the HTN/USD price; overrides parcels.cfg)
+//          --follow-price 0|1 (parcel prices: fixed htn-per-m2, or following the HTN/USD price; overrides parcels.cfg),
+//          --cluster HOST:PORT,HOST:PORT,... --node N --cluster-key KEY (several servers playing one world: every server's
+//          address in the same order on each, this one's place in it, and a key they share; see Server/cluster.hpp)
 static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ServerConfig config;
     for (int i = 1; i < argc; i++) {
@@ -63,6 +65,23 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             const std::string value = argv[++i];
             if (value != "0" && value != "1") throw std::invalid_argument("--follow-price must be 0 or 1");
             config.followPrice = value == "1" ? 1 : 0;
+        } else if (arg == "--cluster" && hasValue) {
+            std::string list = argv[++i];
+            config.clusterAddresses.clear();
+            for (size_t start = 0; start <= list.size();) {
+                const size_t comma = list.find(',', start);
+                const std::string item = list.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+                if (!item.empty()) {
+                    config.clusterAddresses.push_back(item);
+                }
+                if (comma == std::string::npos) break;
+                start = comma + 1;
+            }
+            if (config.clusterAddresses.size() < 2) throw std::invalid_argument("--cluster needs the addresses of two servers or more (host:port,host:port)");
+        } else if (arg == "--node" && hasValue) {
+            config.clusterNode = std::stoi(argv[++i]);
+        } else if (arg == "--cluster-key" && hasValue) {
+            config.clusterKey = argv[++i];
         } else if (arg == "--fixed-spawn") {
             config.randomSpawn = false;
         } else if (arg == "--seed" && hasValue) {
@@ -71,7 +90,18 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
+        }
+    }
+    if (!config.clusterAddresses.empty() && config.clusterNode < 0) {
+        throw std::invalid_argument("--cluster needs --node N: this server's place in the list (0 = the first)");
+    }
+    if (config.clusterAddresses.empty() && config.clusterNode >= 0) {
+        throw std::invalid_argument("--node needs --cluster: every server's address");
+    }
+    if (config.clusterKey.empty()) {
+        if (const char* key = std::getenv("HIILI_CLUSTER_KEY")) {
+            config.clusterKey = key;
         }
     }
     return config;

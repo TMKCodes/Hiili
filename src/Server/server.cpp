@@ -159,6 +159,7 @@ namespace {
             }
             std::cout << "[server] world " << config.worldPath << ": " << world.getObjects().size() << " placed objects loaded" << std::endl;
         }
+        setupCluster();
         setupParcels();
         Net::initialize();
         simulation.setStepCallback([this](float deltaTime) { step(deltaTime); });
@@ -170,7 +171,8 @@ namespace {
             Net::shutdown();
             throw std::runtime_error("Invalid bind address: " + config.bindAddress);
         }
-        host = enet_host_create(&address, config.maxClients, Net::ChannelCount, 0, 0);
+        // (The other servers of a cluster connect too: room for them besides the clients.)
+        host = enet_host_create(&address, config.maxClients + links.size(), Net::ChannelCount, 0, 0);
         if (host == nullptr) {
             Net::shutdown();
             throw std::runtime_error("Failed to listen on port " + std::to_string(config.port) + " (in use?)");
@@ -308,8 +310,10 @@ namespace {
             last = now;
             if (simulation.getTick() >= lastSnapshotTick + config.snapshotInterval) {
                 broadcastSnapshot();
+                sendClusterStates();
                 lastSnapshotTick = simulation.getTick();
             }
+            updateCluster(steadySeconds());
             {
                 std::lock_guard<std::mutex> lock(enetMutex);
                 enet_host_flush(host);
@@ -324,6 +328,9 @@ namespace {
                               << simulation.getStepSeconds() * 1000.0 << ")"
                               << ", dropped steps " << simulation.getDroppedSteps() - statsDropped
                               << ", players " << players.size()
+                              << (clustered() ? " (" + std::to_string(std::count_if(players.begin(), players.end(), [](const auto& entry) { return entry.second.remote(); }))
+                                                    + " on other servers, " + std::to_string(std::count_if(links.begin(), links.end(), [](const ClusterLink& link) { return link.ready; }))
+                                                    + " linked)" : std::string())
                               << ", objects " << world.getObjects().size()
                               << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s)"
                               << ", snapshots " << snapshotsSent / statsSeconds << "/s"
@@ -364,9 +371,14 @@ namespace {
                 break;
             }
         }
-        // Players still connected are remembered where they stand.
+        // Players still connected are remembered where they stand (and the other servers of a cluster are told).
         for (const auto& entry : players) {
             rememberPosition(entry.second, true);
+        }
+        flushJournal(steadySeconds(), true);
+        {
+            std::lock_guard<std::mutex> lock(enetMutex);
+            enet_host_flush(host);
         }
         // Stop and join the network thread before touching the host directly again (shutdownClients below
         // calls enet_host_service itself, which must not run concurrently with networkLoop).
@@ -388,6 +400,9 @@ namespace {
     }
 
     void Server::handleConnect(ENetPeer* peer) {
+        if (handleClusterConnect(peer)) {
+            return;
+        }
         setPeerPlayer(peer, 0);
         std::cout << "[server] connection from " << peerAddress(peer) << std::endl;
     }
@@ -396,6 +411,9 @@ namespace {
         enet_peer_disconnect_later(peer, reason);
     }
     void Server::handleReceive(ENetPeer* peer, const uint8_t* data, size_t size) {
+        if (handleClusterReceive(peer, data, size)) {
+            return;
+        }
         uint32_t id = peerPlayer(peer);
         switch (static_cast<Net::MessageType>(Net::peekType(data, size))) {
             case Net::MessageType::Hello: {
@@ -411,6 +429,14 @@ namespace {
                     std::cout << "[server] " << peerAddress(peer) << " uses protocol " << hello.version << ", need " << Net::ProtocolVersion << std::endl;
                     disconnectLater(peer, Net::ReasonVersionMismatch);
                     break;
+                }
+                if (clustered()) {
+                    const size_t clients = static_cast<size_t>(std::count_if(players.begin(), players.end(), [](const auto& entry) { return entry.second.peer != nullptr; }));
+                    if (clients >= config.maxClients) {
+                        std::cout << "[server] " << peerAddress(peer) << " refused: " << clients << " players, the most (--max-clients)" << std::endl;
+                        disconnectLater(peer, Net::ReasonServerShutdown);
+                        break;
+                    }
                 }
                 std::string playerName = Net::sanitizeName(hello.name);
                 if (config.requireAccounts) {
@@ -431,6 +457,7 @@ namespace {
                         if (!accountError.empty()) {
                             std::cout << "[server] saving the accounts failed: " << accountError << std::endl;
                         }
+                        sendAccount(canonical);
                     }
                     playerName = canonical;
                     // One login per account at a time.
@@ -578,6 +605,12 @@ namespace {
                 appearance.id = it->second.id;
                 appearance.look = message.look;
                 broadcast(Net::encode(appearance), Net::ReliableChannel, true);
+                if (clustered()) {
+                    Cluster::LookMessage look;
+                    look.id = it->second.id;
+                    look.look = message.look;
+                    clusterBroadcast(Cluster::encode(look));
+                }
                 std::cout << "[server] " << it->second.name << " made a character: " << Tomulo::Appearance::code(message.look) << std::endl;
                 // The walls of the player's parcels take the new shirt colour.
                 if (ledger && ledger->setShirt(it->second.name, message.look.shirt)) {
@@ -643,6 +676,9 @@ namespace {
                     reject(it->second, 0, Building::Result::BadRequest);
                     break;
                 }
+                if (refuseWorldChange(it->second, message.requestId)) {
+                    break;
+                }
                 handlePlace(it->second, message);
                 break;
             }
@@ -654,6 +690,9 @@ namespace {
                 }
                 if (!Net::decode(data, size, message)) {
                     reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                if (refuseWorldChange(it->second, message.requestId)) {
                     break;
                 }
                 handleChop(it->second, message);
@@ -760,6 +799,9 @@ namespace {
                     reject(it->second, 0, Building::Result::BadRequest);
                     break;
                 }
+                if (refuseWorldChange(it->second, 0)) {
+                    break;
+                }
                 handleDoor(it->second, message);
                 break;
             }
@@ -773,6 +815,9 @@ namespace {
                     reject(it->second, 0, Building::Result::BadRequest);
                     break;
                 }
+                if (refuseWorldChange(it->second, 0)) {
+                    break;
+                }
                 handleSculpt(it->second, message);
                 break;
             }
@@ -784,6 +829,9 @@ namespace {
                 }
                 if (!Net::decode(data, size, message)) {
                     reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                if (refuseWorldChange(it->second, 0)) {
                     break;
                 }
                 handleNotice(it->second, message);
@@ -877,6 +925,9 @@ namespace {
                     reject(it->second, 0, Building::Result::BadRequest);
                     break;
                 }
+                if (refuseWorldChange(it->second, 0)) {
+                    break;
+                }
                 handleStatuePack(it->second, message);
                 break;
             }
@@ -888,6 +939,9 @@ namespace {
                 }
                 if (!Net::decode(data, size, message)) {
                     reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                if (refuseWorldChange(it->second, 0)) {
                     break;
                 }
                 handleSculptConfig(it->second, message);
@@ -903,6 +957,9 @@ namespace {
                     reject(it->second, 0, Building::Result::BadRequest);
                     break;
                 }
+                if (refuseWorldChange(it->second, 0)) {
+                    break;
+                }
                 handleSculptUse(it->second, message);
                 break;
             }
@@ -916,6 +973,10 @@ namespace {
                     reject(it->second, 0, Building::Result::BadRequest);
                     break;
                 }
+                // (Into a boat takes it out of the world; getting up is always allowed.)
+                if (message.object != 0 && refuseWorldChange(it->second, 0)) {
+                    break;
+                }
                 handleSeat(it->second, message);
                 break;
             }
@@ -927,6 +988,9 @@ namespace {
                 }
                 if (!Net::decode(data, size, message)) {
                     reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                if (refuseWorldChange(it->second, 0)) {
                     break;
                 }
                 handleStorage(it->second, message);
@@ -951,6 +1015,9 @@ namespace {
                     reject(it->second, 0, Building::Result::BadRequest);
                     break;
                 }
+                if (refuseWorldChange(it->second, message.requestId)) {
+                    break;
+                }
                 handleRemove(it->second, message);
                 break;
             }
@@ -964,6 +1031,9 @@ namespace {
                     reject(it->second, 0, Building::Result::BadRequest);
                     break;
                 }
+                if (refuseWorldChange(it->second, message.requestId)) {
+                    break;
+                }
                 handleTerrain(it->second, message);
                 break;
             }
@@ -972,6 +1042,9 @@ namespace {
         }
     }
     void Server::handleDisconnect(ENetPeer* peer) {
+        if (handleClusterDisconnect(peer)) {
+            return;
+        }
         uint32_t id = peerPlayer(peer);
         std::cout << "[server] " << peerAddress(peer) << " disconnected" << std::endl;
         if (id != 0) {
@@ -1040,11 +1113,19 @@ namespace {
                 send(entry.second.peer, spawn, Net::ReliableChannel, true);
             }
         }
+        if (clustered()) {
+            Cluster::JoinMessage join;
+            join.id = player.id;
+            join.name = player.name;
+            join.look = player.look;
+            join.kills = player.kills;
+            clusterBroadcast(Cluster::encode(join));
+        }
         return player;
     }
     void Server::removePlayer(uint32_t id) {
         auto it = players.find(id);
-        if (it == players.end()) {
+        if (it == players.end() || it->second.remote()) {
             return;
         }
         std::cout << "[server] " << it->second.name << " left" << std::endl;
@@ -1071,6 +1152,13 @@ namespace {
         Net::DespawnMessage despawn;
         despawn.id = id;
         broadcast(Net::encode(despawn), Net::ReliableChannel, true);
+        if (clustered()) {
+            Cluster::LeaveMessage leave;
+            leave.id = id;
+            clusterBroadcast(Cluster::encode(leave));
+            // What it carries goes to the others now: it may join one of them next.
+            flushJournal(steadySeconds(), true);
+        }
     }
     Net::SpawnMessage Server::spawnMessage(const Player& player) {
         Net::SpawnMessage message;
@@ -1098,7 +1186,7 @@ namespace {
         if (simulation.getTick() % 4 == 0) {
             terrain.setTileCache(std::max<size_t>(4096, players.size() * 12));
             for (const auto& entry : players) {
-                if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
+                if (const Tomulo::GameObject* body = entry.second.remote() ? nullptr : scene.findById(entry.first)) {
                     terrain.prepareTiles(body->transform.position.x, body->transform.position.z, 16.0f);
                 }
             }
@@ -1235,7 +1323,7 @@ namespace {
         std::vector<std::pair<Player*, Tomulo::GameObject*>> oneByOne;
         for (auto& entry : players) {
             Player& player = entry.second;
-            Tomulo::GameObject* object = scene.findById(player.id);
+            Tomulo::GameObject* object = player.remote() ? nullptr : scene.findById(player.id);
             if (object == nullptr) {
                 continue;
             }
@@ -1278,7 +1366,7 @@ namespace {
         }
         for (auto& entry : players) {
             Player& player = entry.second;
-            Tomulo::GameObject* object = player.bot ? nullptr : scene.findById(player.id);
+            Tomulo::GameObject* object = player.bot || player.remote() ? nullptr : scene.findById(player.id);
             if (object == nullptr) {
                 continue;
             }
@@ -1295,9 +1383,12 @@ namespace {
         // Passengers ride along with the boats their rowers moved this tick.
         carryPassengers();
         stepArrows(deltaTime);
-        // Loose soil and clay settle and slide down slopes steeper than their angle of repose.
+        // Loose soil and clay settle and slide down slopes steeper than their angle of repose (in a cluster, on its first
+        // server: it sends the others what slid).
         Terrain::Edit slump;
-        if (terrain.slump(SlumpBudget, slump)) {
+        if (!worldClock()) {
+            terrain.forgetMarkedColumns();
+        } else if (terrain.slump(SlumpBudget, slump)) {
             broadcastTerrainEdit(slump, 0, 0);
             fellTrees(slump);
             reclaimLooseTorches();
@@ -1310,17 +1401,29 @@ namespace {
                 if (!entry.second.bot) {
                     if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
                         const glm::vec3& at = body->transform.position;
-                        // (The boss's quake passes under a player in the air.)
-                        const bool grounded = std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
-                        targets.push_back({entry.first, at, entry.second.yaw, grounded, parcelMap.safe(at.x, at.z)});
+                        // (The boss's quake passes under a player in the air. One of another server's is taken to be on
+                        // the ground: its server knows, and the ground there need not be made here.)
+                        const bool grounded = entry.second.remote()
+                                              || (entry.second.remoteState.flags & Net::EntityState::Seated) != 0
+                                              || std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
+                        Tomulo::Chickens::Target target{entry.first, at, entry.second.yaw, grounded, parcelMap.safe(at.x, at.z)};
+                        target.remote = entry.second.remote();
+                        targets.push_back(target);
                     }
                 }
             }
             std::vector<Tomulo::Chickens::Ram> rams;
-            // The animals of the hotspots come by the time of day (as the clients' sky shows it).
+            // The animals of the hotspots come by the time of day (as the clients' sky shows it). Those of the other servers
+            // of a cluster count too: a place where their players and these meet gets no more.
             flock.setNight(Fishing::nightAt(unixSeconds()));
-            flock.update(deltaTime, targets, rams);
-            updateLootChests(deltaTime);
+            std::vector<Tomulo::Chickens::Chicken> others;
+            for (const ClusterLink& link : links) {
+                others.insert(others.end(), link.animalBodies.begin(), link.animalBodies.end());
+            }
+            flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
+            if (worldClock()) {
+                updateLootChests(deltaTime);
+            }
             // A cow that reached the one who hit it rams it, the boss strikes: hurt, and thrown away from the animal.
             for (const Tomulo::Chickens::Ram& ram : rams) {
                 auto victim = players.find(ram.player);
@@ -1329,29 +1432,14 @@ namespace {
                 if (animal == nullptr || body == nullptr) {
                     continue;
                 }
-                // A raised shield, armour and a guard take their share of it too.
-                const double rammedAt = steadySeconds();
-                const float blocked = shieldTakes(victim->second, *body, ram.from, false);
-                const float armour = Combat::protection(Combat::wornArmour(victim->second.inventory));
-                victim->second.hitDamage += ram.damage * (1.0f - blocked) * (1.0f - armour) * Skills::defenceFactor(victim->second.experience.level(Skills::Defence)) * (rammedAt < victim->second.guardUntil ? Combat::GuardShare : 1.0f);
-                if (armour > 0.0f) {
-                    wearArmour(victim->second);
-                }
                 const bool boss = animal->species == Net::Species::Krikkenkakkelkookel;
-                victim->second.hitBy = boss ? Tomulo::Chickens::speciesName(animal->species) : std::string("a ") + Tomulo::Chickens::speciesName(animal->species);
-                victim->second.hitByAnimal = true;
-                // (A negative throw pulls the player toward the animal: an octopus's grip.)
-                if (ram.throwSpeed == 0.0f && ram.lift <= 0.0f) {
+                const std::string by = boss ? Tomulo::Chickens::speciesName(animal->species) : std::string("a ") + Tomulo::Chickens::speciesName(animal->species);
+                if (victim->second.remote()) {
+                    // A player of another server: that server takes the blow.
+                    sendHit(victim->second, nullptr, by, ram.from, ram.damage, ram.throwSpeed, ram.lift, Cluster::HitMessage::Animal);
                     continue;
                 }
-                glm::vec3 away(body->transform.position.x - ram.from.x, 0.0f, body->transform.position.z - ram.from.z);
-                away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
-                glm::vec3 push = victim->second.push + away * (ram.throwSpeed * (blocked > 0.0f ? Combat::BlockThrow : 1.0f));
-                if (glm::length(push) > Tomulo::World::MaxPush) {
-                    push = glm::normalize(push) * Tomulo::World::MaxPush;
-                }
-                victim->second.push = push;
-                victim->second.verticalSpeed = std::max(victim->second.verticalSpeed, ram.lift * (blocked > 0.0f ? 0.5f : 1.0f));
+                takeRam(victim->second, *body, ram.damage, ram.from, ram.throwSpeed, ram.lift, by);
             }
             // The boss's news, to everyone near it.
             for (const Tomulo::Chickens::Shout& shout : flock.takeShouts()) {
@@ -1366,14 +1454,12 @@ namespace {
                     chat.text = "has been slain" + (killer != players.end() ? " by " + killer->second.name : std::string()) + "! Press F by it for a share of its hoard.";
                     std::cout << "[server] Krikkenkakkelkookel was slain" << (killer != players.end() ? " by " + killer->second.name : std::string()) << std::endl;
                 }
-                const std::vector<uint8_t> bytes = Net::encode(chat, Net::MessageType::Chat);
-                for (const auto& entry : players) {
-                    const Tomulo::GameObject* listener = scene.findById(entry.first);
-                    if (entry.second.peer != nullptr && listener != nullptr && glm::distance(listener->transform.position, shout.position) <= Net::ChickenRange) {
-                        send(entry.second.peer, bytes, Net::ReliableChannel, true);
-                    }
-                }
+                showNear(shout.position, Net::ChickenRange, Net::encode(chat, Net::MessageType::Chat));
             }
+        }
+        // The weather and the running water: the first server's (in a cluster it sends them to the others).
+        if (!worldClock()) {
+            return;
         }
         updateWeather(deltaTime);
         // Poured water runs downhill, one cell per step.
@@ -1387,6 +1473,31 @@ namespace {
                 terrainDirty = true;
             }
         }
+    }
+
+    void Server::takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::vec3& from, float throwSpeed, float lift, const std::string& by) {
+        // A raised shield, armour and a guard take their share of it too.
+        const double rammedAt = steadySeconds();
+        const float blocked = shieldTakes(victim, body, from, false);
+        const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
+        victim.hitDamage += damage * (1.0f - blocked) * (1.0f - armour) * Skills::defenceFactor(victim.experience.level(Skills::Defence)) * (rammedAt < victim.guardUntil ? Combat::GuardShare : 1.0f);
+        if (armour > 0.0f) {
+            wearArmour(victim);
+        }
+        victim.hitBy = by;
+        victim.hitByAnimal = true;
+        // (A negative throw pulls the player toward the animal: an octopus's grip.)
+        if (throwSpeed == 0.0f && lift <= 0.0f) {
+            return;
+        }
+        glm::vec3 away(body.transform.position.x - from.x, 0.0f, body.transform.position.z - from.z);
+        away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
+        glm::vec3 push = victim.push + away * (throwSpeed * (blocked > 0.0f ? Combat::BlockThrow : 1.0f));
+        if (glm::length(push) > Tomulo::World::MaxPush) {
+            push = glm::normalize(push) * Tomulo::World::MaxPush;
+        }
+        victim.push = push;
+        victim.verticalSpeed = std::max(victim.verticalSpeed, lift * (blocked > 0.0f ? 0.5f : 1.0f));
     }
 
     void Server::handleTerrain(Player& player, const Net::TerrainRequestMessage& request) {
@@ -1586,6 +1697,13 @@ namespace {
             std::vector<uint8_t> bytes = Net::encode(part);
             broadcast(bytes, Net::ReliableChannel, true);
             total += bytes.size();
+            if (clustered()) {
+                if (worldClock()) {
+                    clusterBroadcast(Cluster::wrap(Cluster::Type::TerrainEdit, bytes));
+                } else {
+                    clusterSend(0, Cluster::wrap(Cluster::Type::TerrainEdit, bytes));
+                }
+            }
         } while (voxelStart < message.changes.size() || waterStart < waterChanges.size());
         terrainEdits++;
         for (const auto& entry : players) {
@@ -1665,6 +1783,12 @@ namespace {
         broadcast(bytes, Net::ReliableChannel, true);
         sentRain = message.rain;
         sentLake = message.lakeLevel;
+        if (clustered() && worldClock()) {
+            Cluster::WeatherMessage weather;
+            weather.rain = message.rain;
+            weather.lakeLevel = message.lakeLevel;
+            clusterBroadcast(Cluster::encode(weather));
+        }
     }
     void Server::sendVitals(const Player& player, uint8_t event) {
         if (player.peer == nullptr) {
@@ -1751,6 +1875,13 @@ namespace {
             if (struck) {
                 for (auto& killer : players) {
                     if (!player.hitByAnimal && killer.second.name == player.hitBy && killer.first != player.id && killer.second.kills < 65535) {
+                        if (killer.second.remote()) {
+                            Cluster::KillCreditMessage credit;
+                            credit.killer = killer.second.originId;
+                            credit.victim = player.id;
+                            clusterSend(killer.second.node, Cluster::encode(credit));
+                            continue;
+                        }
                         killer.second.kills++;
                         sendKills(killer.second, player.id);
                     }
@@ -1780,6 +1911,15 @@ namespace {
         message.kills = player.kills;
         message.victim = victim;
         broadcast(Net::encode(message), Net::ReliableChannel, true);
+        if (clustered() && !player.remote()) {
+            Cluster::KillsMessage kills;
+            kills.id = player.id;
+            kills.kills = player.kills;
+            const std::pair<int, uint32_t> who = globalPlayer(victim);
+            kills.victimNode = static_cast<uint8_t>(who.first);
+            kills.victim = who.second;
+            clusterBroadcast(Cluster::encode(kills));
+        }
     }
 
     // A strike from a player: the tool is the client's word, but the reach, the pace and who can be hit are checked here.
@@ -1816,12 +1956,36 @@ namespace {
                 heard++;
             }
         }
-        std::cout << "Chat " << player.name << " (" << heard << " heard): " << message.text << std::endl;
+        if (clustered()) {
+            Cluster::NearMessage around;
+            around.at = speaker->transform.position;
+            around.range = Net::ChatRange;
+            around.message = bytes;
+            clusterBroadcast(Cluster::encode(around));
+        }
+        std::cout << "Chat " << player.name << " (" << heard << " heard here): " << message.text << std::endl;
     }
 
     void Server::handleChickenStrike(Player& player, const Net::AttackRequestMessage& request) {
         Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
         Tomulo::GameObject* self = scene.findById(player.id);
+        if (const Net::ChickenEntry* remote = chicken == nullptr && self != nullptr ? remoteAnimal(request.target) : nullptr) {
+            // One of another server's: the reach and the pace are checked here, the hit is done there.
+            const bool boss = remote->species == Net::Species::Krikkenkakkelkookel;
+            const bool flying = !boss && remote->state == Net::ChickenState::Flying;
+            const float bulk = boss ? Tomulo::Chickens::bodyRadius(remote->species) : 0.0f;
+            const double now = steadySeconds();
+            if (remote->state == Net::ChickenState::Dead || flying || now - player.lastStrike < Net::MeleeSeconds * 0.8
+                || glm::distance(self->transform.position, remote->position) > Net::MeleeReach + 1.0f + bulk) {
+                return;
+            }
+            player.lastStrike = now;
+            player.combatStyle = request.style;
+            const float damage = Net::weaponDamage(wieldedWeapon(player, request.weapon)) * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
+            hitRemoteAnimal(player, request.target, self->transform.position, damage, false);
+            grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+            return;
+        }
         // (No blade reaches a bird in the air: only an arrow does.)
         if (chicken == nullptr || chicken->dead || self == nullptr || Tomulo::Chickens::flying(*chicken)) {
             return;
@@ -1844,6 +2008,17 @@ namespace {
     void Server::handleLoot(Player& player, const Net::LootRequestMessage& request) {
         Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
         Tomulo::GameObject* self = scene.findById(player.id);
+        int owner = -1;
+        if (const Net::ChickenEntry* remote = chicken == nullptr && self != nullptr ? remoteAnimal(request.target, &owner) : nullptr) {
+            // Taken from another server's animal: that server says what it dropped (Cluster::LootGivenMessage).
+            if (remote->state == Net::ChickenState::Dead && glm::distance(self->transform.position, remote->position) <= Net::LootReach + 1.0f) {
+                Cluster::LootMessage loot;
+                loot.animal = request.target;
+                loot.looter = player.id;
+                clusterSend(owner, Cluster::encode(loot));
+            }
+            return;
+        }
         if (chicken == nullptr || !chicken->dead || self == nullptr || glm::distance(self->transform.position, chicken->position) > Net::LootReach + 1.0f) {
             return;
         }
@@ -1920,10 +2095,22 @@ namespace {
         if (parcelMap.safe(from.x, from.z) || parcelMap.safe(body.transform.position.x, body.transform.position.z)) {
             return false;
         }
+        if (victim.remote()) {
+            sendHit(victim, &striker, striker.name, from, damage, throwSpeed, 0.0f, arrow ? Cluster::HitMessage::Arrow : 0);
+            return true;
+        }
         const double now = steadySeconds();
         glm::vec3 away(body.transform.position.x - from.x, 0.0f, body.transform.position.z - from.z);
         away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
-        auto shove = [](Player& who, const glm::vec3& direction, float speed) {
+        auto shove = [this](Player& who, const glm::vec3& direction, float speed) {
+            if (who.remote()) {
+                Cluster::ShoveMessage message;
+                message.id = who.originId;
+                message.push = direction * speed;
+                message.lift = 2.5f;
+                clusterSend(who.node, Cluster::encode(message));
+                return;
+            }
             glm::vec3 push = who.push + direction * speed;
             if (glm::length(push) > Tomulo::World::MaxPush) {
                 push = glm::normalize(push) * Tomulo::World::MaxPush;
@@ -2150,6 +2337,22 @@ namespace {
                     victim = animal.id;
                 }
             }
+            // The other servers' animals as they told them.
+            for (const ClusterLink& link : links) {
+                for (const Tomulo::Chickens::Chicken& animal : link.animalBodies) {
+                    if (animal.dead) {
+                        continue;
+                    }
+                    float distance = 0.0f;
+                    const float height = Tomulo::Chickens::bodyHeight(animal.species);
+                    const float t = nearestToUpright(from, to, animal.position + glm::vec3(0.0f, height * 0.15f, 0.0f), height * 0.7f, distance);
+                    if (distance < Tomulo::Chickens::arrowRadius(animal) && t < nearest) {
+                        nearest = t;
+                        what = 3;
+                        victim = animal.id;
+                    }
+                }
+            }
             if (what == 0) {
                 arrow.position = to;
                 arrow.velocity = velocity;
@@ -2184,6 +2387,9 @@ namespace {
                         std::cout << "[server] " << shooter->second.name << " shot an animal" << std::endl;
                     }
                 }
+            } else if (shooter != players.end() && remoteAnimal(victim) != nullptr) {
+                hitRemoteAnimal(shooter->second, victim, cameFrom, arrow.damage, true);
+                grantXp(shooter->second, Skills::Ranged, arrow.damage * Skills::RangedXpPerDamage);
             }
             sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Struck)));
             it = arrows.erase(it);
@@ -2273,6 +2479,29 @@ namespace {
                     nearestAnimal = found;
                 }
             }
+            // The other servers' animals in reach (the hit is done by theirs).
+            uint32_t nearestRemote = 0;
+            for (const ClusterLink& link : links) {
+                for (const Net::ChickenEntry& animal : link.animals) {
+                    const bool boss = animal.species == Net::Species::Krikkenkakkelkookel;
+                    const float bulk = boss ? Tomulo::Chickens::bodyRadius(animal.species) : 0.0f;
+                    const bool down = animal.state == Net::ChickenState::Dead || (!boss && animal.state == Net::ChickenState::Flying);
+                    const float distance = down ? -1.0f : inReach(animal.position, bulk);
+                    if (distance < 0.0f) {
+                        continue;
+                    }
+                    if (all) {
+                        hitRemoteAnimal(player, animal.id, from, damage, false);
+                        hits++;
+                        grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+                    } else if (distance < nearest) {
+                        nearest = distance;
+                        nearestPlayer = nullptr;
+                        nearestAnimal = nullptr;
+                        nearestRemote = animal.id;
+                    }
+                }
+            }
             if (nearestPlayer != nullptr) {
                 if (strikePlayer(player, from, *nearestPlayer, *nearestBody, damage, Combat::skillThrow(skill))) {
                     hits++;
@@ -2282,6 +2511,10 @@ namespace {
                 flock.hit(*nearestAnimal, damage, {player.id, from});
                 hits++;
                 grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+            } else if (nearestRemote != 0) {
+                hitRemoteAnimal(player, nearestRemote, from, damage, false);
+                hits++;
+                grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
             }
         }
         std::cout << "[server] " << player.name << " used " << Combat::skillName(skill) << " (" << hits << " hit)" << std::endl;
@@ -2289,13 +2522,7 @@ namespace {
         Net::SkillMessage message;
         message.id = player.id;
         message.skill = static_cast<uint8_t>(skill);
-        const std::vector<uint8_t> bytes = Net::encode(message);
-        for (const auto& entry : players) {
-            const Tomulo::GameObject* body = scene.findById(entry.first);
-            if (entry.second.peer != nullptr && body != nullptr && glm::distance(body->transform.position, from) < Net::ChatRange * 2.0f) {
-                send(entry.second.peer, bytes, Net::ReliableChannel, true);
-            }
-        }
+        showNear(from, Net::ChatRange * 2.0f, Net::encode(message));
     }
 
     void Server::sendInventory(const Player& player) {
@@ -2606,7 +2833,7 @@ namespace {
         switch (request.action) {
             case Net::TradeRequestMessage::Invite: {
                 auto target = players.find(request.partner);
-                if (target == players.end() || target->second.bot || target->first == player.id) {
+                if (target == players.end() || target->second.bot || target->second.remote() || target->first == player.id) {
                     break;
                 }
                 if (trade != nullptr || findTrade(target->first) != nullptr) {
@@ -3730,7 +3957,7 @@ namespace {
         if ((request.object & Net::SeatMessage::RowerBit) != 0) {
             // Into someone's boat, in front of them.
             auto rower = players.find(request.object & ~Net::SeatMessage::RowerBit);
-            if (rower == players.end()) {
+            if (rower == players.end() || rower->second.remote()) {
                 reject(player, 0, Building::Result::NoSeat);
                 return;
             }
@@ -4197,6 +4424,10 @@ namespace {
             message.trees.push_back({tree.xMm, tree.zMm, glm::degrees(std::atan2(trunk.z - eye.z, trunk.x - eye.x))});
             std::cout << "[server] " << player.name << " felled a " << Terrain::woodName(tree.kind) << " tree, now " << player.inventory.items(woodKind) << " " << Terrain::woodName(tree.kind) << " wood" << std::endl;
             broadcast(Net::encode(message), Net::ReliableChannel, true);
+            if (clustered()) {
+                const std::vector<uint8_t> felled = Cluster::wrap(Cluster::Type::TreesFelled, Net::encode(message));
+                if (worldClock()) clusterBroadcast(felled); else clusterSend(0, felled);
+            }
         }
     }
     void Server::handleRemove(Player& player, const Net::RemoveRequestMessage& request) {
@@ -4355,7 +4586,14 @@ namespace {
                         break;
                     }
                 }
-                if (holder != nullptr) {
+                if (holder != nullptr && holder->remote()) {
+                    Cluster::RefundMessage refund;
+                    refund.name = holder->name;
+                    refund.wood = wood;
+                    refund.lootKind = static_cast<uint8_t>(lootKind >= 0 && lootKind < Terrain::LootKinds ? lootKind : 255);
+                    refund.loot = lootRefund;
+                    clusterSend(holder->node, Cluster::encode(refund));
+                } else if (holder != nullptr) {
                     holder->inventory.woods[0] += wood;
                     if (lootKind >= 0 && lootKind < Terrain::LootKinds) {
                         holder->inventory.loot[static_cast<size_t>(lootKind)] += lootRefund;
@@ -4524,7 +4762,7 @@ namespace {
         return false;
     }
     void Server::rememberPosition(const Player& player, bool markDirty) {
-        if (player.bot) {
+        if (player.bot || player.remote()) {
             return;
         }
         if (const Tomulo::GameObject* object = scene.findById(player.id)) {
@@ -4549,6 +4787,10 @@ namespace {
         }
         std::cout << "[server] " << falls.size() << " tree(s) fell" << std::endl;
         broadcast(Net::encode(message), Net::ReliableChannel, true);
+        if (clustered()) {
+            const std::vector<uint8_t> felled = Cluster::wrap(Cluster::Type::TreesFelled, Net::encode(message));
+            if (worldClock()) clusterBroadcast(felled); else clusterSend(0, felled);
+        }
     }
     void Server::sendTreesSync(_ENetPeer* peer) {
         const auto& felled = terrain.getFelledTrees();
@@ -4668,30 +4910,7 @@ namespace {
         for (auto& entry : players) {
             Tomulo::GameObject* object = scene.findById(entry.first);
             if (object != nullptr) {
-                Net::EntityState state;
-                state.id = entry.first;
-                state.inputAck = entry.second.lastAppliedSequence;
-                state.transform = object->transform;
-                state.verticalSpeed = entry.second.verticalSpeed;
-                state.pushX = entry.second.push.x;
-                state.pushZ = entry.second.push.z;
-                if (entry.second.crouched) state.flags |= Net::EntityState::Crouched;
-                if (entry.second.seatPose == Building::SeatPose::Sit) state.flags |= Net::EntityState::Seated;
-                if (entry.second.seatPose == Building::SeatPose::Lie) state.flags |= Net::EntityState::Lying;
-                if (entry.second.passengerOf != 0) {
-                    state.flags |= Net::EntityState::Seated | Net::EntityState::Passenger;
-                }
-                state.armour = Combat::packWorn(Combat::wornArmour(entry.second.inventory));
-                state.shield = Combat::packShield(entry.second.inventory.shield, entry.second.blocking);
-                if (entry.second.riding) {
-                    state.mount = Tomulo::World::packMount(mountKind(entry.second), Tomulo::Chickens::coatOf(entry.second.mount.id));
-                }
-                if (entry.second.boatWood >= 0) {
-                    state.flags |= Net::EntityState::Seated | Net::EntityState::Boat;
-                    state.boatWood = static_cast<uint8_t>(entry.second.boatWood);
-                }
-                state.held = entry.second.held;
-                bodies.push_back({&entry.second, object->transform.position, state});
+                bodies.push_back({&entry.second, object->transform.position, stateOf(entry.second, *object)});
             }
         }
         auto cellKey = [](int cx, int cz) {
@@ -4705,8 +4924,15 @@ namespace {
             const auto [cx, cz] = cellOf(bodies[i].position, Net::SnapshotLeaveRange);
             playerGrid[cellKey(cx, cz)].push_back(i);
         }
-        // The chickens the same way, in cells of Net::ChickenRange.
-        const auto& animals = flock.all();
+        // The chickens the same way, in cells of Net::ChickenRange (with those of the other servers of a cluster).
+        std::vector<Net::ChickenEntry> animals;
+        animals.reserve(flock.all().size());
+        for (const Tomulo::Chickens::Chicken& chicken : flock.all()) {
+            animals.push_back(animalEntry(chicken));
+        }
+        for (const ClusterLink& link : links) {
+            animals.insert(animals.end(), link.animals.begin(), link.animals.end());
+        }
         std::unordered_map<int64_t, std::vector<uint32_t>> chickenGrid;
         for (uint32_t i = 0; i < animals.size(); i++) {
             const auto [cx, cz] = cellOf(animals[i].position, Net::ChickenRange);
@@ -4781,29 +5007,54 @@ namespace {
                         continue;
                     }
                     for (uint32_t index : cell->second) {
-                        const Tomulo::Chickens::Chicken& chicken = animals[index];
+                        const Net::ChickenEntry& chicken = animals[index];
                         if (snapshot.chickens.size() >= Net::MaxChickensPerMessage || glm::distance(chicken.position, self.position) > Net::ChickenRange) {
                             continue;
                         }
-                        Net::ChickenEntry shown;
-                        shown.id = chicken.id;
-                        shown.species = chicken.species;
-                        shown.position = chicken.position;
-                        shown.yaw = chicken.yaw;
-                        if (chicken.species == Net::Species::Krikkenkakkelkookel) {
-                            shown.state = chicken.dead ? Net::BossState::Dead : chicken.move;
-                        } else {
-                            shown.state = chicken.dead ? Net::ChickenState::Dead : Tomulo::Chickens::flying(chicken) ? Net::ChickenState::Flying
-                                          : (chicken.panic > 0.0f || chicken.rage > 0.0f || chicken.animalTarget != 0) ? Net::ChickenState::Running : Net::ChickenState::Walking;
-                        }
-                        shown.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(chicken.health / Net::maxHealth(chicken.species) * 255.0f)), 0, 255));
-                        snapshot.chickens.push_back(shown);
+                        snapshot.chickens.push_back(chicken);
                     }
                 }
             }
             send(player.peer, Net::encode(snapshot), Net::UnreliableChannel, false);
         }
         snapshotsSent++;
+    }
+    Net::EntityState Server::stateOf(const Player& player, const Tomulo::GameObject& object) const {
+        if (player.remote()) {
+            // As its server told (the body here is where that put it).
+            Net::EntityState state = player.remoteState;
+            state.id = player.id;
+            state.transform = object.transform;
+            state.inputAck = 0;
+            state.verticalSpeed = 0.0f;
+            state.pushX = 0.0f;
+            state.pushZ = 0.0f;
+            return state;
+        }
+        Net::EntityState state;
+        state.id = player.id;
+        state.inputAck = player.lastAppliedSequence;
+        state.transform = object.transform;
+        state.verticalSpeed = player.verticalSpeed;
+        state.pushX = player.push.x;
+        state.pushZ = player.push.z;
+        if (player.crouched) state.flags |= Net::EntityState::Crouched;
+        if (player.seatPose == Building::SeatPose::Sit) state.flags |= Net::EntityState::Seated;
+        if (player.seatPose == Building::SeatPose::Lie) state.flags |= Net::EntityState::Lying;
+        if (player.passengerOf != 0) {
+            state.flags |= Net::EntityState::Seated | Net::EntityState::Passenger;
+        }
+        state.armour = Combat::packWorn(Combat::wornArmour(player.inventory));
+        state.shield = Combat::packShield(player.inventory.shield, player.blocking);
+        if (player.riding) {
+            state.mount = Tomulo::World::packMount(mountKind(player), Tomulo::Chickens::coatOf(player.mount.id));
+        }
+        if (player.boatWood >= 0) {
+            state.flags |= Net::EntityState::Seated | Net::EntityState::Boat;
+            state.boatWood = static_cast<uint8_t>(player.boatWood);
+        }
+        state.held = player.held;
+        return state;
     }
     void Server::send(ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {
         // ENet is not thread-safe: this (tick thread) and networkLoop() (its own thread) both touch the host,
@@ -4816,11 +5067,24 @@ namespace {
         }
     }
     void Server::sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes) {
+        showNear(at, Net::ShowRange, bytes);
+    }
+    void Server::sendWithin(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes) {
         for (const auto& entry : players) {
             const Tomulo::GameObject* object = entry.second.peer != nullptr ? scene.findById(entry.first) : nullptr;
-            if (object != nullptr && glm::distance(object->transform.position, at) <= Net::ShowRange) {
+            if (object != nullptr && glm::distance(object->transform.position, at) <= range) {
                 send(entry.second.peer, bytes, Net::ReliableChannel, true);
             }
+        }
+    }
+    void Server::showNear(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes) {
+        sendWithin(at, range, bytes);
+        if (clustered()) {
+            Cluster::NearMessage around;
+            around.at = at;
+            around.range = range;
+            around.message = bytes;
+            clusterBroadcast(Cluster::encode(around));
         }
     }
     void Server::broadcast(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {
@@ -4859,6 +5123,11 @@ namespace {
 
     void Server::setupParcels() {
         terrain.setColumnParcel([this](int column, int row) { return parcelMap.columnParcel(column, row); });
+        if (!worldClock()) {
+            parcelsOff = "parcels are sold on the cluster's first server";
+            std::cout << "[server] parcels: off (" << parcelsOff << "; the parcels come from it)" << std::endl;
+            return;
+        }
         if (config.worldPath == "none") {
             parcelsOff = "this server keeps no world file";
             std::cout << "[server] parcels: off (" << parcelsOff << ")" << std::endl;
@@ -4932,7 +5201,7 @@ namespace {
 
     Server::Player* Server::findPlayerByName(const std::string& name) {
         for (auto& entry : players) {
-            if (!entry.second.bot && entry.second.name == name) {
+            if (!entry.second.bot && !entry.second.remote() && entry.second.name == name) {
                 return &entry.second;
             }
         }
@@ -5297,6 +5566,7 @@ namespace {
                 std::cout << "[server] saving the accounts failed: " << error << std::endl;
                 tellPlayer(player, "Done for now, but saving the accounts failed (see the server log)");
             }
+            sendAccount(name);
             return;
         }
         if (command == "bans" || command == "admins") {
@@ -5389,7 +5659,11 @@ namespace {
         Net::ParcelsMessage message;
         message.full = full;
         message.parcels = changed;
-        broadcast(Net::encode(message), Net::ReliableChannel, true);
+        const std::vector<uint8_t> bytes = Net::encode(message);
+        broadcast(bytes, Net::ReliableChannel, true);
+        if (clustered() && worldClock()) {
+            clusterBroadcast(Cluster::wrap(Cluster::Type::Parcels, bytes));
+        }
     }
 
     bool Server::parcelRequestAllowed(Player& player) {

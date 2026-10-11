@@ -155,7 +155,9 @@ namespace Tomulo {
             // Something of yours is already on the fire.
             AlreadyCooking = 34,
             // A skill level too low for it (a tree a higher Woodcutting level chops).
-            NeedLevel = 35
+            NeedLevel = 35,
+            // A server of a cluster out of touch with its first server: nobody there changes the world for now.
+            WorldAway = 36
         };
         const char* resultText(Result result);
 
@@ -354,7 +356,85 @@ namespace Tomulo {
                 void setExperience(const std::string& name, const Tomulo::Skills::Experience& experience);
                 bool isDirty() const;
                 void clearDirty();
+
+                // ---- The servers of a cluster (Server/servercluster.cpp) each keep the whole world and send each other what
+                // changed: one object's record (everything kept by its uid: the object, open or not, a chest's contents, a
+                // sculpture, the notices of a board) or one player's (the bag, the gear, the look, the sculptures carried,
+                // where they were, their xp), in the lines of the world file. ----
+                // Remembers the uids and the names whose records change (off by default), until taken.
+                void setJournal(bool on);
+                void takeJournal(std::vector<uint64_t>& uids, std::vector<std::string>& names);
+                // Puts an object's or a player's record in the journal (for what changes outside these methods).
+                void touchObject(uint64_t uid);
+                void touchPlayer(const std::string& name);
+                std::string objectRecord(uint64_t uid) const;
+                std::string playerRecord(const std::string& name) const;
+                // What a record from another server changed here: the object that went (or was replaced), the one that came,
+                // its network id now (0: none), and whether the door, the sculpture, the chest or the board changed.
+                struct RecordChange {
+                    uint32_t removedId = 0;
+                    uint32_t addedId = 0;
+                    uint32_t id = 0;
+                    bool door = false;
+                    bool sculpt = false;
+                    bool chest = false;
+                    bool notices = false;
+                };
+                // Makes it so (an empty record: the object is gone). Not put in the journal.
+                RecordChange applyObjectRecord(Tomulo::Scene& scene, uint64_t uid, const std::string& text);
+                void applyPlayerRecord(Tomulo::Scene& scene, const std::string& name, const std::string& text);
+                const PlacedObject* findByUid(uint64_t uid) const;
+                // Everyone the world keeps anything of.
+                std::vector<std::string> playerNames() const;
+                // New objects get uids in [first, end) only (each server of a cluster has its own range); uids outside it
+                // are kept as they are.
+                void setUidRange(uint64_t first, uint64_t end);
             private:
+                // Reading the world file, or a record (one line at a time).
+                struct HeldBack {
+                    std::string owner;
+                    int kind = 0;
+                    uint32_t count = 0;
+                };
+                struct Reading {
+                    int fileVersion = 6;
+                    int kindShift = 0;
+                    bool storeyKnown = true;
+                    bool stairsKnown = true;
+                    bool raised = false;
+                    bool droppedTorch = false;
+                    std::vector<HeldBack> heldBack;
+                    std::vector<uint64_t> openDoors;
+                    std::vector<std::string>* warnings = nullptr;
+                    int lineNumber = 0;
+                    // A record: its object line is kept here (not checked or added).
+                    bool record = false;
+                    bool hasObject = false;
+                    PlacedObject object;
+                };
+                void readLine(Tomulo::Scene& scene, const std::string& line, Reading& reading);
+                static void writeObjectLine(std::ostream& file, const PlacedObject& object);
+                static void writeInventoryLines(std::ostream& file, const std::string& name, const Tomulo::Terrain::Inventory& inventory);
+                static void writeGearLines(std::ostream& file, const std::string& name, const Tomulo::Terrain::Inventory& inventory);
+                static void writeLookLine(std::ostream& file, const std::string& name, const Tomulo::Appearance::Look& look);
+                static void writeSculptLine(std::ostream& file, uint64_t uid, const Tomulo::Sculpt::Block& block);
+                static void writeStatueItemLine(std::ostream& file, const std::string& name, int place, const Tomulo::Sculpt::Carried& statue);
+                static void writeChestStatueLine(std::ostream& file, uint64_t uid, int place, const Tomulo::Sculpt::Carried& statue);
+                static void writeStatueNameLine(std::ostream& file, uint64_t uid, const std::string& name);
+                static void writeSculptStateLine(std::ostream& file, uint64_t uid, const Tomulo::Sculpt::State& state);
+                static void writeChestLines(std::ostream& file, uint64_t uid, const Tomulo::Terrain::Inventory& contents);
+                static void writeNoticeLines(std::ostream& file, uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list);
+                static void writePositionLine(std::ostream& file, const std::string& name, const glm::vec3& position);
+                static void writeExperienceLines(std::ostream& file, const std::string& name, const Tomulo::Skills::Experience& value);
+                std::string chestText(uint64_t uid) const;
+                std::string sculptText(uint64_t uid) const;
+                std::string noticesText(uint64_t uid) const;
+                bool journaling = false;
+                std::set<uint64_t> touchedUids;
+                std::set<std::string> touchedNames;
+                std::unordered_map<uint64_t, uint32_t> uidIndex;
+                uint64_t uidFirst = 0;
+                uint64_t uidEnd = ~0ull;
                 Result check(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, bool checkOverlap) const;
                 // A torch stands on the ground or a block, or leans on a wall. False when it would hang in the air.
                 bool torchSupported(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const;

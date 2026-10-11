@@ -3217,6 +3217,10 @@ namespace Tomulo {
         size_t Field::pendingColumns() const {
             return markedColumns.size();
         }
+        void Field::forgetMarkedColumns() {
+            markedColumns.clear();
+            markedSet.clear();
+        }
         int Field::topVoxel(int x, int z) const {
             const int tileX = x / ChunkVoxels;
             const int tileZ = z / ChunkVoxels;

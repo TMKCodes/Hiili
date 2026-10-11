@@ -154,6 +154,9 @@ namespace Tomulo {
         }
 
         void Flock::visitLairs(const std::vector<Target>& players) {
+            if (!this->lairs) {
+                return;
+            }
             std::vector<Tomulo::Terrain::Lair> lairs;
             for (const Target& player : players) {
                 terrain.lairsNear(player.position.x, player.position.z, LairReach, lairs);
@@ -170,7 +173,7 @@ namespace Tomulo {
                         continue;
                     }
                     Chicken boss;
-                    boss.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                    boss.id = newId();
                     boss.species = Net::Species::Krikkenkakkelkookel;
                     boss.lair = lair;
                     // Curled up in the middle of the room (the pillars stand further out).
@@ -192,7 +195,7 @@ namespace Tomulo {
                             continue;
                         }
                         Chicken guard;
-                        guard.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                        guard.id = newId();
                         guard.species = Net::Species::Chimera;
                         guard.position = glm::vec3(x, ground, z);
                         guard.yaw = uniform(0.0f, 360.0f);
