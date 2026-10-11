@@ -535,14 +535,29 @@ in the file (with the server stopped, as it rewrites the file). With `--no-accou
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),
 `--snapshot-interval N` (ticks between snapshots, default automatic: tick rate / 30 rounded, at
-least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--bots N`
-(server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`,
+least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--max-clients N` (connections at once, default 16,
+at most 4095), `--bots N` (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`
+(once a second: simulation rate, how busy the tick thread is and its longest tick, players, traffic),
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
 memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (default 4096), `--fixed-spawn` (new players start at the spawn points in the flat area instead of a random place in the world),
 `--seed N` (terrain seed 1-2147483647 for a new world; an existing terrain file keeps its own. New worlds use the hotspot generator: mountain clusters, lake basins, rock crags, hill domes, forest patches and long rivers in every direction, more trees, and winter in the north (-Z, "N" on the HUD compass) from about 2.5 km out: a snow cover (dig it with the shovel, carried and put down like soil), frozen lakes of ice (walkable; the pickaxe breaks ice), glaciers, snowy massifs and snow-laden pine woods, plus snow caps on peaks over about 95 m anywhere. A `world.terrain` saved before it keeps the first rules so its digs and buildings stay on the ground they were made on; delete or rename `world.terrain` (and restart the server) to get the new terrain), `--parcel-config PATH` (land
 parcel settings, default `parcels.cfg` next to the world file, see Land parcels), `--follow-price 0|1` (parcel prices
 fixed in HTN, or following the HTN/USD price; overrides `follow-price` in `parcels.cfg`). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
+
+Load test: `hiili_loadtest` (built next to the server, no Vulkan needed) connects many headless players to a
+running server. Each is a real network client that logs in, walks about at random and takes the snapshots; once a
+second it prints how many play, their round trip times and the snapshots they get. Run the server with `--stats`
+beside it to see how busy its tick is:
+```
+HiiliServer --world none --no-accounts --max-clients 1100 --stats
+hiili_loadtest --bots 1000 --join-rate 50 --duration 120
+```
+Options: `--host HOST`, `--port N`, `--bots N`, `--join-rate N` (logins per second), `--duration SECONDS`,
+`--name PREFIX` (bots are PREFIX1, PREFIX2...), `--password TEXT` (they register accounts on a server that keeps
+them), `--latency MS` and `--loss PERCENT` (simulated on every bot). For real numbers run the bots on another
+machine than the server. New players start at random places in the world, so the bots spread out; with
+`--fixed-spawn` on the server they all start in the flat area together, the crowded case.
 
 Client options: `--connect HOST[:PORT]`, `--name NAME`, `--stats` (adds snapshot rate, round trip
 time, player positions, prediction error, interpolation holds and placed object count; a prediction

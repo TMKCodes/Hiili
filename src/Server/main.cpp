@@ -8,7 +8,7 @@
 
 // HiiliServer: headless game server.
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
-//          --snapshot-interval N (ticks, default automatic), --bots N, --duration SECONDS, --stats,
+//          --snapshot-interval N (ticks, default automatic), --max-clients N (default 16), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
 //          terrain goes next to it, e.g. world.terrain), --max-objects N, --seed N (terrain of a new world),
 //          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file),
@@ -33,6 +33,11 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             int interval = std::stoi(argv[++i]);
             if (interval < 0 || interval > 255) throw std::invalid_argument("--snapshot-interval must be 0-255 (0 = automatic)");
             config.snapshotInterval = static_cast<uint8_t>(interval);
+        } else if (arg == "--max-clients" && hasValue) {
+            int maxClients = std::stoi(argv[++i]);
+            // ENet numbers its peers with 12 bits (ENET_PROTOCOL_MAXIMUM_PEER_ID).
+            if (maxClients < 1 || maxClients > 4095) throw std::invalid_argument("--max-clients must be 1-4095");
+            config.maxClients = static_cast<size_t>(maxClients);
         } else if (arg == "--bots" && hasValue) {
             config.bots = std::stoi(argv[++i]);
             if (config.bots < 0 || config.bots > 8) throw std::invalid_argument("--bots must be 0-8");
@@ -63,7 +68,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1)");
         }
     }
     return config;

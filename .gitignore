@@ -6,6 +6,7 @@ shaders/*.spv
 # Build output and binaries
 build-server/
 build-debug/
+build-prof/
 *.exe
 *.a
 *.o

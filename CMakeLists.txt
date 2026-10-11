@@ -165,6 +165,16 @@ else()
   target_link_libraries(HiiliServer Threads::Threads)
 endif()
 
+# Load test: many headless players (real network clients) against a running server. No Vulkan or GLFW,
+# so it builds on a server machine too. See tools/loadtest.cpp.
+add_executable(hiili_loadtest tools/loadtest.cpp)
+target_link_libraries(hiili_loadtest HiiliShared)
+if (WIN32)
+  target_link_libraries(hiili_loadtest winmm)
+else()
+  target_link_libraries(hiili_loadtest Threads::Threads)
+endif()
+
 if (HIILI_BUILD_CLIENT)
   # Client: everything else under src/ except the server.
   file(GLOB_RECURSE SOURCES ${PROJECT_SOURCE_DIR}/src/*.cpp)

@@ -1,0 +1,314 @@
+// hiili_loadtest: many headless players against a running HiiliServer, to find how many it can carry.
+// Every bot is a real network client (Net/netclient.hpp, its own ENet connection): it logs in, sends its
+// input every tick and takes the server's snapshots, walking about at random. Once a second it prints how
+// the clients fare; run the server with --stats alongside for how the server fares.
+//
+//   HiiliServer --world none --no-accounts --max-clients 2100 --stats
+//   hiili_loadtest --bots 2000 --join-rate 50 --duration 120
+//
+// Options: --host HOST (default 127.0.0.1), --port N (default 7777), --bots N (default 100),
+//          --join-rate N (logins per second, default 20), --duration SECONDS (0 = until Ctrl+C),
+//          --name PREFIX (bot names PREFIX1, PREFIX2..., default lt), --password TEXT (registers the accounts if
+//          the server keeps accounts), --latency MS and --loss PERCENT (simulated on every bot).
+// Run it on another machine than the server for real numbers: here the bots and the server share the CPU.
+#include "Net/netclient.hpp"
+#include "Game/appearance.hpp"
+#include "Game/world.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <mmsystem.h>
+#endif
+
+namespace {
+
+struct Options {
+    std::string host = "127.0.0.1";
+    uint16_t port = Tomulo::Net::DefaultPort;
+    int bots = 100;
+    double joinRate = 20.0;
+    double duration = 0.0;
+    std::string prefix = "lt";
+    std::string password = "loadtest";
+    double latencyMs = 0.0;
+    double lossPercent = 0.0;
+};
+
+// Logins run on this many threads: each waits for its Welcome (a tick or two), so one alone could not keep up.
+constexpr int ConnectThreads = 8;
+// Bots walk in a direction for a while, then turn; now and then they stand, jump or sprint.
+constexpr double MinWalkSeconds = 2.0;
+constexpr double MaxWalkSeconds = 8.0;
+
+enum class State { Waiting, Connecting, Playing, Failed, Dropped };
+
+struct Bot {
+    std::unique_ptr<Tomulo::NetClient> net;
+    std::string name;
+    std::atomic<State> state{State::Waiting};
+    std::string error;
+    float yaw = 0.0f;
+    uint8_t buttons = 0;
+    double nextTurn = 0.0;
+    // Snapshots taken in the current stats window, and whether it played for the whole window.
+    uint32_t snapshots = 0;
+    bool wholeWindow = false;
+};
+
+std::atomic<bool> stopRequested{false};
+
+void onSignal(int) {
+    stopRequested = true;
+}
+
+Options parseArguments(int argc, char* argv[]) {
+    Options options;
+    for (int i = 1; i < argc; i++) {
+        std::string arg = argv[i];
+        bool hasValue = i + 1 < argc;
+        if (arg == "--host" && hasValue) {
+            options.host = argv[++i];
+        } else if (arg == "--port" && hasValue) {
+            int port = std::stoi(argv[++i]);
+            if (port < 1 || port > 65535) throw std::invalid_argument("--port must be 1-65535");
+            options.port = static_cast<uint16_t>(port);
+        } else if (arg == "--bots" && hasValue) {
+            options.bots = std::stoi(argv[++i]);
+            if (options.bots < 1 || options.bots > 10000) throw std::invalid_argument("--bots must be 1-10000");
+        } else if (arg == "--join-rate" && hasValue) {
+            options.joinRate = std::stod(argv[++i]);
+            if (options.joinRate <= 0.0) throw std::invalid_argument("--join-rate must be above 0");
+        } else if (arg == "--duration" && hasValue) {
+            options.duration = std::stod(argv[++i]);
+        } else if (arg == "--name" && hasValue) {
+            options.prefix = argv[++i];
+        } else if (arg == "--password" && hasValue) {
+            options.password = argv[++i];
+        } else if (arg == "--latency" && hasValue) {
+            options.latencyMs = std::stod(argv[++i]);
+        } else if (arg == "--loss" && hasValue) {
+            options.lossPercent = std::stod(argv[++i]);
+        } else {
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --host HOST, --port N, --bots N, --join-rate N, --duration SECONDS, --name PREFIX, --password TEXT, --latency MS, --loss PERCENT)");
+        }
+    }
+    return options;
+}
+
+double percentile(std::vector<uint32_t>& values, double fraction) {
+    if (values.empty()) {
+        return 0.0;
+    }
+    size_t index = std::min(values.size() - 1, static_cast<size_t>(fraction * values.size()));
+    std::nth_element(values.begin(), values.begin() + index, values.end());
+    return values[index];
+}
+
+void steer(Bot& bot, double time, std::mt19937& random) {
+    if (time < bot.nextTurn) {
+        return;
+    }
+    std::uniform_real_distribution<double> unit(0.0, 1.0);
+    bot.yaw = static_cast<float>(unit(random) * 360.0 - 180.0);
+    double roll = unit(random);
+    using Input = Tomulo::PlayerInput;
+    bot.buttons = roll < 0.15 ? 0 : roll < 0.3 ? Input::Forward | Input::Sprint : roll < 0.4 ? Input::Forward | Input::Jump : Input::Forward;
+    bot.nextTurn = time + MinWalkSeconds + unit(random) * (MaxWalkSeconds - MinWalkSeconds);
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    Options options;
+    try {
+        options = parseArguments(argc, argv);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << std::endl;
+        return EXIT_FAILURE;
+    }
+    std::signal(SIGINT, onSignal);
+    std::signal(SIGTERM, onSignal);
+#ifdef _WIN32
+    // Millisecond sleeps, so the bots' ticks keep time.
+    timeBeginPeriod(1);
+#endif
+
+    // Created here, on one thread (NetClient counts ENet users without a lock); the login threads only connect them.
+    std::vector<std::unique_ptr<Bot>> bots;
+    for (int i = 0; i < options.bots; i++) {
+        auto bot = std::make_unique<Bot>();
+        bot->net = std::make_unique<Tomulo::NetClient>();
+        bot->net->setVerbose(false);
+        bot->name = options.prefix + std::to_string(i + 1);
+        bots.push_back(std::move(bot));
+    }
+    std::cout << "[loadtest] " << options.bots << " bots to " << options.host << ":" << options.port << ", " << options.joinRate << " logins/s" << std::endl;
+
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    std::atomic<int> nextBot{0};
+    std::vector<std::thread> connectors;
+    for (int t = 0; t < ConnectThreads; t++) {
+        connectors.emplace_back([&]() {
+            while (!stopRequested) {
+                int index = nextBot++;
+                if (index >= options.bots) {
+                    return;
+                }
+                std::this_thread::sleep_until(start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(index / options.joinRate)));
+                if (stopRequested) {
+                    return;
+                }
+                Bot& bot = *bots[index];
+                bot.state = State::Connecting;
+                try {
+                    bot.net->connect(options.host, options.port, bot.name, options.password, true, 15.0);
+                    if (options.latencyMs > 0.0 || options.lossPercent > 0.0) {
+                        bot.net->simulateNetwork(options.latencyMs, options.latencyMs * 0.1, options.lossPercent);
+                    }
+                    if (bot.net->needsLook()) {
+                        bot.net->sendLook(Tomulo::Appearance::defaultLook(index % Tomulo::World::PlayerColors));
+                    }
+                    bot.state = State::Playing;
+                } catch (const std::exception& e) {
+                    bot.error = e.what();
+                    bot.state = State::Failed;
+                }
+            }
+        });
+    }
+
+    std::mt19937 random(1234);
+    const double tickSeconds = 1.0 / 20.0;
+    auto nextFrame = start;
+    auto last = start;
+    auto statsStart = start;
+    double busySeconds = 0.0;
+    std::map<std::string, int> problems;
+    while (!stopRequested) {
+        nextFrame += std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(tickSeconds));
+        std::this_thread::sleep_until(nextFrame);
+        const auto woke = Clock::now();
+        const double time = std::chrono::duration<double>(woke - start).count();
+        const double frame = std::chrono::duration<double>(woke - last).count();
+        last = woke;
+        if (woke - nextFrame > std::chrono::seconds(1)) {
+            // Far behind (this machine is the bottleneck): don't try to make up the lost frames.
+            nextFrame = woke;
+        }
+
+        for (auto& entry : bots) {
+            Bot& bot = *entry;
+            if (bot.state != State::Playing) {
+                continue;
+            }
+            Tomulo::NetClient& net = *bot.net;
+            net.advanceClock(frame);
+            net.service();
+            if (!net.isConnected()) {
+                bot.state = State::Dropped;
+                problems["dropped: " + net.getDisconnectReason()]++;
+                continue;
+            }
+            net.takeWorldEvents();
+            uint32_t ack;
+            Tomulo::Transform transform;
+            float verticalSpeed;
+            glm::vec3 push;
+            net.takeOwnState(ack, transform, verticalSpeed, push);
+            bot.snapshots += net.takeSnapshotCount();
+            steer(bot, time, random);
+            Tomulo::PlayerInput input;
+            input.buttons = bot.buttons;
+            input.yaw = bot.yaw;
+            net.sendInput(input);
+        }
+        busySeconds += std::chrono::duration<double>(Clock::now() - woke).count();
+
+        const double statsSeconds = std::chrono::duration<double>(woke - statsStart).count();
+        if (statsSeconds >= 1.0) {
+            int counts[5] = {};
+            std::vector<uint32_t> rtts;
+            std::vector<uint32_t> rates;
+            for (auto& entry : bots) {
+                Bot& bot = *entry;
+                State state = bot.state;
+                counts[static_cast<int>(state)]++;
+                if (state == State::Failed && !bot.error.empty()) {
+                    problems["failed: " + bot.error]++;
+                    bot.error.clear();
+                }
+                if (state == State::Playing) {
+                    rtts.push_back(bot.net->getRoundTripMs());
+                    if (bot.wholeWindow) {
+                        rates.push_back(static_cast<uint32_t>(bot.snapshots / statsSeconds + 0.5));
+                    }
+                    bot.wholeWindow = true;
+                }
+                bot.snapshots = 0;
+            }
+            double rttSum = 0.0;
+            for (uint32_t rtt : rtts) rttSum += rtt;
+            const double rttAverage = rtts.empty() ? 0.0 : rttSum / rtts.size();
+            const double rttP99 = percentile(rtts, 0.99);
+            const double rateLow = percentile(rates, 0.01);
+            const double rateMedian = percentile(rates, 0.5);
+            std::cout << std::fixed << std::setprecision(1) << "[loadtest] " << time << " s: playing " << counts[static_cast<int>(State::Playing)]
+                      << ", joining " << counts[static_cast<int>(State::Connecting)] + counts[static_cast<int>(State::Waiting)]
+                      << ", failed " << counts[static_cast<int>(State::Failed)] << ", dropped " << counts[static_cast<int>(State::Dropped)]
+                      << ", rtt avg " << rttAverage << " ms p99 " << rttP99 << " ms"
+                      << ", snapshots/s median " << rateMedian << " low 1% " << rateLow
+                      << ", loadtest busy " << 100.0 * busySeconds / statsSeconds << "%" << std::endl;
+            for (const auto& problem : problems) {
+                std::cout << "[loadtest]   " << problem.second << " x " << problem.first << std::endl;
+            }
+            problems.clear();
+            statsStart = woke;
+            busySeconds = 0.0;
+        }
+        if (options.duration > 0.0 && time >= options.duration) {
+            break;
+        }
+    }
+
+    stopRequested = true;
+    for (std::thread& connector : connectors) {
+        connector.join();
+    }
+    // Leave properly, so the server frees the players now and not after its timeout. Each waits for the
+    // server's acknowledgement, so many threads share the waiting.
+    std::cout << "[loadtest] disconnecting" << std::endl;
+    std::atomic<size_t> nextLeave{0};
+    std::vector<std::thread> leavers;
+    for (int t = 0; t < 32; t++) {
+        leavers.emplace_back([&]() {
+            for (size_t index = nextLeave++; index < bots.size(); index = nextLeave++) {
+                bots[index]->net->disconnect();
+            }
+        });
+    }
+    for (std::thread& leaver : leavers) {
+        leaver.join();
+    }
+    bots.clear();
+#ifdef _WIN32
+    timeEndPeriod(1);
+#endif
+    return EXIT_SUCCESS;
+}

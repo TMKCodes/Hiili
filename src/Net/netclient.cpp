@@ -69,7 +69,7 @@ namespace Tomulo {
             throw std::runtime_error("No free peer for the connection!");
         }
 
-        std::cout << "Connecting to " << hostName << ":" << port << " as " << name << "..." << std::endl;
+        if (verbose) std::cout << "Connecting to " << hostName << ":" << port << " as " << name << "..." << std::endl;
         auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(timeoutSeconds);
         bool helloSent = false;
         while (!welcomed && std::chrono::steady_clock::now() < deadline) {
@@ -101,7 +101,7 @@ namespace Tomulo {
             connected = false;
             throw std::runtime_error("Could not connect to " + hostName + ":" + std::to_string(port) + " (timed out)");
         }
-        std::cout << "Connected, player id " << playerId << ", server tick rate " << tickRate << " Hz, others drawn "
+        if (verbose) std::cout << "Connected, player id " << playerId << ", server tick rate " << tickRate << " Hz, others drawn "
                   << static_cast<int>(interpolationDelay * 1000.0 + 0.5) << " ms behind" << std::endl;
     }
     void NetClient::service() {
@@ -128,7 +128,7 @@ namespace Tomulo {
             } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
                 connected = false;
                 disconnectReason = Net::disconnectReasonText(event.data);
-                std::cout << "Disconnected from server: " << disconnectReason << std::endl;
+                if (verbose) std::cout << "Disconnected from server: " << disconnectReason << std::endl;
                 entities.clear();
                 incoming.clear();
                 outgoing.clear();
@@ -177,6 +177,9 @@ namespace Tomulo {
         simulatedJitter = std::max(0.0, jitterMs) / 1000.0;
         simulatedLoss = std::min(100.0, std::max(0.0, lossPercent));
     }
+    void NetClient::setVerbose(bool on) {
+        verbose = on;
+    }
     double NetClient::getSimulatedLatencyMs() const {
         return simulatedOneWay * 2000.0;
     }
@@ -203,7 +206,7 @@ namespace Tomulo {
                     entity.look = message.look;
                     entity.spawnTransform = message.transform;
                     entity.history.clear();
-                    std::cout << "Player joined: " << message.name << " (id " << message.id << ")" << (message.id == playerId ? ", that's us" : "") << std::endl;
+                    if (verbose) std::cout << "Player joined: " << message.name << " (id " << message.id << ")" << (message.id == playerId ? ", that's us" : "") << std::endl;
                 }
                 break;
             }
@@ -222,7 +225,7 @@ namespace Tomulo {
                 if (Net::decode(data, size, message)) {
                     auto it = entities.find(message.id);
                     if (it != entities.end()) {
-                        std::cout << "Player left: " << it->second.name << " (id " << message.id << ")" << std::endl;
+                        if (verbose) std::cout << "Player left: " << it->second.name << " (id " << message.id << ")" << std::endl;
                         entities.erase(it);
                     }
                 }
@@ -875,7 +878,7 @@ namespace Tomulo {
         }
         connected = false;
         disconnectReason = "left";
-        std::cout << "Disconnected from server" << (acknowledged ? "" : " (no acknowledgement)") << std::endl;
+        if (verbose) std::cout << "Disconnected from server" << (acknowledged ? "" : " (no acknowledgement)") << std::endl;
         destroyHost();
     }
     bool NetClient::isConnected() const {

@@ -208,6 +208,8 @@ namespace Tomulo {
             // jitterMs, and drops lossPercent of the unreliable ones (inputs and snapshots).
             void simulateNetwork(double roundTripMs, double jitterMs, double lossPercent);
             double getSimulatedLatencyMs() const;
+            // False: nothing is printed (connecting, players joining and leaving), e.g. for the load test's many clients.
+            void setVerbose(bool on);
             // Tells the server we leave and waits briefly for it to acknowledge.
             void disconnect();
             bool isConnected() const;
@@ -230,6 +232,7 @@ namespace Tomulo {
             void takeInterpolationStats(uint32_t& samples, uint32_t& holds);
         private:
             _ENetHost* host = nullptr;
+            bool verbose = true;
             _ENetPeer* peer = nullptr;
             bool connected = false;
             bool welcomed = false;

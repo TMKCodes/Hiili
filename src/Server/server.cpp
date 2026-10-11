@@ -249,6 +249,9 @@ namespace {
         uint64_t statsTick = simulation.getTick();
         uint32_t statsIn = host->totalReceivedData;
         uint32_t statsOut = host->totalSentData;
+        uint64_t statsDropped = simulation.getDroppedSteps();
+        // Time the tick thread spent working (not sleeping) since the last stats line, and the longest wake-up.
+        double busySeconds = 0.0, busiestSeconds = 0.0;
         while (!stopRequested) {
             // Sleep until the next step is due; networkLoop() keeps receiving on its own thread meanwhile, so
             // a packet never has to wait for this sleep to end before it is read off the socket (only before
@@ -257,6 +260,7 @@ namespace {
             if (untilStep > 0.0) {
                 preciseSleepFor(untilStep);
             }
+            const auto woke = Clock::now();
             {
                 std::vector<QueuedNetEvent> batch;
                 {
@@ -298,6 +302,9 @@ namespace {
                 if (config.printStats) {
                     std::cout << std::fixed << std::setprecision(1) << "[server] tick " << simulation.getTick()
                               << ", sim " << (simulation.getTick() - statsTick) / statsSeconds << " Hz"
+                              << ", busy " << 100.0 * busySeconds / statsSeconds << "% (longest " << busiestSeconds * 1000.0 << " ms of "
+                              << simulation.getStepSeconds() * 1000.0 << ")"
+                              << ", dropped steps " << simulation.getDroppedSteps() - statsDropped
                               << ", players " << players.size()
                               << ", objects " << world.getObjects().size()
                               << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s)"
@@ -311,6 +318,9 @@ namespace {
                 statsTick = simulation.getTick();
                 statsIn = host->totalReceivedData;
                 statsOut = host->totalSentData;
+                statsDropped = simulation.getDroppedSteps();
+                busySeconds = 0.0;
+                busiestSeconds = 0.0;
                 snapshotsSent = 0;
                 terrainEdits = 0;
                 slumpEdits = 0;
@@ -328,6 +338,9 @@ namespace {
                 lastSaveTime = elapsed;
             }
             updateParcels();
+            const double busy = std::chrono::duration<double>(Clock::now() - woke).count();
+            busySeconds += busy;
+            busiestSeconds = std::max(busiestSeconds, busy);
             if (config.duration > 0.0 && elapsed >= config.duration) {
                 std::cout << "[server] duration reached" << std::endl;
                 break;
