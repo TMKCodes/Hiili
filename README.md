@@ -185,7 +185,7 @@ at the same time.
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand highlights the placed object a right click would pick up (orange). The axe highlights a wooden piece it would cut |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
-| E | Use the nearest storage chest, door (open or close, within 4 m) or crafting table under the crosshair (see Crafting), or sit on the bench or stool / lie in the bed you aim at (within 3 m); aiming at none, the nearest chest when no crafting table is near, else the crafting table within reach; E or Esc closes the window. Sitting or lying, E (or a fresh press of W, A, S, D or Space) gets up |
+| E | Use the nearest storage chest, door (open or close, within 4 m) or crafting table under the crosshair (see Crafting), or sit on the bench or stool / lie in the bed you aim at (within 3 m); aiming at none, the nearest chest when no crafting table is near, else the crafting table within reach, else (carrying no table) hand crafting to make one; E or Esc closes the window. Sitting or lying, E (or a fresh press of W, A, S, D or Space) gets up |
 | I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it: left click puts it down, right click dumps a pile; Delete (or X) on a stack (under the mouse or on it) destroys it for good, after a second press to confirm (not the crafting table) |
 | G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
@@ -251,6 +251,10 @@ buried by soil is pushed out to the nearest free space; building pieces stand on
 ## Crafting
 
 You start with one crafting table. It is a single item: placing it spends it, and the axe cuts it back into that one table.
+If you have none (lost, or never had one), make it by hand: with no table in your bag and none within reach, press E
+away from any door, chest or seat and the HAND CRAFTING window opens, from anywhere. Six wood of any kind, two rows of
+three (wood wood wood / wood wood wood), make the table. That is the one recipe the server lets through without a table
+nearby; everything else needs one.
 Stand within 4 m of a placed table. E opens its window: a 3 x 3 grid, a result slot and, below, the items you carry. Click an item to pick
 it, then click a square to put one of it there (right click empties a square). When the items in the squares are the
 shape of a recipe, the result shows; click it to make it. A shape can stand anywhere in the grid and be mirrored left to
@@ -266,6 +270,7 @@ is carried like what animals drop and is saved with the player.
 | 1 copper ingot | copper ore x3 / (empty) coal (empty) |
 | 1 gold ingot | gold ore x3 / (empty) coal (empty) |
 | 4 torches | coal / wood (any kind) |
+| 1 crafting table (by hand too) | wood x3 / wood x3 (any kind) |
 | 4 planks | wood wood wood |
 | 4 beams | wood / wood |
 | 3 walls | wood x3 / wood x3 / wood x3 |
