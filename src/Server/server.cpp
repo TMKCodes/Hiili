@@ -1105,10 +1105,10 @@ namespace {
             }
             return others;
         };
-        // The living animals are solid to the players.
+        // The living animals are solid to the players (not a bird in the air).
         std::vector<Tomulo::World::Body> animals;
         for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
-            if (!animal.dead) {
+            if (!animal.dead && !Tomulo::Chickens::flying(animal)) {
                 animals.push_back({animal.position, Tomulo::Chickens::bodyRadius(animal.species), Tomulo::Chickens::bodyHeight(animal.species)});
             }
         }
@@ -1700,7 +1700,8 @@ namespace {
     void Server::handleChickenStrike(Player& player, const Net::AttackRequestMessage& request) {
         Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
         Tomulo::GameObject* self = scene.findById(player.id);
-        if (chicken == nullptr || chicken->dead || self == nullptr) {
+        // (No blade reaches a bird in the air: only an arrow does.)
+        if (chicken == nullptr || chicken->dead || self == nullptr || Tomulo::Chickens::flying(*chicken)) {
             return;
         }
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -2005,7 +2006,7 @@ namespace {
                 float distance = 0.0f;
                 const float height = Tomulo::Chickens::bodyHeight(animal.species);
                 const float t = nearestToUpright(from, to, animal.position + glm::vec3(0.0f, height * 0.15f, 0.0f), height * 0.7f, distance);
-                if (distance < Tomulo::Chickens::bodyRadius(animal.species) + 0.1f && t < nearest) {
+                if (distance < Tomulo::Chickens::arrowRadius(animal) && t < nearest) {
                     nearest = t;
                     what = 3;
                     victim = animal.id;
@@ -2117,7 +2118,7 @@ namespace {
             }
             for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
                 const float bulk = animal.species == Net::Species::Krikkenkakkelkookel ? Tomulo::Chickens::bodyRadius(animal.species) : 0.0f;
-                const float distance = animal.dead ? -1.0f : inReach(animal.position, bulk);
+                const float distance = animal.dead || Tomulo::Chickens::flying(animal) ? -1.0f : inReach(animal.position, bulk);
                 if (distance < 0.0f) {
                     continue;
                 }
@@ -4373,7 +4374,8 @@ namespace {
                 if (chicken.species == Net::Species::Krikkenkakkelkookel) {
                     shown.state = chicken.dead ? Net::BossState::Dead : chicken.move;
                 } else {
-                    shown.state = chicken.dead ? Net::ChickenState::Dead : (chicken.panic > 0.0f || chicken.rage > 0.0f) ? Net::ChickenState::Running : Net::ChickenState::Walking;
+                    shown.state = chicken.dead ? Net::ChickenState::Dead : Tomulo::Chickens::flying(chicken) ? Net::ChickenState::Flying
+                                  : (chicken.panic > 0.0f || chicken.rage > 0.0f) ? Net::ChickenState::Running : Net::ChickenState::Walking;
                 }
                 shown.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(chicken.health / Net::maxHealth(chicken.species) * 255.0f)), 0, 255));
                 message.chickens.push_back(shown);

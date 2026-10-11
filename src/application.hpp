@@ -28,7 +28,6 @@
 #include "Client/digeffects.hpp"
 #include "Client/chickenview.hpp"
 #include "Client/waterlife.hpp"
-#include "Client/rig.hpp"
 #include "Client/videorecorder.hpp"
 #include "Wallet/wallet.hpp"
 #include "Game/parcels.hpp"
@@ -202,10 +201,6 @@ namespace Tomulo {
             Tomulo::ChickenView* chickenView = nullptr;
             // Fish, lily pads and reeds in the water around us (only for the eyes).
             Tomulo::WaterLife* waterLife = nullptr;
-            // A glTF smoke test / tutorial example near spawn (docs/adding-3d-models-and-animations.md):
-            // a rigid hierarchy swinging and, separately, a skinned mesh bending.
-            Tomulo::Rig* demoRigSwing = nullptr;
-            Tomulo::Rig* demoRigWave = nullptr;
             double lootHintTime = -100.0;
             double lastSlumpCrumb = 0.0;
             struct PendingTerrainEdit {
@@ -330,9 +325,6 @@ namespace Tomulo {
             // Which way our body faces this frame (degrees around Y).
             float ownYaw = 0.0f;
             void updateRigs(double frameSeconds);
-            // Spawns one Tomulo::Rig instance of a glTF file, materials it and starts a clip
-            // (docs/adding-3d-models-and-animations.md). rig receives the new instance.
-            void placeDemoRig(Tomulo::Rig*& rig, const std::string& path, const std::string& namePrefix, float x, float z, const std::string& clip);
             // The sky dome around the camera.
             uint32_t skyId = 0;
             // The carried counters blink while the bag is full and we try to dig.
@@ -434,8 +426,7 @@ namespace Tomulo {
             void saveOptions();
             // Video recording (the menu's RECORD VIDEO, Client/videorecorder.hpp), into recordings/ in the working directory.
             // It pauses while the menu is open, so the menu never shows in the video. With hudInVideo off (the display
-            // options' HUD IN VIDEO) the HUD isn't drawn while recording, the held tool still is; opening a window that is
-            // part of the HUD (the inventory, the chat line...) pauses the recording then, and shows the HUD for it.
+            // options' HUD IN VIDEO) the video has no HUD (nor the inventory and other windows) while the screen still does.
             // applicationrecording.cpp.
             Tomulo::VideoRecorder videoRecorder;
             bool hudInVideo = false;

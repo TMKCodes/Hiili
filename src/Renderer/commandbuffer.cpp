@@ -1,7 +1,7 @@
 #include "commandbuffer.hpp"
 
 namespace Tomulo {
-    CommandBuffers::CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool) : device{device}, renderpass{renderpass}, pipeline{pipeline}, commandpool{commandpool} {
+    CommandBuffers::CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Renderpass* overlayRenderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool) : device{device}, renderpass{renderpass}, overlayRenderpass{overlayRenderpass}, pipeline{pipeline}, commandpool{commandpool} {
         commandBuffers.resize(MAX_FRAMES_IN_FLIGHT);
         VkCommandBufferAllocateInfo allocInfo{};
         allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -21,7 +21,7 @@ namespace Tomulo {
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
-    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled, bool drawOverlays, VkBuffer captureBuffer) {
+    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled, VkBuffer captureBuffer, bool captureOverlays) {
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 
@@ -77,9 +77,42 @@ namespace Tomulo {
             // Transparent things (water) last, so they blend over everything behind them. Pass 2 is the veils (parcel walls,
             // GameObject::veil) with their own pipeline. Pass 3 is the HUD and the menus: over a cleared depth buffer, so terrain
             // close to the camera can't cut into them.
-            for (int pass = 0; pass < (drawOverlays ? 4 : 3); pass++) {
+            for (int pass = 0; pass < 4; pass++) {
             if (pass == 2) {
                 vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getVeil());
+            }
+            if (pass == 3 && captureBuffer != VK_NULL_HANDLE && !captureOverlays) {
+                // A video frame without the HUD: the world is drawn, so the picture is copied now, and the HUD drawn over it
+                // after (for the screen) in a second render pass that keeps it.
+                vkCmdEndRenderPass(commandBuffers[currentFrame]);
+                VkImageMemoryBarrier toCopy{};
+                toCopy.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                toCopy.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                toCopy.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                toCopy.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                toCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                toCopy.image = sceneImage;
+                toCopy.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                toCopy.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(commandBuffers[currentFrame], VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toCopy);
+                copyToCapture(currentFrame, sceneImage, sceneExtent, captureBuffer);
+                // Back to drawing, once the copy has read it.
+                VkImageMemoryBarrier toDraw = toCopy;
+                toDraw.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                toDraw.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                toDraw.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                toDraw.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                vkCmdPipelineBarrier(commandBuffers[currentFrame], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1, &toDraw);
+                VkRenderPassBeginInfo overlayPassInfo = renderPassInfo;
+                overlayPassInfo.renderPass = overlayRenderpass->get();
+                vkCmdBeginRenderPass(commandBuffers[currentFrame], &overlayPassInfo, VK_SUBPASS_CONTENTS_INLINE);
+                vkCmdSetViewport(commandBuffers[currentFrame], 0, 1, &viewport);
+                vkCmdSetScissor(commandBuffers[currentFrame], 0, 1, &scissor);
+                vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->get());
+                vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 0, 1, &frameSet, 0, nullptr);
+                boundMaterial = nullptr;
+                boundModel = nullptr;
             }
             if (pass == 3) {
                 vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->get());
@@ -160,22 +193,9 @@ namespace Tomulo {
         blit.dstOffsets[1] = {static_cast<int32_t>(presentExtent.width), static_cast<int32_t>(presentExtent.height), 1};
         vkCmdBlitImage(commandBuffers[currentFrame], sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, presentImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
 
-        // A video frame: the scene image as it is (already laid out for reading, by the barrier above) into the buffer the
-        // CPU reads it from once this frame's fence says the GPU is done (Renderer::collectCapture).
-        if (captureBuffer != VK_NULL_HANDLE) {
-            VkBufferImageCopy copy{};
-            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            copy.imageExtent = {sceneExtent.width, sceneExtent.height, 1};
-            vkCmdCopyImageToBuffer(commandBuffers[currentFrame], sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, captureBuffer, 1, &copy);
-            VkBufferMemoryBarrier toHost{};
-            toHost.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-            toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-            toHost.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            toHost.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            toHost.buffer = captureBuffer;
-            toHost.size = VK_WHOLE_SIZE;
-            vkCmdPipelineBarrier(commandBuffers[currentFrame], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &toHost, 0, nullptr);
+        // A video frame with the HUD: the finished picture (already laid out for reading, by the barrier above).
+        if (captureBuffer != VK_NULL_HANDLE && captureOverlays) {
+            copyToCapture(currentFrame, sceneImage, sceneExtent, captureBuffer);
         }
 
         VkImageMemoryBarrier toPresent{};
@@ -193,5 +213,22 @@ namespace Tomulo {
         if (vkEndCommandBuffer(commandBuffers[currentFrame]) != VK_SUCCESS) {
             throw std::runtime_error("Failed to record command buffer!");
         }
+    }
+    void CommandBuffers::copyToCapture(uint32_t currentFrame, VkImage sceneImage, VkExtent2D sceneExtent, VkBuffer captureBuffer) {
+        // The scene image (in TRANSFER_SRC_OPTIMAL) into the buffer the CPU reads it from once this frame's fence says the
+        // GPU is done (Renderer::collectCapture).
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {sceneExtent.width, sceneExtent.height, 1};
+        vkCmdCopyImageToBuffer(commandBuffers[currentFrame], sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, captureBuffer, 1, &copy);
+        VkBufferMemoryBarrier toHost{};
+        toHost.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+        toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        toHost.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toHost.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toHost.buffer = captureBuffer;
+        toHost.size = VK_WHOLE_SIZE;
+        vkCmdPipelineBarrier(commandBuffers[currentFrame], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &toHost, 0, nullptr);
     }
 }

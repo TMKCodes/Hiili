@@ -78,7 +78,6 @@ namespace Tomulo {
         renderer->setCapturing(false);
         collectRecordedFrames();
         videoRecorder.stop();
-        renderer->setOverlaysHidden(false);
         recordPixels.clear();
         recordPixels.shrink_to_fit();
         std::cout << "Recording stopped" << (reason.empty() ? "" : ": " + reason) << " after " << recordingClock() << std::endl;
@@ -105,10 +104,8 @@ namespace Tomulo {
         if (!videoRecorder.isRecording()) {
             return;
         }
-        // The menu is never in the video. Without the HUD in the video, neither are the windows that are part of it: they
-        // pause the recording, and show the HUD while they are open.
-        const bool windowOpen = inventoryOpen || craftOpen || tradeOpen || skillsOpen || chatOpen || noticeOpen;
-        bool paused = menuOpen || (!hudInVideo && windowOpen);
+        // The menu is never in the video: it pauses the recording.
+        bool paused = menuOpen;
         if (paused) {
             recordHoldFrames = 2;
         } else if (recordHoldFrames > 0) {
@@ -116,7 +113,7 @@ namespace Tomulo {
             recordHoldFrames--;
             paused = true;
         }
-        renderer->setOverlaysHidden(!hudInVideo && !menuOpen && !windowOpen);
+        renderer->setCaptureOverlays(hudInVideo);
         const long shownSeconds = static_cast<long>(recordSeconds);
         if (!paused) {
             // The video runs at a steady rate whatever the game's: this frame lasts until the next one, so it fills the video's

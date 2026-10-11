@@ -25,6 +25,9 @@ namespace Tomulo {
     // octopus go for players that come near; none of them can leave the water. A horse, a unicorn, a cow or a pig can
     // be ridden: the rider takes it out of the flock (takeMount) and it is carried as the rider's mount (World::ride)
     // until it is let go again (releaseMount).
+    // Birds fly (stepBird): crows in flocks, eagles alone or in twos, higher and wider. A flock wheels round a point high
+    // over the land, comes down together to peck in the open, and goes up again after a while, or at once when a player
+    // comes near or one of them is hit. One shot dead in the air falls to the ground, where it can be looted.
     // The first boss, Krikkenkakkelkookel, is one of them too (Game/boss.cpp): it sleeps in the lair room of a dungeon
     // (Terrain::Lair) until a player comes in, fights there, and comes back a while after it was killed.
     namespace Chickens {
@@ -72,24 +75,78 @@ namespace Tomulo {
             std::vector<uint32_t> struck;
             std::vector<uint32_t> looted;
             Tomulo::Terrain::Lair lair;
+            // A bird: how it flies (Flight), the middle of the circle its flock wheels round, how far from it it keeps and
+            // which way round it goes (1 or -1), how high over the ground it soars, its flock (the id of the first of
+            // them), the seconds until the flock does something else (wheels elsewhere, lands, takes off again), and
+            // where it comes down. A bird that dies in the air falls: fall is its speed down.
+            uint8_t flight = 0;
+            glm::vec2 circle = glm::vec2(0.0f);
+            float circleRadius = 0.0f;
+            float circleWay = 1.0f;
+            float altitude = 0.0f;
+            uint32_t band = 0;
+            float flightTime = 0.0f;
+            glm::vec3 landAt = glm::vec3(0.0f);
+            float fall = 0.0f;
         };
+
+        // How a bird is flying (Chicken::flight): down on the ground, going up (after taking off, steeply), wheeling
+        // round its flock's circle, or gliding down to where it lands.
+        namespace Flight {
+            constexpr uint8_t Grounded = 0;
+            constexpr uint8_t Rising = 1;
+            constexpr uint8_t Wheeling = 2;
+            constexpr uint8_t Landing = 3;
+        }
 
         // How big an animal is (by Net::Species): the radius of its round body (meters) and its height.
         inline float bodyRadius(uint8_t species) {
-            static const float radii[] = {0.22f, 0.65f, 0.2f, 0.08f, 1.3f, 0.4f, 0.35f, 0.6f, 0.6f, 0.42f, 0.6f, 0.55f, 0.65f, 1.7f, 0.5f};
-            return species < 15 ? radii[species] : 0.22f;
+            static const float radii[] = {0.22f, 0.65f, 0.2f, 0.08f, 1.3f, 0.4f, 0.35f, 0.6f, 0.6f, 0.42f, 0.6f, 0.55f, 0.65f, 1.7f, 0.5f, 0.16f, 0.35f};
+            return species < 17 ? radii[species] : 0.22f;
         }
         inline float bodyHeight(uint8_t species) {
             // (A sea animal's position is the bottom of its body in the water, see Flock::seaSpot.)
-            static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f};
-            return species < 15 ? heights[species] : 0.65f;
+            static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f, 0.4f, 0.85f};
+            return species < 17 ? heights[species] : 0.65f;
         }
         // What it is called (for the log and for what killed a player).
         inline const char* speciesName(uint8_t species) {
             static const char* const names[] = {"chicken", "cow", "duck", "frog", "Krikkenkakkelkookel", "sheep", "wolf", "horse", "unicorn", "pig", "crocodile",
-                                                "dolphin", "shark", "whale", "octopus"};
-            return species < 15 ? names[species] : "animal";
+                                                "dolphin", "shark", "whale", "octopus", "crow", "eagle"};
+            return species < 17 ? names[species] : "animal";
         }
+        // The birds (Net::Species::Crow and Eagle): they fly.
+        inline bool bird(uint8_t species) { return species == 15 || species == 16; }
+        // A bird in the air: no blade reaches it there (only an arrow), and nobody bumps into it.
+        inline bool flying(const Chicken& chicken) { return bird(chicken.species) && chicken.flight != Flight::Grounded && !chicken.dead; }
+        // How close (meters, to the middle of its body) an arrow must pass to strike it: a flying bird's spread wings
+        // make it a wider mark than its body (an eagle's are two meters across).
+        inline float arrowRadius(const Chicken& chicken) { return flying(chicken) ? (chicken.species == 16 ? 1.0f : 0.5f) : bodyRadius(chicken.species) + 0.1f; }
+        // How a kind of bird lives: how many come near a player by day (none at night: those about come down and sit it
+        // out), and only one try in odds finds any; how many fly together; their speed in the air, hopping on the ground,
+        // climbing and turning (degrees a second); how high they wheel over the ground and how wide; how near a player may
+        // come to them on the ground before they take off; how long they wheel round one spot (and sit on the ground)
+        // before the flock does something else, and the chance it comes down then.
+        struct BirdKind {
+            size_t wanted;
+            int odds;
+            int flockSmallest;
+            int flockLargest;
+            float flySpeed;
+            float hopSpeed;
+            float climbSpeed;
+            float turnSpeed;
+            float lowest;
+            float highest;
+            float radiusSmallest;
+            float radiusLargest;
+            float wary;
+            float wheelSeconds;
+            float groundSeconds;
+            float landOdds;
+        };
+        // (Crows for any species that is not a bird.)
+        const BirdKind& birdKind(uint8_t species);
         // The animals of deep water (dolphins, sharks, whales, octopuses): they never leave it.
         inline bool seaAnimal(uint8_t species) { return species >= 11 && species <= 14; }
         // How deep the water must be where one swims (meters), and where its middle is, under the surface (the octopus
@@ -287,6 +344,25 @@ namespace Tomulo {
                 // whether there is room for it all round (a whale needs a lot).
                 bool seaSpot(uint8_t species, float x, float z, float& height) const;
                 bool seaRoom(uint8_t species, float x, float z) const;
+                // Birds (chickens.cpp). What a bird flies over at x, z: the ground (searched for down from fromY), or the
+                // water over it.
+                float birdFloor(float x, float z, float fromY) const;
+                // Where a flock can come down near a point: open, dry, gentle ground with no tree, and no player near (false
+                // if none was found).
+                bool birdLanding(const BirdKind& kind, const glm::vec2& near, float spread, float fromY, const std::vector<Target>& players, glm::vec3& spot);
+                // A point kept inside the world, margin meters from its edge.
+                glm::vec2 insideWorld(const glm::vec2& point, float margin) const;
+                // Moves a bird one step: flying, or (false) it is on the ground and walks as the others do.
+                bool stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players);
+                // The bird's whole flock (the living ones with its band) does something together: takes off away from a
+                // point (scared) or anywhere (rested); wheels round a new circle; comes down near a spot.
+                void birdsTakeOff(const Chicken& bird, bool scared, const glm::vec2& from);
+                void birdsWheel(const Chicken& bird, const glm::vec2& middle);
+                void birdsLand(const Chicken& bird, const glm::vec3& spot);
+                // A flock of birds of a species comes flying near a player (spawnNear).
+                bool spawnBirds(const glm::vec3& player, uint8_t species);
+                // A dead bird in the air falls to the ground (or onto the water).
+                void fallDead(Chicken& bird, float deltaTime);
                 // How an animal that fights goes about it (nullptr for one that runs): how close a player must come for it to
                 // go for them unprovoked (0: only whoever hits it; a wolf only at night), how far it chases, how fast, how close
                 // it strikes and stops, the pause between strikes and the moment it backs off, and the blow (Ram).

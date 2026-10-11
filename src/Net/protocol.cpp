@@ -1161,7 +1161,7 @@ namespace Tomulo {
                 chicken.state = r.u8();
                 chicken.health = r.u8();
                 const bool boss = chicken.species == Species::Krikkenkakkelkookel;
-                if (chicken.id < ChickenIdBase || chicken.species >= Species::Count || chicken.state > (boss ? BossState::Last : ChickenState::Dead)) return false;
+                if (chicken.id < ChickenIdBase || chicken.species >= Species::Count || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
                 message.chickens.push_back(chicken);
             }
             return finish(r);

@@ -121,10 +121,8 @@ delete post; // retires any outstanding skinned Model and removes every part's G
 ```
 
 `Rig::play` switches the *whole file's* active clip; it does not blend between two clips playing at once,
-or run one clip per part. `Application::placeDemoRig` (`src/application.cpp`, next to where the sky and
-rain objects are created) spawns two separate `Rig` instances of `models/demo_rig.gltf` near spawn, one on
-`"Swing"` and one on `"Wave"`, so both parts of the demo file are visible and moving at the same time --
-run the client and look for them close to the login spawn point.
+or run one clip per part. To see both parts of the demo file moving at the same time, make two separate
+`Rig` instances of `models/demo_rig.gltf`, one playing `"Swing"` and one playing `"Wave"`.
 
 A part's own GameObject id, if you need to find one by name (e.g. to attach something to a hand bone),
 comes from `Rig::partIds()`, in the same order as the glTF file's nodes.
@@ -151,9 +149,9 @@ rotating axis per node, which is also simply easier to read as an animator.
   cmake --build build --target gltf_selftest
   ./build/gltf_selftest
   ```
-- **In the running game**: build and run the client as usual (`# Building` in `README.md`); the two demo
-  rigs are placed near the spawn point. For your own asset, do the same as `Application::placeDemoRig`:
-  load it, assign a material, place it, play a clip, and look at it.
+- **In the running game**: the game places no demo rigs. To check your own asset, follow the snippet
+  above: load it, assign a material, place it, play a clip, tick it every frame, then build and run the
+  client as usual (`# Building` in `README.md`) and look at it.
 
 ## Where everything lives
 
@@ -165,5 +163,4 @@ rotating axis per node, which is also simply easier to read as an animator.
 | Playing an animated rig (rigid parts and/or a skinned mesh) | `src/Client/rig.hpp`/`.cpp` (`Tomulo::Rig`) |
 | The demo asset used above | `tools/generate_demo_rig.py` -> `models/demo_rig.gltf` |
 | The headless test of the parser/animation/skinning math | `tools/gltf_selftest.cpp` (CMake target `gltf_selftest`) |
-| The in-game example | `Application::placeDemoRig`, `src/application.cpp` (near the sky/rain objects, ticked next to `updateRigs`) |
 | Vendored glTF reader (MIT) | `external/tinygltf/` (`tiny_gltf.h`, `json.hpp`) |

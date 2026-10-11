@@ -44,6 +44,7 @@ namespace Tomulo {
         swapchain = new Tomulo::SwapChain(window, device, surface, vsyncEnabled);
         depthFormat = Tomulo::DepthResources::findDepthFormat(device);
         renderpass = new Tomulo::Renderpass(device, swapchain->getSwapchainImageFormat(), depthFormat);
+        overlayRenderpass = new Tomulo::Renderpass(device, swapchain->getSwapchainImageFormat(), depthFormat, true);
         descriptors = new Tomulo::Descriptors(device);
         pipeline = new Tomulo::Pipeline(device, descriptors, renderpass);
         createSceneTargets();
@@ -57,7 +58,7 @@ namespace Tomulo {
         }, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) + MAX_MATERIALS);
         descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers, shadows->getView(), shadows->getSampler());
         assets = new Tomulo::Assets(device, commandpool, descriptors, descriptorpool);
-        commandbuffers = new Tomulo::CommandBuffers(device, renderpass, pipeline, commandpool);
+        commandbuffers = new Tomulo::CommandBuffers(device, renderpass, overlayRenderpass, pipeline, commandpool);
         synobjects = new Tomulo::SynObjects(device, static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
     }
     Renderer::~Renderer() {
@@ -77,6 +78,7 @@ namespace Tomulo {
         destroySceneTargets();
         delete pipeline;
         delete descriptors;
+        delete overlayRenderpass;
         delete renderpass;
         delete swapchain;
         delete device;
@@ -361,8 +363,8 @@ namespace Tomulo {
         }
         slot = CaptureSlot();
     }
-    void Renderer::setOverlaysHidden(bool hidden) {
-        overlaysHidden = hidden;
+    void Renderer::setCaptureOverlays(bool include) {
+        captureOverlays = include;
     }
     GLFWwindow* Renderer::getWindow() {
         return window->get();
@@ -442,7 +444,7 @@ namespace Tomulo {
             captureRequest = 0;
             captureBuffer = slot.buffer->getBuffer();
         }
-        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, shadowsEnabled, !overlaysHidden, captureBuffer);
+        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, shadowsEnabled, captureBuffer, captureOverlays);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

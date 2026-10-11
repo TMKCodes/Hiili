@@ -17,21 +17,26 @@
 namespace Tomulo {
     class CommandBuffers {
         public:
-            CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool);
+            // overlayRenderpass: renderpass's twin that keeps the color (Renderpass keepColor), for the HUD drawn after a video
+            // frame was copied without it.
+            CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Renderpass* overlayRenderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool);
             ~CommandBuffers();
             VkCommandBuffer get(uint32_t currentFrame);
             void reset(uint32_t currentFrame);
             // Draws the scene into sceneFramebuffer at sceneExtent (the render scale option's target, which
             // may be smaller than the window), then blits it up into presentImage at presentExtent (the
             // swapchain image actually being presented this frame).
-            // drawOverlays false leaves out the HUD and the menus (GameObject::overlay). captureBuffer, unless null, gets a
-            // copy of the scene image (a video frame, see Renderer::requestCapture), readable by the CPU once the frame is done.
-            void record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled, bool drawOverlays = true, VkBuffer captureBuffer = VK_NULL_HANDLE);
+            // captureBuffer, unless null, gets a copy of the scene image (a video frame, see Renderer::requestCapture), readable
+            // by the CPU once the frame is done: with the HUD and the menus (GameObject::overlay) when captureOverlays, else
+            // copied before they are drawn (they still are, for the screen).
+            void record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled, VkBuffer captureBuffer = VK_NULL_HANDLE, bool captureOverlays = true);
         private:
             Tomulo::Device* device;
             Tomulo::Renderpass* renderpass;
+            Tomulo::Renderpass* overlayRenderpass;
             Tomulo::Pipeline* pipeline;
             Tomulo::CommandPool* commandpool;
             std::vector<VkCommandBuffer> commandBuffers;
+            void copyToCapture(uint32_t currentFrame, VkImage sceneImage, VkExtent2D sceneExtent, VkBuffer captureBuffer);
     };
 }

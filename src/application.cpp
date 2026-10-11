@@ -415,10 +415,6 @@ namespace Tomulo {
         chickenView = nullptr;
         delete waterLife;
         waterLife = nullptr;
-        delete demoRigSwing;
-        demoRigSwing = nullptr;
-        delete demoRigWave;
-        demoRigWave = nullptr;
         delete terrainView;
         terrainView = nullptr;
         // The scene only references assets, which the renderer owns, so it goes first.
@@ -478,10 +474,6 @@ namespace Tomulo {
             rainId = rainObject.id;
         }
         bindRenderResources();
-        // A glTF smoke test / tutorial example near spawn (docs/adding-3d-models-and-animations.md): a
-        // rigid hierarchy (Post/Board) swinging, and, a few meters over, a skinned strip bending.
-        placeDemoRig(demoRigSwing, "models/demo_rig.gltf", "demo_rig#swing", 3.0f, 9.0f, "Swing");
-        placeDemoRig(demoRigWave, "models/demo_rig.gltf", "demo_rig#wave", 3.0f, 5.0f, "Wave");
         auto start = std::chrono::steady_clock::now();
         // The first view is built before the first frame. Doing it in one go takes longer than the
         // server waits for an answer (the ground around you is several hundred chunks), and it then
@@ -914,8 +906,6 @@ namespace Tomulo {
                 sky->snap();
             }
             updateRigs(frameSeconds);
-            if (demoRigSwing != nullptr) demoRigSwing->update(frameSeconds);
-            if (demoRigWave != nullptr) demoRigWave->update(frameSeconds);
             updateHeldTool();
             updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateCooking();
@@ -1398,6 +1388,26 @@ namespace Tomulo {
                 playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck, call.position, false, hurt ? 0.7f : 0.5f, 0.68f * call.voice);
                 continue;
             }
+            if (call.species == Tomulo::Net::Species::Crow) {
+                // A caw: a chicken's squawk, low and harsh; louder when hit. Taking off, a whoosh of wings.
+                if (call.kind == Tomulo::ChickenView::Call::Kind::Gust) {
+                    playSound(Tomulo::Sfx::Stroke, call.position, false, 0.35f, 2.0f * call.voice);
+                } else {
+                    playSound(Tomulo::Sfx::Squawk, call.position, false, hurt ? 0.8f : 0.5f, (hurt ? 0.62f : 0.5f) * call.voice);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Eagle) {
+                // A thin, shrill cry from high up (a whistle, higher); a screech when hit. Its big wings whoosh deeper.
+                if (call.kind == Tomulo::ChickenView::Call::Kind::Gust) {
+                    playSound(Tomulo::Sfx::Stroke, call.position, false, 0.5f, 1.1f * call.voice);
+                } else if (hurt) {
+                    playSound(Tomulo::Sfx::Squawk, call.position, false, 0.85f, 1.2f * call.voice);
+                } else {
+                    playSound(Tomulo::Sfx::Whistle, call.position, false, 0.55f, 1.3f * call.voice);
+                }
+                continue;
+            }
             if (call.species == Tomulo::Net::Species::Dolphin) {
                 // Whistling to its pod; shriller when hit.
                 playSound(Tomulo::Sfx::Whistle, call.position, false, hurt ? 0.6f : 0.4f, (hurt ? 1.2f : 1.0f) * call.voice);
@@ -1519,20 +1529,6 @@ namespace Tomulo {
             // The body is drawn by its rig (updateRigs); this object only carries the position.
             object->visible = false;
         }
-    }
-
-    void Application::placeDemoRig(Tomulo::Rig*& rig, const std::string& path, const std::string& namePrefix, float x, float z, const std::string& clip) {
-        rig = new Tomulo::Rig(renderer->getAssets(), scene, path, namePrefix);
-        for (uint32_t id : rig->partIds()) {
-            Tomulo::GameObject* part = scene->findById(id);
-            if (part == nullptr) continue;
-            // Tomulo::Rig only knows the file's geometry, skeleton and animation clips: the texture is
-            // assigned here, the same way as any other GameObject (see docs/adding-3d-models-and-animations.md).
-            part->materialName = "textures/tomulo.png";
-            bindRenderResources(*part);
-        }
-        rig->root = Tomulo::Transform(glm::vec3(x, terrain.groundHeight(x, z, 20.0f), z));
-        rig->play(clip);
     }
 
     void Application::updateRigs(double frameSeconds) {

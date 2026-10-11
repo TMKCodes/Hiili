@@ -150,9 +150,9 @@ Esc, STOP RECORDING ends it; quitting the game ends it too, and the file is fini
 window title shows `REC` and the time while it records. The recording pauses while the menu is open, so the menu is
 never in the video.
 
-The HUD is left out by default (Options, Display, HUD IN VIDEO turns it on): while recording without it the HUD is
-not drawn at all, your hands and tools still are. Opening a window that is part of the HUD (the inventory, crafting,
-the chat line...) pauses the recording and shows the HUD until it is closed.
+The HUD is left out of the video by default (Options, Display, HUD IN VIDEO puts it in); it stays on your screen
+either way. Without it the video has no hotbar, messages or windows (the inventory, crafting, the chat line...), but
+your hands and tools are in it.
 
 Recording needs [ffmpeg](https://ffmpeg.org/) (Windows: `winget install Gyan.FFmpeg`), found next to the game
 (`ffmpeg.exe` or `ffmpeg/bin/ffmpeg.exe`) or on the PATH. It encodes on the graphics card when it can (NVIDIA NVENC,
@@ -315,9 +315,18 @@ Deep lake water has life of its own, and none of it can leave the water. Pods of
 and its tail slap knocks you back (slowly: there is time to hit it back between slaps). An octopus lurks on the bottom where the water is 1.5 to 4 m deep, and grabs
 and pulls in anyone who swims within about 6 m.
 
+Birds fly over the land by day. Flocks of crows wheel 13 to 22 m up, come down together now and then to peck in the
+open, and take off again after a while, or at once when you come within about 9 m or one of them is hit. Eagles are
+fewer and bigger (two meters across the wings): one or two soar 26 to 40 m up in wide, slow circles, hardly beating
+their wings, and seldom come down (and take off when you are still 18 m away). At nightfall the birds about come down
+and sit it out. A bird in the air is out of reach of a sword: shoot it with the bow (lead it a little, and aim high, as
+the arrow drops). An arrow kills a crow; an eagle takes about two. One shot dead falls to the ground. On the ground,
+if you can sneak close enough, a sword reaches them too.
+
 Kill them and press F: a sheep drops wool and raw meat, a wolf bones and raw meat, a horse and a pig raw meat, a unicorn
 raw meat and its horn, a crocodile raw meat and leather, a whale a great deal of meat and bones, and a dolphin, a shark
-or an octopus raw meat. Raw meat cooks on a campfire like the rest.
+or an octopus raw meat, a crow feathers (and sometimes a little raw meat), and an eagle a handful of feathers and raw
+meat. Raw meat cooks on a campfire like the rest; feathers make arrows.
 
 Aim at a horse, a unicorn, a cow or a pig within reach and press E to get on it. W, A, S, D ride it (it turns to where
 you go), Shift gallops, Space jumps it and E gets you off on its side. A unicorn is the fastest and jumps the highest,

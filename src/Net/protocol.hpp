@@ -59,7 +59,7 @@ namespace Tomulo {
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
     //   ChatRequest    client -> server  reliable    text str (what the player says)
     //   Chat           server -> client  reliable    id u32 (the speaker), name str, text str; sent only to the players within ChatRange of the speaker
-    //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow, Duck, Frog, Krikkenkakkelkookel, Sheep, Wolf, Horse, Unicorn, Pig, Crocodile, Dolphin, Shark, Whale, Octopus), position vec3, yaw f32, state u8 (ChickenState::Walking ...,
+    //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow, Duck, Frog, Krikkenkakkelkookel, Sheep, Wolf, Horse, Unicorn, Pig, Crocodile, Dolphin, Shark, Whale, Octopus, Crow, Eagle), position vec3, yaw f32, state u8 (ChickenState::Walking ...,
     //                                                BossState for the boss), health u8 (0 to 255 of its full health)); the animals near the player, all of them each time
     //   LootRequest    client -> server  reliable    target u32 (id of a dead chicken): take what it dropped
     //   CraftRequest   client -> server  reliable    9 x u8: the item kind in each cell of the 3 x 3 crafting grid (0 empty), row by row; the server makes what the
@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 75;
+        constexpr uint16_t ProtocolVersion = 76;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -529,6 +529,10 @@ namespace Tomulo {
         constexpr float SharkHealth = 1.8f;
         constexpr float WhaleHealth = 6.0f;
         constexpr float OctopusHealth = 0.8f;
+        // A crow is small: one good arrow (or a blow, when it is down on the ground) kills it.
+        constexpr float CrowHealth = 0.15f;
+        // An eagle takes about two good arrows.
+        constexpr float EagleHealth = 0.6f;
         // What a cow's ram, and a wolf's bite, takes of the player's health (0 to 1).
         constexpr float CowRamDamage = 0.2f;
         constexpr float WolfBiteDamage = 0.12f;
@@ -569,7 +573,14 @@ namespace Tomulo {
             constexpr uint8_t Shark = 12;
             constexpr uint8_t Whale = 13;
             constexpr uint8_t Octopus = 14;
-            constexpr uint8_t Count = 15;
+            // Crows fly in flocks: they wheel high over the land, come down to peck in the open now and then, and take
+            // to the air again when a player comes near. An arrow can bring one down out of the sky; a blade reaches one
+            // only while it is down on the ground.
+            constexpr uint8_t Crow = 15;
+            // An eagle is the big bird: alone or in twos it soars high in wide slow circles, hardly beating its wings, and
+            // comes down seldom (and is warier of people than a crow).
+            constexpr uint8_t Eagle = 16;
+            constexpr uint8_t Count = 17;
         }
         inline float maxHealth(uint8_t species) {
             switch (species) {
@@ -587,6 +598,8 @@ namespace Tomulo {
                 case Species::Shark: return SharkHealth;
                 case Species::Whale: return WhaleHealth;
                 case Species::Octopus: return OctopusHealth;
+                case Species::Crow: return CrowHealth;
+                case Species::Eagle: return EagleHealth;
                 default: return ChickenHealth;
             }
         }
@@ -595,6 +608,8 @@ namespace Tomulo {
             // A chicken, a sheep, a pig or a horse running away, or a cow, a wolf or a crocodile charging.
             constexpr uint8_t Running = 1;
             constexpr uint8_t Dead = 2;
+            // A bird in the air (Chickens::flying): no blade reaches it there.
+            constexpr uint8_t Flying = 3;
         }
         // What the boss is doing (its ChickenEntry::state; Walking and Dead as for the animals). Each attack has a wind-up
         // the players can see coming, then the strike.

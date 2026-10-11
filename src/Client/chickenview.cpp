@@ -4,6 +4,8 @@
 #include <cmath>
 #include <string>
 
+#include <glm/gtc/matrix_transform.hpp>
+
 namespace Tomulo {
     namespace {
         // The parts of an animal that stands facing +X: where the middle of each is (x forward, y up, z to the side), its size,
@@ -309,6 +311,44 @@ namespace Tomulo {
             {{0.70f, 0.10f, 0.00f}, {0.08f, 0.10f, 0.08f}, OctopusSkin, false, 1},
             {{-0.70f, 0.10f, 0.00f}, {0.08f, 0.10f, 0.08f}, OctopusSkin, false, -1}
         };
+        // The birds. Their feet are at the position, on the ground or in the air (placeBird: there the wings spread from
+        // the shoulders and beat). The parts are in the order placeBird takes them: body, tail, head, beak, eyes, the
+        // wings and their tips (left, right), legs. A crow: glossy black, a stout dark beak.
+        const char* CrowFeather = "textures/crow_feather.png";
+        const char* CrowBeak = "textures/crow_beak.png";
+        const Part CrowParts[] = {
+            {{0.00f, 0.17f, 0.00f}, {0.30f, 0.14f, 0.14f}, CrowFeather, false, 0},
+            {{-0.21f, 0.18f, 0.00f}, {0.16f, 0.03f, 0.10f}, CrowFeather, false, 0},
+            {{0.17f, 0.25f, 0.00f}, {0.11f, 0.10f, 0.09f}, CrowFeather, true, 0},
+            {{0.25f, 0.24f, 0.00f}, {0.08f, 0.035f, 0.035f}, CrowBeak, true, 0},
+            {{0.20f, 0.27f, -0.046f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0},
+            {{0.20f, 0.27f, 0.046f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0},
+            {{-0.02f, 0.19f, -0.075f}, {0.24f, 0.09f, 0.02f}, CrowFeather, false, 0},
+            {{-0.02f, 0.19f, 0.075f}, {0.24f, 0.09f, 0.02f}, CrowFeather, false, 0},
+            {{-0.16f, 0.19f, -0.072f}, {0.10f, 0.06f, 0.015f}, CrowFeather, false, 0},
+            {{-0.16f, 0.19f, 0.072f}, {0.10f, 0.06f, 0.015f}, CrowFeather, false, 0},
+            {{0.00f, 0.05f, -0.035f}, {0.025f, 0.10f, 0.025f}, CrowBeak, false, 1},
+            {{0.00f, 0.05f, 0.035f}, {0.025f, 0.10f, 0.025f}, CrowBeak, false, -1}
+        };
+        // An eagle: a crow 2.2 times the size, dark brown with a white head and tail, a hooked yellow beak, yellow feet and
+        // amber eyes.
+        const char* EagleFeather = "textures/eagle_feather.png";
+        const char* EagleWhite = "textures/eagle_white.png";
+        const char* EagleBeak = "textures/eagle_beak.png";
+        const Part EagleParts[] = {
+            {{0.00f, 0.374f, 0.00f}, {0.66f, 0.31f, 0.31f}, EagleFeather, false, 0},
+            {{-0.46f, 0.396f, 0.00f}, {0.35f, 0.066f, 0.22f}, EagleWhite, false, 0},
+            {{0.374f, 0.55f, 0.00f}, {0.24f, 0.22f, 0.20f}, EagleWhite, true, 0},
+            {{0.54f, 0.52f, 0.00f}, {0.16f, 0.09f, 0.08f}, EagleBeak, true, 0},
+            {{0.44f, 0.594f, -0.101f}, {0.044f, 0.044f, 0.022f}, "textures/wolf_eye.png", true, 0},
+            {{0.44f, 0.594f, 0.101f}, {0.044f, 0.044f, 0.022f}, "textures/wolf_eye.png", true, 0},
+            {{-0.044f, 0.418f, -0.165f}, {0.53f, 0.20f, 0.044f}, EagleFeather, false, 0},
+            {{-0.044f, 0.418f, 0.165f}, {0.53f, 0.20f, 0.044f}, EagleFeather, false, 0},
+            {{-0.35f, 0.418f, -0.158f}, {0.22f, 0.13f, 0.033f}, EagleFeather, false, 0},
+            {{-0.35f, 0.418f, 0.158f}, {0.22f, 0.13f, 0.033f}, EagleFeather, false, 0},
+            {{0.00f, 0.11f, -0.077f}, {0.055f, 0.22f, 0.055f}, EagleBeak, false, 1},
+            {{0.00f, 0.11f, 0.077f}, {0.055f, 0.22f, 0.055f}, EagleBeak, false, -1}
+        };
         const SpeciesLook Looks[] = {
             {ChickenParts, sizeof(ChickenParts) / sizeof(ChickenParts[0]), 0.30f, 0.14f, 0.20f, 0.07f, 0.07f, 0.28f, 0.6f, 0.3f, 0.4f},
             {CowParts, sizeof(CowParts) / sizeof(CowParts[0]), 0.95f, 0.33f, 0.45f, 0.12f, 0.20f, 0.8f, 0.5f, 0.95f, 0.85f},
@@ -325,7 +365,9 @@ namespace Tomulo {
             {DolphinParts, sizeof(DolphinParts) / sizeof(DolphinParts[0]), 0.25f, 0.21f, 0.0f, 0.0f, 0.12f, 1.5f, 1.0f, 0.25f, 0.55f},
             {SharkParts, sizeof(SharkParts) / sizeof(SharkParts[0]), 0.30f, 0.25f, 0.0f, 0.0f, 0.15f, 1.5f, 1.0f, 0.3f, 0.65f},
             {WhaleParts, sizeof(WhaleParts) / sizeof(WhaleParts[0]), 0.80f, 0.80f, 0.0f, 0.0f, 0.4f, 3.0f, 0.8f, 0.8f, 1.6f},
-            {OctopusParts, sizeof(OctopusParts) / sizeof(OctopusParts[0]), 0.30f, 0.25f, 0.0f, 0.0f, 0.12f, 0.4f, 0.15f, 0.4f, 0.55f}
+            {OctopusParts, sizeof(OctopusParts) / sizeof(OctopusParts[0]), 0.30f, 0.25f, 0.0f, 0.0f, 0.12f, 0.4f, 0.15f, 0.4f, 0.55f},
+            {CrowParts, sizeof(CrowParts) / sizeof(CrowParts[0]), 0.17f, 0.07f, 0.08f, 0.05f, 0.05f, 0.25f, 0.3f, 0.18f, 0.25f},
+            {EagleParts, sizeof(EagleParts) / sizeof(EagleParts[0]), 0.374f, 0.155f, 0.12f, 0.08f, 0.1f, 0.45f, 0.3f, 0.4f, 0.45f}
         };
         const SpeciesLook& lookOf(uint8_t species) {
             return Looks[species < Net::Species::Count ? species : 0];
@@ -362,6 +404,19 @@ namespace Tomulo {
             }
         }
         constexpr float Pi = 3.14159265f;
+        glm::mat4 rotX(float degrees) { return glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(1.0f, 0.0f, 0.0f)); }
+        glm::mat4 rotY(float degrees) { return glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(0.0f, 1.0f, 0.0f)); }
+        glm::mat4 rotZ(float degrees) { return glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(0.0f, 0.0f, 1.0f)); }
+        glm::mat4 shift(const glm::vec3& by) { return glm::translate(glm::mat4(1.0f), by); }
+        // A turn about a joint.
+        glm::mat4 about(const glm::vec3& joint, const glm::mat4& turn) { return shift(joint) * turn * shift(-joint); }
+        // Euler angles (degrees, Transform's order: yaw Y, pitch X, roll Z) of a turn.
+        glm::vec3 eulerYXZ(const glm::mat3& m) {
+            const float pitch = std::asin(std::clamp(-m[2][1], -1.0f, 1.0f));
+            const float yaw = std::atan2(m[2][0], m[2][2]);
+            const float roll = std::atan2(m[0][1], m[1][1]);
+            return glm::degrees(glm::vec3(pitch, yaw, roll));
+        }
     }
 
     ChickenView::ChickenView(Tomulo::Assets* assets, Tomulo::Scene* scene) : assets{assets}, scene{scene} {
@@ -398,7 +453,76 @@ namespace Tomulo {
         view.parts.clear();
     }
 
+    void ChickenView::placeBird(View& view) {
+        const SpeciesLook& look = lookOf(view.species);
+        // On the ground it hops and pecks; in the air (view.air) its wings spread and beat, its legs tuck up and its tail
+        // fans, it banks into its turns and tips its beak up as it climbs. It beats its wings hard going up and glides
+        // now and then on the level or coming down (an eagle glides nearly all the time, and beats them slowly). A dead
+        // one lies on its side, wings half open. The numbers are a crow's; a bigger bird is the same shape, k times the
+        // size.
+        const float k = look.pivot / 0.17f;
+        const float beatsPerSecond = view.species == Net::Species::Eagle ? 1.7f : 3.4f;
+        const float alive = 1.0f - std::clamp(view.lying * 2.0f, 0.0f, 1.0f);
+        const float air = view.air;
+        const float ground = 1.0f - air;
+        const float moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f) * alive * ground;
+        const float peckCycle = std::fmod(view.time * 0.6f, 1.0f);
+        const float peck = (1.0f - moving) * alive * ground * (peckCycle < 0.25f ? std::sin(peckCycle / 0.25f * Pi) : 0.0f);
+        const float hop = moving * 0.05f * k * std::fabs(std::sin(view.phase));
+        const float beat = std::sin(view.time * 2.0f * Pi * beatsPerSecond);
+        const float beatAmplitude = 42.0f * (1.0f - 0.85f * view.glide) * alive;
+        const float raise = 12.0f + beatAmplitude * beat;
+        const float tipRaise = 0.5f * beatAmplitude * std::sin(view.time * 2.0f * Pi * beatsPerSecond - 0.8f);
+        const float pitch = std::clamp(view.climb * 6.0f, -25.0f, 30.0f) * air * alive;
+        const float bank = std::clamp(-view.turnRate * 0.35f, -40.0f, 40.0f) * air * alive;
+
+        const glm::vec3 middle(0.0f, look.pivot, 0.0f);
+        const glm::mat4 lie = shift(glm::vec3(0.0f, (look.half - look.pivot) * view.lying, 0.0f)) * about(middle, rotX(90.0f * view.lying));
+        const glm::mat4 body = shift(view.position + glm::vec3(0.0f, hop, 0.0f)) * rotY(view.yaw) * lie * about(middle, rotZ(pitch) * rotX(bank));
+        size_t index = 0;
+        auto put = [&](const glm::mat4& frame, const glm::vec3& offset, const glm::vec3& size) {
+            Tomulo::GameObject* object = index < view.parts.size() ? scene->findById(view.parts[index]) : nullptr;
+            index++;
+            if (object == nullptr) {
+                return;
+            }
+            const glm::mat4 m = frame * shift(offset);
+            object->transform = Tomulo::Transform(glm::vec3(m[3]), eulerYXZ(glm::mat3(m)), size);
+            object->previous = object->transform;
+            object->visible = true;
+        };
+        auto mix = [&](const glm::vec3& folded, const glm::vec3& spread) { return glm::mix(folded, spread, air); };
+        // (In CrowParts' order.)
+        const Part* parts = look.parts;
+        put(body, parts[0].offset, parts[0].size);
+        put(body, parts[1].offset, mix(parts[1].size, glm::vec3(0.15f, 0.02f, 0.17f) * k));
+        const glm::vec3 nod(look.peckForward * peck, -look.peckDrop * peck, 0.0f);
+        for (size_t i = 2; i <= 5; i++) {
+            put(body, parts[i].offset + nod, parts[i].size);
+        }
+        for (int side = 0; side < 2; side++) {
+            // Left (-z) and right (+z): the same turn raises the one and lowers the other.
+            const float s = side == 0 ? -1.0f : 1.0f;
+            const glm::vec3 shoulder = glm::vec3(0.02f, 0.21f, 0.06f * s) * k, elbow = glm::vec3(0.02f, 0.21f, 0.32f * s) * k;
+            const glm::mat4 inner = body * about(shoulder, rotX(-s * raise * air));
+            const glm::mat4 outer = inner * about(elbow, rotX(-s * tipRaise * air));
+            const Part& wing = parts[6 + side];
+            const Part& tip = parts[8 + side];
+            put(inner, mix(wing.offset, glm::vec3(0.02f, 0.21f, 0.19f * s) * k), mix(wing.size, glm::vec3(0.15f, 0.02f, 0.26f) * k));
+            put(outer, mix(tip.offset, glm::vec3(0.0f, 0.21f, 0.43f * s) * k), mix(tip.size, glm::vec3(0.12f, 0.015f, 0.22f) * k));
+        }
+        for (int side = 0; side < 2; side++) {
+            const Part& leg = parts[10 + side];
+            const float stride = look.swing * moving * static_cast<float>(leg.leg) * std::sin(view.phase);
+            put(body, mix(leg.offset + glm::vec3(stride, 0.0f, 0.0f), glm::vec3(-0.08f * k, 0.12f * k, leg.offset.z)), mix(leg.size, glm::vec3(0.025f, 0.05f, 0.025f) * k));
+        }
+    }
+
     void ChickenView::place(View& view) {
+        if (Tomulo::Chickens::bird(view.species)) {
+            placeBird(view);
+            return;
+        }
         const SpeciesLook& look = lookOf(view.species);
         const float yawRadians = glm::radians(view.yaw);
         const float c = std::cos(yawRadians), s = std::sin(yawRadians);
@@ -483,16 +607,31 @@ namespace Tomulo {
                 view.health = entry.health;
                 view.coat = Tomulo::Chickens::coatOf(entry.id);
                 view.black = entry.species == Net::Species::Sheep && Tomulo::Chickens::blackSheep(entry.id);
+                view.air = entry.state == Net::ChickenState::Flying ? 1.0f : 0.0f;
                 createParts(view);
                 found = chickens.emplace(entry.id, view).first;
             }
             View& view = found->second;
+            // (A bird shot in the air thuds when it lands, not up there.)
             if (view.state != Net::ChickenState::Dead && entry.state == Net::ChickenState::Dead) {
-                deaths.push_back(entry.position);
+                if (view.state == Net::ChickenState::Flying) {
+                    view.falling = 0.0f;
+                } else {
+                    deaths.push_back(entry.position);
+                }
             }
             // Hit and running (a chicken) or charging (a cow): it cries out.
             if (view.state == Net::ChickenState::Walking && entry.state == Net::ChickenState::Running) {
                 calls.push_back({Call::Kind::Hurt, view.species, entry.position, 0.88f + 0.26f * static_cast<float>((entry.id * 31u) % 10u) / 9.0f});
+            }
+            if (Tomulo::Chickens::bird(view.species)) {
+                // A bird does not run: hurt it cries out (and the flock flies off); taking off, its wings clap.
+                if (entry.health < view.health && entry.state != Net::ChickenState::Dead) {
+                    calls.push_back({Call::Kind::Hurt, view.species, entry.position, 0.88f + 0.26f * static_cast<float>((entry.id * 31u) % 10u) / 9.0f});
+                }
+                if (view.state != Net::ChickenState::Flying && view.state != Net::ChickenState::Dead && entry.state == Net::ChickenState::Flying) {
+                    calls.push_back({Call::Kind::Gust, view.species, entry.position, 0.88f + 0.26f * static_cast<float>((entry.id * 31u) % 10u) / 9.0f});
+                }
             }
             if (view.species == Net::Species::Krikkenkakkelkookel) {
                 // (Hurt: a grunt, at most every so often, as the blows rain on it.)
@@ -525,6 +664,24 @@ namespace Tomulo {
             view.yaw += turn * std::min(1.0f, dt * 12.0f);
             const float travelled = glm::length(glm::vec2(view.position.x - before.x, view.position.z - before.z)) / dt;
             view.speed += (travelled - view.speed) * std::min(1.0f, dt * 8.0f);
+            // How fast it climbs and turns (a bird tips and banks by them), and how far its wings are spread: in the air,
+            // half open on a dead one.
+            view.climb += ((view.position.y - before.y) / dt - view.climb) * std::min(1.0f, dt * 4.0f);
+            view.turnRate += (turn * std::min(1.0f, dt * 12.0f) / dt - view.turnRate) * std::min(1.0f, dt * 4.0f);
+            const float spread = view.state == Net::ChickenState::Flying ? 1.0f : view.state == Net::ChickenState::Dead ? 0.45f : 0.0f;
+            view.air += (spread - view.air) * std::min(1.0f, dt * 6.0f);
+            // (An eagle glides unless it climbs hard, with a few slow beats now and then.)
+            const float gliding = view.species == Net::Species::Eagle
+                                      ? (view.climb < 0.8f && std::sin(view.time * 0.3f + static_cast<float>(entry.first % 7u)) < 0.8f ? 1.0f : 0.0f)
+                                      : std::clamp(std::sin(view.time * 0.45f + static_cast<float>(entry.first % 7u)) * 3.0f - 0.6f, 0.0f, 1.0f) * (view.climb < 0.3f ? 1.0f : 0.0f);
+            view.glide += (gliding - view.glide) * std::min(1.0f, dt * 3.0f);
+            if (view.falling >= 0.0f) {
+                view.falling += dt;
+                if (view.falling > 0.4f && view.climb > -0.5f) {
+                    deaths.push_back(view.position);
+                    view.falling = -1.0f;
+                }
+            }
             view.time += dt;
             view.stateTime += dt;
             view.hurtQuiet -= dt;
@@ -535,9 +692,9 @@ namespace Tomulo {
                 const bool cow = view.species == Net::Species::Cow || view.species == Net::Species::Krikkenkakkelkookel || view.species == Net::Species::Horse
                                  || view.species == Net::Species::Unicorn || view.species == Net::Species::Sheep || view.species == Net::Species::Pig
                                  || view.species == Net::Species::Crocodile || view.species == Net::Species::Dolphin || view.species == Net::Species::Shark
-                                 || view.species == Net::Species::Octopus;
-                // (A wolf howls seldom, and a whale sings seldom.)
-                const bool wolf = view.species == Net::Species::Wolf || view.species == Net::Species::Whale;
+                                 || view.species == Net::Species::Octopus || view.species == Net::Species::Crow;
+                // (A wolf howls seldom, a whale sings seldom, and an eagle seldom cries.)
+                const bool wolf = view.species == Net::Species::Wolf || view.species == Net::Species::Whale || view.species == Net::Species::Eagle;
                 view.callIn = (wolf ? 25.0f : cow ? 9.0f : 4.0f) + std::fmod(view.time * 7.31f, 1.0f) * (wolf ? 40.0f : cow ? 18.0f : 11.0f);
                 if (view.state != Net::ChickenState::Dead) {
                     calls.push_back({Call::Kind::Idle, view.species, view.position, 0.88f + 0.26f * static_cast<float>((entry.first * 31u) % 10u) / 9.0f});
@@ -568,7 +725,7 @@ namespace Tomulo {
             const SpeciesLook& look = lookOf(view.species);
             // (A cow is big: its middle is further from the player when they touch. The boss is bigger still.)
             const float reach = Net::MeleeReach + bulkOf(view.species);
-            if (view.state == Net::ChickenState::Dead || glm::distance(view.position, from) > reach) {
+            if (view.state == Net::ChickenState::Dead || view.state == Net::ChickenState::Flying || glm::distance(view.position, from) > reach) {
                 continue;
             }
             const glm::vec3 center = view.position + glm::vec3(0.0f, look.aimHeight, 0.0f);
@@ -588,7 +745,8 @@ namespace Tomulo {
         std::vector<Burning> found;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
-            if (view.state == Net::ChickenState::Dead || view.species == Net::Species::Krikkenkakkelkookel || Tomulo::Chickens::seaAnimal(view.species)) {
+            if (view.state == Net::ChickenState::Dead || view.state == Net::ChickenState::Flying || view.species == Net::Species::Krikkenkakkelkookel
+                || Tomulo::Chickens::seaAnimal(view.species)) {
                 continue;
             }
             // Where the server has it (the drawn spot trails it a little).
@@ -685,7 +843,7 @@ namespace Tomulo {
     std::vector<Tomulo::World::Body> ChickenView::solidBodies() const {
         std::vector<Tomulo::World::Body> bodies;
         for (const auto& entry : chickens) {
-            if (entry.second.state != Net::ChickenState::Dead) {
+            if (entry.second.state != Net::ChickenState::Dead && entry.second.state != Net::ChickenState::Flying) {
                 bodies.push_back({entry.second.target, Tomulo::Chickens::bodyRadius(entry.second.species), Tomulo::Chickens::bodyHeight(entry.second.species)});
             }
         }

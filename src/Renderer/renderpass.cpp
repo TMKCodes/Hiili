@@ -1,15 +1,15 @@
 #include "renderpass.hpp"
 
 namespace Tomulo {
-    Renderpass::Renderpass(Tomulo::Device* device, VkFormat imageFormat, VkFormat depthFormat) : device{device} {
+    Renderpass::Renderpass(Tomulo::Device* device, VkFormat imageFormat, VkFormat depthFormat, bool keepColor) : device{device} {
         VkAttachmentDescription colorAttachment{};
         colorAttachment.format = imageFormat;
         colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
-        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        colorAttachment.loadOp = keepColor ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
         colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        colorAttachment.initialLayout = keepColor ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
         // This renders into an offscreen target (the render scale option), not the swapchain image
         // directly, so there is no "final" layout to hand to the presentation engine here: it stays
         // in COLOR_ATTACHMENT_OPTIMAL and CommandBuffers::record transitions it explicitly before blitting.

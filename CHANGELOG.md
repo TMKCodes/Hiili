@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Network protocol 73: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, and snapshots carry what a player rides).
+Network protocol 76: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, and birds fly).
 
 ### Video
 - Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video, and the HUD is left out unless Options, Display, HUD IN VIDEO is on. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).
@@ -19,6 +19,7 @@ Network protocol 73: clients and servers of 0.26.0 do not talk to this one (the 
 - Crocodiles at the water's edge: they lie on the shore, wade and swim, and go for any player who comes close, day or night.
 - Life in deep lake water: pods of dolphins that whistle and leap away when hit; sharks with their fins out of the water; rare whales in the biggest, deepest water, whose slow tail slaps knock you back; and octopuses on the bottom that grab and pull in swimmers. Sharks, whales and octopuses go for anyone who comes into the water near them.
 - New loot: wool (sheep), bones (wolves), a unicorn's horn, and raw meat (sheep, wolves, horses, unicorns, pigs and crocodiles), which cooks on a campfire into cooked meat (35 % health). Crocodiles also drop leather.
+- Birds: flocks of crows wheel over the land by day, come down to peck in the open, and take off when you come near or one is hit; eagles, fewer and bigger, soar much higher in wide slow circles and seldom come down. At night they come down and sit it out. In the air only an arrow reaches them (one kills a crow, an eagle takes about two) and a bird shot dead falls to the ground; down on the ground a sword reaches them too. Crows drop feathers and sometimes raw meat, eagles more feathers and raw meat.
 - Riding: E at a horse, a unicorn, a cow or a pig gets on, W A S D ride, Shift gallops, Space jumps and E gets off. Unicorns are the fastest, cows the slowest. A cow's ram throws you off.
 
 ### Combat

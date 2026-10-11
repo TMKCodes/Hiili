@@ -18,6 +18,8 @@ namespace Tomulo {
     // the rider's mount, World::ride): it is drawn under its rider, saddled (updateRidden).
     // The boss Krikkenkakkelkookel is drawn the same way, with a skeleton of its own (bossview.cpp): wings that fold and beat,
     // tentacles that hang and lash, a swishing tail, a jaw and a tongue, and eyes that light the dark room it lives in.
+    // The birds, a crow and an eagle, fly (placeBird): their wings spread and beat, they bank into their turns, and fold
+    // them when they come down.
     class ChickenView {
         public:
             ChickenView(Tomulo::Assets* assets, Tomulo::Scene* scene);
@@ -106,6 +108,14 @@ namespace Tomulo {
                 int coat = 0;
                 bool black = false;
                 bool saddled = false;
+                // A bird: how far its wings are spread (0 folded on the ground, 1 in the air), how fast it climbs (m/s) and
+                // turns (degrees a second), both smoothed, and how much it glides rather than beats its wings.
+                float air = 0.0f;
+                float climb = 0.0f;
+                float turnRate = 0.0f;
+                float glide = 0.0f;
+                // Seconds a bird shot in the air has been falling (-1: it is not).
+                float falling = -1.0f;
             };
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
@@ -117,6 +127,7 @@ namespace Tomulo {
             std::vector<Quake> quakes;
             void createParts(View& view);
             void place(View& view);
+            void placeBird(View& view);
             void remove(View& view);
             // The boss (bossview.cpp): its parts, where they are this frame (by real time), and the noises of a new state.
             void createBossParts(View& view);

@@ -123,6 +123,8 @@ namespace Tomulo {
                 case Net::Species::Shark: return WantedSharks;
                 case Net::Species::Whale: return WantedWhales;
                 case Net::Species::Octopus: return WantedOctopuses;
+                case Net::Species::Crow:
+                case Net::Species::Eagle: return night ? 0 : birdKind(species).wanted;
                 default: break;
             }
             const float here = habitat(species, at.x, at.z, terrain.getSeed());
@@ -378,6 +380,9 @@ namespace Tomulo {
                 }
                 return false;
             }
+            if (bird(species)) {
+                return spawnBirds(player, species);
+            }
             const bool crocodile = species == Net::Species::Crocodile;
             if (species == Net::Species::Duck || species == Net::Species::Frog || crocodile) {
                 // On open water (a duck) or at the shore of a lake, a pond or a river (a frog), not on frozen water.
@@ -597,7 +602,7 @@ namespace Tomulo {
                 chicken.rest -= deltaTime;
                 if (chicken.rest <= 0.0f) {
                     float angle = uniform(0.0f, 6.2831853f);
-                    const float distance = frog ? uniform(0.4f, 1.6f)
+                    const float distance = frog ? uniform(0.4f, 1.6f) : bird(chicken.species) ? uniform(0.5f, 3.0f)
                                            : uniform(1.5f, cow ? 9.0f : duck ? 8.0f : wolf ? 12.0f : horse ? 10.0f : chicken.species == Net::Species::Whale ? 16.0f
                                                                      : chicken.species == Net::Species::Octopus ? 3.0f : sea ? 12.0f : 6.0f);
                     // A crocodile on dry land heads back for the water (a few tries for a goal that is wet).
@@ -626,7 +631,7 @@ namespace Tomulo {
                 return;
             }
             toGoal /= left;
-            float walkSpeed = cow ? CowWalkSpeed : duck ? DuckSwimSpeed : frog ? FrogHopSpeed : sheep ? SheepWalkSpeed : pig ? PigWalkSpeed : croc ? CrocodileWalkSpeed : wolf ? WolfWalkSpeed : horse ? HorseWalkSpeed : WalkSpeed;
+            float walkSpeed = bird(chicken.species) ? birdKind(chicken.species).hopSpeed : cow ? CowWalkSpeed : duck ? DuckSwimSpeed : frog ? FrogHopSpeed : sheep ? SheepWalkSpeed : pig ? PigWalkSpeed : croc ? CrocodileWalkSpeed : wolf ? WolfWalkSpeed : horse ? HorseWalkSpeed : WalkSpeed;
             switch (chicken.species) {
                 case Net::Species::Dolphin: walkSpeed = DolphinSwimSpeed; break;
                 case Net::Species::Shark: walkSpeed = SharkSwimSpeed; break;
@@ -647,8 +652,13 @@ namespace Tomulo {
             for (Chicken& chicken : chickens) {
                 if (chicken.dead) {
                     chicken.deadTime -= deltaTime;
+                    if (bird(chicken.species)) {
+                        fallDead(chicken, deltaTime);
+                    }
                 } else if (chicken.species == Net::Species::Krikkenkakkelkookel) {
                     stepBoss(chicken, deltaTime, players, rams);
+                } else if (bird(chicken.species) && stepBird(chicken, deltaTime, players)) {
+                    // (In the air, or just taking off.)
                 } else if (!burnInLava(chicken, deltaTime)) {
                     step(chicken, deltaTime, players, rams);
                 }
@@ -708,6 +718,293 @@ namespace Tomulo {
                     return;
                 }
             }
+        }
+
+        const BirdKind& birdKind(uint8_t species) {
+            // wanted, odds, flock smallest and largest, fly, hop, climb and turn speed, lowest, highest, circle radius
+            // smallest and largest, wary, wheel and ground seconds, land odds.
+            // Crows: flocks of a few, wheeling over the fields and often down in them. Eagles: one (seldom two) soaring
+            // high in wide slow circles, hardly beating their wings, warier of people and seldom down.
+            static const BirdKind crow{8, 1, 3, 6, 6.0f, 0.6f, 3.0f, 100.0f, 13.0f, 22.0f, 9.0f, 16.0f, 9.0f, 25.0f, 30.0f, 0.45f};
+            static const BirdKind eagle{2, 3, 1, 2, 7.5f, 0.4f, 2.0f, 45.0f, 26.0f, 40.0f, 22.0f, 36.0f, 18.0f, 50.0f, 25.0f, 0.15f};
+            return species == Net::Species::Eagle ? eagle : crow;
+        }
+
+        glm::vec2 Flock::insideWorld(const glm::vec2& point, float margin) const {
+            const float x = -Tomulo::Terrain::OriginX - margin, z = -Tomulo::Terrain::OriginZ - margin;
+            return glm::vec2(std::clamp(point.x, -x, x), std::clamp(point.y, -z, z));
+        }
+
+        float Flock::birdFloor(float x, float z, float fromY) const {
+            // The ground (searched for from the bird down, so one that would be inside a hill finds its top), or the water
+            // over it.
+            const float floor = std::max(terrain.groundHeight(x, z, fromY), terrain.waterLevelAt(x, z));
+            return floor < -1000.0f ? terrain.lakeLevel() : floor;
+        }
+
+        bool Flock::spawnBirds(const glm::vec3& player, uint8_t species) {
+            // A flock comes flying, wheeling round a spot some way off, strung out round the circle one behind another. (The
+            // flocks roam wide, in and out of NearRadius: the ones a little further off count too, and a new flock is only
+            // as big as there is room for.)
+            const BirdKind& kind = birdKind(species);
+            if (kind.odds > 1 && static_cast<int>(uniform(0.0f, static_cast<float>(kind.odds))) != 0) {
+                return false;
+            }
+            int about = 0;
+            for (const Chicken& other : chickens) {
+                if (other.species == species && !other.dead && glm::distance(glm::vec2(other.position.x, other.position.z), glm::vec2(player.x, player.z)) < NearRadius + 40.0f) {
+                    about++;
+                }
+            }
+            const int room = static_cast<int>(kind.wanted) + (kind.flockLargest > 2 ? 2 : 0) - about;
+            if (room < kind.flockSmallest) {
+                return false;
+            }
+            for (int attempt = 0; attempt < 8; attempt++) {
+                const float angle = uniform(0.0f, 6.2831853f);
+                const float distance = uniform(40.0f, 80.0f);
+                const glm::vec2 middle(player.x + std::cos(angle) * distance, player.z + std::sin(angle) * distance);
+                if (std::fabs(middle.x) > -Tomulo::Terrain::OriginX - 40.0f || std::fabs(middle.y) > -Tomulo::Terrain::OriginZ - 40.0f) {
+                    continue;
+                }
+                const float ground = birdFloor(middle.x, middle.y, player.y + 60.0f);
+                if (ground > 120.0f) {
+                    continue;
+                }
+                const int count = std::min(room, static_cast<int>(uniform(static_cast<float>(kind.flockSmallest), static_cast<float>(kind.flockLargest) + 0.999f)));
+                const float radius = uniform(kind.radiusSmallest, kind.radiusLargest);
+                const float way = uniform(0.0f, 1.0f) < 0.5f ? 1.0f : -1.0f;
+                const float start = uniform(0.0f, 6.2831853f);
+                const float wheel = uniform(0.6f, 1.2f) * kind.wheelSeconds;
+                const uint32_t band = Net::ChickenIdBase + (nextId & 0x3fffffffu);
+                for (int member = 0; member < count; member++) {
+                    Chicken bird;
+                    bird.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                    bird.species = species;
+                    bird.health = Net::maxHealth(species);
+                    bird.band = band;
+                    bird.flight = Flight::Wheeling;
+                    bird.circle = middle;
+                    bird.circleRadius = radius + uniform(-2.5f, 2.5f);
+                    bird.circleWay = way;
+                    bird.altitude = uniform(kind.lowest, kind.highest);
+                    bird.flightTime = wheel;
+                    // (A pair of eagles keeps further apart round its circle than a flock of crows.)
+                    const float at = start - way * (species == Net::Species::Eagle ? 1.2f : 0.3f) * static_cast<float>(member);
+                    const glm::vec2 xz = middle + glm::vec2(std::cos(at), std::sin(at)) * bird.circleRadius;
+                    bird.position = glm::vec3(xz.x, birdFloor(xz.x, xz.y, ground + 60.0f) + bird.altitude, xz.y);
+                    // Facing along the circle.
+                    bird.yaw = glm::degrees(std::atan2(-std::cos(at) * way, -std::sin(at) * way));
+                    chickens.push_back(bird);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        bool Flock::birdLanding(const BirdKind& kind, const glm::vec2& near, float spread, float fromY, const std::vector<Target>& players, glm::vec3& spot) {
+            for (int attempt = 0; attempt < 10; attempt++) {
+                const float angle = uniform(0.0f, 6.2831853f);
+                const float distance = spread * std::sqrt(uniform(0.0f, 1.0f));
+                const glm::vec2 at = insideWorld(near + glm::vec2(std::cos(angle), std::sin(angle)) * distance, 5.0f);
+                const float ground = terrain.groundHeight(at.x, at.y, fromY);
+                if (ground < -1.0f || ground > 120.0f || terrain.waterTopAt(at.x, ground + 0.05f, at.y) > ground + 0.05f || terrain.lavaAt(glm::vec3(at.x, ground, at.y))) {
+                    continue;
+                }
+                // In the open: gentle ground, clear of the trees (it glides in low at the end), and of the players.
+                bool open = Tomulo::Terrain::Trees::around(terrain, at.x, at.y, 3.5f).empty();
+                for (const glm::vec2& offset : {glm::vec2(2.0f, 0.0f), glm::vec2(-2.0f, 0.0f), glm::vec2(0.0f, 2.0f), glm::vec2(0.0f, -2.0f)}) {
+                    open = open && std::fabs(terrain.groundHeight(at.x + offset.x, at.y + offset.y, ground + 3.0f) - ground) < 0.8f;
+                }
+                for (const Target& player : players) {
+                    open = open && glm::distance(glm::vec2(player.position.x, player.position.z), at) > kind.wary * 1.5f;
+                }
+                if (open) {
+                    spot = glm::vec3(at.x, ground, at.y);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void Flock::birdsTakeOff(const Chicken& bird, bool scared, const glm::vec2& from) {
+            // Away from what scared it (anywhere, if nothing did), to wheel round a spot some way off.
+            const BirdKind& kind = birdKind(bird.species);
+            const glm::vec2 here(bird.position.x, bird.position.z);
+            glm::vec2 away = here - from;
+            if (!scared || glm::length(away) < 0.01f) {
+                const float angle = uniform(0.0f, 6.2831853f);
+                away = glm::vec2(std::cos(angle), std::sin(angle));
+            }
+            away = glm::normalize(away);
+            const glm::vec2 middle = insideWorld(here + away * (kind.radiusLargest + uniform(5.0f, 15.0f)), 40.0f);
+            const float radius = uniform(kind.radiusSmallest, kind.radiusLargest);
+            const float way = uniform(0.0f, 1.0f) < 0.5f ? 1.0f : -1.0f;
+            const float wheel = uniform(0.6f, 1.2f) * kind.wheelSeconds;
+            const uint32_t band = bird.band;
+            for (Chicken& other : chickens) {
+                if (other.species != bird.species || other.band != band || other.dead) {
+                    continue;
+                }
+                other.circle = middle;
+                other.circleRadius = radius + uniform(-2.5f, 2.5f);
+                other.circleWay = way;
+                other.flightTime = wheel;
+                if (other.flight == Flight::Grounded || other.flight == Flight::Landing) {
+                    // Up off the ground at once, facing where it flies.
+                    if (other.flight == Flight::Grounded) {
+                        other.position.y += 0.3f;
+                    }
+                    other.flight = Flight::Rising;
+                    other.walking = false;
+                    other.yaw = glm::degrees(std::atan2(-(middle.y - other.position.z), middle.x - other.position.x)) + uniform(-20.0f, 20.0f);
+                }
+            }
+        }
+
+        void Flock::birdsWheel(const Chicken& bird, const glm::vec2& middle) {
+            const BirdKind& kind = birdKind(bird.species);
+            const glm::vec2 at = insideWorld(middle, 40.0f);
+            const float wheel = uniform(0.6f, 1.2f) * kind.wheelSeconds;
+            const uint32_t band = bird.band;
+            for (Chicken& other : chickens) {
+                if (other.species == bird.species && other.band == band && !other.dead && other.flight != Flight::Grounded) {
+                    other.circle = at;
+                    other.flightTime = wheel;
+                    if (other.flight == Flight::Landing) {
+                        other.flight = Flight::Wheeling;
+                    }
+                }
+            }
+        }
+
+        void Flock::birdsLand(const Chicken& bird, const glm::vec3& spot) {
+            // Each a little apart from the others, where it can stand (else on the spot itself).
+            const uint32_t band = bird.band;
+            for (Chicken& other : chickens) {
+                if (other.species != bird.species || other.band != band || other.dead || other.flight == Flight::Grounded) {
+                    continue;
+                }
+                other.landAt = spot;
+                const float angle = uniform(0.0f, 6.2831853f);
+                const float apart = uniform(0.5f, 3.5f);
+                const float x = spot.x + std::cos(angle) * apart, z = spot.z + std::sin(angle) * apart;
+                const float ground = terrain.groundHeight(x, z, spot.y + 1.0f);
+                if (std::fabs(ground - spot.y) < 0.6f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + 0.05f && !terrain.lavaAt(glm::vec3(x, ground, z))) {
+                    other.landAt = glm::vec3(x, ground, z);
+                }
+                other.flight = Flight::Landing;
+                // (If it has not come down by then, something is in the way: it goes up again.)
+                other.flightTime = 40.0f;
+            }
+        }
+
+        void Flock::fallDead(Chicken& bird, float deltaTime) {
+            if (bird.flight == Flight::Grounded) {
+                return;
+            }
+            // Down like a stone, carried on a little the way it flew.
+            bird.fall += 9.81f * deltaTime;
+            const float facing = glm::radians(bird.yaw);
+            const float drift = std::max(0.0f, 3.0f - bird.fall * 0.4f) * deltaTime;
+            const float fromY = bird.position.y + 0.5f;
+            bird.position += glm::vec3(std::cos(facing) * drift, -bird.fall * deltaTime, -std::sin(facing) * drift);
+            const float floor = birdFloor(bird.position.x, bird.position.z, fromY);
+            if (bird.position.y <= floor) {
+                bird.position.y = floor;
+                bird.flight = Flight::Grounded;
+                bird.fall = 0.0f;
+            }
+        }
+
+        bool Flock::stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players) {
+            const BirdKind& kind = birdKind(bird.species);
+            const glm::vec2 here(bird.position.x, bird.position.z);
+            if (bird.flight == Flight::Grounded) {
+                // A player coming near scares the whole flock up. By day it goes up again after a while anyway; at night it
+                // sits it out.
+                for (const Target& player : players) {
+                    if (glm::distance(player.position, bird.position) < kind.wary) {
+                        birdsTakeOff(bird, true, glm::vec2(player.position.x, player.position.z));
+                        return true;
+                    }
+                }
+                if (!night) {
+                    bird.flightTime -= deltaTime;
+                }
+                if (bird.flightTime <= 0.0f) {
+                    birdsTakeOff(bird, false, here);
+                    return true;
+                }
+                // (It hops about and pecks as a chicken does: step.)
+                return false;
+            }
+            bird.flightTime -= deltaTime;
+            if (bird.flight == Flight::Landing) {
+                const glm::vec2 to(bird.landAt.x - here.x, bird.landAt.z - here.y);
+                const float left = glm::length(to);
+                const float above = bird.position.y - bird.landAt.y;
+                if (left < 0.25f && above < 0.35f) {
+                    // Down: it folds its wings and sits a while.
+                    bird.position = glm::vec3(bird.landAt.x, terrain.groundHeight(bird.landAt.x, bird.landAt.z, bird.landAt.y + 0.5f), bird.landAt.z);
+                    bird.flight = Flight::Grounded;
+                    bird.walking = false;
+                    bird.rest = uniform(0.3f, 1.5f);
+                    bird.flightTime = uniform(0.7f, 1.3f) * kind.groundSeconds;
+                    return true;
+                }
+                if (bird.flightTime <= 0.0f) {
+                    birdsWheel(bird, bird.circle);
+                    return true;
+                }
+                // Slower as it comes in, and down at the rate that brings it to the spot as it gets there; never into the
+                // ground on the way (over a rise it skims it).
+                const float speed = std::clamp(left * 0.8f, 1.2f, kind.flySpeed);
+                const glm::vec2 way = left > 0.01f ? to / left : glm::vec2(std::cos(glm::radians(bird.yaw)), -std::sin(glm::radians(bird.yaw)));
+                const glm::vec2 next = here + way * std::min(left, speed * deltaTime);
+                const float sink = std::clamp(above / std::max(left / speed, 0.25f), -kind.climbSpeed, 6.0f);
+                const float y = std::max(bird.position.y - sink * deltaTime, birdFloor(next.x, next.y, bird.position.y + 0.5f));
+                bird.position = glm::vec3(next.x, y, next.y);
+                if (left > 0.3f) {
+                    bird.yaw = glm::degrees(std::atan2(-way.y, way.x));
+                }
+                return true;
+            }
+            // Rising and wheeling: round the flock's circle (from far off, in toward it first), steering back onto it when
+            // it drifts in or out, turning no faster than it banks.
+            const glm::vec2 fromMiddle = here - bird.circle;
+            const float out = glm::length(fromMiddle);
+            const glm::vec2 outward = out > 0.01f ? fromMiddle / out : glm::vec2(1.0f, 0.0f);
+            const glm::vec2 along(-outward.y * bird.circleWay, outward.x * bird.circleWay);
+            const float correct = std::clamp((out - bird.circleRadius) / bird.circleRadius, -1.0f, 1.5f);
+            const glm::vec2 wanted = along - outward * correct;
+            const float turn = std::fmod(glm::degrees(std::atan2(-wanted.y, wanted.x)) - bird.yaw + 540.0f, 360.0f) - 180.0f;
+            bird.yaw += std::clamp(turn, -kind.turnSpeed * deltaTime, kind.turnSpeed * deltaTime);
+            const float facing = glm::radians(bird.yaw);
+            const glm::vec2 heading(std::cos(facing), -std::sin(facing));
+            const glm::vec2 next = here + heading * kind.flySpeed * deltaTime;
+            // Its height over the ground under it and a little ahead (so it rises over a hill before it reaches it),
+            // rising and falling slowly as it soars. Going up after taking off it climbs steeply.
+            const float floor = std::max(birdFloor(next.x, next.y, bird.position.y), birdFloor(next.x + heading.x * 8.0f, next.y + heading.y * 8.0f, bird.position.y));
+            const float soar = 1.2f * std::sin(static_cast<float>(clock) * 0.35f + static_cast<float>(bird.id % 13u));
+            const float climb = bird.flight == Flight::Rising ? kind.climbSpeed * 1.6f : kind.climbSpeed;
+            float y = bird.position.y + std::clamp(floor + bird.altitude + soar - bird.position.y, -kind.climbSpeed * 0.7f * deltaTime, climb * deltaTime);
+            y = std::max(y, birdFloor(next.x, next.y, y) + 0.3f);
+            bird.position = glm::vec3(next.x, y, next.y);
+            if (bird.flight == Flight::Rising && (y >= floor + bird.altitude * 0.7f || bird.flightTime <= 0.0f)) {
+                bird.flight = Flight::Wheeling;
+            }
+            if (bird.flight == Flight::Wheeling && bird.flightTime <= 0.0f) {
+                // The flock wheels round somewhere else, or (now and then, and always as night falls) comes down.
+                glm::vec3 spot;
+                if ((night || uniform(0.0f, 1.0f) < kind.landOdds) && birdLanding(kind, bird.circle, bird.circleRadius, bird.position.y, players, spot)) {
+                    birdsLand(bird, spot);
+                } else {
+                    const float angle = uniform(0.0f, 6.2831853f);
+                    birdsWheel(bird, bird.circle + glm::vec2(std::cos(angle), std::sin(angle)) * uniform(15.0f, 40.0f));
+                }
+            }
+            return true;
         }
 
         bool Flock::burnInLava(Chicken& chicken, float deltaTime) {
@@ -789,6 +1086,17 @@ namespace Tomulo {
                 chicken.deadTime = CorpseSeconds;
                 return true;
             }
+            if (bird(chicken.species)) {
+                // The whole flock flies off from whoever hurt it: up off the ground, or away to wheel somewhere else.
+                const glm::vec2 from(by.position.x, by.position.z), here(chicken.position.x, chicken.position.z);
+                if (chicken.flight == Flight::Grounded) {
+                    birdsTakeOff(chicken, true, from);
+                } else {
+                    const glm::vec2 away = glm::length(here - from) > 0.01f ? glm::normalize(here - from) : glm::vec2(1.0f, 0.0f);
+                    birdsWheel(chicken, here + away * uniform(30.0f, 45.0f) + away * birdKind(chicken.species).radiusLargest);
+                }
+                return false;
+            }
             if (fightingOf(chicken.species) != nullptr) {
                 // It turns on the one who hit it.
                 chicken.target = by.id;
@@ -862,6 +1170,14 @@ namespace Tomulo {
                 // A great deal of meat, and its bones.
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 6 + static_cast<uint32_t>(uniform(0.0f, 5.0f));
                 dropped.pieces[Tomulo::Terrain::BoneLoot] = 2 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
+            } else if (chicken.species == Net::Species::Crow) {
+                // Black feathers (for arrows), and sometimes a little meat.
+                dropped.pieces[1] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
+                dropped.pieces[Tomulo::Terrain::RawMeatLoot] = uniform(0.0f, 1.0f) < 0.5f ? 1 : 0;
+            } else if (chicken.species == Net::Species::Eagle) {
+                // Its great flight feathers, and meat.
+                dropped.pieces[1] = 3 + static_cast<uint32_t>(uniform(0.0f, 4.0f));
+                dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 2.0f));
             } else if (chicken.species == Net::Species::Crocodile) {
                 // Its hide makes leather.
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));

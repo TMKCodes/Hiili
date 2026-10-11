@@ -97,14 +97,16 @@ namespace Tomulo {
             bool takeCapturedFrame(std::vector<uint8_t>& pixels, uint32_t& width, uint32_t& height, uint32_t& repeat, bool& bgra);
             // The size and byte order captured frames have now; false when the picture can't be recorded.
             bool getCaptureFormat(uint32_t& width, uint32_t& height, bool& bgra) const;
-            // While hidden, the HUD and the menus (GameObject::overlay) aren't drawn at all (a clean picture to record).
-            void setOverlaysHidden(bool hidden);
+            // Whether captured frames have the HUD and the menus (GameObject::overlay) in them. They are on the screen either way.
+            void setCaptureOverlays(bool include);
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;
             Tomulo::Device* device;
             Tomulo::SwapChain* swapchain;
             Tomulo::Renderpass* renderpass;
+            // renderpass that keeps the picture: the HUD over the world after a video frame was copied without it.
+            Tomulo::Renderpass* overlayRenderpass;
             Tomulo::Descriptors* descriptors;
             Tomulo::Pipeline* pipeline;
             // The scene renders into these (sized by renderScale), one set per frame in flight so a frame's
@@ -137,7 +139,7 @@ namespace Tomulo {
             // original behaviour before the options menu could change this.
             bool vsyncEnabled = false;
             bool shadowsEnabled = true;
-            bool overlaysHidden = false;
+            bool captureOverlays = false;
             // One readback buffer per frame in flight: pending while the GPU may still be copying into it.
             struct CaptureSlot {
                 Tomulo::Buffer* buffer = nullptr;
