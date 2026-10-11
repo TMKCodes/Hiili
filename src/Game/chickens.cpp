@@ -808,12 +808,25 @@ namespace Tomulo {
                 lairClock = 0.0f;
                 visitLairs(players);
             }
-            // New ones near players that have few around, one at a time (so they do not pop up in a bunch).
+            // New ones near players that have few around, one at a time (so they do not pop up in a bunch). Players close
+            // together (ShareRadius) count as one place, which gets one turn: a crowd does not bring more animals than one
+            // player there. The places take turns at being first, so each gets its animals in time.
             spawnClock += deltaTime;
             if (spawnClock < 1.5f || chickens.size() >= MaxChickens) {
                 return;
             }
+            std::vector<const Target*> places;
             for (const Target& player : players) {
+                const bool shared = std::any_of(places.begin(), places.end(), [&](const Target* place) {
+                    return glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(place->position.x, place->position.z)) < ShareRadius;
+                });
+                if (!shared) {
+                    places.push_back(&player);
+                }
+            }
+            for (size_t turn = 0; turn < places.size(); turn++) {
+                const size_t index = (spawnTurn + turn) % places.size();
+                const Target& player = *places[index];
                 size_t near[Net::Species::Count] = {};
                 for (const Chicken& chicken : chickens) {
                     if (!chicken.dead && chicken.species < Net::Species::Count
@@ -833,6 +846,7 @@ namespace Tomulo {
                 }
                 if (count > 0) {
                     spawnClock = 0.0f;
+                    spawnTurn = index + 1;
                     spawnNear(player.position, missing[static_cast<int>(uniform(0.0f, static_cast<float>(count) - 0.001f))]);
                     return;
                 }

@@ -239,11 +239,6 @@ namespace Tomulo {
                 lastSnapshotTick = message.tick;
                 snapshotCount++;
                 double time = message.tick / tickRate;
-                // Only the players near ours are in it (Net::SnapshotRange): the others went out of range. Their history
-                // goes, so coming back they appear where they are instead of sliding over from where they left.
-                for (auto& entry : entities) {
-                    entry.second.inRange = false;
-                }
                 // Follow the server clock: jump on big differences, otherwise ease towards it.
                 if (!clockValid || std::fabs(time - serverTime) > 0.25) {
                     serverTime = time;
@@ -267,7 +262,25 @@ namespace Tomulo {
                     if (it == entities.end()) {
                         continue;
                     }
-                    it->second.inRange = true;
+                    RemoteEntity& entity = it->second;
+                    // Drawn as far behind as its snapshots come apart (the far ones less often), and a little more; easing
+                    // towards that, quickly when it has to go further back.
+                    if (entity.inRange && !entity.history.empty()) {
+                        const double wanted = std::max(interpolationDelay, time - entity.history.back().first + 0.5 * interpolationDelay);
+                        entity.delay += (wanted - entity.delay) * (wanted > entity.delay ? 0.5 : 0.05);
+                    } else {
+                        entity.delay = interpolationDelay;
+                    }
+                    entity.inRange = true;
+                    entity.lastSeen = time;
+                    if (state.held != entity.held && state.id != playerId) {
+                        WorldEvent event;
+                        event.type = WorldEvent::Type::Held;
+                        event.held.id = state.id;
+                        event.held.kind = state.held;
+                        worldEvents.push_back(event);
+                    }
+                    entity.held = state.held;
                     it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
                     it->second.pose = poseOf(state.flags);
                     it->second.boat = boatOf(state);
@@ -282,11 +295,24 @@ namespace Tomulo {
                         history.pop_front();
                     }
                 }
-                for (auto& entry : entities) {
-                    if (!entry.second.inRange) {
-                        entry.second.history.clear();
+                // The players near ours are in it (Net::SnapshotRange), the far ones not every time: one it says is gone, or
+                // not told of for a while, went out of range. Its history goes, so coming back it appears where it is instead
+                // of sliding over from where it left, and so does what its hand shows (the application forgets it with the
+                // body): coming back holding something is a Held event again.
+                for (uint32_t id : message.gone) {
+                    auto it = entities.find(id);
+                    if (it != entities.end()) {
+                        it->second.lastSeen = -1e9;
                     }
                 }
+                for (auto& entry : entities) {
+                    if (entry.second.inRange && time - entry.second.lastSeen > Net::SnapshotForgetSeconds) {
+                        entry.second.inRange = false;
+                        entry.second.history.clear();
+                        entry.second.held = 0;
+                    }
+                }
+                chickens = std::move(message.chickens);
                 break;
             }
             case Net::MessageType::ObjectAdd: {
@@ -347,13 +373,6 @@ namespace Tomulo {
                     event.type = WorldEvent::Type::Inventory;
                     event.inventory = message.inventory;
                     worldEvents.push_back(event);
-                }
-                break;
-            }
-            case Net::MessageType::Chickens: {
-                Net::ChickensMessage message;
-                if (Net::decode(data, size, message)) {
-                    chickens = message.chickens;
                 }
                 break;
             }
@@ -563,7 +582,7 @@ namespace Tomulo {
             out = it->second.spawnTransform;
             return true;
         }
-        double renderTime = serverTime - interpolationDelay;
+        double renderTime = serverTime - it->second.delay;
         interpolationSamples++;
         if (renderTime <= history.front().first) {
             out = history.front().second;

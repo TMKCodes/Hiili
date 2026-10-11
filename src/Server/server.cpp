@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <random>
 #include <set>
@@ -537,14 +538,6 @@ namespace {
                         send(peer, Net::encode(cookMessage(entry.second, Net::CookMessage::Cooking)), Net::ReliableChannel, true);
                     }
                 }
-                for (const auto& entry : players) {
-                    if (entry.second.held != 0) {
-                        Net::HeldMessage known;
-                        known.id = entry.first;
-                        known.kind = entry.second.held;
-                        send(peer, Net::encode(known), Net::ReliableChannel, true);
-                    }
-                }
                 sendInventory(player);
                 sendExperience(player);
                 if (player.health < 1.0f) {
@@ -672,14 +665,15 @@ namespace {
                 if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
                     break;
                 }
-                // Passed on to everyone, at most a few a second per player (a swing is only for show).
+                // Passed on to the players near, at most a few a second per player (a swing is only for show).
                 const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-                if (now - it->second.lastSwing < 0.1) {
+                const Tomulo::GameObject* swinger = scene.findById(it->second.id);
+                if (now - it->second.lastSwing < 0.1 || swinger == nullptr) {
                     break;
                 }
                 it->second.lastSwing = now;
                 message.id = it->second.id;
-                broadcast(Net::encode(message), Net::ReliableChannel, true);
+                sendNear(swinger->transform.position, Net::encode(message));
                 break;
             }
             case Net::MessageType::ChatRequest: {
@@ -697,10 +691,9 @@ namespace {
                 if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
                     break;
                 }
-                // Only a number to draw a tool for: whatever the client says, the others just see a different tool.
+                // Only a number to draw a tool for: whatever the client says, the others just see a different tool. It goes
+                // out in the snapshots.
                 it->second.held = message.kind;
-                message.id = it->second.id;
-                broadcast(Net::encode(message), Net::ReliableChannel, true);
                 break;
             }
             case Net::MessageType::AttackRequest: {
@@ -2035,7 +2028,7 @@ namespace {
         arrow.throwSpeed = Combat::arrowThrow(draw);
         arrow.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
         arrows.push_back(arrow);
-        broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Flying)), Net::ReliableChannel, true);
+        sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Flying)));
     }
     namespace {
         // Where along the segment a to b (0 to 1) it comes nearest the upright segment from low to high (the same x and z),
@@ -2086,7 +2079,7 @@ namespace {
                     }
                 }
                 if (gone) {
-                    broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)), Net::ReliableChannel, true);
+                    sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)));
                     it = arrows.erase(it);
                 } else {
                     ++it;
@@ -2105,7 +2098,7 @@ namespace {
             const glm::vec3 step = to - from;
             const float length = glm::length(step);
             if (arrow.age > Combat::ArrowFlightSeconds || to.y < -500.0f || length < 1e-5f) {
-                broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)), Net::ReliableChannel, true);
+                sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)));
                 it = arrows.erase(it);
                 continue;
             }
@@ -2170,7 +2163,7 @@ namespace {
             if (what == 1) {
                 arrow.stuck = true;
                 arrow.stuckUntil = now + Combat::ArrowStuckSeconds;
-                broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Stuck)), Net::ReliableChannel, true);
+                sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Stuck)));
                 ++it;
                 continue;
             }
@@ -2192,7 +2185,7 @@ namespace {
                     }
                 }
             }
-            broadcast(Net::encode(arrowMessage(arrow, Net::ArrowMessage::Struck)), Net::ReliableChannel, true);
+            sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Struck)));
             it = arrows.erase(it);
         }
     }
@@ -4697,6 +4690,7 @@ namespace {
                     state.flags |= Net::EntityState::Seated | Net::EntityState::Boat;
                     state.boatWood = static_cast<uint8_t>(entry.second.boatWood);
                 }
+                state.held = entry.second.held;
                 bodies.push_back({&entry.second, object->transform.position, state});
             }
         }
@@ -4754,19 +4748,31 @@ namespace {
                 std::nth_element(nearby.begin(), nearby.begin() + Net::MaxSnapshotPlayers, nearby.end());
                 nearby.resize(Net::MaxSnapshotPlayers);
             }
+            std::sort(nearby.begin(), nearby.end());
+            // The far ones (and in a crowd, those past the nearest few) go in every second or fourth snapshot
+            // (Net::SnapshotNearRange), each in another one so the snapshots stay about the same size; one coming into
+            // view goes in at once.
             snapshot.entities.clear();
             snapshot.entities.push_back(self.state);
             seen.clear();
-            for (const auto& entry : nearby) {
-                snapshot.entities.push_back(bodies[entry.second].state);
-                seen.push_back(bodies[entry.second].player->id);
+            for (size_t rank = 0; rank < nearby.size(); rank++) {
+                const float distance2 = nearby[rank].first;
+                const Shown& other = bodies[nearby[rank].second];
+                const uint32_t otherId = other.player->id;
+                const uint32_t every = distance2 >= Net::SnapshotMidRange * Net::SnapshotMidRange || rank >= Net::SnapshotMidPlayers ? 4
+                                       : distance2 >= Net::SnapshotNearRange * Net::SnapshotNearRange || rank >= Net::SnapshotNearPlayers ? 2 : 1;
+                if ((snapshotsSent + otherId) % every == 0 || !std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), otherId)) {
+                    snapshot.entities.push_back(other.state);
+                }
+                seen.push_back(otherId);
             }
             std::sort(seen.begin(), seen.end());
+            snapshot.gone.clear();
+            std::set_difference(player.inSnapshot.begin(), player.inSnapshot.end(), seen.begin(), seen.end(), std::back_inserter(snapshot.gone));
             player.inSnapshot.swap(seen);
-            send(player.peer, Net::encode(snapshot), Net::UnreliableChannel, false);
 
             // The chickens nearby it (the whole list each time, so a lost packet costs nothing).
-            Net::ChickensMessage message;
+            snapshot.chickens.clear();
             const auto [ax, az] = cellOf(self.position, Net::ChickenRange);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
@@ -4776,7 +4782,7 @@ namespace {
                     }
                     for (uint32_t index : cell->second) {
                         const Tomulo::Chickens::Chicken& chicken = animals[index];
-                        if (message.chickens.size() >= Net::MaxChickensPerMessage || glm::distance(chicken.position, self.position) > Net::ChickenRange) {
+                        if (snapshot.chickens.size() >= Net::MaxChickensPerMessage || glm::distance(chicken.position, self.position) > Net::ChickenRange) {
                             continue;
                         }
                         Net::ChickenEntry shown;
@@ -4791,11 +4797,11 @@ namespace {
                                           : (chicken.panic > 0.0f || chicken.rage > 0.0f || chicken.animalTarget != 0) ? Net::ChickenState::Running : Net::ChickenState::Walking;
                         }
                         shown.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(chicken.health / Net::maxHealth(chicken.species) * 255.0f)), 0, 255));
-                        message.chickens.push_back(shown);
+                        snapshot.chickens.push_back(shown);
                     }
                 }
             }
-            send(player.peer, Net::encode(message), Net::UnreliableChannel, false);
+            send(player.peer, Net::encode(snapshot), Net::UnreliableChannel, false);
         }
         snapshotsSent++;
     }
@@ -4803,9 +4809,18 @@ namespace {
         // ENet is not thread-safe: this (tick thread) and networkLoop() (its own thread) both touch the host,
         // so every call that does must hold enetMutex.
         std::lock_guard<std::mutex> lock(enetMutex);
-        ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
+        // (An unreliable one bigger than a datagram is split into unreliable pieces too: ENet would send them reliably.)
+        ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
         if (enet_peer_send(peer, channel, packet) != 0) {
             enet_packet_destroy(packet);
+        }
+    }
+    void Server::sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes) {
+        for (const auto& entry : players) {
+            const Tomulo::GameObject* object = entry.second.peer != nullptr ? scene.findById(entry.first) : nullptr;
+            if (object != nullptr && glm::distance(object->transform.position, at) <= Net::ShowRange) {
+                send(entry.second.peer, bytes, Net::ReliableChannel, true);
+            }
         }
     }
     void Server::broadcast(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {

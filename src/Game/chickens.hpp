@@ -314,6 +314,9 @@ namespace Tomulo {
                 static constexpr float PackDistance = 25.0f;
                 static constexpr size_t MaxChickens = 120;
                 static constexpr float NearRadius = 90.0f;
+                // Players this close together share the animals around them: only one of them has the new ones come near
+                // it, so a crowd has as many about as one player alone.
+                static constexpr float ShareRadius = 60.0f;
                 // An animal this far from every player is dropped.
                 static constexpr float DespawnRadius = 170.0f;
                 static constexpr float CorpseSeconds = 90.0f;
@@ -361,6 +364,8 @@ namespace Tomulo {
                 std::mt19937 random{std::random_device{}()};
                 uint32_t nextId = 0;
                 float spawnClock = 0.0f;
+                // Which of the places with players (update's spawn turns) is first in line for the next new animal.
+                size_t spawnTurn = 0;
                 float uniform(float low, float high);
                 bool spawnNear(const glm::vec3& player, uint8_t species);
                 // Ground an animal can stand on at x, z (reached from height y): false for water, a cliff and so on.

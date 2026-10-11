@@ -31,9 +31,14 @@ namespace Tomulo {
                 Tomulo::Transform spawnTransform;
                 // (server time in seconds, transform), oldest first.
                 std::deque<std::pair<double, Tomulo::Transform>> history;
-                // In the newest snapshot: near enough to our player (Net::SnapshotRange) for the server to say where it is.
-                // Out of range it is still on the server, but nowhere to draw (sample() is false).
+                // Near enough to our player (Net::SnapshotRange) for the server to say where it is: in a snapshot within the
+                // last Net::SnapshotForgetSeconds. Out of range it is still on the server, but nowhere to draw (sample() is false).
                 bool inRange = false;
+                // Server time of the newest snapshot it was in.
+                double lastSeen = 0.0;
+                // How far behind it is drawn (sample): the far ones are in every second or fourth snapshot only, so they are
+                // drawn further back, to always have a newer state to move towards.
+                double delay = MinInterpolationDelay;
                 // Latest snapshot: crouched (for drawing others lower), and sitting (1) or lying (2) on a seat
                 // (Building::SeatPose).
                 bool crouched = false;
@@ -47,6 +52,8 @@ namespace Tomulo {
                 uint16_t armour = 0;
                 // The shield it wears and whether it is up (Combat::packShield).
                 uint8_t shield = 0;
+                // What its hand shows (Net::HeldMessage's kind); a change comes as a Held event too.
+                uint8_t held = 0;
             };
 
             // World edits from the server, in the order they happened.
@@ -191,9 +198,9 @@ namespace Tomulo {
             void sendParcelBuy(uint8_t tier);
             void sendParcelClaim(const Net::ParcelClaimMessage& message);
             void sendParcelActivate(uint32_t parcel, uint32_t into = 0);
-            // The chickens near us, as of the latest Chickens message (replaced as a whole each time).
+            // The chickens near us, as of the newest snapshot (replaced as a whole each time).
             const std::vector<Net::ChickenEntry>& getChickens() const;
-            // Tells the server what our hand holds (Items::Kind), which it shows to everyone.
+            // Tells the server what our hand holds (Items::Kind), which goes in the snapshots of the players near.
             void sendHeld(uint8_t kind);
             // Tells the server (and so everyone) that we swing our tool.
             void sendSwing();

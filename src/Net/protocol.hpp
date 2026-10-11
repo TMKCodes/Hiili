@@ -30,9 +30,19 @@ namespace Tomulo {
     //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
-    //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32, push x f32, push z f32,
-    //                                                flags u8, armour u16 (Combat::packWorn), shield u8 (Combat::packShield), mount u8 (World::packMount:
-    //                                                the animal ridden and its coat, 0 on foot), boatWood u8 (the wood of the boat rowed))
+    //   Snapshot       server -> client  unreliable  tick u32, count u8 (players), then the receiver's own player, exact: id var, moving u8 (1: verticalSpeed
+    //                                                f32 follows, 2: push x f32 and push z f32 follow), inputAck u32, position vec3, [verticalSpeed], [push], body;
+    //                                                then count - 1 players near it (Net::SnapshotRange; the far ones not every time): id var, offset from the
+    //                                                own position 3 x i16 (centimeters), body; then the players that just went out of view: count u8, count x
+    //                                                id var; then the animals near it (Net::ChickenRange), all of them each
+    //                                                time: count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
+    //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss), health u8 (0 to 255 of its full health)).
+    //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
+    //                                                [armour u16 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
+    //                                                ridden and its coat)], [held u8 (as in Held)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
+    //                                                (the angles f32 for the own player, angle for the others). What is left out is 0 (scale 1).
+    //                                                var = unsigned, 7 bits a byte, low bits first, the top bit set on all but the last;
+    //                                                angle = u16, 65536 to the full turn
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, rotation vec3
@@ -54,13 +64,12 @@ namespace Tomulo {
     //                                                you confirmed u8, partner confirmed u8, your offer and the partner's: count u8, count x (kind u8, items u32)
     //   AttackRequest  client -> server  reliable    target u32 (a player's id, or an animal's: ChickenIdBase and up), weapon u8 (Net::Weapon)
     //   Kills          server -> client  reliable    id u32, kills u16, victim u32 (the player just killed, 0 if none; players a player has killed since it last died; names turn red)
-    //   Held           both ways         reliable    id u32 (ignored from a client), kind u8 (Items::Kind of the selected item: what the hand shows to others)
-    //   Swing          both ways         reliable    id u32 (ignored from a client): the player swings its tool (everyone else shows it)
+    //   Held           client -> server  reliable    id u32 (ignored), kind u8 (Items::Kind of the selected item: what the hand shows to others, in their
+    //                                                snapshots)
+    //   Swing          both ways         reliable    id u32 (ignored from a client): the player swings its tool (shown by the players near it)
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
     //   ChatRequest    client -> server  reliable    text str (what the player says)
     //   Chat           server -> client  reliable    id u32 (the speaker), name str, text str; sent only to the players within ChatRange of the speaker
-    //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow, Duck, Frog, Krikkenkakkelkookel, Sheep, Wolf, Horse, Unicorn, Pig, Crocodile, Dolphin, Shark, Whale, Octopus, Crow, Eagle), position vec3, yaw f32, state u8 (ChickenState::Walking ...,
-    //                                                BossState for the boss), health u8 (0 to 255 of its full health)); the animals near the player, all of them each time
     //   LootRequest    client -> server  reliable    target u32 (id of a dead chicken): take what it dropped
     //   CraftRequest   client -> server  reliable    9 x u8: the item kind in each cell of the 3 x 3 crafting grid (0 empty), row by row; the server makes what the
     //                                                arrangement is a recipe of from the bag (Crafting::craft), at a crafting table within reach
@@ -140,13 +149,13 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 88;
+        constexpr uint16_t ProtocolVersion = 89;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
         constexpr uint8_t ChannelCount = 2;
         constexpr size_t MaxNameLength = 16;
-        constexpr uint16_t MaxSnapshotEntities = 1024;
+        constexpr uint8_t MaxSnapshotEntities = 255;
         // A client's snapshots hold its own player and the players near it, not everyone on the server: one comes into
         // them closer than SnapshotRange and leaves them beyond SnapshotLeaveRange (so walking along the edge does not
         // make it blink in and out), at most MaxSnapshotPlayers of them, the nearest. The others are still known
@@ -154,6 +163,19 @@ namespace Tomulo {
         constexpr float SnapshotRange = 150.0f;
         constexpr float SnapshotLeaveRange = 165.0f;
         constexpr size_t MaxSnapshotPlayers = 64;
+        // The far ones are told of less often: every second snapshot beyond SnapshotNearRange or past the nearest
+        // SnapshotNearPlayers, every fourth beyond SnapshotMidRange or past the nearest SnapshotMidPlayers (the client draws
+        // each player as far behind as its snapshots are apart, NetClient::sample). One coming into view is in the next
+        // snapshot; one going out of it is named in the snapshot's gone list, and the client also takes a player out of
+        // view when no snapshot told of it for SnapshotForgetSeconds (the snapshot that said so was lost).
+        constexpr float SnapshotNearRange = 50.0f;
+        constexpr float SnapshotMidRange = 100.0f;
+        constexpr size_t SnapshotNearPlayers = 16;
+        constexpr size_t SnapshotMidPlayers = 32;
+        constexpr double SnapshotForgetSeconds = 0.6;
+        // Swings and arrows (flying, stuck, striking, gone) go only to the players this close (meters) to where they are:
+        // further off nobody sees them.
+        constexpr float ShowRange = 200.0f;
         // Inputs repeated in one Input message.
         constexpr uint8_t MaxInputsPerMessage = 8;
         // Voxel changes in one TerrainEdit message (10 bytes each).
@@ -195,7 +217,7 @@ namespace Tomulo {
             Swing = 26,
             ChatRequest = 27,
             Chat = 28,
-            Chickens = 29,
+            // 29 was Chickens: the animals are in Snapshot now.
             LootRequest = 30,
             CraftRequest = 31,
             StorageRequest = 32,
@@ -295,6 +317,13 @@ namespace Tomulo {
             static constexpr uint8_t Boat = 1 << 3;
             // A passenger in someone's boat (Seated too; the rower's snapshot carries the boat).
             static constexpr uint8_t Passenger = 1 << 7;
+            // Which of the fields after flags a snapshot carries (the others are 0, the scale 1): the extras byte.
+            static constexpr uint8_t HasArmour = 1 << 0;
+            static constexpr uint8_t HasShield = 1 << 1;
+            static constexpr uint8_t HasMount = 1 << 2;
+            static constexpr uint8_t HasHeld = 1 << 3;
+            static constexpr uint8_t HasTilt = 1 << 4;
+            static constexpr uint8_t HasScale = 1 << 5;
             uint32_t id = 0;
             // Players: sequence of the last input the server applied for this player (0 = none).
             uint32_t inputAck = 0;
@@ -314,10 +343,8 @@ namespace Tomulo {
             uint8_t mount = 0;
             // Players rowing (Boat): the boat's kind of wood (Terrain::woodName).
             uint8_t boatWood = 0;
-        };
-        struct SnapshotMessage {
-            uint32_t tick = 0;
-            std::vector<EntityState> entities;
+            // Players: what the hand shows (as in HeldMessage).
+            uint8_t held = 0;
         };
 
         struct ObjectAddMessage {
@@ -705,7 +732,13 @@ namespace Tomulo {
             // How much of its full health is left: 0 to 255.
             uint8_t health = 255;
         };
-        struct ChickensMessage {
+        // entities[0] is the receiver's own player, exact. The others' positions are within a centimeter, their angles
+        // within 0.006 degrees, and inputAck, verticalSpeed and push are 0 (only the own player's are sent).
+        struct SnapshotMessage {
+            uint32_t tick = 0;
+            std::vector<EntityState> entities;
+            // The players in the previous snapshot's view that are out of it now.
+            std::vector<uint32_t> gone;
             std::vector<ChickenEntry> chickens;
         };
         struct LootRequestMessage {
@@ -904,6 +937,8 @@ namespace Tomulo {
                 void u16(uint16_t value);
                 void u32(uint32_t value);
                 void u64(uint64_t value);
+                // Unsigned, 7 bits a byte (1 byte below 128, 2 below 16384).
+                void var(uint32_t value);
                 void f32(float value);
                 void str(const std::string& value);
                 // Bytes as they are (fixed length fields: hashes, keys, signatures).
@@ -924,6 +959,7 @@ namespace Tomulo {
                 uint16_t u16();
                 uint32_t u32();
                 uint64_t u64();
+                uint32_t var();
                 float f32();
                 std::string str();
                 // count bytes as they are; false (and zeros) past the end.
@@ -966,7 +1002,6 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const KillsMessage& message);
         std::vector<uint8_t> encode(const HeldMessage& message);
         std::vector<uint8_t> encode(const SwingMessage& message);
-        std::vector<uint8_t> encode(const ChickensMessage& message);
         std::vector<uint8_t> encode(const LootRequestMessage& message);
         std::vector<uint8_t> encode(const CraftRequestMessage& message);
         std::vector<uint8_t> encode(const StorageRequestMessage& message);
@@ -1026,7 +1061,6 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, KillsMessage& message);
         bool decode(const uint8_t* data, size_t size, HeldMessage& message);
         bool decode(const uint8_t* data, size_t size, SwingMessage& message);
-        bool decode(const uint8_t* data, size_t size, ChickensMessage& message);
         bool decode(const uint8_t* data, size_t size, LootRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, CraftRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, StorageRequestMessage& message);

@@ -50,6 +50,13 @@ namespace Tomulo {
             u32(static_cast<uint32_t>(value & 0xFFFFFFFFu));
             u32(static_cast<uint32_t>(value >> 32));
         }
+        void Writer::var(uint32_t value) {
+            while (value >= 0x80) {
+                bytes.push_back(static_cast<uint8_t>(value | 0x80));
+                value >>= 7;
+            }
+            bytes.push_back(static_cast<uint8_t>(value));
+        }
         void Writer::f32(float value) {
             uint32_t bits;
             std::memcpy(&bits, &value, sizeof(bits));
@@ -110,6 +117,18 @@ namespace Tomulo {
             position += 4;
             return value;
         }
+        uint32_t Reader::var() {
+            uint32_t value = 0;
+            for (int shift = 0; shift < 35; shift += 7) {
+                const uint8_t byte = u8();
+                value |= static_cast<uint32_t>(byte & 0x7F) << shift;
+                if ((byte & 0x80) == 0) {
+                    return value;
+                }
+            }
+            failed = true;
+            return 0;
+        }
         float Reader::f32() {
             uint32_t bits = u32();
             float value;
@@ -159,6 +178,12 @@ namespace Tomulo {
             Writer writer;
             writer.u8(static_cast<uint8_t>(type));
             return writer;
+        }
+        static bool expect(Reader& r, MessageType type) {
+            return r.u8() == static_cast<uint8_t>(type);
+        }
+        static bool finish(const Reader& r) {
+            return r.ok() && r.atEnd();
         }
         std::vector<uint8_t> encode(const HelloMessage& message) {
             Writer w = begin(MessageType::Hello);
@@ -220,33 +245,6 @@ namespace Tomulo {
             }
             return w.data();
         }
-        std::vector<uint8_t> encode(const SnapshotMessage& message) {
-            Writer w = begin(MessageType::Snapshot);
-            w.u32(message.tick);
-            size_t count = message.entities.size() > MaxSnapshotEntities ? MaxSnapshotEntities : message.entities.size();
-            w.u16(static_cast<uint16_t>(count));
-            for (size_t i = 0; i < count; i++) {
-                w.u32(message.entities[i].id);
-                w.u32(message.entities[i].inputAck);
-                w.transform(message.entities[i].transform);
-                w.f32(message.entities[i].verticalSpeed);
-                w.f32(message.entities[i].pushX);
-                w.f32(message.entities[i].pushZ);
-                w.u8(message.entities[i].flags);
-                w.u16(message.entities[i].armour);
-                w.u8(message.entities[i].shield);
-                w.u8(message.entities[i].mount);
-                w.u8(message.entities[i].boatWood);
-            }
-            return w.data();
-        }
-
-        static bool expect(Reader& r, MessageType type) {
-            return r.u8() == static_cast<uint8_t>(type);
-        }
-        static bool finish(const Reader& r) {
-            return r.ok() && r.atEnd();
-        }
         bool decode(const uint8_t* data, size_t size, HelloMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Hello)) return false;
@@ -296,28 +294,174 @@ namespace Tomulo {
             }
             return finish(r) && message.firstSequence > 0;
         }
+        // Snapshots: the own player exact, the others and the animals as offsets from it in centimeters and their angles in
+        // 65536ths of a turn (see the table at the top of protocol.hpp).
+        static uint16_t packAngle(float degrees) {
+            float turn = std::fmod(degrees, 360.0f);
+            if (turn < 0.0f) {
+                turn += 360.0f;
+            }
+            return static_cast<uint16_t>(static_cast<uint32_t>(std::lround(turn * (65536.0f / 360.0f))) & 0xFFFFu);
+        }
+        static float unpackAngle(uint16_t angle) {
+            return angle * (360.0f / 65536.0f);
+        }
+        static void writeOffset(Writer& w, const glm::vec3& offset) {
+            for (int axis = 0; axis < 3; axis++) {
+                w.u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(std::lround(offset[axis] * 100.0f), -32767L, 32767L))));
+            }
+        }
+        static glm::vec3 readOffset(Reader& r) {
+            glm::vec3 offset;
+            for (int axis = 0; axis < 3; axis++) {
+                offset[axis] = static_cast<int16_t>(r.u16()) * 0.01f;
+            }
+            return offset;
+        }
+        static void writeBody(Writer& w, const EntityState& state, bool exact) {
+            const glm::vec3& rotation = state.transform.rotation;
+            const bool tilted = rotation.x != 0.0f || rotation.z != 0.0f;
+            const bool scaled = state.transform.scale != glm::vec3(1.0f);
+            const uint8_t extras = (state.armour != 0 ? EntityState::HasArmour : 0) | (state.shield != 0 ? EntityState::HasShield : 0)
+                                   | (state.mount != 0 ? EntityState::HasMount : 0) | (state.held != 0 ? EntityState::HasHeld : 0)
+                                   | (tilted ? EntityState::HasTilt : 0) | (scaled ? EntityState::HasScale : 0);
+            w.u8(state.flags);
+            w.u8(extras);
+            if ((extras & EntityState::HasArmour) != 0) w.u16(state.armour);
+            if ((extras & EntityState::HasShield) != 0) w.u8(state.shield);
+            if ((extras & EntityState::HasMount) != 0) w.u8(state.mount);
+            if ((extras & EntityState::HasHeld) != 0) w.u8(state.held);
+            if ((state.flags & EntityState::Boat) != 0) w.u8(state.boatWood);
+            auto angle = [&](float degrees) {
+                if (exact) {
+                    w.f32(degrees);
+                } else {
+                    w.u16(packAngle(degrees));
+                }
+            };
+            angle(rotation.y);
+            if (tilted) {
+                angle(rotation.x);
+                angle(rotation.z);
+            }
+            if (scaled) {
+                w.vec3(state.transform.scale);
+            }
+        }
+        static void readBody(Reader& r, EntityState& state, bool exact) {
+            state.flags = r.u8();
+            const uint8_t extras = r.u8();
+            state.armour = (extras & EntityState::HasArmour) != 0 ? r.u16() : 0;
+            state.shield = (extras & EntityState::HasShield) != 0 ? r.u8() : 0;
+            state.mount = (extras & EntityState::HasMount) != 0 ? r.u8() : 0;
+            state.held = (extras & EntityState::HasHeld) != 0 ? r.u8() : 0;
+            state.boatWood = (state.flags & EntityState::Boat) != 0 ? r.u8() : 0;
+            auto angle = [&]() {
+                return exact ? r.f32() : unpackAngle(r.u16());
+            };
+            glm::vec3& rotation = state.transform.rotation;
+            rotation = glm::vec3(0.0f, angle(), 0.0f);
+            if ((extras & EntityState::HasTilt) != 0) {
+                rotation.x = angle();
+                rotation.z = angle();
+            }
+            state.transform.scale = (extras & EntityState::HasScale) != 0 ? r.vec3() : glm::vec3(1.0f);
+        }
+        std::vector<uint8_t> encode(const SnapshotMessage& message) {
+            Writer w = begin(MessageType::Snapshot);
+            w.u32(message.tick);
+            const size_t count = std::min<size_t>(message.entities.size(), MaxSnapshotEntities);
+            w.u8(static_cast<uint8_t>(count));
+            const glm::vec3 base = count > 0 ? message.entities[0].transform.position : glm::vec3(0.0f);
+            for (size_t i = 0; i < count; i++) {
+                const EntityState& state = message.entities[i];
+                w.var(state.id);
+                if (i == 0) {
+                    const bool falling = state.verticalSpeed != 0.0f;
+                    const bool pushed = state.pushX != 0.0f || state.pushZ != 0.0f;
+                    w.u8(static_cast<uint8_t>((falling ? 1 : 0) | (pushed ? 2 : 0)));
+                    w.u32(state.inputAck);
+                    w.vec3(state.transform.position);
+                    if (falling) {
+                        w.f32(state.verticalSpeed);
+                    }
+                    if (pushed) {
+                        w.f32(state.pushX);
+                        w.f32(state.pushZ);
+                    }
+                } else {
+                    writeOffset(w, state.transform.position - base);
+                }
+                writeBody(w, state, i == 0);
+            }
+            const size_t gone = std::min<size_t>(message.gone.size(), 255);
+            w.u8(static_cast<uint8_t>(gone));
+            for (size_t i = 0; i < gone; i++) {
+                w.var(message.gone[i]);
+            }
+            const size_t chickens = std::min<size_t>(message.chickens.size(), MaxChickensPerMessage);
+            w.u8(static_cast<uint8_t>(chickens));
+            for (size_t i = 0; i < chickens; i++) {
+                const ChickenEntry& chicken = message.chickens[i];
+                w.var(chicken.id - ChickenIdBase);
+                w.u8(chicken.species);
+                writeOffset(w, chicken.position - base);
+                w.u16(packAngle(chicken.yaw));
+                w.u8(chicken.state);
+                w.u8(chicken.health);
+            }
+            return w.data();
+        }
         bool decode(const uint8_t* data, size_t size, SnapshotMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Snapshot)) return false;
             message.tick = r.u32();
-            uint16_t count = r.u16();
-            if (!r.ok() || count > MaxSnapshotEntities) return false;
+            const uint8_t count = r.u8();
             message.entities.clear();
             message.entities.reserve(count);
-            for (uint16_t i = 0; i < count && r.ok(); i++) {
+            glm::vec3 base(0.0f);
+            for (uint8_t i = 0; i < count && r.ok(); i++) {
                 EntityState state;
-                state.id = r.u32();
-                state.inputAck = r.u32();
-                state.transform = r.transform();
-                state.verticalSpeed = r.f32();
-                state.pushX = r.f32();
-                state.pushZ = r.f32();
-                state.flags = r.u8();
-                state.armour = r.u16();
-                state.shield = r.u8();
-                state.mount = r.u8();
-                state.boatWood = r.u8();
+                state.id = r.var();
+                if (i == 0) {
+                    const uint8_t moving = r.u8();
+                    state.inputAck = r.u32();
+                    state.transform.position = r.vec3();
+                    if ((moving & 1) != 0) {
+                        state.verticalSpeed = r.f32();
+                    }
+                    if ((moving & 2) != 0) {
+                        state.pushX = r.f32();
+                        state.pushZ = r.f32();
+                    }
+                    base = state.transform.position;
+                } else {
+                    state.transform.position = base + readOffset(r);
+                }
+                readBody(r, state, i == 0);
                 message.entities.push_back(state);
+            }
+            const uint8_t gone = r.u8();
+            message.gone.clear();
+            for (uint8_t i = 0; i < gone && r.ok(); i++) {
+                message.gone.push_back(r.var());
+            }
+            const uint8_t chickens = r.u8();
+            if (!r.ok() || chickens > MaxChickensPerMessage) return false;
+            message.chickens.clear();
+            message.chickens.reserve(chickens);
+            for (uint8_t i = 0; i < chickens && r.ok(); i++) {
+                ChickenEntry chicken;
+                const uint32_t number = r.var();
+                chicken.id = ChickenIdBase + number;
+                chicken.species = r.u8();
+                chicken.position = base + readOffset(r);
+                chicken.yaw = unpackAngle(r.u16());
+                chicken.state = r.u8();
+                chicken.health = r.u8();
+                const bool boss = chicken.species == Species::Krikkenkakkelkookel;
+                if (number >= ChickenIdBase || chicken.species >= Species::Count || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
+                message.chickens.push_back(chicken);
             }
             return finish(r);
         }
@@ -1150,41 +1294,6 @@ namespace Tomulo {
             return finish(r) && message.weapon < WeaponCount && message.style < Tomulo::Combat::StyleCount;
         }
 
-        std::vector<uint8_t> encode(const ChickensMessage& message) {
-            Writer w = begin(MessageType::Chickens);
-            const size_t count = std::min<size_t>(message.chickens.size(), MaxChickensPerMessage);
-            w.u8(static_cast<uint8_t>(count));
-            for (size_t i = 0; i < count; i++) {
-                const ChickenEntry& chicken = message.chickens[i];
-                w.u32(chicken.id);
-                w.u8(chicken.species);
-                w.vec3(chicken.position);
-                w.f32(chicken.yaw);
-                w.u8(chicken.state);
-                w.u8(chicken.health);
-            }
-            return w.data();
-        }
-        bool decode(const uint8_t* data, size_t size, ChickensMessage& message) {
-            Reader r(data, size);
-            if (!expect(r, MessageType::Chickens)) return false;
-            const uint8_t count = r.u8();
-            if (!r.ok() || count > MaxChickensPerMessage) return false;
-            message.chickens.clear();
-            for (uint8_t i = 0; i < count && r.ok(); i++) {
-                ChickenEntry chicken;
-                chicken.id = r.u32();
-                chicken.species = r.u8();
-                chicken.position = r.vec3();
-                chicken.yaw = r.f32();
-                chicken.state = r.u8();
-                chicken.health = r.u8();
-                const bool boss = chicken.species == Species::Krikkenkakkelkookel;
-                if (chicken.id < ChickenIdBase || chicken.species >= Species::Count || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
-                message.chickens.push_back(chicken);
-            }
-            return finish(r);
-        }
         std::vector<uint8_t> encode(const LootRequestMessage& message) {
             Writer w = begin(MessageType::LootRequest);
             w.u32(message.target);

@@ -589,9 +589,15 @@ How it works:
   server program on top of it.
 - Clients send their input (W/A/S/D as bits plus the camera yaw) every tick on an unreliable channel,
   numbered, and each packet repeats the last 8 inputs so a lost packet costs nothing. The server
-  applies each input once, in order, one per tick (two per tick to work off a backlog), and sends a
-  snapshot of all players (every tick at 20 Hz) that tells each player the number of its last
-  applied input. Joins and leaves (Spawn/Despawn) go on a reliable channel.
+  applies each input once, in order, one per tick (two per tick to work off a backlog), and sends each
+  client a snapshot every tick at 20 Hz: its own player exactly (with the number of its last applied
+  input), the nearest players within 150 m (at most 64) and the animals within 110 m, all in one
+  packet. The others' positions are centimeter offsets from your own and their angles 16-bit, and
+  fields that are 0 are left out, so another player costs about 12 bytes. The far ones (beyond 50 m,
+  or past the nearest 16) are in every second snapshot, beyond 100 m (or past the nearest 32) every
+  fourth, and drawn that much further behind. 1000 players spread over the world need about 20 Mbit/s
+  of upload; 1000 all in one place about 85 Mbit/s. Swings and arrows go to the players within 200 m,
+  what a player holds rides in the snapshots. Joins and leaves (Spawn/Despawn) go on a reliable channel.
 - Your own player is predicted: the client applies each input right away with the same code as
   the server (`World::applyInput`), so it moves without waiting for the round trip. Its state is the position plus the vertical
   speed (jumps and falls, gravity 20 m/s2), which snapshots carry too, so replays start from exactly
@@ -599,7 +605,7 @@ How it works:
   the server and the client. When a snapshot
   arrives the client takes the server's position, replays the inputs the server hasn't applied yet
   and compares. Small differences fade out over about 0.1 s, differences over 2 units jump.
-- Other players are drawn 100 ms in the past (or two snapshot intervals, if longer), interpolating
+- Other players are drawn 100 ms in the past (or two snapshot intervals, or as far apart as their snapshots come, if longer), interpolating
   between the two snapshots around that time, so motion is smooth despite the snapshot rate and
   small delays. Clients always step at the server's tick rate, and the renderer interpolates between
   steps, so a 20 Hz simulation still moves smoothly at any frame rate.

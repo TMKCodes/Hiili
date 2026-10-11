@@ -4419,8 +4419,10 @@ namespace Tomulo {
         for (auto it = shownArrows.begin(); it != shownArrows.end();) {
             ShownArrow& arrow = it->second;
             arrow.age += deltaTime;
-            // Ours the server never took (it had no arrow for it), and arrows whose end we never heard of.
-            const bool stale = (it->first >= OwnArrowBase && arrow.age > 2.0f) || (arrow.flying && arrow.age > Tomulo::Combat::ArrowFlightSeconds + 3.0f);
+            // Ours the server never took (it had no arrow for it), and arrows whose end we never heard of (we were out of
+            // Net::ShowRange of it by then).
+            const bool stale = (it->first >= OwnArrowBase && arrow.age > 2.0f) || (arrow.flying && arrow.age > Tomulo::Combat::ArrowFlightSeconds + 3.0f)
+                               || arrow.age > Tomulo::Combat::ArrowFlightSeconds + Tomulo::Combat::ArrowStuckSeconds + 10.0f;
             if (stale) {
                 if (arrow.objectId != 0) {
                     scene->removeObject(arrow.objectId);

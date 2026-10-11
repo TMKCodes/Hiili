@@ -476,6 +476,8 @@ namespace Tomulo {
             Net::SpawnMessage spawnMessage(const Player& player);
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             void broadcast(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
+            // Reliably to the players within Net::ShowRange of a place (what only those who can see it need).
+            void sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes);
             void shutdownClients();
 
             // Land parcels (Game/parcels.hpp, Server/parcelledger.hpp).
