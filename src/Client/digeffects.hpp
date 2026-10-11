@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <random>
+#include <unordered_map>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -12,7 +13,7 @@
 namespace Tomulo {
     // Feedback for digging: a burst of small material chunks that fly up, fall and come to rest
     // on the ground, then shrink away. Client only, purely visual (not networked or simulated on
-    // the server; every client plays it for every edit it sees).
+    // the server; every client plays it for every edit it sees). Also the flames of someone burning.
     class DigEffects {
         public:
             static constexpr size_t MaxParticles = 240;
@@ -21,6 +22,13 @@ namespace Tomulo {
             // material: Terrain::Material. strength 1 = a shovel load.
             // texture: chips of this texture instead of the material's (wood chips from an axe).
             void burst(const glm::vec3& center, const glm::vec3& normal, uint8_t material, int count, float strength, const char* texture = nullptr);
+            // Someone on fire (a player in lava): tongues of flame lick up a body standing with its feet at feet, up to height
+            // metres, for this frame. key: whose flames (each body keeps its own pace). strength 0 to 1: how hard it burns
+            // (fewer and smaller flames as it dies down).
+            // radius: how wide the body is (metres from its middle).
+            void flames(uint32_t key, const glm::vec3& feet, float height, float strength, float deltaTime, float radius = 0.28f);
+            // Steam off water boiling on lava (or lava cooling in it): pale puffs that rise, swell and thin out.
+            void steam(const glm::vec3& at, int count);
             // Moves the particles by real frame time; they land on the terrain.
             void update(const Tomulo::Terrain::Field& field, float deltaTime);
             static const char* materialTexture(uint8_t material);
@@ -35,10 +43,19 @@ namespace Tomulo {
                 float age = 0.0f;
                 float life = 1.0f;
                 bool resting = false;
+                // A flame: it rises (no gravity, no landing), swells and then dies away. A puff of steam rises the same way,
+                // slower, and keeps swelling as it goes.
+                bool flame = false;
+                bool steam = false;
             };
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
             std::vector<Particle> particles;
+            // Flames owed to each burning body (fractions carry over to the next frame), and the flame model, made once.
+            std::unordered_map<uint32_t, float> flameDue;
+            Tomulo::Model* flameModel = nullptr;
+            // Makes room for one more particle (the oldest goes).
+            void makeRoom();
             std::mt19937 random{12345};
     };
 }

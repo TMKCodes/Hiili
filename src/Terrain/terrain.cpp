@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <unordered_set>
 #include <array>
+#include <queue>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -158,11 +159,22 @@ namespace Tomulo {
                 const int dx = x - px, dy = y - py, dz = z - pz;
                 return dx * dx + dy * dy + dz * dz <= r2;
             }
-            // What the rock at a voxel is: ore in deposits that lie deeper the rarer they are, else plain rock.
+            // What the rock at a voxel is: ore in deposits that lie deeper the rarer they are, else plain rock. Deep down
+            // there are pockets of lava: from 20 m some small ones (3 to 4 m across), from 45 m more and bigger ones (about 6 m).
             uint8_t rockMaterial(int x, int y, int z, int32_t depthMm) {
+                if (depthMm >= 20000) {
+                    if (inDeposit(x, y, z, 0x1A7A, 16, 120, 14)) return Lava;
+                    if (depthMm >= 45000 && inDeposit(x, y, z, 0x1A7B, 24, 220, 40)) return Lava;
+                }
+                // The metals of Old School RuneScape, each deeper (and rarer) than the last.
+                if (depthMm >= 35000 && inDeposit(x, y, z, 0xB07E, 8, 25, 3)) return RuniteOre;
+                if (depthMm >= 20000 && inDeposit(x, y, z, 0xB07D, 8, 40, 3)) return AdamantiteOre;
+                if (depthMm >= 12000 && inDeposit(x, y, z, 0xB07C, 8, 55, 3)) return MithrilOre;
+                if (depthMm >= 6000 && inDeposit(x, y, z, 0xB07B, 8, 70, 4)) return SilverOre;
                 if (depthMm >= 8000 && inDeposit(x, y, z, 0xA01D, 8, 70, 3)) return GoldOre;
                 if (depthMm >= 4000 && inDeposit(x, y, z, 0x1204, 8, 150, 8)) return IronOre;
                 if (depthMm >= 3000 && inDeposit(x, y, z, 0xC099, 8, 150, 6)) return CopperOre;
+                if (depthMm >= 2500 && inDeposit(x, y, z, 0xB07A, 8, 130, 6)) return TinOre;
                 if (depthMm >= 2000 && inDeposit(x, y, z, 0xC0A1, 8, 220, 8)) return Coal;
                 return Rock;
             }
@@ -516,6 +528,9 @@ namespace Tomulo {
         };
         struct Dungeon {
             std::vector<Shape> shapes;
+            // The boss's room (Lair): the index of its box in shapes and how many pillar boxes follow it; -1 for none.
+            int lairShape = -1;
+            int lairPillars = 0;
         };
         namespace {
             std::unique_ptr<Dungeon> buildDungeon(int32_t cellX, int32_t cellZ, uint32_t seed) {
@@ -597,6 +612,7 @@ namespace Tomulo {
                 // The stairs down are 30 m long, so the room they arrive in begins where they end (v = 30 m): then
                 // their floor meets the floor of the room, with no drop.
                 const int32_t stairsLength = LevelHeightMm * 5 / 2;
+                int64_t lairArea = 0;
                 for (int level = 0; level < levels; level++) {
                     const int32_t levelFloor = floorY - level * LevelHeightMm;
                     const int32_t o = 100 * level;
@@ -630,6 +646,14 @@ namespace Tomulo {
                                 continue;
                             }
                             const int32_t cu = centerU(i), cv = roomCenterV(i, j);
+                            // The lair: the biggest room of the middle row on the deepest level (the first of equals).
+                            const bool lair = level + 1 == levels && j == 2
+                                              && (dungeon->lairShape < 0 || static_cast<int64_t>(halfU[i][j]) * halfV[i][j] > lairArea);
+                            if (lair) {
+                                dungeon->lairShape = static_cast<int>(dungeon->shapes.size());
+                                dungeon->lairPillars = 0;
+                                lairArea = static_cast<int64_t>(halfU[i][j]) * halfV[i][j];
+                            }
                             box(cu - halfU[i][j], cu + halfU[i][j], cv - halfV[i][j], cv + halfV[i][j], levelFloor, levelFloor + height[i][j], ShapeAir);
                             // Pillars in the bigger rooms (not where stairs come or go).
                             const bool stairsHere = (j == 2 && i == depart) || (j == 3 && i == arrive);
@@ -638,6 +662,9 @@ namespace Tomulo {
                                     int32_t pu = cu + ((sign & 1) ? 1 : -1) * (halfU[i][j] / 2);
                                     int32_t pv = cv + ((sign & 2) ? 1 : -1) * (halfV[i][j] / 2);
                                     box(pu - 750, pu + 750, pv - 750, pv + 750, levelFloor, levelFloor + height[i][j], ShapeSolid);
+                                    if (lair) {
+                                        dungeon->lairPillars++;
+                                    }
                                 }
                             }
                             // Corridors on to the next rooms (the row of the entrance always). Next to the arrival room they
@@ -755,9 +782,10 @@ namespace Tomulo {
         }
         uint32_t itemFill(uint8_t material) {
             switch (material) {
-                // A shovel hit (about 217 liters), a pickaxe hit in rock (about 1490), a bucket (20).
+                // A shovel hit (about 217 liters), a pickaxe hit in rock (about 1490), a bucket (20, of water or lava).
                 case Rock: return 3040;
                 case Water: return 41;
+                case Lava: return 41;
                 default: return 440;
             }
         }
@@ -767,6 +795,18 @@ namespace Tomulo {
         uint32_t Inventory::items(ItemKind material) const {
             if (material == TableItem) {
                 return table > 0 ? 1u : 0u;
+            }
+            if (isChisel(material)) {
+                return chisels[static_cast<size_t>(chiselTierOf(material))];
+            }
+            if (isTieredPickaxe(material)) {
+                return pickaxeTiers[static_cast<size_t>(material - PickaxeTierBase)];
+            }
+            if (isTieredAxe(material)) {
+                return axeTiers[static_cast<size_t>(material - AxeTierBase)];
+            }
+            if (isBucket(material)) {
+                return buckets[static_cast<size_t>(material - BucketItemBase)];
             }
             if (isTool(material)) {
                 return tools[static_cast<size_t>(material - toolItem(0))];
@@ -780,22 +820,23 @@ namespace Tomulo {
             if (isLoot(material)) {
                 return loot[static_cast<size_t>(lootOf(material))];
             }
-            if (material >= MaterialCount + WoodKinds) {
-                return 0;
+            if (isMaterialItem(material)) {
+                const uint8_t m = itemMaterial(material);
+                return (units[m] + itemUnits(m) - 1) / itemUnits(m);
             }
-            if (material >= MaterialCount) {
-                return woods[static_cast<size_t>(material - MaterialCount)];
+            if (isWoodItem(material)) {
+                return woods[static_cast<size_t>(woodOfItem(material))];
             }
-            return (units[material] + itemUnits(material) - 1) / itemUnits(material);
+            return 0;
         }
         void Inventory::giveStarterTools() {
-            for (uint32_t& count : tools) {
-                if (count < 1) {
-                    count = 1;
-                }
+            // Just enough to bootstrap: a shovel and a wood axe, so a new player can dig and chop wood. Everything
+            // else (the pickaxe, the chisel, the buckets, higher tiers and the crafting table itself) is crafted.
+            if (tools[ToolShovel] < 1) {
+                tools[ToolShovel] = 1;
             }
-            if (table < 1) {
-                table = 1;
+            if (tools[ToolAxe] < 1) {
+                tools[ToolAxe] = 1;
             }
         }
         uint32_t Inventory::totalLoot() const {
@@ -826,12 +867,22 @@ namespace Tomulo {
                                                     "copper sword", "iron sword", "gold sword",
                                                     "copper helmet", "copper chestplate", "copper leggings", "copper boots",
                                                     "iron helmet", "iron chestplate", "iron leggings", "iron boots",
-                                                    "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow", "wooden shield", "iron shield"};
+                                                    "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow", "wooden shield", "iron shield",
+                                                    "campfire", "cooked chicken", "cooked beef", "cooked duck", "cooked frog legs", "cooked fish",
+                                                    "wool", "bone", "raw meat", "cooked meat", "unicorn horn",
+                                                    "opal", "jade", "red topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone", "onyx", "zenyte",
+                                                    "bronze bar", "steel bar", "silver bar", "mithril bar", "adamant bar", "rune bar",
+                                                    "bronze sword", "steel sword", "silver sword", "mithril sword", "adamant sword", "rune sword",
+                                                    "bronze helmet", "bronze chestplate", "bronze leggings", "bronze boots", "steel helmet", "steel chestplate", "steel leggings", "steel boots", "silver helmet", "silver chestplate", "silver leggings", "silver boots", "mithril helmet", "mithril chestplate", "mithril leggings", "mithril boots", "adamant helmet", "adamant chestplate", "adamant leggings", "adamant boots", "rune helmet", "rune chestplate", "rune leggings", "rune boots"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {
             static const char* names[ToolKinds] = {"shovel", "pickaxe", "axe"};
             return tool >= 0 && tool < ToolKinds ? names[tool] : "tool";
+        }
+        const char* toolTierName(int tier) {
+            static const char* names[ToolTierCount] = {"wood", "stone", "copper", "iron", "gold"};
+            return tier >= 0 && tier < ToolTierCount ? names[tier] : "tool";
         }
         uint32_t Inventory::totalWood() const {
             uint32_t sum = 0;
@@ -845,9 +896,11 @@ namespace Tomulo {
                 return false;
             }
             while (pieces > 0) {
+                // The rare woods (EarlyWoodKinds on) only once the common ones are used up.
                 size_t most = 0;
                 for (size_t k = 1; k < woods.size(); k++) {
-                    if (woods[k] > woods[most]) most = k;
+                    const bool rarer = k >= EarlyWoodKinds && most < EarlyWoodKinds;
+                    if (woods[most] == 0 || (woods[k] > woods[most] && !(rarer && woods[most] > 0))) most = k;
                 }
                 const uint32_t take = std::min(woods[most], pieces);
                 woods[most] -= take;
@@ -856,7 +909,7 @@ namespace Tomulo {
             return true;
         }
         const char* woodName(int wood) {
-            static const char* names[WoodKinds] = {"oak", "pine", "birch", "maple", "cherry", "willow"};
+            static const char* names[WoodKinds] = {"oak", "pine", "birch", "maple", "cherry", "willow", "mahogany", "yew", "magic", "redwood"};
             return wood >= 0 && wood < WoodKinds ? names[wood] : "wood";
         }
         uint32_t Inventory::slotsUsed() const {
@@ -870,6 +923,18 @@ namespace Tomulo {
             for (uint32_t count : tools) {
                 slots += stacksOf(count);
             }
+            for (uint32_t count : pickaxeTiers) {
+                slots += stacksOf(count);
+            }
+            for (uint32_t count : axeTiers) {
+                slots += stacksOf(count);
+            }
+            for (uint32_t count : chisels) {
+                slots += stacksOf(count);
+            }
+            for (uint32_t count : buckets) {
+                slots += stacksOf(count);
+            }
             for (uint32_t pieces : built) {
                 slots += stacksOf(pieces);
             }
@@ -880,7 +945,7 @@ namespace Tomulo {
                 slots += count > 0 ? 1 : 0;
             }
             for (uint8_t m = 1; m < MaterialCount; m++) {
-                slots += stacksOf(items(m));
+                slots += stacksOf(items(materialItem(m)));
             }
             return slots;
         }
@@ -898,16 +963,17 @@ namespace Tomulo {
             const uint32_t count = items(material);
             const uint32_t slack = count % StackSize == 0 ? 0 : StackSize - count % StackSize;
             const uint32_t room = freeSlots() * StackSize + slack;
-            if (material >= MaterialCount) {
+            if (!isMaterialItem(material)) {
                 return room;
             }
             // In units: the whole items that fit, and what is left of the part item.
-            return (count + room) * itemUnits(material) - units[material];
+            const uint8_t m = itemMaterial(material);
+            return (count + room) * itemUnits(m) - units[m];
         }
         uint32_t Inventory::roomAny() const {
             uint32_t most = 0;
             for (uint8_t m = 1; m < MaterialCount; m++) {
-                most = std::max(most, roomFor(m));
+                most = std::max(most, roomFor(materialItem(m)));
             }
             return most;
         }
@@ -925,25 +991,88 @@ namespace Tomulo {
                 case IronOre: return "iron ore";
                 case CopperOre: return "copper ore";
                 case GoldOre: return "gold ore";
+                case TinOre: return "tin ore";
+                case SilverOre: return "silver ore";
+                case MithrilOre: return "mithril ore";
+                case AdamantiteOre: return "adamantite ore";
+                case RuniteOre: return "runite ore";
                 case Snow: return "snow";
                 case Ice: return "ice";
+                case Lava: return "lava";
             }
             return "unknown";
         }
         const char* carriedName(uint8_t material) {
             return material == Rock ? "stone" : materialName(material);
         }
-        bool toolWorks(Tool tool, uint8_t material) {
+        int miningLevelNeeded(uint8_t material) {
+            switch (material) {
+                case IronOre: return 15;
+                case SilverOre: return 20;
+                case GoldOre: return 40;
+                case MithrilOre: return 55;
+                case AdamantiteOre: return 70;
+                case RuniteOre: return 85;
+                default: return 1;
+            }
+        }
+        bool toolWorks(Tool tool, int tier, uint8_t material, int miningLevel) {
             switch (tool) {
                 case Tool::Shovel: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow;
-                case Tool::Bucket: return material == Water;
-                // The pickaxe breaks anything, only in smaller bites than the shovel.
-                case Tool::Pickaxe: return material != Air && material != Water;
+                // Any bucket takes water; lava only an iron one (or better). tier < 0 means no bucket at all.
+                case Tool::Bucket: return tier >= 0 && (material == Water || (material == Lava && tier >= TierIron));
+                // The pickaxe breaks most things in any tier, only in smaller bites than the shovel; the ores need a
+                // stone pickaxe (copper, iron) or an iron one (gold). tier < 0 means no pickaxe at all.
+                case Tool::Pickaxe:
+                    if (tier < 0 || material == Air || material == Water || material == Lava || miningLevel < miningLevelNeeded(material)) return false;
+                    if (material == MithrilOre || material == AdamantiteOre || material == RuniteOre) return tier >= TierGold;
+                    if (material == GoldOre || material == SilverOre) return tier >= TierIron;
+                    if (material == IronOre || material == CopperOre || material == TinOre) return tier >= TierStone;
+                    return true;
             }
             return false;
         }
         float toolRadius(Tool tool) {
             return tool == Tool::Pickaxe ? PickaxeRadius : ShovelRadius;
+        }
+        int bestPickaxeTier(const Inventory& inventory) {
+            int best = inventory.tools[ToolPickaxe] > 0 ? static_cast<int>(TierWood) : -1;
+            for (size_t t = 0; t < inventory.pickaxeTiers.size(); t++) {
+                if (inventory.pickaxeTiers[t] > 0) best = static_cast<int>(t) + 1;
+            }
+            return best;
+        }
+        int bestAxeTier(const Inventory& inventory) {
+            int best = inventory.tools[ToolAxe] > 0 ? static_cast<int>(TierWood) : -1;
+            for (size_t t = 0; t < inventory.axeTiers.size(); t++) {
+                if (inventory.axeTiers[t] > 0) best = static_cast<int>(t) + 1;
+            }
+            return best;
+        }
+        int bestChiselTier(const Inventory& inventory) {
+            int best = -1;
+            for (size_t t = 0; t < inventory.chisels.size(); t++) {
+                if (inventory.chisels[t] > 0) best = static_cast<int>(t);
+            }
+            return best;
+        }
+        bool hasBucket(const Inventory& inventory) {
+            return inventory.buckets[0] > 0 || inventory.buckets[1] > 0;
+        }
+        int bestBucketTier(const Inventory& inventory) {
+            return inventory.buckets[1] > 0 ? static_cast<int>(TierIron) : inventory.buckets[0] > 0 ? static_cast<int>(TierCopper) : -1;
+        }
+        int toolTier(Tool tool, const Inventory& inventory) {
+            switch (tool) {
+                case Tool::Pickaxe: return bestPickaxeTier(inventory);
+                case Tool::Bucket: return bestBucketTier(inventory);
+                case Tool::Shovel: break;
+            }
+            return TierWood;
+        }
+        float toolTierSpeed(int tier) {
+            static const float factors[ToolTierCount] = {1.0f, 1.15f, 1.3f, 1.5f, 1.75f};
+            return tier >= 0 && tier < ToolTierCount ? factors[static_cast<size_t>(tier)] : 1.0f;
         }
         float dumpRadius(uint8_t tenths) {
             return static_cast<float>(std::clamp(tenths, MinDumpTenths, MaxDumpTenths)) * 0.1f;
@@ -966,6 +1095,7 @@ namespace Tomulo {
                 case Sand: return SandReposeUnits;
                 case Gravel: return GravelReposeUnits;
                 case Snow: return SnowReposeUnits;
+                case Lava: return LavaReposeUnits;
                 default: return 0;
             }
         }
@@ -1223,6 +1353,44 @@ namespace Tomulo {
             return any;
         }
 
+        void Field::lairsNear(float x, float z, float reach, std::vector<Lair>& lairs) const {
+            lairs.clear();
+            // A dungeon's rooms reach up to about 250 m from its entrance, which is in its own cell: two cells round cover it.
+            const int32_t cellX = floorDiv(static_cast<int32_t>(std::floor(x * 1000.0f)), DungeonCellMm);
+            const int32_t cellZ = floorDiv(static_cast<int32_t>(std::floor(z * 1000.0f)), DungeonCellMm);
+            for (int32_t cz = cellZ - 2; cz <= cellZ + 2; cz++) {
+                for (int32_t cx = cellX - 2; cx <= cellX + 2; cx++) {
+                    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+                    auto found = dungeons.find(key);
+                    if (found == dungeons.end()) {
+                        found = dungeons.emplace(key, buildDungeon(cx, cz, seed)).first;
+                    }
+                    if (!found->second || found->second->lairShape < 0) {
+                        continue;
+                    }
+                    const Dungeon& dungeon = *found->second;
+                    const Shape& room = dungeon.shapes[static_cast<size_t>(dungeon.lairShape)];
+                    Lair lair;
+                    lair.key = key;
+                    lair.center = glm::vec2(static_cast<float>(room.x0 + room.x1) * 0.0005f, static_cast<float>(room.z0 + room.z1) * 0.0005f);
+                    lair.half = glm::vec2(static_cast<float>(room.x1 - room.x0) * 0.0005f, static_cast<float>(room.z1 - room.z0) * 0.0005f);
+                    lair.floor = static_cast<float>(room.y0) * 0.001f;
+                    lair.height = static_cast<float>(room.y1 - room.y0) * 0.001f;
+                    const float outX = std::max(0.0f, std::fabs(x - lair.center.x) - lair.half.x);
+                    const float outZ = std::max(0.0f, std::fabs(z - lair.center.y) - lair.half.y);
+                    if (outX * outX + outZ * outZ > reach * reach) {
+                        continue;
+                    }
+                    for (int p = 1; p <= dungeon.lairPillars; p++) {
+                        const Shape& pillar = dungeon.shapes[static_cast<size_t>(dungeon.lairShape + p)];
+                        lair.pillars.push_back(glm::vec4(static_cast<float>(pillar.x0), static_cast<float>(pillar.z0), static_cast<float>(pillar.x1),
+                                                         static_cast<float>(pillar.z1)) * 0.001f);
+                    }
+                    lairs.push_back(lair);
+                }
+            }
+        }
+
         float Field::waterLevelAt(float x, float z) const {
             int vx = static_cast<int>(std::floor((x - OriginX) / VoxelSize));
             int vz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
@@ -1290,6 +1458,10 @@ namespace Tomulo {
                         case 2: return Voxel{FullFill, Rock};
                         default: break;
                     }
+                }
+                // No lava around a dungeon: a pocket would cut into its floors and walls. (4 m: wider than a pocket.)
+                if (ground.material == Lava && yMm >= lastTile->shapeMinY - 4000 && yMm < lastTile->shapeMaxY + 4000) {
+                    return Voxel{ground.fill, Rock};
                 }
             }
             if (ground.fill > 0 && caveAt(column, x, y, z, seed)) {
@@ -1676,6 +1848,22 @@ namespace Tomulo {
             }
             return best.fill > 0 ? best.material : static_cast<uint8_t>(Air);
         }
+        bool Field::lavaAt(const glm::vec3& feet) const {
+            if (!std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z)) {
+                return false;
+            }
+            const int x = static_cast<int>(std::floor((feet.x - OriginX) / VoxelSize));
+            const int z = static_cast<int>(std::floor((feet.z - OriginZ) / VoxelSize));
+            const int low = static_cast<int>(std::floor((feet.y - 0.3f - OriginY) / VoxelSize));
+            const int high = static_cast<int>(std::floor((feet.y + 0.6f - OriginY) / VoxelSize));
+            for (int y = low; y <= high; y++) {
+                const Voxel voxel = get(x, y, z);
+                if (voxel.fill > 0 && voxel.material == Lava) {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         namespace {
             struct Candidate {
@@ -1736,6 +1924,10 @@ namespace Tomulo {
             edit.previous.push_back({voxelIndex, old.fill, old.material});
             if (voxel.fill == 0) {
                 voxel.material = Air;
+            }
+            // Lava that comes under a lake's water (poured, dug at or run in) cools into stone at once.
+            if (voxel.material == Lava && underLake(voxelIndex)) {
+                voxel.material = Rock;
             }
             write(voxelIndex, voxel);
             edit.changes.push_back({voxelIndex, voxel.fill, voxel.material});
@@ -2014,13 +2206,54 @@ namespace Tomulo {
             }
             return lowest;
         }
-        float Field::columnSupport(int x, int z) const {
-            const int top = topVoxel(x, z);
+        float Field::supportAt(int x, int z, int& top, Voxel& voxel) const {
+            top = topVoxel(x, z);
             if (top < 0) {
+                voxel = Voxel{};
                 return OriginY;
             }
-            const Voxel voxel = read(x, top, z);
+            voxel = read(x, top, z);
             return OriginY + (static_cast<float>(top) + static_cast<float>(voxel.fill) / static_cast<float>(FullFill)) * VoxelSize;
+        }
+        float Field::columnSupport(int x, int z) const {
+            int top = -1;
+            Voxel voxel;
+            return supportAt(x, z, top, voxel);
+        }
+        bool Field::lavaTouches(int x, int z, std::vector<VoxelIndex>* lava) const {
+            if (!columnInside(x, z)) {
+                return false;
+            }
+            bool touches = false;
+            int top = -1;
+            Voxel voxel;
+            const float ground = supportAt(x, z, top, voxel);
+            if (top >= 0 && voxel.fill > 0 && voxel.material == Lava) {
+                touches = true;
+                if (lava != nullptr) lava->push_back(index(x, top, z));
+            }
+            static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (const auto& offset : offsets) {
+                const int nx = x + offset[0];
+                const int nz = z + offset[1];
+                if (!columnInside(nx, nz) || isLakeColumn(nx, nz)) {
+                    continue;
+                }
+                int nTop = -1;
+                Voxel nVoxel;
+                const float nGround = supportAt(nx, nz, nTop, nVoxel);
+                if (nTop >= 0 && nVoxel.fill > 0 && nVoxel.material == Lava && nGround > ground) {
+                    touches = true;
+                    if (lava != nullptr) lava->push_back(index(nx, nTop, nz));
+                }
+            }
+            return touches;
+        }
+        bool Field::underLake(VoxelIndex voxelIndex) const {
+            int x, y, z;
+            coords(voxelIndex, x, y, z);
+            // (Its bottom under the water's surface: lava lying at the waterline is in the water too.)
+            return isLakeColumn(x, z) && voxelCenter(x, y, z).y - VoxelSize * 0.5f < lakeLevel();
         }
         float Field::columnSurface(int x, int z) const {
             const uint32_t depth = waterDepth(x, z);
@@ -2141,6 +2374,29 @@ namespace Tomulo {
                         setDepth(column, next, &edit);
                         depth = next;
                         any = true;
+                    }
+                }
+                // Lava under or beside the water: ground water (the lake keeps it up, it never runs dry) cools the lava into
+                // stone; poured water boils away, a little every step, as long as it touches lava.
+                std::vector<VoxelIndex> lava;
+                if ((depth > 0 || held) && lavaTouches(x, z, &lava)) {
+                    if (held) {
+                        for (VoxelIndex v : lava) {
+                            const Voxel hot = readIndex(v);
+                            change(v, Voxel{hot.fill, Rock}, edit);
+                        }
+                        markColumns(voxelCenter(x, static_cast<int>((columnSupport(x, z) - OriginY) / VoxelSize), z), VoxelSize * 2.0f);
+                        any = true;
+                    } else if (depth > 0) {
+                        const int boiled = std::min(depth, LavaBoilFine);
+                        waterBoiled += static_cast<uint64_t>(boiled);
+                        depth -= boiled;
+                        setDepth(column, depth, &edit);
+                        // Back next step to boil some more (or for the next poured water).
+                        wakeColumn(x, z);
+                        any = true;
+                        sum += glm::vec3(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginY + depthMeters(ground + depth), OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize);
+                        count++;
                     }
                 }
                 if (depth == 0) {
@@ -2362,7 +2618,7 @@ namespace Tomulo {
             return static_cast<uint32_t>(taken / WaterFine);
         }
 
-        bool Field::dig(Tool tool, const glm::vec3& point, const glm::vec3& surfaceNormal, const Inventory& carrying, Edit& edit) {
+        bool Field::dig(Tool tool, const glm::vec3& point, const glm::vec3& surfaceNormal, const Inventory& carrying, Edit& edit, int miningLevel) {
             edit.clear();
             edit.kind = EditKind::Dig;
             if (!validVector(point) || !validVector(surfaceNormal)) {
@@ -2374,31 +2630,37 @@ namespace Tomulo {
             // One action gives at most one item of a material, and only as much as fits in the inventory (in units of fill).
             uint32_t room[MaterialCount];
             for (uint8_t m = 0; m < MaterialCount; m++) {
-                room[m] = m == Air ? 0 : std::min(carrying.roomFor(m) / ItemsPerFill, itemFill(m));
+                room[m] = m == Air ? 0 : std::min(carrying.roomFor(materialItem(m)) / ItemsPerFill, itemFill(m));
             }
             uint32_t takenBy[MaterialCount] = {};
             const int32_t perFill = static_cast<int32_t>(ItemsPerFill);
             // A lake never runs dry: the bucket at its surface takes a bucket of water.
             bool scooped = false;
-            // The bucket takes only water (at the surface it is aimed at), never the ground.
+            // The bucket takes water (at the surface it is aimed at), or else lava if it is an iron one, never the ground.
             const float surfaceTop = waterTopAt(point.x, point.y - 0.05f, point.z);
-            const bool waterOnly = tool == Tool::Bucket;
-            if (waterOnly && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - lakeLevel()) < 0.35f) {
+            const bool bucket = tool == Tool::Bucket;
+            if (bucket && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - lakeLevel()) < 0.35f) {
                 if (room[Water] > 0) {
                     edit.units[Water] += static_cast<int32_t>(room[Water]) * perFill;
                     takenBy[Water] = room[Water];
                     scooped = true;
                 }
             }
-            if (waterOnly && !scooped && room[Water] > 0 && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.3f) {
+            if (bucket && !scooped && room[Water] > 0 && surfaceTop > -1.0e8f && std::fabs(surfaceTop - point.y) < 0.3f) {
                 const uint32_t got = takeWater(point, radius, room[Water], edit);
                 edit.units[Water] += static_cast<int32_t>(got) * perFill;
                 takenBy[Water] += got;
             }
-            // One action, one item: the nearest material that can be worked is the one taken.
+            // One action, one item: the nearest material that can be worked is the one taken. (A bucket that got water
+            // is full.)
             uint8_t chosen = Air;
+            const int tier = toolTier(tool, carrying);
+            const bool full = scooped || takenBy[Water] > 0;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
-                if (!waterOnly && parcelOfColumn) {
+                if (full) {
+                    break;
+                }
+                if (parcelOfColumn) {
                     int vx, vy, vz;
                     coords(candidate.index, vx, vy, vz);
                     if (!columnEditable(vx, vz)) {
@@ -2406,7 +2668,8 @@ namespace Tomulo {
                     }
                 }
                 Voxel voxel = readIndex(candidate.index);
-                if (waterOnly || voxel.fill == 0 || !toolWorks(tool, voxel.material) || takenBy[voxel.material] >= room[voxel.material] || (chosen != Air && voxel.material != chosen)) {
+                // (Of the voxels the bucket takes only lava: water lies on the columns, see takeWater.)
+                if ((bucket && voxel.material != Lava) || voxel.fill == 0 || !toolWorks(tool, tier, voxel.material, miningLevel) || takenBy[voxel.material] >= room[voxel.material] || (chosen != Air && voxel.material != chosen)) {
                     continue;
                 }
                 chosen = voxel.material;
@@ -2477,6 +2740,34 @@ namespace Tomulo {
                 placed += static_cast<uint32_t>(cost);
                 change(candidate.index, Voxel{static_cast<uint8_t>(present + add), material}, edit);
             }
+            if (material == Lava && placed == 0 && available > 0) {
+                // A bucket of lava is too little to take over a part full voxel of the ground (that would mean paying for
+                // what is in it), and the small sphere does not reach the empty voxel over it: then it is poured, like a
+                // liquid, onto the ground under the point. Into lava that is there and has room, else into the empty voxel
+                // on top of the ground. (Slumping spreads it out from there.)
+                const int x = static_cast<int>(std::floor((point.x - OriginX) / VoxelSize));
+                const int z = static_cast<int>(std::floor((point.z - OriginZ) / VoxelSize));
+                int y = static_cast<int>(std::floor((point.y + 0.1f - OriginY) / VoxelSize));
+                // The first ground under the point (a few voxels at most), or, aimed into the ground, the top of it there.
+                if (inside(x, y, z) && read(x, y, z).fill > 0) {
+                    for (int up = 0; up < 4 && inside(x, y + 1, z) && read(x, y + 1, z).fill > 0; up++) y++;
+                } else {
+                    for (int down = 0; down < 6 && inside(x, y, z) && read(x, y, z).fill == 0; down++) y--;
+                }
+                if (inside(x, y, z) && inside(x, y + 1, z) && read(x, y, z).fill > 0 && columnEditable(x, z)) {
+                    const Voxel ground = read(x, y, z);
+                    const bool intoLava = ground.material == Lava && ground.fill < FullFill;
+                    const VoxelIndex target = intoLava ? index(x, y, z) : index(x, y + 1, z);
+                    const Voxel there = readIndex(target);
+                    if (!voxelBlocked(target) && (intoLava || there.fill == 0)) {
+                        const int add = std::min<int>(static_cast<int>(available), FullFill - there.fill);
+                        if (add > 0) {
+                            edit.units[material] -= add * static_cast<int32_t>(ItemsPerFill);
+                            change(target, Voxel{static_cast<uint8_t>(there.fill + add), material}, edit);
+                        }
+                    }
+                }
+            }
             edit.material = material;
             if (!edit.changes.empty()) {
                 markColumns(center, radius + VoxelSize);
@@ -2541,11 +2832,176 @@ namespace Tomulo {
             }
             return -1;
         }
+        bool Field::grounded(int x, int y, int z, std::vector<VoxelIndex>* piece) {
+            const VoxelIndex start = index(x, y, z);
+            if (auto cached = groundedCache.find(start); cached != groundedCache.end()) {
+                return cached->second;
+            }
+            // Untouched chunks are generated ground (dug-out caves there are generated too); the bottom row is bedrock.
+            auto anchor = [&](int ax, int ay, int az) {
+                return ay <= 1 || chunkPtr(chunkOf(ax, ay, az)) == nullptr;
+            };
+            if (anchor(x, y, z)) {
+                return true;
+            }
+            if (groundSearchLeft == 0) {
+                // Out of search for this pass: look again next time rather than guess.
+                markColumn(x, z);
+                return true;
+            }
+            // Best first, lowest voxel first: under ordinary ground this goes nearly straight down to an anchor.
+            using Node = std::pair<int, VoxelIndex>;
+            std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+            std::unordered_set<VoxelIndex> seen;
+            std::vector<VoxelIndex> component;
+            open.push({y, start});
+            seen.insert(start);
+            bool found = false;
+            bool cutOff = false;
+            while (!open.empty() && !found) {
+                if (component.size() >= GroundSearchLimit || groundSearchLeft == 0) {
+                    cutOff = true;
+                    break;
+                }
+                const VoxelIndex current = open.top().second;
+                open.pop();
+                component.push_back(current);
+                groundSearchLeft--;
+                int cx, cy, cz;
+                coords(current, cx, cy, cz);
+                for (int dz = -1; dz <= 1 && !found; dz++) {
+                    for (int dy = -1; dy <= 1 && !found; dy++) {
+                        for (int dx = -1; dx <= 1 && !found; dx++) {
+                            if (dx == 0 && dy == 0 && dz == 0) {
+                                continue;
+                            }
+                            const int nx = cx + dx, ny = cy + dy, nz = cz + dz;
+                            if (!inside(nx, ny, nz)) {
+                                continue;
+                            }
+                            const VoxelIndex n = index(nx, ny, nz);
+                            if (seen.count(n) != 0) {
+                                continue;
+                            }
+                            seen.insert(n);
+                            // Resting on a placed object holds it; one beside it (a torch on a wall) does not.
+                            if (dy < 0 && voxelBlocked(n)) {
+                                found = true;
+                                break;
+                            }
+                            // Only what is full enough to be seen holds anything: a near-empty sliver does not.
+                            const Voxel v = read(nx, ny, nz);
+                            if (v.fill < FullFill / 2 || v.material == Water) {
+                                continue;
+                            }
+                            if (auto cached = groundedCache.find(n); cached != groundedCache.end()) {
+                                // Joined to a voxel already known: held if it is, else part of the same loose piece.
+                                found = cached->second;
+                                continue;
+                            }
+                            if (anchor(nx, ny, nz)) {
+                                found = true;
+                                break;
+                            }
+                            open.push({ny, n});
+                        }
+                    }
+                }
+            }
+            if (cutOff && groundSearchLeft == 0 && !found) {
+                // The pass ran out, not the structure: nothing is decided, look again next pass.
+                markColumn(x, z);
+                return true;
+            }
+            // Too big to settle within GroundSearchLimit counts as held.
+            const bool held = found || cutOff;
+            for (VoxelIndex v : component) {
+                groundedCache[v] = held;
+            }
+            if (!held && piece != nullptr) {
+                *piece = std::move(component);
+            }
+            return held;
+        }
+        bool Field::dropPiece(const std::vector<VoxelIndex>& piece, Edit& edit) {
+            if (piece.empty()) {
+                return false;
+            }
+            const std::unordered_set<VoxelIndex> inPiece(piece.begin(), piece.end());
+            std::vector<std::pair<int, VoxelIndex>> lowestFirst;
+            lowestFirst.reserve(piece.size());
+            for (VoxelIndex v : piece) {
+                int vx, vy, vz;
+                coords(v, vx, vy, vz);
+                if (vy <= 1) {
+                    return false;
+                }
+                const VoxelIndex b = index(vx, vy - 1, vz);
+                if (inPiece.count(b) == 0 && (readIndex(b).fill > 0 || voxelBlocked(b))) {
+                    return false;
+                }
+                lowestFirst.push_back({vy, v});
+            }
+            std::sort(lowestFirst.begin(), lowestFirst.end());
+            std::vector<VoxelIndex> now;
+            now.reserve(piece.size());
+            for (const auto& entry : lowestFirst) {
+                const VoxelIndex v = entry.second;
+                int vx, vy, vz;
+                coords(v, vx, vy, vz);
+                const VoxelIndex b = index(vx, vy - 1, vz);
+                const Voxel voxel = readIndex(v);
+                change(b, voxel, edit);
+                change(v, Voxel{}, edit);
+                edit.units[voxel.material] += voxel.fill;
+                if (rubble.erase(v) > 0) {
+                    rubble.insert(b);
+                }
+                // Still loose, but one step per pass: it goes on in the next one (fallingPieces).
+                groundedCache[b] = false;
+                droppedThisPass.insert(b);
+                // Whatever it leaves behind (thin edges, ground that rested on it) is looked at too.
+                markColumn(vx, vz);
+                now.push_back(b);
+            }
+            fallingPieces.push_back(std::move(now));
+            return true;
+        }
+        void Field::crumble(const std::vector<VoxelIndex>& piece) {
+            for (VoxelIndex v : piece) {
+                const Voxel voxel = readIndex(v);
+                if (voxel.fill == 0 || voxel.material == Water || reposeUnits(voxel.material) != 0) {
+                    continue;
+                }
+                rubble.insert(v);
+                int vx, vy, vz;
+                coords(v, vx, vy, vz);
+                markColumn(vx, vz);
+            }
+        }
+        bool Field::lakeWaterAt(int x, int y, int z) const {
+            return inside(x, y, z) && isLakeColumn(x, z) && voxelCenter(x, y, z).y - VoxelSize * 0.5f < lakeLevel() && read(x, y, z).fill < FullFill / 2;
+        }
+        bool Field::coolByLake(int x, int top, int z, Edit& edit) {
+            bool cooled = false;
+            for (int y = top; y >= 1; y--) {
+                const Voxel voxel = read(x, y, z);
+                if (voxel.fill == 0 || voxel.material != Lava) {
+                    break;
+                }
+                if (lakeWaterAt(x + 1, y, z) || lakeWaterAt(x - 1, y, z) || lakeWaterAt(x, y, z + 1) || lakeWaterAt(x, y, z - 1)
+                    || lakeWaterAt(x, y + 1, z) || lakeWaterAt(x, y - 1, z)) {
+                    change(index(x, y, z), Voxel{voxel.fill, Rock}, edit);
+                    cooled = true;
+                }
+            }
+            return cooled;
+        }
         bool Field::settleColumn(int x, int z, Edit& edit) {
             // Loose material falls into space below it (one voxel per pass). Only chunks with edits
-            // (and the layer just above them) can have loose material over a gap. Rock and other
-            // materials that do not slump sideways still fall when they hang in the air (a dig chip),
-            // but a cave ceiling (full rock with solid neighbours) stays.
+            // (and the layer just above them) can have loose material over a gap. Rock, ore and
+            // other materials that do not slump sideways fall only when the piece they belong to is
+            // no longer joined to the ground (grounded): a dig chip, or a bridge cut from its ends.
             bool moved = false;
             for (int cy = 0; cy < ChunksY; cy++) {
                 if (chunkPtr(chunkOf(x, cy * ChunkVoxels, z)) == nullptr) {
@@ -2557,39 +3013,61 @@ namespace Tomulo {
                 for (int y = low; y <= high; y++) {
                     VoxelIndex i = index(x, y, z);
                     Voxel voxel = readIndex(i);
-                    if (voxel.fill == 0) {
+                    if (voxel.fill == 0 || (!droppedThisPass.empty() && droppedThisPass.count(i) != 0)) {
                         continue;
-                    }
-                    if (voxel.material == Rock || voxel.material == Coal || voxel.material == IronOre || voxel.material == CopperOre || voxel.material == GoldOre) {
-                        // Stone is stone: it stays where it is, whatever is under it.
-                        continue;
-                    }
-                    if (reposeUnits(voxel.material) == 0) {
-                        // Other solid material: only drop chips and lonely bits, not a ceiling.
-                        if (voxel.fill >= FullFill) {
-                            static const int dirs[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-                            int solid = 0;
-                            for (const auto& d : dirs) {
-                                const int nx = x + d[0], ny = y + d[1], nz = z + d[2];
-                                if (inside(nx, ny, nz) && read(nx, ny, nz).fill > 0) {
-                                    solid++;
-                                }
-                            }
-                            if (solid >= 3) {
-                                continue;
-                            }
-                        }
                     }
                     VoxelIndex b = index(x, y - 1, z);
                     Voxel below = readIndex(b);
-                    // Loose ground does not fall into a placed object either (it rests on it).
-                    if (below.fill >= FullFill || (below.fill > 0 && below.material != voxel.material) || voxelBlocked(b)) {
+                    // Nothing falls into a placed object or a full voxel (it rests on them), nor onto another
+                    // material that is there to be seen. A near-empty sliver of another material does not hold it
+                    // up: the two trade places below, so nothing is made or lost (only something fuller than the
+                    // sliver sinks through it, else the two would keep swapping back).
+                    const bool belowOther = below.fill > 0 && below.material != voxel.material;
+                    const bool isRubble = !rubble.empty() && rubble.count(i) != 0;
+                    if (below.fill >= FullFill || voxelBlocked(b)
+                        || (belowOther && (below.fill >= FullFill / 2 || below.fill >= voxel.fill || below.material == Water || voxel.material == Water))) {
+                        if (isRubble) {
+                            // It has come to rest: from now on it is held like any stone.
+                            rubble.erase(i);
+                        }
+                        continue;
+                    }
+                    // Stone and ore stay up while they are joined to the ground, however much is dug around them. A piece
+                    // that is not comes down as a whole, a voxel a pass. (Rubble of a piece that came down just settles.)
+                    if (!isRubble && voxel.material != Water && reposeUnits(voxel.material) == 0) {
+                        std::vector<VoxelIndex> piece;
+                        if (grounded(x, y, z, &piece)) {
+                            continue;
+                        }
+                        if (dropPiece(piece, edit)) {
+                            moved = true;
+                            continue;
+                        }
+                        // Something is in its way: the piece breaks up and settles onto it.
+                        crumble(piece);
+                    }
+                    if (belowOther) {
+                        change(b, voxel, edit);
+                        change(i, below, edit);
+                        edit.units[voxel.material] += voxel.fill;
+                        edit.units[below.material] += below.fill;
+                        if (isRubble) {
+                            rubble.erase(i);
+                            rubble.insert(b);
+                        }
+                        moved = true;
                         continue;
                     }
                     int move = std::min<int>(voxel.fill, FullFill - below.fill);
                     change(b, Voxel{static_cast<uint8_t>(below.fill + move), voxel.material}, edit);
                     change(i, Voxel{static_cast<uint8_t>(voxel.fill - move), voxel.material}, edit);
                     edit.units[voxel.material] += move;
+                    if (isRubble) {
+                        if (move == voxel.fill) {
+                            rubble.erase(i);
+                        }
+                        rubble.insert(b);
+                    }
                     moved = true;
                 }
             }
@@ -2598,9 +3076,54 @@ namespace Tomulo {
         bool Field::slump(size_t budget, Edit& edit) {
             edit.clear();
             edit.kind = EditKind::Slump;
+            groundedCache.clear();
+            droppedThisPass.clear();
+            groundSearchLeft = GroundSearchPassBudget;
             bool any = false;
             glm::vec3 sum(0.0f);
             int count = 0;
+            // Loose pieces keep coming down a voxel a pass until they land; then they break up and settle.
+            std::vector<std::vector<VoxelIndex>> falling;
+            falling.swap(fallingPieces);
+            for (const std::vector<VoxelIndex>& was : falling) {
+                VoxelIndex seed = 0;
+                bool hasSeed = false;
+                for (VoxelIndex v : was) {
+                    const Voxel voxel = readIndex(v);
+                    if (voxel.fill > 0 && voxel.material != Water && reposeUnits(voxel.material) == 0) {
+                        seed = v;
+                        hasSeed = true;
+                        break;
+                    }
+                }
+                // Gone, or already moved this pass as part of another piece it joined.
+                if (!hasSeed || droppedThisPass.count(seed) != 0) {
+                    continue;
+                }
+                if (groundSearchLeft == 0) {
+                    fallingPieces.push_back(was);
+                    continue;
+                }
+                int x, y, z;
+                coords(seed, x, y, z);
+                std::vector<VoxelIndex> piece;
+                if (grounded(x, y, z, &piece)) {
+                    if (groundSearchLeft == 0) {
+                        // The search ran out of this pass's budget, not into the ground: try again next pass.
+                        fallingPieces.push_back(was);
+                    } else {
+                        crumble(was);
+                    }
+                    continue;
+                }
+                if (dropPiece(piece, edit)) {
+                    any = true;
+                    sum += voxelCenter(x, y, z);
+                    count++;
+                } else {
+                    crumble(piece);
+                }
+            }
             for (size_t n = 0; n < budget && !markedColumns.empty(); n++) {
                 uint32_t c = markedColumns.front();
                 markedColumns.pop_front();
@@ -2611,6 +3134,9 @@ namespace Tomulo {
                 int movedToX = -1;
                 int movedToZ = -1;
                 int top = topVoxel(x, z);
+                if (top >= 1 && coolByLake(x, top, z, edit)) {
+                    moved = true;
+                }
                 if (top >= 1) {
                     VoxelIndex ti = index(x, top, z);
                     Voxel voxel = readIndex(ti);
@@ -2939,8 +3465,15 @@ namespace Tomulo {
                     case IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
                     case CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
                     case GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
+                    case TinOre: return glm::vec3(0.66f, 0.68f, 0.64f);
+                    case SilverOre: return glm::vec3(0.82f, 0.84f, 0.90f);
+                    case MithrilOre: return glm::vec3(0.30f, 0.34f, 0.66f);
+                    case AdamantiteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
+                    case RuniteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
                     case Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
                     case Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
+                    // (shader.frag paints lava itself, see the uv in buildChunkMesh: this is its crust.)
+                    case Lava: return glm::vec3(0.32f, 0.16f, 0.10f);
                 }
                 return glm::vec3(1.0f, 0.0f, 1.0f);
             }
@@ -3148,8 +3681,9 @@ namespace Tomulo {
                             }
                         }
                         color *= 1.0f - 0.07f * static_cast<float>(occluders);
-                        // shader.frag maps the ground from where the point is in the world. This uv only marks it as ground.
-                        glm::vec2 uv(position.x * 0.3f, position.z * 0.3f + 4096.0f);
+                        // shader.frag maps the ground from where the point is in the world. This uv only marks it as ground
+                        // (v), and u marks lava (-1; 0 is any other ground) so the shader makes it glow.
+                        glm::vec2 uv(material == Lava ? -1.0f : 0.0f, position.z * 0.3f + 4096.0f);
                         cellVertex[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x] = static_cast<int32_t>(vertices.size());
                         grassy.push_back(static_cast<uint8_t>(canGrass ? 1 : 0));
                         vertices.push_back({position, color, uv, glm::vec3(0.0f, 1.0f, 0.0f)});

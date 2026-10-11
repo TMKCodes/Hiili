@@ -28,6 +28,8 @@ namespace Tomulo {
                 case ReasonBadAccount: return "name or password not allowed (the password needs 4-64 characters)";
                 case ReasonLocked: return "too many wrong passwords, wait a little";
                 case ReasonAlreadyOnline: return "this account is already playing";
+                case ReasonKicked: return "kicked by an admin";
+                case ReasonBanned: return "banned from this server";
                 default: return "unknown reason";
             }
         }
@@ -181,6 +183,7 @@ namespace Tomulo {
             w.u8(look.hair);
             w.u8(look.shirt);
             w.u8(look.trousers);
+            w.u8(look.body);
         }
         static bool readLook(Reader& r, Tomulo::Appearance::Look& look) {
             look.skin = r.u8();
@@ -188,6 +191,7 @@ namespace Tomulo {
             look.hair = r.u8();
             look.shirt = r.u8();
             look.trousers = r.u8();
+            look.body = r.u8();
             return Tomulo::Appearance::valid(look);
         }
         std::vector<uint8_t> encode(const SpawnMessage& message) {
@@ -229,8 +233,10 @@ namespace Tomulo {
                 w.f32(message.entities[i].pushX);
                 w.f32(message.entities[i].pushZ);
                 w.u8(message.entities[i].flags);
-                w.u8(message.entities[i].armour);
+                w.u16(message.entities[i].armour);
                 w.u8(message.entities[i].shield);
+                w.u8(message.entities[i].mount);
+                w.u8(message.entities[i].boatWood);
             }
             return w.data();
         }
@@ -307,8 +313,10 @@ namespace Tomulo {
                 state.pushX = r.f32();
                 state.pushZ = r.f32();
                 state.flags = r.u8();
-                state.armour = r.u8();
+                state.armour = r.u16();
                 state.shield = r.u8();
+                state.mount = r.u8();
+                state.boatWood = r.u8();
                 message.entities.push_back(state);
             }
             return finish(r);
@@ -525,6 +533,18 @@ namespace Tomulo {
             for (uint32_t count : inventory.tools) {
                 w.u32(count);
             }
+            for (uint32_t count : inventory.pickaxeTiers) {
+                w.u32(count);
+            }
+            for (uint32_t count : inventory.axeTiers) {
+                w.u32(count);
+            }
+            for (uint32_t count : inventory.chisels) {
+                w.u32(count);
+            }
+            for (uint32_t count : inventory.buckets) {
+                w.u32(count);
+            }
             w.u32(inventory.table > 0 ? 1u : 0u);
             for (uint32_t pieces : inventory.built) {
                 w.u32(pieces);
@@ -559,6 +579,18 @@ namespace Tomulo {
                 pieces = r.u32();
             }
             for (uint32_t& count : inventory.tools) {
+                count = r.u32();
+            }
+            for (uint32_t& count : inventory.pickaxeTiers) {
+                count = r.u32();
+            }
+            for (uint32_t& count : inventory.axeTiers) {
+                count = r.u32();
+            }
+            for (uint32_t& count : inventory.chisels) {
+                count = r.u32();
+            }
+            for (uint32_t& count : inventory.buckets) {
                 count = r.u32();
             }
             inventory.table = r.u32() > 0 ? 1u : 0u;
@@ -900,6 +932,7 @@ namespace Tomulo {
             w.u8(message.skill);
             w.u8(message.weapon);
             w.f32(message.yaw);
+            w.u8(message.style);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message) {
@@ -908,7 +941,8 @@ namespace Tomulo {
             message.skill = r.u8();
             message.weapon = r.u8();
             message.yaw = r.f32();
-            return finish(r) && message.skill < Tomulo::Combat::SkillCount && std::isfinite(message.yaw);
+            message.style = r.u8();
+            return finish(r) && message.skill < Tomulo::Combat::SkillCount && std::isfinite(message.yaw) && message.style < Tomulo::Combat::StyleCount;
         }
         std::vector<uint8_t> encode(const SkillMessage& message) {
             Writer w = begin(MessageType::Skill);
@@ -975,6 +1009,50 @@ namespace Tomulo {
             message.kind = r.u16();
             message.items = r.u32();
             return finish(r);
+        }
+        std::vector<uint8_t> encode(const CookMessage& message) {
+            Writer w = begin(MessageType::Cook);
+            w.u8(message.state);
+            w.u32(message.fire);
+            w.u32(message.cook);
+            w.u16(message.kind);
+            w.f32(message.seconds);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, CookMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Cook)) return false;
+            message.state = r.u8();
+            message.fire = r.u32();
+            message.cook = r.u32();
+            message.kind = r.u16();
+            message.seconds = r.f32();
+            return finish(r) && message.state <= CookMessage::Stop && std::isfinite(message.seconds) && message.seconds >= 0.0f
+                   && message.seconds < 3600.0f;
+        }
+        std::vector<uint8_t> encode(const EatMessage& message) {
+            Writer w = begin(MessageType::Eat);
+            w.u16(message.kind);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, EatMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Eat)) return false;
+            message.kind = r.u16();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const ExperienceMessage& message) {
+            Writer w = begin(MessageType::Experience);
+            w.u8(message.skill);
+            w.u32(message.xp);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, ExperienceMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Experience)) return false;
+            message.skill = r.u8();
+            message.xp = r.u32();
+            return finish(r) && message.skill < Tomulo::Skills::Count && message.xp <= Tomulo::Skills::MaxXp;
         }
         bool decode(const uint8_t* data, size_t size, SeatMessage& message) {
             Reader r(data, size);
@@ -1049,6 +1127,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::AttackRequest);
             w.u32(message.target);
             w.u8(message.weapon);
+            w.u8(message.style);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, AttackRequestMessage& message) {
@@ -1056,7 +1135,8 @@ namespace Tomulo {
             if (!expect(r, MessageType::AttackRequest)) return false;
             message.target = r.u32();
             message.weapon = r.u8();
-            return finish(r) && message.weapon < WeaponCount;
+            message.style = r.u8();
+            return finish(r) && message.weapon < WeaponCount && message.style < Tomulo::Combat::StyleCount;
         }
 
         std::vector<uint8_t> encode(const ChickensMessage& message) {
@@ -1070,6 +1150,7 @@ namespace Tomulo {
                 w.vec3(chicken.position);
                 w.f32(chicken.yaw);
                 w.u8(chicken.state);
+                w.u8(chicken.health);
             }
             return w.data();
         }
@@ -1086,7 +1167,9 @@ namespace Tomulo {
                 chicken.position = r.vec3();
                 chicken.yaw = r.f32();
                 chicken.state = r.u8();
-                if (chicken.id < ChickenIdBase || chicken.species > Species::Frog || chicken.state > ChickenState::Dead) return false;
+                chicken.health = r.u8();
+                const bool boss = chicken.species == Species::Krikkenkakkelkookel;
+                if (chicken.id < ChickenIdBase || chicken.species >= Species::Count || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
                 message.chickens.push_back(chicken);
             }
             return finish(r);
@@ -1192,7 +1275,7 @@ namespace Tomulo {
             message.breath = r.u8();
             message.health = r.u8();
             message.event = r.u8();
-            return finish(r) && message.event <= 7;
+            return finish(r) && message.event <= 9;
         }
 
         std::vector<uint8_t> encode(const WeatherMessage& message) {

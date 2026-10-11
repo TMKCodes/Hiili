@@ -12,7 +12,7 @@ face, which uses the whole of its cell. Cells (column, row):
 
     (0,0) face        (1,0) skin        (2,0) hair        (3,0) shirt
     (0,1) sleeve      (1,1) trousers    (2,1) shoes       (3,1) belt
-    (0,2) dark skin (nose, ears)
+    (0,2) dark skin (nose, ears)  (1,2) the female face (player_base.png only)
 
 Pure Python, no dependencies. Run: python3 tools/generate_player_textures.py
 """
@@ -120,10 +120,51 @@ def face_base():
     return px
 
 
+def face_base_female():
+    """The female face in white skin: thinner, arched brows, lashes and fuller lips."""
+    px = []
+    for y in range(CELL):
+        row = []
+        for x in range(CELL):
+            shade = 1.0 - 0.10 * y / CELL
+            color = (255 * shade, 255 * shade, 255 * shade)
+            # Brows: one row, rising to an arch a third of the way out.
+            for bx, step in ((7, 1), (24, -1)):
+                for i in range(6):
+                    if x == bx + step * i and y == (10 if 1 <= i <= 3 else 11):
+                        color = (110, 96, 92)
+            for ex in (7, 20):
+                if 14 <= y <= 18 and ex <= x <= ex + 5:
+                    color = (248, 248, 244)
+                    if ex + 2 <= x <= ex + 4 and 15 <= y <= 18:
+                        color = (46, 78, 120) if y < 18 else (20, 20, 26)
+                    if ex + 3 <= x <= ex + 4 and 16 <= y <= 17:
+                        color = (18, 18, 22)
+                # A dark lid line with lashes flicking out at the outer corner.
+                if y == 13 and ex <= x <= ex + 5:
+                    color = (40, 32, 34)
+                outer = ex - 1 if ex == 7 else ex + 6
+                if (y == 13 and x == outer) or (y == 12 and x == (outer - 1 if ex == 7 else outer + 1)):
+                    color = (40, 32, 34)
+            # Cheeks: a little blush.
+            if 19 <= y <= 21 and (4 <= x <= 7 or 24 <= x <= 27):
+                color = (color[0], color[1] * 0.94, color[2] * 0.94)
+            # Lips: fuller and rosier, a darker line between them.
+            if y == 23 and 12 <= x <= 19 and x not in (15, 16):
+                color = (200, 92, 104)
+            if y == 24 and 11 <= x <= 20:
+                color = (150, 58, 70)
+            if y in (25, 26) and 12 <= x <= 19 and not (y == 26 and x in (12, 19)):
+                color = (212, 104, 116)
+            row.append((clamp(color[0]), clamp(color[1]), clamp(color[2])))
+        px.append(row)
+    return px
+
+
 def player_base():
     size = CELL * 4
     white = (255, 255, 255)
-    cells = {(0, 0): face_base()}
+    cells = {(0, 0): face_base(), (1, 2): face_base_female()}
     for cell in [(1, 0), (2, 0), (3, 0), (0, 1), (1, 1), (2, 1), (3, 1), (0, 2)]:
         cells[cell] = flat(white, 0.06)
     gray = flat((255, 255, 255), 0.0)

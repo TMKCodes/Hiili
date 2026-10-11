@@ -30,7 +30,36 @@ namespace Tomulo {
         Squawk,
         Moo,
         Bellow,
-        Ram
+        Ram,
+        // A sheep's bleat, a wolf's howl and growl, and a horse's neigh (a unicorn's is higher).
+        Bleat,
+        Howl,
+        Growl,
+        Neigh,
+        // A pig's grunt, and its squeal when hit.
+        Oink,
+        Squeal,
+        // A dolphin's whistle, and a whale's long song.
+        Whistle,
+        WhaleSong,
+        // Water boiling away on lava, or lava cooling in water: a burst of steam.
+        Hiss,
+        // A duck's quack, a crow's caw, a frog's ribbit, an eagle's cry, wings beating as a bird takes off,
+        // and the boss's roar.
+        Quack,
+        Caw,
+        Croak,
+        Cry,
+        Wings,
+        Roar,
+        // Combat: a blade through the air, a bow let go, an arrow striking home, and a blow taken.
+        Swing,
+        Twang,
+        Thunk,
+        Hit,
+        // Something good happened (a level, a catch, a kill): three rising notes. And a bite of food.
+        Chime,
+        Eat
     };
 
     // Playback for the game. start() opens a device; if there is none the calls do nothing
@@ -43,10 +72,21 @@ namespace Tomulo {
             static void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& right);
             // Rain is 0..1 (the eased weather). Under water the mix is muffled.
             static void setAmbient(float rain, bool underwater);
+            // The time of day (0..1, noon at 0.5) picks birds or crickets; underground (0..1, ground
+            // overhead) swaps the wind for a cave, with its echo.
+            static void setEnvironment(float day, float underground);
             // How hard we are swimming, 0..1. A quiet wash, not a tick on every kick.
             static void setSwim(float amount);
             static void setMuted(bool muted);
             static bool muted();
+            // Everything together, 0..1.
+            static void setVolume(float volume);
+            static float volume();
+            // The quiet music now and then, and the wind, birds and crickets. Both on by default.
+            static void setMusic(bool on);
+            static bool music();
+            static void setNature(bool on);
+            static bool nature();
             // volume and pitch are both around 1. A sound past about 45 m is dropped.
             static void play(Sfx sfx, const glm::vec3& position, float volume = 1.0f, float pitch = 1.0f);
             // HUD and our own body: not placed in the world, so the third-person camera does not

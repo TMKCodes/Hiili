@@ -38,8 +38,10 @@ namespace Tomulo {
                 // The wood of the boat it rows (Net::EntityState::Boat), -1 for none, and whether it sits in someone's boat.
                 int boat = -1;
                 bool passenger = false;
+                // The horse or unicorn it rides and its coat (World::packMount), 0 on foot.
+                uint8_t mount = 0;
                 // The armour it wears (Combat::packWorn).
-                uint8_t armour = 0;
+                uint16_t armour = 0;
                 // The shield it wears and whether it is up (Combat::packShield).
                 uint8_t shield = 0;
             };
@@ -47,7 +49,8 @@ namespace Tomulo {
             // World edits from the server, in the order they happened.
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
-                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow };
+                                  ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
+                                  Cook, Experience };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -70,6 +73,11 @@ namespace Tomulo {
                 Net::SkillMessage skill;
                 // An arrow shot, stuck, striking or gone.
                 Net::ArrowMessage arrow;
+                // Someone's piece of meat on a campfire: cooking, done or taken off.
+                Net::CookMessage cook;
+                // One of our skills' total xp (Game/skills.hpp), sent for every skill after Welcome and again
+                // whenever one changes.
+                Net::ExperienceMessage experience;
                 // Cells of a sculpting table's block (whole, or what changed).
                 Net::SculptMessage sculpt;
                 // A sculpture's behaviours, and whether it is lit or spinning.
@@ -117,7 +125,7 @@ namespace Tomulo {
             // Trading with another player (see Net::TradeRequestMessage); answered with Trade events.
             void sendTrade(uint8_t action, uint32_t partner, const std::vector<Net::TradeOffer>& offer = {});
             // Strikes a player with a weapon (Net::Weapon); the server decides whether it lands.
-            void sendAttack(uint32_t target, uint8_t weapon);
+            void sendAttack(uint32_t target, uint8_t weapon, uint8_t style);
             // Takes what a dead chicken dropped (it must be within Net::LootReach).
             void sendLoot(uint32_t chicken);
             // Crafts what the items in the cells of the crafting grid make (see Crafting::Grid) from our bag; the server wants a
@@ -133,6 +141,14 @@ namespace Tomulo {
             void sendSeat(uint32_t object);
             // Destroys items we carry, for good (Net::DestroyMessage); the Inventory event shows what is left.
             void sendDestroy(Tomulo::Terrain::ItemKind kind, uint32_t items);
+            // Puts one raw piece of that kind from our bag on a campfire within reach (Net::CookMessage); answered with Cook events
+            // (to everyone: on the fire, done, or taken off), or a Rejected one.
+            void sendCook(uint32_t fire, Tomulo::Terrain::ItemKind kind);
+            // Takes our own piece off a campfire on purpose, before it is done (E at it while it cooks for us). A Cook event
+            // (Cancelled) says it came off; the raw piece was never out of our bag, so nothing else changes.
+            void sendCookCancel();
+            // Eats one of a cooked food we carry (Net::EatMessage); answered with Inventory and Vitals events, or Rejected.
+            void sendEat(Tomulo::Terrain::ItemKind kind);
             // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.
             void sendFish(uint8_t action, const glm::vec3& point);
             // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.
@@ -159,6 +175,10 @@ namespace Tomulo {
             int ownBoat() const;
             // Whether we sit in someone else's boat as its passenger.
             bool ownPassenger() const;
+            // What we ride in the newest snapshot (World::packMount), 0 on foot.
+            uint8_t ownMount() const;
+            // Gets on a living horse or unicorn (Net::SeatMessage::MountBit); sendSeat(0) gets off again.
+            void sendMount(uint32_t animal);
             const Tomulo::Transform& ownServerTransform() const;
             // Land parcels (see Net/parcelprotocol.hpp): link our wallet, start buying a size, claim a signed (not yet sent)
             // payment, activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
@@ -228,6 +248,7 @@ namespace Tomulo {
             uint8_t ownPoseState = 0;
             int ownBoatState = -1;
             bool ownPassengerState = false;
+            uint8_t ownMountState = 0;
             Tomulo::Transform ownTransform;
             struct DelayedPacket {
                 double due = 0.0;

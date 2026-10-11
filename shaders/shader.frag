@@ -42,7 +42,7 @@ const float fogEnd = 165.0;
 // How much light reaches this point: 1 in the light, 0 in a shadow. 3 x 3 compared lookups, each already
 // filtered by the hardware, make a soft edge. Outside the map and near its edge it fades to the value outside
 // (1 in the open, 0 under a roof: far parts of a dungeon are out of the map, and they are dark).
-float shadowAmount(vec4 clip, float outside) {
+float shadowAmount(vec4 clip, float outside, float texel) {
     vec3 p = clip.xyz / clip.w;
     if (p.z >= 1.0 || p.z <= 0.0) {
         return outside;
@@ -52,7 +52,6 @@ float shadowAmount(vec4 clip, float outside) {
         return outside;
     }
     vec2 uv = p.xy * 0.5 + 0.5;
-    float texel = 1.0 / 2048.0;
     float lit = 0.0;
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
@@ -374,8 +373,10 @@ void main() {
         diffuse *= smoothstep(0.0, 0.1, lightDirection.y);
         float roofed = ubo.sun.w;
         // (Not for what is held up to the eyes: the HUD's icons, which would flicker in the shadow map.)
-        if (diffuse > 0.0 && fragDistance > 0.5) {
-            diffuse *= shadowAmount(fragShadow, 1.0 - roofed);
+        // The options menu's shadow setting: y is 1 when shadows are on, z the map's texel size (1 / its
+        // resolution), both packed into the otherwise unused end of pointCount (see Renderer::drawFrame).
+        if (ubo.pointCount.y > 0.5 && diffuse > 0.0 && fragDistance > 0.5) {
+            diffuse *= shadowAmount(fragShadow, 1.0 - roofed, ubo.pointCount.z);
         }
         // Under a roof the sky gives no ambient light either: caves are dark.
         ambient *= mix(1.0, 0.12, roofed) * (1.0 - 0.2 * ubo.water.z);
@@ -389,6 +390,19 @@ void main() {
         if (flame > 0.5) {
             float flick = 0.84 + 0.16 * sin(ubo.water.x * 13.0 + fragWorld.y * 9.0);
             emission = vec3(1.15, 0.52, 0.10) * flick * (fragOverlay > 0.5 ? 0.22 : 1.0);
+        }
+        // Lava (ground with u below 0, see Terrain::buildChunkMesh): plates of dark crust drifting slowly over a melt that
+        // glows by itself, brightest in the cracks between them. It blends out over the edge of a pool.
+        float lava = fragTexCoord.y > 2048.0 ? clamp(-fragTexCoord.x, 0.0, 1.0) : 0.0;
+        if (lava > 0.0) {
+            float t = ubo.water.x;
+            vec2 p = fragWorld.xz + vec2(fragWorld.y * 0.7, -fragWorld.y * 0.4);
+            float churn = noise2(p * 1.1 + vec2(t * 0.06, t * 0.04)) * 0.65 + noise2(p * 2.9 - vec2(t * 0.09, -t * 0.07)) * 0.35;
+            float crust = smoothstep(0.5, 0.7, churn);
+            vec3 melt = mix(vec3(0.95, 0.18, 0.02), vec3(1.25, 0.72, 0.18), smoothstep(0.25, 0.5, churn) * (1.0 - crust));
+            float pulse = 0.88 + 0.12 * sin(t * 1.7 + churn * 9.0);
+            albedo.rgb *= mix(1.0, 0.35, crust);
+            emission += melt * (1.0 - 0.85 * crust) * pulse * 1.5 * lava;
         }
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);

@@ -28,11 +28,22 @@ namespace Tomulo {
                     return field.columnAt(vx, vz, surface, rock);
                 }
                 // The species that grows on a spot: pines high up, willows in the low wet land, otherwise a mix of birch, oak,
-                // maple and the odd cherry, with pines among them. pick is 0 to 99.
-                uint8_t speciesFor(int32_t surface, uint32_t pick, int32_t cold = 0) {
+                // maple and the odd cherry, with pines among them. pick is 0 to 99. rare (0 to 999, a roll of its own) makes
+                // the odd one a rare tree: a giant redwood among the pines (about one in 80), else a magic tree (one in 125),
+                // a yew (one in 30), or mahogany in the low land (one in 16 there).
+                uint8_t speciesFor(int32_t surface, uint32_t pick, int32_t cold, uint32_t rare) {
                     // Snowy woods in the cold north are pines.
                     if (surface > 30000 || cold > 500) {
-                        return Pine;
+                        return rare < 12 ? Redwood : Pine;
+                    }
+                    if (rare < 8) {
+                        return Magic;
+                    }
+                    if (rare < 41) {
+                        return Yew;
+                    }
+                    if (surface < 4000 && rare < 104) {
+                        return Mahogany;
                     }
                     if (surface < 4000 && pick >= 78) {
                         return Willow;
@@ -47,6 +58,11 @@ namespace Tomulo {
                         case Maple: return 3600 + spread * 16 / 10;
                         case Cherry: return 2600 + spread;
                         case Willow: return 3000 + spread * 12 / 10;
+                        case Mahogany: return 3800 + spread * 16 / 10;
+                        case Yew: return 3000 + spread * 14 / 10;
+                        case Magic: return 3600 + spread * 14 / 10;
+                        // A redwood towers over the pines around it.
+                        case Redwood: return 9000 + spread * 40 / 10;
                         default: return 5000 + spread * 26 / 10;
                     }
                 }
@@ -114,7 +130,7 @@ namespace Tomulo {
                     if (!groundOk(field, x, z, surface) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
                         return false;
                     }
-                    tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed));
+                    tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed), cellHash(px, pz, seed ^ 0x4A2Eu) % 1000u);
                     int32_t spread = static_cast<int32_t>((h2 >> 8) % 1000u);
                     int32_t trunk = trunkFor(tree.kind, spread);
                     tree.scale = scale;
@@ -169,7 +185,7 @@ namespace Tomulo {
                             return false;
                         }
                     }
-                    tree.kind = speciesFor(surface, (h >> 6) % 100u, coldness(x, z, seed));
+                    tree.kind = speciesFor(surface, (h >> 6) % 100u, coldness(x, z, seed), cellHash(ix, iz, seed ^ 0x4A2Eu) % 1000u);
                     tree.trunkMm = trunkFor(tree.kind, static_cast<int32_t>((h2 >> 20) % 1000u));
                     tree.xMm = x;
                     tree.zMm = z;
@@ -294,16 +310,51 @@ namespace Tomulo {
                 return ageSeconds < GoneSeconds ? 0 : ageSeconds < YoungSeconds ? 1 : ageSeconds < AdultSeconds ? 2 : ageSeconds < FullGrownSeconds ? 3 : 4;
             }
             int hitsFor(const Tree& tree) {
-                return std::clamp(static_cast<int>(std::lround(static_cast<float>(ChopHits) * tree.scale)), 1, ChopHits);
+                // The rare trees stand longer: half again as many hits for mahogany, up to three times for a redwood.
+                int grown = ChopHits;
+                switch (tree.kind) {
+                    case Mahogany: grown = 6; break;
+                    case Yew: grown = 8; break;
+                    case Magic: grown = 10; break;
+                    case Redwood: grown = 12; break;
+                    default: break;
+                }
+                return std::clamp(static_cast<int>(std::lround(static_cast<float>(grown) * tree.scale)), 1, grown);
+            }
+            int levelNeeded(uint8_t kind) {
+                switch (kind) {
+                    case Oak: return 15;
+                    case Willow: return 30;
+                    case Cherry: return 35;
+                    case Maple: return 45;
+                    case Mahogany: return 50;
+                    case Yew: return 60;
+                    case Magic: return 75;
+                    case Redwood: return 90;
+                    default: return 1;
+                }
+            }
+            float xpPerPiece(uint8_t kind) {
+                switch (kind) {
+                    case Oak: return 3.0f;
+                    case Willow: return 5.4f;
+                    case Cherry: return 6.8f;
+                    case Maple: return 8.0f;
+                    case Mahogany: return 10.0f;
+                    case Yew: return 14.0f;
+                    case Magic: return 20.0f;
+                    case Redwood: return 30.4f;
+                    default: return 2.0f;
+                }
             }
 
             bool raycast(const Field& field, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tree& tree, float& distance) {
                 glm::vec3 middle = origin + direction * (maxDistance * 0.5f);
                 float best = maxDistance;
                 bool found = false;
-                // A bit wider than the trunk to aim at.
-                const float half = TrunkWidth * 0.5f + 0.1f;
                 for (const Tree& candidate : around(field, middle.x, middle.z, maxDistance * 0.5f + 1.0f)) {
+                    // A bit wider than the trunk to aim at.
+                    const float half = trunkWidth(candidate.kind) * 0.5f + 0.1f;
                     const glm::vec3 low(static_cast<float>(candidate.xMm) * 0.001f - half, static_cast<float>(candidate.baseMm) * 0.001f, static_cast<float>(candidate.zMm) * 0.001f - half);
                     const glm::vec3 high(low.x + 2.0f * half, low.y + static_cast<float>(candidate.trunkMm) * 0.001f, low.z + 2.0f * half);
                     float tMin = 0.0f, tMax = best;

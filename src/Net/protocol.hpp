@@ -13,6 +13,7 @@
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 #include "Game/sculpt.hpp"
+#include "Game/skills.hpp"
 
 namespace Tomulo {
     // Messages between TomuloServer and the Tomulo client, sent over ENet.
@@ -24,13 +25,14 @@ namespace Tomulo {
     //   Hello          client -> server  reliable    version u16, name str, password str, register u8
     //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32,
     //                                                hasLook u8 (0: the player has not made a character yet)
-    //   Spawn          server -> client  reliable    id u32, look (5 x u8: skin, hair style, hair, shirt, trousers), name str, transform
+    //   Spawn          server -> client  reliable    id u32, look (6 x u8: skin, hair style, hair, shirt, trousers, body), name str, transform
     //   LookRequest    client -> server  reliable    look (the character the player made)
     //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
     //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32, push x f32, push z f32,
-    //                                                flags u8, armour u8 (Combat::packWorn), shield u8 (Combat::packShield))
+    //                                                flags u8, armour u16 (Combat::packWorn), shield u8 (Combat::packShield), mount u8 (World::packMount:
+    //                                                the animal ridden and its coat, 0 on foot), boatWood u8 (the wood of the boat rowed))
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, rotation vec3
@@ -43,9 +45,10 @@ namespace Tomulo {
     //                                                count x (voxel index u64, fill u8, material u8),
     //                                                water count u16, water count x (column u32, depth u32)
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
-    //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by a cow)
+    //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by an animal, 9 = ate, 10 = burned by lava, 11 = burned to death in lava)
     //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; per kind of wood (Terrain::WoodKinds) u32 (pieces);
-    //                                                per loot kind u32; per tool u32; crafting table u32; per crafted wood piece (Terrain::WoodPieceKinds) u32
+    //                                                per loot kind u32; per tool u32; per pickaxe tier above wood u32; per axe tier above wood u32;
+    //                                                per chisel tier u32; per bucket kind u32; crafting table u32; per crafted wood piece (Terrain::WoodPieceKinds) u32
     //   TradeRequest   client -> server  reliable    action u8 (TradeRequestMessage::Invite ...), partner u32, count u8, count x (kind u8, items u32)
     //   TradeState     server -> client  reliable    state u8 (0 none, 1 invited by partner, 2 invite sent, 3 open), event u8, partner u32, partner name str,
     //                                                you confirmed u8, partner confirmed u8, your offer and the partner's: count u8, count x (kind u8, items u32)
@@ -56,7 +59,8 @@ namespace Tomulo {
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
     //   ChatRequest    client -> server  reliable    text str (what the player says)
     //   Chat           server -> client  reliable    id u32 (the speaker), name str, text str; sent only to the players within ChatRange of the speaker
-    //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow, Duck, Frog), position vec3, yaw f32, state u8 (ChickenState::Walking ...)); the animals near the player, all of them each time
+    //   Chickens       server -> client  unreliable  count u8, count x (id u32, species u8 (Species::Chicken, Cow, Duck, Frog, Krikkenkakkelkookel, Sheep, Wolf, Horse, Unicorn, Pig, Crocodile, Dolphin, Shark, Whale, Octopus, Crow, Eagle), position vec3, yaw f32, state u8 (ChickenState::Walking ...,
+    //                                                BossState for the boss), health u8 (0 to 255 of its full health)); the animals near the player, all of them each time
     //   LootRequest    client -> server  reliable    target u32 (id of a dead chicken): take what it dropped
     //   CraftRequest   client -> server  reliable    9 x u8: the item kind in each cell of the 3 x 3 crafting grid (0 empty), row by row; the server makes what the
     //                                                arrangement is a recipe of from the bag (Crafting::craft), at a crafting table within reach
@@ -101,8 +105,21 @@ namespace Tomulo {
     //                                                reeled in empty (kind: why). From a client also: landed the hooked fish
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
     //                                                With SeatMessage::RowerBit: object is a player rowing a boat, get in as its passenger.
+    //                                                With SeatMessage::MountBit too: object is a living horse, unicorn, cow or pig (its id with
+    //                                                MountBit set), get on and ride it (World::ride; 0 gets off again).
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
+    //   Cook           both ways         reliable    state u8 (CookMessage::Start ...), fire u32 (object id), cook u32 (player id, ignored
+    //                                                from a client), kind u16 (the raw item kind), seconds f32. From a client, Start: put one
+    //                                                of that raw piece on the campfire (within reach); Stop: take our own piece off this fire
+    //                                                on purpose (E at it; fire, kind and seconds ignored). From the server, to everyone: it is
+    //                                                on the fire and cooked in seconds; done (the cook's bag has the cooked piece, see
+    //                                                Inventory); or taken off uncooked (the cook walked away, asked to stop, or the fire or the
+    //                                                piece is gone)
+    //   Eat            client -> server  reliable    kind u16 (item kind): eat one of that cooked food from the bag; answered with an
+    //                                                Inventory event and Vitals (event 9, the health it gave back), or Rejected
+    //   Experience     server -> client  reliable    skill u8 (Skills::Skill), xp u32: that skill's total xp, sent for every skill right
+    //                                                after Welcome and again whenever one changes (Game/skills.hpp)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
     //                  land parcels bought with HTN, see Net/parcelprotocol.hpp
@@ -121,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 65;
+        constexpr uint16_t ProtocolVersion = 82;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -203,7 +220,10 @@ namespace Tomulo {
             Skill = 59,
             Equip = 60,
             ShootRequest = 61,
-            Arrow = 62
+            Arrow = 62,
+            Cook = 63,
+            Eat = 64,
+            Experience = 65
         };
 
         // Sent as ENet disconnect data.
@@ -218,7 +238,10 @@ namespace Tomulo {
             ReasonBadPassword = 5,
             ReasonBadAccount = 6,
             ReasonLocked = 7,
-            ReasonAlreadyOnline = 8
+            ReasonAlreadyOnline = 8,
+            // An admin sent the player away (/kick), or the name is banned (/ban).
+            ReasonKicked = 9,
+            ReasonBanned = 10
         };
         const char* disconnectReasonText(uint32_t reason);
 
@@ -258,10 +281,8 @@ namespace Tomulo {
             static constexpr uint8_t Seated = 1 << 1;
             static constexpr uint8_t Lying = 1 << 2;
             // Rowing a boat (Seated too): the client draws the boat under the body and predicts with World::rowBoat. The
-            // boat's wood (Terrain's kinds of wood) is in the bits from BoatWoodShift.
+            // boat's wood is boatWood (bits 4 to 6 held it when there were no more than 8 kinds of wood; they are unused).
             static constexpr uint8_t Boat = 1 << 3;
-            static constexpr int BoatWoodShift = 4;
-            static constexpr uint8_t BoatWoodMask = 0x70;
             // A passenger in someone's boat (Seated too; the rower's snapshot carries the boat).
             static constexpr uint8_t Passenger = 1 << 7;
             uint32_t id = 0;
@@ -276,9 +297,13 @@ namespace Tomulo {
             // Players: Crouched and further movement flags (shared simulation).
             uint8_t flags = 0;
             // Players: the armour worn (Combat::packWorn), drawn on the body.
-            uint8_t armour = 0;
+            uint16_t armour = 0;
             // Players: the shield worn (Combat::packShield: its kind + 1, and ShieldRaised while it blocks).
             uint8_t shield = 0;
+            // Players: the horse or unicorn ridden and its coat (World::packMount), 0 on foot.
+            uint8_t mount = 0;
+            // Players rowing (Boat): the boat's kind of wood (Terrain::woodName).
+            uint8_t boatWood = 0;
         };
         struct SnapshotMessage {
             uint32_t tick = 0;
@@ -380,6 +405,7 @@ namespace Tomulo {
         };
         // Players trade only when this close (meters).
         constexpr float TradeRange = 10.0f;
+        // The materials (lava too), the woods and the first tools.
         constexpr size_t MaxTradeKinds = static_cast<size_t>(Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds + Tomulo::Terrain::ToolKinds);
         // Entries in an offer: every kind, and every sculpture (each one its own kind).
         constexpr size_t MaxTradeOffers = MaxTradeKinds + static_cast<size_t>(Tomulo::Terrain::StatueSlots);
@@ -428,9 +454,15 @@ namespace Tomulo {
             // Swords (Game/combat.hpp): FirstSword + their metal.
             CopperSword = 4,
             IronSword = 5,
-            GoldSword = 6
+            GoldSword = 6,
+            BronzeSword = 7,
+            SteelSword = 8,
+            SilverSword = 9,
+            MithrilSword = 10,
+            AdamantSword = 11,
+            RuneSword = 12
         };
-        constexpr uint8_t WeaponCount = 7;
+        constexpr uint8_t WeaponCount = 13;
         constexpr uint8_t FirstSword = 4;
         inline float weaponDamage(uint8_t weapon) {
             switch (static_cast<Weapon>(weapon)) {
@@ -441,6 +473,12 @@ namespace Tomulo {
                 case Weapon::CopperSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Copper);
                 case Weapon::IronSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Iron);
                 case Weapon::GoldSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Gold);
+                case Weapon::BronzeSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Bronze);
+                case Weapon::SteelSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Steel);
+                case Weapon::SilverSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Silver);
+                case Weapon::MithrilSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Mithril);
+                case Weapon::AdamantSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Adamant);
+                case Weapon::RuneSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Rune);
             }
             return 0.0f;
         }
@@ -449,6 +487,8 @@ namespace Tomulo {
             uint8_t skill = 0;
             uint8_t weapon = 0;
             float yaw = 0.0f;
+            // The melee combat style (Combat::Style) the player has chosen: what the hit trains.
+            uint8_t style = 0;
         };
         // Puts on a piece of armour from the bag (kind, into its own slot), or takes the one on a slot off (kind 0).
         struct EquipMessage {
@@ -481,6 +521,8 @@ namespace Tomulo {
         struct AttackRequestMessage {
             uint32_t target = 0;
             uint8_t weapon = 0;
+            // The melee combat style (Combat::Style) the player has chosen: what the hit trains.
+            uint8_t style = 0;
         };
         // Chickens are the server's and have ids of their own, from ChickenIdBase up (players' ids are small).
         constexpr uint32_t ChickenIdBase = 0x80000000u;
@@ -493,20 +535,127 @@ namespace Tomulo {
         constexpr float CowHealth = 1.2f;
         constexpr float DuckHealth = 0.3f;
         constexpr float FrogHealth = 0.1f;
-        // What a cow's ram takes of the player's health (0 to 1).
+        constexpr float SheepHealth = 0.5f;
+        constexpr float WolfHealth = 0.8f;
+        constexpr float HorseHealth = 1.4f;
+        constexpr float UnicornHealth = 2.0f;
+        constexpr float PigHealth = 0.6f;
+        constexpr float CrocodileHealth = 1.5f;
+        constexpr float DolphinHealth = 1.0f;
+        constexpr float SharkHealth = 1.8f;
+        constexpr float WhaleHealth = 6.0f;
+        constexpr float OctopusHealth = 0.8f;
+        // A crow is small: one good arrow (or a blow, when it is down on the ground) kills it.
+        constexpr float CrowHealth = 0.15f;
+        // An eagle takes about two good arrows.
+        constexpr float EagleHealth = 0.6f;
+        // What a cow's ram, and a wolf's bite, takes of the player's health (0 to 1).
         constexpr float CowRamDamage = 0.2f;
+        constexpr float WolfBiteDamage = 0.12f;
+        // A crocodile's bite is worse.
+        constexpr float CrocodileBiteDamage = 0.25f;
+        // A shark's bite, a whale's tail slap (it knocks a player back, but seldom) and an octopus's grip (it pulls a player in).
+        constexpr float SharkBiteDamage = 0.3f;
+        constexpr float WhaleSlapDamage = 0.15f;
+        constexpr float OctopusGripDamage = 0.12f;
+        // The first boss (Game/boss.cpp): far more health than any animal.
+        constexpr float KrikkenHealth = 40.0f;
         namespace Species {
             constexpr uint8_t Chicken = 0;
             constexpr uint8_t Cow = 1;
             // A duck swims on lakes, ponds and rivers; a frog sits and hops at the shore.
             constexpr uint8_t Duck = 2;
             constexpr uint8_t Frog = 3;
+            // The boss in the deepest room of a dungeon: antlers, a dragon's body, pig's hooves, a pony's tail, camel's
+            // humps, eagle's wings, octopus tentacles round its neck and a snake's eyes.
+            constexpr uint8_t Krikkenkakkelkookel = 4;
+            // Animals that do not come everywhere and always (Game/chickens.hpp's habitats): they live in their own
+            // hotspots of the world, by day or by night. A sheep runs from a blow; a wolf (mostly out at night) fights back
+            // like a cow, and bites; a horse and the very rare unicorn gallop away, and a player can ride them (World::ride).
+            constexpr uint8_t Sheep = 5;
+            constexpr uint8_t Wolf = 6;
+            constexpr uint8_t Horse = 7;
+            constexpr uint8_t Unicorn = 8;
+            // A pig roots about near the players like a chicken or a cow (no hotspots), runs squealing from a blow, and can
+            // be ridden (as a cow can too).
+            constexpr uint8_t Pig = 9;
+            // A crocodile lives at the water's edge: it lies on the shore, wades the shallows and swims, and it goes for
+            // any player that comes close, by day and by night (and for whoever hits it).
+            constexpr uint8_t Crocodile = 10;
+            // Life in deep water (Game/chickens.hpp's sea animals): dolphins swim in pods near the surface and flee from a
+            // blow, leaping; a shark cruises with its fin out of the water, a whale (rare, only in big deep water) slaps
+            // with its tail, and an octopus lurks on the bottom: those three go for players that come near the water.
+            constexpr uint8_t Dolphin = 11;
+            constexpr uint8_t Shark = 12;
+            constexpr uint8_t Whale = 13;
+            constexpr uint8_t Octopus = 14;
+            // Crows fly in flocks: they wheel high over the land, come down to peck in the open now and then, and take
+            // to the air again when a player comes near. An arrow can bring one down out of the sky; a blade reaches one
+            // only while it is down on the ground.
+            constexpr uint8_t Crow = 15;
+            // An eagle is the big bird: alone or in twos it soars high in wide slow circles, hardly beating its wings, and
+            // comes down seldom (and is warier of people than a crow).
+            constexpr uint8_t Eagle = 16;
+            constexpr uint8_t Count = 17;
+        }
+        inline float maxHealth(uint8_t species) {
+            switch (species) {
+                case Species::Cow: return CowHealth;
+                case Species::Duck: return DuckHealth;
+                case Species::Frog: return FrogHealth;
+                case Species::Krikkenkakkelkookel: return KrikkenHealth;
+                case Species::Sheep: return SheepHealth;
+                case Species::Wolf: return WolfHealth;
+                case Species::Horse: return HorseHealth;
+                case Species::Unicorn: return UnicornHealth;
+                case Species::Pig: return PigHealth;
+                case Species::Crocodile: return CrocodileHealth;
+                case Species::Dolphin: return DolphinHealth;
+                case Species::Shark: return SharkHealth;
+                case Species::Whale: return WhaleHealth;
+                case Species::Octopus: return OctopusHealth;
+                case Species::Crow: return CrowHealth;
+                case Species::Eagle: return EagleHealth;
+                default: return ChickenHealth;
+            }
         }
         namespace ChickenState {
             constexpr uint8_t Walking = 0;
-            // A chicken running away, or a cow charging.
+            // A chicken, a sheep, a pig or a horse running away, or a cow, a wolf or a crocodile charging.
             constexpr uint8_t Running = 1;
             constexpr uint8_t Dead = 2;
+            // A bird in the air (Chickens::flying): no blade reaches it there.
+            constexpr uint8_t Flying = 3;
+        }
+        // What the boss is doing (its ChickenEntry::state; Walking and Dead as for the animals). Each attack has a wind-up
+        // the players can see coming, then the strike.
+        namespace BossState {
+            constexpr uint8_t Walking = ChickenState::Walking;
+            constexpr uint8_t Dead = ChickenState::Dead;
+            // Curled up asleep in its lair until someone comes in; then it rears and roars (and again when enraged).
+            constexpr uint8_t Asleep = 3;
+            constexpr uint8_t Roar = 4;
+            // Antlers: paws the floor with a hoof, head down, then charges in a straight line. Into a wall or a pillar: dazed.
+            constexpr uint8_t Scrape = 5;
+            constexpr uint8_t Charge = 6;
+            constexpr uint8_t Dazed = 7;
+            // Pig's hooves: rears up on its hind legs, then stamps a quake through the floor (jump to get over it).
+            constexpr uint8_t Rear = 8;
+            constexpr uint8_t Stomp = 9;
+            // Octopus tentacles: they spread round its neck, then lash everyone close all around.
+            constexpr uint8_t Coil = 10;
+            constexpr uint8_t Lash = 11;
+            // Eagle's wings: raised high, then one great beat that blows everyone in front away.
+            constexpr uint8_t Spread = 12;
+            constexpr uint8_t Gust = 13;
+            // Snake's eyes: a stare that hurts whoever looks into them (look away).
+            constexpr uint8_t Gaze = 14;
+            // Enraged: crouches, flies up on its wings and crashes down where its prey stood.
+            constexpr uint8_t Crouch = 15;
+            constexpr uint8_t Leap = 16;
+            // Pony's tail: a swish at whoever is behind it.
+            constexpr uint8_t Swish = 17;
+            constexpr uint8_t Last = 17;
         }
         struct ChickenEntry {
             uint32_t id = 0;
@@ -515,6 +664,8 @@ namespace Tomulo {
             // Degrees, the way the chicken faces (as Transform's yaw).
             float yaw = 0.0f;
             uint8_t state = ChickenState::Walking;
+            // How much of its full health is left: 0 to 255.
+            uint8_t health = 255;
         };
         struct ChickensMessage {
             std::vector<ChickenEntry> chickens;
@@ -647,9 +798,36 @@ namespace Tomulo {
             Tomulo::Terrain::ItemKind kind = 0;
             uint32_t items = 0;
         };
+        struct CookMessage {
+            static constexpr uint8_t Start = 0;
+            static constexpr uint8_t Cooking = 1;
+            static constexpr uint8_t Done = 2;
+            static constexpr uint8_t Cancelled = 3;
+            // Client -> server only: take our own piece off the fire on purpose.
+            static constexpr uint8_t Stop = 4;
+            uint8_t state = Start;
+            // The campfire (placed object id), the player cooking, and the raw piece on the fire (Terrain::lootItem).
+            uint32_t fire = 0;
+            uint32_t cook = 0;
+            Tomulo::Terrain::ItemKind kind = 0;
+            // Cooking: how long until it is done.
+            float seconds = 0.0f;
+        };
+        struct EatMessage {
+            Tomulo::Terrain::ItemKind kind = 0;
+        };
+        // One skill's total xp (Game/skills.hpp): sent for every skill right after Welcome, and again whenever one
+        // changes. The client works the level out of the xp itself (Skills::levelForXp); the server never sends it.
+        struct ExperienceMessage {
+            uint8_t skill = 0;
+            uint32_t xp = 0;
+        };
         struct SeatMessage {
             // With this bit, object is a player rowing a boat: get in as its passenger.
             static constexpr uint32_t RowerBit = 1u << 31;
+            // With RowerBit and this bit, object is an animal to get on (its id | MountBit: Chickens::rideable). Animal ids are
+            // ChickenIdBase (RowerBit) plus less than 2^30, players' ids are small: neither has this bit.
+            static constexpr uint32_t MountBit = 1u << 30;
             // The placed object (a bench, a stool or a bed), 0 to get up.
             uint32_t object = 0;
         };
@@ -754,6 +932,9 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const DoorMessage& message);
         std::vector<uint8_t> encode(const SeatMessage& message);
         std::vector<uint8_t> encode(const DestroyMessage& message);
+        std::vector<uint8_t> encode(const CookMessage& message);
+        std::vector<uint8_t> encode(const EatMessage& message);
+        std::vector<uint8_t> encode(const ExperienceMessage& message);
         std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const NoticeRequestMessage& message);
         std::vector<uint8_t> encode(const NoticesMessage& message);
@@ -810,6 +991,9 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, DoorMessage& message);
         bool decode(const uint8_t* data, size_t size, SeatMessage& message);
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message);
+        bool decode(const uint8_t* data, size_t size, CookMessage& message);
+        bool decode(const uint8_t* data, size_t size, EatMessage& message);
+        bool decode(const uint8_t* data, size_t size, ExperienceMessage& message);
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);

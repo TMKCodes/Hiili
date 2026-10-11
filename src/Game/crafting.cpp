@@ -16,9 +16,10 @@ namespace Tomulo {
             const Tomulo::Terrain::ItemKind Feather = Tomulo::Terrain::lootItem(1);
             const Tomulo::Terrain::ItemKind Leather = Tomulo::Terrain::lootItem(3);
             const Tomulo::Terrain::ItemKind FishingRod = Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot);
+            const Tomulo::Terrain::ItemKind Campfire = Tomulo::Terrain::lootItem(Tomulo::Terrain::CampfireLoot);
 
             bool isWood(Tomulo::Terrain::ItemKind kind) {
-                return kind >= Tomulo::Terrain::MaterialCount && kind < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds;
+                return Tomulo::Terrain::isWoodItem(kind);
             }
             bool isLoot(Tomulo::Terrain::ItemKind kind) {
                 return Tomulo::Terrain::isLoot(kind);
@@ -26,7 +27,15 @@ namespace Tomulo {
 
             // Takes items of a kind out (the caller has checked that they are there).
             void take(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind kind, uint32_t items) {
-                if (Tomulo::Terrain::isTool(kind)) {
+                if (Tomulo::Terrain::isChisel(kind)) {
+                    inventory.chisels[static_cast<size_t>(Tomulo::Terrain::chiselTierOf(kind))] -= items;
+                } else if (Tomulo::Terrain::isTieredPickaxe(kind)) {
+                    inventory.pickaxeTiers[static_cast<size_t>(kind - Tomulo::Terrain::PickaxeTierBase)] -= items;
+                } else if (Tomulo::Terrain::isTieredAxe(kind)) {
+                    inventory.axeTiers[static_cast<size_t>(kind - Tomulo::Terrain::AxeTierBase)] -= items;
+                } else if (Tomulo::Terrain::isBucket(kind)) {
+                    inventory.buckets[static_cast<size_t>(kind - Tomulo::Terrain::BucketItemBase)] -= items;
+                } else if (Tomulo::Terrain::isTool(kind)) {
                     inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))] -= items;
                 } else if (kind == Tomulo::Terrain::TableItem) {
                     inventory.table = 0;
@@ -34,16 +43,25 @@ namespace Tomulo {
                     inventory.built[static_cast<size_t>(Tomulo::Terrain::pieceSlot(kind))] -= items;
                 } else if (isLoot(kind)) {
                     inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))] -= items;
-                } else if (kind >= Tomulo::Terrain::MaterialCount) {
-                    inventory.woods[static_cast<size_t>(kind - Tomulo::Terrain::MaterialCount)] -= items;
-                } else {
+                } else if (isWood(kind)) {
+                    inventory.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(kind))] -= items;
+                } else if (Tomulo::Terrain::isMaterialItem(kind)) {
                     // A part used item counts as one, so the last of it goes too (as in a trade).
-                    uint32_t& units = inventory.units[kind];
-                    units -= std::min(units, items * Tomulo::Terrain::itemUnits(kind));
+                    const uint8_t material = Tomulo::Terrain::itemMaterial(kind);
+                    uint32_t& units = inventory.units[material];
+                    units -= std::min(units, items * Tomulo::Terrain::itemUnits(material));
                 }
             }
             void give(Tomulo::Terrain::Inventory& inventory, const Stack& stack) {
-                if (Tomulo::Terrain::isTool(stack.kind)) {
+                if (Tomulo::Terrain::isChisel(stack.kind)) {
+                    inventory.chisels[static_cast<size_t>(Tomulo::Terrain::chiselTierOf(stack.kind))] += stack.items;
+                } else if (Tomulo::Terrain::isTieredPickaxe(stack.kind)) {
+                    inventory.pickaxeTiers[static_cast<size_t>(stack.kind - Tomulo::Terrain::PickaxeTierBase)] += stack.items;
+                } else if (Tomulo::Terrain::isTieredAxe(stack.kind)) {
+                    inventory.axeTiers[static_cast<size_t>(stack.kind - Tomulo::Terrain::AxeTierBase)] += stack.items;
+                } else if (Tomulo::Terrain::isBucket(stack.kind)) {
+                    inventory.buckets[static_cast<size_t>(stack.kind - Tomulo::Terrain::BucketItemBase)] += stack.items;
+                } else if (Tomulo::Terrain::isTool(stack.kind)) {
                     inventory.tools[static_cast<size_t>(stack.kind - Tomulo::Terrain::toolItem(0))] += stack.items;
                 } else if (stack.kind == Tomulo::Terrain::TableItem) {
                     inventory.table = 1;
@@ -51,16 +69,17 @@ namespace Tomulo {
                     inventory.built[static_cast<size_t>(Tomulo::Terrain::pieceSlot(stack.kind))] += stack.items;
                 } else if (isLoot(stack.kind)) {
                     inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(stack.kind))] += stack.items;
-                } else if (stack.kind >= Tomulo::Terrain::MaterialCount) {
-                    inventory.woods[static_cast<size_t>(stack.kind - Tomulo::Terrain::MaterialCount)] += stack.items;
-                } else {
-                    inventory.units[stack.kind] += stack.items * Tomulo::Terrain::itemUnits(stack.kind);
+                } else if (isWood(stack.kind)) {
+                    inventory.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(stack.kind))] += stack.items;
+                } else if (Tomulo::Terrain::isMaterialItem(stack.kind)) {
+                    const uint8_t material = Tomulo::Terrain::itemMaterial(stack.kind);
+                    inventory.units[material] += stack.items * Tomulo::Terrain::itemUnits(material);
                 }
             }
             // What the bag can still take of the product, in items.
             uint32_t roomFor(const Tomulo::Terrain::Inventory& inventory, const Stack& stack) {
                 const uint32_t room = inventory.roomFor(stack.kind);
-                return stack.kind < Tomulo::Terrain::MaterialCount ? room / Tomulo::Terrain::itemUnits(stack.kind) : room;
+                return Tomulo::Terrain::isMaterialItem(stack.kind) ? room / Tomulo::Terrain::itemUnits(Tomulo::Terrain::itemMaterial(stack.kind)) : room;
             }
 
             // What a symbol of a recipe asks for, 0 for an empty cell.
@@ -135,6 +154,9 @@ namespace Tomulo {
             using Tomulo::Terrain::GoldOre;
             using Tomulo::Terrain::IronOre;
             using Tomulo::Terrain::Sand;
+            using Tomulo::Terrain::materialItem;
+            using Tomulo::Terrain::lootItem;
+            using Tomulo::Terrain::FirstBarLoot;
             // Coal is the fuel of everything that is fired or smelted.
             static const std::vector<Recipe> all = {
                 {"brick", "Brick", {"CC", "CK"}, {{'C', Clay}, {'K', Coal}}, {Brick, 2}},
@@ -142,6 +164,14 @@ namespace Tomulo {
                 {"iron_ingot", "Iron ingot", {"OOO", " K "}, {{'O', IronOre}, {'K', Coal}}, {IronIngot, 1}},
                 {"copper_ingot", "Copper ingot", {"OOO", " K "}, {{'O', CopperOre}, {'K', Coal}}, {CopperIngot, 1}},
                 {"gold_ingot", "Gold ingot", {"OOO", " K "}, {{'O', GoldOre}, {'K', Coal}}, {GoldIngot, 1}},
+                // The metals of Old School RuneScape: bronze is copper and tin, steel iron and coal; the rest are their ore and
+                // more and more coal.
+                {"bronze_bar", "Bronze bar", {"CT", " K"}, {{'C', CopperOre}, {'T', materialItem(Tomulo::Terrain::TinOre)}, {'K', Coal}}, {lootItem(FirstBarLoot), 1}},
+                {"steel_bar", "Steel bar", {"IK", " K"}, {{'I', IronOre}, {'K', Coal}}, {lootItem(FirstBarLoot + 1), 1}},
+                {"silver_bar", "Silver bar", {"OOO", " K "}, {{'O', materialItem(Tomulo::Terrain::SilverOre)}, {'K', Coal}}, {lootItem(FirstBarLoot + 2), 1}},
+                {"mithril_bar", "Mithril bar", {"OOO", "KKK"}, {{'O', materialItem(Tomulo::Terrain::MithrilOre)}, {'K', Coal}}, {lootItem(FirstBarLoot + 3), 1}},
+                {"adamant_bar", "Adamant bar", {"OOO", "KKK", "KKK"}, {{'O', materialItem(Tomulo::Terrain::AdamantiteOre)}, {'K', Coal}}, {lootItem(FirstBarLoot + 4), 1}},
+                {"rune_bar", "Rune bar", {"OOO", "KKK", "KKK"}, {{'O', materialItem(Tomulo::Terrain::RuniteOre)}, {'K', Coal}}, {lootItem(FirstBarLoot + 5), 1}},
                 {"torch", "Torch", {"K", "W"}, {{'K', Coal}, {'W', AnyWood}}, {Torch, 4}},
                 // Each shape is one species. Oak planks are not pine planks, and a mix of the two makes nothing.
                 // Splitting timber yields more boards and beams than it costs. The other shapes spend the wood.
@@ -187,6 +217,37 @@ namespace Tomulo {
                 {"gold_chestplate", "Gold chestplate", {"M M", "MMM", "MMM"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Chestplate), 1}},
                 {"gold_leggings", "Gold leggings", {"MMM", "M M", "M M"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Leggings), 1}},
                 {"gold_boots", "Gold boots", {"M M", "M M"}, {{'M', GoldIngot}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Gold, Tomulo::Combat::Boots), 1}},
+                // The bars of the Old School RuneScape metals make swords and armour the same way.
+                {"bronze_sword", "Bronze sword", {"M", "M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Bronze), 1}},
+                {"bronze_helmet", "Bronze helmet", {"MMM", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Bronze, Tomulo::Combat::Helmet), 1}},
+                {"bronze_chestplate", "Bronze chestplate", {"M M", "MMM", "MMM"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Bronze, Tomulo::Combat::Chestplate), 1}},
+                {"bronze_leggings", "Bronze leggings", {"MMM", "M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Bronze, Tomulo::Combat::Leggings), 1}},
+                {"bronze_boots", "Bronze boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Bronze, Tomulo::Combat::Boots), 1}},
+                {"steel_sword", "Steel sword", {"M", "M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Steel), 1}},
+                {"steel_helmet", "Steel helmet", {"MMM", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Steel, Tomulo::Combat::Helmet), 1}},
+                {"steel_chestplate", "Steel chestplate", {"M M", "MMM", "MMM"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Steel, Tomulo::Combat::Chestplate), 1}},
+                {"steel_leggings", "Steel leggings", {"MMM", "M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Steel, Tomulo::Combat::Leggings), 1}},
+                {"steel_boots", "Steel boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Steel, Tomulo::Combat::Boots), 1}},
+                {"silver_sword", "Silver sword", {"M", "M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2)}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Silver), 1}},
+                {"silver_helmet", "Silver helmet", {"MMM", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Silver, Tomulo::Combat::Helmet), 1}},
+                {"silver_chestplate", "Silver chestplate", {"M M", "MMM", "MMM"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Silver, Tomulo::Combat::Chestplate), 1}},
+                {"silver_leggings", "Silver leggings", {"MMM", "M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Silver, Tomulo::Combat::Leggings), 1}},
+                {"silver_boots", "Silver boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Silver, Tomulo::Combat::Boots), 1}},
+                {"mithril_sword", "Mithril sword", {"M", "M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Mithril), 1}},
+                {"mithril_helmet", "Mithril helmet", {"MMM", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Mithril, Tomulo::Combat::Helmet), 1}},
+                {"mithril_chestplate", "Mithril chestplate", {"M M", "MMM", "MMM"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Mithril, Tomulo::Combat::Chestplate), 1}},
+                {"mithril_leggings", "Mithril leggings", {"MMM", "M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Mithril, Tomulo::Combat::Leggings), 1}},
+                {"mithril_boots", "Mithril boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Mithril, Tomulo::Combat::Boots), 1}},
+                {"adamant_sword", "Adamant sword", {"M", "M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Adamant), 1}},
+                {"adamant_helmet", "Adamant helmet", {"MMM", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Adamant, Tomulo::Combat::Helmet), 1}},
+                {"adamant_chestplate", "Adamant chestplate", {"M M", "MMM", "MMM"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Adamant, Tomulo::Combat::Chestplate), 1}},
+                {"adamant_leggings", "Adamant leggings", {"MMM", "M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Adamant, Tomulo::Combat::Leggings), 1}},
+                {"adamant_boots", "Adamant boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Adamant, Tomulo::Combat::Boots), 1}},
+                {"rune_sword", "Rune sword", {"M", "M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}, {'W', AnyWood}}, {Tomulo::Combat::swordItem(Tomulo::Combat::Rune), 1}},
+                {"rune_helmet", "Rune helmet", {"MMM", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Rune, Tomulo::Combat::Helmet), 1}},
+                {"rune_chestplate", "Rune chestplate", {"M M", "MMM", "MMM"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Rune, Tomulo::Combat::Chestplate), 1}},
+                {"rune_leggings", "Rune leggings", {"MMM", "M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Rune, Tomulo::Combat::Leggings), 1}},
+                {"rune_boots", "Rune boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Rune, Tomulo::Combat::Boots), 1}},
                 // A bow: a bent stave of wood strung with a strip of leather. Arrows: a stone tip on a shaft, a feather at the
                 // end; four at once.
                 {"bow", "Bow", {" WL", "W L", " WL"}, {{'W', AnyWood}, {'L', Leather}}, {Tomulo::Combat::bowItem(), 1}},
@@ -200,8 +261,125 @@ namespace Tomulo {
                 {"boat", "Boat", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBoat},
                 {"fishing_rod", "Fishing rod", {"  W", " WF", "W  "}, {{'W', AnyWood}, {'F', Feather}}, {FishingRod, 1}},
                 {"lantern", "Lantern", {" I ", "GTG", " W "}, {{'I', IronIngot}, {'G', Glass}, {'T', Torch}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceLantern},
+                // A campfire: logs stacked on a ring of stones, any wood. Raw meat and fish cook on it (Game/cooking.hpp).
+                {"campfire", "Campfire", {" W ", "WWW", "SSS"}, {{'W', AnyWood}, {'S', Tomulo::Terrain::Rock}}, {Campfire, 1}},
+                // A crafting table: six boards. The very first one does not need a table nearby (Server::handleCraft
+                // lets only this one recipe through from anywhere); every other recipe needs one.
+                {"crafting_table", "Crafting table", {"WWW", "WWW"}, {{'W', AnyWood}}, {Tomulo::Terrain::TableItem, 1}},
+                // Buckets: three ingots pinched into a pail. Copper for a plain one (water), iron for one that takes lava
+                // too (Terrain::toolWorks).
+                {"bucket", "Bucket", {"M M", " M "}, {{'M', CopperIngot}}, {Tomulo::Terrain::bucketItem(false), 1}},
+                {"iron_bucket", "Iron bucket", {"M M", " M "}, {{'M', IronIngot}}, {Tomulo::Terrain::bucketItem(true), 1}},
+                // Pickaxes: a head across the top of a wooden handle. The wood one needs no table and is also the
+                // player's starting pickaxe, remade the same way if it's lost; stone is dug straight from the rock, the
+                // others need the matching ingot. A stone (or better) pickaxe mines copper and iron ore, an iron (or
+                // gold) one mines gold ore (Terrain::toolWorks).
+                {"pickaxe", "Pickaxe", {"WWW", " W ", " W "}, {{'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierWood), 1}},
+                {"stone_pickaxe", "Stone pickaxe", {"MMM", " W ", " W "}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierStone), 1}},
+                {"copper_pickaxe", "Copper pickaxe", {"MMM", " W ", " W "}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierCopper), 1}},
+                {"iron_pickaxe", "Iron pickaxe", {"MMM", " W ", " W "}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierIron), 1}},
+                {"gold_pickaxe", "Gold pickaxe", {"MMM", " W ", " W "}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierGold), 1}},
+                // Axes: a narrower head beside the handle, the same tiers as the pickaxe.
+                {"axe", "Axe", {"WW ", " W ", " W "}, {{'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierWood), 1}},
+                {"stone_axe", "Stone axe", {"MM ", " W ", " W "}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierStone), 1}},
+                {"copper_axe", "Copper axe", {"MM ", " W ", " W "}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierCopper), 1}},
+                {"iron_axe", "Iron axe", {"MM ", " W ", " W "}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierIron), 1}},
+                {"gold_axe", "Gold axe", {"MM ", " W ", " W "}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierGold), 1}},
+                // Chisels: a small head on a short handle, the same tiers again (Game/sculpt.hpp).
+                {"chisel", "Chisel", {"WW"}, {{'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierWood), 1}},
+                {"stone_chisel", "Stone chisel", {"M", "W"}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierStone), 1}},
+                {"copper_chisel", "Copper chisel", {"M", "W"}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierCopper), 1}},
+                {"iron_chisel", "Iron chisel", {"M", "W"}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierIron), 1}},
+                {"gold_chisel", "Gold chisel", {"M", "W"}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierGold), 1}},
             };
             return all;
+        }
+
+        const Training& training(int recipe) {
+            static const std::vector<Training> all = [] {
+                // Smelting a bar, as in OSRS (copper, an ore only there, as bronze).
+                struct Bar {
+                    const char* id;
+                    int level;
+                    float xp;
+                };
+                static const Bar bars[] = {{"copper_ingot", 1, 6.2f}, {"bronze_bar", 1, 6.2f},  {"iron_ingot", 15, 12.5f},
+                                           {"silver_bar", 20, 13.7f}, {"steel_bar", 30, 17.5f}, {"gold_ingot", 40, 22.5f},
+                                           {"mithril_bar", 50, 30.0f}, {"adamant_bar", 70, 37.5f}, {"rune_bar", 85, 50.0f}};
+                // Smithing an item, "<metal>_<piece>": the metal's level plus the piece's, and the metal's xp for every bar
+                // in it. Bronze counts from 0 as in OSRS (a bronze sword 4, an iron one 19); copper, silver and gold, which
+                // OSRS does not smith into arms, stand where their bars do.
+                struct Metal {
+                    const char* name;
+                    int level;
+                    float xpPerBar;
+                };
+                static const Metal metals[] = {{"copper", 0, 12.5f}, {"bronze", 0, 12.5f},  {"iron", 15, 25.0f},
+                                               {"silver", 20, 30.0f}, {"steel", 30, 37.5f},  {"gold", 40, 45.0f},
+                                               {"mithril", 50, 50.0f}, {"adamant", 70, 62.5f}, {"rune", 85, 75.0f}};
+                // The OSRS bronze levels: sword 4, full helm 7, platelegs 16, platebody 18, axe 1, pickaxe 5, kiteshield 12.
+                // Boots, chisels and buckets, which OSRS does not smith, put among them.
+                struct Piece {
+                    const char* name;
+                    int level;
+                };
+                static const Piece pieces[] = {{"sword", 4}, {"helmet", 7}, {"leggings", 16}, {"chestplate", 18}, {"boots", 10},
+                                               {"axe", 1},   {"pickaxe", 5}, {"chisel", 2},     {"shield", 12},     {"bucket", 1}};
+                // Fletching, as in OSRS where it has them: four arrows the shafts, the headless arrows and the tips of four
+                // bronze arrows (level 1), the bow a shortbow cut and strung (5), the wooden shield an oak shield (27). The
+                // fishing rod and the wooden tools, which OSRS does not fletch, from level 1 at 2 xp a piece of wood.
+                struct Fletch {
+                    const char* id;
+                    int level;
+                    float xp;
+                };
+                static const Fletch fletches[] = {{"arrows", 1, 10.5f}, {"bow", 5, 10.0f},    {"wooden_shield", 27, 50.0f},
+                                                  {"fishing_rod", 1, 6.0f}, {"pickaxe", 1, 10.0f}, {"axe", 1, 8.0f},
+                                                  {"chisel", 1, 4.0f}};
+                std::vector<Training> result;
+                for (const Recipe& recipe : recipes()) {
+                    Training made;
+                    int filled = 0;
+                    int metalCells = 0;
+                    for (const std::string& row : recipe.pattern) {
+                        for (char symbol : row) {
+                            if (symbol != ' ') {
+                                filled++;
+                                metalCells += wanted(recipe, symbol) != AnyWood ? 1 : 0;
+                            }
+                        }
+                    }
+                    made.xp = Tomulo::Skills::craftingXpFor(filled);
+                    // The plain bucket is the copper one.
+                    const std::string id = recipe.id == "bucket" ? "copper_bucket" : recipe.id;
+                    for (const Bar& bar : bars) {
+                        if (id == bar.id) {
+                            made = {Tomulo::Skills::Smithing, bar.level, bar.xp};
+                        }
+                    }
+                    for (const Fletch& fletch : fletches) {
+                        if (id == fletch.id) {
+                            made = {Tomulo::Skills::Fletching, fletch.level, fletch.xp};
+                        }
+                    }
+                    const size_t split = id.find('_');
+                    for (const Metal& metal : metals) {
+                        if (split == std::string::npos || id.compare(0, split, metal.name) != 0) {
+                            continue;
+                        }
+                        for (const Piece& piece : pieces) {
+                            if (id.compare(split + 1, std::string::npos, piece.name) == 0) {
+                                made = {Tomulo::Skills::Smithing, std::min(Tomulo::Skills::MaxLevel, metal.level + piece.level),
+                                        metal.xpPerBar * static_cast<float>(metalCells)};
+                            }
+                        }
+                    }
+                    result.push_back(made);
+                }
+                return result;
+            }();
+            static const Training none;
+            return recipe >= 0 && static_cast<size_t>(recipe) < all.size() ? all[static_cast<size_t>(recipe)] : none;
         }
 
         int match(const Grid& grid) {
@@ -225,7 +403,7 @@ namespace Tomulo {
                     break;
                 }
             }
-            const int species = static_cast<int>(wood) - Tomulo::Terrain::MaterialCount;
+            const int species = Tomulo::Terrain::woodOfItem(wood);
             Stack stack;
             if (species < 0 || species >= Tomulo::Terrain::WoodKinds || recipe.woodPiece >= Tomulo::Terrain::WoodPieceCount) {
                 return stack;
@@ -254,7 +432,8 @@ namespace Tomulo {
         }
 
         bool validKind(Tomulo::Terrain::ItemKind kind) {
-            return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind) || kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isWoodPiece(kind);
+            return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isMaterialItem(kind) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind)
+                || kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isWoodPiece(kind) || isWood(kind);
         }
 
         std::string kindName(Tomulo::Terrain::ItemKind kind) {
@@ -263,6 +442,18 @@ namespace Tomulo {
             }
             if (kind == Tomulo::Terrain::TableItem) {
                 return "crafting table";
+            }
+            if (Tomulo::Terrain::isChisel(kind)) {
+                return std::string(Tomulo::Terrain::toolTierName(Tomulo::Terrain::chiselTierOf(kind))) + " chisel";
+            }
+            if (const int tier = Tomulo::Terrain::pickaxeTier(kind); tier > 0) {
+                return std::string(Tomulo::Terrain::toolTierName(tier)) + " pickaxe";
+            }
+            if (const int tier = Tomulo::Terrain::axeTier(kind); tier > 0) {
+                return std::string(Tomulo::Terrain::toolTierName(tier)) + " axe";
+            }
+            if (Tomulo::Terrain::isBucket(kind)) {
+                return Tomulo::Terrain::bucketIsIron(kind) ? "iron bucket" : "bucket";
             }
             if (Tomulo::Terrain::isTool(kind)) {
                 return Tomulo::Terrain::toolName(static_cast<int>(kind - Tomulo::Terrain::toolItem(0)));
@@ -273,10 +464,10 @@ namespace Tomulo {
             if (Tomulo::Terrain::isLoot(kind)) {
                 return Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(kind));
             }
-            if (kind >= Tomulo::Terrain::MaterialCount) {
-                return std::string(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialCount)) + " wood";
+            if (isWood(kind)) {
+                return std::string(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(kind))) + " wood";
             }
-            return Tomulo::Terrain::carriedName(kind);
+            return Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(kind));
         }
 
         Outcome canCraft(const Tomulo::Terrain::Inventory& inventory, const Grid& grid) {

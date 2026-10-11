@@ -6,6 +6,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 #include <string>
+#include <array>
 #include <chrono>
 #include <algorithm>
 #include <deque>
@@ -20,12 +21,14 @@
 #include "Game/building.hpp"
 #include "Game/items.hpp"
 #include "Game/crafting.hpp"
+#include "Game/skills.hpp"
 #include "Net/netclient.hpp"
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
 #include "Client/digeffects.hpp"
 #include "Client/chickenview.hpp"
 #include "Client/waterlife.hpp"
+#include "Client/videorecorder.hpp"
 #include "Wallet/wallet.hpp"
 #include "Game/parcels.hpp"
 
@@ -169,8 +172,6 @@ namespace Tomulo {
             uint32_t sculptAimed(const glm::vec3& origin, const glm::vec3& direction, int& filled, int& empty, bool statuesToo = false);
             // How many sculptures we carry (the server says), to put down as statues with L.
             uint16_t carriedStatues = 0;
-            // Puts the chisel on the hotbar (or in the bag) of a layout saved before there was one. True if it did.
-            bool ensureChisel();
             // Our pose when we last looked (Building::SeatPose), to say how to get up when we sit or lie down.
             uint8_t shownPose = 0;
             // While the server holds us on a seat there is nothing to predict: the body is where it says.
@@ -216,6 +217,11 @@ namespace Tomulo {
             std::deque<PendingTerrainEdit> pendingTerrain;
             // Material we carry: the server's numbers (pending digs are added on top for the display).
             Tomulo::Terrain::Inventory inventory;
+            // Our experience in every skill (Game/skills.hpp), as the server last told us (right after Welcome, and
+            // again whenever one changes). skillsKnown: whether we have heard that skill's starting xp yet (so the
+            // first word of it, on joining, never shows as a level up).
+            Tomulo::Skills::Experience skills;
+            std::array<bool, Tomulo::Skills::Count> skillsKnown{};
             // glfwGetTime() when a held shovel or pickaxe digs again; a click during the wait is
             // kept and done then.
             double toolReadyTime = 0.0;
@@ -227,8 +233,9 @@ namespace Tomulo {
             double hudMessageUntil = 0.0;
             std::vector<uint32_t> glyphIds;
             std::vector<uint32_t> bagGlyphIds;
-            // The breath and health line (only shown when something is missing).
-            std::vector<uint32_t> vitalsGlyphIds;
+            // Health and breath, drawn as filled GUI bars (not text): health always, breath only while short of full.
+            std::vector<uint32_t> healthBarIds;
+            std::vector<uint32_t> breathBarIds;
             float breath = 1.0f;
             float health = 1.0f;
             // Chat (Enter opens the line, Enter sends, Esc cancels): what the players near us said, oldest first, with the
@@ -244,6 +251,14 @@ namespace Tomulo {
             std::vector<uint32_t> chatInputGlyphIds;
             // Position readout in the top right corner.
             std::vector<uint32_t> coordGlyphIds;
+            // Frames per second, top left corner (the options menu's Show FPS). Updated once a second,
+            // from the same frame count the --stats console printout uses (see printStats).
+            std::vector<uint32_t> fpsGlyphIds;
+            bool showFps = false;
+            double displayFps = 0.0;
+            // The boss's name and state (text) and its health (a GUI bar) while it is awake near us (over the hotbar's lines).
+            std::vector<uint32_t> bossGlyphIds;
+            std::vector<uint32_t> bossBarIds;
             // The material right click and G put down (Tab changes it): soil, clay or rock.
             uint8_t selectedMaterial = Tomulo::Terrain::Soil;
             // Radius of a G dump pile in tenths of a meter (Z smaller, C larger).
@@ -292,8 +307,18 @@ namespace Tomulo {
                 uint8_t pose = 0;
                 float sit = 0.0f;
                 float lie = 0.0f;
+                // 0 on foot to 1 on horseback (World::ride): the rider sits astride high up, the legs down the flanks.
+                float ride = 0.0f;
+                // On fire (standing in lava): 1 while in it, dying down for a second after stepping out.
+                float burn = 0.0f;
             };
             std::unordered_map<uint32_t, PlayerRig> rigs;
+            // When steam last hissed (water boiling on lava keeps sending edits: one hiss a moment is enough).
+            double lastHiss = 0.0;
+            // The horses and unicorns ridden this frame, under their riders as updateRigs drew them (ChickenView::updateRidden).
+            std::vector<Tomulo::ChickenView::Ridden> riddenThisFrame;
+            // What we rode in the last snapshot we told about (World::packMount), for the message on getting on.
+            uint8_t shownMount = 0;
             // Where our right hand is this frame (third person only), for the tool it holds.
             glm::vec3 ownHandWorld = glm::vec3(0.0f);
             bool ownHandValid = false;
@@ -341,6 +366,20 @@ namespace Tomulo {
             bool fightReeling = false;
             std::vector<uint32_t> meterIds;
             void updateFishMeters(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float slotSize);
+            // One flat-coloured rectangle of a HUD bar (layoutHudBar): hex colour "RRGGBB", centre and size in
+            // metres along right/up from the bar's centre, and a layer (later layers drawn nearer the eye, on top).
+            struct HudBarPiece {
+                std::string colour;
+                glm::vec2 middle;
+                glm::vec2 size;
+                float layer = 0.0f;
+            };
+            // Lays out a GUI bar (frame, track, coloured fill - whatever pieces are passed) as a pool of flat quads,
+            // growing the pool as needed and hiding the rest. Used for health, breath, boss health and the bow draw.
+            void layoutHudBar(std::vector<uint32_t>& ids, const std::vector<HudBarPiece>& pieces, const glm::vec3& center,
+                               const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, const char* debugName);
+            // The bow's draw strength, under the crosshair while drawing.
+            std::vector<uint32_t> drawBarIds;
             double nibbleAt = 1.0e18;
             uint32_t fishRandom = 1;
             float fishUnit();
@@ -364,8 +403,8 @@ namespace Tomulo {
             Tomulo::GameObject* aimMarker();
             void showAimMarker(const glm::vec3& point, bool valid, bool inReach);
             bool inventoryOpen = false;
-            // The menu (Esc): resume, character, wallet, sound, quit.
-            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels.
+            // The menu (Esc): resume, character, wallet, sound, options, quit.
+            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels, 9 the options.
             bool menuOpen = false;
             int menuPage = 0;
             int menuRow = 0;
@@ -377,6 +416,46 @@ namespace Tomulo {
             // Esc opens and closes it (and closes the inventory first, or steps back a page).
             void handleMenuKeys();
             void updateMenu();
+            // Graphics (menu page 9) and display (page 10) options. Click a setting to cycle it; every
+            // click re-saves terraforge-options.txt.
+            void updateOptionsMenu();
+            // Applied as soon as the objects they need exist: loadOptions (called right after the renderer
+            // is constructed) sets everything renderer-owned directly, but the terrain view doesn't exist
+            // yet, so render distance waits here for createScene to apply it once it does.
+            void loadOptions();
+            void saveOptions();
+            // Video recording (the menu's RECORD VIDEO, Client/videorecorder.hpp), into recordings/ in the working directory.
+            // It pauses while the menu is open, so the menu never shows in the video. The HUD is in the video, unless the
+            // display options' HUD IN VIDEO is off: then the video has no HUD (nor the inventory and other windows) while the
+            // screen still does.
+            // applicationrecording.cpp.
+            Tomulo::VideoRecorder videoRecorder;
+            bool hudInVideo = true;
+            // Seconds recorded (pauses don't count), and how many of the video's frames have been asked of the renderer.
+            double recordSeconds = 0.0;
+            uint64_t recordFramesAsked = 0;
+            // Frames still left out after a pause: the frame a menu closes on still shows it.
+            int recordHoldFrames = 0;
+            bool recordPaused = false;
+            // A buffer passed back and forth between the renderer and the recorder (Renderer::takeCapturedFrame).
+            std::vector<uint8_t> recordPixels;
+            void startRecording();
+            // reason: why it stopped by itself, for the message (empty: the player stopped it).
+            void stopRecording(const std::string& reason = std::string());
+            // Quitting while recording: stops it and waits until the file is complete.
+            void finishRecording();
+            // Each frame before drawing: pauses, asks the renderer for this frame's picture when the video needs one, and
+            // tells when a stopped recording's file is finished.
+            void updateRecording(double frameSeconds);
+            // Each frame after drawing: hands the pictures the GPU has finished to the recorder.
+            void collectRecordedFrames();
+            // "1:05" for the window title and the menu.
+            std::string recordingClock() const;
+            int pendingRenderDistanceChunks = -1;
+            // The monitor's actual video modes (Renderer::getSupportedResolutions), cached the first time
+            // the display options page asks for it: picking one of these is what makes a fullscreen
+            // resolution change actually take effect, rather than silently keeping the current mode.
+            std::vector<std::pair<int, int>> resolutionOptions;
             // The player's own Hoosat wallet. Keys stay in this process.
             HtnWallet htnWallet;
             int walletField = 0;
@@ -475,6 +554,27 @@ namespace Tomulo {
             bool craftOpen = false;
             // The inventory that arrives after a craft is "Crafted", not a torch picked back up.
             bool craftAwaiting = false;
+            // What we last asked to eat (Game/cooking.hpp), for the message when the server says we ate it. Holding the right
+            // button with cooked food eats one piece: since when (glfwGetTime seconds, -1 when not eating), the last frame it
+            // was held, and whether one was eaten in this press (the next takes letting go and pressing again).
+            std::string eatenName;
+            double eatStart = -1.0;
+            double eatSeen = -1.0;
+            bool eatWaitRelease = false;
+            // Pieces of meat on campfires, by the player cooking them (Net::CookMessage): the fire, the raw kind, when it went on
+            // and when it is done (glfwGetTime seconds), and the object drawn turning over the fire. Ours also counts down.
+            struct CookView {
+                uint32_t fire = 0;
+                Tomulo::Terrain::ItemKind kind = 0;
+                double start = 0.0;
+                double end = 0.0;
+                uint32_t objectId = 0;
+            };
+            std::map<uint32_t, CookView> cookViews;
+            int cookShownSeconds = -1;
+            void applyCook(const Net::CookMessage& message);
+            void updateCooking();
+            void removeCookView(uint32_t cook);
             bool craftShown = false;
             uint32_t craftPanelId = 0;
             // What is in the cells of the grid (Crafting::Grid), and the kind of item picked below it to put in them (0: none).
@@ -510,7 +610,7 @@ namespace Tomulo {
             void updateDoors(float deltaTime);
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
-            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board };
+            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Campfire };
             Aimed interactAimed(uint32_t& id);
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
@@ -539,6 +639,14 @@ namespace Tomulo {
             // The kind of the selected hotbar stack when it can pay for a notice, 0 otherwise.
             Tomulo::Terrain::ItemKind noticePayKind() const;
             void updateNoticeBoard(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // U opens and closes the skills panel: our level and xp in every skill (Game/skills.hpp), drawn as a panel
+            // of text over the middle of the view, like a notice board's (updateSkillsPanel).
+            bool skillsOpen = false;
+            // The melee combat style (Combat::Style): H changes it; what a landed melee hit trains (sent with every attack).
+            uint8_t combatStyle = 0;
+            uint32_t skillsPanelId = 0;
+            std::vector<uint32_t> skillsGlyphIds;
+            void updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
             void applyTradeState(const Net::TradeStateMessage& state);
             struct InventorySlotObjects {
                 uint32_t frameId = 0;
@@ -583,6 +691,9 @@ namespace Tomulo {
             void layStarterBar();
             // The material of the stack selected on the hotbar (what right click and G put down), 0 if the slot is not one.
             uint8_t placingMaterial() const;
+            // What a right click with the bucket in hand pours: lava when we carry some (it needs an iron bucket; useTerrainTool
+            // says so), else water, 0 when the bucket is empty.
+            uint8_t bucketContents() const;
             // What the selected slot places as an object: a placeable item, or a stack of torches, crates or pillars. Null for none.
             const Tomulo::Building::Asset* placeableAsset(const Tomulo::Items::Item& item) const;
             // The item the selected slot acts as: a tool stack or the crafting table on the hotbar, otherwise the slot's tool.
@@ -590,6 +701,12 @@ namespace Tomulo {
             // Swords (Game/combat.hpp): the metal of the one selected on the hotbar (-1: none), F1 to F4 (useSkills), and what
             // the server says was used (applySkill): glfwGetTime seconds when each skill is ready again, and the guard.
             int heldSwordMetal() const;
+            // The cooked food selected on the hotbar (its item kind), 0 for none. Holding the right button eats (eatHeld sends one).
+            Tomulo::Terrain::ItemKind heldFood() const;
+            void eatHeld();
+            // The raw meat or fish selected on the hotbar (its item kind), 0 for none. A left click on a campfire puts one on it (cookAt).
+            Tomulo::Terrain::ItemKind heldRaw() const;
+            void cookAt(uint32_t fire);
             void useSkills();
             void applySkill(const Net::SkillMessage& message);
             double skillReadyAt[Tomulo::Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
@@ -612,6 +729,8 @@ namespace Tomulo {
             float bowZoom = 0.0f;
             // 0 to 1: how far the third-person camera has moved in over the right shoulder for a drawn bow.
             float bowShoulder = 0.0f;
+            // The options menu's field of view: updateBowZoom narrows it from here while a bow is drawn.
+            float baseFov = 60.0f;
             void applyArrow(const Net::ArrowMessage& message);
             void updateArrows(float deltaTime);
             double bowDrawStart = -1.0;
@@ -734,8 +853,9 @@ namespace Tomulo {
             Tomulo::Terrain::Inventory carried() const;
             // Digs (primary) or places (secondary) terrain with the selected shovel or pickaxe at a
             // ray hit. Returns true if something changed.
-            // action: Net::TerrainRequestMessage::Dig, Place or Dump.
-            bool useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t action);
+            // action: Net::TerrainRequestMessage::Dig, Place or Dump. pour: a material the bucket in hand pours (bucketContents)
+            // instead of the stack selected on the hotbar.
+            bool useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t action, uint8_t pour = 0);
             // Where reach is measured from: our player's eyes, or the camera without a player.
             glm::vec3 reachOrigin();
             // Building::raycast, but with a digging tool the surface of water is hit too (to scoop and to pour).

@@ -38,5 +38,9 @@ namespace Tomulo {
             float radius = 0.0f;
             void upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData);
             static void loadObj(const std::string& filename, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // All of a glTF file's nodes, flattened (by each node's local-to-root transform) into one
+            // static mesh, bind pose only (skins are ignored here -- see Tomulo::Rig for an animated,
+            // possibly skinned, glTF model made of several per-node GameObjects instead of one Model).
+            static void loadGltfFlattened(const std::string& filename, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
     };
 }

@@ -1,12 +1,12 @@
 #include "swapchain.hpp"
 
 namespace Tomulo {
-    SwapChain::SwapChain(Tomulo::Window* window, Tomulo::Device* device, VkSurfaceKHR& surface) : window{window}, device{device}, surface{surface} {
+    SwapChain::SwapChain(Tomulo::Window* window, Tomulo::Device* device, VkSurfaceKHR& surface, bool vsync) : window{window}, device{device}, surface{surface} {
         Support support;
         Support::SwapChainSupportDetails swapChainSupport = support.querySwapChainSupport(device->physical(), surface);
 
         VkSurfaceFormatKHR surfaceFormat = chooseSwapSurfaceFormat(swapChainSupport.formats);
-        VkPresentModeKHR presentMode = chooseSwapPresentMode(swapChainSupport.presentModes);
+        VkPresentModeKHR presentMode = chooseSwapPresentMode(swapChainSupport.presentModes, vsync);
         VkExtent2D extent = chooseSwapExtent(swapChainSupport.capabilities);
 
         uint32_t imageCount = swapChainSupport.capabilities.minImageCount + 1;
@@ -21,7 +21,9 @@ namespace Tomulo {
         createInfo.imageColorSpace = surfaceFormat.colorSpace;
         createInfo.imageExtent = extent;
         createInfo.imageArrayLayers = 1;
-        createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        // Color attachment so a future direct-to-swapchain pass still could; transfer dst so the render
+        // scale option can blit the (possibly smaller) scene image up into it.
+        createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
         Device::QueueFamilyIndices indices = device->findQueueFamilies(device->physical());
         uint32_t queueFamilyIndices[] = {indices.graphicsFamily.value(), indices.presentFamily.value()};
@@ -73,7 +75,11 @@ namespace Tomulo {
         }
         return availableFormats[0];
     }
-    VkPresentModeKHR SwapChain::chooseSwapPresentMode(const std::vector<VkPresentModeKHR> &availablePresentModes) {
+    VkPresentModeKHR SwapChain::chooseSwapPresentMode(const std::vector<VkPresentModeKHR> &availablePresentModes, bool vsync) {
+        // FIFO (the only mode every driver must support) caps presenting to the display's refresh rate: vsync on.
+        if (vsync) {
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
         for(const auto &availablePresentMode : availablePresentModes) {
             if(availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR) {
                 return availablePresentMode;

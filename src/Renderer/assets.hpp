@@ -13,10 +13,11 @@
 #include "model.hpp"
 #include "texture.hpp"
 #include "material.hpp"
+#include "gltfasset.hpp"
 
 namespace Tomulo {
     // Size of the descriptor pool share reserved for materials.
-    const uint32_t MAX_MATERIALS = 64;
+    const uint32_t MAX_MATERIALS = 96;
 
     // Owns and caches GPU resources so several objects can share one model or material.
     // Requesting the same path twice returns the same object.
@@ -27,6 +28,9 @@ namespace Tomulo {
             Tomulo::Model* loadModel(const std::string& filename);
             // Generated meshes are cached by name. Creating an existing name returns the cached model.
             Tomulo::Model* createModel(const std::string& name, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
+            // A glTF file's geometry, skeleton and animation clips (Tomulo::Rig), cached by path: parsed
+            // once no matter how many Rig instances share it.
+            Tomulo::GltfAsset* loadGltfAsset(const std::string& filename);
             Tomulo::Material* loadMaterial(const std::string& textureFilename);
             // Meshes that change at runtime (terrain chunks): owned here but not cached by name.
             Tomulo::Model* createDynamicModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
@@ -43,6 +47,7 @@ namespace Tomulo {
             std::unordered_map<std::string, Tomulo::Model*> models;
             std::unordered_map<std::string, Tomulo::Texture*> textures;
             std::unordered_map<std::string, Tomulo::Material*> materials;
+            std::unordered_map<std::string, Tomulo::GltfAsset*> gltfAssets;
             std::vector<Tomulo::Model*> dynamicModels;
             // Retired models with the frame number at retirement.
             std::vector<std::pair<Tomulo::Model*, uint64_t>> retiredModels;

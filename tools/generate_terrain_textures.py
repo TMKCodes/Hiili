@@ -105,6 +105,26 @@ def ore_swatch(rng, base, fleck, count):
     return px
 
 
+def lava_swatch(rng):
+    """Molten rock: a glowing orange melt, yellow where it is hottest, under plates of dark crust."""
+    size = 32
+    heat = [[a * 0.65 + b * 0.35 for a, b in zip(ra, rb)]
+            for ra, rb in zip(tiling_noise(size, 4, rng), tiling_noise(size, 8, rng))]
+    px = []
+    for row in heat:
+        out = []
+        for v in row:
+            if v > 0.58:
+                # Crust: dark red-brown rock floating on the melt.
+                c = (58, 26, 18)
+            else:
+                t = max(0.0, min(1.0, (0.58 - v) / 0.3))
+                c = (int(220 + 35 * t), int(60 + 150 * t), int(10 + 50 * t))
+            out.append(c)
+        px.append(out)
+    return px
+
+
 # Seven segments (a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle).
 SEGMENTS = {
     "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
@@ -326,6 +346,15 @@ def main():
     write_png(os.path.join(out, "mat_iron.png"), ore_swatch(rng2, (120, 118, 120), (150, 80, 62), 80))
     write_png(os.path.join(out, "mat_copper.png"), ore_swatch(rng2, (120, 120, 122), (70, 160, 124), 70))
     write_png(os.path.join(out, "mat_gold.png"), ore_swatch(rng2, (124, 122, 120), (240, 196, 60), 50))
+    # The metals of Old School RuneScape (a stream of their own again).
+    rng3 = random.Random(20261011)
+    write_png(os.path.join(out, "mat_tin.png"), ore_swatch(rng3, (122, 122, 124), (184, 188, 180), 60))
+    write_png(os.path.join(out, "mat_silver.png"), ore_swatch(rng3, (124, 124, 128), (214, 218, 230), 50))
+    write_png(os.path.join(out, "mat_mithril.png"), ore_swatch(rng3, (118, 120, 128), (76, 88, 170), 60))
+    write_png(os.path.join(out, "mat_adamantite.png"), ore_swatch(rng3, (116, 122, 120), (56, 128, 78), 60))
+    write_png(os.path.join(out, "mat_runite.png"), ore_swatch(rng3, (118, 124, 128), (76, 184, 200), 50))
+    # Lava (its own stream again).
+    write_png(os.path.join(out, "mat_lava.png"), lava_swatch(random.Random(20261010)))
     write_png(os.path.join(out, "hud_digits.png"), digits())
     write_png(os.path.join(out, "hud_font.png"), font_strip())
     write_png_rgba(os.path.join(out, "hud_font_name.png"), name_font_strip())

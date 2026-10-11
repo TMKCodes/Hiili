@@ -1,12 +1,15 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <memory>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -82,6 +85,26 @@ namespace Tomulo {
             static constexpr size_t CatchUpThreshold = 3;
             static constexpr size_t MaxQueuedInputs = 30;
 
+            std::thread saveThread;
+            std::atomic<bool> saveRunning{false};
+
+            // Networking (ENet) runs on its own thread so a tick of game logic is never held up waiting on
+            // sockets, and vice versa: a slow tick (many players, a big snapshot) does not delay receiving or
+            // acknowledging packets. ENet itself is not thread-safe, so every call that touches the host or a
+            // peer (service, send, flush, disconnect...) is made only while holding enetMutex, by whichever
+            // thread is doing it; see networkLoop() and Server::send/broadcast/run.
+            std::mutex enetMutex;
+            std::thread networkThread;
+            std::atomic<bool> networkRunning{false};
+            struct QueuedNetEvent {
+                int type = 0;
+                _ENetPeer* peer = nullptr;
+                std::vector<uint8_t> data;
+            };
+            std::mutex eventQueueMutex;
+            std::deque<QueuedNetEvent> eventQueue;
+            void networkLoop();
+
             Server(const ServerConfig& config);
             ~Server();
             // Runs until stop() is called (e.g. from a signal handler) or the duration has passed.
@@ -139,11 +162,20 @@ namespace Tomulo {
                 // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
                 float breath = 1.0f;
                 float health = 1.0f;
+                // Standing in lava (Terrain::Field::lavaAt) the last vitals update: the player is told when it starts.
+                bool burning = false;
                 // What the client was last told (0 to 255).
                 int sentBreath = 255;
                 int sentHealth = 255;
                 // The storage chest this player has open (object id), 0 for none.
                 uint32_t openChest = 0;
+                // A raw piece on a campfire (Game/cooking.hpp): the fire (object id, 0 for none), the raw item kind, and when it
+                // is cooked (steady clock seconds). The piece stays in the bag until then (updateCooking).
+                uint32_t cookFire = 0;
+                Terrain::ItemKind cookKind = 0;
+                double cookDoneAt = 0.0;
+                // Steady clock seconds of the last piece eaten (one per Cooking::EatSeconds of holding the button).
+                double lastEat = -1.0e9;
                 // The notice board this player has open (object id), 0 for none.
                 uint32_t openBoard = 0;
                 // The bench, stool or bed the player is on (object id), 0 for none; which place, the side faced and the pose.
@@ -159,6 +191,10 @@ namespace Tomulo {
                 // Sword skills (Game/combat.hpp): steady clock seconds when each can be used again, and until when the
                 // player guards.
                 double skillReady[Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
+                // The melee combat style (Combat::Style) of the last hit asked for: what melee xp trains.
+                uint8_t combatStyle = 0;
+                // Steady clock seconds before the next "you need level" notice about a sword.
+                double levelNoticeAt = 0.0;
                 double guardUntil = 0.0;
                 // Sitting in the boat of the player with this id as its passenger (0: in none): carried along with it.
                 uint32_t passengerOf = 0;
@@ -177,6 +213,16 @@ namespace Tomulo {
                 // The fish is on the hook since hookedAt: landing it takes at least Fishing::minFightSeconds.
                 bool hooked = false;
                 double hookedAt = 0.0;
+                // An admin (kicks, bans, teleports): the account is flagged admin in the accounts file.
+                bool admin = false;
+                // Experience in every skill (Game/skills.hpp), loaded with the rest of the player's saved state.
+                Tomulo::Skills::Experience experience;
+                // Steady clock seconds Sailing xp was last granted (it comes once a second while actually rowing).
+                double lastSailXp = -1.0e9;
+                // Riding a horse or a unicorn (Server::mountAnimal): the animal, taken out of the flock while it carries the
+                // player (World::ride), and put back where the rider gets off.
+                bool riding = false;
+                Tomulo::Chickens::Chicken mount;
             };
             // Seconds a player can stay under water, and how long drowning takes once the breath is gone.
             static constexpr float BreathSeconds = 30.0f;
@@ -220,6 +266,8 @@ namespace Tomulo {
             void handleConnect(_ENetPeer* peer);
             void handleReceive(_ENetPeer* peer, const uint8_t* data, size_t size);
             void handleDisconnect(_ENetPeer* peer);
+            // enet_peer_disconnect_later needs enetMutex like every other ENet call made off networkLoop.
+            void disconnectLater(_ENetPeer* peer, uint32_t reason);
             Player& addPlayer(const std::string& name, _ENetPeer* peer, bool bot);
             void removePlayer(uint32_t id);
             void step(float deltaTime);
@@ -230,6 +278,15 @@ namespace Tomulo {
             size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId);
             void sendTerrainSync(_ENetPeer* peer);
             void sendInventory(const Player& player);
+            // Sends a player's experience in every skill (right after Welcome: the client starts at 0 in each until told).
+            void sendExperience(const Player& player);
+            // Adds xp to a skill (Game/skills.hpp), saves it, tells the player its new total, and on a level up tells
+            // them so (a line from "Skills", like a level-up banner).
+            void grantXp(Player& player, Tomulo::Skills::Skill skill, double amount);
+            // The xp of a landed melee hit, paid to the skill(s) of the player's combat style.
+            void grantMeleeXp(Player& player, double amount);
+            // The weapon a request names, or the fist when the player has none of it or lacks the Attack level for the sword.
+            uint8_t wieldedWeapon(Player& player, uint8_t weapon);
             // Trading: two players put items from their bags into offers and both confirm; the server then moves
             // everything at once, after checking both bags again (nothing is locked, so nothing can be offered twice).
             struct Trade {
@@ -237,7 +294,7 @@ namespace Tomulo {
                 uint32_t b = 0;
                 // false until b accepted the invitation from a.
                 bool open = false;
-                // Offered items per kind (Terrain::Material, MaterialCount for wood), for a and for b.
+                // Offered items per kind (Terrain::ItemKind: a material, a wood, a tool), for a and for b.
                 std::map<Terrain::ItemKind, uint32_t> offer[2];
                 bool confirmed[2] = {false, false};
             };
@@ -331,6 +388,14 @@ namespace Tomulo {
             void handleStatueName(Player& player, const Net::StatueNameMessage& request);
             // Destroys items the player carries, for good (not the crafting table).
             void handleDestroy(Player& player, const Net::DestroyMessage& request);
+            // Cooking on a campfire and eating (Game/cooking.hpp).
+            void handleCook(Player& player, const Net::CookMessage& request);
+            void handleEat(Player& player, const Net::EatMessage& request);
+            // Each tick: a piece on the fire is cooked when its time is up, or taken off when the cook walked away, the fire is
+            // gone or the piece left the bag. Every change is told to everyone (a Cook message, state Cooking, Done or Cancelled).
+            void updateCooking(Player& player, const Tomulo::GameObject& object);
+            void endCooking(Player& player, uint8_t state);
+            Net::CookMessage cookMessage(const Player& player, uint8_t state) const;
             // Casts the fishing rod's float, or reels in (a fish in the bag if it was biting).
             void handleFish(Player& player, const Net::FishMessage& request);
             // Tells everyone the cells and behaviours of a table's or statue's block (object id) as they are now.
@@ -349,16 +414,26 @@ namespace Tomulo {
             void carryPassengers();
             // Off a boat floating with its middle there: onto the nearest dry ground, else shallow water, else the water.
             void stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::vec3& middle, float surface, float yaw);
+            // Horseback (or on a cow or a pig): getting on one within reach (it leaves the flock and the player sits on its back,
+            // its feet where the animal stood), and getting off (it goes back to the flock where it is now, the player
+            // down beside it). Nothing if the player rides none.
+            void mountAnimal(Player& player, Tomulo::GameObject& body, uint32_t animal);
+            void dismount(Player& player, Tomulo::GameObject& body);
+            // The World::Mount of what the player rides (Mount::None on foot).
+            static Tomulo::World::Mount mountKind(const Player& player);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);
             void sendTradeState(const Trade& trade, uint32_t playerId, uint8_t event);
             // Ends the trade (the other player is told why), and tells both players.
             void endTrade(uint32_t playerId, uint8_t eventForOther, uint8_t eventForPlayer);
             // Moves the offers if both bags still hold them and have room; false (nothing moved) if not.
             bool executeTrade(Trade& trade);
-            bool takeBuildToken(Player& player);
+            bool takeBuildToken(Player& player, double cost = 1.0);
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);
             void saveWorld();
+            void startSave();
+            void joinSave();
+            static bool writeAtomic(const std::string& path, const std::string& bytes, std::string& error);
             // A random place on gentle ground for a new player; false if none was found (then the spawn points are used).
             bool randomStart(glm::vec3& start);
             // An axe hit on a tree: wood for the hit, and the tree falls with the last one.
@@ -373,6 +448,9 @@ namespace Tomulo {
             void sendTreesSync(_ENetPeer* peer);
             // Stores where a player stands in the world (saved with it), so they continue there.
             void rememberPosition(const Player& player, bool markDirty);
+            // The health of players who left hurt, by name, so leaving and coming back does not heal (health only comes back by
+            // eating). Kept while the server runs.
+            std::map<std::string, float> leftHealth;
             void broadcastSnapshot();
             Net::SpawnMessage spawnMessage(const Player& player);
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
@@ -414,6 +492,17 @@ namespace Tomulo {
             // Chain answers in, questions out, players told; called from the main loop.
             void updateParcels();
             Player* findPlayerByName(const std::string& name);
+
+            // Admin commands: chat lines starting with '/' (never passed on to anyone), for accounts flagged admin.
+            void handleCommand(Player& player, const std::string& text);
+            // A line only this player sees, from "Server".
+            void tellPlayer(const Player& player, const std::string& text);
+            // A connected player by name, any capitals (not a bot), or null.
+            Player* findOnline(const std::string& name);
+            // Moves a player there at once (off any seat or boat); the client jumps there with the next snapshot.
+            void teleport(Player& player, Tomulo::GameObject& body, const glm::vec3& to);
+            // Tells the player why and disconnects it.
+            void kick(Player& player, uint32_t reason, const std::string& why);
             // The parcel of someone other than the player that a point (with some reach) is in, or null.
             const Parcels::Parcel* foreignParcel(const Player& player, const glm::vec3& point, float reach = 0.0f) const;
     };

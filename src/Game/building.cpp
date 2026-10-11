@@ -1,4 +1,5 @@
 #include "building.hpp"
+#include "Game/cooking.hpp"
 #include "Game/world.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -31,6 +32,8 @@ namespace Tomulo {
         static const char* TableModel = "primitive:crafting_table";
         // A statue's own model: nothing to see (the sculpture is drawn from its cells), but a box to aim at and bump into.
         static const char* StatueModel = "primitive:statue";
+        // The campfire mesh fills the unit cube (Primitives::campfire), like the workbench.
+        static const char* CampfireModel = "primitive:campfire";
 
         static std::vector<Asset> makePalette() {
             std::vector<Asset> assets = {
@@ -44,6 +47,10 @@ namespace Tomulo {
                 // A sculpture put down in the world (Game/sculpt.hpp): its 1 m block, solid as a box.
                 {StatueAsset, "statue", StatueModel, "textures/wood_oak.png", glm::vec3(Tomulo::Sculpt::BlockSize, Tomulo::Sculpt::BlockSize + StatueBase, Tomulo::Sculpt::BlockSize), 0},
                 {TorchAsset, "torch", TorchModel, "textures/items.png", glm::vec3(0.14f, 0.7f, 0.14f), 0, TorchLoot, 1, true, 12.0f, glm::vec3(1.15f, 0.62f, 0.24f), glm::vec3(0.0f, 0.26f, 0.0f)},
+                // A campfire from the bag (made at the crafting table): logs on a ring of stones, low and wide. E at it cooks
+                // (Game/cooking.hpp). It lights up further than a torch, a little redder.
+                {Tomulo::Cooking::CampfireAsset, "campfire", CampfireModel, "textures/player_base.png", glm::vec3(0.9f, 0.5f, 0.9f), 0, Tomulo::Terrain::CampfireLoot, 1,
+                 true, 14.0f, glm::vec3(1.2f, 0.55f, 0.2f), glm::vec3(0.0f, 0.05f, 0.0f)},
             };
             // Same order as Terrain::WoodPiece. The mesh fills the unit cube; size is the placed box.
             const glm::vec3 shapeSize[Tomulo::Terrain::WoodPieceCount] = {
@@ -157,7 +164,7 @@ namespace Tomulo {
             return Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood);
         }
         bool occupiesBox(const std::string& model) {
-            return model == CubeModel || model == TableModel || model == StatueModel || model.rfind("primitive:wood_", 0) == 0;
+            return model == CubeModel || model == TableModel || model == StatueModel || model == CampfireModel || model.rfind("primitive:wood_", 0) == 0;
         }
         bool isDoor(const std::string& assetId) {
             const Asset* asset = findAsset(assetId);
@@ -176,7 +183,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceSculptTable:
                     return true;
                 default:
-                    return asset.model == TableModel;
+                    return asset.model == TableModel || asset.model == CampfireModel;
             }
         }
         bool isStairsModel(const std::string& model) {
@@ -345,6 +352,10 @@ namespace Tomulo {
                 case Result::SeatTaken: return "someone is already there";
                 case Result::ParcelProtected: return "that is someone else's parcel";
                 case Result::NeedsWater: return "a boat goes on a lake, pond or river deep enough for it";
+                case Result::NoFire: return "no campfire within reach";
+                case Result::NothingToCook: return "that doesn't cook: raw chicken, beef, duck, frog legs and fish do";
+                case Result::AlreadyCooking: return "you are already cooking something: wait for it";
+                case Result::NotFood: return "that can't be eaten (cook it on a campfire first)";
                 case Result::RateLimited: return "too fast, slow down";
                 case Result::NotRemovable: return "that object can't be removed";
                 case Result::BadRequest: return "bad request";
@@ -361,6 +372,7 @@ namespace Tomulo {
                 case Result::NoRecipe: return "those items make nothing: a recipe is a shape";
                 case Result::NeedsSupport: return "a torch needs a floor or a wall";
                 case Result::NeedTool: return "you don't have that tool";
+                case Result::NeedLevel: return "your skill level is too low for that";
             }
             return "unknown";
         }
@@ -960,6 +972,14 @@ namespace Tomulo {
             positions[name] = position;
             dirty = dirty || markDirty;
         }
+        Tomulo::Skills::Experience PlacedObjects::getExperience(const std::string& name) const {
+            auto found = experience.find(name);
+            return found != experience.end() ? found->second : Tomulo::Skills::Experience();
+        }
+        void PlacedObjects::setExperience(const std::string& name, const Tomulo::Skills::Experience& value) {
+            experience[name] = value;
+            dirty = true;
+        }
         Tomulo::Terrain::Inventory PlacedObjects::getChest(uint64_t uid) const {
             auto found = chests.find(uid);
             Tomulo::Terrain::Inventory contents = found != chests.end() ? found->second : Tomulo::Terrain::Inventory();
@@ -1108,8 +1128,9 @@ namespace Tomulo {
         //   next-uid <n>
         //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
         //   inventory <soil> <clay> <stone> <oak wood> <player name, rest of the line>  (no wood before version 5)
-        //   wood <kind 1 to 5> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow)
-        //   built <piece 0 to 9> <wood 0 to 5> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
+        //   wood <kind 1 to 9> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow, mahogany,
+        //                                               yew, magic, redwood)
+        //   built <piece 0 to 19> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
         //   message <board uid> <id><TAB><writer><TAB><text>  (a written note pinned to a notice board)
@@ -1147,8 +1168,8 @@ namespace Tomulo {
             bool droppedTorch = false;
             bool storeyKnown = false;
             bool stairsKnown = false;
-            // Item kinds in chest lines: files without "item-kinds" were written when MaterialCount was 11 (no snow or ice).
-            int kindShift = Tomulo::Terrain::MaterialCount - Tomulo::Terrain::MaterialCountBeforeSnow;
+            // Item kinds in chest lines: files without "item-kinds" were written when the materials ended at 11 (no snow or ice).
+            int kindShift = Tomulo::Terrain::MaterialItemEnd - Tomulo::Terrain::MaterialCountBeforeSnow;
             bool raised = false;
             std::vector<uint64_t> openDoors;
             while (std::getline(file, line)) {
@@ -1388,8 +1409,29 @@ namespace Tomulo {
                     inventory.tools[Tomulo::Terrain::ToolAxe] = axe;
                     inventory.table = table > 0 ? 1u : 0u;
                     geared.insert(name);
+                } else if (keyword == "geartier") {
+                    // Tools added later (Terrain::ToolTierBase): geartier <pickaxe tiers above wood, 4> <axe
+                    // tiers above wood, 4> <chisel tiers, 5> <bucket kinds, 2> <name>. Absent for a player saved
+                    // before these existed: they just have none of them yet.
+                    Tomulo::Terrain::Inventory inventory;
+                    for (uint32_t& count : inventory.pickaxeTiers) in >> count;
+                    for (uint32_t& count : inventory.axeTiers) in >> count;
+                    for (uint32_t& count : inventory.chisels) in >> count;
+                    for (uint32_t& count : inventory.buckets) in >> count;
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty()) {
+                        continue;
+                    }
+                    Tomulo::Terrain::Inventory& target = inventories[name];
+                    target.pickaxeTiers = inventory.pickaxeTiers;
+                    target.axeTiers = inventory.axeTiers;
+                    target.chisels = inventory.chisels;
+                    target.buckets = inventory.buckets;
                 } else if (keyword == "stash") {
-                    // Another material a player carries (sand, gravel, ores): stash <material id> <items units> <name>.
+                    // Another material a player carries (sand, gravel, ores, lava): stash <material id> <units> <name>.
                     int material = 0;
                     uint32_t units = 0;
                     in >> material >> units;
@@ -1401,20 +1443,25 @@ namespace Tomulo {
                         continue;
                     }
                     inventories[name].units[static_cast<size_t>(material)] = units;
-                } else if (keyword == "look") {
-                    int skin = 0, style = 0, hair = 0, shirt = 0, trousers = 0;
+                } else if (keyword == "look" || keyword == "look2") {
+                    // "look2" starts with the body (0 male, 1 female); an older "look" line is a male body.
+                    int body = 0, skin = 0, style = 0, hair = 0, shirt = 0, trousers = 0;
+                    if (keyword == "look2") {
+                        in >> body;
+                    }
                     in >> skin >> style >> hair >> shirt >> trousers;
                     std::string name;
                     std::getline(in, name);
                     size_t start = name.find_first_not_of(" \t");
                     name = start == std::string::npos ? std::string() : name.substr(start);
                     Tomulo::Appearance::Look look;
+                    look.body = static_cast<uint8_t>(body);
                     look.skin = static_cast<uint8_t>(skin);
                     look.hairStyle = static_cast<uint8_t>(style);
                     look.hair = static_cast<uint8_t>(hair);
                     look.shirt = static_cast<uint8_t>(shirt);
                     look.trousers = static_cast<uint8_t>(trousers);
-                    if (in.fail() || name.empty() || skin < 0 || style < 0 || hair < 0 || shirt < 0 || trousers < 0 || !Tomulo::Appearance::valid(look)) {
+                    if (in.fail() || name.empty() || body < 0 || skin < 0 || style < 0 || hair < 0 || shirt < 0 || trousers < 0 || !Tomulo::Appearance::valid(look)) {
                         if (warnings != nullptr) {
                             warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad look");
                         }
@@ -1424,7 +1471,7 @@ namespace Tomulo {
                 } else if (keyword == "item-kinds") {
                     int count = 0;
                     in >> count;
-                    kindShift = Tomulo::Terrain::MaterialCount - (in.fail() ? Tomulo::Terrain::MaterialCountBeforeSnow : count);
+                    kindShift = Tomulo::Terrain::MaterialItemEnd - (in.fail() ? Tomulo::Terrain::MaterialCountBeforeSnow : count);
                 } else if (keyword == "storey") {
                     storeyKnown = true;
                 } else if (keyword == "stair-rise") {
@@ -1588,12 +1635,20 @@ namespace Tomulo {
                     Tomulo::Terrain::Inventory one;
                     bool known = !in.fail() && uid != 0 && kind > 0 && kind < Tomulo::Terrain::ItemKindEnd;
                     const Tomulo::Terrain::ItemKind k = static_cast<Tomulo::Terrain::ItemKind>(kind);
-                    if (known && k < Tomulo::Terrain::MaterialCount) {
-                        one.units[k] = count;
-                    } else if (known && k < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) {
-                        one.woods[static_cast<size_t>(k - Tomulo::Terrain::MaterialCount)] = count;
+                    if (known && Tomulo::Terrain::isMaterialItem(k)) {
+                        one.units[Tomulo::Terrain::itemMaterial(k)] = count;
+                    } else if (known && Tomulo::Terrain::isWoodItem(k)) {
+                        one.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(k))] = count;
                     } else if (known && Tomulo::Terrain::isLoot(k)) {
                         one.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(k))] = count;
+                    } else if (known && Tomulo::Terrain::isChisel(k)) {
+                        one.chisels[static_cast<size_t>(Tomulo::Terrain::chiselTierOf(k))] = count;
+                    } else if (known && Tomulo::Terrain::isTieredPickaxe(k)) {
+                        one.pickaxeTiers[static_cast<size_t>(k - Tomulo::Terrain::PickaxeTierBase)] = count;
+                    } else if (known && Tomulo::Terrain::isTieredAxe(k)) {
+                        one.axeTiers[static_cast<size_t>(k - Tomulo::Terrain::AxeTierBase)] = count;
+                    } else if (known && Tomulo::Terrain::isBucket(k)) {
+                        one.buckets[static_cast<size_t>(k - Tomulo::Terrain::BucketItemBase)] = count;
                     } else if (known && Tomulo::Terrain::isTool(k)) {
                         one.tools[static_cast<size_t>(k - Tomulo::Terrain::toolItem(0))] = count;
                     } else if (known && Tomulo::Terrain::isWoodPiece(k)) {
@@ -1627,6 +1682,56 @@ namespace Tomulo {
                         continue;
                     }
                     positions[name] = position;
+                } else if (keyword == "xp") {
+                    // xp <attack> <mining> <woodcutting> <fishing> <cooking> <construction> <sailing> <player name>
+                    // (Game/skills.hpp; a skill from a later version than this file's reads as 0 and stays there).
+                    Tomulo::Skills::Experience value;
+                    for (size_t i = 0; i < Tomulo::Skills::LegacyCount; i++) {
+                        in >> value.xp[i];
+                    }
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty()) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad xp line");
+                        }
+                        continue;
+                    }
+                    // (An "xp2", "xp3" or "xpn" line may already have been read: keep what it gave.)
+                    for (size_t i = Tomulo::Skills::LegacyCount; i < Tomulo::Skills::Count; i++) {
+                        value.xp[i] = experience[name].xp[i];
+                    }
+                    experience[name] = value;
+                } else if (keyword == "xp2" || keyword == "xp3" || keyword == "xpn") {
+                    // The skills that came after the "xp" line was fixed. xp2 <strength> <defence> <player name>;
+                    // xpn <how many> <smithing> <fletching> ... <player name>, every skill from SecondCount on (one this
+                    // version does not know is read and dropped); xp3 <smithing> <player name>, the xpn of the one version
+                    // that had only Smithing after them.
+                    const size_t first = keyword == "xp2" ? Tomulo::Skills::LegacyCount : Tomulo::Skills::SecondCount;
+                    size_t count = keyword == "xp2" ? Tomulo::Skills::SecondCount - Tomulo::Skills::LegacyCount : 1;
+                    if (keyword == "xpn") {
+                        in >> count;
+                    }
+                    std::vector<uint64_t> values(count <= 256 ? count : 0);
+                    for (uint64_t& xp : values) {
+                        in >> xp;
+                    }
+                    const size_t end = std::min(Tomulo::Skills::Count, first + values.size());
+                    std::string name;
+                    std::getline(in, name);
+                    size_t start = name.find_first_not_of(" \t");
+                    name = start == std::string::npos ? std::string() : name.substr(start);
+                    if (in.fail() || name.empty() || values.size() != count) {
+                        if (warnings != nullptr) {
+                            warnings->push_back("line " + std::to_string(lineNumber) + " skipped: bad " + keyword + " line");
+                        }
+                        continue;
+                    }
+                    for (size_t i = first; i < end; i++) {
+                        experience[name].xp[i] = values[i - first];
+                    }
                 } else if (warnings != nullptr) {
                     warnings->push_back("line " + std::to_string(lineNumber) + " skipped: unknown keyword " + keyword);
                 }
@@ -1689,7 +1794,8 @@ namespace Tomulo {
                      << "# built <piece> <wood> <count> <player name>\n"
                      << "# chest <uid> <item kind> <count>   (what a storage chest holds)\n"
                      << "# door <uid> 1   (an open door)\n"
-                     << "item-kinds " << Tomulo::Terrain::MaterialCount << "\n"
+                     << "# xp <attack> <mining> <woodcutting> <fishing> <cooking> <construction> <sailing> <player name>\n"
+                     << "item-kinds " << Tomulo::Terrain::MaterialItemEnd << "\n"
                      << "storey " << StoreyHeight << "\n"
                      << "stair-rise " << StairRise << "\n"
                      << "next-uid " << nextUid << "\n";
@@ -1759,9 +1865,15 @@ namespace Tomulo {
                     }
                     file << "gear " << inventory.tools[Tomulo::Terrain::ToolShovel] << " " << inventory.tools[Tomulo::Terrain::ToolPickaxe] << " "
                          << inventory.tools[Tomulo::Terrain::ToolAxe] << " " << (inventory.table > 0 ? 1 : 0) << " " << name << "\n";
+                    file << "geartier";
+                    for (uint32_t count : inventory.pickaxeTiers) file << " " << count;
+                    for (uint32_t count : inventory.axeTiers) file << " " << count;
+                    for (uint32_t count : inventory.chisels) file << " " << count;
+                    for (uint32_t count : inventory.buckets) file << " " << count;
+                    file << " " << name << "\n";
                 }
                 for (const auto& entry : looks) {
-                    file << "look " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)
+                    file << "look2 " << static_cast<int>(entry.second.body) << " " << static_cast<int>(entry.second.skin) << " " << static_cast<int>(entry.second.hairStyle) << " " << static_cast<int>(entry.second.hair)
                          << " " << static_cast<int>(entry.second.shirt) << " " << static_cast<int>(entry.second.trousers) << " " << entry.first << "\n";
                 }
                 for (const auto& entry : sculpts) {
@@ -1801,12 +1913,12 @@ namespace Tomulo {
                     const Tomulo::Terrain::Inventory& contents = entry.second;
                     for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
                         if (contents.units[static_cast<size_t>(m)] > 0) {
-                            file << "chest " << entry.first << " " << m << " " << contents.units[static_cast<size_t>(m)] << "\n";
+                            file << "chest " << entry.first << " " << Tomulo::Terrain::materialItem(static_cast<uint8_t>(m)) << " " << contents.units[static_cast<size_t>(m)] << "\n";
                         }
                     }
-                    for (int kind = Tomulo::Terrain::MaterialCount; kind < Tomulo::Terrain::ItemKindEnd; kind++) {
+                    for (int kind = Tomulo::Terrain::MaterialItemEnd; kind < Tomulo::Terrain::ItemKindEnd; kind++) {
                         const Tomulo::Terrain::ItemKind k = static_cast<Tomulo::Terrain::ItemKind>(kind);
-                        if (k == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(k)) {
+                        if (k == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(k) || Tomulo::Terrain::isMaterialItem(k)) {
                             continue;
                         }
                         const uint32_t count = contents.items(k);
@@ -1833,6 +1945,27 @@ namespace Tomulo {
                 }
                 for (const auto& entry : positions) {
                     file << "player " << entry.second.x << " " << entry.second.y << " " << entry.second.z << " " << entry.first << "\n";
+                }
+                for (const auto& entry : experience) {
+                    const Tomulo::Skills::Experience& value = entry.second;
+                    if (std::all_of(value.xp.begin(), value.xp.end(), [](uint64_t xp) { return xp == 0; })) {
+                        continue;
+                    }
+                    file << "xp";
+                    for (size_t i = 0; i < Tomulo::Skills::LegacyCount; i++) {
+                        file << " " << value.xp[i];
+                    }
+                    file << " " << entry.first << "\n";
+                    file << "xp2";
+                    for (size_t i = Tomulo::Skills::LegacyCount; i < Tomulo::Skills::SecondCount; i++) {
+                        file << " " << value.xp[i];
+                    }
+                    file << " " << entry.first << "\n";
+                    file << "xpn " << (Tomulo::Skills::Count - Tomulo::Skills::SecondCount);
+                    for (size_t i = Tomulo::Skills::SecondCount; i < Tomulo::Skills::Count; i++) {
+                        file << " " << value.xp[i];
+                    }
+                    file << " " << entry.first << "\n";
                 }
                 file.flush();
                 if (!file) {

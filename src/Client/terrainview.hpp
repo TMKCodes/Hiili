@@ -30,8 +30,8 @@ namespace Tomulo {
             static constexpr const char* Material = "textures/terrain.png";
             // Trees: bark and leaves atlas (tools/generate_tree_texture.py).
             static constexpr const char* TreeMaterial = "textures/tree.png";
-            // How far around the camera chunks are drawn, in chunks (16 m each).
-            static constexpr int ViewChunks = 10;
+            // How far around the camera chunks are drawn, in chunks (16 m each), unless changed by setViewChunks.
+            static constexpr int DefaultViewChunks = 10;
             // Meshing time per frame once the first view is built, in milliseconds.
             static constexpr double FrameBudgetMs = 6.0;
 
@@ -69,6 +69,11 @@ namespace Tomulo {
             // The lakes rose or fell: their sheets are built again at the new level.
             void refreshLakes(const Tomulo::Terrain::Field& field);
             const Stats& getTotalStats() const;
+            // The graphics options' render distance (the options menu's presets), in chunks around the camera.
+            int getViewChunks() const;
+            // Changes the render distance; chunks outside the new radius unload and missing ones inside it
+            // load on the next rebuild, same as walking across the old radius's border would.
+            void setViewChunks(int chunks);
         private:
             struct Loaded {
                 uint32_t objectId = 0;
@@ -111,6 +116,7 @@ namespace Tomulo {
             std::unordered_map<int, Loaded> loaded;
             // Chunks to load, farthest first (the nearest is taken from the back).
             std::vector<int> waiting;
+            int viewChunks = DefaultViewChunks;
             int centerChunk = -1;
             bool rescan = true;
             std::vector<int> touched;

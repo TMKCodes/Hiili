@@ -15,6 +15,9 @@ namespace Tomulo {
             DescriptorSets(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool, Tomulo::UniformBuffers* uniformbuffers, VkImageView shadowView, VkSampler shadowSampler);
             ~DescriptorSets();
             VkDescriptorSet get(uint32_t currentFrame);
+            // Rewrites every frame's shadow map binding (set 0, binding 1) to point at a resized map
+            // (Shadows::resize changes its view; the sampler usually stays the same).
+            void updateShadowMap(VkImageView shadowView, VkSampler shadowSampler);
         private:
             Tomulo::Device* device;
             Tomulo::Descriptors* descriptors;

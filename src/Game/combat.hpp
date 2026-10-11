@@ -16,26 +16,37 @@ namespace Tomulo {
     // every hit (protection), and every hit wears each of them down until it breaks (durability). The server decides every
     // hit with these rules. No rendering or networking code.
     namespace Combat {
-        enum Metal : int { Copper = 0, Iron = 1, Gold = 2 };
+        enum Metal : int { Copper = 0, Iron = 1, Gold = 2, Bronze = 3, Steel = 4, Silver = 5, Mithril = 6, Adamant = 7, Rune = 8 };
         enum Piece : int { Helmet = 0, Chestplate = 1, Leggings = 2, Boots = 3 };
-        inline Tomulo::Terrain::ItemKind swordItem(int metal) { return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstSwordLoot + metal); }
+        // Copper, iron and gold keep the loot numbers they always had; the metals after them sit at FirstNewSwordLoot and
+        // FirstNewArmourLoot.
+        inline Tomulo::Terrain::ItemKind swordItem(int metal) {
+            return Tomulo::Terrain::lootItem(metal < Tomulo::Terrain::FirstNewMetal ? Tomulo::Terrain::FirstSwordLoot + metal
+                                                                                    : Tomulo::Terrain::FirstNewSwordLoot + metal - Tomulo::Terrain::FirstNewMetal);
+        }
         inline Tomulo::Terrain::ItemKind armourItem(int metal, int piece) {
-            return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstArmourLoot + metal * Tomulo::Terrain::ArmourPieces + piece);
+            return Tomulo::Terrain::lootItem(metal < Tomulo::Terrain::FirstNewMetal
+                ? Tomulo::Terrain::FirstArmourLoot + metal * Tomulo::Terrain::ArmourPieces + piece
+                : Tomulo::Terrain::FirstNewArmourLoot + (metal - Tomulo::Terrain::FirstNewMetal) * Tomulo::Terrain::ArmourPieces + piece);
         }
         // The metal of a sword item kind, -1 if it is none.
         int swordMetal(Tomulo::Terrain::ItemKind kind);
         // How much of the health (0 to 1) a sword's strike takes.
         float swordDamage(int metal);
-        // What a worn piece takes off a hit (a share, 0 to 1); a full set of copper 0.2, iron 0.35, gold 0.5.
+        // What a worn piece takes off a hit (a share, 0 to 1); a full set of copper 0.2, iron 0.35, gold 0.5, up to rune 0.75.
         float pieceProtection(int metal, int piece);
         // What a player wears (Inventory::worn, put on in the inventory's armour slots): the metal of each piece, -1 for none.
         struct Worn {
             int metal[Tomulo::Terrain::ArmourPieces] = {-1, -1, -1, -1};
         };
         Worn wornArmour(const Tomulo::Terrain::Inventory& bag);
+        // The level a metal's arms take, as in Old School RuneScape: Defence to put its armour on, Attack to wield its sword
+        // (the same number): copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.
+        int armourLevel(int metal);
+        inline int swordLevel(int metal) { return armourLevel(metal); }
         // The metal and the piece of an armour item kind (false if it is none).
         bool armourOf(Tomulo::Terrain::ItemKind kind, int& metal, int& piece);
-        // How many hits a piece takes before it breaks: copper 40, gold 60, iron 80.
+        // How many hits a piece takes before it breaks: copper 40, gold 60, iron 80, up to rune 240.
         uint16_t durability(int metal);
         // Puts on a piece (or a shield) from the bag (into its own slot; one worn there goes back to the bag), or takes the
         // one on a slot (ShieldSlot: the shield) off into the bag. False (nothing changed) when there is none to put on or no room in the bag.
@@ -44,9 +55,9 @@ namespace Tomulo {
         // A hit taken: every piece worn loses one; broken: the kinds of those that broke (and are gone).
         void wearDown(Tomulo::Terrain::Inventory& bag, std::vector<Tomulo::Terrain::ItemKind>& broken);
         float protection(const Worn& worn);
-        // Packed in a byte for the snapshots: two bits a piece (0 none, 1 copper, 2 iron, 3 gold).
-        uint8_t packWorn(const Worn& worn);
-        Worn unpackWorn(uint8_t packed);
+        // Packed in two bytes for the snapshots: four bits a piece (0 none, else the metal + 1).
+        uint16_t packWorn(const Worn& worn);
+        Worn unpackWorn(uint16_t packed);
 
         // The sword's skills: F1 to F4.
         enum Skill : uint8_t {
@@ -99,6 +110,29 @@ namespace Tomulo {
         inline uint8_t packShield(Tomulo::Terrain::ItemKind worn, bool raised) {
             const int kind = shieldKind(worn);
             return kind < 0 ? 0 : static_cast<uint8_t>((kind + 1) | (raised ? ShieldRaised : 0));
+        }
+
+        // ---- Melee combat styles, as in Old School RuneScape: what a landed melee hit trains. The player picks one (H) and the
+        // damage of the hit is paid out as experience of that style's skill (the same amount in all, only the skill differs):
+        // accurate trains Attack, aggressive Strength, defensive Defence, controlled shares it between the three. ----
+        enum Style : uint8_t { Accurate = 0, Aggressive = 1, Defensive = 2, Controlled = 3 };
+        constexpr int StyleCount = 4;
+        inline const char* styleName(int style) {
+            switch (style) {
+                case Accurate: return "accurate";
+                case Aggressive: return "aggressive";
+                case Defensive: return "defensive";
+                default: return "controlled";
+            }
+        }
+        // The skill(s) a style trains, for the panel.
+        inline const char* styleTrains(int style) {
+            switch (style) {
+                case Accurate: return "attack";
+                case Aggressive: return "strength";
+                case Defensive: return "defence";
+                default: return "attack, strength and defence";
+            }
         }
 
         // ---- Archery: a bow (crafted of wood and leather) shoots arrows (a stone tip, a shaft and a feather) carried in the

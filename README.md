@@ -28,6 +28,9 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 10.2026 Swords and armour: copper, iron and gold swords (two ingots on a wooden grip) and armour (helmet, chestplate, leggings, boots of ingots), crafted at the crafting table. Armour is put on in the inventory's armour slots (left of the bag) and shown on the body: a full set takes 20 % (copper), 35 % (iron) or 50 % (gold) off every hit, and every hit wears each piece down until it breaks (copper 40 hits, gold 60, iron 80; the slot shows what is left). With a sword in hand F1 lunges, F2 whirls round striking everyone near, F3 lands a heavy blow, F4 guards (hits take a quarter and throw the striker back).
 10.2026 Bow and arrows: a bow (a bent stave of wood strung with leather: `_WL / W_L / _WL` at the crafting table, W any wood, L leather) and arrows (stone over wood over a feather, a column: four arrows). With the bow in hand hold the left button to draw it (a full draw takes about a second; the line above the hotbar shows how far) and let go to shoot where you aim. The longer the draw, the farther and harder the arrow flies (up to about a gold sword's strike); arrows fall as they fly, so aim above far targets. An arrow that hits a player or an animal is used up; one that hits the ground, a tree or a building sticks there for 90 seconds, and walking over it picks it back up. Armour takes its share of arrow hits too, and nobody is hurt by arrows in a parcel. Aiming: when you start drawing, the view turns to where the cursor points; from then on the mouse turns the view (no need to hold the right button) and the arrow goes to the crosshair in the middle of the screen. In third person the camera moves in over your right shoulder while you draw. The view zooms in a little, a dotted arc shows the arrow's real flight (it drops with distance) and a marker shows where it will land.
 10.2026 Shields: a wooden shield (`WWW / WIW / WWW`, W any wood, I an iron ingot) and an iron shield (`III / IWI / III`). Put one on in the shield slot under the armour slots in the inventory (I). Hold Q (or the middle mouse button) to raise it: you walk slower and can't strike or shoot, but a hit from in front takes 60 % (wooden) or 80 % (iron) less damage and barely throws you, and an arrow from in front is stopped. Hits from behind get past it. Every blocked hit wears it down (wooden 50 hits, iron 140) until it breaks. Others see the shield on your left arm, and raised in front of you when you block.
+10.2026 The first boss, Krikkenkakkelkookel: antlers, a dragon's body, pig's hooves, a pony's tail, camel's humps, eagle's wings, octopus tentacles round its neck and a snake's eyes. It sleeps in the deepest room of every dungeon and wakes when you step in; each of its attacks comes from one of its parts and can be seen coming (see The first boss).
+10.2026 Lava: pockets of glowing molten rock deep in the rock (small ones, 3 to 4 m across, from 20 m under the surface; more and bigger ones from 45 m; none around dungeons). Dig into one and the lava runs out and spreads into a low pool. Standing in it burns (four seconds from full health to dead), animals too: they keep off it, one caught in it runs for the nearest way out, and one that burns to death drops its meat cooked. Water poured on lava or against it boils away in steam; a lake, or ground water near one, never runs dry, so lava that runs into it cools into stone instead. Only an iron bucket scoops it (a copper one would melt) and pours it back out, and an iron bucket with lava in it glows. In the bag lava is like any other material: it can be traded, kept in a chest, put in the crafting grid, sculpted with (it glows in a sculpture too) and destroyed.
+10.2026 Sound, made over (still synthesized, still no audio files): animals with real throats, wood and stone that ring when struck, a soft marimba tick for the HUD, an echo that grows in caves, wind, birds by day and crickets and owls by night, and now and then a little quiet music. Esc, SOUND sets the volume and turns the music and the nature sounds on or off.
 
 # Building
 
@@ -39,8 +42,9 @@ Builds with CMake on Linux and on Windows (MinGW).
     * GLM -- 3D mathematics
     * CMake -- Building
 
-    Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models) and ENet (networking),
-    with their licenses. The client also compiles in a Hoosat (HTN) wallet (libsecp256k1, BLAKE3,
+    Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models), tinygltf (glTF models
+    and animations, see `docs/adding-3d-models-and-animations.md`) and ENet (networking), with their
+    licenses. The client also compiles in a Hoosat (HTN) wallet (libsecp256k1, BLAKE3,
     Argon2 and Monocypher, under `external/`). Keys stay in `terraforge-wallet.json` in the directory
     the game is started from. The server never holds a key: it only links the hashing and address code
     (and libsecp256k1 to check signatures) to check land parcel payments on the chain (see Land parcels).
@@ -139,6 +143,25 @@ into a hole you dug. Hold the right mouse button to look around, V switches betw
 item low on the right: a tool as a small model, anything else as a small block, swaying as you walk and swinging
 when you dig, chop or put something down) and Ctrl + mouse wheel zooms the third person camera.
 
+## Recording video
+
+Esc, RECORD VIDEO records what the game shows to `recordings/TerraForge-<date>_<time>.mp4` (in the working
+directory, so `build/recordings/`): H.264 at 60 frames per second, at the window's size (times the render scale).
+Esc, STOP RECORDING ends it; quitting the game ends it too, and the file is finished before the game closes. The
+window title shows `REC` and the time while it records. The recording pauses while the menu is open, so the menu is
+never in the video.
+
+The HUD is in the video, as on your screen. Options, Display, HUD IN VIDEO OFF leaves it out of the video (it stays on
+your screen either way): then the video has no hotbar, messages or windows (the inventory, crafting, the chat
+line...), but your hands and tools are in it.
+
+Recording needs [ffmpeg](https://ffmpeg.org/) (Windows: `winget install Gyan.FFmpeg`), found next to the game
+(`ffmpeg.exe` or `ffmpeg/bin/ffmpeg.exe`) or on the PATH. It encodes on the graphics card when it can (NVIDIA NVENC,
+AMD AMF, Intel Quick Sync, tried in that order the first time), else on the processor (x264). The game hands it the
+pictures from a thread of its own; if the encoder falls behind, frames are left out (the console says how many)
+rather than slowing the game down. When the game draws slower than 60 frames per second, frames repeat so the
+video still runs in real time. Changing the window size or the render scale while recording ends the recording.
+
 ## Hotbar and building
 
 There is no separate build mode: building is part of normal play. You always have a hotbar (shown
@@ -153,8 +176,8 @@ at the same time.
 | 3-5 | Empty | | |
 | 6 | Shovel | Dig soil and clay (hold to keep digging) | Put soil back where you aim (clay when you carry no soil); hold the right button still to keep putting |
 | 7 | Pickaxe | Break rock, or anything else in smaller bites (hold to keep breaking) | Set stone where you aim; hold the right button still to keep setting |
-| 8 | Axe | Chop the tree you aim at (four hits). Aimed at a crate, a pillar or a crafting table, chop that too: one hit if you placed it, four if someone else did, then you get the item back | |
-| 9 | Bucket | Scoop water (hold to keep scooping) | |
+| 8 | Axe | Chop the tree you aim at (four hits; the rare trees take more). Each kind of tree takes a Woodcutting level, as in Old School RuneScape: pine and birch 1, oak 15, willow 30, cherry 35, maple 45, and the rare mahogany 50 (warm lowlands), yew 60, magic 75 (anywhere in the woods) and redwood 90 (among the cold pines). Aimed at a crate, a pillar or a crafting table, chop that too: one hit if you placed it, four if someone else did, then you get the item back | |
+| 9 | Bucket | Scoop water (hold to keep scooping); an iron bucket also scoops lava | Pour what it holds where you aim: lava first (iron bucket), else water; hold the right button still to keep pouring |
 
 | Input | Action |
 | --- | --- |
@@ -162,7 +185,7 @@ at the same time.
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand highlights the placed object a right click would pick up (orange). The axe highlights a wooden piece it would cut |
 | R / Shift+R | Rotate the piece 15 degrees / back |
 | Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
-| E | Use the nearest storage chest, door (open or close, within 4 m) or crafting table under the crosshair (see Crafting), or sit on the bench or stool / lie in the bed you aim at (within 3 m); aiming at none, the nearest chest when no crafting table is near, else the crafting table within reach; E or Esc closes the window. Sitting or lying, E (or a fresh press of W, A, S, D or Space) gets up |
+| E | Use the nearest storage chest, door (open or close, within 4 m) or crafting table under the crosshair (see Crafting), or sit on the bench or stool / lie in the bed you aim at (within 3 m); aiming at none, the nearest chest when no crafting table is near, else the crafting table within reach, else (carrying no table) hand crafting to make one; E or Esc closes the window. Sitting or lying, E (or a fresh press of W, A, S, D or Space) gets up |
 | I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it: left click puts it down, right click dumps a pile; Delete (or X) on a stack (under the mouse or on it) destroys it for good, after a second press to confirm (not the crafting table) |
 | G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
 | Space | Jump (walking) |
@@ -210,7 +233,7 @@ L`; also in the window title). You carry at most 100 m3 (100000 liters) in total
 so dig, dump it somewhere else, dig again. Hold the left button with the shovel (slot 6) to dig a
 scoop every 0.2 s (soil and clay, about 400 liters each: the real volume of ground in a 0.5 m radius ball where you aim; a pickaxe hit takes about 200 liters from a 0.4 m ball). Right click puts a small mound (0.2 m radius)
 of the stack selected on the hotbar back where you aim (hold the right button still to keep putting, every 0.15 s), and holding G
-dumps a small pile (0.4 m radius) at a time of what you carry most of. Mountains have crevices (narrow cracks 20 to 50 m deep) and the low country has rivers. A fall of more than about 3 m hurts, one of about 14 m kills; after dying (falling or drowning) you respawn at the middle of the world (0, 0). Materials are hidden in the ground and found only by digging: beds of sand (about 1 m down) and pockets of gravel in the soil (the shovel works them), and ore deposits inside the rock that only the pickaxe breaks, deeper the rarer (coal from 2 m, copper from 3 m, iron from 4 m, gold from 8 m under the surface). Rock is too hard for the shovel: it lies 0.7-2.7 m under the
+dumps a small pile (0.4 m radius) at a time of what you carry most of. Mountains have crevices (narrow cracks 20 to 50 m deep) and the low country has rivers. A fall of more than about 3 m hurts, one of about 14 m kills; after dying (falling or drowning) you respawn at the middle of the world (0, 0). Materials are hidden in the ground and found only by digging: beds of sand (about 1 m down) and pockets of gravel in the soil (the shovel works them), and ore deposits inside the rock that only the pickaxe breaks, deeper the rarer (coal from 2 m, copper from 3 m, iron from 4 m, gold from 8 m under the surface). Deeper still (from 20 m) there are pockets of lava: it burns, runs out when you dig into it, and only an iron bucket takes it. Rock is too hard for the shovel: it lies 0.7-2.7 m under the
 soil, on the hills, in the boulder next to the spawn points and all the way down. The pickaxe
 (slot 7) breaks rock, and anything else too, in smaller bites (0.7 m radius) every 0.3 s. You can dig about 40 m
 down: look down (hold the right button and drag), keep digging and step into the hole. Clicking
@@ -228,6 +251,10 @@ buried by soil is pushed out to the nearest free space; building pieces stand on
 ## Crafting
 
 You start with one crafting table. It is a single item: placing it spends it, and the axe cuts it back into that one table.
+If you have none (lost, or never had one), make it by hand: with no table in your bag and none within reach, press E
+away from any door, chest or seat and the HAND CRAFTING window opens, from anywhere. Six wood of any kind, two rows of
+three (wood wood wood / wood wood wood), make the table. That is the one recipe the server lets through without a table
+nearby; everything else needs one.
 Stand within 4 m of a placed table. E opens its window: a 3 x 3 grid, a result slot and, below, the items you carry. Click an item to pick
 it, then click a square to put one of it there (right click empties a square). When the items in the squares are the
 shape of a recipe, the result shows; click it to make it. A shape can stand anywhere in the grid and be mirrored left to
@@ -243,6 +270,7 @@ is carried like what animals drop and is saved with the player.
 | 1 copper ingot | copper ore x3 / (empty) coal (empty) |
 | 1 gold ingot | gold ore x3 / (empty) coal (empty) |
 | 4 torches | coal / wood (any kind) |
+| 1 crafting table (by hand too) | wood x3 / wood x3 (any kind) |
 | 4 planks | wood wood wood |
 | 4 beams | wood / wood |
 | 3 walls | wood x3 / wood x3 / wood x3 |
@@ -260,11 +288,56 @@ is carried like what animals drop and is saved with the player.
 | 2 windows | wood wood wood / wood glass wood / wood wood wood |
 | 1 barrel | wood iron ingot wood / wood (empty) wood / wood wood wood |
 | 1 lantern | (empty) iron ingot (empty) / glass torch glass / (empty) wood (empty) |
+| 1 campfire | (empty) wood (empty) / wood wood wood / stone stone stone |
 
 Everything from planks down is a building piece of one kind of wood: oak wood makes oak planks, and a mix of woods
 makes nothing. The table, bench, bed, barrel and lantern are furniture. A window is as big as a wall and stands in a
 row of walls (its glass is clear, but you can't walk through it). A lantern gives light like a torch and stands on
 anything: the ground, a table, a shelf.
+
+Health does not come back by itself: you heal by eating. Put a campfire down (any woods mix in it), select raw
+chicken, raw beef, raw duck, frog legs, raw meat or a fish (not an old boot or a pearl) on the hotbar, aim at the fire within 4 m
+and left click it. One piece goes on the fire and turns over the flames: frog legs take 4 seconds, fish 5, chicken 6, duck
+and meat 7 and beef 8 (the message counts down). Stay within reach of the fire meanwhile: walk away, or let the piece leave your
+bag, and it comes off uncooked (you keep the raw piece); E at the fire takes your own piece off on purpose before
+it's done, the same way. One piece at a time per player; others can cook on the same fire. Put cooked food on the
+hotbar, select it and hold the right mouse button for 1.2 seconds to eat one piece (you can still turn the view
+meanwhile); let go and hold it again for the next. Cooked beef gives back 40 % of your health, meat 35 %, duck 30 %,
+chicken 25 %, fish 20 % and frog legs 15 %; at full health you can still eat, it just gives nothing. A campfire gives
+light like a torch, and an empty hand's right click (or X / Delete, aimed at it) picks it back up, same as a torch; an
+axe or a pickaxe takes it down too, in one swing.
+
+Chickens, cows, pigs, ducks and frogs are everywhere, but sheep, wolves, horses and unicorns live in hotspots of their own
+(the same places for everyone on a world), and when they come depends on the time of day. Herds of sheep graze their
+meadows and herds of horses their plains by day. Wolves come out in packs at night; by day only the heart of their woods
+has one about. Unicorns are very rare: one may show itself at night in one of a few far-between glades. Sheep and
+horses run from a blow (a unicorn fastest of all). A wolf fights back like a cow, its whole pack with it, and at night it
+hunts anyone who comes within about 16 m (not inside a parcel). A pig runs squealing from a blow. Crocodiles live at
+the water's edge, where the frogs are: they lie on the shore, wade and swim, and go for anyone who comes within about
+10 m, by day and by night, with a bite worse than a wolf's (they give up sooner than a cow, and keep to their water).
+Deep lake water has life of its own, and none of it can leave the water. Pods of dolphins swim near the surface
+(they whistle, and leap away when hit). A shark cruises with its fin out of the water and goes for anyone within about
+14 m who comes into the water or to its edge. A rare whale, only where the water is at least 4 m deep and wide, sings,
+and its tail slap knocks you back (slowly: there is time to hit it back between slaps). An octopus lurks on the bottom where the water is 1.5 to 4 m deep, and grabs
+and pulls in anyone who swims within about 6 m.
+
+Birds fly over the land by day. Flocks of crows wheel 13 to 22 m up, come down together now and then to peck in the
+open, and take off again after a while, or at once when you come within about 9 m or one of them is hit. Eagles are
+fewer and bigger (two meters across the wings): one or two soar 26 to 40 m up in wide, slow circles, hardly beating
+their wings, and seldom come down (and take off when you are still 18 m away). At nightfall the birds about come down
+and sit it out. A bird in the air is out of reach of a sword: shoot it with the bow (lead it a little, and aim high, as
+the arrow drops). An arrow kills a crow; an eagle takes about two. One shot dead falls to the ground. On the ground,
+if you can sneak close enough, a sword reaches them too.
+
+Kill them and press F: a sheep drops wool and raw meat, a wolf bones and raw meat, a horse and a pig raw meat, a unicorn
+raw meat and its horn, a crocodile raw meat and leather, a whale a great deal of meat and bones, and a dolphin, a shark
+or an octopus raw meat, a crow feathers (and sometimes a little raw meat), and an eagle a handful of feathers and raw
+meat. Raw meat cooks on a campfire like the rest; feathers make arrows.
+
+Aim at a horse, a unicorn, a cow or a pig within reach and press E to get on it. W, A, S, D ride it (it turns to where
+you go), Shift gallops, Space jumps it and E gets you off on its side. A unicorn is the fastest and jumps the highest,
+then the horse; a pig trots and a cow plods, and neither jumps as high as you do on foot. Everyone sees you in the
+saddle. A heavy blow, like a cow's ram, throws you off. Let go of it, and it is a wild animal again and wanders off.
 
 Aim at a bench or a stool and press E to sit down on it (a bench seats two, one on each half), or at a bed to lie
 down in it. You sit facing the side you came from. The server holds you there and everyone sees you sitting or lying;
@@ -318,6 +391,33 @@ Recipes are in `src/Game/crafting.cpp` (shared with the server). A new material 
 `Terrain::WoodPiece` (added at the end, so saved item kinds stay put) with a size in `Building::palette()` and a mesh
 in `Primitives::woodForm`.
 
+## The first boss
+
+Krikkenkakkelkookel sleeps in the deepest level of every dungeon, in the biggest room of the middle row (the row the
+stairs always lead along). It is too big for the corridors, so it never leaves its room. Its eyes glow and light the
+room, dimly while it sleeps. Step into its room (or hit it) and it wakes, rears up and roars; everyone near is told in the
+chat. A bar over the hotbar shows its health while it is awake near you, and what to do when it matters. Every attack
+comes from one of its parts and has a wind-up you can see:
+
+| Part | Wind-up | Attack | What to do |
+| --- | --- | --- | --- |
+| Antlers | Paws the floor, head down | Charges in a straight line and gores whoever is in the way | Step aside. Into a pillar it is dazed for a while (stars over its head) and every blow takes half again; into a wall only for a moment |
+| Pig's hooves | Rears up on its hind legs | Stamps a quake through the floor, 7.5 m all round | Jump as it comes down |
+| Octopus tentacles | They spread stiff round its neck | Lash everyone within about 5 m, all round, and fling them away | Back off |
+| Eagle's wings | Raised high | One beat that blows everyone in front of it away (13 m) | Get out from in front of it, or raise a shield |
+| Snake's eyes | Its eyes burn, it hisses | Hurts whoever looks at it (the camera turned toward it) while they burn | Look away, or keep a pillar between you |
+| Pony's tail | (none) | Swishes at whoever stands behind it | Don't loiter behind it |
+
+Its dragon's scales take half of every arrow's damage, so it is best fought up close. Under half its health it is enraged:
+it winds up quicker and also flies up on its wings and crashes down where its prey stood. It has 40 health: about a
+hundred blows of a gold sword (a cow has 1.2). Shields, armour and a sword's guard work against all of its blows. Every so often it turns on another player in its room. When everyone leaves its room it goes back to the
+middle, heals, and in a while lies down to sleep again.
+
+Killed, it lies there for five minutes, and every player who comes takes a share of it once (F by it): feathers, leather,
+raw beef, iron and gold ingots and pearls. Its lair stays empty for 30 minutes after that (the server forgets this when
+it restarts). The boss is in `src/Game/boss.cpp` (server) and `src/Client/bossview.cpp` (how it looks); its textures come
+from `python3 tools/generate_boss_textures.py`.
+
 # Assets
 
 `textures/tomulo.png`, `textures/ground.png`, `textures/crate.png`, `textures/player_0..3.png`,
@@ -357,6 +457,10 @@ from `Tomulo::Primitives`. Meshes that change at runtime (terrain chunks) use
 old mesh once no frame in flight still draws it. Objects can be moved at runtime through
 `scene->find("box")->transform`. Up to `MAX_MATERIALS` (32, in `src/Renderer/assets.hpp`)
 materials are supported. Re-run `cmake` after adding new asset files so they get copied to `build/`.
+
+`loadModel` also reads a glTF file (`.gltf`/`.glb`), not just OBJ. For a file with a skeleton and
+animation clips, use `Tomulo::Rig` (`src/Client/rig.hpp`) instead of `loadModel` directly: see
+`docs/adding-3d-models-and-animations.md` for the whole path from modeling to a moving object.
 
 Per frame the camera's view and projection go in a uniform buffer (descriptor set 0). Each object's
 model and normal matrix are sent as push constants and its material's texture is bound as
@@ -411,6 +515,16 @@ once at a time, and three wrong passwords in a row make the account wait (1 to 6
 refuses a wrong login with the reason, which the client prints. `--no-accounts` turns accounts off (anyone
 joins under any name, as before). The passwords are sent over the network unencrypted for now, so do not
 reuse one that matters. `run-multiplayer.ps1` starts the local server and one client at the login screen.
+
+Admins: stop the server, add the word `admin` at the end of your account's line in `accounts.txt`
+(`account <name> <salt> <hash> <created> admin`) and start it again. An admin types commands in the chat; only the
+admin sees them and their answers: `/tp <x> <z>` (onto the ground there), `/tp <x> <y> <z>`, `/tp <player>`,
+`/where`, `/kick <player> [reason]`, `/ban <player> [reason]` (kicks too, and the account cannot log in again),
+`/unban <player>`, `/bans`, `/op <player>` (makes another account an admin), `/admins`, `/give <item> [count]` (puts
+items in the admin's own bag, as many as fit: `/give iron pickaxe`, `/give lava 20`, `/give oak wood 64`; a name is what
+the bag calls the item, spaces optional, or its item kind number, and part of a name lists what it matches) and `/help`. `/op` and `/ban`
+write the `admin` and `banned` flags into `accounts.txt`. Admins cannot kick or ban each other; take an admin's flag off
+in the file (with the server stopped, as it rewrites the file). With `--no-accounts` there are no admins.
 
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),

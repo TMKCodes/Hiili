@@ -11,10 +11,23 @@ namespace Tomulo {
                 if (kind == 0) {
                     return false;
                 }
-                return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind) || Tomulo::Terrain::isWoodPiece(kind);
+                return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isMaterialItem(kind) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind)
+                    || Tomulo::Terrain::isWoodPiece(kind) || Tomulo::Terrain::isWoodItem(kind);
             }
             // The counter of a kind that is not a material (a material is kept in units).
             uint32_t* counter(Inventory& inventory, Tomulo::Terrain::ItemKind kind) {
+                if (Tomulo::Terrain::isChisel(kind)) {
+                    return &inventory.chisels[static_cast<size_t>(Tomulo::Terrain::chiselTierOf(kind))];
+                }
+                if (Tomulo::Terrain::isTieredPickaxe(kind)) {
+                    return &inventory.pickaxeTiers[static_cast<size_t>(kind - Tomulo::Terrain::PickaxeTierBase)];
+                }
+                if (Tomulo::Terrain::isTieredAxe(kind)) {
+                    return &inventory.axeTiers[static_cast<size_t>(kind - Tomulo::Terrain::AxeTierBase)];
+                }
+                if (Tomulo::Terrain::isBucket(kind)) {
+                    return &inventory.buckets[static_cast<size_t>(kind - Tomulo::Terrain::BucketItemBase)];
+                }
                 if (Tomulo::Terrain::isTool(kind)) {
                     return &inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))];
                 }
@@ -24,18 +37,19 @@ namespace Tomulo {
                 if (Tomulo::Terrain::isLoot(kind)) {
                     return &inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))];
                 }
-                if (kind >= Tomulo::Terrain::MaterialCount && kind < Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds) {
-                    return &inventory.woods[static_cast<size_t>(kind - Tomulo::Terrain::MaterialCount)];
+                if (Tomulo::Terrain::isWoodItem(kind)) {
+                    return &inventory.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(kind))];
                 }
                 return nullptr;
             }
             // Moves n items (exactly; the caller checked there are that many). Materials move in units.
             void shift(Inventory& from, Inventory& to, Tomulo::Terrain::ItemKind kind, uint32_t n) {
-                if (kind < Tomulo::Terrain::MaterialCount) {
-                    const uint32_t all = from.units[kind];
-                    const uint32_t units = n >= from.items(kind) ? all : std::min(all, n * Tomulo::Terrain::itemUnits(kind));
-                    from.units[kind] -= units;
-                    to.units[kind] += units;
+                if (Tomulo::Terrain::isMaterialItem(kind)) {
+                    const uint8_t m = Tomulo::Terrain::itemMaterial(kind);
+                    const uint32_t all = from.units[m];
+                    const uint32_t units = n >= from.items(kind) ? all : std::min(all, n * Tomulo::Terrain::itemUnits(m));
+                    from.units[m] -= units;
+                    to.units[m] += units;
                     return;
                 }
                 *counter(from, kind) -= n;
@@ -93,6 +107,24 @@ namespace Tomulo {
                 *moved = low;
             }
             return Outcome::Ok;
+        }
+
+        uint32_t conjure(Inventory& to, uint32_t slots, Tomulo::Terrain::ItemKind kind, uint32_t items) {
+            if (!storable(kind) || Tomulo::Terrain::isStatueItem(kind) || items == 0) {
+                return 0;
+            }
+            Inventory held;
+            if (Tomulo::Terrain::isMaterialItem(kind)) {
+                const uint8_t material = Tomulo::Terrain::itemMaterial(kind);
+                held.units[material] = items * Tomulo::Terrain::itemUnits(material);
+            } else if (uint32_t* count = counter(held, kind)) {
+                *count = items;
+            } else {
+                return 0;
+            }
+            uint32_t moved = 0;
+            move(held, to, slots, kind, items, &moved);
+            return moved;
         }
     }
 }

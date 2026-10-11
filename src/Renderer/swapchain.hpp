@@ -15,7 +15,10 @@
 namespace Tomulo {
     class SwapChain {
         public:
-            SwapChain(Tomulo::Window* window, Tomulo::Device* device, VkSurfaceKHR& surface);
+            // vsync caps the frame rate to the display's refresh rate (no tearing, a little more input
+            // lag); without it the swap chain presents as fast as it can (FIFO is the only present mode
+            // every Vulkan driver must support, so vsync off falls back to it where mailbox is missing).
+            SwapChain(Tomulo::Window* window, Tomulo::Device* device, VkSurfaceKHR& surface, bool vsync);
             ~SwapChain();
             VkSwapchainKHR get();
             std::vector<VkImage> getSwapchainImages();
@@ -30,7 +33,7 @@ namespace Tomulo {
             VkFormat swapchainImageFormat;
             VkExtent2D swapchainExtent;
             VkSurfaceFormatKHR chooseSwapSurfaceFormat(const std::vector<VkSurfaceFormatKHR> &availableFormats);
-            VkPresentModeKHR chooseSwapPresentMode(const std::vector<VkPresentModeKHR> &availablePresentModes);
+            VkPresentModeKHR chooseSwapPresentMode(const std::vector<VkPresentModeKHR> &availablePresentModes, bool vsync);
             VkExtent2D chooseSwapExtent(const VkSurfaceCapabilitiesKHR &capabilities);
             
     };

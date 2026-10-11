@@ -23,8 +23,8 @@ namespace Tomulo {
             return (flags & Net::EntityState::Lying) != 0 ? 2 : (flags & Net::EntityState::Seated) != 0 ? 1 : 0;
         }
         // The wood of the boat being rowed, -1 for none.
-        int boatOf(uint8_t flags) {
-            return (flags & Net::EntityState::Boat) != 0 ? (flags & Net::EntityState::BoatWoodMask) >> Net::EntityState::BoatWoodShift : -1;
+        int boatOf(const Net::EntityState& state) {
+            return (state.flags & Net::EntityState::Boat) != 0 ? state.boatWood : -1;
         }
     }
     NetClient::NetClient() {
@@ -251,8 +251,9 @@ namespace Tomulo {
                         ownVerticalSpeed = state.verticalSpeed;
                         ownPush = glm::vec3(state.pushX, 0.0f, state.pushZ);
                         ownPoseState = poseOf(state.flags);
-                        ownBoatState = boatOf(state.flags);
+                        ownBoatState = boatOf(state);
                         ownPassengerState = (state.flags & Net::EntityState::Passenger) != 0;
+                        ownMountState = state.mount;
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
@@ -260,8 +261,9 @@ namespace Tomulo {
                     }
                     it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
                     it->second.pose = poseOf(state.flags);
-                    it->second.boat = boatOf(state.flags);
+                    it->second.boat = boatOf(state);
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
+                    it->second.mount = state.mount;
                     it->second.armour = state.armour;
                     it->second.shield = state.shield;
                     auto& history = it->second.history;
@@ -417,6 +419,22 @@ namespace Tomulo {
                 WorldEvent event;
                 if (Net::decode(data, size, event.arrow)) {
                     event.type = WorldEvent::Type::Arrow;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Cook: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.cook)) {
+                    event.type = WorldEvent::Type::Cook;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Experience: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.experience)) {
+                    event.type = WorldEvent::Type::Experience;
                     worldEvents.push_back(event);
                 }
                 break;
@@ -616,10 +634,11 @@ namespace Tomulo {
         message.offer = offer;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendAttack(uint32_t target, uint8_t weapon) {
+    void NetClient::sendAttack(uint32_t target, uint8_t weapon, uint8_t style) {
         Net::AttackRequestMessage message;
         message.target = target;
         message.weapon = weapon;
+        message.style = style;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendLoot(uint32_t chicken) {
@@ -701,6 +720,23 @@ namespace Tomulo {
         message.items = items;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendCook(uint32_t fire, Tomulo::Terrain::ItemKind kind) {
+        Net::CookMessage message;
+        message.state = Net::CookMessage::Start;
+        message.fire = fire;
+        message.kind = kind;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendCookCancel() {
+        Net::CookMessage message;
+        message.state = Net::CookMessage::Stop;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendEat(Tomulo::Terrain::ItemKind kind) {
+        Net::EatMessage message;
+        message.kind = kind;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendSeat(uint32_t object) {
         Net::SeatMessage message;
         message.object = object;
@@ -714,6 +750,12 @@ namespace Tomulo {
     }
     bool NetClient::ownPassenger() const {
         return ownPassengerState;
+    }
+    uint8_t NetClient::ownMount() const {
+        return ownMountState;
+    }
+    void NetClient::sendMount(uint32_t animal) {
+        sendSeat(animal | Net::SeatMessage::RowerBit | Net::SeatMessage::MountBit);
     }
     const Tomulo::Transform& NetClient::ownServerTransform() const {
         return ownTransform;

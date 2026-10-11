@@ -1,5 +1,72 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 81: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, birds fly, and a character's look carries its body).
+
+### Characters
+- Female characters. The character screens (after the first login, and CHARACTER in the menu) have a new first row, BODY: MALE or FEMALE. A female body has its own face (lashes, arched brows, fuller lips), a narrower waist with a bust, slimmer forearms and smaller shoes; the shoulders are as wide, so armour, tools and the bow sit the same. RANDOM picks either.
+- Two new hair styles for everyone: PONYTAIL and BUN.
+- The world file keeps the body in a "look2" line; an older "look" line still loads, as a male body.
+
+### Gems
+- The gems of Old School RuneScape: opal, jade, red topaz, sapphire, emerald, ruby, diamond, dragonstone, onyx and zenyte. Mining rock, coal and ore with a pickaxe sometimes turns one up (ore more often than plain rock; the rarer the gem, the rarer the find). Dragonstone needs an iron pickaxe, onyx and zenyte a gold one. Gems stack in the bag and chests like other loot.
+
+### Metals
+- More of the metals of Old School RuneScape. New ores in the rock, deeper the better: tin (2.5 m, a stone pickaxe), silver (6 m, iron), mithril (12 m), adamantite (20 m) and runite (35 m), the last three needing a gold pickaxe. New bars made at a crafting table: bronze (copper ore, tin ore, coal), steel (iron ore, two coal), silver, and mithril, adamant and rune (three ore and three, then six, coal). Ores can also hide gems, and they earn mining xp.
+
+- Swords and armour (helmet, chestplate, leggings, boots) of the new bars, crafted like the older ones (sword: two bars on a wooden grip). Each is stronger than the last: bronze, silver, steel, mithril, adamant and rune, a full set of rune taking 75 % off every hit and lasting 240 hits a piece. The armour worn is now sent in two bytes.
+
+### Melee skills
+- Strength and Defence, with Attack the three melee skills. Strength makes every blow land harder (up to 40 % at level 99, Attack adds up to 20 %), Defence takes up to 30 % off every hit you take, on top of armour.
+- Combat styles, as in Old School RuneScape: press H (Shift+H the other way) to pick what a landed melee hit trains: accurate (Attack), aggressive (Strength), defensive (Defence) or controlled (a third of the xp in each). The skills panel (U) lists the four with the one in use marked, and the sword's hotbar line shows it.
+
+### Smithing
+- A new skill, as in Old School RuneScape. Smelting ore into an ingot or a bar, and making swords, armour, the iron shield, metal pickaxes, axes, chisels and buckets at the crafting table, now gives Smithing xp instead of Crafting xp (everything else made there is still Crafting). The skills panel (U) lists it under Mining. The world file saves it, and every skill after it, in an "xpn" line that starts with how many skills it holds, so a new skill only makes it longer (an "xp3" line, which held Smithing alone for one version, still loads).
+- Smelting takes a Smithing level and gives the OSRS xp: copper and bronze 1 (6.2 xp), iron 15 (12.5), silver 20 (13.7), steel 30 (17.5), gold 40 (22.5), mithril 50 (30), adamant 70 (37.5), rune 85 (50).
+- Smithing an item takes its metal's level (bronze and copper 0, then where its bar is) plus the piece's OSRS bronze level: sword 4, helmet 7, leggings 16, chestplate 18, shield 12, pickaxe 5, axe 1 (boots 10, chisel 2, bucket 1), never above 99; so a rune sword takes 89 and a rune chestplate 99. It gives the metal's xp for every bar used: bronze and copper 12.5, iron 25, silver 30, steel 37.5, gold 45, mithril 50, adamant 62.5, rune 75. Under the level the crafting window says what it takes, and the server refuses it.
+- A higher Smithing level works the table faster for metalwork, as Crafting does for the rest.
+
+### Fletching
+- A new skill, as in Old School RuneScape: making wooden gear at the crafting table gives Fletching xp instead of Crafting xp, and some of it takes a Fletching level. Four arrows: level 1, 10.5 xp (four bronze arrows' shafts, headless arrows and tips). The bow: level 5, 10 xp (a shortbow cut and strung). The wooden shield: level 27, 50 xp (an oak shield). The fishing rod (6 xp) and the wooden pickaxe, axe and chisel (2 xp a piece of wood) from level 1. Under the level the crafting window says what it takes, and the server refuses it; a higher Fletching level works the table faster for these.
+- Planks, furniture and the other wood pieces, and the stone tools, are still Crafting.
+- The skills panel lists Fletching under Woodcutting; "U: CLOSE" moved up to the title row to make room.
+
+### Level requirements
+- Ores take a Mining level: rock, coal, copper and tin 1, iron 15, silver 20, gold 40, mithril 55, adamantite 70, runite 85 (the pickaxe tier they need still counts). Under the level the aim marker stays red and the server says what it takes.
+- Armour takes a Defence level to put on and a sword an Attack level to wield (below it the blow is a fist's), as in Old School RuneScape: copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.
+
+### Sound
+- Every effect made over, softer and less like an old console, still synthesized on the client (no audio files). Wood and stone ring in their own tones when struck (chopping, building), digging and footsteps are a crunch of grit, the animals have throats and mouths (a cow's "mmoo" opens up, a sheep's bleat quavers, a horse whinnies and snorts), and no two digs or steps are quite the same.
+- New sounds of their own for things that borrowed another's: the duck quacks, the crow caws, the frog says ribbit, the eagle cries, birds' wings flutter as they take off, and the boss roars. The sword swishes, the bow twangs (higher at a full draw), an arrow strikes home with a thunk, being hit is a thump, eating is three bites, and a level up, a good catch or a kill play three rising notes.
+- The HUD's click is a soft marimba tick, and "can't do that" two gentle falling notes instead of a buzz.
+- A pick on rock is a short dull tick with chips, not a ringing clink: it is heard several times a second while mining.
+- An echo: a little air round every sound outdoors, far sounds more echo than sound, and a long dark echo underground.
+- Nature: wind that comes and goes, birds by day (most at dawn and before dusk), crickets and now and then an owl at night, drips in caves. Rain is softer, and muffled under a roof.
+- Music: now and then a short, quiet piece on kalimba and soft keys (major by day, minor at night and under ground), then a long quiet.
+- Esc, SOUND: sound on or off (M still toggles it), the volume, and the music and the nature sounds each on or off. Kept in terraforge-options.txt.
+
+### Video
+- Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video; the HUD is in it, unless Options, Display, HUD IN VIDEO is turned off. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).
+
+### Food
+- Health no longer comes back by itself: eat to heal. Leaving the server and joining again does not heal you either.
+- Campfires: crafted from wood and stone (`_W_ / WWW / SSS`) and put down like a torch (an empty hand right click, X / Delete, or an axe or pickaxe swing, picks it back up); they give light. Select raw chicken, beef, duck, frog legs or fish on the hotbar and left click a campfire to put one piece on the fire: it turns over the flames and is cooked after 4 to 8 seconds, if you stay by the fire. E at a fire with your own piece on it takes it off before it's done. Everyone near sees it roasting.
+- Cooked food: put it on the hotbar and hold the right mouse button for 1.2 seconds to eat one piece; press again for the next. Cooked beef gives back 40 % health, duck 30 %, chicken 25 %, fish 20 % and frog legs 15 %.
+
+### Animals
+- Sheep, wolves, horses and unicorns. Unlike the old animals they do not come everywhere: each lives in hotspots of its own and comes by the time of day. Sheep and horses come by day in herds, wolves at night in packs (by day only in the heart of their woods), and the very rare unicorn only at night in a few glades.
+- Sheep and horses flee when hit. Wolves fight back like cows, the whole pack joins in, and at night they hunt players who come close (not inside a parcel).
+- Pigs root about near the players like chickens and cows, and run squealing from a blow.
+- Crocodiles at the water's edge: they lie on the shore, wade and swim, and go for any player who comes close, day or night.
+- Life in deep lake water: pods of dolphins that whistle and leap away when hit; sharks with their fins out of the water; rare whales in the biggest, deepest water, whose slow tail slaps knock you back; and octopuses on the bottom that grab and pull in swimmers. Sharks, whales and octopuses go for anyone who comes into the water near them.
+- New loot: wool (sheep), bones (wolves), a unicorn's horn, and raw meat (sheep, wolves, horses, unicorns, pigs and crocodiles), which cooks on a campfire into cooked meat (35 % health). Crocodiles also drop leather.
+- Birds: flocks of crows wheel over the land by day, come down to peck in the open, and take off when you come near or one is hit; eagles, fewer and bigger, soar much higher in wide slow circles and seldom come down. At night they come down and sit it out. In the air only an arrow reaches them (one kills a crow, an eagle takes about two) and a bird shot dead falls to the ground; down on the ground a sword reaches them too. Crows drop feathers and sometimes raw meat, eagles more feathers and raw meat.
+- Riding: E at a horse, a unicorn, a cow or a pig gets on, W A S D ride, Shift gallops, Space jumps and E gets off. Unicorns are the fastest, cows the slowest. A cow's ram throws you off.
+
+### Combat
+- The first boss, Krikkenkakkelkookel, sleeps in the deepest room of every dungeon: antlers, a dragon's body, pig's hooves, a pony's tail, camel's humps, eagle's wings, octopus tentacles round its neck and a snake's eyes. Its charge, quake, tentacle lash, wing gust, burning gaze and tail swish each come from one of its parts and have a wind-up to see; enraged under half its health it also leaps. Arrows glance off its scales. A health bar shows while it is awake near you, and everyone who fought it takes a share of its hoard.
+
 ## 0.26.0 (7.10.2026)
 
 Network protocol 65: clients and servers of 0.25.0 do not talk to this one. Worlds saved by 0.25.0 load as they are.

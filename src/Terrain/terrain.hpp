@@ -129,6 +129,11 @@ namespace Tomulo {
         constexpr double RequestsPerSecond = 8.0;
         // Voxels slumping may move per simulation step (server, or the client offline).
         constexpr size_t SlumpBudget = 128;
+        // Stone stays up while it is joined to the ground (Field::grounded). One search looks at no more than
+        // GroundSearchLimit voxels (a bigger structure counts as held), and one slump pass at no more than
+        // GroundSearchPassBudget, so a tick stays cheap however much is dug.
+        constexpr size_t GroundSearchLimit = 4096;
+        constexpr size_t GroundSearchPassBudget = 16384;
         // Steepest slope loose material keeps, as tan(angle) * 255 (neighbors are one voxel
         // apart): soil about 34 degrees, clay about 50; rock never slumps.
         constexpr int SoilReposeUnits = 172;
@@ -136,6 +141,15 @@ namespace Tomulo {
         constexpr int SandReposeUnits = 160;
         constexpr int GravelReposeUnits = 214;
         constexpr int SnowReposeUnits = 190;
+        // Lava is thick but runs: about 9 degrees, so a pour spreads out into a low pool instead of standing up as a pile.
+        constexpr int LavaReposeUnits = 40;
+        // Lava burns: a player (or an animal, by its own health) standing in it loses this much health a second (all of it in
+        // four seconds).
+        constexpr float LavaBurnPerSecond = 0.25f;
+        // Lava and water. Poured water lying on lava, or against the side of it, boils away this much a flow step (fine units:
+        // about 4 cm, a bucket's worth in a moment). Water that never runs dry (a lake, or the ground water the lake keeps up
+        // in a hole near it) cools the lava it touches into stone instead (Field::flow, Field::change).
+        constexpr int LavaBoilFine = 20 * WaterFine;
         // ---- end of digging tuning ----
 
         enum Material : uint8_t {
@@ -157,33 +171,67 @@ namespace Tomulo {
             // Winter (hotspot generator only, north of spawn and on high peaks): a snow cover the shovel digs fast,
             // and ice (frozen lakes, glaciers) only the pickaxe breaks. Both are carried and put down like the rest.
             Snow = 11,
-            Ice = 12
+            Ice = 12,
+            // Molten rock in pockets deep in the rock (the generator's rockMaterial). It runs like loose ground does, only much
+            // flatter (LavaReposeUnits), burns whoever stands in it, and only an iron bucket (or better) scoops or pours it. In
+            // the bag it is an item like the other materials: traded, kept in chests, crafted with and sculpted.
+            Lava = 13,
+            // Ores of Old School RuneScape, deeper the better the metal: tin, silver, mithril, adamantite and runite. Like lava
+            // (which came before them) they are item kinds from OreItemBase (materialItem/itemMaterial below).
+            TinOre = 14,
+            SilverOre = 15,
+            MithrilOre = 16,
+            AdamantiteOre = 17,
+            RuniteOre = 18
         };
-        constexpr int MaterialCount = 13;
-        // Item kinds (woods, loot, tools, ...) count on from MaterialCount. Saves made when it was 11 shift kinds of 11 and
-        // up by this much when they are read back (see Building::World::load and the client's layout file).
+        // Every material a voxel can be (and Inventory::units holds).
+        constexpr int MaterialCount = 19;
+        // The materials under this are item kinds by their own number, and the item kinds of everything else (woods, loot,
+        // tools, ...) count on from here. It must never change again: saved bags, chests and trades hold those numbers, and
+        // since the wood pieces run right up to LaterLootBase there is no room left to shift them. Lava, which came later,
+        // is the item kind LavaItem (materialItem/itemMaterial below). Saves made when this was 11 shift kinds of 11 and up
+        // by MaterialItemEnd - 11 when they are read back (see Building::World::load and the client's layout file).
+        constexpr int MaterialItemEnd = 13;
         constexpr int MaterialCountBeforeSnow = 11;
-        // The kinds of wood, one per tree species (Trees::Kind): oak, pine, birch, maple, cherry, willow. As an item kind
-        // (trades, bag) a wood is MaterialCount + its number.
-        constexpr int WoodKinds = 6;
+        // The kinds of wood, one per tree species (Trees::Kind): oak, pine, birch, maple, cherry, willow, then the rare woods
+        // of Old School RuneScape's higher Woodcutting levels: mahogany, yew, magic and redwood. As an item kind (trades, bag)
+        // one of the first EarlyWoodKinds is MaterialItemEnd + its number; the item kinds after them are all taken (loot,
+        // tools, pieces count on from there and saves hold those numbers), so the later woods are item kinds from
+        // LaterWoodItemBase, and the pieces made of them from LaterWoodPieceBase.
+        constexpr int WoodKinds = 10;
+        constexpr int EarlyWoodKinds = 6;
+        constexpr int LaterWoodKinds = WoodKinds - EarlyWoodKinds;
         // An item kind: a number for every kind of thing a bag holds (materials, woods, loot, tools, pieces, sculptures).
         // Two bytes: the numbers under 256 are the ones that came first (saves hold them, they never move); what came later
         // goes on from 256.
         using ItemKind = uint16_t;
-        constexpr ItemKind woodItem(int wood) { return static_cast<ItemKind>(MaterialCount + wood); }
+        constexpr ItemKind LaterWoodItemBase = 450;
+        constexpr ItemKind woodItem(int wood) {
+            return wood < EarlyWoodKinds ? static_cast<ItemKind>(MaterialItemEnd + wood) : static_cast<ItemKind>(LaterWoodItemBase + wood - EarlyWoodKinds);
+        }
+        constexpr bool isWoodItem(ItemKind kind) {
+            return (kind >= MaterialItemEnd && kind < MaterialItemEnd + EarlyWoodKinds) || (kind >= LaterWoodItemBase && kind < LaterWoodItemBase + LaterWoodKinds);
+        }
+        // The kind of wood (0 to WoodKinds - 1) a wood item kind is (isWoodItem); -1 for anything else.
+        constexpr int woodOfItem(ItemKind kind) {
+            return kind >= MaterialItemEnd && kind < MaterialItemEnd + EarlyWoodKinds ? kind - MaterialItemEnd
+                 : kind >= LaterWoodItemBase && kind < LaterWoodItemBase + LaterWoodKinds ? EarlyWoodKinds + (kind - LaterWoodItemBase) : -1;
+        }
         const char* woodName(int wood);
         // What animals drop: raw chicken (0), feathers (1), raw beef (2) and leather (3), and what is made at a crafting table
         // (Game/crafting.hpp): brick (4), glass (5), iron, copper and gold ingots (6, 7, 8), torches (9), and the old
         // untyped crate (10) and pillar (11). A crate or pillar made now is a wood piece (woodPieceItem), one per species.
-        // As an item kind (bag) a loot is MaterialCount + WoodKinds + its number.
+        // As an item kind (bag) a loot is MaterialItemEnd + EarlyWoodKinds + its number.
         // Loot added later sits at item kinds from LaterLootBase (after the wood pieces), so the older numbers stay: the
         // fishing rod (12), and what it catches from 13 on (Game/fishing.hpp's catches: roach, carp, pike, perch, bream,
         // trout, eel, catfish, golden carp, sturgeon, an old boot and a pearl).
         // Then what a duck (25 raw duck) and a frog (26 frog legs) drop, and arms made of the metals mined and smelted (copper,
         // iron, gold; Game/combat.hpp): swords (27 + metal), and armour (30 + metal * 4 + piece: helmet, chestplate,
         // leggings, boots). Then a bow (42) and its arrows (43), Game/combat.hpp's archery, and shields: wooden (44) and
-        // iron (45).
-        constexpr int LootKinds = 46;
+        // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
+        // fish (47 to 51). Then what the animals of the hotspots drop (Game/chickens.hpp): wool (52, a sheep's), a bone (53,
+        // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
+        constexpr int LootKinds = 103;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -191,23 +239,50 @@ namespace Tomulo {
         constexpr int BowLoot = 42;
         constexpr int ArrowLoot = 43;
         constexpr int FirstShieldLoot = 44;
+        constexpr int CampfireLoot = 46;
+        constexpr int CookedChickenLoot = 47;
+        constexpr int CookedBeefLoot = 48;
+        constexpr int CookedDuckLoot = 49;
+        constexpr int CookedFrogLegsLoot = 50;
+        constexpr int CookedFishLoot = 51;
+        constexpr int WoolLoot = 52;
+        constexpr int BoneLoot = 53;
+        constexpr int RawMeatLoot = 54;
+        constexpr int CookedMeatLoot = 55;
+        constexpr int UnicornHornLoot = 56;
+        // Gems (Game/gems.hpp), from Old School RuneScape: opal, jade, red topaz, sapphire, emerald, ruby, diamond, dragonstone,
+        // onyx and zenyte (57 to 66). Found by mining rock and ore. They are the loot that sits at item kinds from GemItemBase
+        // (lootItem), since the numbers from LaterLootBase up to the statues are used up.
+        constexpr int GemKinds = 10;
+        constexpr int FirstGemLoot = 57;
+        // Bars smelted at a crafting table from the new ores (Game/crafting.hpp): bronze, steel, silver, mithril, adamant and
+        // rune (67 to 72). Their item kinds follow the gems'.
+        constexpr int BarKinds = 6;
+        constexpr int FirstBarLoot = 67;
         constexpr int ShieldKinds = 2;
-        constexpr int MetalKinds = 3;
+        // The metals of arms and armour (Game/combat.hpp's Metal): copper, iron, gold, then the bars of the Old School RuneScape
+        // metals (bronze, steel, silver, mithril, adamant, rune), whose swords and armour are the loot from FirstNewSwordLoot.
+        constexpr int MetalKinds = 9;
+        constexpr int FirstNewMetal = 3;
+        constexpr int FirstNewSwordLoot = 73;
+        constexpr int FirstNewArmourLoot = 79;
         constexpr int ArmourPieces = 4;
         constexpr int FirstLaterLoot = 12;
         constexpr ItemKind LaterLootBase = 150;
         constexpr int FishingRodLoot = 12;
         constexpr int FirstFishLoot = 13;
         constexpr int FishKinds = 12;
+        constexpr ItemKind GemItemBase = 320;
         constexpr ItemKind lootItem(int loot) {
-            return loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialCount + WoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
+            return loot >= FirstGemLoot ? static_cast<ItemKind>(GemItemBase + loot - FirstGemLoot) : loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
         }
         inline bool isLoot(ItemKind kind) {
-            return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + LootKinds - FirstLaterLoot);
+            return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + FirstGemLoot - FirstLaterLoot)
+                   || (kind >= GemItemBase && kind < GemItemBase + LootKinds - FirstGemLoot);
         }
         // The loot number of an item kind (isLoot).
         inline int lootOf(ItemKind kind) {
-            return kind >= LaterLootBase ? FirstLaterLoot + (kind - LaterLootBase) : kind - lootItem(0);
+            return kind >= GemItemBase ? FirstGemLoot + (kind - GemItemBase) : kind >= LaterLootBase ? FirstLaterLoot + (kind - LaterLootBase) : kind - lootItem(0);
         }
         const char* lootName(int loot);
         // Building pieces made at a crafting table from one kind of wood. The number is also the mesh (Primitives::woodForm).
@@ -248,50 +323,124 @@ namespace Tomulo {
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
         // The first tools: a shovel, a pickaxe and an axe. They are items (a count in the bag) and they can be traded.
-        // As an item kind a tool is MaterialCount + WoodKinds + FirstLaterLoot + its number (the loot that came later sits
+        // As an item kind a tool is MaterialItemEnd + EarlyWoodKinds + FirstLaterLoot + its number (the loot that came later sits
         // elsewhere: these numbers must not move, saved bags and chests hold them).
         constexpr int ToolKinds = 3;
         constexpr int ToolShovel = 0;
         constexpr int ToolPickaxe = 1;
         constexpr int ToolAxe = 2;
-        constexpr ItemKind toolItem(int tool) { return static_cast<ItemKind>(MaterialCount + WoodKinds + FirstLaterLoot + tool); }
+        constexpr ItemKind toolItem(int tool) { return static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + FirstLaterLoot + tool); }
         // The crafting table is one item. A player starts with one; the count is only ever 0 or 1, and it is not traded.
-        constexpr ItemKind TableItem = static_cast<ItemKind>(MaterialCount + WoodKinds + FirstLaterLoot + ToolKinds);
-        // A crafted wooden piece of one species. Item kind = WoodPieceBase + piece * WoodKinds + wood for the first pieces (they
-        // sit after the table so older tool and loot numbers stay where saved bags expect them), and LaterPieceBase +
-        // (piece - FirstLaterPiece) * WoodKinds + wood for the ones from FirstLaterPiece on.
+        constexpr ItemKind TableItem = static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + FirstLaterLoot + ToolKinds);
+        // A crafted wooden piece of one species. Item kind = WoodPieceBase + piece * EarlyWoodKinds + wood for the first pieces
+        // of the early woods (they sit after the table so older tool and loot numbers stay where saved bags expect them),
+        // LaterWoodPieceBase + piece * LaterWoodKinds + (wood - EarlyWoodKinds) for the first pieces of the later woods, and
+        // LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood for the pieces from FirstLaterPiece on, of any wood.
         constexpr ItemKind WoodPieceBase = static_cast<ItemKind>(TableItem + 1);
         constexpr ItemKind LaterPieceBase = 256;
+        constexpr ItemKind LaterWoodPieceBase = 500;
         constexpr ItemKind woodPieceItem(int piece, int wood) {
-            return piece < FirstLaterPiece ? static_cast<ItemKind>(WoodPieceBase + piece * WoodKinds + wood)
-                                           : static_cast<ItemKind>(LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood);
+            return piece >= FirstLaterPiece ? static_cast<ItemKind>(LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood)
+                 : wood >= EarlyWoodKinds   ? static_cast<ItemKind>(LaterWoodPieceBase + piece * LaterWoodKinds + wood - EarlyWoodKinds)
+                                            : static_cast<ItemKind>(WoodPieceBase + piece * EarlyWoodKinds + wood);
         }
         inline bool isWoodPiece(ItemKind kind) {
-            return (kind >= WoodPieceBase && kind < WoodPieceBase + FirstLaterPiece * WoodKinds)
-                   || (kind >= LaterPieceBase && kind < LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds);
+            return (kind >= WoodPieceBase && kind < WoodPieceBase + FirstLaterPiece * EarlyWoodKinds)
+                   || (kind >= LaterPieceBase && kind < LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds)
+                   || (kind >= LaterWoodPieceBase && kind < LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds);
         }
         // Where a wood piece is counted in Inventory::built: piece * WoodKinds + wood.
         inline int pieceSlot(ItemKind kind) {
-            return kind >= LaterPieceBase ? FirstLaterPiece * WoodKinds + (kind - LaterPieceBase) : kind - WoodPieceBase;
+            if (kind >= LaterWoodPieceBase) {
+                const int index = kind - LaterWoodPieceBase;
+                return (index / LaterWoodKinds) * WoodKinds + EarlyWoodKinds + index % LaterWoodKinds;
+            }
+            if (kind >= LaterPieceBase) {
+                return FirstLaterPiece * WoodKinds + (kind - LaterPieceBase);
+            }
+            const int index = kind - WoodPieceBase;
+            return (index / EarlyWoodKinds) * WoodKinds + index % EarlyWoodKinds;
         }
         inline int woodPieceOf(ItemKind kind) { return pieceSlot(kind) / WoodKinds; }
         inline int woodOfPiece(ItemKind kind) { return pieceSlot(kind) % WoodKinds; }
         // The numbers saves hold: they must never move.
         static_assert(TableItem == 34 && WoodPieceBase == 35, "item kinds moved: saved bags and chests would change");
-        inline bool isTool(ItemKind kind) { return kind >= toolItem(0) && kind < toolItem(ToolKinds); }
+        // The notice board was a later piece when there were EarlyWoodKinds woods: it is still the only one, so its item kinds
+        // stay where they were with WoodKinds woods to a piece.
+        static_assert(WoodPieceCount - FirstLaterPiece == 1 && woodPieceItem(FirstLaterPiece, EarlyWoodKinds - 1) == 261, "item kinds moved");
+
+        // Tools added later: the chisel and the bucket became real (tradeable, craftable) items instead of always
+        // sitting on the hotbar, and the pickaxe and axe gained tiers above the one they always had. That one keeps
+        // its old item kind (toolItem(ToolPickaxe)/toolItem(ToolAxe)) so old saves' counts still mean the same thing;
+        // every tier above it, the chisel (every tier, since it was never an item at all) and the two buckets are new
+        // item kinds from ToolTierBase up, so no old number moves.
+        constexpr int ToolTierCount = 5;
+        enum ToolTier : int { TierWood = 0, TierStone = 1, TierCopper = 2, TierIron = 3, TierGold = 4 };
+        const char* toolTierName(int tier);
+        // Tiers above wood for the pickaxe and the axe (the wood one is toolItem(ToolPickaxe)/toolItem(ToolAxe)).
+        constexpr int NewToolTiers = ToolTierCount - 1;
+        constexpr ItemKind ToolTierBase = 300;
+        constexpr ItemKind ChiselItemBase = ToolTierBase;
+        constexpr ItemKind PickaxeTierBase = static_cast<ItemKind>(ChiselItemBase + ToolTierCount);
+        constexpr ItemKind AxeTierBase = static_cast<ItemKind>(PickaxeTierBase + NewToolTiers);
+        // A plain bucket (copper: water only) and an iron one (water and lava).
+        constexpr int BucketKinds = 2;
+        constexpr ItemKind BucketItemBase = static_cast<ItemKind>(AxeTierBase + NewToolTiers);
+        constexpr ItemKind ToolTierEnd = static_cast<ItemKind>(BucketItemBase + BucketKinds);
+        static_assert(LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds <= ToolTierBase, "item kinds overlap");
+        constexpr ItemKind chiselItem(int tier) { return static_cast<ItemKind>(ChiselItemBase + tier); }
+        constexpr ItemKind pickaxeItem(int tier) { return tier <= 0 ? toolItem(ToolPickaxe) : static_cast<ItemKind>(PickaxeTierBase + tier - 1); }
+        constexpr ItemKind axeItem(int tier) { return tier <= 0 ? toolItem(ToolAxe) : static_cast<ItemKind>(AxeTierBase + tier - 1); }
+        constexpr ItemKind bucketItem(bool iron) { return static_cast<ItemKind>(BucketItemBase + (iron ? 1 : 0)); }
+        inline bool isChisel(ItemKind kind) { return kind >= ChiselItemBase && kind < ChiselItemBase + ToolTierCount; }
+        inline bool isTieredPickaxe(ItemKind kind) { return kind >= PickaxeTierBase && kind < PickaxeTierBase + NewToolTiers; }
+        inline bool isTieredAxe(ItemKind kind) { return kind >= AxeTierBase && kind < AxeTierBase + NewToolTiers; }
+        inline bool isBucket(ItemKind kind) { return kind >= BucketItemBase && kind < BucketItemBase + BucketKinds; }
+        inline bool bucketIsIron(ItemKind kind) { return kind == bucketItem(true); }
+        // -1 if the item kind is not that tool, at any tier.
+        inline int pickaxeTier(ItemKind kind) {
+            if (kind == toolItem(ToolPickaxe)) return TierWood;
+            return isTieredPickaxe(kind) ? static_cast<int>(kind - PickaxeTierBase) + 1 : -1;
+        }
+        inline int axeTier(ItemKind kind) {
+            if (kind == toolItem(ToolAxe)) return TierWood;
+            return isTieredAxe(kind) ? static_cast<int>(kind - AxeTierBase) + 1 : -1;
+        }
+        inline int chiselTierOf(ItemKind kind) { return isChisel(kind) ? static_cast<int>(kind - ChiselItemBase) : -1; }
+        inline bool isNewTool(ItemKind kind) { return kind >= ToolTierBase && kind < ToolTierEnd; }
+
+        inline bool isTool(ItemKind kind) { return (kind >= toolItem(0) && kind < toolItem(ToolKinds)) || isNewTool(kind); }
         // Sculptures carried as items (Game/sculpt.hpp): each player has StatueSlots places for them, and a sculpture in
         // place n is the item kind StatueItemBase + n (0 or 1 of it, one bag slot). The server keeps what each one is.
         // A chest has as many places of its own; a sculpture moved into a chest or traded takes a free place there.
         constexpr int StatueSlots = 32;
         constexpr ItemKind StatueItemBase = 200;
-        static_assert(WoodPieceBase + FirstLaterPiece * WoodKinds <= LaterLootBase && LaterLootBase + LootKinds - FirstLaterLoot <= StatueItemBase
+        static_assert(WoodPieceBase + FirstLaterPiece * EarlyWoodKinds <= LaterLootBase && LaterLootBase + FirstGemLoot - FirstLaterLoot <= StatueItemBase
                       && StatueItemBase + StatueSlots <= LaterPieceBase, "item kinds overlap");
         inline bool isStatueItem(ItemKind kind) { return kind >= StatueItemBase && kind < StatueItemBase + StatueSlots; }
+        // Lava carried in the bag (in units, like every material): the material Lava as an item kind. It comes after the
+        // tools because the numbers under MaterialItemEnd + EarlyWoodKinds are all taken.
+        constexpr ItemKind LavaItem = ToolTierEnd;
+        // A material's item kind, and the material an item kind is (Air for anything that is not a material).
+        // The ores that came after lava: item kinds from OreItemBase, after the gems and bars.
+        constexpr ItemKind OreItemBase = 400;
+        constexpr int OreKinds = MaterialCount - TinOre;
+        constexpr ItemKind materialItem(uint8_t material) {
+            return material == Lava ? LavaItem : material >= TinOre ? static_cast<ItemKind>(OreItemBase + material - TinOre) : static_cast<ItemKind>(material);
+        }
+        constexpr uint8_t itemMaterial(ItemKind kind) {
+            return kind == LavaItem ? static_cast<uint8_t>(Lava)
+                 : kind >= OreItemBase && kind < OreItemBase + OreKinds ? static_cast<uint8_t>(TinOre + kind - OreItemBase)
+                 : kind < MaterialItemEnd ? static_cast<uint8_t>(kind) : static_cast<uint8_t>(Air);
+        }
+        constexpr bool isMaterialItem(ItemKind kind) { return itemMaterial(kind) != Air; }
+        static_assert(LavaItem < GemItemBase && GemItemBase + LootKinds - FirstGemLoot <= OreItemBase, "item kinds overlap");
+        static_assert(OreItemBase + OreKinds <= LaterWoodItemBase && LaterWoodItemBase + LaterWoodKinds <= LaterWoodPieceBase, "item kinds overlap");
         // One past the highest item kind there is (for reading kinds from saves and messages).
-        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds);
+        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds);
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
-            return (kind >= 1 && kind < MaterialCount + WoodKinds) || isTool(kind) || isStatueItem(kind);
+            return (kind >= 1 && kind < MaterialItemEnd) || isWoodItem(kind) || isMaterialItem(kind) || isTool(kind) || isStatueItem(kind);
         }
         const char* toolName(int tool);
         enum class Tool : uint8_t {
@@ -335,7 +484,8 @@ namespace Tomulo {
         // Material a player carries, in units of 1/ItemsPerFill fill (itemUnits make one item). Index = Material.
         struct Inventory {
             std::array<uint32_t, MaterialCount> units{};
-            // Whole and part items of a material (a part item counts as one), or a wood (material = woodItem(kind)).
+            // Whole and part items of a material (a part item counts as one; kind = materialItem(material)), or a wood
+            // (woodItem(kind)), or any other item.
             uint32_t items(ItemKind kind) const;
             // Pieces of wood from chopping trees, per kind of wood (not material: it does not count for total(), the bag).
             std::array<uint32_t, WoodKinds> woods{};
@@ -343,7 +493,14 @@ namespace Tomulo {
             std::array<uint32_t, LootKinds> loot{};
             // Shovel, pickaxe and axe (toolItem). The first tools, and they can be traded.
             std::array<uint32_t, ToolKinds> tools{};
-            // The one crafting table (0 or 1). A new player is given one, with the tools, by giveStarterTools.
+            // Tools added later (see ToolTierBase): tiers of the pickaxe and the axe above the one in tools[] (stone,
+            // copper, iron, gold; pickaxeItem/axeItem(tier) with tier 1-4 map here), the chisel (every tier, wood to
+            // gold) and the two buckets (plain and iron).
+            std::array<uint32_t, NewToolTiers> pickaxeTiers{};
+            std::array<uint32_t, NewToolTiers> axeTiers{};
+            std::array<uint32_t, ToolTierCount> chisels{};
+            std::array<uint32_t, BucketKinds> buckets{};
+            // The one crafting table (0 or 1). Made at a table, or (the very first one) without needing one nearby.
             uint32_t table = 0;
             // Crafted pieces, woodPieceItem(piece, wood) in order: piece * WoodKinds + wood.
             std::array<uint32_t, WoodPieceKinds> built{};
@@ -392,9 +549,29 @@ namespace Tomulo {
         const char* materialName(uint8_t material);
         // Name of the dug form: rock comes out as stone.
         const char* carriedName(uint8_t material);
-        bool toolWorks(Tool tool, uint8_t material);
+        // tier is the pickaxe's tier (bestPickaxeTier below) or the bucket's (bestBucketTier); ignored for the shovel. A
+        // low tier pickaxe breaks rock and coal, but not the ores: copper and iron need at least a stone pickaxe, gold at
+        // least an iron one. Any bucket scoops water; lava needs at least an iron one. Nothing but a bucket takes lava.
+// miningLevel is the player's Mining level (the pickaxe also needs miningLevelNeeded of the material); the default is
+        // max, for callers that do not know it.
+        bool toolWorks(Tool tool, int tier, uint8_t material, int miningLevel = 99);
+        // The Mining level (Game/skills.hpp) the ore or rock takes: 1 for rock, coal, copper and tin, up to 85 for runite.
+        int miningLevelNeeded(uint8_t material);
         // Radius of the sphere a tool works on (ShovelRadius or PickaxeRadius above).
         float toolRadius(Tool tool);
+        // The highest tier of the pickaxe, axe or chisel the inventory holds any of; -1 if it holds none at all.
+        int bestPickaxeTier(const Inventory& inventory);
+        int bestAxeTier(const Inventory& inventory);
+        int bestChiselTier(const Inventory& inventory);
+        // Whether the inventory holds a bucket of either kind (plain or iron).
+        bool hasBucket(const Inventory& inventory);
+        // The best bucket the inventory holds as a tier (TierCopper for the plain one, TierIron), -1 if none.
+        int bestBucketTier(const Inventory& inventory);
+        // The tier toolWorks wants for a tool: the best pickaxe or bucket the inventory holds (TierWood for the shovel).
+        int toolTier(Tool tool, const Inventory& inventory);
+        // How much faster a tier works than the last (divides the seconds a swing or a stroke takes): 1 at wood, more
+        // at each tier up to gold.
+        float toolTierSpeed(int tier);
         // Radius in meters of a dump pile of the given size in tenths of a meter (kept within the limits).
         float dumpRadius(uint8_t tenths);
         float unitsToLiters(uint32_t units);
@@ -425,6 +602,19 @@ namespace Tomulo {
 
         // Rooms and corridors under the ground, generated from the seed (terrain.cpp).
         struct Dungeon;
+        // The room of a dungeon a boss lives in: the biggest room of the middle row (which always joins the stairs) on its
+        // deepest level. Meters; walls and pillars are the room's edges (the floor can be dug, the walls too).
+        struct Lair {
+            // The dungeon's 256 m cell, packed (one lair per dungeon).
+            uint64_t key = 0;
+            glm::vec2 center = glm::vec2(0.0f);
+            // Half its size along x and z.
+            glm::vec2 half = glm::vec2(0.0f);
+            float floor = 0.0f;
+            float height = 0.0f;
+            // The pillars standing in it: (x0, z0, x1, z1).
+            std::vector<glm::vec4> pillars;
+        };
 
         class Field {
             public:
@@ -482,9 +672,17 @@ namespace Tomulo {
                 void applyWater(const std::vector<WaterChange>& changes);
                 // Every column with water.
                 std::vector<WaterChange> allWater() const;
-                // Water (fine units) that ran into a lake, and that soaked into the ground, since the start.
+                // Water (fine units) that ran into a lake, that soaked into the ground, and that boiled away on lava, since
+                // the start.
                 uint64_t waterToLake = 0;
                 uint64_t waterSoaked = 0;
+                uint64_t waterBoiled = 0;
+                // Does lava touch the water of a column: is the top of its ground lava, or is the top of a neighbour's lava
+                // that stands higher than its ground (a side of lava)? lava gets those lava voxels (the column's own first).
+                bool lavaTouches(int x, int z, std::vector<VoxelIndex>* lava = nullptr) const;
+                // Is the voxel in the lakes' water (in a lake column, its bottom below the lake's level)? Lava cools into stone
+                // there.
+                bool underLake(VoxelIndex index) const;
                 // Is the chunk one with edits?
                 bool isEdited(int chunk) const;
                 // The surface of the water at the point (x, y, z) if the point is under water (a lake or poured
@@ -502,6 +700,8 @@ namespace Tomulo {
                 void waterSquares(int tileX, int tileZ, std::vector<glm::vec2>& squares) const;
                 // The entrance of the dungeon nearest to (x, z), in meters; false if none is within about 800 m.
                 bool nearestDungeon(float x, float z, float& entranceX, float& entranceZ) const;
+                // The lairs whose rooms come within reach meters (along the ground) of (x, z).
+                void lairsNear(float x, float z, float reach, std::vector<Lair>& lairs) const;
 
                 // Trees that fell (see Terrain/trees.hpp), by Trees::keyOf. Part of the terrain's state: saved
                 // with it, dropped by generate().
@@ -577,11 +777,13 @@ namespace Tomulo {
                 bool snapToSurface(const glm::vec3& point, const glm::vec3& normal, float range, glm::vec3& snapped) const;
                 // Material of the voxel just below the surface at a ray hit.
                 uint8_t materialAt(const glm::vec3& point, const glm::vec3& normal) const;
+                // Is there lava where someone's feet are (the voxels of that column from just under the feet to the knees)?
+                bool lavaAt(const glm::vec3& feet) const;
 
                 // Digs with a tool at a ray hit: takes fill from the voxels in the tool's sphere that
                 // the tool can work, one item of each material at most and what fits the inventory. Applies the change and
                 // returns false if nothing could be dug.
-                bool dig(Tool tool, const glm::vec3& point, const glm::vec3& normal, const Inventory& carrying, Edit& edit);
+                bool dig(Tool tool, const glm::vec3& point, const glm::vec3& normal, const Inventory& carrying, Edit& edit, int miningLevel = 99);
                 // Places up to `available` units of a material at a ray hit, into empty voxels or ones
                 // of the same material (water is poured onto the columns there). Returns false if nothing could be placed.
                 bool place(uint8_t material, float radius, const glm::vec3& point, const glm::vec3& normal, uint32_t available, Edit& edit);
@@ -659,6 +861,8 @@ namespace Tomulo {
                 mutable std::unordered_map<uint64_t, float> groundCache;
                 mutable std::unordered_map<uint32_t, int32_t> lakeNearCache;
                 void setDepth(uint32_t column, int depth, Edit* edit);
+                // The top of the solid voxels of a column (columnSupport), with that voxel and its height (-1: none).
+                float supportAt(int x, int z, int& top, Voxel& voxel) const;
                 void wakeColumn(int x, int z);
                 // Is there a lake (generated ground under the lake level) within GroundWaterReach of the column?
                 bool nearLake(int x, int z) const;
@@ -672,6 +876,30 @@ namespace Tomulo {
             private:
                 int topVoxel(int x, int z) const;
                 bool settleColumn(int x, int z, Edit& edit);
+                // Is (x, y, z) the lakes' water: a voxel of a lake column whose bottom is below the lake's level, not ground?
+                bool lakeWaterAt(int x, int y, int z) const;
+                // The lava at the top of a column (from its top voxel down, as long as it is lava) that lake water touches on
+                // any face cools into stone. True if any did. (A slump pass looks at every column an edit marked.)
+                bool coolByLake(int x, int top, int z, Edit& edit);
+                // Is the stone voxel at (x, y, z) held up: joined, through voxels at least half full (edges and
+                // corners count), to generated ground, the bottom of the world or a placed object? Answers last for
+                // one slump pass. When a fresh search finds it loose, the voxels of the loose piece go to piece.
+                bool grounded(int x, int y, int z, std::vector<VoxelIndex>* piece = nullptr);
+                // Moves a loose piece down one voxel as a whole (false, nothing moved, if anything not part of it is
+                // in the way: then it crumbles down voxel by voxel instead).
+                bool dropPiece(const std::vector<VoxelIndex>& piece, Edit& edit);
+                std::unordered_map<VoxelIndex, bool> groundedCache;
+                size_t groundSearchLeft = 0;
+                // Loose pieces on their way down (their voxels, where they are now): moved on first in every pass,
+                // however long the queue of marked columns is.
+                std::vector<std::vector<VoxelIndex>> fallingPieces;
+                // Stone of a piece that came down (landed, or caught on something): each voxel settles straight down
+                // like loose ground until it rests, then is stone like any other. A fallen beam lies on the ground
+                // instead of standing on the end that hit first.
+                std::unordered_set<VoxelIndex> rubble;
+                void crumble(const std::vector<VoxelIndex>& piece);
+                // Voxels that came down a step this pass: not moved again until the next one.
+                std::unordered_set<VoxelIndex> droppedThisPass;
                 void change(VoxelIndex index, Voxel voxel, Edit& edit);
         };
 

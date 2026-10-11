@@ -70,7 +70,7 @@ namespace Tomulo {
         std::string password = config.password;
         loadDefaults(server, name);
         if (server.empty()) {
-            server = "127.0.0.1";
+            server = "89.166.118.104";
         }
         bool registerAccount = config.registerAccount;
         std::string status;
@@ -123,7 +123,7 @@ namespace Tomulo {
             glyphs.push_back(&glyph);
         }
         // Character creation: the second part of the screen, after the login (when the server has no character for
-        // this player yet). The player turns slowly in front of the form; five rows change how it looks.
+        // this player yet). The player turns slowly in front of the form; six rows change how it looks.
         bool creating = false;
         Tomulo::Appearance::Look look;
         int row = 0;
@@ -134,7 +134,7 @@ namespace Tomulo {
         std::vector<GameObject*> bodyParts;
         std::string bodyLook;
         uint32_t randomSeed = 1;
-        const float rowY[Tomulo::Appearance::PartCount] = {0.27f, 0.13f, -0.01f, -0.15f, -0.29f};
+        const float rowY[Tomulo::Appearance::PartCount] = {0.3f, 0.18f, 0.06f, -0.06f, -0.18f, -0.3f};
         auto createCreator = [&]() {
             for (int i = 0; i < Tomulo::Appearance::PartCount; i++) {
                 rowFields.push_back(Shape{makeQuad("textures/ui_field.png"), 0.43f, rowY[i], 0.36f, 0.085f});
@@ -344,7 +344,7 @@ namespace Tomulo {
                     continue;
                 }
                 const Tomulo::Appearance::Part parts[Tomulo::Appearance::PartCount] = {
-                    Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
+                    Tomulo::Appearance::Part::Body, Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
                     Tomulo::Appearance::Part::Shirt, Tomulo::Appearance::Part::Trousers};
                 bool confirm = false;
                 // Mouse: an arrow changes its row, a click on a row picks it, the buttons.

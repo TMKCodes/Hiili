@@ -12,8 +12,14 @@
 #include "Scene/scene.hpp"
 
 namespace Tomulo {
-    // Draws the animals (chickens, cows, ducks and frogs) the server tells about (Net::ChickensMessage) as figures made of cubes: they walk,
-    // peck or graze while standing and lie on their side when dead. Client only; the server decides everything.
+    // Draws the animals (chickens, cows, ducks and frogs, sheep, wolves, horses and unicorns) the server tells about
+    // (Net::ChickensMessage) as figures made of cubes: they walk, peck or graze while standing and lie on their side when dead.
+    // Client only; the server decides everything. A horse or a unicorn a player rides is not in the server's list (it is
+    // the rider's mount, World::ride): it is drawn under its rider, saddled (updateRidden).
+    // The boss Krikkenkakkelkookel is drawn the same way, with a skeleton of its own (bossview.cpp): wings that fold and beat,
+    // tentacles that hang and lash, a swishing tail, a jaw and a tongue, and eyes that light the dark room it lives in.
+    // The birds, a crow and an eagle, fly (placeBird): their wings spread and beat, they bank into their turns, and fold
+    // them when they come down.
     class ChickenView {
         public:
             ChickenView(Tomulo::Assets* assets, Tomulo::Scene* scene);
@@ -27,9 +33,25 @@ namespace Tomulo {
             // Where chickens that were seen alive and are dead now lay down since the last call.
             std::vector<glm::vec3> takeDeaths();
             bool alive(uint32_t id) const;
-            // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows).
+            // The species of a living animal we see (Net::Species), Net::Species::Count if there is none by that id.
+            uint8_t speciesOf(uint32_t id) const;
+            // The nearest living animal that fights (a cow, a wolf, the boss) within range of a point, Net::Species::Count
+            // if there is none: who just rammed or bit us.
+            uint8_t attackerNear(const glm::vec3& position, float range) const;
+            // The horses and unicorns players ride, drawn under them: the rider's id, the species, its coat (World::coatOf), the
+            // rider's feet (as the rider is drawn this frame) and the way it faces. The ones left out are gone.
+            struct Ridden {
+                uint32_t rider = 0;
+                uint8_t species = Net::Species::Horse;
+                int coat = 0;
+                glm::vec3 position = glm::vec3(0.0f);
+                float yaw = 0.0f;
+            };
+            void updateRidden(const std::vector<Ridden>& ridden, float deltaTime);
+            // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows). The boss
+            // makes one for each of its moves too.
             struct Call {
-                enum class Kind { Idle, Hurt };
+                enum class Kind { Idle, Hurt, Roar, Charge, Stomp, Lash, Gust, Hiss, Swish };
                 Kind kind = Kind::Idle;
                 uint8_t species = Net::Species::Chicken;
                 glm::vec3 position = glm::vec3(0.0f);
@@ -39,6 +61,24 @@ namespace Tomulo {
             std::vector<Call> takeCalls();
             // The living animals as solid bodies (where the server last told they are), for the player's own movement.
             std::vector<Tomulo::World::Body> solidBodies() const;
+            // Where the boss's hooves (or its landing) shook the floor since the last call.
+            struct Quake {
+                glm::vec3 position = glm::vec3(0.0f);
+                float strength = 1.0f;
+            };
+            std::vector<Quake> takeQuakes();
+            // The nearest living boss within range of a point that is awake: its health (0 to 1) and what it does
+            // (Net::BossState). False if there is none.
+            bool nearestBoss(const glm::vec3& from, float range, float& health, uint8_t& state) const;
+            // The living animals standing in lava (the server burns them there, Chickens::Flock::burnInLava): where each is
+            // drawn, and how tall and wide it is, for its flames.
+            struct Burning {
+                uint32_t id = 0;
+                glm::vec3 position = glm::vec3(0.0f);
+                float height = 0.0f;
+                float radius = 0.0f;
+            };
+            std::vector<Burning> burning(const Tomulo::Terrain::Field& terrain) const;
         private:
             struct View {
                 glm::vec3 position = glm::vec3(0.0f);
@@ -56,14 +96,42 @@ namespace Tomulo {
                 // Seconds until it calls on its own.
                 float callIn = 5.0f;
                 std::vector<uint32_t> parts;
+                // What is left of its health (0 to 255), and seconds since its state last changed.
+                uint8_t health = 255;
+                float stateTime = 0.0f;
+                // Seconds before it grunts at a blow again.
+                float hurtQuiet = 0.0f;
+                // The boss's pose, eased toward what its move wants (bossview.cpp), and how far its tentacles have whirled.
+                std::vector<float> pose;
+                float spin = 0.0f;
+                // Its coat (Chickens::coatOf), a black sheep, and a saddle on its back (a ridden horse).
+                int coat = 0;
+                bool black = false;
+                bool saddled = false;
+                // A bird: how far its wings are spread (0 folded on the ground, 1 in the air), how fast it climbs (m/s) and
+                // turns (degrees a second), both smoothed, and how much it glides rather than beats its wings.
+                float air = 0.0f;
+                float climb = 0.0f;
+                float turnRate = 0.0f;
+                float glide = 0.0f;
+                // Seconds a bird shot in the air has been falling (-1: it is not).
+                float falling = -1.0f;
             };
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
             std::map<uint32_t, View> chickens;
+            // The ridden horses and unicorns, by rider.
+            std::map<uint32_t, View> ridden;
             std::vector<glm::vec3> deaths;
             std::vector<Call> calls;
+            std::vector<Quake> quakes;
             void createParts(View& view);
             void place(View& view);
+            void placeBird(View& view);
             void remove(View& view);
+            // The boss (bossview.cpp): its parts, where they are this frame (by real time), and the noises of a new state.
+            void createBossParts(View& view);
+            void placeBoss(View& view, float deltaTime);
+            void bossStateChanged(View& view, uint8_t from, uint32_t id);
     };
 }

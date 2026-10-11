@@ -3,6 +3,7 @@
 #include "Game/sculpt.hpp"
 #include "Game/combat.hpp"
 #include "Game/fishing.hpp"
+#include "Game/cooking.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -22,17 +23,44 @@ namespace Tomulo {
     static const char* HudQuadModel = "primitive:hud_quad";
     static const char* HandModel = "primitive:hand";
     static const char* ShovelModel = "primitive:shovel";
-    static const char* PickaxeModel = "primitive:pickaxe";
-    static const char* AxeModel = "primitive:axe";
-    static const char* ChiselModel = "primitive:chisel";
+    // Pickaxe, axe and chisel models: "primitive:<tool>_<tier>" (Terrain::ToolTier), the same tint-by-number scheme
+    // as a sword's metal ("primitive:sword_<metal>"). The bare names are the wood tier, for when the tier isn't
+    // known (another player's held tool, which isn't worth a network message of its own).
+    static const std::string PickaxeModelPrefix = "primitive:pickaxe_";
+    static const std::string AxeModelPrefix = "primitive:axe_";
+    static const std::string ChiselModelPrefix = "primitive:chisel_";
+    static std::string pickaxeModel(int tier) { return PickaxeModelPrefix + std::to_string(std::max(0, tier)); }
+    static std::string axeModel(int tier) { return AxeModelPrefix + std::to_string(std::max(0, tier)); }
+    static std::string chiselModel(int tier) { return ChiselModelPrefix + std::to_string(std::max(0, tier)); }
+    static const std::string PickaxeModel = pickaxeModel(0);
+    static const std::string AxeModel = axeModel(0);
+    static const std::string ChiselModel = chiselModel(0);
     // A statue's own model: draws nothing (Building's statue asset).
     static const char* StatueBaseModel = "primitive:statue";
+    // The buckets (Primitives::bucket): wood or iron, empty, with water or with lava.
     static const char* BucketModel = "primitive:bucket";
-    static const char* FullBucketModel = "primitive:bucket_full";
+    static const char* IronBucketModel = "primitive:iron_bucket";
+    static const char* bucketModel(bool iron, int contents) {
+        static const char* names[2][3] = {{BucketModel, "primitive:bucket_full", "primitive:bucket_lava"},
+                                          {IronBucketModel, "primitive:iron_bucket_full", "primitive:iron_bucket_lava"}};
+        return names[iron ? 1 : 0][std::clamp(contents, 0, 2)];
+    }
     static const char* DrumstickModel = "primitive:drumstick";
     static const char* FeatherModel = "primitive:feather";
     static const char* SteakModel = "primitive:steak";
     static const char* LeatherModel = "primitive:leather";
+    // Food cooked on a campfire (Game/cooking.hpp): the drumstick (chicken, duck and frog legs), the steak and a fish, browned.
+    // The campfire fills the unit cube, placed and as a picture.
+    static const char* CookedDrumstickModel = "primitive:drumstick_cooked";
+    static const char* CookedSteakModel = "primitive:steak_cooked";
+    static const char* CookedFishModel = "primitive:fish_cooked";
+    // What the animals of the hotspots drop (sheep, wolves, horses, unicorns), and their meat cooked.
+    static const char* WoolModel = "primitive:wool";
+    static const char* BoneModel = "primitive:bone";
+    static const char* MeatModel = "primitive:meat";
+    static const char* CookedMeatModel = "primitive:meat_cooked";
+    static const char* UnicornHornModel = "primitive:unicorn_horn";
+    static const char* CampfireModel = "primitive:campfire";
     static const char* BrickModel = "primitive:brick";
     static const char* GlassModel = "primitive:glass";
     static const char* TorchModel = "primitive:torch";
@@ -51,8 +79,10 @@ namespace Tomulo {
     // Keys of our own arrows shown before the server's message for them (its ids are counted from 1).
     static constexpr uint32_t OwnArrowBase = 0x80000000u;
     static const char* CraftingTableModel = "primitive:crafting_table";
-    // "primitive:ingot_0" to "primitive:ingot_2": iron, copper and gold.
+    // "primitive:ingot_0" to "primitive:ingot_8": iron, copper, gold, bronze, steel, silver, mithril, adamant and rune.
     static const char* IngotModelPrefix = "primitive:ingot_";
+    // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp.
+    static const char* GemModelPrefix = "primitive:gem_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
@@ -65,7 +95,34 @@ namespace Tomulo {
             case 7: return "primitive:ingot_1";
             case 8: return "primitive:ingot_2";
             case 9: return TorchModel;
+            case 57: return "primitive:gem_0";
+            case 58: return "primitive:gem_1";
+            case 59: return "primitive:gem_2";
+            case 60: return "primitive:gem_3";
+            case 61: return "primitive:gem_4";
+            case 62: return "primitive:gem_5";
+            case 63: return "primitive:gem_6";
+            case 64: return "primitive:gem_7";
+            case 65: return "primitive:gem_8";
+            case 66: return "primitive:gem_9";
+            case 67: return "primitive:ingot_3";
+            case 68: return "primitive:ingot_4";
+            case 69: return "primitive:ingot_5";
+            case 70: return "primitive:ingot_6";
+            case 71: return "primitive:ingot_7";
+            case 72: return "primitive:ingot_8";
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
+            case Tomulo::Terrain::CampfireLoot: return CampfireModel;
+            case Tomulo::Terrain::CookedChickenLoot:
+            case Tomulo::Terrain::CookedDuckLoot:
+            case Tomulo::Terrain::CookedFrogLegsLoot: return CookedDrumstickModel;
+            case Tomulo::Terrain::CookedBeefLoot: return CookedSteakModel;
+            case Tomulo::Terrain::CookedFishLoot: return CookedFishModel;
+            case Tomulo::Terrain::WoolLoot: return WoolModel;
+            case Tomulo::Terrain::BoneLoot: return BoneModel;
+            case Tomulo::Terrain::RawMeatLoot: return MeatModel;
+            case Tomulo::Terrain::CookedMeatLoot: return CookedMeatModel;
+            case Tomulo::Terrain::UnicornHornLoot: return UnicornHornModel;
             default: break;
         }
         const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
@@ -82,7 +139,7 @@ namespace Tomulo {
     }
     // The planks texture of a kind of wood (Terrain::woodItem(kind) as an item kind, or the number of the wood).
     static std::string woodTexture(Tomulo::Terrain::ItemKind kind) {
-        const int wood = kind >= Tomulo::Terrain::MaterialCount ? kind - Tomulo::Terrain::MaterialCount : kind;
+        const int wood = Tomulo::Terrain::isWoodItem(kind) ? Tomulo::Terrain::woodOfItem(kind) : kind;
         return std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
     }
     // Chips from an axe: the piece's own wood when it has one, otherwise the old plank picture.
@@ -120,9 +177,29 @@ namespace Tomulo {
             material = PlayerMaterial;
             return;
         }
+        if (Tomulo::Terrain::isChisel(kind)) {
+            model = chiselModel(Tomulo::Terrain::chiselTierOf(kind));
+            material = ItemsMaterial;
+            return;
+        }
+        if (Tomulo::Terrain::isBucket(kind)) {
+            model = bucketModel(Tomulo::Terrain::bucketIsIron(kind), 0);
+            material = ItemsMaterial;
+            return;
+        }
+        if (const int tier = Tomulo::Terrain::pickaxeTier(kind); tier >= 0) {
+            model = pickaxeModel(tier);
+            material = ItemsMaterial;
+            return;
+        }
+        if (const int tier = Tomulo::Terrain::axeTier(kind); tier >= 0) {
+            model = axeModel(tier);
+            material = ItemsMaterial;
+            return;
+        }
         if (Tomulo::Terrain::isTool(kind)) {
-            const int tool = static_cast<int>(kind - Tomulo::Terrain::toolItem(0));
-            model = tool == Tomulo::Terrain::ToolShovel ? ShovelModel : tool == Tomulo::Terrain::ToolPickaxe ? PickaxeModel : AxeModel;
+            // Only the shovel is left: the one tool with no tiers.
+            model = ShovelModel;
             material = ItemsMaterial;
             return;
         }
@@ -166,9 +243,9 @@ namespace Tomulo {
             material = ItemsMaterial;
             return;
         }
-        if (Tomulo::Terrain::isLoot(kind) && Tomulo::Terrain::lootOf(kind) >= Tomulo::Terrain::FirstArmourLoot) {
-            const int index = Tomulo::Terrain::lootOf(kind) - Tomulo::Terrain::FirstArmourLoot;
-            model = "primitive:armouricon_" + std::to_string(index / Tomulo::Terrain::ArmourPieces) + "_" + std::to_string(index % Tomulo::Terrain::ArmourPieces);
+        // Only the armour's own loot kinds: what came after it (the campfire, cooked food) has its own picture.
+        if (int metal = 0, piece = 0; Tomulo::Combat::armourOf(kind, metal, piece)) {
+            model = "primitive:armouricon_" + std::to_string(metal) + "_" + std::to_string(piece);
             material = PlayerMaterial;
             return;
         }
@@ -178,11 +255,12 @@ namespace Tomulo {
             return;
         }
         model = "models/cube.obj";
-        material = kind >= Tomulo::Terrain::MaterialCount ? woodTexture(kind) : Tomulo::DigEffects::materialTexture(kind);
+        material = Tomulo::Terrain::isMaterialItem(kind) ? Tomulo::DigEffects::materialTexture(Tomulo::Terrain::itemMaterial(kind)) : woodTexture(kind);
     }
     // A model that fills the unit cube, so a slot draws it at the size of a block and not of a tool picture.
     static bool fillsSlot(const std::string& model) {
-        return model == "models/cube.obj" || model.rfind(StatueIconPrefix, 0) == 0 || model == CraftingTableModel || model.rfind("primitive:wood_", 0) == 0;
+        return model == "models/cube.obj" || model.rfind(StatueIconPrefix, 0) == 0 || model == CraftingTableModel || model == CampfireModel
+               || model.rfind("primitive:wood_", 0) == 0;
     }
     // How long the body takes to turn round in a whirlwind (Combat::Whirlwind).
     static constexpr float WhirlwindSeconds = 0.45f;
@@ -202,9 +280,10 @@ namespace Tomulo {
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~" "\xC5\xC4\xD6\xE5\xE4\xF6";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 64;
-    static const size_t HudVitalsGlyphs = 40;
     static const size_t HudCoordGlyphs = 48;
+    static const size_t HudBossGlyphs = 64;
     static const size_t HudHtnGlyphs = 32;
+    static const size_t HudFpsGlyphs = 16;
     // Chat: lines kept on screen, characters per line (longer messages wrap), and seconds a line stays.
     static const size_t ChatLineCount = 8;
     static const size_t ChatLineGlyphs = 56;
@@ -222,6 +301,16 @@ namespace Tomulo {
         }
     }
 
+    // What the bucket in the hand holds (Primitives::bucket's contents): lava (only an iron bucket holds it), else water,
+    // else nothing.
+    static int heldBucketContents(const Tomulo::Terrain::Inventory& carrying) {
+        const bool iron = Tomulo::Terrain::bestBucketTier(carrying) >= Tomulo::Terrain::TierIron;
+        return iron && carrying.units[Tomulo::Terrain::Lava] > 0 ? 2 : carrying.units[Tomulo::Terrain::Water] > 0 ? 1 : 0;
+    }
+    // The bucket in the hand: the best one we have (it is the one that works, as the best pickaxe is), holding what we carry.
+    static const char* heldBucketModel(const Tomulo::Terrain::Inventory& carrying) {
+        return bucketModel(Tomulo::Terrain::bestBucketTier(carrying) >= Tomulo::Terrain::TierIron, heldBucketContents(carrying));
+    }
     // The terrain tool an item works with (shovel for anything else).
     static Tomulo::Terrain::Tool terrainTool(const Tomulo::Items::Item& item) {
         return item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::Tool::Pickaxe
@@ -230,6 +319,8 @@ namespace Tomulo {
     static Tomulo::Sfx digSound(uint8_t material) {
         if (material == Tomulo::Terrain::Clay) return Tomulo::Sfx::DigClay;
         if (material == Tomulo::Terrain::Snow) return Tomulo::Sfx::DigSoil;
+        // Lava is scooped like thick water.
+        if (material == Tomulo::Terrain::Lava) return Tomulo::Sfx::DigWater;
         if (material == Tomulo::Terrain::Rock || material >= Tomulo::Terrain::Gravel) return Tomulo::Sfx::DigRock;
         if (material == Tomulo::Terrain::Water) return Tomulo::Sfx::DigWater;
         return Tomulo::Sfx::DigSoil;
@@ -262,6 +353,9 @@ namespace Tomulo {
         try {
             baseTitle = "TerraForge";
             renderer = new Tomulo::Renderer(800, 600, baseTitle, false);
+            // Render distance can't apply yet (createScene hasn't made the terrain view); everything
+            // else the options menu controls lives on the renderer, already built above.
+            loadOptions();
             if (!Tomulo::Audio::start()) {
                 std::cout << "No audio device: the game will be silent." << std::endl;
             }
@@ -318,6 +412,9 @@ namespace Tomulo {
     }
 
     void Application::cleanup() {
+        if (videoRecorder.isRecording() && renderer != nullptr) {
+            finishRecording();
+        }
         if (bagDirty) {
             saveBag();
             bagDirty = false;
@@ -373,6 +470,9 @@ namespace Tomulo {
         });
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
+        if (pendingRenderDistanceChunks > 0) {
+            terrainView->setViewChunks(pendingRenderDistanceChunks);
+        }
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
@@ -510,18 +610,14 @@ namespace Tomulo {
             Tomulo::Primitives::skyDome(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        if (name == HudQuadModel || name == HandModel || name == ShovelModel || name == PickaxeModel || name == AxeModel
-            || name == BucketModel || name == FullBucketModel || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel
-            || name == ChiselModel || name == StatueBaseModel) {
+        if (name == HudQuadModel || name == HandModel || name == ShovelModel
+            || name.rfind(BucketModel, 0) == 0 || name.rfind(IronBucketModel, 0) == 0 || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel
+            || name == StatueBaseModel) {
             // Generated meshes are cached by name, so this builds each one once.
             if (name == HudQuadModel) {
                 Tomulo::Primitives::flatQuad(vertices, indices);
             } else if (name == HandModel) {
                 Tomulo::Primitives::hand(vertices, indices);
-            } else if (name == AxeModel) {
-                Tomulo::Primitives::axe(vertices, indices);
-            } else if (name == ChiselModel) {
-                Tomulo::Primitives::chisel(vertices, indices);
             } else if (name == StatueBaseModel) {
                 // Nothing to draw: one triangle with no area (a model needs some vertices). The sculpture is its cells.
                 vertices.assign(3, Tomulo::Vertex{glm::vec3(0.0f), glm::vec3(1.0f), glm::vec2(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)});
@@ -536,10 +632,57 @@ namespace Tomulo {
                 Tomulo::Primitives::steak(vertices, indices);
             } else if (name == LeatherModel) {
                 Tomulo::Primitives::leather(vertices, indices);
-            } else if (name == BucketModel || name == FullBucketModel) {
-                Tomulo::Primitives::bucket(vertices, indices, name == FullBucketModel);
             } else {
-                Tomulo::Primitives::pickaxe(vertices, indices);
+                const auto endsWith = [&](const std::string& suffix) {
+                    return name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+                };
+                Tomulo::Primitives::bucket(vertices, indices, endsWith("_lava") ? 2 : endsWith("_full") ? 1 : 0, name.rfind(IronBucketModel, 0) == 0);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(PickaxeModelPrefix, 0) == 0 || name.rfind(AxeModelPrefix, 0) == 0 || name.rfind(ChiselModelPrefix, 0) == 0) {
+            // "primitive:pickaxe_<tier>", "primitive:axe_<tier>" or "primitive:chisel_<tier>" (Terrain::ToolTier):
+            // the same head shape at every tier, tinted (or, at wood, textured plain) by it.
+            const bool axeTool = name.rfind(AxeModelPrefix, 0) == 0;
+            const bool chiselTool = name.rfind(ChiselModelPrefix, 0) == 0;
+            const std::string& prefix = axeTool ? AxeModelPrefix : chiselTool ? ChiselModelPrefix : PickaxeModelPrefix;
+            const int tier = std::atoi(name.c_str() + prefix.size());
+            if (axeTool) {
+                Tomulo::Primitives::axe(tier, vertices, indices);
+            } else if (chiselTool) {
+                Tomulo::Primitives::chisel(tier, vertices, indices);
+            } else {
+                Tomulo::Primitives::pickaxe(tier, vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name == WoolModel || name == BoneModel || name == MeatModel || name == CookedMeatModel || name == UnicornHornModel) {
+            if (name == UnicornHornModel) {
+                Tomulo::Primitives::unicornHorn(vertices, indices);
+            } else if (name == WoolModel) {
+                Tomulo::Primitives::wool(vertices, indices);
+            } else if (name == BoneModel) {
+                Tomulo::Primitives::bone(vertices, indices);
+            } else {
+                Tomulo::Primitives::meat(vertices, indices, name == CookedMeatModel);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name == CookedDrumstickModel || name == CookedSteakModel || name == CookedFishModel || name == CampfireModel) {
+            if (name == CookedDrumstickModel) {
+                Tomulo::Primitives::drumstick(vertices, indices, true);
+            } else if (name == CookedSteakModel) {
+                Tomulo::Primitives::steak(vertices, indices, true);
+            } else if (name == CampfireModel) {
+                Tomulo::Primitives::campfire(vertices, indices);
+            } else {
+                // A carp as an item picture (as a caught fish is drawn), grilled brown, keeping its light and dark.
+                Tomulo::Primitives::fish(1, vertices, indices);
+                for (Tomulo::Vertex& vertex : vertices) {
+                    vertex.pos *= 1.3f;
+                    const float light = glm::dot(vertex.color, glm::vec3(0.3f, 0.5f, 0.2f));
+                    vertex.color = glm::vec3(0.78f, 0.48f, 0.22f) * (0.45f + 0.75f * light);
+                }
             }
             return assets->createModel(name, vertices, indices);
         }
@@ -649,6 +792,10 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name.rfind(GemModelPrefix, 0) == 0) {
+            Tomulo::Primitives::gem(vertices, indices, std::atoi(name.c_str() + std::strlen(GemModelPrefix)));
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == BrickModel || name == GlassModel || name == TorchModel || name.rfind(IngotModelPrefix, 0) == 0) {
             if (name == BrickModel) {
                 Tomulo::Primitives::brick(vertices, indices);
@@ -705,7 +852,7 @@ namespace Tomulo {
         }
         std::cout << "). Left click: place / use, right click: pick up (hand), the axe chops a wooden piece (four hits if someone else placed it), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation. Left Ctrl: crouch, Shift while moving: sprint." << std::endl;
         std::cout << "Crafting table (E), one kind of wood: WWW planks, W/W beams, WW/WW crate, W/W/W pillar, a full grid walls, a stair of steps, W W over W W fence, WW three high a door, WWW over W W a shelf, W over WWW a stool. Oak and pine make different pieces." << std::endl;
-        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water. Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
+        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water (an iron bucket also scoops lava). Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
         while(!renderer->shouldClose()) {
@@ -737,6 +884,7 @@ namespace Tomulo {
             if (cameraController->keyPressed(GLFW_KEY_M)) {
                 Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
                 showMessage(Tomulo::Audio::muted() ? "Sound off" : "Sound on");
+                saveOptions();
             }
             if (!chatOpen) {
                 handleMenuKeys();
@@ -783,6 +931,7 @@ namespace Tomulo {
             updateRigs(frameSeconds);
             updateHeldTool();
             updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
+            updateCooking();
             updateBowZoom(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
@@ -802,23 +951,13 @@ namespace Tomulo {
             updateMenu();
             updateTooltip();
             renderer->setTimeOfDay(dayFraction());
+            const glm::vec3 eye = camera->getPosition();
+            bool roofed = false;
             {
-                // The waves move with the clock; under water (the camera below the surface of a lake) everything is murky.
-                const glm::vec3 eye = camera->getPosition();
-                const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
-                rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
-                Tomulo::Audio::setAmbient(rain * (1.0f - undergroundAmount), underwater);
-                renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
-                if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
-                    rainObject->visible = rain > 0.01f && undergroundAmount < 0.5f;
-                }
-            }
-            {
-                // Is there ground over the camera? Then it is dark (the light comes in through holes only).
+                // Is there ground over the camera? Then it is dark (the light comes in through holes only),
+                // and rain falling outside should not be visible, only heard through the ceiling.
                 // Any ground straight up within 40 m (also when the camera itself is in the ground, close to a ceiling:
                 // a raycast from there would see the sky).
-                const glm::vec3 eye = camera->getPosition();
-                bool roofed = false;
                 for (float t = 0.0f; t <= 40.0f && !roofed; t += 0.25f) {
                     roofed = terrain.sample(eye + glm::vec3(0.0f, t, 0.0f)) >= 0.5f;
                 }
@@ -828,7 +967,22 @@ namespace Tomulo {
                 undergroundAmount += std::clamp(target - undergroundAmount, -step, step);
                 renderer->setUnderground(undergroundAmount);
             }
+            {
+                // The waves move with the clock; under water (the camera below the surface of a lake) everything is murky.
+                const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
+                rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
+                // Rain is heard everywhere (even muffled through a roof), but only seen falling where it's actually visible.
+                Tomulo::Audio::setAmbient(rain, underwater);
+                // Birds by day, crickets by night; ground overhead is a cave, with no wind and an echo.
+                Tomulo::Audio::setEnvironment(dayFraction(), undergroundAmount);
+                renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
+                if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
+                    rainObject->visible = rain > 0.01f && !roofed;
+                }
+            }
+            updateRecording(frameSeconds);
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
+            collectRecordedFrames();
             camera->setPosition(cameraPosition);
 
             statsFrames++;
@@ -840,6 +994,7 @@ namespace Tomulo {
                 if (config.printStats) {
                     printStats(statsSeconds, statsFrames, simulation->getTick() - statsTick, simulation->getDroppedSteps() - statsDropped);
                 }
+                displayFps = statsFrames / statsSeconds;
                 predictionSecond = PredictionStats();
                 terrainTotal.add(terrainSecond);
                 terrainSecond = TerrainStats();
@@ -972,11 +1127,11 @@ namespace Tomulo {
                             if (event.inventory.loot[k] > inventory.loot[k]) {
                                 // What animals dropped is looted. A craft we just asked for is crafted. A torch picked
                                 // back up is only the count on the hotbar (the remove already sounded).
-                                const bool made = kind >= Tomulo::Crafting::FirstCraftedLoot;
+                                const bool made = kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot;
                                 if (made && !craftAwaiting) {
                                     continue;
                                 }
-                                text << (gained ? ", " : made ? "Crafted: " : "Looted: ") << (event.inventory.loot[k] - inventory.loot[k]) << " " << Tomulo::Terrain::lootName(kind);
+                                text << (gained ? ", " : made ? "Crafted: " : kind >= Tomulo::Terrain::FirstGemLoot ? "Found: " : "Looted: ") << (event.inventory.loot[k] - inventory.loot[k]) << " " << Tomulo::Terrain::lootName(kind);
                                 gained = true;
                             }
                         }
@@ -1003,9 +1158,6 @@ namespace Tomulo {
                             layStarterBar();
                             bagDirty = true;
                         }
-                        if (ensureChisel()) {
-                            bagDirty = true;
-                        }
                     }
                     updateTitle();
                     break;
@@ -1025,12 +1177,32 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Arrow:
                     applyArrow(event.arrow);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Cook:
+                    applyCook(event.cook);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Experience: {
+                    if (event.experience.skill < Tomulo::Skills::Count) {
+                        const size_t index = event.experience.skill;
+                        const Tomulo::Skills::Skill skill = static_cast<Tomulo::Skills::Skill>(event.experience.skill);
+                        const int before = skills.level(skill);
+                        skills.xp[index] = event.experience.xp;
+                        const int after = skills.level(skill);
+                        // The first word of a skill (right after Welcome) is only ever told its starting level,
+                        // never a level up, however high it starts.
+                        if (skillsKnown[index] && after > before) {
+                            showMessage(std::string(Tomulo::Skills::name(skill)) + " level up: " + std::to_string(after), 4.0);
+                            Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.8f);
+                        }
+                        skillsKnown[index] = true;
+                    }
+                    break;
+                }
                 case Tomulo::NetClient::WorldEvent::Type::Kills:
                     killCounts[event.kills.id] = event.kills.kills;
                     if (net != nullptr && event.kills.id == net->getPlayerId() && event.kills.victim != 0) {
                         auto victim = net->getEntities().find(event.kills.victim);
                         showMessage("You killed " + (victim != net->getEntities().end() ? victim->second.name : std::string("a player")) + "! Kills: " + std::to_string(event.kills.kills), 4.0);
-                        Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.8f);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.6f, 0.84f);
                     }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Trade:
@@ -1141,16 +1313,31 @@ namespace Tomulo {
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 6) {
                         showMessage("Ouch! You were hit", 1.5);
-                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.8f);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Hit, 0.8f);
                         shakeAge = 0.0;
                         shakeStrength = 1.0f;
+                    } else if (event.vitals.event == 9) {
+                        showMessage("Ate " + (eatenName.empty() ? std::string("it") : eatenName) + ": health " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 2.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
                     } else if (event.vitals.event == 8) {
-                        showMessage("A cow rammed you!", 1.5);
+                        const Tomulo::GameObject* self = ownPlayerObject();
+                        const uint8_t attacker = chickenView != nullptr && self != nullptr ? chickenView->attackerNear(self->transform.position, 3.0f) : Tomulo::Net::Species::Count;
+                        showMessage(attacker == Tomulo::Net::Species::Wolf ? "A wolf bit you!" : attacker == Tomulo::Net::Species::Crocodile ? "A crocodile bit you!"
+                                    : attacker == Tomulo::Net::Species::Shark ? "A shark bit you!" : attacker == Tomulo::Net::Species::Whale ? "A whale's tail struck you!"
+                                    : attacker == Tomulo::Net::Species::Octopus ? "An octopus grabbed you!" : attacker == Tomulo::Net::Species::Krikkenkakkelkookel ? "Krikkenkakkelkookel struck you!" : "A cow rammed you!", 1.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Ram, 1.0f);
                         shakeAge = 0.0;
                         shakeStrength = 1.8f;
                     } else if (event.vitals.event == 7) {
                         showMessage("You were killed! You respawn at the middle of the world (0, 0)", 5.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
+                    } else if (event.vitals.event == 10) {
+                        showMessage("You are burning in lava: get out!", 2.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.8f, 0.7f);
+                        shakeAge = 0.0;
+                        shakeStrength = 1.0f;
+                    } else if (event.vitals.event == 11) {
+                        showMessage("You burned to death in lava! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 3) {
                         showMessage("Ouch! A hard landing", 2.5);
@@ -1174,20 +1361,129 @@ namespace Tomulo {
             return;
         }
         chickenView->update(net->getChickens(), static_cast<float>(frameSeconds));
+        // Animals in lava burn (the server takes their health): flames lick up them as up a burning player.
+        for (const Tomulo::ChickenView::Burning& animal : chickenView->burning(terrain)) {
+            digEffects->flames(animal.id, animal.position, animal.height, 1.0f, static_cast<float>(std::min(frameSeconds, 0.1)), animal.radius + 0.06f);
+        }
+        chickenView->updateRidden(riddenThisFrame, static_cast<float>(frameSeconds));
+        riddenThisFrame.clear();
         for (const glm::vec3& spot : chickenView->takeDeaths()) {
             playSound(Tomulo::Sfx::Dull, spot, false, 0.6f);
         }
+        // The boss's hooves shake the floor: dust and chips fly in a ring round it.
+        for (const Tomulo::ChickenView::Quake& quake : chickenView->takeQuakes()) {
+            playSound(Tomulo::Sfx::Dull, quake.position, false, 1.0f, 0.6f);
+            if (digEffects != nullptr) {
+                for (int i = 0; i < 8; i++) {
+                    const float angle = static_cast<float>(i) * 0.785398f;
+                    const glm::vec3 spot = quake.position + glm::vec3(std::cos(angle), 0.05f, std::sin(angle)) * (2.0f * quake.strength);
+                    digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Rock, static_cast<int>(6.0f * quake.strength), 1.2f * quake.strength);
+                }
+            }
+        }
+        const Tomulo::GameObject* listener = ownPlayerObject();
         for (const Tomulo::ChickenView::Call& call : chickenView->takeCalls()) {
             const bool cow = call.species == Tomulo::Net::Species::Cow;
             const bool hurt = call.kind == Tomulo::ChickenView::Call::Kind::Hurt;
+            if (call.species == Tomulo::Net::Species::Krikkenkakkelkookel) {
+                // The boss: deep and loud, a sound for each of its moves.
+                using Kind = Tomulo::ChickenView::Call::Kind;
+                switch (call.kind) {
+                    case Kind::Idle: playSound(Tomulo::Sfx::Growl, call.position, false, 0.6f, 0.55f); break;
+                    case Kind::Hurt: playSound(Tomulo::Sfx::Bellow, call.position, false, 0.7f, 0.8f * call.voice); break;
+                    case Kind::Roar:
+                        playSound(Tomulo::Sfx::Roar, call.position, false, 1.0f, call.voice);
+                        break;
+                    case Kind::Charge: playSound(Tomulo::Sfx::Bellow, call.position, false, 1.0f, 0.6f); break;
+                    case Kind::Stomp: playSound(Tomulo::Sfx::Ram, call.position, false, 1.0f, 0.45f); break;
+                    case Kind::Lash: playSound(Tomulo::Sfx::Swing, call.position, false, 1.0f, 0.7f); break;
+                    case Kind::Gust: playSound(Tomulo::Sfx::Wings, call.position, false, 1.0f, 0.45f * call.voice); break;
+                    case Kind::Hiss: playSound(Tomulo::Sfx::DigWater, call.position, false, 0.9f, 1.8f); break;
+                    case Kind::Swish: playSound(Tomulo::Sfx::Swing, call.position, false, 1.0f, 0.55f); break;
+                }
+                // Its stare hurts whoever looks into its eyes: say so to those near.
+                if (call.kind == Kind::Hiss && listener != nullptr && glm::distance(listener->transform.position, call.position) < 30.0f) {
+                    showMessage("ITS EYES BURN - LOOK AWAY!", 2.2);
+                }
+                continue;
+            }
             if (call.species == Tomulo::Net::Species::Duck) {
-                // A quack: a chicken's voice, lower and rougher.
-                playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck, call.position, false, hurt ? 0.7f : 0.5f, 0.68f * call.voice);
+                // A quack; higher and louder when hit.
+                playSound(Tomulo::Sfx::Quack, call.position, false, hurt ? 0.75f : 0.5f, (hurt ? 1.25f : 1.0f) * call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Crow) {
+                // A caw, louder and higher when hit. Taking off, a flutter of wings.
+                if (call.kind == Tomulo::ChickenView::Call::Kind::Gust) {
+                    playSound(Tomulo::Sfx::Wings, call.position, false, 0.45f, 1.2f * call.voice);
+                } else {
+                    playSound(Tomulo::Sfx::Caw, call.position, false, hurt ? 0.8f : 0.5f, (hurt ? 1.15f : 1.0f) * call.voice);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Eagle) {
+                // A thin, hoarse cry from high up; a screech when hit. Its big wings beat slower and deeper.
+                if (call.kind == Tomulo::ChickenView::Call::Kind::Gust) {
+                    playSound(Tomulo::Sfx::Wings, call.position, false, 0.6f, 0.7f * call.voice);
+                } else if (hurt) {
+                    playSound(Tomulo::Sfx::Squawk, call.position, false, 0.85f, 1.2f * call.voice);
+                } else {
+                    playSound(Tomulo::Sfx::Cry, call.position, false, 0.6f, call.voice);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Dolphin) {
+                // Whistling to its pod; shriller when hit.
+                playSound(Tomulo::Sfx::Whistle, call.position, false, hurt ? 0.6f : 0.4f, (hurt ? 1.2f : 1.0f) * call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Whale) {
+                // Its song carries; hit, it bellows and its tail churns the water.
+                playSound(hurt ? Tomulo::Sfx::Bellow : Tomulo::Sfx::WhaleSong, call.position, false, hurt ? 1.0f : 0.8f, (hurt ? 0.5f : 1.0f) * call.voice);
+                if (hurt) {
+                    playSound(Tomulo::Sfx::Splash, call.position, false, 0.9f, 0.6f);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Shark || call.species == Tomulo::Net::Species::Octopus) {
+                // Silent hunters: only the water they churn up (when hit, or as a shark turns to come for you).
+                if (hurt) {
+                    playSound(call.species == Tomulo::Net::Species::Shark ? Tomulo::Sfx::Splash : Tomulo::Sfx::DigWater, call.position, false, 0.8f,
+                              call.species == Tomulo::Net::Species::Shark ? 0.9f : 1.4f);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Pig) {
+                // Grunting as it roots about; a squeal when hit.
+                playSound(hurt ? Tomulo::Sfx::Squeal : Tomulo::Sfx::Oink, call.position, false, hurt ? 0.8f : 0.5f, call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Crocodile) {
+                // A deep rumble from the water; a hissing snarl when hit (it comes for you).
+                playSound(Tomulo::Sfx::Growl, call.position, false, hurt ? 1.0f : 0.5f, (hurt ? 0.75f : 0.5f) * call.voice);
+                if (hurt) {
+                    playSound(Tomulo::Sfx::DigWater, call.position, false, 0.6f, 1.8f);
+                }
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Sheep) {
+                playSound(Tomulo::Sfx::Bleat, call.position, false, hurt ? 0.75f : 0.5f, (hurt ? 1.15f : 1.0f) * call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Wolf) {
+                // Howling now and then; a snarl when hit (it comes for you).
+                playSound(hurt ? Tomulo::Sfx::Growl : Tomulo::Sfx::Howl, call.position, false, hurt ? 0.9f : 0.55f, call.voice);
+                continue;
+            }
+            if (call.species == Tomulo::Net::Species::Horse || call.species == Tomulo::Net::Species::Unicorn) {
+                // (A unicorn's voice is higher and clearer.)
+                const float pitch = call.species == Tomulo::Net::Species::Unicorn ? 1.35f : 1.0f;
+                playSound(Tomulo::Sfx::Neigh, call.position, false, hurt ? 0.85f : 0.55f, (hurt ? 1.1f : 1.0f) * pitch * call.voice);
                 continue;
             }
             if (call.species == Tomulo::Net::Species::Frog) {
-                // A croak: a short, very high moo; a squeak when hit.
-                playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Moo, call.position, false, hurt ? 0.35f : 0.3f, (hurt ? 1.9f : 2.8f) * call.voice);
+                // A ribbit; a squeak when hit.
+                playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Croak, call.position, false, hurt ? 0.35f : 0.4f, (hurt ? 1.9f : 1.0f) * call.voice);
                 continue;
             }
             // (A cow's voice is lower than a chicken's.)
@@ -1333,7 +1629,7 @@ namespace Tomulo {
                 const int packed = worn != net->getEntities().end() ? worn->second.armour : 0;
                 if (packed != rig.armourWorn) {
                     rig.armourWorn = packed;
-                    const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint8_t>(packed));
+                    const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint16_t>(packed));
                     for (int i = 0; i < 6; i++) {
                         // Part 0 the head (helmet), 1 the torso and 2, 3 the arms (chestplate), 4, 5 the legs (leggings, boots).
                         const int partKind = i == 0 ? 0 : i == 1 ? 1 : i < 4 ? 2 : 3;
@@ -1397,6 +1693,46 @@ namespace Tomulo {
                 float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
                 yaw = from + diff * simulation->interpolationAlpha();
             }
+            // On horseback: the body faces the way the animal does (it turns on its own, World::ride), and the animal is drawn
+            // under it.
+            uint8_t mount = 0;
+            {
+                if (own) {
+                    mount = net->ownMount();
+                } else {
+                    auto ent = net->getEntities().find(entry.first);
+                    if (ent != net->getEntities().end()) mount = ent->second.mount;
+                }
+                const Tomulo::World::Mount kind = Tomulo::World::mountOf(mount);
+                if (kind != Tomulo::World::Mount::None) {
+                    const float from = root->previous.rotation.y;
+                    const float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
+                    yaw = from + diff * simulation->interpolationAlpha();
+                    riddenThisFrame.push_back({entry.first, Tomulo::Chickens::mountSpecies(kind), Tomulo::World::coatOf(mount), position, yaw});
+                }
+                if ((mount != 0) != (rig.ride > 0.5f)) {
+                    // Getting on or off moves the body at once: no run to get there.
+                    rig.hasLast = false;
+                }
+                rig.ride = mount != 0 ? 1.0f : 0.0f;
+            }
+            const float riding = rig.ride;
+            const Tomulo::World::Mount mounted = Tomulo::World::mountOf(mount);
+            // On fire: standing in lava (the test the server burns by, Terrain::Field::lavaAt; not on horseback or a seat),
+            // flames lick up the body and it lights the ground round it like a torch. They die down for a second after it
+            // steps out. In first person they stay below the eyes, so we see our legs burn without being blinded.
+            {
+                const bool inLava = mount == 0 && rig.sit < 0.5f && rig.lie < 0.5f && terrain.lavaAt(root->transform.position);
+                rig.burn = inLava ? std::min(1.0f, rig.burn + dt * 6.0f) : std::max(0.0f, rig.burn - dt);
+                const bool firstPerson = own && cameraMode == CameraMode::FirstPerson;
+                if (rig.burn > 0.0f) {
+                    digEffects->flames(entry.first, position, firstPerson ? 1.0f : 1.75f, rig.burn, dt);
+                }
+                if (rig.parts[1] != nullptr) {
+                    rig.parts[1]->lightRadius = rig.burn > 0.0f ? 7.0f * rig.burn : 0.0f;
+                    rig.parts[1]->lightColor = glm::vec3(1.0f, 0.5f, 0.16f);
+                }
+            }
             // On a seat: the body sits or lies as the server put it, facing the way the seat faces (not where we look).
             {
                 uint8_t pose = 0;
@@ -1451,7 +1787,8 @@ namespace Tomulo {
             if (rig.phase > 2000.0f * pi) {
                 rig.phase = std::fmod(rig.phase, 2.0f * pi);
             }
-            const float walk = std::clamp(rig.speed / 3.5f, 0.0f, 1.0f);
+            // (On horseback the animal walks, not the rider.)
+            const float walk = std::clamp(rig.speed / 3.5f, 0.0f, 1.0f) * (1.0f - riding);
 
             // In the air only when there is no ground below (not when stepping up a ledge), for a
             // moment, so a step down doesn't flicker into a fall. Hard landings crouch.
@@ -1470,7 +1807,7 @@ namespace Tomulo {
                 rig.fallSpeed = std::max(rig.fallSpeed, -vertical);
             }
             rig.landTimer = std::max(0.0f, rig.landTimer - dt);
-            const float air = std::clamp((rig.airTime - 0.07f) / 0.06f, 0.0f, 1.0f);
+            const float air = std::clamp((rig.airTime - 0.07f) / 0.06f, 0.0f, 1.0f) * (1.0f - riding);
             const bool rising = rig.climb > 0.3f;
             float crouch = std::clamp(rig.landTimer / 0.12f, 0.0f, 1.0f);
             {
@@ -1488,7 +1825,7 @@ namespace Tomulo {
             // Swimming: deep enough that the player floats (the same rule as World::applyInput). It lies down in the
             // water, the arms crawl and the legs kick.
             const float waterTop = terrain.waterTopAt(position.x, position.y + 0.1f, position.z);
-            const bool swimming = !posed && waterTop - position.y > Tomulo::World::SwimDepth;
+            const bool swimming = !posed && riding < 0.5f && waterTop - position.y > Tomulo::World::SwimDepth;
             rig.swim += ((swimming ? 1.0f : 0.0f) - rig.swim) * std::min(1.0f, dt * 3.0f);
             if (rig.swim < 0.001f) {
                 rig.swim = 0.0f;
@@ -1548,7 +1885,7 @@ namespace Tomulo {
             }
             // A foot lands at the front of its swing (phase Ï€/2, then 3Ï€/2), not when the legs pass
             // each other. The legs use sin(phase), so the plant is a quarter turn after a zero crossing.
-            if (!swimming && air < 0.25f && rig.speed > 0.8f) {
+            if (!swimming && air < 0.25f && rig.speed > 0.8f && riding < 0.5f) {
                 const float advanced = dt * rig.speed * (2.0f * pi / 2.4f);
                 const float plant = rig.phase - pi * 0.5f;
                 if (std::floor(plant / pi) != std::floor((plant - advanced) / pi)) {
@@ -1619,6 +1956,13 @@ namespace Tomulo {
                 armR = glm::mix(glm::mix(armR, 22.0f, sitting), 0.0f, lying);
                 legL = glm::mix(glm::mix(legL, 86.0f, sitting), 90.0f, lying);
                 legR = glm::mix(glm::mix(legR, 86.0f, sitting), 90.0f, lying);
+                // Astride: the legs a little forward down the flanks (on a pig, whose back is low, stuck out in front), the
+                // hands out in front on the reins.
+                const float astride = mounted == Tomulo::World::Mount::Pig ? 62.0f : mounted == Tomulo::World::Mount::Cow ? 30.0f : 24.0f;
+                legL = glm::mix(legL, astride, riding);
+                legR = glm::mix(legR, astride, riding);
+                armL = glm::mix(armL, 38.0f, riding);
+                armR = glm::mix(armR, 38.0f, riding);
             }
             // Using a tool: the right arm swings over.
             if (!own) {
@@ -1657,7 +2001,10 @@ namespace Tomulo {
             // Sitting up straight, or lying on the back (the upper body tips back by a right angle around the hips).
             lean = glm::mix(glm::mix(lean, -3.0f, rig.sit), 90.0f, rig.lie);
             bob *= 1.0f - std::max(rig.sit, rig.lie);
-            const float lift = 0.45f * swimming01;
+            // On horseback the hips are up on its back, bobbing with its stride (faster at a gallop).
+            const float gait = std::clamp(rig.speed / Tomulo::World::mountSpeed(mounted), 0.0f, 1.5f);
+            const float lift = 0.45f * swimming01
+                               + riding * (Tomulo::World::saddleHeight(mounted) - 0.76f + 0.05f * gait * std::fabs(std::sin(rig.time * (6.0f + 4.0f * gait))));
             const float chest = 1.0f + 0.012f * breath * idle;
 
             const bool visible = !(own && cameraMode == CameraMode::FirstPerson);
@@ -1710,8 +2057,10 @@ namespace Tomulo {
             place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, chest, 1.0f), true);
             place(2, glm::vec3(0.0f, 1.30f, -0.30f), armL, one, true);
             place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
-            place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL + swimTilt, one, false);
-            place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR + swimTilt, one, false);
+            // (Astride, the legs go round the animal's body.)
+            const float straddle = 0.115f + (mounted == Tomulo::World::Mount::Cow ? 0.26f : mounted == Tomulo::World::Mount::Pig ? 0.2f : 0.21f) * riding;
+            place(4, glm::vec3(0.0f, 0.76f, -straddle), legL + swimTilt, one, false);
+            place(5, glm::vec3(0.0f, 0.76f, straddle), legR + swimTilt, one, false);
             {
                 Tomulo::GameObject* shield = rig.shieldId != 0 ? scene->findById(rig.shieldId) : nullptr;
                 if (shield == nullptr) {
@@ -1763,7 +2112,9 @@ namespace Tomulo {
                 if (known && otherHandValid && swimming01 < 0.5f) {
                     // (A bow says how far it is drawn where a sword says its metal.)
                     const int bowStep = held != heldKinds.end() ? std::min((held->second >> 4) & 7, BowDrawSteps) : 0;
-                    const std::string model = bucket ? BucketModel : chisel ? ChiselModel : rod ? FishingRodModel
+                    // (A bucket says it is iron in bit 4 and what it holds in bits 5 and 6.)
+                    const int bucketBits = held != heldKinds.end() ? held->second >> 4 : 0;
+                    const std::string model = bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? FishingRodModel
                                               : bow ? BowModelPrefix + std::to_string(bowStep)
                                               : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(swordMetal) : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
@@ -1860,8 +2211,15 @@ namespace Tomulo {
         }
         // Same code as the server, so this is where the server will have us after this input.
         beginConfirmedTerrain();
+        const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         if (rowing) {
-            Tomulo::World::rowBoat(predicted, input, deltaTime, terrain);
+            Tomulo::World::rowBoat(predicted, input, deltaTime, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
+        } else if (mount != Tomulo::World::Mount::None) {
+            std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+            const std::vector<glm::vec3> others = remotePositions();
+            const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
+            Tomulo::World::ride(predicted, predictedVerticalSpeed, input, deltaTime, mount, &terrain, &colliders, &others, &predictedPush, &animals);
+            predictedCrouched = false;
         } else {
             std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
             const std::vector<glm::vec3> others = remotePositions();
@@ -1927,6 +2285,13 @@ namespace Tomulo {
             }
             shownPose = net->ownPose();
         }
+        if (net->ownMount() != shownMount) {
+            if (net->ownMount() != 0) {
+                showMessage(std::string("On the ") + Tomulo::Chickens::speciesName(Tomulo::Chickens::mountSpecies(Tomulo::World::mountOf(net->ownMount())))
+                                + ": W, A, S, D ride, Shift gallops, Space jumps, E gets off", 5.0);
+            }
+            shownMount = net->ownMount();
+        }
         if (net->ownPose() != 0 && !rowing) {
             holdOnSeat(*object);
             return;
@@ -1940,9 +2305,12 @@ namespace Tomulo {
         float stepSeconds = static_cast<float>(simulation->getStepSeconds());
         beginConfirmedTerrain();
         std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+        const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         for (const PendingInput& pending : pendingInputs) {
             if (rowing) {
-                Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain);
+                Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
+            } else if (mount != Tomulo::World::Mount::None) {
+                Tomulo::World::ride(replayed, replayedVerticalSpeed, pending.input, stepSeconds, mount, &terrain, &colliders, &others, &replayedPush, &animals);
             } else {
                 Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
             }
@@ -2004,6 +2372,7 @@ namespace Tomulo {
         // Our player moves in simulation steps; follow its interpolated position for smoothness.
         glm::vec3 position = glm::mix(player->previous.position, player->transform.position, simulation->interpolationAlpha());
         const bool lying = net != nullptr && net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie);
+        const bool riding = net != nullptr && net->ownMount() != 0;
         if (cameraMode == CameraMode::FirstPerson) {
             if (lying) {
                 // The head is on the pillow, behind the hips (the body lies along its facing, Building::seatSpot).
@@ -2012,11 +2381,11 @@ namespace Tomulo {
                 camera->setPosition(position + glm::vec3(0.0f, Tomulo::Building::HipHeight + 0.17f, 0.0f) - ahead * 0.78f);
                 return;
             }
-            const float eye = predictedCrouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
+            const float eye = riding ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : predictedCrouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
             camera->setPosition(position + glm::vec3(0.0f, eye, 0.0f));
             return;
         }
-        glm::vec3 target = position + glm::vec3(0.0f, lying ? 1.0f : 1.3f, 0.0f);
+        glm::vec3 target = position + glm::vec3(0.0f, lying ? 1.0f : riding ? 1.3f + Tomulo::World::saddleHeight(Tomulo::World::mountOf(net->ownMount())) - 0.76f : 1.3f, 0.0f);
         // Drawing a bow: in over the right shoulder, so the crosshair looks along the arrow's way.
         const float followAt = glm::mix(followDistance, std::min(followDistance, 2.1f), bowShoulder);
         target += (camera->getRight() * 0.6f + glm::vec3(0.0f, 0.3f, 0.0f)) * bowShoulder;
@@ -2157,6 +2526,18 @@ namespace Tomulo {
             craftOpen = false;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
+        // H changes the melee combat style (Shift: the other way): what a landed melee hit trains, as in Old School RuneScape.
+        if (cameraController->keyPressed(GLFW_KEY_H) && !tradeOpen && !chatOpen && !menuOpen) {
+            const int step = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) ? Tomulo::Combat::StyleCount - 1 : 1;
+            combatStyle = static_cast<uint8_t>((combatStyle + step) % Tomulo::Combat::StyleCount);
+            showMessage(std::string("Combat style: ") + Tomulo::Combat::styleName(combatStyle) + " (trains " + Tomulo::Combat::styleTrains(combatStyle) + ")", 2.5);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
+        // U opens and closes the skills panel (our level and xp in every skill).
+        if (cameraController->keyPressed(GLFW_KEY_U) && !tradeOpen) {
+            skillsOpen = !skillsOpen;
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
         // E works on the nearest chest, crafting table or door under the crosshair (an open door's leaf too); aiming at none of
         // them, the nearest chest or the crafting table within reach. E again closes the window.
         if (cameraController->keyPressed(GLFW_KEY_E) && !tradeOpen && net != nullptr) {
@@ -2219,10 +2600,25 @@ namespace Tomulo {
                     }
                 }
             }
+            // A horse or a unicorn under the crosshair, within reach: E gets on it.
+            uint32_t steed = 0;
+            if (aimed == Aimed::Nothing && net->ownMount() == 0 && net->ownBoat() < 0 && !net->ownPassenger() && chickenView != nullptr) {
+                glm::vec3 origin, direction;
+                const Tomulo::GameObject* self = ownPlayerObject();
+                if (self != nullptr && aimRay(origin, direction)) {
+                    const uint32_t animal = chickenView->aliveUnderRay(origin, direction, self->transform.position, 1.0e9f);
+                    if (animal != 0 && Tomulo::Chickens::rideable(chickenView->speciesOf(animal))) {
+                        steed = animal;
+                    }
+                }
+            }
             if (noticeOpen) {
                 closeBoard();
             } else if (net->ownPose() != 0 && !craftOpen && !storageOpen) {
                 // On a bench or in a bed: E gets up.
+                net->sendSeat(0);
+            } else if (net->ownMount() != 0 && !craftOpen && !storageOpen) {
+                // On horseback: E gets off.
                 net->sendSeat(0);
             } else if (sculpture != 0) {
                 net->sendSculptUse(sculpture);
@@ -2241,10 +2637,21 @@ namespace Tomulo {
             } else if (aimed == Aimed::Table) {
                 craftOpen = true;
                 inventoryOpen = false;
+            } else if (aimed == Aimed::Campfire) {
+                // Our own piece cooking right on this fire: E takes it off (it was never out of the bag). Anything
+                // else aimed at a campfire still just explains how to start cooking.
+                auto mine = net != nullptr ? cookViews.find(net->getPlayerId()) : cookViews.end();
+                if (net != nullptr && mine != cookViews.end() && mine->second.fire == aimedId) {
+                    net->sendCookCancel();
+                } else {
+                    showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
+                }
             } else if (aimed == Aimed::Seat) {
                 net->sendSeat(aimedId);
             } else if (aimed == Aimed::Board) {
                 openBoard(aimedId);
+            } else if (steed != 0) {
+                net->sendMount(steed);
             } else if (const uint32_t rower = rowedBoatNear(); rower != 0) {
                 // Someone's boat by us, with the seat in front free: in as the passenger.
                 net->sendSeat(Net::SeatMessage::RowerBit | rower);
@@ -2253,8 +2660,12 @@ namespace Tomulo {
             } else if (tableNear() != 0) {
                 craftOpen = true;
                 inventoryOpen = false;
+            } else if (carried().table == 0) {
+                // No table yet, and none nearby: craft one from wood by hand, from anywhere.
+                craftOpen = true;
+                inventoryOpen = false;
             } else {
-                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, or lies in a bed");
+                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, or gets on a horse");
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -2394,6 +2805,46 @@ namespace Tomulo {
         }
         double clickX = 0.0, clickY = 0.0;
         bool rightClicked = cameraController->takeLookClick(clickX, clickY);
+        // Cooked food in hand: holding the right button for Cooking::EatSeconds eats one piece (the view still turns
+        // meanwhile), and a click picks nothing up. Let go, or away from this for a moment (a window open), and it starts over.
+        // After a piece nothing more is eaten until the button is let go and pressed again.
+        const bool rightDown = cameraController->mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
+        if (!rightDown) {
+            eatWaitRelease = false;
+        }
+        if (const Tomulo::Terrain::ItemKind food = heldFood(); food != 0) {
+            rightClicked = false;
+            const double now = glfwGetTime();
+            if (net != nullptr && rightDown && !eatWaitRelease) {
+                if (eatStart < 0.0 || now - eatSeen > 0.25) {
+                    eatStart = now;
+                }
+                eatSeen = now;
+                showMessage(std::string("Eating ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food)) + "... health "
+                            + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 0.4);
+                // Chewing: the hand bobs.
+                if (swingAge > 0.3) {
+                    swingAge = 0.0;
+                }
+                if (now - eatStart >= Tomulo::Cooking::EatSeconds) {
+                    eatHeld();
+                    eatStart = -1.0;
+                    eatWaitRelease = true;
+                }
+            } else {
+                eatStart = -1.0;
+            }
+        } else {
+            eatStart = -1.0;
+        }
+        // Raw meat or fish in hand: a left click on a campfire within reach puts one on the fire (and strikes nothing).
+        if (leftPressed && heldRaw() != 0 && net != nullptr && net->ownPose() == 0) {
+            uint32_t fire = 0;
+            if (interactAimed(fire) == Aimed::Campfire) {
+                cookAt(fire);
+                leftPressed = false;
+            }
+        }
         bool removeKey = cameraController->keyPressed(GLFW_KEY_X);
         removeKey = cameraController->keyPressed(GLFW_KEY_DELETE) || removeKey;
         const Tomulo::Items::Item& item = heldItem();
@@ -2443,7 +2894,12 @@ namespace Tomulo {
         // A statue is the pickaxe's, as wood is the axe's.
         const bool statueAimed = aimed != nullptr && Tomulo::Building::breaksWithPickaxe(aimed->asset);
         const bool breaksStatue = item.kind == Tomulo::Items::Kind::Pickaxe && statueAimed;
-        setHovered(aimed != nullptr && ((removes || torchStack) && !wooden && !statueAimed || cutsWood || breaksStatue) ? aimed->sceneId : 0);
+        // A campfire comes down with the hand (right click or X/Delete) same as a torch, but the axe or the pickaxe
+        // takes it down too, in one swing, like wood or a statue.
+        const bool campfireAimed = aimed != nullptr && Tomulo::Cooking::isCampfire(aimed->asset);
+        const bool choppableCampfire = Tomulo::Items::chops(item) && campfireAimed;
+        const bool breaksCampfire = item.kind == Tomulo::Items::Kind::Pickaxe && campfireAimed;
+        setHovered(aimed != nullptr && ((removes || torchStack) && !wooden && !statueAimed || cutsWood || breaksStatue || choppableCampfire || breaksCampfire) ? aimed->sceneId : 0);
 
         glm::vec3 position;
         glm::vec3 rotation = placeRotation;
@@ -2513,10 +2969,12 @@ namespace Tomulo {
         // reach, the wrong material or the bag is full. Holding the left button keeps digging.
         // (Nothing is dug or put down while the inventory is open.)
         // The pickaxe on a statue breaks it loose (each click or each stroke while held is a hit) instead of digging behind it.
-        bool digging = Tomulo::Items::digs(item) && !torchStack && !inventoryOpen && !tradeOpen && !craftOpen && strikeTarget == 0 && !breaksStatue;
+        bool digging = Tomulo::Items::digs(item) && !torchStack && !inventoryOpen && !tradeOpen && !craftOpen && strikeTarget == 0 && !breaksStatue && !breaksCampfire;
         // A stack of material selected on the hotbar is put down with the right button (G dumps a pile).
         const uint8_t placingMat = placingMaterial();
         const bool placing = placingMat != 0;
+        // The bucket in hand pours what it holds with the right button (lava, else water).
+        const uint8_t pourMat = digging && item.kind == Tomulo::Items::Kind::Bucket ? bucketContents() : 0;
         Tomulo::GameObject* marker = aimMarker();
         marker->visible = false;
         if (placing && hasHit && hit.terrain) {
@@ -2528,7 +2986,9 @@ namespace Tomulo {
         } else if (digging && hasHit && hit.terrain) {
             Tomulo::Terrain::Tool tool = terrainTool(item);
             bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
-            bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::toolWorks(tool, terrain.materialAt(hit.point, hit.normal))) && carried().roomAny() > 0;
+            const int tier = Tomulo::Terrain::toolTier(tool, carried());
+            bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Bucket && Tomulo::Terrain::hasBucket(carried())
+                                     : Tomulo::Terrain::toolWorks(tool, tier, terrain.materialAt(hit.point, hit.normal), skills.level(Tomulo::Skills::Mining))) && carried().roomAny() > 0;
             showAimMarker(hit.point, inReach && works, inReach);
         } else if (hasHit && (item.kind == Tomulo::Items::Kind::Hand || item.kind == Tomulo::Items::Kind::Axe) && !torchStack && asset == nullptr) {
             // The empty hand and the axe show where they aim too (green within reach).
@@ -2547,7 +3007,7 @@ namespace Tomulo {
                 showMessage("Nobody fights in a parcel");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (now >= attackReadyTime) {
-                net->sendAttack(strikeTarget, weapon);
+                net->sendAttack(strikeTarget, weapon, combatStyle);
                 attackReadyTime = now + Net::MeleeSeconds;
                 swingAge = 0.0;
                 Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.6f);
@@ -2555,7 +3015,8 @@ namespace Tomulo {
             leftPressed = false;
         }
         if (breaksStatue && !inventoryOpen && (leftPressed || (cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar && now >= toolReadyTime))) {
-            if (carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolPickaxe)) < 1) {
+            const int pickaxeTier = Tomulo::Terrain::bestPickaxeTier(carried());
+            if (pickaxeTier < 0) {
                 showMessage("You have no pickaxe");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (!parcelRefuses(aimed->position)) {
@@ -2564,18 +3025,32 @@ namespace Tomulo {
                 Tomulo::Audio::play(Tomulo::Sfx::Chop, aimed->position, 0.7f, 1.4f);
                 net->sendRemove(aimed->id);
             }
-            toolReadyTime = now + Tomulo::Terrain::PickaxeSeconds;
+            toolReadyTime = now + Tomulo::Terrain::PickaxeSeconds / Tomulo::Terrain::toolTierSpeed(pickaxeTier);
+            leftPressed = false;
+        }
+        if (breaksCampfire && !inventoryOpen && (leftPressed || (cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar && now >= toolReadyTime))) {
+            const int pickaxeTier = Tomulo::Terrain::bestPickaxeTier(carried());
+            if (pickaxeTier < 0) {
+                showMessage("You have no pickaxe");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else if (!parcelRefuses(aimed->position)) {
+                swingAge = 0.0;
+                digEffects->burst(aimed->position, -direction, Tomulo::Terrain::Rock, 8, 0.7f);
+                Tomulo::Audio::play(Tomulo::Sfx::Chop, aimed->position, 0.7f, 1.4f);
+                net->sendRemove(aimed->id);
+            }
+            toolReadyTime = now + Tomulo::Terrain::PickaxeSeconds / Tomulo::Terrain::toolTierSpeed(pickaxeTier);
             leftPressed = false;
         }
         // With a stack selected the left button puts a small mound down, the right button dumps a pile.
         double stillX = 0.0, stillY = 0.0;
-        bool dumpHeld = placing && cameraController->lookHeldStill(stillX, stillY);
+        bool dumpHeld = (placing || pourMat != 0) && cameraController->lookHeldStill(stillX, stillY);
         if (!digging && !placing) {
             toolQueued = false;
             toolQueuedPut = false;
         } else if (leftPressed) {
             toolQueued = true;
-        } else if (placing && rightClicked) {
+        } else if ((placing || pourMat != 0) && rightClicked) {
             toolQueuedPut = true;
             rightClicked = false;
         }
@@ -2608,14 +3083,21 @@ namespace Tomulo {
                 useHit.normal = glm::vec3(0.0f, 1.0f, 0.0f);
                 useHasHit = ground > -1000.0f;
             }
+            // The bucket pours (a bucketful, as a stack's left click puts a small mound) where a stack would dump a pile.
+            const bool pour = pourMat != 0 && action == Net::TerrainRequestMessage::Dump;
+            if (pour) {
+                action = Net::TerrainRequestMessage::Place;
+            }
             if (useHasHit) {
                 if (useHit.terrain) {
-                    useTerrainTool(useHit, action);
+                    useTerrainTool(useHit, action, pour ? pourMat : 0);
                 } else {
                     showMessage(wantDig ? "Aim at the ground to dig" : "Aim at the ground to put it down");
                 }
-                toolReadyTime = now + (action == Net::TerrainRequestMessage::Dig ? (item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::PickaxeSeconds : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::BucketSeconds : Tomulo::Terrain::ShovelSeconds)
-                                       : action == Net::TerrainRequestMessage::Place ? Tomulo::Terrain::PlaceSeconds : Tomulo::Terrain::DumpSeconds);
+                toolReadyTime = now + (action == Net::TerrainRequestMessage::Dig
+                        ? (item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::PickaxeSeconds / Tomulo::Terrain::toolTierSpeed(Tomulo::Terrain::bestPickaxeTier(carried()))
+                           : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::BucketSeconds : Tomulo::Terrain::ShovelSeconds)
+                        : action == Net::TerrainRequestMessage::Place ? Tomulo::Terrain::PlaceSeconds : Tomulo::Terrain::DumpSeconds);
             }
         } else if (!digging && (leftPressed || (leftHeld && item.kind == Tomulo::Items::Kind::Sword)) && aiming) {
             useItem(origin, direction, false);
@@ -2629,10 +3111,10 @@ namespace Tomulo {
         if (removeKey && aimed != nullptr) {
             // A thin torch counts when the ray passes close to it. A wooden piece needs an axe, and each press is one chop;
             // a statue a pickaxe, and each press is one hit.
-            if (Tomulo::Building::cutsWithAxe(aimed->asset) && carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe)) < 1) {
+            if (Tomulo::Building::cutsWithAxe(aimed->asset) && Tomulo::Terrain::bestAxeTier(carried()) < 0) {
                 showMessage("You have no axe");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
-            } else if (statueAimed && carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolPickaxe)) < 1) {
+            } else if (statueAimed && Tomulo::Terrain::bestPickaxeTier(carried()) < 0) {
                 showMessage("You have no pickaxe");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (parcelRefuses(aimed->position)) {
@@ -2733,13 +3215,13 @@ namespace Tomulo {
             if (!secondary && now >= attackReadyTime) {
                 attackReadyTime = now + Net::MeleeSeconds;
                 swingAge = 0.0;
-                Tomulo::Audio::playUi(Tomulo::Sfx::Chop, 0.25f, 1.6f);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Swing, 0.35f, 1.15f);
             }
             return;
         }
         if (Tomulo::Items::chops(item)) {
             if (!secondary) {
-                if (carried().items(Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe)) < 1) {
+                if (Tomulo::Terrain::bestAxeTier(carried()) < 0) {
                     showMessage("You have no axe");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
                     return;
@@ -2747,7 +3229,7 @@ namespace Tomulo {
                 Tomulo::Building::RayHit woodHit;
                 const bool woodHasHit = toolRaycast(origin, direction, Tomulo::Building::MaxReach, woodHit, false);
                 const Tomulo::Building::PlacedObject* wood = Tomulo::Building::objectAimed(placed, origin, direction, woodHasHit ? &woodHit : nullptr, woodHasHit);
-                if (wood != nullptr && Tomulo::Building::cutsWithAxe(wood->asset)) {
+                if (wood != nullptr && (Tomulo::Building::cutsWithAxe(wood->asset) || Tomulo::Cooking::isCampfire(wood->asset))) {
                     if (parcelRefuses(wood->position)) {
                         return;
                     }
@@ -2912,7 +3394,7 @@ namespace Tomulo {
             case Tomulo::Items::Kind::Shovel: model = ShovelModel; break;
             case Tomulo::Items::Kind::Pickaxe: model = PickaxeModel; break;
             case Tomulo::Items::Kind::Axe: model = AxeModel; break;
-            case Tomulo::Items::Kind::Bucket: model = BucketModel; break;
+            case Tomulo::Items::Kind::Bucket: model = bucketModel(item.id == "iron_bucket", 0); break;
             case Tomulo::Items::Kind::Chisel: model = ChiselModel; break;
             default: model = HandModel; break;
         }
@@ -3075,12 +3557,21 @@ namespace Tomulo {
         return "terraforge-inventory-" + player + ".txt";
     }
 
+    uint8_t Application::bucketContents() const {
+        const Tomulo::Terrain::Inventory bag = carried();
+        const bool iron = Tomulo::Terrain::bestBucketTier(bag) >= Tomulo::Terrain::TierIron;
+        if (bag.units[Tomulo::Terrain::Lava] > 0 && (iron || bag.units[Tomulo::Terrain::Water] == 0)) {
+            return Tomulo::Terrain::Lava;
+        }
+        return bag.units[Tomulo::Terrain::Water] > 0 ? static_cast<uint8_t>(Tomulo::Terrain::Water) : static_cast<uint8_t>(0);
+    }
+
     uint8_t Application::placingMaterial() const {
         const size_t at = hotbar.getSelectedIndex();
         if (inventoryOpen || at >= barCells.size() || barCells[at].type != 2 || barCells[at].count == 0) {
             return 0;
         }
-        return barCells[at].material;
+        return Tomulo::Terrain::itemMaterial(barCells[at].material);
     }
 
     // ---- Sculpting ----
@@ -3096,8 +3587,14 @@ namespace Tomulo {
                 case Tomulo::Terrain::IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
                 case Tomulo::Terrain::CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
                 case Tomulo::Terrain::GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
+                case Tomulo::Terrain::TinOre: return glm::vec3(0.66f, 0.68f, 0.64f);
+                case Tomulo::Terrain::SilverOre: return glm::vec3(0.82f, 0.84f, 0.90f);
+                case Tomulo::Terrain::MithrilOre: return glm::vec3(0.30f, 0.34f, 0.66f);
+                case Tomulo::Terrain::AdamantiteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
+                case Tomulo::Terrain::RuniteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
                 case Tomulo::Terrain::Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
                 case Tomulo::Terrain::Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
+                case Tomulo::Terrain::Lava: return glm::vec3(1.0f, 0.42f, 0.06f);
             }
             return glm::vec3(0.8f);
         }
@@ -3130,7 +3627,11 @@ namespace Tomulo {
                     // The face's corner: on the far side of the cell for a positive normal.
                     const glm::vec3 base = glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * s
                         + glm::max(face.normal, glm::vec3(0.0f)) * s;
-                    const glm::vec3 tint = color * face.shade;
+                    glm::vec3 tint = color * face.shade;
+                    if (material == Tomulo::Terrain::Lava) {
+                        // Red in (1.42, 1.5) makes shader.frag light it like a flame: lava glows in a sculpture too.
+                        tint.r = 1.46f;
+                    }
                     const uint32_t first = static_cast<uint32_t>(vertices.size());
                     vertices.push_back({base, tint, white, face.normal});
                     vertices.push_back({base + face.u * s, tint, white, face.normal});
@@ -3433,6 +3934,14 @@ namespace Tomulo {
         if (!carve && !add) {
             return;
         }
+        const int chiselTier = Tomulo::Terrain::bestChiselTier(carried());
+        if (chiselTier < 0) {
+            if (leftPressed || carvePressed) {
+                showMessage("You have no chisel");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            }
+            return;
+        }
         if (bestTable == 0) {
             if (leftPressed || carvePressed) {
                 showMessage("Aim the chisel at the block over a sculpting table within reach: the left button adds, X carves");
@@ -3452,13 +3961,148 @@ namespace Tomulo {
             net->sendSculpt(bestTable, Net::SculptRequestMessage::Add, bestFilled, bestEmpty, radius, material);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.2f, 0.8f);
         }
-        chiselReadyTime = now + Tomulo::Sculpt::StrokeSeconds;
+        chiselReadyTime = now + Tomulo::Sculpt::StrokeSeconds / Tomulo::Terrain::toolTierSpeed(chiselTier);
         swingAge = 0.0;
     }
 
     int Application::heldSwordMetal() const {
         const size_t at = hotbar.getSelectedIndex();
         return at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 ? Tomulo::Combat::swordMetal(barCells[at].material) : -1;
+    }
+
+    Tomulo::Terrain::ItemKind Application::heldFood() const {
+        const size_t at = hotbar.getSelectedIndex();
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Cooking::edible(barCells[at].material)) {
+            return barCells[at].material;
+        }
+        return 0;
+    }
+
+    void Application::eatHeld() {
+        const Tomulo::Terrain::ItemKind food = heldFood();
+        if (net == nullptr || food == 0) {
+            return;
+        }
+        eatenName = Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food));
+        net->sendEat(food);
+        swingAge = 0.0;
+    }
+
+    Tomulo::Terrain::ItemKind Application::heldRaw() const {
+        const size_t at = hotbar.getSelectedIndex();
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Cooking::cooks(barCells[at].material)) {
+            return barCells[at].material;
+        }
+        return 0;
+    }
+
+    void Application::cookAt(uint32_t fire) {
+        if (net == nullptr) {
+            return;
+        }
+        if (cookViews.count(net->getPlayerId()) != 0) {
+            showMessage("Already cooking: wait for it", 1.5);
+            return;
+        }
+        const Tomulo::Terrain::ItemKind raw = heldRaw();
+        if (raw == 0) {
+            showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
+            return;
+        }
+        net->sendCook(fire, raw);
+    }
+
+    void Application::applyCook(const Net::CookMessage& message) {
+        const bool own = net != nullptr && message.cook == net->getPlayerId();
+        if (message.state == Net::CookMessage::Cooking) {
+            removeCookView(message.cook);
+            CookView& view = cookViews[message.cook];
+            view.fire = message.fire;
+            view.kind = message.kind;
+            // Already on the fire for a while when we hear of it late (a newcomer): its time is what is left.
+            const double now = glfwGetTime();
+            const float total = std::max(message.seconds, Tomulo::Cooking::cookSeconds(Tomulo::Terrain::lootOf(message.kind)));
+            view.end = now + message.seconds;
+            view.start = view.end - total;
+            if (own) {
+                cookShownSeconds = -1;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.4f);
+            }
+            return;
+        }
+        removeCookView(message.cook);
+        if (!own) {
+            return;
+        }
+        const int cooked = Tomulo::Cooking::cookedOf(Tomulo::Terrain::lootOf(message.kind));
+        if (message.state == Net::CookMessage::Done && cooked >= 0) {
+            showMessage(std::string("Cooked: 1 ") + Tomulo::Terrain::lootName(cooked), 3.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f);
+        } else if (message.state == Net::CookMessage::Cancelled) {
+            // Taken off uncooked, on purpose (E at it) or not (walked away, the piece or the fire is gone).
+            showMessage(std::string("Took the ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(message.kind)) + " off the fire, uncooked", 3.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+        }
+    }
+
+    void Application::removeCookView(uint32_t cook) {
+        auto found = cookViews.find(cook);
+        if (found == cookViews.end()) {
+            return;
+        }
+        if (found->second.objectId != 0) {
+            scene->removeObject(found->second.objectId);
+        }
+        cookViews.erase(found);
+    }
+
+    void Application::updateCooking() {
+        const double now = glfwGetTime();
+        const uint32_t self = net != nullptr ? net->getPlayerId() : 0;
+        std::map<uint32_t, int> onFire;
+        for (auto it = cookViews.begin(); it != cookViews.end();) {
+            CookView& view = it->second;
+            const Tomulo::Building::PlacedObject* fire = placed.find(view.fire);
+            // A piece the server never ended (it should): gone a while after its time.
+            if (fire == nullptr || now > view.end + 5.0) {
+                const uint32_t cook = it->first;
+                ++it;
+                removeCookView(cook);
+                continue;
+            }
+            const double length = std::max(0.1, view.end - view.start);
+            const float done = static_cast<float>(std::clamp((now - view.start) / length, 0.0, 1.0));
+            // Raw at first, browned for the last part.
+            std::string model, material;
+            const int cooked = Tomulo::Cooking::cookedOf(Tomulo::Terrain::lootOf(view.kind));
+            itemKindVisual(done >= 0.65f && cooked >= 0 ? Tomulo::Terrain::lootItem(cooked) : view.kind, model, material);
+            Tomulo::GameObject* object = view.objectId != 0 ? scene->findById(view.objectId) : nullptr;
+            if (object == nullptr) {
+                object = &scene->addObject("cooking", resolveModel(model), renderer->getAssets()->loadMaterial(material));
+                object->modelName = model;
+                object->materialName = material;
+                object->solid = false;
+                view.objectId = object->id;
+            } else if (object->modelName != model) {
+                object->modelName = model;
+                object->model = resolveModel(model);
+            }
+            // Over the flames, turning as on a spit; a second piece on the same fire beside the first.
+            const int place = onFire[view.fire]++;
+            const glm::vec3 beside(place % 2 == 0 ? 0.0f : 0.22f, 0.0f, place == 0 ? 0.0f : (place % 2 == 0 ? 0.22f : -0.22f));
+            const float turn = static_cast<float>(std::fmod(now * 70.0, 360.0));
+            object->transform = Tomulo::Transform(fire->position + glm::vec3(0.0f, 0.36f, 0.0f) + beside, glm::vec3(0.0f, turn, 0.0f), glm::vec3(0.75f));
+            object->snap();
+            object->visible = true;
+            if (it->first == self) {
+                const int left = static_cast<int>(std::ceil(std::max(0.0, view.end - now)));
+                if (left != cookShownSeconds) {
+                    cookShownSeconds = left;
+                    showMessage(std::string("Cooking ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(view.kind)) + ": " + std::to_string(left) + " s (stay by the fire)", 1.5);
+                }
+            }
+            ++it;
+        }
     }
 
     void Application::useSkills() {
@@ -3486,6 +4130,7 @@ namespace Tomulo {
             request.weapon = static_cast<uint8_t>(Net::FirstSword + std::max(0, heldSwordMetal()));
             const glm::vec3 front = camera->getFront();
             request.yaw = glm::degrees(std::atan2(front.z, front.x));
+            request.style = combatStyle;
             net->sendSkill(request);
             // Held back until the server answers (a little longer than the round trip would take).
             skillReadyAt[skill] = now + 0.5;
@@ -3519,8 +4164,8 @@ namespace Tomulo {
                 at = body->transform.position + glm::vec3(0.0f, 1.2f, 0.0f);
             }
         }
-        const float pitch = message.skill == Tomulo::Combat::HeavyBlow ? 0.6f : message.skill == Tomulo::Combat::Guard ? 1.6f : 1.1f;
-        playSound(message.skill == Tomulo::Combat::Guard ? Tomulo::Sfx::Ram : Tomulo::Sfx::Chop, at, own, 0.8f, pitch);
+        const float pitch = message.skill == Tomulo::Combat::HeavyBlow ? 0.6f : message.skill == Tomulo::Combat::Guard ? 1.3f : 1.1f;
+        playSound(message.skill == Tomulo::Combat::Guard ? Tomulo::Sfx::Thunk : Tomulo::Sfx::Swing, at, own, 0.8f, pitch);
     }
 
     bool Application::wantsBlock() {
@@ -3535,7 +4180,7 @@ namespace Tomulo {
             return false;
         }
         // From the eye toward what the view's ray meets (in third person the camera is behind the body).
-        eye = self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        eye = self->transform.position + glm::vec3(0.0f, net != nullptr && net->ownMount() != 0 ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : Tomulo::World::PlayerEyeHeight, 0.0f);
         glm::vec3 target = origin + direction * 300.0f;
         glm::vec3 point, normal;
         float distance = 0.0f;
@@ -3629,7 +4274,7 @@ namespace Tomulo {
         const float shoulder = bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow ? 1.0f : 0.0f;
         bowShoulder += (shoulder - bowShoulder) * std::min(1.0f, deltaTime * 9.0f);
         // (Less in third person: the camera has come in over the shoulder already.)
-        camera->setFov(60.0f - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
+        camera->setFov(baseFov - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
     }
 
     float Application::bowDraw() const {
@@ -3692,7 +4337,7 @@ namespace Tomulo {
         shown.position = eye + aim * 0.6f;
         shown.velocity = aim * Tomulo::Combat::arrowSpeed(draw);
         shownArrows[OwnArrowBase + (nextOwnArrow++ % 0x10000u)] = shown;
-        Tomulo::Audio::playUi(Tomulo::Sfx::Stroke, 0.6f, 1.9f);
+        Tomulo::Audio::playUi(Tomulo::Sfx::Twang, 0.6f, 0.85f + 0.3f * draw);
     }
 
     void Application::applyArrow(const Net::ArrowMessage& message) {
@@ -3719,7 +4364,7 @@ namespace Tomulo {
                 shown.velocity = message.velocity;
                 shownArrows[message.id] = shown;
                 if (!own) {
-                    playSound(Tomulo::Sfx::Stroke, message.position, false, 0.5f, 1.9f);
+                    playSound(Tomulo::Sfx::Twang, message.position, false, 0.5f);
                 }
                 break;
             }
@@ -3733,7 +4378,7 @@ namespace Tomulo {
                 }
                 shown.flying = false;
                 if (known) {
-                    playSound(Tomulo::Sfx::Chop, message.position, false, 0.45f, 1.8f);
+                    playSound(Tomulo::Sfx::Thunk, message.position, false, 0.55f, 1.1f);
                 }
                 break;
             }
@@ -3810,8 +4455,17 @@ namespace Tomulo {
             const char* id = nullptr;
             if (barCells[at].type == 6) {
                 id = "crafting_table";
+            } else if (barCells[at].type == 5 && Tomulo::Terrain::isChisel(barCells[at].material)) {
+                id = "chisel";
+            } else if (barCells[at].type == 5 && Tomulo::Terrain::isBucket(barCells[at].material)) {
+                id = Tomulo::Terrain::bucketIsIron(barCells[at].material) ? "iron_bucket" : "bucket";
+            } else if (barCells[at].type == 5 && Tomulo::Terrain::pickaxeTier(barCells[at].material) >= 0) {
+                id = "pickaxe";
+            } else if (barCells[at].type == 5 && Tomulo::Terrain::axeTier(barCells[at].material) >= 0) {
+                id = "axe";
             } else if (barCells[at].type == 5 && Tomulo::Terrain::isTool(barCells[at].material)) {
-                id = Tomulo::Terrain::toolName(static_cast<int>(barCells[at].material - Tomulo::Terrain::toolItem(0)));
+                // Only the shovel is left: the one tool with no tiers.
+                id = "shovel";
             } else if (barCells[at].type == 4 && barCells[at].material == Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot)) {
                 id = "fishing_rod";
             } else if (barCells[at].type == 4 && Tomulo::Combat::swordMetal(barCells[at].material) >= 0) {
@@ -3860,7 +4514,7 @@ namespace Tomulo {
             file << " " << hotbar.slot(i).id;
         }
         file << "\n";
-        file << "kinds " << Tomulo::Terrain::MaterialCount << "\n";
+        file << "kinds " << Tomulo::Terrain::MaterialItemEnd << "\n";
         for (size_t i = 0; i < barCells.size(); i++) {
             if (barCells[i].type >= 2) {
                 file << "bar " << i << " " << static_cast<int>(barCells[i].type) << " " << static_cast<int>(barCells[i].material) << " " << barCells[i].count << "\n";
@@ -3880,41 +4534,9 @@ namespace Tomulo {
         if (id == "pickaxe") return Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolPickaxe);
         if (id == "axe") return Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe);
         if (id == "crafting_table") return Tomulo::Terrain::TableItem;
+        // The chisel, saved before it was an item (a bag tool like the bucket used to be).
+        if (id == "chisel") return Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierWood);
         return -1;
-    }
-
-    bool Application::ensureChisel() {
-        for (size_t i = 0; i < hotbar.size(); i++) {
-            if (hotbar.slot(i).kind == Tomulo::Items::Kind::Chisel) {
-                return false;
-            }
-        }
-        for (const BagCell& cell : bagCells) {
-            if (cell.type == 1 && cell.tool == "chisel") {
-                return false;
-            }
-        }
-        // A layout saved before there was a chisel: it goes in the last slot with an empty hand and no stack in it.
-        std::vector<std::string> ids;
-        for (size_t i = 0; i < hotbar.size(); i++) {
-            ids.push_back(hotbar.slot(i).id);
-        }
-        for (size_t i = ids.size(); i-- > 0;) {
-            if (ids[i] == "hand" && (i >= barCells.size() || barCells[i].type == 0)) {
-                ids[i] = "chisel";
-                hotbar.setSlots(ids);
-                return true;
-            }
-        }
-        for (BagCell& cell : bagCells) {
-            if (cell.type == 0) {
-                cell.type = 1;
-                cell.tool = "chisel";
-                cell.count = 1;
-                return true;
-            }
-        }
-        return false;
     }
 
     void Application::loadBag() {
@@ -3923,13 +4545,13 @@ namespace Tomulo {
         bagHadGear = false;
         std::ifstream file(bagFile(config.playerName));
         std::string word;
-        // Item kinds count on from MaterialCount: a file without "kinds" is from before snow and ice.
-        int kindShift = Tomulo::Terrain::MaterialCount - Tomulo::Terrain::MaterialCountBeforeSnow;
+        // Item kinds count on from MaterialItemEnd: a file without "kinds" is from before snow and ice.
+        int kindShift = Tomulo::Terrain::MaterialItemEnd - Tomulo::Terrain::MaterialCountBeforeSnow;
         while (file >> word) {
             if (word == "kinds") {
                 int count = 0;
                 file >> count;
-                kindShift = Tomulo::Terrain::MaterialCount - count;
+                kindShift = Tomulo::Terrain::MaterialItemEnd - count;
             } else if (word == "hotbar") {
                 std::vector<std::string> ids;
                 std::string rest;
@@ -3964,7 +4586,7 @@ namespace Tomulo {
                 cell.type = static_cast<uint8_t>(type);
                 cell.tool = tool == "-" ? std::string() : tool;
                 cell.material = static_cast<Tomulo::Terrain::ItemKind>(material);
-                if (type == 3 && (material < Tomulo::Terrain::MaterialCount || material >= Tomulo::Terrain::MaterialCount + Tomulo::Terrain::WoodKinds)) {
+                if (type == 3 && (material < 0 || !Tomulo::Terrain::isWoodItem(static_cast<Tomulo::Terrain::ItemKind>(material)))) {
                     // Saved before there were kinds of wood: it was oak.
                     cell.material = Tomulo::Terrain::woodItem(0);
                 }
@@ -3987,7 +4609,7 @@ namespace Tomulo {
                     type = 0;
                 }
                 const bool valid = file && type >= 1 && type <= 8 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
-                    && (type != 2 || (material > 0 && material < Tomulo::Terrain::MaterialCount)) && count > 0 && count <= Tomulo::Terrain::StackSize;
+                    && (type != 2 || (material > 0 && material < Tomulo::Terrain::ItemKindEnd && Tomulo::Terrain::isMaterialItem(static_cast<Tomulo::Terrain::ItemKind>(material)))) && count > 0 && count <= Tomulo::Terrain::StackSize;
                 if (valid && (type == 5 || type == 6)) {
                     bagHadGear = true;
                 }
@@ -4060,11 +4682,11 @@ namespace Tomulo {
             Tomulo::Terrain::ItemKind material;
             size_t slot;
         };
+        // Only the shovel and the starting (wood) axe are given free now; the table, the pickaxe, the chisel and the
+        // buckets are crafted and put on the hotbar by hand once there is one to put there.
         const Want wants[] = {
-            {6, Tomulo::Terrain::TableItem, 1},
             {5, Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolShovel), 5},
-            {5, Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolPickaxe), 6},
-            {5, Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe), 7},
+            {5, Tomulo::Terrain::toolItem(Tomulo::Terrain::ToolAxe), 6},
         };
         for (const Want& want : wants) {
             if (want.slot >= hotbar.size() || want.slot >= barCells.size()) {
@@ -4089,7 +4711,7 @@ namespace Tomulo {
         barCells.resize(hotbar.size());
         std::vector<Tomulo::Terrain::ItemKind> kinds;
         for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
+            kinds.push_back(Tomulo::Terrain::materialItem(static_cast<uint8_t>(m)));
         }
         for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
             kinds.push_back(Tomulo::Terrain::woodItem(wood));
@@ -4099,6 +4721,16 @@ namespace Tomulo {
         }
         for (int tool = 0; tool < Tomulo::Terrain::ToolKinds; tool++) {
             kinds.push_back(Tomulo::Terrain::toolItem(tool));
+        }
+        for (int tier = 0; tier < Tomulo::Terrain::ToolTierCount; tier++) {
+            kinds.push_back(Tomulo::Terrain::chiselItem(tier));
+        }
+        for (int tier = 0; tier < Tomulo::Terrain::NewToolTiers; tier++) {
+            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::PickaxeTierBase + tier));
+            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::AxeTierBase + tier));
+        }
+        for (int bucket = 0; bucket < Tomulo::Terrain::BucketKinds; bucket++) {
+            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::BucketItemBase + bucket));
         }
         kinds.push_back(Tomulo::Terrain::TableItem);
         for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
@@ -4114,8 +4746,8 @@ namespace Tomulo {
                 : Tomulo::Terrain::isWoodPiece(kind) ? 7
                 : kind == Tomulo::Terrain::TableItem ? 6
                 : Tomulo::Terrain::isTool(kind) ? 5
-                : kind >= Tomulo::Terrain::lootItem(0) ? 4
-                : kind >= Tomulo::Terrain::MaterialCount ? 3 : 2;
+                : Tomulo::Terrain::isMaterialItem(kind) ? 2
+                : Tomulo::Terrain::isWoodItem(kind) ? 3 : 4;
             const uint32_t limit = kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(kind) ? 1u : StackSize;
             const uint32_t wanted = carrying.items(kind);
             auto matches = [&](const BagCell& c) { return c.type == type && c.material == kind; };
@@ -4179,10 +4811,11 @@ namespace Tomulo {
             return item != nullptr ? upperCase(item->displayName) : std::string();
         }
         if (cell.type == 2) {
-            std::string name = upperCase(Tomulo::Terrain::carriedName(cell.material));
+            const uint8_t material = Tomulo::Terrain::itemMaterial(cell.material);
+            std::string name = upperCase(Tomulo::Terrain::carriedName(material));
             // A part used item counts as one in the slot; the exact amount is on the last stack of the material.
             const Tomulo::Terrain::Inventory carrying = carried();
-            const float exact = static_cast<float>(carrying.units[cell.material]) / static_cast<float>(Tomulo::Terrain::itemUnits(cell.material));
+            const float exact = static_cast<float>(carrying.units[material]) / static_cast<float>(Tomulo::Terrain::itemUnits(material));
             const float partial = static_cast<float>(carrying.items(cell.material)) - exact;
             const BagCell* last = nullptr;
             for (const BagCell& c : bagCells) {
@@ -4202,7 +4835,7 @@ namespace Tomulo {
             return upperCase(Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(cell.material)));
         }
         if (cell.type == 5 && Tomulo::Terrain::isTool(cell.material)) {
-            return upperCase(Tomulo::Terrain::toolName(static_cast<int>(cell.material - Tomulo::Terrain::toolItem(0))));
+            return upperCase(Tomulo::Crafting::kindName(cell.material));
         }
         if (cell.type == 6) {
             return "CRAFTING TABLE";
@@ -4215,7 +4848,7 @@ namespace Tomulo {
             auto found = list.find(cell.material - Tomulo::Terrain::StatueItemBase);
             return found != list.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
         }
-        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(cell.material - Tomulo::Terrain::MaterialCount)) + " WOOD" : std::string();
+        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(cell.material))) + " WOOD" : std::string();
     }
 
     std::string Application::hotbarName(size_t slot) const {
@@ -4285,10 +4918,16 @@ namespace Tomulo {
     // Every kind of item in the order the bag lists them, and the kind of bag cell each is (see BagCell::type).
     static std::vector<Tomulo::Terrain::ItemKind> storageKinds() {
         std::vector<Tomulo::Terrain::ItemKind> kinds;
-        for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
+        for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) kinds.push_back(Tomulo::Terrain::materialItem(static_cast<uint8_t>(m)));
         for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodItem(wood));
         for (int loot = 0; loot < Tomulo::Terrain::LootKinds; loot++) kinds.push_back(Tomulo::Terrain::lootItem(loot));
         for (int tool = 0; tool < Tomulo::Terrain::ToolKinds; tool++) kinds.push_back(Tomulo::Terrain::toolItem(tool));
+        for (int tier = 0; tier < Tomulo::Terrain::ToolTierCount; tier++) kinds.push_back(Tomulo::Terrain::chiselItem(tier));
+        for (int tier = 0; tier < Tomulo::Terrain::NewToolTiers; tier++) {
+            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::PickaxeTierBase + tier));
+            kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::AxeTierBase + tier));
+        }
+        for (int bucket = 0; bucket < Tomulo::Terrain::BucketKinds; bucket++) kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::BucketItemBase + bucket));
         for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
             for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodPieceItem(piece, wood));
         }
@@ -4300,8 +4939,8 @@ namespace Tomulo {
             : Tomulo::Terrain::isWoodPiece(kind) ? 7
             : kind == Tomulo::Terrain::TableItem ? 6
             : Tomulo::Terrain::isTool(kind) ? 5
-            : kind >= Tomulo::Terrain::lootItem(0) ? 4
-            : kind >= Tomulo::Terrain::MaterialCount ? 3 : 2;
+            : Tomulo::Terrain::isMaterialItem(kind) ? 2
+            : Tomulo::Terrain::isWoodItem(kind) ? 3 : 4;
     }
 
     void Application::updateInventory() {
@@ -4687,7 +5326,7 @@ namespace Tomulo {
                 destroyKind = target->material;
                 destroyCount = target->count;
                 destroyUntil = now + 3.0;
-                const std::string what = target->type == 2 ? upperCase(Tomulo::Terrain::carriedName(target->material)) + " " + std::to_string(target->count)
+                const std::string what = target->type == 2 ? upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(target->material))) + " " + std::to_string(target->count)
                                                            : cellName(*target) + (target->count > 1 ? " x" + std::to_string(target->count) : std::string());
                 destroyNote("Destroy " + what + " for good? Press Delete (or X) again");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -4707,7 +5346,7 @@ namespace Tomulo {
                 const BagCell& cell = chestCells[static_cast<size_t>(hoverChest)];
                 if (cell.type == 2) {
                     std::ostringstream text;
-                    text << upperCase(Tomulo::Terrain::carriedName(cell.material)) << " " << cell.count;
+                    text << upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(cell.material))) << " " << cell.count;
                     tooltipText = text.str();
                 } else {
                     tooltipText = cellName(cell);
@@ -4759,7 +5398,7 @@ namespace Tomulo {
                             lower = 0.0f;
                         }
                     } else {
-                        material = cell.type == 3 ? woodTexture(cell.material) : Tomulo::DigEffects::materialTexture(cell.material);
+                        material = cell.type == 3 ? woodTexture(cell.material) : Tomulo::DigEffects::materialTexture(Tomulo::Terrain::itemMaterial(cell.material));
                     }
                     if (icon->modelName != model) {
                         icon->modelName = model;
@@ -4823,7 +5462,7 @@ namespace Tomulo {
             put(slot.frameId, spots[i], -0.002f, slotSize, slotSize);
             if (Tomulo::GameObject* frame = scene->findById(slot.frameId)) {
                 // The hovered slot, and the stacks of the material that is put down (right click, G), are marked.
-                const bool marked = static_cast<int>(i) == hoverBag || (cell.type == 2 && cell.material == selectedMaterial);
+                const bool marked = static_cast<int>(i) == hoverBag || (cell.type == 2 && Tomulo::Terrain::itemMaterial(cell.material) == selectedMaterial);
                 frame->material = renderer->getAssets()->loadMaterial(marked ? HudSelectedMaterial : HudSlotMaterial);
             }
             drawCell(cell, slot.iconId, slot.digitIds, spots[i], 0.0f);
@@ -4901,7 +5540,7 @@ namespace Tomulo {
 
 
     // ---- Trading ----
-    // Kinds in a trade: the materials 1 to 10, the kinds of wood, then the shovel, pickaxe and axe. Loot and the crafting table are not traded.
+    // Kinds in a trade: the materials (lava last), the kinds of wood, then the shovel, pickaxe and axe. Loot and the crafting table are not traded.
     static const size_t TradeKinds = Net::MaxTradeKinds;
     // One more column after the kinds: the sculptures (each its own item kind), counted together.
     static const size_t TradeColumns = TradeKinds + 1;
@@ -4912,9 +5551,14 @@ namespace Tomulo {
         if (column == static_cast<int>(TradeKinds)) {
             return SculptureColumn;
         }
-        const int goods = Tomulo::Terrain::MaterialCount - 1 + Tomulo::Terrain::WoodKinds;
+        // The materials (lava last of them), the woods, then the first tools.
+        const int materials = Tomulo::Terrain::MaterialCount - 1;
+        if (column < materials) {
+            return Tomulo::Terrain::materialItem(static_cast<uint8_t>(column + 1));
+        }
+        const int goods = materials + Tomulo::Terrain::WoodKinds;
         if (column < goods) {
-            return static_cast<Tomulo::Terrain::ItemKind>(column + 1);
+            return Tomulo::Terrain::woodItem(column - materials);
         }
         return Tomulo::Terrain::toolItem(column - goods);
     }
@@ -4924,9 +5568,10 @@ namespace Tomulo {
             return "SCULPTURES";
         }
         if (Tomulo::Terrain::isTool(kind)) {
-            return upperCase(Tomulo::Terrain::toolName(static_cast<int>(kind - Tomulo::Terrain::toolItem(0))));
+            return upperCase(Tomulo::Crafting::kindName(kind));
         }
-        return kind >= Tomulo::Terrain::MaterialCount ? upperCase(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialCount)) + " WOOD" : upperCase(Tomulo::Terrain::carriedName(kind));
+        return Tomulo::Terrain::isMaterialItem(kind) ? upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(kind)))
+                                                     : upperCase(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(kind))) + " WOOD";
     }
 
     void Application::createTrade() {
@@ -5347,7 +5992,7 @@ namespace Tomulo {
             return Aimed::Nothing;
         }
         const glm::vec3 feet = self->transform.position;
-        const glm::vec3 eye = feet + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        const glm::vec3 eye = feet + glm::vec3(0.0f, net != nullptr && net->ownMount() != 0 ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : Tomulo::World::PlayerEyeHeight, 0.0f);
         // The third-person camera can sit far behind the player, so the ray reaches past the player by the reach.
         const float rayLength = glm::distance(origin, eye) + Tomulo::Building::DoorReach + 1.5f;
         Aimed kind = Aimed::Nothing;
@@ -5366,6 +6011,9 @@ namespace Tomulo {
                     id = object->id;
                 } else if (object->asset == Tomulo::Crafting::TableAsset && reach <= Tomulo::Crafting::TableReach) {
                     kind = Aimed::Table;
+                    id = object->id;
+                } else if (Tomulo::Cooking::isCampfire(object->asset) && reach <= Tomulo::Cooking::Reach) {
+                    kind = Aimed::Campfire;
                     id = object->id;
                 } else if (const Tomulo::Building::Asset* seat = Tomulo::Building::findAsset(object->asset);
                            seat != nullptr && Tomulo::Building::seatPose(*seat) != Tomulo::Building::SeatPose::None && reach <= Tomulo::Building::SeatReach) {
@@ -5590,7 +6238,7 @@ namespace Tomulo {
                 object->visible = on;
             }
         };
-        if (craftOpen && (net == nullptr || tableNear() == 0)) {
+        if (craftOpen && (net == nullptr || (tableNear() == 0 && carried().table > 0))) {
             craftOpen = false;
             showMessage("You walked away from the crafting table");
         }
@@ -5710,7 +6358,7 @@ namespace Tomulo {
 
         // Tall enough for a fourth row of carried items under the grid, and the two lines of help under that.
         put(craftPanelId, 0.0f, -0.05f, 1.7f, 1.68f, -0.02f);
-        label(0.0f, 0.62f, 0.07f, "CRAFTING TABLE", true);
+        label(0.0f, 0.62f, 0.07f, carrying.table == 0 ? "HAND CRAFTING" : "CRAFTING TABLE", true);
         tooltipText.clear();
 
         // The grid.
@@ -5746,7 +6394,10 @@ namespace Tomulo {
             const float x = 0.3f, y = 0.27f, size = 0.22f;
             const int recipe = Tomulo::Crafting::match(craftGrid);
             const Tomulo::Crafting::Outcome outcome = Tomulo::Crafting::canCraft(carrying, craftGrid);
-            const bool can = outcome == Tomulo::Crafting::Outcome::Ok;
+            // Metalwork takes a Smithing level, bows, arrows and wooden gear a Fletching one (the server checks it too).
+            const Tomulo::Crafting::Training& training = Tomulo::Crafting::training(recipe);
+            const bool skilled = skills.level(training.skill) >= training.level;
+            const bool can = outcome == Tomulo::Crafting::Outcome::Ok && skilled;
             const bool hovered = over(x, y, size);
             Tomulo::Crafting::Stack output;
             const bool hasOutput = recipe >= 0;
@@ -5758,7 +6409,9 @@ namespace Tomulo {
             label(0.05f, y, 0.1f, ">", true);
             if (hasOutput) {
                 label(x, y - 0.17f, 0.04f, Tomulo::Crafting::kindName(output.kind) + " x" + std::to_string(output.items), true);
-                if (!can) {
+                if (!skilled) {
+                    label(x, y - 0.22f, 0.028f, upperCase(std::string("NEEDS ") + Tomulo::Skills::name(training.skill) + " LEVEL " + std::to_string(training.level)), true);
+                } else if (!can) {
                     label(x, y - 0.22f, 0.028f, outcome == Tomulo::Crafting::Outcome::NoRoom ? "NO ROOM IN THE BAG" : "YOU DO NOT HAVE THESE", true);
                 }
             } else if (mixed) {
@@ -5770,7 +6423,9 @@ namespace Tomulo {
                     net->sendCraft(craftGrid);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.35f);
                 } else {
-                    showMessage(mixed ? "Use one kind of wood: oak with oak, pine with pine" : hasOutput ? "You can't make that now" : "Those items make nothing: a recipe is a shape");
+                    showMessage(mixed ? "Use one kind of wood: oak with oak, pine with pine"
+                                : hasOutput && !skilled ? std::string("You need ") + Tomulo::Skills::name(training.skill) + " level " + std::to_string(training.level) + " to make that"
+                                : hasOutput ? "You can't make that now" : "Those items make nothing: a recipe is a shape");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
                 }
             }
@@ -5780,7 +6435,7 @@ namespace Tomulo {
         {
             std::vector<Tomulo::Terrain::ItemKind> kinds;
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-                kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(m));
+                kinds.push_back(Tomulo::Terrain::materialItem(static_cast<uint8_t>(m)));
             }
             for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
                 kinds.push_back(Tomulo::Terrain::woodItem(wood));
@@ -5790,6 +6445,16 @@ namespace Tomulo {
             }
             for (int tool = 0; tool < Tomulo::Terrain::ToolKinds; tool++) {
                 kinds.push_back(Tomulo::Terrain::toolItem(tool));
+            }
+            for (int tier = 0; tier < Tomulo::Terrain::ToolTierCount; tier++) {
+                kinds.push_back(Tomulo::Terrain::chiselItem(tier));
+            }
+            for (int tier = 0; tier < Tomulo::Terrain::NewToolTiers; tier++) {
+                kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::PickaxeTierBase + tier));
+                kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::AxeTierBase + tier));
+            }
+            for (int bucket = 0; bucket < Tomulo::Terrain::BucketKinds; bucket++) {
+                kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::BucketItemBase + bucket));
             }
             kinds.push_back(Tomulo::Terrain::TableItem);
             const size_t first = static_cast<size_t>(Tomulo::Crafting::GridCells) + 1;
@@ -5851,8 +6516,37 @@ namespace Tomulo {
         constexpr size_t MenuQuads = 36;
         constexpr size_t MenuGlyphs = 700;
         const Tomulo::Appearance::Part MenuParts[Tomulo::Appearance::PartCount] = {
-            Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
+            Tomulo::Appearance::Part::Body, Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
             Tomulo::Appearance::Part::Shirt, Tomulo::Appearance::Part::Trousers};
+        // Graphics options: render distance presets, in chunks around the camera (16 m each), from
+        // lightest to heaviest. The default (Tomulo::TerrainView::DefaultViewChunks) is High.
+        constexpr int RenderDistanceLevels[] = {4, 6, 10, 14, 20};
+        constexpr const char* RenderDistanceNames[] = {"LOW", "MEDIUM", "HIGH", "FAR", "EXTREME"};
+        constexpr int RenderDistanceLevelCount = 5;
+        // Shadow map resolution presets, in texels. The default (Tomulo::Shadows::DefaultSize) is Medium.
+        constexpr uint32_t ShadowQualityLevels[] = {512, 1024, 2048, 4096};
+        constexpr const char* ShadowQualityNames[] = {"LOW", "MEDIUM", "HIGH", "ULTRA"};
+        constexpr int ShadowQualityLevelCount = 4;
+        // How far around the camera shadows reach, in meters: shrinking it cuts how many objects the shadow
+        // pass tests and draws (Shadows::record). The default (Tomulo::Shadows::DefaultRadius) is Medium.
+        constexpr float ShadowDistanceLevels[] = {28.0f, 56.0f, 84.0f};
+        constexpr const char* ShadowDistanceNames[] = {"NEAR", "MEDIUM", "FAR"};
+        constexpr int ShadowDistanceLevelCount = 3;
+        // Field of view presets, in degrees. The default matches Application::baseFov.
+        constexpr float FovLevels[] = {55.0f, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f};
+        constexpr const char* FovNames[] = {"55", "60", "70", "80", "90", "100"};
+        constexpr int FovLevelCount = 6;
+        // Sound volume presets (Audio::setVolume). The default matches Audio's own, 80%.
+        constexpr float VolumeLevels[] = {0.2f, 0.4f, 0.6f, 0.8f, 1.0f};
+        constexpr const char* VolumeNames[] = {"20%", "40%", "60%", "80%", "100%"};
+        constexpr int VolumeLevelCount = 5;
+        // Render scale presets: the fraction of the window's pixels the 3D scene renders at before being
+        // blitted (and upscaled) back up to it. The one setting that cuts every pixel's cost at once, so
+        // it is the main lever against a weak GPU's fill-rate limit once render distance and shadows are
+        // already at their lowest. The default (Tomulo::Renderer's renderScale) is 100%.
+        constexpr float RenderScaleLevels[] = {0.5f, 0.6f, 0.75f, 0.9f, 1.0f};
+        constexpr const char* RenderScaleNames[] = {"50%", "60%", "75%", "90%", "100%"};
+        constexpr int RenderScaleLevelCount = 5;
     }
 
     void Application::createMenu() {
@@ -5909,6 +6603,12 @@ namespace Tomulo {
                 menuPage = 2;
             } else if (menuPage == 8) {
                 menuPage = 7;
+            } else if (menuPage == 9) {
+                menuPage = 0;
+            } else if (menuPage == 10) {
+                menuPage = 9;
+            } else if (menuPage == 11) {
+                menuPage = 0;
             } else if (menuPage == 6 || menuPage == 1 || menuPage == 2) {
                 if (menuPage == 2) wipeWalletEntry();
                 menuPage = menuPage == 1 || menuPage == 2 ? 0 : 2;
@@ -5921,6 +6621,8 @@ namespace Tomulo {
             craftOpen = false;
         } else if (tradeOpen) {
             net->sendTrade(Net::TradeRequestMessage::Cancel, tradeState.partner);
+        } else if (skillsOpen) {
+            skillsOpen = false;
         } else {
             menuOpen = true;
             menuPage = 0;
@@ -5940,6 +6642,10 @@ namespace Tomulo {
                 for (uint32_t id : menuQuadIds) show(id, false);
                 for (uint32_t id : menuGlyphIds) show(id, false);
             }
+            return;
+        }
+        if (menuPage == 9 || menuPage == 10 || menuPage == 11) {
+            updateOptionsMenu();
             return;
         }
         if (menuPage >= 2) {
@@ -6034,12 +6740,12 @@ namespace Tomulo {
 
         bool opened = false;
         if (menuPage == 0) {
-            put(menuPanelId, 0.0f, 0.0f, 1.1f, 1.45f, -0.02f);
-            label(0.0f, 0.58f, 0.12f, "MENU", true);
-            if (button(0.0f, 0.30f, 0.8f, 0.12f, "RESUME", 0.06f)) {
+            put(menuPanelId, 0.0f, 0.0f, 1.1f, 1.6f, -0.02f);
+            label(0.0f, 0.66f, 0.1f, "MENU", true);
+            if (button(0.0f, 0.42f, 0.8f, 0.11f, "RESUME", 0.055f)) {
                 menuOpen = false;
             }
-            if (button(0.0f, 0.14f, 0.8f, 0.12f, "CHARACTER", 0.06f)) {
+            if (button(0.0f, 0.27f, 0.8f, 0.11f, "CHARACTER", 0.055f)) {
                 const auto& entities = net->getEntities();
                 auto self = entities.find(net->getPlayerId());
                 menuLook = self != entities.end() ? self->second.look : Tomulo::Appearance::defaultLook(0);
@@ -6047,7 +6753,7 @@ namespace Tomulo {
                 menuRow = 0;
                 opened = true;
             }
-            if (button(0.0f, -0.02f, 0.8f, 0.12f, "WALLET", 0.06f)) {
+            if (button(0.0f, 0.12f, 0.8f, 0.11f, "WALLET", 0.055f)) {
                 menuPage = 2;
                 walletField = 0;
                 opened = true;
@@ -6056,17 +6762,30 @@ namespace Tomulo {
                     walletNextRefresh = glfwGetTime() + 15.0;
                 }
             }
-            if (button(0.0f, -0.18f, 0.8f, 0.12f, Tomulo::Audio::muted() ? "SOUND: OFF" : "SOUND: ON", 0.06f)) {
-                Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
+            if (button(0.0f, -0.03f, 0.8f, 0.11f, "OPTIONS", 0.055f)) {
+                menuPage = 9;
+                opened = true;
             }
-            if (button(0.0f, -0.34f, 0.8f, 0.12f, "QUIT GAME", 0.06f)) {
+            if (button(0.0f, -0.18f, 0.8f, 0.11f, "SOUND", 0.055f)) {
+                menuPage = 11;
+                opened = true;
+            }
+            if (videoRecorder.isRecording() ? button(0.0f, -0.33f, 0.8f, 0.11f, "STOP RECORDING " + recordingClock(), 0.05f)
+                                            : button(0.0f, -0.33f, 0.8f, 0.11f, "RECORD VIDEO", 0.055f)) {
+                if (videoRecorder.isRecording()) {
+                    stopRecording();
+                } else {
+                    startRecording();
+                }
+            }
+            if (button(0.0f, -0.48f, 0.8f, 0.11f, "QUIT GAME", 0.055f)) {
                 glfwSetWindowShouldClose(renderer->getWindow(), GLFW_TRUE);
             }
-            label(0.0f, -0.62f, 0.032f, "ESC: BACK TO THE GAME", true);
+            label(0.0f, -0.72f, 0.03f, "ESC: BACK TO THE GAME", true);
         } else {
             put(menuPanelId, 0.0f, 0.0f, 1.5f, 1.5f, -0.02f);
             label(0.0f, 0.6f, 0.08f, "YOUR CHARACTER", true);
-            const float rowY[Tomulo::Appearance::PartCount] = {0.4f, 0.26f, 0.12f, -0.02f, -0.16f};
+            const float rowY[Tomulo::Appearance::PartCount] = {0.44f, 0.31f, 0.18f, 0.05f, -0.08f, -0.21f};
             for (int i = 0; i < Tomulo::Appearance::PartCount; i++) {
                 const Tomulo::Appearance::Part part = MenuParts[i];
                 label(-0.62f, rowY[i], 0.042f, Tomulo::Appearance::partName(part), false);
@@ -6121,6 +6840,360 @@ namespace Tomulo {
         for (size_t i = glyphs; i < menuGlyphIds.size(); i++) show(menuGlyphIds[i], false);
     }
 
+    void Application::updateOptionsMenu() {
+        auto show = [&](uint32_t id, bool on) {
+            if (Tomulo::GameObject* object = scene->findById(id)) {
+                object->visible = on;
+            }
+        };
+        // Keys typed while the menu is open do nothing in the game.
+        cameraController->takeTypedText();
+
+        const float distance = 0.15f;
+        const float halfHeight = distance * std::tan(glm::radians(camera->getFov()) * 0.5f);
+        glm::vec3 front = camera->getFront();
+        glm::vec3 right = camera->getRight();
+        glm::vec3 up = glm::normalize(glm::cross(right, front));
+        glm::mat3 facing(right, up, -front);
+        const glm::vec3 eye = glm::vec3(0.0f);
+        auto put = [&](uint32_t id, float x, float y, float w, float h, float forward) {
+            Tomulo::GameObject* object = scene->findById(id);
+            if (object == nullptr) {
+                return;
+            }
+            const glm::vec3 point = eye + front * distance + right * (x * halfHeight) + up * (y * halfHeight);
+            const float closer = (distance - forward) / distance;
+            object->transform = Tomulo::Transform(eye + (point - eye) * closer, eulerYXZ(facing), glm::vec3(w * halfHeight * closer, h * halfHeight * closer, 1.0f));
+            object->snap();
+            object->visible = true;
+        };
+
+        int windowWidth = 0, windowHeight = 0;
+        glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+        double mouseX = 0.0, mouseY = 0.0;
+        glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+        const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+        const float pointerX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) * aspect : 0.0f;
+        const float pointerY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+        const bool clicked = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+
+        size_t quads = 0, glyphs = 0;
+        auto over = [&](float x, float y, float w, float h) {
+            return std::fabs(pointerX - x) <= w * 0.5f && std::fabs(pointerY - y) <= h * 0.5f;
+        };
+        auto quad = [&](float x, float y, float w, float h, const char* material) {
+            if (quads >= menuQuadIds.size()) {
+                return;
+            }
+            const uint32_t id = menuQuadIds[quads++];
+            if (Tomulo::GameObject* object = scene->findById(id)) {
+                if (object->materialName != material) {
+                    object->materialName = material;
+                    object->material = renderer->getAssets()->loadMaterial(material);
+                }
+            }
+            put(id, x, y, w, h, -0.01f);
+        };
+        auto button = [&](float x, float y, float w, float h, const std::string& text, float textHeight) {
+            const bool hot = over(x, y, w, h);
+            quad(x, y, w, h, hot ? "textures/ui_button_hot.png" : "textures/ui_button.png");
+            const std::string line = upperCase(text);
+            const float glyphWidth = textHeight * 0.75f;
+            for (size_t g = 0; g < line.size() && glyphs < menuGlyphIds.size(); g++) {
+                const uint32_t id = menuGlyphIds[glyphs++];
+                if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                    const size_t cell = HudFontChars.find(line[g]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                }
+                put(id, x + glyphWidth * (static_cast<float>(g) + 0.5f - static_cast<float>(line.size()) * 0.5f), y, glyphWidth, textHeight, 0.01f);
+            }
+            return hot && clicked;
+        };
+        auto label = [&](float x, float y, float textHeight, const std::string& text, bool centered) {
+            const std::string line = upperCase(text);
+            const float glyphWidth = textHeight * 0.75f;
+            for (size_t g = 0; g < line.size() && glyphs < menuGlyphIds.size(); g++) {
+                const uint32_t id = menuGlyphIds[glyphs++];
+                if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                    const size_t cell = HudFontChars.find(line[g]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                }
+                const float left = centered ? -glyphWidth * static_cast<float>(line.size()) * 0.5f : 0.0f;
+                put(id, x + left + glyphWidth * (static_cast<float>(g) + 0.5f), y, glyphWidth, textHeight, 0.01f);
+            }
+        };
+
+        put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.3f, -0.02f);
+        label(0.0f, 0.56f, 0.08f, menuPage == 9 ? "GRAPHICS" : menuPage == 10 ? "DISPLAY" : "SOUND", true);
+
+        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = 0.088f, rowStep = 0.125f;
+        float rowY = 0.36f;
+        auto row = [&](const char* name) {
+            label(rowX, rowY, 0.036f, name, false);
+        };
+
+        if (menuPage == 9) {
+            int renderScaleLevel = RenderScaleLevelCount - 1;
+            for (int i = 0; i < RenderScaleLevelCount; i++) {
+                if (std::fabs(RenderScaleLevels[i] - renderer->getRenderScale()) < 0.005f) {
+                    renderScaleLevel = i;
+                    break;
+                }
+            }
+            row("RENDER SCALE");
+            if (button(valueX, rowY, valueW, rowH, RenderScaleNames[renderScaleLevel], 0.045f)) {
+                renderScaleLevel = (renderScaleLevel + 1) % RenderScaleLevelCount;
+                renderer->setRenderScale(RenderScaleLevels[renderScaleLevel]);
+            }
+            rowY -= rowStep;
+
+            int renderDistanceLevel = 2;
+            for (int i = 0; i < RenderDistanceLevelCount; i++) {
+                if (RenderDistanceLevels[i] == terrainView->getViewChunks()) {
+                    renderDistanceLevel = i;
+                    break;
+                }
+            }
+            row("RENDER DISTANCE");
+            if (button(valueX, rowY, valueW, rowH, RenderDistanceNames[renderDistanceLevel], 0.045f)) {
+                renderDistanceLevel = (renderDistanceLevel + 1) % RenderDistanceLevelCount;
+                terrainView->setViewChunks(RenderDistanceLevels[renderDistanceLevel]);
+            }
+            rowY -= rowStep;
+
+            row("SHADOWS");
+            if (button(valueX, rowY, valueW, rowH, renderer->getShadowsEnabled() ? "ON" : "OFF", 0.045f)) {
+                renderer->setShadowsEnabled(!renderer->getShadowsEnabled());
+            }
+            rowY -= rowStep;
+
+            int shadowQualityLevel = 2;
+            for (int i = 0; i < ShadowQualityLevelCount; i++) {
+                if (ShadowQualityLevels[i] == renderer->getShadowSize()) {
+                    shadowQualityLevel = i;
+                    break;
+                }
+            }
+            row("SHADOW QUALITY");
+            if (button(valueX, rowY, valueW, rowH, ShadowQualityNames[shadowQualityLevel], 0.045f)) {
+                shadowQualityLevel = (shadowQualityLevel + 1) % ShadowQualityLevelCount;
+                renderer->setShadowSize(ShadowQualityLevels[shadowQualityLevel]);
+            }
+            rowY -= rowStep;
+
+            int shadowDistanceLevel = 1;
+            for (int i = 0; i < ShadowDistanceLevelCount; i++) {
+                if (std::fabs(ShadowDistanceLevels[i] - renderer->getShadowDistance()) < 0.5f) {
+                    shadowDistanceLevel = i;
+                    break;
+                }
+            }
+            row("SHADOW DISTANCE");
+            if (button(valueX, rowY, valueW, rowH, ShadowDistanceNames[shadowDistanceLevel], 0.045f)) {
+                shadowDistanceLevel = (shadowDistanceLevel + 1) % ShadowDistanceLevelCount;
+                renderer->setShadowDistance(ShadowDistanceLevels[shadowDistanceLevel]);
+            }
+            rowY -= rowStep;
+
+            if (button(-0.21f, rowY - 0.03f, 0.36f, 0.1f, "BACK", 0.045f)) {
+                menuPage = 0;
+            }
+            if (button(0.21f, rowY - 0.03f, 0.36f, 0.1f, "DISPLAY", 0.045f)) {
+                menuPage = 10;
+            }
+            label(0.0f, rowY - 0.18f, 0.026f, "LOWER THESE IF THE GAME RUNS SLOWLY", true);
+            label(0.0f, rowY - 0.24f, 0.026f, "ESC: BACK", true);
+        } else if (menuPage == 11) {
+            row("SOUND");
+            if (button(valueX, rowY, valueW, rowH, Tomulo::Audio::muted() ? "OFF" : "ON", 0.045f)) {
+                Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
+            }
+            rowY -= rowStep;
+
+            int volumeLevel = VolumeLevelCount - 1;
+            for (int i = 0; i < VolumeLevelCount; i++) {
+                if (std::fabs(VolumeLevels[i] - Tomulo::Audio::volume()) < 0.01f) {
+                    volumeLevel = i;
+                    break;
+                }
+            }
+            row("VOLUME");
+            if (button(valueX, rowY, valueW, rowH, VolumeNames[volumeLevel], 0.045f)) {
+                volumeLevel = (volumeLevel + 1) % VolumeLevelCount;
+                Tomulo::Audio::setVolume(VolumeLevels[volumeLevel]);
+            }
+            rowY -= rowStep;
+
+            row("MUSIC");
+            if (button(valueX, rowY, valueW, rowH, Tomulo::Audio::music() ? "ON" : "OFF", 0.045f)) {
+                Tomulo::Audio::setMusic(!Tomulo::Audio::music());
+            }
+            rowY -= rowStep;
+
+            row("NATURE");
+            if (button(valueX, rowY, valueW, rowH, Tomulo::Audio::nature() ? "ON" : "OFF", 0.045f)) {
+                Tomulo::Audio::setNature(!Tomulo::Audio::nature());
+            }
+            rowY -= rowStep;
+
+            if (button(0.0f, rowY - 0.03f, 0.4f, 0.1f, "BACK", 0.05f)) {
+                menuPage = 0;
+            }
+            label(0.0f, rowY - 0.18f, 0.026f, "NATURE: WIND, BIRDS, CRICKETS, CAVE DRIPS", true);
+            label(0.0f, rowY - 0.24f, 0.026f, "M: SOUND ON OR OFF   ESC: BACK", true);
+        } else {
+            if (resolutionOptions.empty()) {
+                resolutionOptions = renderer->getSupportedResolutions();
+            }
+            bool fullscreen = renderer->getFullscreen();
+            int resWidth = 0, resHeight = 0;
+            renderer->getResolution(resWidth, resHeight);
+            int resolutionLevel = resolutionOptions.empty() ? -1 : static_cast<int>(resolutionOptions.size()) - 1;
+            for (size_t i = 0; i < resolutionOptions.size(); i++) {
+                if (resolutionOptions[i].first == resWidth && resolutionOptions[i].second == resHeight) {
+                    resolutionLevel = static_cast<int>(i);
+                    break;
+                }
+            }
+            const std::string resolutionText = resolutionLevel < 0 ? std::to_string(resWidth) + "X" + std::to_string(resHeight)
+                : std::to_string(resolutionOptions[resolutionLevel].first) + "X" + std::to_string(resolutionOptions[resolutionLevel].second);
+
+            row("FULLSCREEN");
+            if (button(valueX, rowY, valueW, rowH, fullscreen ? "ON" : "OFF", 0.045f)) {
+                fullscreen = !fullscreen;
+                // The current size often isn't one of the monitor's own modes (e.g. an arbitrary windowed
+                // size): 0x0 falls back to the monitor's current desktop resolution rather than refusing.
+                if (resolutionLevel >= 0) {
+                    renderer->setDisplayMode(fullscreen, resolutionOptions[resolutionLevel].first, resolutionOptions[resolutionLevel].second);
+                } else {
+                    renderer->setDisplayMode(fullscreen, 0, 0);
+                }
+            }
+            rowY -= rowStep;
+
+            row("RESOLUTION");
+            if (button(valueX, rowY, valueW, rowH, resolutionText, 0.045f) && !resolutionOptions.empty()) {
+                resolutionLevel = (std::max(resolutionLevel, -1) + 1) % static_cast<int>(resolutionOptions.size());
+                renderer->setDisplayMode(fullscreen, resolutionOptions[resolutionLevel].first, resolutionOptions[resolutionLevel].second);
+            }
+            rowY -= rowStep;
+
+            row("VSYNC");
+            if (button(valueX, rowY, valueW, rowH, renderer->getVsync() ? "ON" : "OFF", 0.045f)) {
+                renderer->setVsync(!renderer->getVsync());
+            }
+            rowY -= rowStep;
+
+            int fovLevel = 1;
+            for (int i = 0; i < FovLevelCount; i++) {
+                if (std::fabs(FovLevels[i] - baseFov) < 0.5f) {
+                    fovLevel = i;
+                    break;
+                }
+            }
+            row("FIELD OF VIEW");
+            if (button(valueX, rowY, valueW, rowH, FovNames[fovLevel], 0.045f)) {
+                fovLevel = (fovLevel + 1) % FovLevelCount;
+                baseFov = FovLevels[fovLevel];
+            }
+            rowY -= rowStep;
+
+            row("SHOW FPS");
+            if (button(valueX, rowY, valueW, rowH, showFps ? "ON" : "OFF", 0.045f)) {
+                showFps = !showFps;
+            }
+            rowY -= rowStep;
+
+            row("HUD IN VIDEO");
+            if (button(valueX, rowY, valueW, rowH, hudInVideo ? "ON" : "OFF", 0.045f)) {
+                hudInVideo = !hudInVideo;
+            }
+            rowY -= rowStep;
+
+            if (button(0.0f, rowY - 0.03f, 0.4f, 0.1f, "BACK", 0.05f)) {
+                menuPage = 9;
+            }
+            label(0.0f, rowY - 0.18f, 0.026f, "A FULLSCREEN OR RESOLUTION CHANGE TAKES A MOMENT", true);
+            label(0.0f, rowY - 0.24f, 0.026f, "ESC: BACK", true);
+        }
+
+        if (clicked) {
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+            // Any click on this page may have changed a setting (cheap to re-save even when it didn't,
+            // e.g. a click on BACK or DISPLAY): keeps terraforge-options.txt current without a save button.
+            saveOptions();
+        }
+        for (size_t i = quads; i < menuQuadIds.size(); i++) show(menuQuadIds[i], false);
+        for (size_t i = glyphs; i < menuGlyphIds.size(); i++) show(menuGlyphIds[i], false);
+    }
+
+    namespace {
+        const char* OptionsFile = "terraforge-options.txt";
+    }
+
+    void Application::loadOptions() {
+        std::ifstream file(OptionsFile);
+        if (!file.is_open()) {
+            return;
+        }
+        bool fullscreen = renderer->getFullscreen();
+        int resWidth = 0, resHeight = 0;
+        renderer->getResolution(resWidth, resHeight);
+        std::string key;
+        double value;
+        while (file >> key >> value) {
+            if (key == "renderScale") renderer->setRenderScale(static_cast<float>(value));
+            else if (key == "renderDistance") pendingRenderDistanceChunks = static_cast<int>(value);
+            else if (key == "shadows") renderer->setShadowsEnabled(value != 0.0);
+            else if (key == "shadowQuality") renderer->setShadowSize(static_cast<uint32_t>(value));
+            else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
+            else if (key == "fov") baseFov = static_cast<float>(value);
+            else if (key == "showFps") showFps = value != 0.0;
+            // Not "hudInVideo": that was saved as 0 (the old default) by every click on the options page, which would keep
+            // the HUD out of the video for anyone who never chose so.
+            else if (key == "videoHud") hudInVideo = value != 0.0;
+            else if (key == "vsync") renderer->setVsync(value != 0.0);
+            else if (key == "fullscreen") fullscreen = value != 0.0;
+            else if (key == "resWidth") resWidth = static_cast<int>(value);
+            else if (key == "resHeight") resHeight = static_cast<int>(value);
+            else if (key == "sound") Tomulo::Audio::setMuted(value == 0.0);
+            else if (key == "volume") Tomulo::Audio::setVolume(static_cast<float>(value));
+            else if (key == "music") Tomulo::Audio::setMusic(value != 0.0);
+            else if (key == "nature") Tomulo::Audio::setNature(value != 0.0);
+        }
+        renderer->setDisplayMode(fullscreen, resWidth, resHeight);
+    }
+
+    void Application::saveOptions() {
+        int resWidth = 0, resHeight = 0;
+        renderer->getResolution(resWidth, resHeight);
+        std::ofstream file(OptionsFile, std::ios::trunc);
+        file << "renderScale " << renderer->getRenderScale() << "\n"
+             << "renderDistance " << (terrainView != nullptr ? terrainView->getViewChunks() : pendingRenderDistanceChunks) << "\n"
+             << "shadows " << (renderer->getShadowsEnabled() ? 1 : 0) << "\n"
+             << "shadowQuality " << renderer->getShadowSize() << "\n"
+             << "shadowDistance " << renderer->getShadowDistance() << "\n"
+             << "fov " << baseFov << "\n"
+             << "showFps " << (showFps ? 1 : 0) << "\n"
+             << "videoHud " << (hudInVideo ? 1 : 0) << "\n"
+             << "vsync " << (renderer->getVsync() ? 1 : 0) << "\n"
+             << "fullscreen " << (renderer->getFullscreen() ? 1 : 0) << "\n"
+             << "resWidth " << resWidth << "\n"
+             << "resHeight " << resHeight << "\n"
+             << "sound " << (Tomulo::Audio::muted() ? 0 : 1) << "\n"
+             << "volume " << Tomulo::Audio::volume() << "\n"
+             << "music " << (Tomulo::Audio::music() ? 1 : 0) << "\n"
+             << "nature " << (Tomulo::Audio::nature() ? 1 : 0) << "\n";
+    }
+
     void Application::createHud() {
         for (size_t i = 0; i < hotbar.size(); i++) {
             HudSlot slot;
@@ -6150,14 +7223,23 @@ namespace Tomulo {
             hudSlots.push_back(slot);
         }
         // Text lines (how full the bag is, messages): one quad per character, hidden when unused.
-        for (size_t i = 0; i < HudMessageGlyphs + HudBagGlyphs + HudVitalsGlyphs; i++) {
+        for (size_t i = 0; i < HudMessageGlyphs + HudBagGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:glyph", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
             glyph.materialName = FontMaterial;
             glyph.solid = false;
             glyph.visible = false;
             bindRenderResources(glyph);
-            (i < HudMessageGlyphs ? glyphIds : i < HudMessageGlyphs + HudBagGlyphs ? bagGlyphIds : vitalsGlyphIds).push_back(glyph.id);
+            (i < HudMessageGlyphs ? glyphIds : bagGlyphIds).push_back(glyph.id);
+        }
+        for (size_t i = 0; i < HudBossGlyphs; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("hud:boss", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            bossGlyphIds.push_back(glyph.id);
         }
         for (size_t i = 0; i < HudCoordGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:coord", nullptr, nullptr);
@@ -6176,6 +7258,15 @@ namespace Tomulo {
             glyph.visible = false;
             bindRenderResources(glyph);
             htnGlyphIds.push_back(glyph.id);
+        }
+        for (size_t i = 0; i < HudFpsGlyphs; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("hud:fps", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_0";
+            glyph.materialName = FontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            fpsGlyphIds.push_back(glyph.id);
         }
         // The name of the item under the mouse.
         for (size_t i = 0; i < 24; i++) {
@@ -6277,7 +7368,9 @@ namespace Tomulo {
             if (heldItem().kind == Tomulo::Items::Kind::Sword) {
                 // The sword's skills, with the seconds until each is ready again.
                 const char* names[Tomulo::Combat::SkillCount] = {"LUNGE", "WHIRLWIND", "HEAVY BLOW", "GUARD"};
-                bag << "SWORD ";
+                std::string styleName = Tomulo::Combat::styleName(combatStyle);
+                std::transform(styleName.begin(), styleName.end(), styleName.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                bag << "SWORD (" << styleName << ", H: STYLE) ";
                 for (int skill = 0; skill < Tomulo::Combat::SkillCount; skill++) {
                     bag << "  F" << (skill + 1) << " " << names[skill];
                     if (now < skillReadyAt[skill]) {
@@ -6289,12 +7382,10 @@ namespace Tomulo {
                     bag << "   ARMOUR " << static_cast<int>(std::lround(worn * 100.0f)) << "%";
                 }
             } else if (heldItem().kind == Tomulo::Items::Kind::Bow) {
-                // The arrows carried, and while drawing how far (a full draw shoots farthest and hardest).
+                // The arrows carried, and while drawing how far (a full draw shoots farthest and hardest): a GUI
+                // bar under the crosshair (below), not text here.
                 bag << "BOW   ARROWS " << carried().items(Tomulo::Combat::arrowItem());
-                if (bowDrawStart >= 0.0) {
-                    const int steps = static_cast<int>(std::lround(bowDraw() * 10.0f));
-                    bag << "   DRAW [" << std::string(static_cast<size_t>(steps), '#') << std::string(static_cast<size_t>(10 - steps), '_') << "]";
-                } else {
+                if (bowDrawStart < 0.0) {
                     bag << "   HOLD LEFT: DRAW   LET GO: SHOOT";
                 }
             } else if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
@@ -6309,21 +7400,59 @@ namespace Tomulo {
                 bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
             }
             if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword && heldItem().kind != Tomulo::Items::Kind::Bow) {
-                bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY";
+                bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY   U: SKILLS";
             }
             // The inventory covers this part of the screen: its own hint is there instead.
             layoutLine(bagGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bag.str(), bagHeight);
             layoutLine(glyphIds, (inventoryOpen || tradeOpen) ? std::string() : hudMessage, bagHeight + glyphHeight * 1.25f);
-            // Breath (bubbles) and health, only when not full.
-            std::string vitals;
-            if (net && breath < 0.995f) {
-                vitals += "AIR " + std::string(static_cast<size_t>(std::ceil(breath * 10.0f)), '*');
+            // A dark frame, a darker track and a coloured fill: the GUI bar used for health, breath, the boss and the
+            // bow's draw, all below. Covers none of the track when empty.
+            auto barPieces = [](float width, float height, float fraction, const char* fillColour) {
+                std::vector<HudBarPiece> pieces;
+                fraction = std::clamp(fraction, 0.0f, 1.0f);
+                pieces.push_back({"14161c", {0.0f, 0.0f}, {width + height * 0.4f, height * 1.6f}, 0.0f});
+                pieces.push_back({"24324a", {0.0f, 0.0f}, {width, height}, 1.0f});
+                if (fraction > 0.0f) {
+                    pieces.push_back({fillColour, {-width * 0.5f + width * fraction * 0.5f, 0.0f}, {width * fraction, height}, 2.0f});
+                }
+                return pieces;
+            };
+            const float barWidth = slotSize * 3.2f;
+            const float barHeight = glyphHeight * 0.55f;
+            const bool hudHidden = inventoryOpen || tradeOpen;
+            // Health: always shown, not just while hurt; green, then yellow, then red as it runs out.
+            {
+                const char* fillColour = health > 0.5f ? "2f8a3e" : health > 0.25f ? "c9a227" : "b8322a";
+                const std::vector<HudBarPiece> pieces = (hudHidden || !net) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, health, fillColour);
+                layoutHudBar(healthBarIds, pieces, center + up * (bagHeight + glyphHeight * 2.6f), right, up, front, "hud:health bar");
             }
-            if (net && health < 0.995f) {
-                vitals += std::string(vitals.empty() ? "" : "   ") + "HEALTH " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%";
+            // Breath: only while short of full (held underwater).
+            {
+                const std::vector<HudBarPiece> pieces = (hudHidden || !net || breath >= 0.995f) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, breath, "3d8fd8");
+                layoutHudBar(breathBarIds, pieces, center + up * (bagHeight + glyphHeight * 3.5f), right, up, front, "hud:breath bar");
             }
-            layoutLine(vitalsGlyphIds, vitals, bagHeight + glyphHeight * 2.6f);
-            updateFishMeters(center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, slotSize);
+            // The boss's name and what to do about its move (text), and its health (a GUI bar), while it is awake near us.
+            std::string bossLine;
+            std::vector<HudBarPiece> bossBarPieces;
+            float bossHealth = 0.0f;
+            uint8_t bossState = 0;
+            const Tomulo::GameObject* me = ownPlayerObject();
+            if (chickenView != nullptr && me != nullptr && chickenView->nearestBoss(me->transform.position, 45.0f, bossHealth, bossState)) {
+                bossLine = "KRIKKENKAKKELKOOKEL";
+                if (bossState == Tomulo::Net::BossState::Gaze) {
+                    bossLine += "  LOOK AWAY!";
+                } else if (bossState == Tomulo::Net::BossState::Dazed) {
+                    bossLine += "  DAZED: STRIKE!";
+                } else if (bossState == Tomulo::Net::BossState::Rear) {
+                    bossLine += "  JUMP!";
+                } else if (bossState == Tomulo::Net::BossState::Coil) {
+                    bossLine += "  BACK OFF!";
+                }
+                bossBarPieces = barPieces(barWidth, barHeight, bossHealth, "b8322a");
+            }
+            layoutLine(bossGlyphIds, hudHidden ? std::string() : bossLine, bagHeight + glyphHeight * 4.6f);
+            layoutHudBar(bossBarIds, hudHidden ? std::vector<HudBarPiece>() : bossBarPieces, center + up * (bagHeight + glyphHeight * 4.2f), right, up, front, "hud:boss bar");
+            updateFishMeters(center + up * (bagHeight + glyphHeight * 5.2f), right, up, front, slotSize);
             {
                 // The bow's crosshair: while looking around (the right button held) the aim is the middle of the screen.
                 const bool cross = heldItem().kind == Tomulo::Items::Kind::Bow && cameraController->isLooking() && !inventoryOpen && !tradeOpen && !craftOpen;
@@ -6345,7 +7474,14 @@ namespace Tomulo {
                     }
                 }
             }
+            // The bow's draw strength, under the crosshair while drawing (a full draw shoots farthest and hardest).
+            {
+                const bool drawing = heldItem().kind == Tomulo::Items::Kind::Bow && bowDrawStart >= 0.0 && !inventoryOpen && !tradeOpen && !craftOpen;
+                const std::vector<HudBarPiece> pieces = drawing ? barPieces(halfHeight * 0.3f, halfHeight * 0.025f, bowDraw(), "c9a227") : std::vector<HudBarPiece>();
+                layoutHudBar(drawBarIds, pieces, front * distance - up * (halfHeight * 0.09f), right, up, front, "hud:draw bar");
+            }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
+            updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
         {
@@ -6387,6 +7523,34 @@ namespace Tomulo {
                     glyph->model = resolveModel(model);
                 }
                 glyph->transform = Tomulo::Transform(topRight - right * (glyphWidth * (static_cast<float>(length - g) - 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
+            }
+        }
+        // Frames per second, top left corner (the options menu's Show FPS; empty, so hidden, when it is off).
+        {
+            const float glyphWidth = slotSize * 0.26f * 0.8f;
+            const float glyphHeight = glyphWidth * (32.0f / 24.0f);
+            const float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
+            const float margin = 2.0f * halfHeight * 0.025f;
+            const std::string line = showFps ? "FPS " + std::to_string(static_cast<int>(std::lround(displayFps))) : std::string();
+            const size_t length = std::min(line.size(), fpsGlyphIds.size());
+            const glm::vec3 topLeft = glm::vec3(0.0f) + front * distance + up * (halfHeight - margin - glyphHeight * 0.5f) - right * (halfWidth - margin);
+            for (size_t g = 0; g < fpsGlyphIds.size(); g++) {
+                Tomulo::GameObject* glyph = scene->findById(fpsGlyphIds[g]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = g < length;
+                if (g >= length) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(line[g]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(topLeft + right * (glyphWidth * (static_cast<float>(g) + 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
                 glyph->snap();
             }
         }
@@ -6491,7 +7655,7 @@ namespace Tomulo {
                         hudSlots[i].iconScale = fillsSlot(model) ? glm::vec3(0.6f) : glm::vec3(0.62f / 0.36f);
                     } else if (stack.type >= 2) {
                         model = "models/cube.obj";
-                        material = stack.type == 3 ? woodTexture(stack.material) : Tomulo::DigEffects::materialTexture(stack.material);
+                        material = stack.type == 3 ? woodTexture(stack.material) : Tomulo::DigEffects::materialTexture(Tomulo::Terrain::itemMaterial(stack.material));
                         hudSlots[i].iconScale = glm::vec3(0.6f);
                     } else {
                         itemVisual(hotbar.slot(i), model, material, hudSlots[i].iconScale);
@@ -6549,7 +7713,7 @@ namespace Tomulo {
                 }
                 // The material of the selected stack is what right click and G put down.
                 if (selected && stack.type == 2) {
-                    selectedMaterial = stack.material;
+                    selectedMaterial = Tomulo::Terrain::itemMaterial(stack.material);
                 }
             }
         }
@@ -6574,6 +7738,10 @@ namespace Tomulo {
               << " L, stone " << std::lround(Tomulo::Terrain::unitsToLiters(carrying.units[Tomulo::Terrain::Rock])) << " L";
         if (!hudMessage.empty()) {
             title << " | " << hudMessage;
+        }
+        // The title isn't in the video, so it is where the recording shows its time.
+        if (videoRecorder.isRecording()) {
+            title << " | REC " << recordingClock() << (recordPaused ? " (paused)" : "");
         }
         glfwSetWindowTitle(renderer->getWindow(), title.str().c_str());
     }
@@ -6664,20 +7832,32 @@ namespace Tomulo {
 
     glm::vec3 Application::reachOrigin() {
         if (Tomulo::GameObject* player = ownPlayerObject()) {
-            return player->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+            return player->transform.position + glm::vec3(0.0f, net != nullptr && net->ownMount() != 0 ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : Tomulo::World::PlayerEyeHeight, 0.0f);
         }
         return camera->getPosition();
     }
 
-    bool Application::useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t requestAction) {
+    bool Application::useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t requestAction, uint8_t pour) {
         const Tomulo::Items::Item& item = heldItem();
-        const uint8_t placingMat = placingMaterial();
+        const uint8_t placingMat = pour != 0 ? pour : placingMaterial();
         const bool digRequest = requestAction == Net::TerrainRequestMessage::Dig;
         if (!hit.terrain || (digRequest ? !Tomulo::Items::digs(item) : placingMat == 0)) {
             return false;
         }
-        // Putting down is not done with a tool; the server wants the tool that fits the material (the bucket for water).
-        Tomulo::Terrain::Tool tool = digRequest ? terrainTool(item) : placingMat == Tomulo::Terrain::Water ? Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::Tool::Shovel;
+        // Putting down is not done with a tool; the server wants the tool that fits the material (the bucket for water
+        // and lava).
+        const bool liquid = placingMat == Tomulo::Terrain::Water || placingMat == Tomulo::Terrain::Lava;
+        Tomulo::Terrain::Tool tool = digRequest ? terrainTool(item) : liquid ? Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::Tool::Shovel;
+        if (tool == Tomulo::Terrain::Tool::Bucket && !Tomulo::Terrain::hasBucket(carried())) {
+            showMessage("You have no bucket");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            return false;
+        }
+        if (!digRequest && placingMat == Tomulo::Terrain::Lava && Tomulo::Terrain::bestBucketTier(carried()) < Tomulo::Terrain::TierIron) {
+            showMessage("Lava can only be poured from an iron bucket");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            return false;
+        }
         if (glm::distance(reachOrigin(), hit.point) > Tomulo::Terrain::Reach) {
             showMessage("Too far away: get closer");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -6687,13 +7867,31 @@ namespace Tomulo {
             swingAge = 0.0;
             return false;
         }
+        // Lava poured onto water sinks: it goes down on the bottom under the point aimed at (where it cools into stone, in
+        // a lake, or boils poured water away). The server looks for the ground only a little way along the aim, so the
+        // request names the bottom.
+        Tomulo::Building::RayHit target = hit;
+        if (!digRequest && placingMat == Tomulo::Terrain::Lava && hit.water) {
+            const float bottom = terrain.groundHeight(hit.point.x, hit.point.z, hit.point.y);
+            if (bottom < -1000.0f || glm::distance(reachOrigin(), glm::vec3(hit.point.x, bottom, hit.point.z)) > Tomulo::Terrain::Reach) {
+                showMessage("Too deep here: pour the lava where the water is shallower");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                return false;
+            }
+            target.point = glm::vec3(hit.point.x, bottom, hit.point.z);
+            target.normal = terrain.normal(target.point + glm::vec3(0.0f, 0.05f, 0.0f));
+            if (!(glm::length(target.normal) > 0.5f)) {
+                target.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            }
+        }
         Tomulo::Terrain::Inventory carrying = carried();
         Tomulo::Terrain::Edit edit;
         uint8_t action = requestAction;
         uint8_t material = 0;
         if (action == Net::TerrainRequestMessage::Dig) {
-            uint32_t capacityLeft = tool == Tomulo::Terrain::Tool::Bucket ? carrying.roomFor(Tomulo::Terrain::Water) : carrying.roomAny();
-            if (capacityLeft == 0 || !terrain.dig(tool, hit.point, hit.normal, carrying, edit)) {
+            uint32_t capacityLeft = tool == Tomulo::Terrain::Tool::Bucket
+                ? std::max(carrying.roomFor(Tomulo::Terrain::Water), carrying.roomFor(Tomulo::Terrain::LavaItem)) : carrying.roomAny();
+            if (capacityLeft == 0 || !terrain.dig(tool, hit.point, hit.normal, carrying, edit, skills.level(Tomulo::Skills::Mining))) {
                 // A dull knock: the bag is full or the tool can't work this material.
                 shakeAge = 0.0;
                 shakeStrength = 0.35f;
@@ -6705,8 +7903,10 @@ namespace Tomulo {
                                 + " L): put some down with a stack on the hotbar (left or right click)");
                 } else if (tool == Tomulo::Terrain::Tool::Shovel && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Rock) {
                     showMessage("Rock is too hard for the shovel: use the pickaxe (7)");
+                } else if (tool == Tomulo::Terrain::Tool::Bucket && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Lava) {
+                    showMessage("Lava would melt this bucket: scoop it with an iron one");
                 } else if (tool == Tomulo::Terrain::Tool::Bucket) {
-                    showMessage("No water here to scoop: aim at a lake or a pool");
+                    showMessage("No water here to scoop: aim at a lake, a pool or (with an iron bucket) lava");
                 } else {
                     showMessage("Nothing to dig here");
                 }
@@ -6722,7 +7922,7 @@ namespace Tomulo {
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.32f);
                 return false;
             }
-            if (!terrain.place(material, dump ? Tomulo::Terrain::dumpRadius(dumpTenths) : Tomulo::Terrain::PlaceRadius, hit.point, hit.normal, available, edit)) {
+            if (!terrain.place(material, dump ? Tomulo::Terrain::dumpRadius(dumpTenths) : Tomulo::Terrain::PlaceRadius, target.point, target.normal, available, edit)) {
                 showMessage("No room to put it here");
                 Tomulo::Audio::play(Tomulo::Sfx::Dull, hit.point, 0.45f);
                 return false;
@@ -6732,13 +7932,13 @@ namespace Tomulo {
         terrainView->markWater(terrain, edit.water);
         // Shown right away; the server's answer replaces it (applyTerrainEdit) or takes it back.
         PendingTerrainEdit pending;
-        pending.requestId = net->sendTerrain(action, tool, material, hit.point, hit.normal, dumpTenths);
+        pending.requestId = net->sendTerrain(action, tool, material, target.point, target.normal, dumpTenths);
         pending.action = action;
         pending.tool = tool;
         pending.material = material;
         pending.dumpTenths = dumpTenths;
-        pending.point = hit.point;
-        pending.normal = hit.normal;
+        pending.point = target.point;
+        pending.normal = target.normal;
         pending.edit = edit;
         pending.sentAt = glfwGetTime();
         pendingTerrain.push_back(pending);
@@ -6756,6 +7956,9 @@ namespace Tomulo {
                 pitch = 0.86f;
             } else if (!dig && material == Tomulo::Terrain::Water) {
                 sfx = Tomulo::Sfx::DigWater;
+            } else if (!dig && material == Tomulo::Terrain::Lava) {
+                sfx = Tomulo::Sfx::DigWater;
+                pitch = 0.7f;
             }
             Tomulo::Audio::play(sfx, hit.point, volume, pitch);
         }
@@ -6793,7 +7996,7 @@ namespace Tomulo {
         Tomulo::Terrain::Inventory carrying = inventory;
         for (PendingTerrainEdit& pending : pendingTerrain) {
             if (pending.action == Net::TerrainRequestMessage::Dig) {
-                terrain.dig(pending.tool, pending.point, pending.normal, carrying, pending.edit);
+                terrain.dig(pending.tool, pending.point, pending.normal, carrying, pending.edit, skills.level(Tomulo::Skills::Mining));
             } else {
                 terrain.place(pending.material, pending.action == Net::TerrainRequestMessage::Dump ? Tomulo::Terrain::dumpRadius(pending.dumpTenths) : Tomulo::Terrain::PlaceRadius, pending.point, pending.normal, carrying.units[pending.material], pending.edit);
             }
@@ -6809,6 +8012,50 @@ namespace Tomulo {
         const Net::TerrainEditMessage& message = event.terrain;
         bool ours = message.requestId != 0 && message.playerId == net->getPlayerId();
         undoPendingTerrain();
+        // Steam where water meets lava: lava turning to stone (in a lake, or cooled by ground water), and below, water boiling
+        // away on it. A few puffs and a hiss, near us.
+        if (digEffects != nullptr) {
+            const glm::vec3 eye = camera->getPosition();
+            int puffs = 0;
+            for (const Tomulo::Terrain::VoxelChange& change : message.changes) {
+                if (puffs >= 3 || change.material != Tomulo::Terrain::Rock || change.fill == 0) {
+                    continue;
+                }
+                const bool cooled = terrain.at(change.index).material == Tomulo::Terrain::Lava
+                                    || (message.material == Tomulo::Terrain::Lava && terrain.underLake(change.index));
+                int x, y, z;
+                Tomulo::Terrain::Field::coords(change.index, x, y, z);
+                const glm::vec3 spot = Tomulo::Terrain::Field::voxelCenter(x, y, z) + glm::vec3(0.0f, 0.25f, 0.0f);
+                if (cooled && glm::distance(spot, eye) < 40.0f) {
+                    digEffects->steam(spot, 5);
+                    if (puffs == 0) {
+                        Tomulo::Audio::play(Tomulo::Sfx::Hiss, spot, 0.8f, 0.85f);
+                    }
+                    puffs++;
+                }
+            }
+            for (size_t i = 0; i < message.water.size() && puffs < 3; i++) {
+                const Tomulo::Terrain::WaterChange& change = message.water[i];
+                const int x = static_cast<int>(change.column % Tomulo::Terrain::SizeX);
+                const int z = static_cast<int>(change.column / Tomulo::Terrain::SizeX);
+                if (change.depth >= terrain.waterDepth(x, z) || !terrain.lavaTouches(x, z)) {
+                    continue;
+                }
+                const glm::vec3 spot(Tomulo::Terrain::OriginX + (static_cast<float>(x) + 0.5f) * Tomulo::Terrain::VoxelSize,
+                                     terrain.columnSupport(x, z) + 0.05f,
+                                     Tomulo::Terrain::OriginZ + (static_cast<float>(z) + 0.5f) * Tomulo::Terrain::VoxelSize);
+                if (glm::distance(spot, eye) < 40.0f) {
+                    digEffects->steam(spot, 3);
+                    // (A hiss now and then while it boils, not one per step.)
+                    const double now = glfwGetTime();
+                    if (now - lastHiss > 0.6) {
+                        lastHiss = now;
+                        Tomulo::Audio::play(Tomulo::Sfx::Hiss, spot, 0.65f, 1.0f);
+                    }
+                    puffs++;
+                }
+            }
+        }
         terrain.apply(message.changes);
         if (message.kind == static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow) && digEffects != nullptr && !message.water.empty()) {
             // Running water throws up a few drops where a good lump of it arrives, near us.
@@ -6897,6 +8144,13 @@ namespace Tomulo {
             return;
         }
         if (parcelRefuses(glm::vec3(static_cast<float>(tree.xMm) * 0.001f, point.y, static_cast<float>(tree.zMm) * 0.001f))) {
+            return;
+        }
+        // Each kind of tree takes its Woodcutting level (the server checks it too).
+        const int levelNeeded = Tomulo::Terrain::Trees::levelNeeded(tree.kind);
+        if (skills.level(Tomulo::Skills::Woodcutting) < levelNeeded) {
+            showMessage("You need Woodcutting level " + std::to_string(levelNeeded) + " to chop a " + Tomulo::Terrain::woodName(tree.kind) + " tree");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return;
         }
         // Wood chips fly and the camera gives a little jolt.
@@ -7082,9 +8336,11 @@ namespace Tomulo {
         glm::vec3 itemCenter = hand;
         auto rotation = [](float degrees, const glm::vec3& axis) { return glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axis)); };
         if (tool) {
-            model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
+            model = bucket ? heldBucketModel(carried())
                   : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
-                  : kind == Tomulo::Items::Kind::Shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
+                  : kind == Tomulo::Items::Kind::Shovel ? ShovelModel
+                  : kind == Tomulo::Items::Kind::Pickaxe ? pickaxeModel(Tomulo::Terrain::bestPickaxeTier(carried()))
+                  : axeModel(Tomulo::Terrain::bestAxeTier(carried()));
             material = ItemsMaterial;
             // As big as in the third-person hand, for an arm of this size.
             const float scale = (bucket ? 1.35f : kind == Tomulo::Items::Kind::Shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f) * armScale * 0.8f;
@@ -7135,7 +8391,7 @@ namespace Tomulo {
         } else if (kind == Tomulo::Items::Kind::Chisel) {
             // Gripped by the handle in the fist, the blade (the model's -y end) up and forward, toward the middle of the
             // view; its flat face turned back toward the eye.
-            model = ChiselModel;
+            model = chiselModel(Tomulo::Terrain::bestChiselTier(carried()));
             material = ItemsMaterial;
             const float scale = armScale;
             size = glm::vec3(scale);
@@ -7554,6 +8810,103 @@ namespace Tomulo {
         }
     }
 
+    void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+        constexpr size_t Columns = 56;
+        constexpr size_t Rows = 23;
+        if (skillsPanelId == 0) {
+            Tomulo::GameObject& panel = scene->addObject("hud:skills panel", nullptr, nullptr);
+            panel.modelName = HudQuadModel;
+            panel.materialName = "textures/ui_panel.png";
+            panel.solid = false;
+            panel.visible = false;
+            bindRenderResources(panel);
+            skillsPanelId = panel.id;
+            for (size_t i = 0; i < Columns * Rows; i++) {
+                Tomulo::GameObject& glyph = scene->addObject("hud:skills glyph", nullptr, nullptr);
+                glyph.modelName = "primitive:glyph_0";
+                glyph.materialName = FontMaterial;
+                glyph.solid = false;
+                glyph.visible = false;
+                bindRenderResources(glyph);
+                skillsGlyphIds.push_back(glyph.id);
+            }
+        }
+        std::vector<std::string> lines;
+        if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
+            // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
+            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
+                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Crafting,
+                                                           Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
+
+            // How to close it at the right end of the title row (the rows below are all taken).
+            std::string title = "SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel());
+            const std::string close = "U: CLOSE";
+            title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
+            lines.push_back(title + close);
+            lines.push_back("");
+            for (Tomulo::Skills::Skill skill : order) {
+                const size_t index = static_cast<size_t>(skill);
+                const uint64_t xp = skills.xp[index];
+                const int level = skills.level(skill);
+                std::string name = Tomulo::Skills::name(skill);
+                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                std::ostringstream line;
+                line << std::left << std::setw(13) << name << " LEVEL " << std::setw(3) << level << " XP " << std::setw(9) << xp;
+                if (level < Tomulo::Skills::MaxLevel) {
+                    line << " NEXT " << (Tomulo::Skills::xpForLevel(level + 1) - xp);
+                } else {
+                    line << " MAX";
+                }
+                lines.push_back(line.str());
+            }
+            lines.push_back("");
+            lines.push_back("COMBAT STYLE   H: CHANGE");
+            for (int style = 0; style < Tomulo::Combat::StyleCount; style++) {
+                std::string name = Tomulo::Combat::styleName(style);
+                std::string trains = Tomulo::Combat::styleTrains(style);
+                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                std::transform(trains.begin(), trains.end(), trains.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                std::ostringstream line;
+                line << (style == combatStyle ? "> " : "  ") << std::left << std::setw(11) << name << " TRAINS " << trains;
+                lines.push_back(line.str());
+            }
+        }
+        const float glyphHeight = glyphWidth * (32.0f / 24.0f);
+        const float lineHeight = glyphHeight * 1.3f;
+        const glm::mat3 facing(right, up, -front);
+        if (Tomulo::GameObject* panel = scene->findById(skillsPanelId)) {
+            panel->visible = !lines.empty();
+            if (panel->visible) {
+                panel->transform = Tomulo::Transform(center + front * 0.0005f, eulerYXZ(facing),
+                                                     glm::vec3(glyphWidth * (Columns + 3), lineHeight * (Rows + 1.5f), 1.0f));
+                panel->snap();
+            }
+        }
+        const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
+        for (size_t row = 0; row < Rows; row++) {
+            const std::string text = row < lines.size() ? lines[row].substr(0, Columns) : std::string();
+            for (size_t column = 0; column < Columns; column++) {
+                Tomulo::GameObject* glyph = scene->findById(skillsGlyphIds[row * Columns + column]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = column < text.size() && text[column] != ' ';
+                if (!glyph->visible) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(text[column]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(topLeft + right * ((static_cast<float>(column) + 0.5f) * glyphWidth) - up * (static_cast<float>(row) * lineHeight)
+                                                     - front * 0.0005f, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
+            }
+        }
+    }
+
     uint32_t Application::rowedBoatNear() {
         const Tomulo::GameObject* self = ownPlayerObject();
         if (net == nullptr || self == nullptr) {
@@ -7684,6 +9037,39 @@ namespace Tomulo {
                 oar->previous = oar->transform;
                 oar->visible = true;
             }
+        }
+    }
+
+    void Application::layoutHudBar(std::vector<uint32_t>& ids, const std::vector<HudBarPiece>& pieces, const glm::vec3& center,
+                                    const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, const char* debugName) {
+        while (ids.size() < pieces.size()) {
+            Tomulo::GameObject& added = scene->addObject(debugName, nullptr, nullptr);
+            added.materialName = PlayerMaterial;
+            added.material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+            added.solid = false;
+            added.visible = false;
+            ids.push_back(added.id);
+        }
+        const glm::mat3 facing(right, up, -front);
+        for (size_t i = 0; i < ids.size(); i++) {
+            Tomulo::GameObject* object = scene->findById(ids[i]);
+            if (object == nullptr) {
+                continue;
+            }
+            object->visible = i < pieces.size();
+            if (!object->visible) {
+                continue;
+            }
+            const HudBarPiece& piece = pieces[i];
+            const std::string model = std::string("primitive:hudcolor_") + piece.colour;
+            if (object->modelName != model) {
+                object->modelName = model;
+                object->model = resolveModel(model);
+            }
+            // Later layers a little nearer the eye, so they cover the ones under them.
+            const glm::vec3 at = center + right * piece.middle.x + up * piece.middle.y - front * (0.0005f * piece.layer);
+            object->transform = Tomulo::Transform(at, eulerYXZ(facing), glm::vec3(piece.size.x, piece.size.y, 1.0f));
+            object->snap();
         }
     }
 
@@ -7888,7 +9274,7 @@ namespace Tomulo {
             } else {
                 showMessage(std::string(rarity == Tomulo::Fishing::Legendary ? "Legendary! " : rarity == Tomulo::Fishing::Rare ? "Rare! " : "")
                             + "You caught a " + name + (rarity == Tomulo::Fishing::Uncommon ? " (uncommon)!" : "!"), 5.0);
-                Tomulo::Audio::playUi(Tomulo::Sfx::Build, 0.7f, rarity == Tomulo::Fishing::Legendary ? 0.7f : 1.0f);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.7f, rarity == Tomulo::Fishing::Legendary ? 0.75f : 1.0f);
             }
             digEffects->burst(fishFloat, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 14, 0.8f);
             Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.8f, 1.2f);
@@ -8086,8 +9472,15 @@ namespace Tomulo {
         // Others see what we hold.
         // (A sword says its metal in the high bits: Items::Kind in the low four, metal + 1 above.)
         // (A bow says how far it is drawn there, in steps.)
+        // (A bucket says it is iron in bit 4 and what it holds, Primitives::bucket's contents, in bits 5 and 6.)
         const int bowStep = item.kind == Tomulo::Items::Kind::Bow ? static_cast<int>(std::lround(bowDraw() * BowDrawSteps)) : 0;
-        const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0) | (bowStep << 4);
+        int bucketBits = 0;
+        if (item.kind == Tomulo::Items::Kind::Bucket) {
+            const Tomulo::Terrain::Inventory bag = carried();
+            bucketBits = (Tomulo::Terrain::bestBucketTier(bag) >= Tomulo::Terrain::TierIron ? 1 : 0) | (heldBucketContents(bag) << 1);
+        }
+        const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0) | (bowStep << 4)
+                             | (bucketBits << 4);
         if (net != nullptr && sentHeldKind != heldCode) {
             sentHeldKind = heldCode;
             net->sendHeld(static_cast<uint8_t>(heldCode));
@@ -8108,10 +9501,12 @@ namespace Tomulo {
             const bool chisel = item.kind == Tomulo::Items::Kind::Chisel;
             const bool rod = item.kind == Tomulo::Items::Kind::FishingRod;
             const bool bow = item.kind == Tomulo::Items::Kind::Bow;
-            std::string model = bucket ? (carried().units[Tomulo::Terrain::Water] > 0 ? FullBucketModel : BucketModel)
-                              : chisel ? ChiselModel : rod ? FishingRodModel : bow ? BowModelPrefix + std::to_string(bowStep)
+            std::string model = bucket ? heldBucketModel(carried())
+                              : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? FishingRodModel : bow ? BowModelPrefix + std::to_string(bowStep)
                               : item.kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
-                              : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel : item.kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
+                              : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel
+                              : item.kind == Tomulo::Items::Kind::Pickaxe ? pickaxeModel(Tomulo::Terrain::bestPickaxeTier(carried()))
+                              : axeModel(Tomulo::Terrain::bestAxeTier(carried()));
             if (held->modelName != model) {
                 held->modelName = model;
                 held->model = resolveModel(model);

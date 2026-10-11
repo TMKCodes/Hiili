@@ -48,11 +48,13 @@ namespace Tomulo {
             static void hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void hammer(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void shovel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            static void pickaxe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // tier is a Terrain::ToolTier: the head is wood (same texture as the handle) at TierWood, plain stone-grey
+            // at TierStone, and tinted like the matching ingot (Primitives::sword's metal tint) above that.
+            static void pickaxe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Wooden handle, a metal head with the blade pointing to +X.
-            static void axe(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void axe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wooden handle with a metal ferrule and a flat metal blade pointing down (-Y).
-            static void chisel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void chisel(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Life in the water (Client/waterlife.hpp), in metres, on the white cell of the player atlas
             // (textures/player_base.png) with vertex colours. A fish faces +X, its middle at the origin: kind 0 a silvery
             // roach, 1 a golden carp, 2 a green pike. A lily pad lies flat round the origin (a flower on it, or not). Reeds
@@ -92,22 +94,39 @@ namespace Tomulo {
             static void fishingLine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void lilyPad(bool flower, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void reeds(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17); with water in
-            // it when full.
-            static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool full);
+            // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17), with what is in
+            // it: 0 nothing, 1 water, 2 glowing lava. iron: the same pail in iron sheet, with a rolled rim and a wire bail.
+            static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int contents, bool iron = false);
+            // A tongue of fire about one unit tall (centered at the origin), three blocks narrowing upwards from orange to a
+            // pale tip, marked as a flame for shader.frag like the torch's (draw it with the player atlas): DigEffects::flames.
+            static void flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // What a chicken drops: a raw drumstick (meat round the bone) and a feather, about 0.36 units tall, centered at the
             // origin. They sample the white cell of the player atlas (textures/player_base.png) and take their colours from the vertices.
-            static void drumstick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Cooked (on a campfire, Game/cooking.hpp), the meat is browned.
+            static void drumstick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked = false);
             static void feather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // What a cow drops: a raw steak with a bone and a rim of fat, and a folded piece of leather.
-            static void steak(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void steak(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked = false);
             static void leather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // What the animals of the hotspots drop: a ball of wool, a bone (knobs at both ends) and a chunk of meat on the
+            // bone (raw, or roasted brown on a campfire).
+            static void wool(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void bone(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void meat(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked = false);
+            // A unicorn's horn: a golden spiral narrowing to its tip, standing up.
+            static void unicornHorn(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // What is made at a crafting table, drawn the same way: a stack of bricks, a pane of glass, two bars of a metal
             // (0 iron, 1 copper, 2 gold) and a torch.
             static void brick(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void glass(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void ingot(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int metal);
             static void torch(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A cut gem (Game/gems.hpp: 0 opal, 1 jade, 2 red topaz, 3 sapphire, 4 emerald, 5 ruby, 6 diamond, 7 dragonstone,
+            // 8 onyx, 9 zenyte): a faceted stone with a bright glint.
+            static void gem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
+            // A campfire filling the unit cube (Game/cooking.hpp): a ring of stones, logs leaning in over the ashes and a flame,
+            // on the white cell of the player atlas with vertex colours.
+            static void campfire(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A workbench filling the unit cube: a thick top, legs, a shelf and a vise. The asset scales it by
             // (1, 0.9, 0.6), so the depth of each piece is already fatter here and comes out square.
             // UVs expect textures/crafting_table.png: oak planks on the left, brushed steel on the right.

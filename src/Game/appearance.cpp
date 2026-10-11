@@ -11,10 +11,11 @@ namespace Tomulo {
                 const char* name;
                 uint8_t r, g, b;
             };
+            const char* const BodyNames[Bodies] = {"MALE", "FEMALE"};
             const Entry Skins[SkinTones] = {
                 {"PORCELAIN", 247, 220, 200}, {"LIGHT", 236, 190, 152}, {"FAIR", 222, 168, 120}, {"GOLDEN", 200, 140, 90},
                 {"BRONZE", 165, 105, 66}, {"BROWN", 125, 78, 48}, {"DEEP", 92, 58, 36}, {"EBONY", 66, 42, 30}};
-            const char* const Styles[HairStyles] = {"SHORT", "LONG", "CROP", "BALD"};
+            const char* const Styles[HairStyles] = {"SHORT", "LONG", "CROP", "BALD", "PONYTAIL", "BUN"};
             const Entry Hairs[HairColors] = {
                 {"BLACK", 28, 26, 30}, {"BROWN", 92, 58, 36}, {"CHESTNUT", 130, 76, 40}, {"AUBURN", 150, 60, 36}, {"BLONDE", 214, 170, 70},
                 {"PLATINUM", 235, 222, 170}, {"GINGER", 200, 100, 40}, {"GREY", 150, 150, 155}, {"WHITE", 235, 235, 235}, {"BLUE", 60, 100, 200}};
@@ -38,6 +39,7 @@ namespace Tomulo {
 
         const char* partName(Part part) {
             switch (part) {
+                case Part::Body: return "BODY";
                 case Part::Skin: return "SKIN";
                 case Part::HairStyle: return "HAIR STYLE";
                 case Part::Hair: return "HAIR COLOR";
@@ -48,6 +50,7 @@ namespace Tomulo {
         }
         int choices(Part part) {
             switch (part) {
+                case Part::Body: return Bodies;
                 case Part::Skin: return SkinTones;
                 case Part::HairStyle: return HairStyles;
                 case Part::Hair: return HairColors;
@@ -59,6 +62,7 @@ namespace Tomulo {
         const char* choiceName(Part part, int index) {
             index = ((index % choices(part)) + choices(part)) % choices(part);
             switch (part) {
+                case Part::Body: return BodyNames[index];
                 case Part::Skin: return Skins[index].name;
                 case Part::HairStyle: return Styles[index];
                 case Part::Hair: return Hairs[index].name;
@@ -69,6 +73,7 @@ namespace Tomulo {
         }
         int get(const Look& look, Part part) {
             switch (part) {
+                case Part::Body: return look.body;
                 case Part::Skin: return look.skin;
                 case Part::HairStyle: return look.hairStyle;
                 case Part::Hair: return look.hair;
@@ -81,6 +86,7 @@ namespace Tomulo {
             const int count = choices(part);
             const uint8_t value = static_cast<uint8_t>(((index % count) + count) % count);
             switch (part) {
+                case Part::Body: look.body = value; break;
                 case Part::Skin: look.skin = value; break;
                 case Part::HairStyle: look.hairStyle = value; break;
                 case Part::Hair: look.hair = value; break;
@@ -90,7 +96,7 @@ namespace Tomulo {
         }
 
         bool valid(const Look& look) {
-            return look.skin < SkinTones && look.hairStyle < HairStyles && look.hair < HairColors && look.shirt < ShirtColors && look.trousers < TrouserColors;
+            return look.body < Bodies && look.skin < SkinTones && look.hairStyle < HairStyles && look.hair < HairColors && look.shirt < ShirtColors && look.trousers < TrouserColors;
         }
         Look defaultLook(int slot) {
             static const uint8_t shirts[4] = {0, 6, 2, 8};
@@ -115,6 +121,7 @@ namespace Tomulo {
             look.hair = static_cast<uint8_t>(next() % HairColors);
             look.shirt = static_cast<uint8_t>(next() % ShirtColors);
             look.trousers = static_cast<uint8_t>(next() % TrouserColors);
+            look.body = static_cast<uint8_t>(next() % Bodies);
             return look;
         }
 
@@ -125,7 +132,7 @@ namespace Tomulo {
 
         uint32_t pack(const Look& look) {
             return static_cast<uint32_t>(look.skin) | (static_cast<uint32_t>(look.hairStyle) << 8) | (static_cast<uint32_t>(look.hair) << 12)
-                 | (static_cast<uint32_t>(look.shirt) << 16) | (static_cast<uint32_t>(look.trousers) << 20);
+                 | (static_cast<uint32_t>(look.shirt) << 16) | (static_cast<uint32_t>(look.trousers) << 20) | (static_cast<uint32_t>(look.body) << 24);
         }
         Look unpack(uint32_t packed) {
             Look look;
@@ -134,6 +141,7 @@ namespace Tomulo {
             look.hair = static_cast<uint8_t>((packed >> 12) & 0xF);
             look.shirt = static_cast<uint8_t>((packed >> 16) & 0xF);
             look.trousers = static_cast<uint8_t>((packed >> 20) & 0xF);
+            look.body = static_cast<uint8_t>((packed >> 24) & 0xF);
             return look;
         }
         std::string code(const Look& look) {

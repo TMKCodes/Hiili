@@ -1,18 +1,35 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <random>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 
 namespace Tomulo {
-    // The animals of the world: chickens and cows, ducks and frogs. They live on the server only (no rendering code): they
+    // The animals of the world: chickens, cows and pigs, ducks and frogs. They live on the server only (no rendering code): they
     // wander on gentle ground near the players (ducks swim on the lakes, frogs hop at their shores), a chicken runs from whoever hits it, a cow charges at whoever hits it and rams it, and a dead
     // one lies there for a while so a player can loot it. They are not saved; new ones appear around the players, so the
     // world is never empty of them.
+    // Sheep, wolves, horses and unicorns do not come everywhere: each lives in hotspots of its own (habitat), and when they
+    // come depends on the day and the night (sheep and horses by day, wolves mostly at night and unicorns only then). They
+    // come in herds and packs. A sheep and a horse run from a blow; a wolf fights back like a cow (its pack with it), and at
+    // night it hunts the players that come near. A pig runs squealing from a blow. Crocodiles live at the water's edge
+    // (where frogs do, in twos at most): they lie on the shore, wade and swim, and go for any player that comes close.
+    // Deep lake water has its own life: pods of dolphins near the surface (they flee and leap), a shark cruising with its
+    // fin out, a rare whale in the biggest, deepest water, and an octopus on the bottom. The shark, the whale and the
+    // octopus go for players that come near; none of them can leave the water. A horse, a unicorn, a cow or a pig can
+    // be ridden: the rider takes it out of the flock (takeMount) and it is carried as the rider's mount (World::ride)
+    // until it is let go again (releaseMount).
+    // Birds fly (stepBird): crows in flocks, eagles alone or in twos, higher and wider. A flock wheels round a point high
+    // over the land, comes down together to peck in the open, and goes up again after a while, or at once when a player
+    // comes near or one of them is hit. One shot dead in the air falls to the ground, where it can be looted.
+    // The first boss, Krikkenkakkelkookel, is one of them too (Game/boss.cpp): it sleeps in the lair room of a dungeon
+    // (Terrain::Lair) until a player comes in, fights there, and comes back a while after it was killed.
     namespace Chickens {
         struct Chicken {
             uint32_t id = 0;
@@ -23,6 +40,8 @@ namespace Tomulo {
             float yaw = 0.0f;
             float health = 0.0f;
             bool dead = false;
+            // It burned to death in lava: its meat comes out cooked, its feathers and wool are gone (Flock::loot).
+            bool burned = false;
             // Seconds until a dead one is gone.
             float deadTime = 0.0f;
             // Where it walks to (valid while walking), and how long it stands still before the next walk.
@@ -32,31 +51,175 @@ namespace Tomulo {
             // Seconds it keeps running away after a hit (a chicken).
             float panic = 0.0f;
             glm::vec2 awayFrom = glm::vec2(0.0f);
-            // A cow that was hit: the player it charges at, for how many more seconds, and the seconds until it may ram again
+            // A cow (or a wolf) that was hit or hunts: the player it charges at, for how many more seconds, and the seconds until it may ram (bite) again
             // (while it backs off for a moment after a ram).
             uint32_t target = 0;
             float rage = 0.0f;
             float ramCooldown = 0.0f;
             float backOff = 0.0f;
+            // The boss: what it does (Net::BossState) and for how long it has, the seconds until its next attack, the last
+            // attack (not the same one twice running), and whether it is enraged (under half its health: faster, and it leaps).
+            uint8_t move = 0;
+            float moveTime = 0.0f;
+            float cooldown = 0.0f;
+            uint8_t lastAttack = 0;
+            bool enraged = false;
+            // Seconds it keeps after its target before it picks the nearest again, and seconds nobody has been in its room.
+            float aggro = 0.0f;
+            float alone = 0.0f;
+            // The way it charges (unit, x z), and where a leap starts and ends.
+            glm::vec2 heading = glm::vec2(1.0f, 0.0f);
+            glm::vec3 leapFrom = glm::vec3(0.0f);
+            glm::vec3 leapTo = glm::vec3(0.0f);
+            // The players the strike of this move already hit (each once), and the ones who took their share of its loot.
+            std::vector<uint32_t> struck;
+            std::vector<uint32_t> looted;
+            Tomulo::Terrain::Lair lair;
+            // A bird: how it flies (Flight), the middle of the circle its flock wheels round, how far from it it keeps and
+            // which way round it goes (1 or -1), how high over the ground it soars, its flock (the id of the first of
+            // them), the seconds until the flock does something else (wheels elsewhere, lands, takes off again), and
+            // where it comes down. A bird that dies in the air falls: fall is its speed down.
+            uint8_t flight = 0;
+            glm::vec2 circle = glm::vec2(0.0f);
+            float circleRadius = 0.0f;
+            float circleWay = 1.0f;
+            float altitude = 0.0f;
+            uint32_t band = 0;
+            float flightTime = 0.0f;
+            glm::vec3 landAt = glm::vec3(0.0f);
+            float fall = 0.0f;
         };
 
-        // How big an animal is: the radius of its round body (meters) and its height.
-        inline float bodyRadius(uint8_t species) { return species == 1 ? 0.65f : species == 2 ? 0.2f : species == 3 ? 0.08f : 0.22f; }
-        inline float bodyHeight(uint8_t species) { return species == 1 ? 1.45f : species == 2 ? 0.35f : species == 3 ? 0.12f : 0.65f; }
+        // How a bird is flying (Chicken::flight): down on the ground, going up (after taking off, steeply), wheeling
+        // round its flock's circle, or gliding down to where it lands.
+        namespace Flight {
+            constexpr uint8_t Grounded = 0;
+            constexpr uint8_t Rising = 1;
+            constexpr uint8_t Wheeling = 2;
+            constexpr uint8_t Landing = 3;
+        }
+
+        // How big an animal is (by Net::Species): the radius of its round body (meters) and its height.
+        inline float bodyRadius(uint8_t species) {
+            static const float radii[] = {0.22f, 0.65f, 0.2f, 0.08f, 1.3f, 0.4f, 0.35f, 0.6f, 0.6f, 0.42f, 0.6f, 0.55f, 0.65f, 1.7f, 0.5f, 0.16f, 0.35f};
+            return species < 17 ? radii[species] : 0.22f;
+        }
+        inline float bodyHeight(uint8_t species) {
+            // (A sea animal's position is the bottom of its body in the water, see Flock::seaSpot.)
+            static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f, 0.4f, 0.85f};
+            return species < 17 ? heights[species] : 0.65f;
+        }
+        // What it is called (for the log and for what killed a player).
+        inline const char* speciesName(uint8_t species) {
+            static const char* const names[] = {"chicken", "cow", "duck", "frog", "Krikkenkakkelkookel", "sheep", "wolf", "horse", "unicorn", "pig", "crocodile",
+                                                "dolphin", "shark", "whale", "octopus", "crow", "eagle"};
+            return species < 17 ? names[species] : "animal";
+        }
+        // The birds (Net::Species::Crow and Eagle): they fly.
+        inline bool bird(uint8_t species) { return species == 15 || species == 16; }
+        // A bird in the air: no blade reaches it there (only an arrow), and nobody bumps into it.
+        inline bool flying(const Chicken& chicken) { return bird(chicken.species) && chicken.flight != Flight::Grounded && !chicken.dead; }
+        // How close (meters, to the middle of its body) an arrow must pass to strike it: a flying bird's spread wings
+        // make it a wider mark than its body (an eagle's are two meters across).
+        inline float arrowRadius(const Chicken& chicken) { return flying(chicken) ? (chicken.species == 16 ? 1.0f : 0.5f) : bodyRadius(chicken.species) + 0.1f; }
+        // How a kind of bird lives: how many come near a player by day (none at night: those about come down and sit it
+        // out), and only one try in odds finds any; how many fly together; their speed in the air, hopping on the ground,
+        // climbing and turning (degrees a second); how high they wheel over the ground and how wide; how near a player may
+        // come to them on the ground before they take off; how long they wheel round one spot (and sit on the ground)
+        // before the flock does something else, and the chance it comes down then.
+        struct BirdKind {
+            size_t wanted;
+            int odds;
+            int flockSmallest;
+            int flockLargest;
+            float flySpeed;
+            float hopSpeed;
+            float climbSpeed;
+            float turnSpeed;
+            float lowest;
+            float highest;
+            float radiusSmallest;
+            float radiusLargest;
+            float wary;
+            float wheelSeconds;
+            float groundSeconds;
+            float landOdds;
+        };
+        // (Crows for any species that is not a bird.)
+        const BirdKind& birdKind(uint8_t species);
+        // The animals of deep water (dolphins, sharks, whales, octopuses): they never leave it.
+        inline bool seaAnimal(uint8_t species) { return species >= 11 && species <= 14; }
+        // How deep the water must be where one swims (meters), and where its middle is, under the surface (the octopus
+        // sits on the bottom instead: its middle is a little over the ground).
+        inline float seaDepth(uint8_t species) { return species == 13 ? 4.0f : species == 12 ? 2.0f : 1.5f; }
+        inline float seaDraft(uint8_t species) { return species == 13 ? 0.75f : species == 12 ? 0.4f : 0.32f; }
+        // An octopus keeps to water no deeper than this, where swimmers come.
+        constexpr float OctopusMaxDepth = 4.0f;
+        // What a player can ride on (Net::Species): a horse, a unicorn, a cow or a pig, as the World::Mount it is, and
+        // back (Mount::None for the rest; Net::Species::Chicken for Mount::None, never asked).
+        inline Tomulo::World::Mount mountKind(uint8_t species) {
+            switch (species) {
+                case 7: return Tomulo::World::Mount::Horse;
+                case 8: return Tomulo::World::Mount::Unicorn;
+                case 1: return Tomulo::World::Mount::Cow;
+                case 9: return Tomulo::World::Mount::Pig;
+                default: return Tomulo::World::Mount::None;
+            }
+        }
+        inline uint8_t mountSpecies(Tomulo::World::Mount mount) {
+            switch (mount) {
+                case Tomulo::World::Mount::Horse: return 7;
+                case Tomulo::World::Mount::Unicorn: return 8;
+                case Tomulo::World::Mount::Cow: return 1;
+                case Tomulo::World::Mount::Pig: return 9;
+                default: return 0;
+            }
+        }
+        inline bool rideable(uint8_t species) { return mountKind(species) != Tomulo::World::Mount::None; }
+        // The coat of an animal (World::CoatKinds of them: a horse is bay, chestnut, black or grey), from its id, so the
+        // server and every client agree without sending it. One sheep in sixteen is black.
+        inline int coatOf(uint32_t id) { return static_cast<int>(((id * 2654435761u) >> 13) & 3u); }
+        inline bool blackSheep(uint32_t id) { return ((id * 2246822519u) >> 20) % 16u == 0u; }
+        // How much a place (meters) is a hotspot of a species that lives in them (sheep, wolves, horses, unicorns): 0 not
+        // at all, up to 1 in the middle of one. Smooth over hundreds of meters and the same for a seed; 0 for the others.
+        float habitat(uint8_t species, float x, float z, uint32_t seed);
+
+        // The nearest point to (x, z) whose raw habitat noise for a species is over its threshold (the hotspot's shape
+        // before the day/night and snow rules are applied), searched outward up to maxRadius meters. Returns false (and
+        // leaves found untouched) if none is that near, or if the species has no habitat at all.
+        bool nearestHotspot(uint8_t species, float x, float z, uint32_t seed, float maxRadius, glm::vec2& found);
 
         // What a player gets from a dead animal, per kind of loot (Terrain::lootItem(kind) is its item).
         struct Loot {
             uint32_t pieces[Tomulo::Terrain::LootKinds] = {};
         };
 
-        // A player the animals can see, and a cow that reached it.
+        // A player the animals can see: where it stands, where it looks (degrees, as PlayerInput::yaw) and whether its feet
+        // are on the ground. And a blow an animal struck a player with: a cow's ram, or one of the boss's attacks. It
+        // takes damage of the player's health (before shields and armour) and throws it away from from (m/s), and up.
         struct Target {
             uint32_t id = 0;
             glm::vec3 position = glm::vec3(0.0f);
+            float yaw = 0.0f;
+            bool grounded = true;
+            // In a parcel where nobody fights: the wolves do not hunt it.
+            bool safe = false;
         };
         struct Ram {
             uint32_t animal = 0;
             uint32_t player = 0;
+            float damage = 0.2f;
+            glm::vec3 from = glm::vec3(0.0f);
+            float throwSpeed = 14.0f;
+            float lift = 4.5f;
+        };
+        // News of the boss for the players near: it woke, it is enraged, or a player killed it.
+        struct Shout {
+            enum class Kind : uint8_t { Wake, Enrage, Slain };
+            Kind kind = Kind::Wake;
+            uint32_t animal = 0;
+            uint32_t player = 0;
+            glm::vec3 position = glm::vec3(0.0f);
         };
 
         class Flock {
@@ -67,11 +230,58 @@ namespace Tomulo {
                 // Where there is water near the player.
                 static constexpr size_t WantedDucks = 3;
                 static constexpr size_t WantedFrogs = 3;
+                static constexpr size_t WantedPigs = 2;
+                static constexpr float PigWalkSpeed = 0.6f;
+                static constexpr float PigFleeSpeed = 3.8f;
+                static constexpr size_t WantedCrocodiles = 2;
+                static constexpr float CrocodileWalkSpeed = 0.5f;
+                static constexpr float CrocodileChargeSpeed = 5.0f;
+                // A crocodile bites this close, then waits this long; it goes for a player this close (any time of day, not
+                // one safe in a parcel) and gives up the chase sooner than a cow (it keeps near its water).
+                static constexpr float CrocodileReach = 1.9f;
+                static constexpr float CrocodilePause = 1.6f;
+                static constexpr float CrocodileSense = 10.0f;
+                static constexpr float CrocodileGiveUp = 25.0f;
+                // Sea animals: how many near a player (where the water is deep enough for them), how they swim, and how they
+                // go for a player (sense, give up, speed, reach and pause, as the crocodile).
+                static constexpr size_t WantedDolphins = 3;
+                static constexpr size_t WantedSharks = 1;
+                static constexpr size_t WantedWhales = 1;
+                static constexpr size_t WantedOctopuses = 1;
+                // Only one try in this many finds a whale.
+                static constexpr int WhaleOdds = 4;
+                static constexpr float DolphinSwimSpeed = 2.0f;
+                static constexpr float DolphinFleeSpeed = 6.0f;
+                static constexpr float SharkSwimSpeed = 1.4f;
+                static constexpr float WhaleSwimSpeed = 1.0f;
+                static constexpr float OctopusCrawlSpeed = 0.3f;
                 static constexpr float DuckSwimSpeed = 0.45f;
                 static constexpr float DuckFleeSpeed = 2.6f;
                 static constexpr float FrogHopSpeed = 1.1f;
                 static constexpr float FrogFleeSpeed = 2.2f;
-                static constexpr size_t MaxChickens = 90;
+                // The animals of the hotspots: how many may be near a player in the middle of one of theirs, by day and by
+                // night (habitat scales it down toward a hotspot's edge), and how many come together (a herd, a pack).
+                static constexpr size_t WantedSheepDay = 7;
+                static constexpr size_t WantedWolvesDay = 1;
+                static constexpr size_t WantedWolvesNight = 5;
+                static constexpr size_t WantedHorsesDay = 5;
+                static constexpr size_t WantedUnicornsNight = 1;
+                // Only one try in this many at a night in a unicorn's hotspot finds one.
+                static constexpr int UnicornOdds = 6;
+                static constexpr float SheepWalkSpeed = 0.6f;
+                static constexpr float SheepFleeSpeed = 3.6f;
+                static constexpr float WolfWalkSpeed = 1.1f;
+                static constexpr float WolfChargeSpeed = 7.5f;
+                static constexpr float HorseWalkSpeed = 1.0f;
+                static constexpr float HorseFleeSpeed = 7.0f;
+                static constexpr float UnicornFleeSpeed = 9.0f;
+                // A wolf bites this close, then waits this long; at night it hunts a player this close (one not in a safe
+                // parcel). The wolves this close to one that is hit join the fight.
+                static constexpr float BiteReach = 1.5f;
+                static constexpr float BitePause = 1.3f;
+                static constexpr float HuntDistance = 16.0f;
+                static constexpr float PackDistance = 25.0f;
+                static constexpr size_t MaxChickens = 120;
                 static constexpr float NearRadius = 90.0f;
                 // An animal this far from every player is dropped.
                 static constexpr float DespawnRadius = 170.0f;
@@ -86,17 +296,35 @@ namespace Tomulo {
                 static constexpr float RamPause = 2.2f;
                 static constexpr float RageSeconds = 14.0f;
                 static constexpr float GiveUpDistance = 45.0f;
+                // The boss: a player within LairReach of its room (and on its level) wakes the lair, it lies dead this long,
+                // and its lair stays empty this long after it was killed.
+                static constexpr float LairReach = 30.0f;
+                static constexpr float BossCorpseSeconds = 300.0f;
+                static constexpr float LairRespawnSeconds = 1800.0f;
 
                 explicit Flock(const Tomulo::Terrain::Field& terrain);
                 // Moves them, drops the far ones and adds new ones near the players. The cows that reached a player are added to rams.
                 void update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
                 const std::vector<Chicken>& all() const;
                 Chicken* find(uint32_t id);
-                // A hit of this much health taken by this player (standing at from); true if it killed the animal.
-                bool hit(Chicken& chicken, float damage, const Target& by);
-                // Removes a dead animal and says what it dropped.
-                Loot loot(Chicken& chicken);
+                // A hit of this much health taken by this player (standing at from; an arrow or not); true if it killed the animal.
+                bool hit(Chicken& chicken, float damage, const Target& by, bool arrow = false);
+                // Removes a dead animal and says what it dropped. A dead boss stays: each player takes a share of it once.
+                Loot loot(Chicken& chicken, uint32_t looter);
+                // The news since the last call.
+                std::vector<Shout> takeShouts();
+                // Day or night (Fishing::nightAt): which animals of the hotspots come, and whether the wolves hunt.
+                void setNight(bool isNight);
+                // Takes a living horse or unicorn out of the flock for a rider (false if there is none by that id, or it is
+                // dead), and puts one back at a place, facing yaw, when the rider gets off.
+                bool takeMount(uint32_t id, Chicken& taken);
+                void releaseMount(Chicken animal, const glm::vec3& at, float yaw);
             private:
+                bool night = false;
+                // Puts one animal of a species down at x, z (a spot spawnNear found), true if it fits there.
+                bool placeAnimal(uint8_t species, float x, float z, float fromY);
+                // How many of a species may be near a player there now (by its habitat and the time of day).
+                size_t wantedNear(uint8_t species, const glm::vec3& at) const;
                 const Tomulo::Terrain::Field& terrain;
                 std::vector<Chicken> chickens;
                 std::mt19937 random{std::random_device{}()};
@@ -110,14 +338,80 @@ namespace Tomulo {
                 // shallow water: on the ground, or floating at the top of shallow water).
                 bool swimmable(float x, float z, float& height) const;
                 bool frogSpot(float x, float z, float fromY, float& height) const;
+                // Where a crocodile can be: dry ground, the bottom of shallow water, or swimming (its back at the surface).
+                bool crocodileSpot(float x, float z, float fromY, float& height) const;
+                // Where a sea animal can swim (deep enough water for its kind; height: where its position goes), and
+                // whether there is room for it all round (a whale needs a lot).
+                bool seaSpot(uint8_t species, float x, float z, float& height) const;
+                bool seaRoom(uint8_t species, float x, float z) const;
+                // Birds (chickens.cpp). What a bird flies over at x, z: the ground (searched for down from fromY), or the
+                // water over it.
+                float birdFloor(float x, float z, float fromY) const;
+                // Where a flock can come down near a point: open, dry, gentle ground with no tree, and no player near (false
+                // if none was found).
+                bool birdLanding(const BirdKind& kind, const glm::vec2& near, float spread, float fromY, const std::vector<Target>& players, glm::vec3& spot);
+                // A point kept inside the world, margin meters from its edge.
+                glm::vec2 insideWorld(const glm::vec2& point, float margin) const;
+                // Moves a bird one step: flying, or (false) it is on the ground and walks as the others do.
+                bool stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players);
+                // The bird's whole flock (the living ones with its band) does something together: takes off away from a
+                // point (scared) or anywhere (rested); wheels round a new circle; comes down near a spot.
+                void birdsTakeOff(const Chicken& bird, bool scared, const glm::vec2& from);
+                void birdsWheel(const Chicken& bird, const glm::vec2& middle);
+                void birdsLand(const Chicken& bird, const glm::vec3& spot);
+                // A flock of birds of a species comes flying near a player (spawnNear).
+                bool spawnBirds(const glm::vec3& player, uint8_t species);
+                // A dead bird in the air falls to the ground (or onto the water).
+                void fallDead(Chicken& bird, float deltaTime);
+                // How an animal that fights goes about it (nullptr for one that runs): how close a player must come for it to
+                // go for them unprovoked (0: only whoever hits it; a wolf only at night), how far it chases, how fast, how close
+                // it strikes and stops, the pause between strikes and the moment it backs off, and the blow (Ram).
+                struct Fighting {
+                    float sense;
+                    float giveUp;
+                    float charge;
+                    float reach;
+                    float close;
+                    float pause;
+                    float backOff;
+                    float damage;
+                    float throwSpeed;
+                    float lift;
+                };
+                static const Fighting* fightingOf(uint8_t species);
                 // Where the animal can be at x, z, by its kind.
                 bool canBe(const Chicken& chicken, float x, float z, float& height) const;
+                // Lava burns an animal standing in it (Terrain::LavaBurnPerSecond of its full health a second, as it burns a
+                // player) and it runs for the nearest ground that is not lava. True if it is in lava (it did that this step,
+                // or burned to death).
+                bool burnInLava(Chicken& chicken, float deltaTime);
                 // Moves along a direction (unit, x z), turning aside up to 90 degrees if something is in the way; false if stuck.
                 bool move(Chicken& chicken, glm::vec2 direction, float distance);
                 // The players the animals walk around (set by update).
                 const std::vector<Target>* solidPlayers = nullptr;
                 bool blockedByPlayer(const Chicken& chicken, const glm::vec2& to) const;
                 void step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
+
+                // The boss (boss.cpp). Seconds on the flock's clock, when each lair (Lair::key) may have its boss again, and
+                // the news to tell.
+                double clock = 0.0;
+                float lairClock = 0.0f;
+                std::map<uint64_t, double> lairEmptyUntil;
+                std::vector<Shout> shouts;
+                // Puts a sleeping boss in the lairs players have come near.
+                void visitLairs(const std::vector<Target>& players);
+                void stepBoss(Chicken& boss, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
+                // Where the boss can stand in its room (clear of the walls and the pillars), and the floor there.
+                bool bossFits(const Chicken& boss, const glm::vec2& at) const;
+                float bossFloor(const Chicken& boss, const glm::vec2& at) const;
+                // Moves the boss along a direction (unit), sliding along a wall; false if it got nowhere.
+                bool bossMove(Chicken& boss, const glm::vec2& direction, float distance);
+                // Starts one of its moves (Net::BossState).
+                void bossBegin(Chicken& boss, uint8_t move);
+                // Strikes the players in reach with damage, once each during this move: within range meters of the boss and
+                // within halfAngle degrees of where it faces (or of its back), on the ground only for a quake.
+                void bossStrike(Chicken& boss, const std::vector<Target>& players, std::vector<Ram>& rams, float range, float halfAngle, bool behind,
+                                float damage, float throwSpeed, float lift, bool groundedOnly);
         };
     }
 }

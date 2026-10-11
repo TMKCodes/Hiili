@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <vector>
+#include <deque>
 #include <iostream>
 #include <cstring>
 
@@ -11,12 +12,11 @@
 #include "window.hpp"
 #include "device.hpp"
 #include "swapchain.hpp"
-#include "views.hpp"
 #include "renderpass.hpp"
+#include "image.hpp"
 #include "depthresources.hpp"
 #include "descriptors.hpp"
 #include "pipeline.hpp"
-#include "framebuffers.hpp"
 #include "commandpool.hpp"
 #include "assets.hpp"
 #include "camera.hpp"
@@ -27,6 +27,7 @@
 #include "commandbuffer.hpp"
 #include "synobjects.hpp"
 #include "shadows.hpp"
+#include "buffer.hpp"
 
 
 namespace Tomulo {
@@ -49,17 +50,76 @@ namespace Tomulo {
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();
+            // Graphics options: vsync caps the frame rate to the display's refresh rate. Changing it
+            // rebuilds the swap chain (same work as a resize), so it is a deliberate choice, not a per-frame one.
+            bool getVsync() const;
+            void setVsync(bool enabled);
+            // Shadows off skips the shadow depth pass entirely (see CommandBuffers::record) and tells the
+            // shader to treat everything as lit (shaders/shader.frag, ubo.pointCount.y).
+            bool getShadowsEnabled() const;
+            void setShadowsEnabled(bool enabled);
+            // The shadow map's resolution in texels: higher looks crisper but costs more to render and sample.
+            uint32_t getShadowSize() const;
+            void setShadowSize(uint32_t size);
+            // How far around the camera shadows reach, in meters: shrinking it also shrinks how many objects
+            // the shadow pass has to test and draw each frame (Shadows::record's clip-space culling).
+            float getShadowDistance() const;
+            void setShadowDistance(float meters);
+            // Render scale: the fraction of the window's pixels the 3D scene actually renders at (1.0 =
+            // native); CommandBuffers::record then blits it up to the window's real size. The biggest lever
+            // against a weak GPU's fill-rate limit, since it's the one setting that shrinks every pixel cost
+            // at once rather than cutting what's drawn.
+            float getRenderScale() const;
+            void setRenderScale(float scale);
+            // Fullscreen (on the primary monitor) or windowed, and the window's current size. Both go
+            // through the window, which triggers the same framebufferResized path a drag-resize would, so
+            // the swap chain (and the scaled scene target on it) pick up the new size on their own.
+            bool getFullscreen() const;
+            void getResolution(int& width, int& height) const;
+            // 0x0 picks the monitor's current desktop resolution (fullscreen) or keeps the window's last
+            // windowed size (windowed); also used to change the resolution while already in that mode.
+            void setDisplayMode(bool fullscreen, int width, int height);
+            // The primary monitor's actual video modes (see Window::getSupportedResolutions): the options
+            // menu's resolution presets, so picking one actually changes the picture in fullscreen.
+            std::vector<std::pair<int, int>> getSupportedResolutions() const;
+            // Video recording (Client/videorecorder.hpp). While capturing, a frame asked for with requestCapture is copied
+            // from the scene image (the picture as drawn, at the render scale's size) into memory the CPU can read, and
+            // handed out by takeCapturedFrame when the GPU has finished it: a frame or two later, so the game never waits
+            // for the copy. Turning capturing off waits for the copies still on their way and hands them out too.
+            // False when the picture's format can't be recorded (it isn't 8-bit RGBA or BGRA).
+            bool setCapturing(bool on);
+            bool isCapturing() const;
+            // Copy this frame's picture, to last repeat frames of the video. Asked again before a frame was drawn (the swap
+            // chain was being rebuilt), the counts add up.
+            void requestCapture(uint32_t repeat);
+            // The oldest finished copy: pixels gets it (four bytes a pixel, top row first, B G R A when bgra, else R G B A),
+            // and the buffer passed in is kept for a later copy. False when there is none.
+            bool takeCapturedFrame(std::vector<uint8_t>& pixels, uint32_t& width, uint32_t& height, uint32_t& repeat, bool& bgra);
+            // The size and byte order captured frames have now; false when the picture can't be recorded.
+            bool getCaptureFormat(uint32_t& width, uint32_t& height, bool& bgra) const;
+            // Whether captured frames have the HUD and the menus (GameObject::overlay) in them. They are on the screen either way.
+            void setCaptureOverlays(bool include);
         private:
             Tomulo::Window* window;
             Tomulo::DebugMessenger* debugger;
             Tomulo::Device* device;
             Tomulo::SwapChain* swapchain;
-            Tomulo::Views* imageViews;
             Tomulo::Renderpass* renderpass;
-            Tomulo::DepthResources* depthresources;
+            // renderpass that keeps the picture: the HUD over the world after a video frame was copied without it.
+            Tomulo::Renderpass* overlayRenderpass;
             Tomulo::Descriptors* descriptors;
             Tomulo::Pipeline* pipeline;
-            Tomulo::Framebuffers* framebuffers;
+            // The scene renders into these (sized by renderScale), one set per frame in flight so a frame's
+            // blit-read of it (see CommandBuffers::record) can never race the next frame's write to the same
+            // image: the existing per-frame fence wait at the top of drawFrame already keeps that safe, the
+            // same way it already does for commandBuffers/uniformbuffers.
+            std::vector<Tomulo::Image*> sceneColor;
+            std::vector<Tomulo::DepthResources*> sceneDepth;
+            std::vector<VkFramebuffer> sceneFramebuffers;
+            VkExtent2D sceneExtent{};
+            float renderScale = 1.0f;
+            void createSceneTargets();
+            void destroySceneTargets();
             Tomulo::CommandPool* commandpool;
             Tomulo::UniformBuffers* uniformbuffers;
             Tomulo::Shadows* shadows;
@@ -75,6 +135,35 @@ namespace Tomulo {
             VkFormat depthFormat;
             uint32_t currentFrame = 0;
             uint64_t submittedFrames = 0;
+            // Off by default: mailbox (uncapped, low latency) when the driver has it, matching the game's
+            // original behaviour before the options menu could change this.
+            bool vsyncEnabled = false;
+            bool shadowsEnabled = true;
+            bool captureOverlays = false;
+            // One readback buffer per frame in flight: pending while the GPU may still be copying into it.
+            struct CaptureSlot {
+                Tomulo::Buffer* buffer = nullptr;
+                void* mapped = nullptr;
+                VkDeviceSize size = 0;
+                bool pending = false;
+                uint32_t repeat = 0;
+                VkExtent2D extent{};
+            };
+            struct CapturedFrame {
+                std::vector<uint8_t> pixels;
+                uint32_t width = 0;
+                uint32_t height = 0;
+                uint32_t repeat = 0;
+            };
+            bool capturing = false;
+            uint32_t captureRequest = 0;
+            std::vector<CaptureSlot> captureSlots;
+            std::deque<CapturedFrame> capturedFrames;
+            std::vector<std::vector<uint8_t>> captureSpares;
+            // Copies the slot's finished frame out (its fence has been waited for) into capturedFrames.
+            void collectCapture(uint32_t slot);
+            void destroyCaptureSlot(CaptureSlot& slot);
+            bool captureFormat(bool& bgra) const;
 
             void createSurface();
             void createValidation();

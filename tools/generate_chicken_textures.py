@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the textures of the chicken and the cow (CC0).
+"""Generate the textures of the chicken, the cow, the duck, the frog, the crow and the eagle (CC0).
 
 textures/chicken_feather.png  64x64 white feathers (body, head, tail).
 textures/chicken_comb.png     64x64 red (comb).
@@ -14,6 +14,11 @@ textures/duck_head.png       64x64 glossy green (its head).
 textures/duck_wing.png       64x64 grey feathers (wings).
 textures/frog_skin.png       64x64 mottled green (a frog's back and legs).
 textures/frog_belly.png      64x64 pale yellow green (its belly and throat).
+textures/crow_feather.png    64x64 glossy blue black feathers (a crow).
+textures/crow_beak.png       64x64 dark grey (its beak and legs).
+textures/eagle_feather.png   64x64 dark brown feathers (an eagle's body and wings).
+textures/eagle_white.png     64x64 white feathers (its head and tail).
+textures/eagle_beak.png      64x64 yellow (its beak and feet).
 Pure Python, no dependencies. Run: python3 tools/generate_chicken_textures.py
 """
 import math
@@ -114,6 +119,11 @@ def main():
     write_png(os.path.join(out, "duck_wing.png"), tinted_feathers((150, 152, 158), 23))
     write_png(os.path.join(out, "frog_skin.png"), mottled((78, 140, 58), (40, 80, 34), 24))
     write_png(os.path.join(out, "frog_belly.png"), flat(64, (204, 214, 140), 0.06, 25))
+    write_png(os.path.join(out, "crow_feather.png"), tinted_feathers((38, 38, 48), 26))
+    write_png(os.path.join(out, "crow_beak.png"), flat(64, (52, 50, 52), 0.08, 27))
+    write_png(os.path.join(out, "eagle_feather.png"), tinted_feathers((92, 62, 38), 28, 0.08))
+    write_png(os.path.join(out, "eagle_white.png"), tinted_feathers((242, 240, 232), 29))
+    write_png(os.path.join(out, "eagle_beak.png"), flat(64, (228, 178, 42), 0.06, 30))
 
 
 if __name__ == "__main__":
