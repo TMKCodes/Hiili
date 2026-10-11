@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 82;
+        constexpr uint16_t ProtocolVersion = 83;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -560,6 +560,9 @@ namespace Tomulo {
         constexpr float OctopusGripDamage = 0.12f;
         // The first boss (Game/boss.cpp): far more health than any animal.
         constexpr float KrikkenHealth = 40.0f;
+        // The chimera (it lives in the dark, under the ground): tougher than a wolf, and its bite is worse.
+        constexpr float ChimeraHealth = 3.0f;
+        constexpr float ChimeraBiteDamage = 0.2f;
         namespace Species {
             constexpr uint8_t Chicken = 0;
             constexpr uint8_t Cow = 1;
@@ -596,7 +599,10 @@ namespace Tomulo {
             // An eagle is the big bird: alone or in twos it soars high in wide slow circles, hardly beating its wings, and
             // comes down seldom (and is warier of people than a crow).
             constexpr uint8_t Eagle = 16;
-            constexpr uint8_t Count = 17;
+            // The first chimera: a lion's body, a goat's head on its back, a snake for a tail and small wings. It lives where there
+            // is no light (under a roof, in caves and dungeons), at any hour, hunts players and also other animals.
+            constexpr uint8_t Chimera = 17;
+            constexpr uint8_t Count = 18;
         }
         inline float maxHealth(uint8_t species) {
             switch (species) {
@@ -616,6 +622,7 @@ namespace Tomulo {
                 case Species::Octopus: return OctopusHealth;
                 case Species::Crow: return CrowHealth;
                 case Species::Eagle: return EagleHealth;
+                case Species::Chimera: return ChimeraHealth;
                 default: return ChickenHealth;
             }
         }

@@ -4,6 +4,11 @@
 
 Network protocol 81: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, birds fly, and a character's look carries its body).
 
+### Caves and monsters
+- Caves: winding tunnels and large caverns under the ground, cut in stone only (so they do not cave in), with a few mouths that open to the surface. `/regen [radius]` (admin) puts the ground around you back to generated terrain.
+- The first chimera (network protocol 83): a lion's body, a goat's head on its back, a snake's tail and small wings. It spawns wherever there is no light (under a roof, in caves and dungeons), at any hour, and hunts players.
+- Monsters and aggressive animals also attack other animals: a chimera goes for anything that walks, a wolf (at night) for chickens, sheep, pigs, ducks and frogs, a crocodile for small animals and cows, a shark for dolphins. The prey runs.
+
 ### Characters
 - Female characters. The character screens (after the first login, and CHARACTER in the menu) have a new first row, BODY: MALE or FEMALE. A female body has its own face (lashes, arched brows, fuller lips), a narrower waist with a bust, slimmer forearms and smaller shoes; the shoulders are as wide, so armour, tools and the bow sit the same. RANDOM picks either.
 - Two new hair styles for everyone: PONYTAIL and BUN.

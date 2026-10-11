@@ -349,6 +349,34 @@ namespace Tomulo {
             {{0.00f, 0.11f, -0.077f}, {0.055f, 0.22f, 0.055f}, EagleBeak, false, 1},
             {{0.00f, 0.11f, 0.077f}, {0.055f, 0.22f, 0.055f}, EagleBeak, false, -1}
         };
+        // A chimera: a lion's body and mane, a goat's head with horns up on its back, a snake for a tail and a pair of small wings.
+        const char* ChimeraFur = "textures/horse_coat_2.png";
+        const char* ChimeraMane = "textures/boss_mane.png";
+        const char* ChimeraHorn = "textures/cow_horn.png";
+        const char* ChimeraEye = "textures/boss_eye.png";
+        const char* ChimeraSnake = "textures/frog_skin.png";
+        const char* ChimeraWing = "textures/boss_wing.png";
+        const Part ChimeraParts[] = {
+            {{0.00f, 0.80f, 0.00f}, {1.10f, 0.50f, 0.46f}, ChimeraFur, false, 0},
+            {{0.40f, 0.86f, 0.00f}, {0.40f, 0.62f, 0.54f}, ChimeraMane, false, 0},
+            {{0.72f, 0.92f, 0.00f}, {0.34f, 0.32f, 0.32f}, ChimeraFur, true, 0},
+            {{0.92f, 0.86f, 0.00f}, {0.16f, 0.14f, 0.18f}, ChimeraFur, true, 0},
+            {{0.88f, 0.98f, 0.09f}, {0.04f, 0.04f, 0.05f}, ChimeraEye, true, 0},
+            {{0.88f, 0.98f, -0.09f}, {0.04f, 0.04f, 0.05f}, ChimeraEye, true, 0},
+            {{0.10f, 1.22f, 0.00f}, {0.26f, 0.30f, 0.22f}, ChimeraHorn, false, 0},
+            {{0.20f, 1.38f, 0.00f}, {0.20f, 0.18f, 0.18f}, ChimeraHorn, false, 0},
+            {{0.16f, 1.52f, 0.10f}, {0.05f, 0.22f, 0.05f}, ChimeraHorn, false, 0},
+            {{0.16f, 1.52f, -0.10f}, {0.05f, 0.22f, 0.05f}, ChimeraHorn, false, 0},
+            {{-0.20f, 1.12f, 0.36f}, {0.40f, 0.04f, 0.34f}, ChimeraWing, false, 0},
+            {{-0.20f, 1.12f, -0.36f}, {0.40f, 0.04f, 0.34f}, ChimeraWing, false, 0},
+            {{-0.66f, 0.84f, 0.00f}, {0.36f, 0.09f, 0.09f}, ChimeraSnake, false, 0},
+            {{-0.92f, 1.02f, 0.00f}, {0.30f, 0.08f, 0.08f}, ChimeraSnake, false, 0},
+            {{-1.10f, 1.16f, 0.00f}, {0.12f, 0.10f, 0.10f}, ChimeraEye, false, 0},
+            {{0.38f, 0.30f, 0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, 1},
+            {{0.38f, 0.30f, -0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, -1},
+            {{-0.38f, 0.30f, 0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, -1},
+            {{-0.38f, 0.30f, -0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, 1}
+        };
         const SpeciesLook Looks[] = {
             {ChickenParts, sizeof(ChickenParts) / sizeof(ChickenParts[0]), 0.30f, 0.14f, 0.20f, 0.07f, 0.07f, 0.28f, 0.6f, 0.3f, 0.4f},
             {CowParts, sizeof(CowParts) / sizeof(CowParts[0]), 0.95f, 0.33f, 0.45f, 0.12f, 0.20f, 0.8f, 0.5f, 0.95f, 0.85f},
@@ -367,7 +395,8 @@ namespace Tomulo {
             {WhaleParts, sizeof(WhaleParts) / sizeof(WhaleParts[0]), 0.80f, 0.80f, 0.0f, 0.0f, 0.4f, 3.0f, 0.8f, 0.8f, 1.6f},
             {OctopusParts, sizeof(OctopusParts) / sizeof(OctopusParts[0]), 0.30f, 0.25f, 0.0f, 0.0f, 0.12f, 0.4f, 0.15f, 0.4f, 0.55f},
             {CrowParts, sizeof(CrowParts) / sizeof(CrowParts[0]), 0.17f, 0.07f, 0.08f, 0.05f, 0.05f, 0.25f, 0.3f, 0.18f, 0.25f},
-            {EagleParts, sizeof(EagleParts) / sizeof(EagleParts[0]), 0.374f, 0.155f, 0.12f, 0.08f, 0.1f, 0.45f, 0.3f, 0.4f, 0.45f}
+            {EagleParts, sizeof(EagleParts) / sizeof(EagleParts[0]), 0.374f, 0.155f, 0.12f, 0.08f, 0.1f, 0.45f, 0.3f, 0.4f, 0.45f},
+            {ChimeraParts, sizeof(ChimeraParts) / sizeof(ChimeraParts[0]), 0.80f, 0.23f, 0.30f, 0.10f, 0.30f, 1.2f, 0.6f, 0.9f, 0.7f}
         };
         const SpeciesLook& lookOf(uint8_t species) {
             return Looks[species < Net::Species::Count ? species : 0];
@@ -400,6 +429,7 @@ namespace Tomulo {
                 case Net::Species::Whale: return 2.0f;
                 case Net::Species::Octopus: return 0.4f;
                 case Net::Species::Wolf: return 0.2f;
+                case Net::Species::Chimera: return 0.5f;
                 default: return 0.0f;
             }
         }
@@ -785,7 +815,7 @@ namespace Tomulo {
         float bestDistance = range;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
-            const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Krikkenkakkelkookel
+            const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Chimera || view.species == Net::Species::Krikkenkakkelkookel
                                 || view.species == Net::Species::Crocodile || view.species == Net::Species::Shark || view.species == Net::Species::Whale
                                 || view.species == Net::Species::Octopus;
             const float distance = glm::distance(view.position, position) - Tomulo::Chickens::bodyRadius(view.species);

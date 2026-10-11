@@ -4473,7 +4473,7 @@ namespace {
                     shown.state = chicken.dead ? Net::BossState::Dead : chicken.move;
                 } else {
                     shown.state = chicken.dead ? Net::ChickenState::Dead : Tomulo::Chickens::flying(chicken) ? Net::ChickenState::Flying
-                                  : (chicken.panic > 0.0f || chicken.rage > 0.0f) ? Net::ChickenState::Running : Net::ChickenState::Walking;
+                                  : (chicken.panic > 0.0f || chicken.rage > 0.0f || chicken.animalTarget != 0) ? Net::ChickenState::Running : Net::ChickenState::Walking;
                 }
                 shown.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(chicken.health / Net::maxHealth(chicken.species) * 255.0f)), 0, 255));
                 message.chickens.push_back(shown);
