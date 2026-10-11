@@ -928,12 +928,13 @@ namespace Tomulo {
                         break;
                     }
                     case Sfx::DigRock: {
-                        // A pick on stone: a clear clink, the body of the rock under it, chips falling.
-                        add(stone(0.3f, 0.42f, range(1150.0f, 1350.0f), 5500.0f, 0.4f));
-                        Layer& g = add(grit(0.16f, 0.5f, 1000.0f, 4500.0f, 340.0f));
-                        g.delay = 0.015f;
-                        g.decay = 12.0f;
-                        add(thud(0.2f, 0.4f, range(140.0f, 165.0f), 900.0f, 0.2f));
+                        // A pick on stone: a short dull tick (heard a few times a second, so no ring), the body of the
+                        // rock under it, chips falling.
+                        add(knock(0.12f, 0.2f, range(620.0f, 760.0f), {1.0f, 1.59f, 2.37f}, {70.0f, 90.0f, 120.0f}, {0.5f, 0.3f, 0.15f}, 3000.0f, 0.25f));
+                        Layer& g = add(grit(0.13f, 0.45f, 800.0f, range(3400.0f, 4000.0f), 320.0f));
+                        g.delay = 0.01f;
+                        g.decay = 16.0f;
+                        add(thud(0.18f, 0.5f, range(120.0f, 140.0f), 800.0f, 0.15f));
                         break;
                     }
                     case Sfx::DigWater: {
