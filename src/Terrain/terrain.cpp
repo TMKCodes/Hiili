@@ -482,8 +482,9 @@ namespace Tomulo {
                 }
                 // Loose ground (soil, clay, sand, gravel) under a roof would slump and cave in as soon as a chunk is edited,
                 // so tunnels and caverns are cut in stone only; they open through the soil only at a mouth.
-                const bool stone = material == Rock || material == Coal || material == IronOre || material == CopperOre || material == GoldOre;
-                if (!stone && depth >= CaveRoofMm) {
+                // Pockets of lava and gravel inside the rock go with it, or they would hang in the air.
+                const bool inRock = yMm < column.rock - 1000;
+                if (!inRock && depth >= CaveRoofMm) {
                     return false;
                 }
                 if (depth < CaveRoofMm) {
@@ -1454,7 +1455,7 @@ namespace Tomulo {
                 lastTileZ = tileZ;
             }
             const Column& column = lastTile->columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
-            const Voxel ground = groundVoxel(column, x, y, z);
+            Voxel ground = groundVoxel(column, x, y, z);
             if (!lastTile->shapes.empty()) {
                 const int32_t xMm = OriginXMm + VoxelMm * x + VoxelMm / 2;
                 const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
@@ -1468,7 +1469,7 @@ namespace Tomulo {
                 }
                 // No lava around a dungeon: a pocket would cut into its floors and walls. (4 m: wider than a pocket.)
                 if (ground.material == Lava && yMm >= lastTile->shapeMinY - 4000 && yMm < lastTile->shapeMaxY + 4000) {
-                    return Voxel{ground.fill, Rock};
+                    ground.material = Rock;
                 }
             }
             if (ground.fill > 0 && caveAt(column, ground.material, x, y, z, seed)) {
