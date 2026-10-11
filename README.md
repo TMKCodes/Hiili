@@ -151,9 +151,9 @@ Esc, STOP RECORDING ends it; quitting the game ends it too, and the file is fini
 window title shows `REC` and the time while it records. The recording pauses while the menu is open, so the menu is
 never in the video.
 
-The HUD is left out of the video by default (Options, Display, HUD IN VIDEO puts it in); it stays on your screen
-either way. Without it the video has no hotbar, messages or windows (the inventory, crafting, the chat line...), but
-your hands and tools are in it.
+The HUD is in the video, as on your screen. Options, Display, HUD IN VIDEO OFF leaves it out of the video (it stays on
+your screen either way): then the video has no hotbar, messages or windows (the inventory, crafting, the chat
+line...), but your hands and tools are in it.
 
 Recording needs [ffmpeg](https://ffmpeg.org/) (Windows: `winget install Gyan.FFmpeg`), found next to the game
 (`ffmpeg.exe` or `ffmpeg/bin/ffmpeg.exe`) or on the PATH. It encodes on the graphics card when it can (NVIDIA NVENC,

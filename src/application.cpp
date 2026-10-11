@@ -7157,7 +7157,9 @@ namespace Tomulo {
             else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
             else if (key == "fov") baseFov = static_cast<float>(value);
             else if (key == "showFps") showFps = value != 0.0;
-            else if (key == "hudInVideo") hudInVideo = value != 0.0;
+            // Not "hudInVideo": that was saved as 0 (the old default) by every click on the options page, which would keep
+            // the HUD out of the video for anyone who never chose so.
+            else if (key == "videoHud") hudInVideo = value != 0.0;
             else if (key == "vsync") renderer->setVsync(value != 0.0);
             else if (key == "fullscreen") fullscreen = value != 0.0;
             else if (key == "resWidth") resWidth = static_cast<int>(value);
@@ -7181,7 +7183,7 @@ namespace Tomulo {
              << "shadowDistance " << renderer->getShadowDistance() << "\n"
              << "fov " << baseFov << "\n"
              << "showFps " << (showFps ? 1 : 0) << "\n"
-             << "hudInVideo " << (hudInVideo ? 1 : 0) << "\n"
+             << "videoHud " << (hudInVideo ? 1 : 0) << "\n"
              << "vsync " << (renderer->getVsync() ? 1 : 0) << "\n"
              << "fullscreen " << (renderer->getFullscreen() ? 1 : 0) << "\n"
              << "resWidth " << resWidth << "\n"

@@ -47,7 +47,7 @@ Network protocol 81: clients and servers of 0.26.0 do not talk to this one (the 
 - Esc, SOUND: sound on or off (M still toggles it), the volume, and the music and the nature sounds each on or off. Kept in terraforge-options.txt.
 
 ### Video
-- Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video, and the HUD is left out unless Options, Display, HUD IN VIDEO is on. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).
+- Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video; the HUD is in it, unless Options, Display, HUD IN VIDEO is turned off. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).
 
 ### Food
 - Health no longer comes back by itself: eat to heal. Leaving the server and joining again does not heal you either.

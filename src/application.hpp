@@ -425,11 +425,12 @@ namespace Tomulo {
             void loadOptions();
             void saveOptions();
             // Video recording (the menu's RECORD VIDEO, Client/videorecorder.hpp), into recordings/ in the working directory.
-            // It pauses while the menu is open, so the menu never shows in the video. With hudInVideo off (the display
-            // options' HUD IN VIDEO) the video has no HUD (nor the inventory and other windows) while the screen still does.
+            // It pauses while the menu is open, so the menu never shows in the video. The HUD is in the video, unless the
+            // display options' HUD IN VIDEO is off: then the video has no HUD (nor the inventory and other windows) while the
+            // screen still does.
             // applicationrecording.cpp.
             Tomulo::VideoRecorder videoRecorder;
-            bool hudInVideo = false;
+            bool hudInVideo = true;
             // Seconds recorded (pauses don't count), and how many of the video's frames have been asked of the renderer.
             double recordSeconds = 0.0;
             uint64_t recordFramesAsked = 0;
