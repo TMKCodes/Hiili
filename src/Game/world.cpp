@@ -545,7 +545,7 @@ namespace Tomulo {
             }
             // Tree trunks are boxes too (the same trees on the server and every client).
             for (const Tomulo::Terrain::Trees::Tree& tree : Tomulo::Terrain::Trees::around(*terrain, start.x, start.z, 3.5f)) {
-                float half = Tomulo::Terrain::Trees::TrunkWidth * 0.5f * std::max(tree.scale, 0.5f);
+                float half = Tomulo::Terrain::Trees::trunkWidth(tree.kind) * 0.5f * std::max(tree.scale, 0.5f);
                 float height = static_cast<float>(tree.trunkMm) * 0.001f;
                 world.boxes.push_back({glm::vec3(static_cast<float>(tree.xMm) * 0.001f, static_cast<float>(tree.baseMm) * 0.001f + height * 0.5f, static_cast<float>(tree.zMm) * 0.001f),
                                        glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});

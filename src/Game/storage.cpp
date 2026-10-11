@@ -12,7 +12,7 @@ namespace Tomulo {
                     return false;
                 }
                 return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isMaterialItem(kind) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind)
-                    || Tomulo::Terrain::isWoodPiece(kind);
+                    || Tomulo::Terrain::isWoodPiece(kind) || Tomulo::Terrain::isWoodItem(kind);
             }
             // The counter of a kind that is not a material (a material is kept in units).
             uint32_t* counter(Inventory& inventory, Tomulo::Terrain::ItemKind kind) {
@@ -37,8 +37,8 @@ namespace Tomulo {
                 if (Tomulo::Terrain::isLoot(kind)) {
                     return &inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))];
                 }
-                if (kind >= Tomulo::Terrain::MaterialItemEnd && kind < Tomulo::Terrain::MaterialItemEnd + Tomulo::Terrain::WoodKinds) {
-                    return &inventory.woods[static_cast<size_t>(kind - Tomulo::Terrain::MaterialItemEnd)];
+                if (Tomulo::Terrain::isWoodItem(kind)) {
+                    return &inventory.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(kind))];
                 }
                 return nullptr;
             }

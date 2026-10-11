@@ -32,7 +32,7 @@ namespace Tomulo {
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
     //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32, push x f32, push z f32,
     //                                                flags u8, armour u16 (Combat::packWorn), shield u8 (Combat::packShield), mount u8 (World::packMount:
-    //                                                the animal ridden and its coat, 0 on foot))
+    //                                                the animal ridden and its coat, 0 on foot), boatWood u8 (the wood of the boat rowed))
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, rotation vec3
@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 81;
+        constexpr uint16_t ProtocolVersion = 82;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -281,10 +281,8 @@ namespace Tomulo {
             static constexpr uint8_t Seated = 1 << 1;
             static constexpr uint8_t Lying = 1 << 2;
             // Rowing a boat (Seated too): the client draws the boat under the body and predicts with World::rowBoat. The
-            // boat's wood (Terrain's kinds of wood) is in the bits from BoatWoodShift.
+            // boat's wood is boatWood (bits 4 to 6 held it when there were no more than 8 kinds of wood; they are unused).
             static constexpr uint8_t Boat = 1 << 3;
-            static constexpr int BoatWoodShift = 4;
-            static constexpr uint8_t BoatWoodMask = 0x70;
             // A passenger in someone's boat (Seated too; the rower's snapshot carries the boat).
             static constexpr uint8_t Passenger = 1 << 7;
             uint32_t id = 0;
@@ -304,6 +302,8 @@ namespace Tomulo {
             uint8_t shield = 0;
             // Players: the horse or unicorn ridden and its coat (World::packMount), 0 on foot.
             uint8_t mount = 0;
+            // Players rowing (Boat): the boat's kind of wood (Terrain::woodName).
+            uint8_t boatWood = 0;
         };
         struct SnapshotMessage {
             uint32_t tick = 0;

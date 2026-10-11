@@ -12,8 +12,19 @@ namespace Tomulo {
         // them is sent or saved. Clients draw them (Client/terrainview.cpp), the shared player movement
         // collides with their trunks (Game/world.cpp).
         namespace Trees {
-            // The number of a kind is also the number of the wood it gives (Terrain::woodName).
-            enum Kind : uint8_t { Oak = 0, Pine = 1, Birch = 2, Maple = 3, Cherry = 4, Willow = 5 };
+            // The number of a kind is also the number of the wood it gives (Terrain::woodName). The rare kinds of Old School
+            // RuneScape's higher Woodcutting levels came after the first six: mahogany in the warm lowlands, yew and magic
+            // trees here and there in any wood, and the giant redwoods in the cold pine forests.
+            enum Kind : uint8_t { Oak = 0, Pine = 1, Birch = 2, Maple = 3, Cherry = 4, Willow = 5, Mahogany = 6, Yew = 7, Magic = 8, Redwood = 9 };
+            constexpr int KindCount = 10;
+            static_assert(KindCount == WoodKinds, "every kind of tree gives its own wood");
+            // The Woodcutting level (Game/skills.hpp) it takes to chop a kind, as in Old School RuneScape: pine and birch at 1
+            // (its plain trees), oak 15, willow 30, cherry 35 (where teak is), maple 45, mahogany 50, yew 60, magic 75 and
+            // redwood 90.
+            int levelNeeded(uint8_t kind);
+            // Woodcutting xp for each piece of its wood: the old school ratios between the logs (a plain log 25 xp, a
+            // redwood log 380), scaled to the pieces of wood a tree here gives (2 a piece for pine and birch).
+            float xpPerPiece(uint8_t kind);
             struct Tree {
                 // World position of the trunk, in millimeters (x and z), and where it starts (a little
                 // below the ground) and how tall the bare trunk is.
@@ -28,8 +39,11 @@ namespace Tomulo {
                 float scale = 1.0f;
             };
             constexpr float TrunkWidth = 0.55f;
-            // Axe hits that fell a tree, and the wood it gives in all (about 2 pieces per meter of trunk, at
-            // least 6), shared out over the hits.
+            // The trunk a player bumps into and aims the axe at: TrunkWidth, and a redwood's is nearly twice as wide.
+            constexpr float RedwoodTrunkWidth = 1.0f;
+            inline float trunkWidth(uint8_t kind) { return kind == Redwood ? RedwoodTrunkWidth : TrunkWidth; }
+            // Axe hits that fell a grown tree of the common kinds, and the wood it gives in all (about 2 pieces per meter of
+            // trunk, at least 6), shared out over the hits. The rare kinds stand longer (hitsFor): up to three times as many.
             constexpr int ChopHits = 4;
             // When a tree falls it is gone for good, and a new one grows 2 to 6.5 m from where it stood, in
             // a spot picked from the old tree's position: none for 45 seconds (the old one falls over and
@@ -44,7 +58,7 @@ namespace Tomulo {
             float scaleForAge(double ageSeconds);
             // The same as a stage number: 0 not yet, 1 sapling, 2 young, 3 adult, 4 grown.
             int stageOf(double ageSeconds);
-            // Axe hits it takes: all of ChopHits for a grown tree, fewer for small ones.
+            // Axe hits it takes: ChopHits for a grown tree of a common kind (more for the rare ones), fewer for small ones.
             int hitsFor(const Tree& tree);
             uint32_t woodFor(const Tree& tree);
             // The tree the ray hits first (its trunk, a box), if within maxDistance. direction must be normalized.

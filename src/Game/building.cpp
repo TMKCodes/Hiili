@@ -372,6 +372,7 @@ namespace Tomulo {
                 case Result::NoRecipe: return "those items make nothing: a recipe is a shape";
                 case Result::NeedsSupport: return "a torch needs a floor or a wall";
                 case Result::NeedTool: return "you don't have that tool";
+                case Result::NeedLevel: return "your skill level is too low for that";
             }
             return "unknown";
         }
@@ -1127,8 +1128,9 @@ namespace Tomulo {
         //   next-uid <n>
         //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
         //   inventory <soil> <clay> <stone> <oak wood> <player name, rest of the line>  (no wood before version 5)
-        //   wood <kind 1 to 5> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow)
-        //   built <piece 0 to 9> <wood 0 to 5> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
+        //   wood <kind 1 to 9> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow, mahogany,
+        //                                               yew, magic, redwood)
+        //   built <piece 0 to 19> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
         //   message <board uid> <id><TAB><writer><TAB><text>  (a written note pinned to a notice board)
@@ -1635,8 +1637,8 @@ namespace Tomulo {
                     const Tomulo::Terrain::ItemKind k = static_cast<Tomulo::Terrain::ItemKind>(kind);
                     if (known && Tomulo::Terrain::isMaterialItem(k)) {
                         one.units[Tomulo::Terrain::itemMaterial(k)] = count;
-                    } else if (known && k < Tomulo::Terrain::MaterialItemEnd + Tomulo::Terrain::WoodKinds) {
-                        one.woods[static_cast<size_t>(k - Tomulo::Terrain::MaterialItemEnd)] = count;
+                    } else if (known && Tomulo::Terrain::isWoodItem(k)) {
+                        one.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(k))] = count;
                     } else if (known && Tomulo::Terrain::isLoot(k)) {
                         one.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(k))] = count;
                     } else if (known && Tomulo::Terrain::isChisel(k)) {

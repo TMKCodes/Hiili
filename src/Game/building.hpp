@@ -151,7 +151,9 @@ namespace Tomulo {
             NothingToCook = 31,
             NotFood = 33,
             // Something of yours is already on the fire.
-            AlreadyCooking = 34
+            AlreadyCooking = 34,
+            // A skill level too low for it (a tree a higher Woodcutting level chops).
+            NeedLevel = 35
         };
         const char* resultText(Result result);
 

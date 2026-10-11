@@ -139,7 +139,7 @@ namespace Tomulo {
     }
     // The planks texture of a kind of wood (Terrain::woodItem(kind) as an item kind, or the number of the wood).
     static std::string woodTexture(Tomulo::Terrain::ItemKind kind) {
-        const int wood = kind >= Tomulo::Terrain::MaterialItemEnd ? kind - Tomulo::Terrain::MaterialItemEnd : kind;
+        const int wood = Tomulo::Terrain::isWoodItem(kind) ? Tomulo::Terrain::woodOfItem(kind) : kind;
         return std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
     }
     // Chips from an axe: the piece's own wood when it has one, otherwise the old plank picture.
@@ -4586,7 +4586,7 @@ namespace Tomulo {
                 cell.type = static_cast<uint8_t>(type);
                 cell.tool = tool == "-" ? std::string() : tool;
                 cell.material = static_cast<Tomulo::Terrain::ItemKind>(material);
-                if (type == 3 && (material < Tomulo::Terrain::MaterialItemEnd || material >= Tomulo::Terrain::MaterialItemEnd + Tomulo::Terrain::WoodKinds)) {
+                if (type == 3 && (material < 0 || !Tomulo::Terrain::isWoodItem(static_cast<Tomulo::Terrain::ItemKind>(material)))) {
                     // Saved before there were kinds of wood: it was oak.
                     cell.material = Tomulo::Terrain::woodItem(0);
                 }
@@ -4747,7 +4747,7 @@ namespace Tomulo {
                 : kind == Tomulo::Terrain::TableItem ? 6
                 : Tomulo::Terrain::isTool(kind) ? 5
                 : Tomulo::Terrain::isMaterialItem(kind) ? 2
-                : kind >= Tomulo::Terrain::lootItem(0) ? 4 : 3;
+                : Tomulo::Terrain::isWoodItem(kind) ? 3 : 4;
             const uint32_t limit = kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(kind) ? 1u : StackSize;
             const uint32_t wanted = carrying.items(kind);
             auto matches = [&](const BagCell& c) { return c.type == type && c.material == kind; };
@@ -4848,7 +4848,7 @@ namespace Tomulo {
             auto found = list.find(cell.material - Tomulo::Terrain::StatueItemBase);
             return found != list.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
         }
-        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(cell.material - Tomulo::Terrain::MaterialItemEnd)) + " WOOD" : std::string();
+        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(cell.material))) + " WOOD" : std::string();
     }
 
     std::string Application::hotbarName(size_t slot) const {
@@ -4940,7 +4940,7 @@ namespace Tomulo {
             : kind == Tomulo::Terrain::TableItem ? 6
             : Tomulo::Terrain::isTool(kind) ? 5
             : Tomulo::Terrain::isMaterialItem(kind) ? 2
-            : kind >= Tomulo::Terrain::lootItem(0) ? 4 : 3;
+            : Tomulo::Terrain::isWoodItem(kind) ? 3 : 4;
     }
 
     void Application::updateInventory() {
@@ -5571,7 +5571,7 @@ namespace Tomulo {
             return upperCase(Tomulo::Crafting::kindName(kind));
         }
         return Tomulo::Terrain::isMaterialItem(kind) ? upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(kind)))
-                                                     : upperCase(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialItemEnd)) + " WOOD";
+                                                     : upperCase(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(kind))) + " WOOD";
     }
 
     void Application::createTrade() {
@@ -8142,6 +8142,13 @@ namespace Tomulo {
             return;
         }
         if (parcelRefuses(glm::vec3(static_cast<float>(tree.xMm) * 0.001f, point.y, static_cast<float>(tree.zMm) * 0.001f))) {
+            return;
+        }
+        // Each kind of tree takes its Woodcutting level (the server checks it too).
+        const int levelNeeded = Tomulo::Terrain::Trees::levelNeeded(tree.kind);
+        if (skills.level(Tomulo::Skills::Woodcutting) < levelNeeded) {
+            showMessage("You need Woodcutting level " + std::to_string(levelNeeded) + " to chop a " + Tomulo::Terrain::woodName(tree.kind) + " tree");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return;
         }
         // Wood chips fly and the camera gives a little jolt.

@@ -23,8 +23,8 @@ namespace Tomulo {
             return (flags & Net::EntityState::Lying) != 0 ? 2 : (flags & Net::EntityState::Seated) != 0 ? 1 : 0;
         }
         // The wood of the boat being rowed, -1 for none.
-        int boatOf(uint8_t flags) {
-            return (flags & Net::EntityState::Boat) != 0 ? (flags & Net::EntityState::BoatWoodMask) >> Net::EntityState::BoatWoodShift : -1;
+        int boatOf(const Net::EntityState& state) {
+            return (state.flags & Net::EntityState::Boat) != 0 ? state.boatWood : -1;
         }
     }
     NetClient::NetClient() {
@@ -251,7 +251,7 @@ namespace Tomulo {
                         ownVerticalSpeed = state.verticalSpeed;
                         ownPush = glm::vec3(state.pushX, 0.0f, state.pushZ);
                         ownPoseState = poseOf(state.flags);
-                        ownBoatState = boatOf(state.flags);
+                        ownBoatState = boatOf(state);
                         ownPassengerState = (state.flags & Net::EntityState::Passenger) != 0;
                         ownMountState = state.mount;
                     }
@@ -261,7 +261,7 @@ namespace Tomulo {
                     }
                     it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
                     it->second.pose = poseOf(state.flags);
-                    it->second.boat = boatOf(state.flags);
+                    it->second.boat = boatOf(state);
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
                     it->second.mount = state.mount;
                     it->second.armour = state.armour;

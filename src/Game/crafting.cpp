@@ -19,7 +19,7 @@ namespace Tomulo {
             const Tomulo::Terrain::ItemKind Campfire = Tomulo::Terrain::lootItem(Tomulo::Terrain::CampfireLoot);
 
             bool isWood(Tomulo::Terrain::ItemKind kind) {
-                return kind >= Tomulo::Terrain::MaterialItemEnd && kind < Tomulo::Terrain::MaterialItemEnd + Tomulo::Terrain::WoodKinds;
+                return Tomulo::Terrain::isWoodItem(kind);
             }
             bool isLoot(Tomulo::Terrain::ItemKind kind) {
                 return Tomulo::Terrain::isLoot(kind);
@@ -44,7 +44,7 @@ namespace Tomulo {
                 } else if (isLoot(kind)) {
                     inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))] -= items;
                 } else if (isWood(kind)) {
-                    inventory.woods[static_cast<size_t>(kind - Tomulo::Terrain::MaterialItemEnd)] -= items;
+                    inventory.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(kind))] -= items;
                 } else if (Tomulo::Terrain::isMaterialItem(kind)) {
                     // A part used item counts as one, so the last of it goes too (as in a trade).
                     const uint8_t material = Tomulo::Terrain::itemMaterial(kind);
@@ -70,7 +70,7 @@ namespace Tomulo {
                 } else if (isLoot(stack.kind)) {
                     inventory.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(stack.kind))] += stack.items;
                 } else if (isWood(stack.kind)) {
-                    inventory.woods[static_cast<size_t>(stack.kind - Tomulo::Terrain::MaterialItemEnd)] += stack.items;
+                    inventory.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(stack.kind))] += stack.items;
                 } else if (Tomulo::Terrain::isMaterialItem(stack.kind)) {
                     const uint8_t material = Tomulo::Terrain::itemMaterial(stack.kind);
                     inventory.units[material] += stack.items * Tomulo::Terrain::itemUnits(material);
@@ -403,7 +403,7 @@ namespace Tomulo {
                     break;
                 }
             }
-            const int species = static_cast<int>(wood) - Tomulo::Terrain::MaterialItemEnd;
+            const int species = Tomulo::Terrain::woodOfItem(wood);
             Stack stack;
             if (species < 0 || species >= Tomulo::Terrain::WoodKinds || recipe.woodPiece >= Tomulo::Terrain::WoodPieceCount) {
                 return stack;
@@ -433,7 +433,7 @@ namespace Tomulo {
 
         bool validKind(Tomulo::Terrain::ItemKind kind) {
             return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isMaterialItem(kind) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind)
-                || kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isWoodPiece(kind);
+                || kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isWoodPiece(kind) || isWood(kind);
         }
 
         std::string kindName(Tomulo::Terrain::ItemKind kind) {
@@ -465,7 +465,7 @@ namespace Tomulo {
                 return Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(kind));
             }
             if (isWood(kind)) {
-                return std::string(Tomulo::Terrain::woodName(kind - Tomulo::Terrain::MaterialItemEnd)) + " wood";
+                return std::string(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(kind))) + " wood";
             }
             return Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(kind));
         }

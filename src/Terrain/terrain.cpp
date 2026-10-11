@@ -774,8 +774,8 @@ namespace Tomulo {
                 const uint8_t m = itemMaterial(material);
                 return (units[m] + itemUnits(m) - 1) / itemUnits(m);
             }
-            if (material >= MaterialItemEnd && material < MaterialItemEnd + WoodKinds) {
-                return woods[static_cast<size_t>(material - MaterialItemEnd)];
+            if (isWoodItem(material)) {
+                return woods[static_cast<size_t>(woodOfItem(material))];
             }
             return 0;
         }
@@ -846,9 +846,11 @@ namespace Tomulo {
                 return false;
             }
             while (pieces > 0) {
+                // The rare woods (EarlyWoodKinds on) only once the common ones are used up.
                 size_t most = 0;
                 for (size_t k = 1; k < woods.size(); k++) {
-                    if (woods[k] > woods[most]) most = k;
+                    const bool rarer = k >= EarlyWoodKinds && most < EarlyWoodKinds;
+                    if (woods[most] == 0 || (woods[k] > woods[most] && !(rarer && woods[most] > 0))) most = k;
                 }
                 const uint32_t take = std::min(woods[most], pieces);
                 woods[most] -= take;
@@ -857,7 +859,7 @@ namespace Tomulo {
             return true;
         }
         const char* woodName(int wood) {
-            static const char* names[WoodKinds] = {"oak", "pine", "birch", "maple", "cherry", "willow"};
+            static const char* names[WoodKinds] = {"oak", "pine", "birch", "maple", "cherry", "willow", "mahogany", "yew", "magic", "redwood"};
             return wood >= 0 && wood < WoodKinds ? names[wood] : "wood";
         }
         uint32_t Inventory::slotsUsed() const {

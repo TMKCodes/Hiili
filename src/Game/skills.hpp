@@ -85,8 +85,8 @@ namespace Tomulo {
         // the mid-twenties for gold - in line with what one action of any other skill earns. 0 for materials the
         // pickaxe does not dig for ore (soil, clay, sand, gravel, snow: no xp).
         float miningXpPerUnit(Tomulo::Terrain::Material material);
-        // Woodcutting: wood gained from one axe hit, per piece.
-        constexpr float WoodcuttingXpPerPiece = 2.0f;
+        // Woodcutting: wood gained from one axe hit, per piece, by the kind of tree (Terrain::Trees::xpPerPiece: 2 for pine
+        // and birch, up to about 30 for redwood), which also says the level each kind takes (Trees::levelNeeded).
         // Fishing: landing a fish, by its rarity (Fishing::Rarity, passed as an int to avoid a dependency on
         // Game/fishing.hpp here).
         float fishingXpFor(int rarity);

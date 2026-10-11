@@ -193,19 +193,35 @@ namespace Tomulo {
         // by MaterialItemEnd - 11 when they are read back (see Building::World::load and the client's layout file).
         constexpr int MaterialItemEnd = 13;
         constexpr int MaterialCountBeforeSnow = 11;
-        // The kinds of wood, one per tree species (Trees::Kind): oak, pine, birch, maple, cherry, willow. As an item kind
-        // (trades, bag) a wood is MaterialItemEnd + its number.
-        constexpr int WoodKinds = 6;
+        // The kinds of wood, one per tree species (Trees::Kind): oak, pine, birch, maple, cherry, willow, then the rare woods
+        // of Old School RuneScape's higher Woodcutting levels: mahogany, yew, magic and redwood. As an item kind (trades, bag)
+        // one of the first EarlyWoodKinds is MaterialItemEnd + its number; the item kinds after them are all taken (loot,
+        // tools, pieces count on from there and saves hold those numbers), so the later woods are item kinds from
+        // LaterWoodItemBase, and the pieces made of them from LaterWoodPieceBase.
+        constexpr int WoodKinds = 10;
+        constexpr int EarlyWoodKinds = 6;
+        constexpr int LaterWoodKinds = WoodKinds - EarlyWoodKinds;
         // An item kind: a number for every kind of thing a bag holds (materials, woods, loot, tools, pieces, sculptures).
         // Two bytes: the numbers under 256 are the ones that came first (saves hold them, they never move); what came later
         // goes on from 256.
         using ItemKind = uint16_t;
-        constexpr ItemKind woodItem(int wood) { return static_cast<ItemKind>(MaterialItemEnd + wood); }
+        constexpr ItemKind LaterWoodItemBase = 450;
+        constexpr ItemKind woodItem(int wood) {
+            return wood < EarlyWoodKinds ? static_cast<ItemKind>(MaterialItemEnd + wood) : static_cast<ItemKind>(LaterWoodItemBase + wood - EarlyWoodKinds);
+        }
+        constexpr bool isWoodItem(ItemKind kind) {
+            return (kind >= MaterialItemEnd && kind < MaterialItemEnd + EarlyWoodKinds) || (kind >= LaterWoodItemBase && kind < LaterWoodItemBase + LaterWoodKinds);
+        }
+        // The kind of wood (0 to WoodKinds - 1) a wood item kind is (isWoodItem); -1 for anything else.
+        constexpr int woodOfItem(ItemKind kind) {
+            return kind >= MaterialItemEnd && kind < MaterialItemEnd + EarlyWoodKinds ? kind - MaterialItemEnd
+                 : kind >= LaterWoodItemBase && kind < LaterWoodItemBase + LaterWoodKinds ? EarlyWoodKinds + (kind - LaterWoodItemBase) : -1;
+        }
         const char* woodName(int wood);
         // What animals drop: raw chicken (0), feathers (1), raw beef (2) and leather (3), and what is made at a crafting table
         // (Game/crafting.hpp): brick (4), glass (5), iron, copper and gold ingots (6, 7, 8), torches (9), and the old
         // untyped crate (10) and pillar (11). A crate or pillar made now is a wood piece (woodPieceItem), one per species.
-        // As an item kind (bag) a loot is MaterialItemEnd + WoodKinds + its number.
+        // As an item kind (bag) a loot is MaterialItemEnd + EarlyWoodKinds + its number.
         // Loot added later sits at item kinds from LaterLootBase (after the wood pieces), so the older numbers stay: the
         // fishing rod (12), and what it catches from 13 on (Game/fishing.hpp's catches: roach, carp, pike, perch, bream,
         // trout, eel, catfish, golden carp, sturgeon, an old boot and a pearl).
@@ -258,7 +274,7 @@ namespace Tomulo {
         constexpr int FishKinds = 12;
         constexpr ItemKind GemItemBase = 320;
         constexpr ItemKind lootItem(int loot) {
-            return loot >= FirstGemLoot ? static_cast<ItemKind>(GemItemBase + loot - FirstGemLoot) : loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialItemEnd + WoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
+            return loot >= FirstGemLoot ? static_cast<ItemKind>(GemItemBase + loot - FirstGemLoot) : loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
         }
         inline bool isLoot(ItemKind kind) {
             return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + FirstGemLoot - FirstLaterLoot)
@@ -307,36 +323,51 @@ namespace Tomulo {
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
         // The first tools: a shovel, a pickaxe and an axe. They are items (a count in the bag) and they can be traded.
-        // As an item kind a tool is MaterialItemEnd + WoodKinds + FirstLaterLoot + its number (the loot that came later sits
+        // As an item kind a tool is MaterialItemEnd + EarlyWoodKinds + FirstLaterLoot + its number (the loot that came later sits
         // elsewhere: these numbers must not move, saved bags and chests hold them).
         constexpr int ToolKinds = 3;
         constexpr int ToolShovel = 0;
         constexpr int ToolPickaxe = 1;
         constexpr int ToolAxe = 2;
-        constexpr ItemKind toolItem(int tool) { return static_cast<ItemKind>(MaterialItemEnd + WoodKinds + FirstLaterLoot + tool); }
+        constexpr ItemKind toolItem(int tool) { return static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + FirstLaterLoot + tool); }
         // The crafting table is one item. A player starts with one; the count is only ever 0 or 1, and it is not traded.
-        constexpr ItemKind TableItem = static_cast<ItemKind>(MaterialItemEnd + WoodKinds + FirstLaterLoot + ToolKinds);
-        // A crafted wooden piece of one species. Item kind = WoodPieceBase + piece * WoodKinds + wood for the first pieces (they
-        // sit after the table so older tool and loot numbers stay where saved bags expect them), and LaterPieceBase +
-        // (piece - FirstLaterPiece) * WoodKinds + wood for the ones from FirstLaterPiece on.
+        constexpr ItemKind TableItem = static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + FirstLaterLoot + ToolKinds);
+        // A crafted wooden piece of one species. Item kind = WoodPieceBase + piece * EarlyWoodKinds + wood for the first pieces
+        // of the early woods (they sit after the table so older tool and loot numbers stay where saved bags expect them),
+        // LaterWoodPieceBase + piece * LaterWoodKinds + (wood - EarlyWoodKinds) for the first pieces of the later woods, and
+        // LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood for the pieces from FirstLaterPiece on, of any wood.
         constexpr ItemKind WoodPieceBase = static_cast<ItemKind>(TableItem + 1);
         constexpr ItemKind LaterPieceBase = 256;
+        constexpr ItemKind LaterWoodPieceBase = 500;
         constexpr ItemKind woodPieceItem(int piece, int wood) {
-            return piece < FirstLaterPiece ? static_cast<ItemKind>(WoodPieceBase + piece * WoodKinds + wood)
-                                           : static_cast<ItemKind>(LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood);
+            return piece >= FirstLaterPiece ? static_cast<ItemKind>(LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood)
+                 : wood >= EarlyWoodKinds   ? static_cast<ItemKind>(LaterWoodPieceBase + piece * LaterWoodKinds + wood - EarlyWoodKinds)
+                                            : static_cast<ItemKind>(WoodPieceBase + piece * EarlyWoodKinds + wood);
         }
         inline bool isWoodPiece(ItemKind kind) {
-            return (kind >= WoodPieceBase && kind < WoodPieceBase + FirstLaterPiece * WoodKinds)
-                   || (kind >= LaterPieceBase && kind < LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds);
+            return (kind >= WoodPieceBase && kind < WoodPieceBase + FirstLaterPiece * EarlyWoodKinds)
+                   || (kind >= LaterPieceBase && kind < LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds)
+                   || (kind >= LaterWoodPieceBase && kind < LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds);
         }
         // Where a wood piece is counted in Inventory::built: piece * WoodKinds + wood.
         inline int pieceSlot(ItemKind kind) {
-            return kind >= LaterPieceBase ? FirstLaterPiece * WoodKinds + (kind - LaterPieceBase) : kind - WoodPieceBase;
+            if (kind >= LaterWoodPieceBase) {
+                const int index = kind - LaterWoodPieceBase;
+                return (index / LaterWoodKinds) * WoodKinds + EarlyWoodKinds + index % LaterWoodKinds;
+            }
+            if (kind >= LaterPieceBase) {
+                return FirstLaterPiece * WoodKinds + (kind - LaterPieceBase);
+            }
+            const int index = kind - WoodPieceBase;
+            return (index / EarlyWoodKinds) * WoodKinds + index % EarlyWoodKinds;
         }
         inline int woodPieceOf(ItemKind kind) { return pieceSlot(kind) / WoodKinds; }
         inline int woodOfPiece(ItemKind kind) { return pieceSlot(kind) % WoodKinds; }
         // The numbers saves hold: they must never move.
         static_assert(TableItem == 34 && WoodPieceBase == 35, "item kinds moved: saved bags and chests would change");
+        // The notice board was a later piece when there were EarlyWoodKinds woods: it is still the only one, so its item kinds
+        // stay where they were with WoodKinds woods to a piece.
+        static_assert(WoodPieceCount - FirstLaterPiece == 1 && woodPieceItem(FirstLaterPiece, EarlyWoodKinds - 1) == 261, "item kinds moved");
 
         // Tools added later: the chisel and the bucket became real (tradeable, craftable) items instead of always
         // sitting on the hotbar, and the pickaxe and axe gained tiers above the one they always had. That one keeps
@@ -384,11 +415,11 @@ namespace Tomulo {
         // A chest has as many places of its own; a sculpture moved into a chest or traded takes a free place there.
         constexpr int StatueSlots = 32;
         constexpr ItemKind StatueItemBase = 200;
-        static_assert(WoodPieceBase + FirstLaterPiece * WoodKinds <= LaterLootBase && LaterLootBase + FirstGemLoot - FirstLaterLoot <= StatueItemBase
+        static_assert(WoodPieceBase + FirstLaterPiece * EarlyWoodKinds <= LaterLootBase && LaterLootBase + FirstGemLoot - FirstLaterLoot <= StatueItemBase
                       && StatueItemBase + StatueSlots <= LaterPieceBase, "item kinds overlap");
         inline bool isStatueItem(ItemKind kind) { return kind >= StatueItemBase && kind < StatueItemBase + StatueSlots; }
         // Lava carried in the bag (in units, like every material): the material Lava as an item kind. It comes after the
-        // tools because the numbers under MaterialItemEnd + WoodKinds are all taken.
+        // tools because the numbers under MaterialItemEnd + EarlyWoodKinds are all taken.
         constexpr ItemKind LavaItem = ToolTierEnd;
         // A material's item kind, and the material an item kind is (Air for anything that is not a material).
         // The ores that came after lava: item kinds from OreItemBase, after the gems and bars.
@@ -403,12 +434,13 @@ namespace Tomulo {
                  : kind < MaterialItemEnd ? static_cast<uint8_t>(kind) : static_cast<uint8_t>(Air);
         }
         constexpr bool isMaterialItem(ItemKind kind) { return itemMaterial(kind) != Air; }
-        // One past the highest item kind there is (for reading kinds from saves and messages).
         static_assert(LavaItem < GemItemBase && GemItemBase + LootKinds - FirstGemLoot <= OreItemBase, "item kinds overlap");
-        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(OreItemBase + OreKinds);
+        static_assert(OreItemBase + OreKinds <= LaterWoodItemBase && LaterWoodItemBase + LaterWoodKinds <= LaterWoodPieceBase, "item kinds overlap");
+        // One past the highest item kind there is (for reading kinds from saves and messages).
+        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds);
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
-            return (kind >= 1 && kind < MaterialItemEnd + WoodKinds) || isMaterialItem(kind) || isTool(kind) || isStatueItem(kind);
+            return (kind >= 1 && kind < MaterialItemEnd) || isWoodItem(kind) || isMaterialItem(kind) || isTool(kind) || isStatueItem(kind);
         }
         const char* toolName(int tool);
         enum class Tool : uint8_t {

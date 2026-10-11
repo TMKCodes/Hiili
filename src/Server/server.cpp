@@ -2349,8 +2349,8 @@ namespace {
             inventory.units[material] -= unitsTaken;
             return true;
         }
-        if (kind < Terrain::MaterialItemEnd || kind >= Terrain::MaterialItemEnd + Terrain::WoodKinds) return false;
-        uint32_t& pieces = inventory.woods[static_cast<size_t>(kind - Terrain::MaterialItemEnd)];
+        if (!Terrain::isWoodItem(kind)) return false;
+        uint32_t& pieces = inventory.woods[static_cast<size_t>(Terrain::woodOfItem(kind))];
         if (pieces < items) return false;
         pieces -= items;
         unitsTaken = items;
@@ -2368,8 +2368,8 @@ namespace {
             inventory.buckets[static_cast<size_t>(kind - Terrain::BucketItemBase)] += units;
         } else if (Terrain::isTool(kind)) {
             inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))] += units;
-        } else if (kind >= Terrain::MaterialItemEnd && kind < Terrain::MaterialItemEnd + Terrain::WoodKinds) {
-            inventory.woods[static_cast<size_t>(kind - Terrain::MaterialItemEnd)] += units;
+        } else if (Terrain::isWoodItem(kind)) {
+            inventory.woods[static_cast<size_t>(Terrain::woodOfItem(kind))] += units;
         } else if (Terrain::isMaterialItem(kind)) {
             inventory.units[Terrain::itemMaterial(kind)] += units;
         } else {
@@ -4010,6 +4010,18 @@ namespace {
             return;
         }
         const Terrain::Trees::Tree& tree = found.front();
+        // Each kind of tree takes its Woodcutting level, as in Old School RuneScape.
+        const int levelNeeded = Terrain::Trees::levelNeeded(tree.kind);
+        if (player.experience.level(Skills::Woodcutting) < levelNeeded) {
+            if (player.peer != nullptr) {
+                Net::ChatMessage chat;
+                chat.name = "Woodcutting";
+                chat.text = "You need Woodcutting level " + std::to_string(levelNeeded) + " to chop a " + Terrain::woodName(tree.kind) + " tree";
+                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+            }
+            reject(player, request.requestId, Building::Result::NeedLevel);
+            return;
+        }
         // Within reach of the trunk (the nearest point of it to the player's eyes).
         glm::vec3 eye = object->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
         glm::vec3 trunk(static_cast<float>(tree.xMm) * 0.001f, 0.0f, static_cast<float>(tree.zMm) * 0.001f);
@@ -4037,7 +4049,7 @@ namespace {
         player.inventory.woods[tree.kind] += std::min(gained, player.inventory.roomFor(woodKind));
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
-        grantXp(player, Skills::Woodcutting, static_cast<double>(gained) * Skills::WoodcuttingXpPerPiece);
+        grantXp(player, Skills::Woodcutting, static_cast<double>(gained) * Terrain::Trees::xpPerPiece(tree.kind));
         if (last) {
             chopHits.erase(key);
             terrain.fellTree(key);
@@ -4434,8 +4446,8 @@ namespace {
                     state.mount = Tomulo::World::packMount(mountKind(entry.second), Tomulo::Chickens::coatOf(entry.second.mount.id));
                 }
                 if (entry.second.boatWood >= 0) {
-                    state.flags |= Net::EntityState::Seated | Net::EntityState::Boat
-                                   | static_cast<uint8_t>((entry.second.boatWood << Net::EntityState::BoatWoodShift) & Net::EntityState::BoatWoodMask);
+                    state.flags |= Net::EntityState::Seated | Net::EntityState::Boat;
+                    state.boatWood = static_cast<uint8_t>(entry.second.boatWood);
                 }
                 snapshot.entities.push_back(state);
             }

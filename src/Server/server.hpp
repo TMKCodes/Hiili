@@ -294,7 +294,7 @@ namespace Tomulo {
                 uint32_t b = 0;
                 // false until b accepted the invitation from a.
                 bool open = false;
-                // Offered items per kind (Terrain::Material, MaterialItemEnd for wood), for a and for b.
+                // Offered items per kind (Terrain::ItemKind: a material, a wood, a tool), for a and for b.
                 std::map<Terrain::ItemKind, uint32_t> offer[2];
                 bool confirmed[2] = {false, false};
             };

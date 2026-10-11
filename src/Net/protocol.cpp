@@ -236,6 +236,7 @@ namespace Tomulo {
                 w.u16(message.entities[i].armour);
                 w.u8(message.entities[i].shield);
                 w.u8(message.entities[i].mount);
+                w.u8(message.entities[i].boatWood);
             }
             return w.data();
         }
@@ -315,6 +316,7 @@ namespace Tomulo {
                 state.armour = r.u16();
                 state.shield = r.u8();
                 state.mount = r.u8();
+                state.boatWood = r.u8();
                 message.entities.push_back(state);
             }
             return finish(r);
