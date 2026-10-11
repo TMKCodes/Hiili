@@ -1240,6 +1240,7 @@ namespace {
             // The animals of the hotspots come by the time of day (as the clients' sky shows it).
             flock.setNight(Fishing::nightAt(unixSeconds()));
             flock.update(deltaTime, targets, rams);
+            updateLootChests(deltaTime);
             // A cow that reached the one who hit it rams it, the boss strikes: hurt, and thrown away from the animal.
             for (const Tomulo::Chickens::Ram& ram : rams) {
                 auto victim = players.find(ram.player);
@@ -4293,6 +4294,127 @@ namespace {
             Net::ObjectRemoveMessage message;
             message.id = id;
             broadcast(Net::encode(message), Net::ReliableChannel, true);
+        }
+    }
+    void Server::updateLootChests(float deltaTime) {
+        // Chests of the world: placed objects owned by this name, filled with loot (so they save with the world).
+        static const std::string LootChestOwner = "world";
+        constexpr size_t WantedNear = 3;
+        constexpr float NearRange = 140.0f;
+        constexpr float AwayRange = 260.0f;
+        lootChestClock += deltaTime;
+        if (lootChestClock < 15.0f) {
+            return;
+        }
+        lootChestClock = 0.0f;
+        static std::mt19937 random{std::random_device{}()};
+        auto uniform = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
+        std::vector<glm::vec3> spots;
+        for (const auto& entry : players) {
+            if (!entry.second.bot) {
+                if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
+                    spots.push_back(body->transform.position);
+                }
+            }
+        }
+        if (spots.empty()) {
+            return;
+        }
+        // Empty chests far from everyone go.
+        std::vector<uint32_t> gone;
+        std::vector<glm::vec3> chestAt;
+        for (const auto& entry : world.getObjects()) {
+            const Building::PlacedObject& object = entry.second;
+            if (object.owner != LootChestOwner || !Storage::isChest(object.asset)) {
+                continue;
+            }
+            chestAt.push_back(object.position);
+            float nearest = 1.0e9f;
+            for (const glm::vec3& spot : spots) {
+                nearest = std::min(nearest, glm::distance(spot, object.position));
+            }
+            if (nearest > AwayRange && Storage::empty(world.getChest(object.uid))) {
+                gone.push_back(object.id);
+            }
+        }
+        for (uint32_t id : gone) {
+            world.remove(scene, id);
+            Net::ObjectRemoveMessage message;
+            message.id = id;
+            broadcast(Net::encode(message), Net::ReliableChannel, true);
+        }
+        const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceChest)) + "_" + Terrain::woodName(0);
+        const Building::Asset* asset = Building::findAsset(assetId);
+        if (asset == nullptr) {
+            return;
+        }
+        for (const glm::vec3& spot : spots) {
+            size_t chestsHere = 0;
+            for (const glm::vec3& at : chestAt) {
+                chestsHere += glm::distance(glm::vec2(at.x, at.z), glm::vec2(spot.x, spot.z)) < NearRange ? 1 : 0;
+            }
+            if (chestsHere >= WantedNear) {
+                continue;
+            }
+            for (int attempt = 0; attempt < 12; attempt++) {
+                const float angle = uniform(0.0f, 6.2831853f);
+                const float distance = uniform(45.0f, NearRange);
+                const float x = spot.x + std::cos(angle) * distance;
+                const float z = spot.z + std::sin(angle) * distance;
+                if (std::fabs(x) > Tomulo::World::PlayerAreaHalfSize - 20.0f || std::fabs(z) > Tomulo::World::PlayerAreaHalfSize - 20.0f || parcelMap.safe(x, z)) {
+                    continue;
+                }
+                const float ground = terrain.groundHeight(x, z, spot.y + 40.0f);
+                if (ground < 0.0f || std::fabs(ground - spot.y) > 40.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.1f || terrain.lavaAt(glm::vec3(x, ground, z))) {
+                    continue;
+                }
+                Building::PlacedObject added;
+                const glm::vec3 center(x, ground + asset->size.y * 0.5f + 0.02f, z);
+                if (world.place(scene, assetId, center, glm::vec3(0.0f, uniform(0.0f, 360.0f), 0.0f), LootChestOwner, &added) != Building::Result::Ok) {
+                    continue;
+                }
+                // What it holds: a few things, mostly food and arrows, now and then a sword, armour, a bow, bars or a gem.
+                struct Prize {
+                    int first;
+                    int kinds;
+                    int low;
+                    int high;
+                    float weight;
+                };
+                static const Prize prizes[] = {
+                    {Terrain::CookedMeatLoot, 1, 2, 5, 30.0f}, {Terrain::ArrowLoot, 1, 6, 16, 25.0f},
+                    {Terrain::FirstBarLoot, 6, 1, 4, 22.0f}, {Terrain::FirstUncutGemLoot, 10, 1, 2, 10.0f},
+                    {Terrain::FirstSwordLoot, 3, 1, 1, 7.0f}, {Terrain::FirstNewSwordLoot, 6, 1, 1, 4.0f},
+                    {Terrain::FirstArmourLoot, 12, 1, 1, 7.0f}, {Terrain::FirstNewArmourLoot, 24, 1, 1, 3.0f},
+                    {Terrain::BowLoot, 1, 1, 1, 7.0f}, {Terrain::FirstShieldLoot, 2, 1, 1, 7.0f}
+                };
+                float total = 0.0f;
+                for (const Prize& prize : prizes) {
+                    total += prize.weight;
+                }
+                Terrain::Inventory contents;
+                const int rolls = 2 + static_cast<int>(uniform(0.0f, 3.99f));
+                for (int roll = 0; roll < rolls; roll++) {
+                    float pick = uniform(0.0f, total);
+                    for (const Prize& prize : prizes) {
+                        pick -= prize.weight;
+                        if (pick > 0.0f) {
+                            continue;
+                        }
+                        // The better kinds of a group (the later ones) come less often.
+                        const int which = static_cast<int>(uniform(0.0f, 1.0f) * uniform(0.0f, 1.0f) * static_cast<float>(prize.kinds));
+                        const int index = std::min(prize.first + which, Terrain::LootKinds - 1);
+                        contents.loot[static_cast<size_t>(index)] += static_cast<uint32_t>(uniform(static_cast<float>(prize.low), static_cast<float>(prize.high) + 0.99f));
+                        break;
+                    }
+                }
+                world.setChest(added.uid, contents);
+                terrainDirty = true;
+                broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+                std::cout << "[server] loot chest " << added.id << " at " << x << ", " << ground << ", " << z << std::endl;
+                chestAt.push_back(center);
+                break;
+            }
         }
     }
     Net::ObjectAddMessage Server::objectAddMessage(const Building::PlacedObject& object) {

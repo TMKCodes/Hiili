@@ -449,6 +449,9 @@ namespace Tomulo {
             void fellTrees(const Terrain::Edit& edit);
             // Torches whose floor or wall is gone come down, and the torch goes back to whoever placed it.
             void reclaimLooseTorches();
+            // Loot chests (owner LootChestOwner) turn up near players, hold random loot, and are cleared away once empty and left behind.
+            void updateLootChests(float deltaTime);
+            float lootChestClock = 0.0f;
             void sendTreesSync(_ENetPeer* peer);
             // Stores where a player stands in the world (saved with it), so they continue there.
             void rememberPosition(const Player& player, bool markDirty);
