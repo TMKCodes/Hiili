@@ -71,6 +71,11 @@ namespace Tomulo {
             return true;
         }
 
+        int armourLevel(int metal) {
+            static const int levels[Tomulo::Terrain::MetalKinds] = {1, 15, 25, 5, 20, 10, 30, 40, 50};
+            return metal >= 0 && metal < Tomulo::Terrain::MetalKinds ? levels[metal] : 1;
+        }
+
         uint16_t durability(int metal) {
             switch (metal) {
                 case Copper: return 40;

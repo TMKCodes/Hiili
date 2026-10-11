@@ -953,7 +953,18 @@ namespace Tomulo {
         const char* carriedName(uint8_t material) {
             return material == Rock ? "stone" : materialName(material);
         }
-        bool toolWorks(Tool tool, int tier, uint8_t material) {
+        int miningLevelNeeded(uint8_t material) {
+            switch (material) {
+                case IronOre: return 15;
+                case SilverOre: return 20;
+                case GoldOre: return 40;
+                case MithrilOre: return 55;
+                case AdamantiteOre: return 70;
+                case RuniteOre: return 85;
+                default: return 1;
+            }
+        }
+        bool toolWorks(Tool tool, int tier, uint8_t material, int miningLevel) {
             switch (tool) {
                 case Tool::Shovel: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow;
                 // Any bucket takes water; lava only an iron one (or better). tier < 0 means no bucket at all.
@@ -961,7 +972,7 @@ namespace Tomulo {
                 // The pickaxe breaks most things in any tier, only in smaller bites than the shovel; the ores need a
                 // stone pickaxe (copper, iron) or an iron one (gold). tier < 0 means no pickaxe at all.
                 case Tool::Pickaxe:
-                    if (tier < 0 || material == Air || material == Water || material == Lava) return false;
+                    if (tier < 0 || material == Air || material == Water || material == Lava || miningLevel < miningLevelNeeded(material)) return false;
                     if (material == MithrilOre || material == AdamantiteOre || material == RuniteOre) return tier >= TierGold;
                     if (material == GoldOre || material == SilverOre) return tier >= TierIron;
                     if (material == IronOre || material == CopperOre || material == TinOre) return tier >= TierStone;
@@ -2545,7 +2556,7 @@ namespace Tomulo {
             return static_cast<uint32_t>(taken / WaterFine);
         }
 
-        bool Field::dig(Tool tool, const glm::vec3& point, const glm::vec3& surfaceNormal, const Inventory& carrying, Edit& edit) {
+        bool Field::dig(Tool tool, const glm::vec3& point, const glm::vec3& surfaceNormal, const Inventory& carrying, Edit& edit, int miningLevel) {
             edit.clear();
             edit.kind = EditKind::Dig;
             if (!validVector(point) || !validVector(surfaceNormal)) {
@@ -2596,7 +2607,7 @@ namespace Tomulo {
                 }
                 Voxel voxel = readIndex(candidate.index);
                 // (Of the voxels the bucket takes only lava: water lies on the columns, see takeWater.)
-                if ((bucket && voxel.material != Lava) || voxel.fill == 0 || !toolWorks(tool, tier, voxel.material) || takenBy[voxel.material] >= room[voxel.material] || (chosen != Air && voxel.material != chosen)) {
+                if ((bucket && voxel.material != Lava) || voxel.fill == 0 || !toolWorks(tool, tier, voxel.material, miningLevel) || takenBy[voxel.material] >= room[voxel.material] || (chosen != Air && voxel.material != chosen)) {
                     continue;
                 }
                 chosen = voxel.material;

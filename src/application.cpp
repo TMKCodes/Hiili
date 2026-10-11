@@ -2986,7 +2986,7 @@ namespace Tomulo {
             bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
             const int tier = Tomulo::Terrain::toolTier(tool, carried());
             bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Bucket && Tomulo::Terrain::hasBucket(carried())
-                                     : Tomulo::Terrain::toolWorks(tool, tier, terrain.materialAt(hit.point, hit.normal))) && carried().roomAny() > 0;
+                                     : Tomulo::Terrain::toolWorks(tool, tier, terrain.materialAt(hit.point, hit.normal), skills.level(Tomulo::Skills::Mining))) && carried().roomAny() > 0;
             showAimMarker(hit.point, inReach && works, inReach);
         } else if (hasHit && (item.kind == Tomulo::Items::Kind::Hand || item.kind == Tomulo::Items::Kind::Axe) && !torchStack && asset == nullptr) {
             // The empty hand and the axe show where they aim too (green within reach).
@@ -7827,7 +7827,7 @@ namespace Tomulo {
         if (action == Net::TerrainRequestMessage::Dig) {
             uint32_t capacityLeft = tool == Tomulo::Terrain::Tool::Bucket
                 ? std::max(carrying.roomFor(Tomulo::Terrain::Water), carrying.roomFor(Tomulo::Terrain::LavaItem)) : carrying.roomAny();
-            if (capacityLeft == 0 || !terrain.dig(tool, hit.point, hit.normal, carrying, edit)) {
+            if (capacityLeft == 0 || !terrain.dig(tool, hit.point, hit.normal, carrying, edit, skills.level(Tomulo::Skills::Mining))) {
                 // A dull knock: the bag is full or the tool can't work this material.
                 shakeAge = 0.0;
                 shakeStrength = 0.35f;
@@ -7932,7 +7932,7 @@ namespace Tomulo {
         Tomulo::Terrain::Inventory carrying = inventory;
         for (PendingTerrainEdit& pending : pendingTerrain) {
             if (pending.action == Net::TerrainRequestMessage::Dig) {
-                terrain.dig(pending.tool, pending.point, pending.normal, carrying, pending.edit);
+                terrain.dig(pending.tool, pending.point, pending.normal, carrying, pending.edit, skills.level(Tomulo::Skills::Mining));
             } else {
                 terrain.place(pending.material, pending.action == Net::TerrainRequestMessage::Dump ? Tomulo::Terrain::dumpRadius(pending.dumpTenths) : Tomulo::Terrain::PlaceRadius, pending.point, pending.normal, carrying.units[pending.material], pending.edit);
             }

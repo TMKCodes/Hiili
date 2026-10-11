@@ -1362,7 +1362,17 @@ namespace {
                 reject(player, request.requestId, Building::Result::InventoryFull);
                 return;
             }
-            if (!terrain.dig(tool, point, normal, player.inventory, edit)) {
+            const int miningLevel = player.experience.level(Skills::Mining);
+            if (!terrain.dig(tool, point, normal, player.inventory, edit, miningLevel)) {
+                // A pickaxe that could work the ground but is not skilled enough says what it takes.
+                const uint8_t aimed = terrain.materialAt(point, normal);
+                if (tool == Terrain::Tool::Pickaxe && Terrain::toolWorks(tool, Terrain::bestPickaxeTier(player.inventory), aimed)
+                    && miningLevel < Terrain::miningLevelNeeded(aimed) && player.peer != nullptr) {
+                    Net::ChatMessage chat;
+                    chat.name = "Mining";
+                    chat.text = std::string("You need Mining level ") + std::to_string(Terrain::miningLevelNeeded(aimed)) + " to mine " + Terrain::materialName(aimed);
+                    send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+                }
                 reject(player, request.requestId, Building::Result::WrongTool);
                 return;
             }
@@ -1849,6 +1859,19 @@ namespace {
     }
 
     void Server::handleEquip(Player& player, const Net::EquipMessage& request) {
+        // Armour takes Defence to wear.
+        int metal = -1, piece = -1;
+        if (request.kind != 0 && Combat::armourOf(request.kind, metal, piece) && player.experience.level(Skills::Defence) < Combat::armourLevel(metal)) {
+            if (player.peer != nullptr) {
+                Net::ChatMessage chat;
+                chat.name = "Armour";
+                chat.text = "You need Defence level " + std::to_string(Combat::armourLevel(metal)) + " to wear " + Crafting::kindName(request.kind);
+                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+            }
+            reject(player, 0, Building::Result::NeedIngredients);
+            sendInventory(player);
+            return;
+        }
         const bool done = request.kind == 0 ? Combat::takeOff(player.inventory, request.piece) : Combat::putOn(player.inventory, request.kind);
         if (!done) {
             reject(player, 0, request.kind == 0 ? Building::Result::NoRoom : Building::Result::NeedIngredients);

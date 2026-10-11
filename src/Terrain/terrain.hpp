@@ -520,7 +520,11 @@ namespace Tomulo {
         // tier is the pickaxe's tier (bestPickaxeTier below) or the bucket's (bestBucketTier); ignored for the shovel. A
         // low tier pickaxe breaks rock and coal, but not the ores: copper and iron need at least a stone pickaxe, gold at
         // least an iron one. Any bucket scoops water; lava needs at least an iron one. Nothing but a bucket takes lava.
-        bool toolWorks(Tool tool, int tier, uint8_t material);
+// miningLevel is the player's Mining level (the pickaxe also needs miningLevelNeeded of the material); the default is
+        // max, for callers that do not know it.
+        bool toolWorks(Tool tool, int tier, uint8_t material, int miningLevel = 99);
+        // The Mining level (Game/skills.hpp) the ore or rock takes: 1 for rock, coal, copper and tin, up to 85 for runite.
+        int miningLevelNeeded(uint8_t material);
         // Radius of the sphere a tool works on (ShovelRadius or PickaxeRadius above).
         float toolRadius(Tool tool);
         // The highest tier of the pickaxe, axe or chisel the inventory holds any of; -1 if it holds none at all.
@@ -747,7 +751,7 @@ namespace Tomulo {
                 // Digs with a tool at a ray hit: takes fill from the voxels in the tool's sphere that
                 // the tool can work, one item of each material at most and what fits the inventory. Applies the change and
                 // returns false if nothing could be dug.
-                bool dig(Tool tool, const glm::vec3& point, const glm::vec3& normal, const Inventory& carrying, Edit& edit);
+                bool dig(Tool tool, const glm::vec3& point, const glm::vec3& normal, const Inventory& carrying, Edit& edit, int miningLevel = 99);
                 // Places up to `available` units of a material at a ray hit, into empty voxels or ones
                 // of the same material (water is poured onto the columns there). Returns false if nothing could be placed.
                 bool place(uint8_t material, float radius, const glm::vec3& point, const glm::vec3& normal, uint32_t available, Edit& edit);

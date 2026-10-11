@@ -16,6 +16,10 @@ Network protocol 80: clients and servers of 0.26.0 do not talk to this one (the 
 - Strength and Defence, with Attack the three melee skills. Strength makes every blow land harder (up to 40 % at level 99, Attack adds up to 20 %), Defence takes up to 30 % off every hit you take, on top of armour.
 - Combat styles, as in Old School RuneScape: press H (Shift+H the other way) to pick what a landed melee hit trains: accurate (Attack), aggressive (Strength), defensive (Defence) or controlled (a third of the xp in each). The skills panel (U) lists the four with the one in use marked, and the sword's hotbar line shows it.
 
+### Level requirements
+- Ores take a Mining level: rock, coal, copper and tin 1, iron 15, silver 20, gold 40, mithril 55, adamantite 70, runite 85 (the pickaxe tier they need still counts). Under the level the aim marker stays red and the server says what it takes.
+- Armour takes a Defence level to put on: copper 1, bronze 5, silver 10, iron 15, steel 20, gold 25, mithril 30, adamant 40, rune 50.
+
 ### Video
 - Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video, and the HUD is left out unless Options, Display, HUD IN VIDEO is on. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).
 
