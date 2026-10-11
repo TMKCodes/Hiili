@@ -472,12 +472,18 @@ namespace Tomulo {
             }
             // Caves: winding tunnels where two noise fields are both near zero (a tube along the crossing), and now and then
             // a wide cavern. They keep a roof over them except at a few mouths, where a tunnel breaks out into the open.
-            bool caveAt(const Column& column, int x, int y, int z, uint32_t seed) {
+            bool caveAt(const Column& column, uint8_t material, int x, int y, int z, uint32_t seed) {
                 const int32_t xMm = OriginXMm + VoxelMm * x + VoxelMm / 2;
                 const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
                 const int32_t zMm = OriginZMm + VoxelMm * z + VoxelMm / 2;
                 const int32_t depth = column.surface - yMm;
                 if (depth < 0 || depth > CaveMaxDepthMm || y < 4) {
+                    return false;
+                }
+                // Loose ground (soil, clay, sand, gravel) under a roof would slump and cave in as soon as a chunk is edited,
+                // so tunnels and caverns are cut in stone only; they open through the soil only at a mouth.
+                const bool stone = material == Rock || material == Coal || material == IronOre || material == CopperOre || material == GoldOre;
+                if (!stone && depth >= CaveRoofMm) {
                     return false;
                 }
                 if (depth < CaveRoofMm) {
@@ -1464,7 +1470,7 @@ namespace Tomulo {
                     return Voxel{ground.fill, Rock};
                 }
             }
-            if (ground.fill > 0 && caveAt(column, x, y, z, seed)) {
+            if (ground.fill > 0 && caveAt(column, ground.material, x, y, z, seed)) {
                 const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
                 if (lastTile->shapes.empty() || yMm < lastTile->shapeMinY - 2000 || yMm >= lastTile->shapeMaxY + 2000) {
                     return Voxel{};
