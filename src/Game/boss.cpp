@@ -179,6 +179,28 @@ namespace Tomulo {
                     boss.health = Net::KrikkenHealth;
                     boss.move = Net::BossState::Asleep;
                     chickens.push_back(boss);
+                    // Its guards: two chimeras in the room, away from the middle and the pillars (they come back with it).
+                    for (int guards = 0, tries = 0; guards < 2 && tries < 24; tries++) {
+                        const float x = lair.center.x + uniform(-0.8f, 0.8f) * lair.half.x;
+                        const float z = lair.center.y + uniform(-0.8f, 0.8f) * lair.half.y;
+                        bool free = glm::distance(glm::vec2(x, z), lair.center) > 3.5f;
+                        for (const glm::vec4& pillar : lair.pillars) {
+                            free = free && !(x > pillar.x - 1.0f && x < pillar.z + 1.0f && z > pillar.y - 1.0f && z < pillar.w + 1.0f);
+                        }
+                        const float ground = terrain.groundHeight(x, z, lair.floor + 2.0f);
+                        if (!free || ground < -1000.0f || std::fabs(ground - lair.floor) > 1.0f) {
+                            continue;
+                        }
+                        Chicken guard;
+                        guard.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                        guard.species = Net::Species::Chimera;
+                        guard.position = glm::vec3(x, ground, z);
+                        guard.yaw = uniform(0.0f, 360.0f);
+                        guard.health = Net::maxHealth(Net::Species::Chimera);
+                        guard.rest = uniform(0.5f, 3.0f);
+                        chickens.push_back(guard);
+                        guards++;
+                    }
                 }
             }
         }
