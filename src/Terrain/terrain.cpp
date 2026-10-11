@@ -1476,6 +1476,18 @@ namespace Tomulo {
                 if (lastTile->shapes.empty() || yMm < lastTile->shapeMinY - 2000 || yMm >= lastTile->shapeMaxY + 2000) {
                     return Voxel{};
                 }
+            } else if (ground.fill > 0 && y + 1 < SizeY) {
+                // No stone hanging in the air in a cave: a voxel with cave above and below it (a thin slab or a lone chunk the
+                // carving left) goes too.
+                const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
+                if (lastTile->shapes.empty() || yMm < lastTile->shapeMinY - 2000 || yMm >= lastTile->shapeMaxY + 2000) {
+                    const Voxel above = groundVoxel(column, x, y + 1, z);
+                    const Voxel below = groundVoxel(column, x, y - 1, z);
+                    auto carved = [&](const Voxel& voxel, int at) { return voxel.fill > 0 && caveAt(column, voxel.material, x, at, z, seed); };
+                    if (carved(above, y + 1) && carved(below, y - 1)) {
+                        return Voxel{};
+                    }
+                }
             }
             return ground;
         }
