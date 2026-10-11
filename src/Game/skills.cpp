@@ -20,6 +20,7 @@ namespace Tomulo {
                 case Strength: return "Strength";
                 case Defence: return "Defence";
                 case Smithing: return "Smithing";
+                case Fletching: return "Fletching";
             }
             return "?";
         }

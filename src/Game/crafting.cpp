@@ -325,6 +325,17 @@ namespace Tomulo {
                 };
                 static const Piece pieces[] = {{"sword", 4}, {"helmet", 7}, {"leggings", 16}, {"chestplate", 18}, {"boots", 10},
                                                {"axe", 1},   {"pickaxe", 5}, {"chisel", 2},     {"shield", 12},     {"bucket", 1}};
+                // Fletching, as in OSRS where it has them: four arrows the shafts, the headless arrows and the tips of four
+                // bronze arrows (level 1), the bow a shortbow cut and strung (5), the wooden shield an oak shield (27). The
+                // fishing rod and the wooden tools, which OSRS does not fletch, from level 1 at 2 xp a piece of wood.
+                struct Fletch {
+                    const char* id;
+                    int level;
+                    float xp;
+                };
+                static const Fletch fletches[] = {{"arrows", 1, 10.5f}, {"bow", 5, 10.0f},    {"wooden_shield", 27, 50.0f},
+                                                  {"fishing_rod", 1, 6.0f}, {"pickaxe", 1, 10.0f}, {"axe", 1, 8.0f},
+                                                  {"chisel", 1, 4.0f}};
                 std::vector<Training> result;
                 for (const Recipe& recipe : recipes()) {
                     Training made;
@@ -344,6 +355,11 @@ namespace Tomulo {
                     for (const Bar& bar : bars) {
                         if (id == bar.id) {
                             made = {Tomulo::Skills::Smithing, bar.level, bar.xp};
+                        }
+                    }
+                    for (const Fletch& fletch : fletches) {
+                        if (id == fletch.id) {
+                            made = {Tomulo::Skills::Fletching, fletch.level, fletch.xp};
                         }
                     }
                     const size_t split = id.find('_');

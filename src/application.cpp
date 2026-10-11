@@ -6394,7 +6394,7 @@ namespace Tomulo {
             const float x = 0.3f, y = 0.27f, size = 0.22f;
             const int recipe = Tomulo::Crafting::match(craftGrid);
             const Tomulo::Crafting::Outcome outcome = Tomulo::Crafting::canCraft(carrying, craftGrid);
-            // Metalwork takes a Smithing level (the server checks it too).
+            // Metalwork takes a Smithing level, bows, arrows and wooden gear a Fletching one (the server checks it too).
             const Tomulo::Crafting::Training& training = Tomulo::Crafting::training(recipe);
             const bool skilled = skills.level(training.skill) >= training.level;
             const bool can = outcome == Tomulo::Crafting::Outcome::Ok && skilled;
@@ -8826,10 +8826,14 @@ namespace Tomulo {
         if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
             // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
             static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
-                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Crafting, Tomulo::Skills::Construction,
-                                                           Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
+                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Crafting,
+                                                           Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
 
-            lines.push_back("SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel()));
+            // How to close it at the right end of the title row (the rows below are all taken).
+            std::string title = "SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel());
+            const std::string close = "U: CLOSE";
+            title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
+            lines.push_back(title + close);
             lines.push_back("");
             for (Tomulo::Skills::Skill skill : order) {
                 const size_t index = static_cast<size_t>(skill);
@@ -8857,8 +8861,6 @@ namespace Tomulo {
                 line << (style == combatStyle ? "> " : "  ") << std::left << std::setw(11) << name << " TRAINS " << trains;
                 lines.push_back(line.str());
             }
-            lines.push_back("");
-            lines.push_back("U: CLOSE");
         }
         const float glyphHeight = glyphWidth * (32.0f / 24.0f);
         const float lineHeight = glyphHeight * 1.3f;

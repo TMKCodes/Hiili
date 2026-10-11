@@ -17,10 +17,15 @@ Network protocol 80: clients and servers of 0.26.0 do not talk to this one (the 
 - Combat styles, as in Old School RuneScape: press H (Shift+H the other way) to pick what a landed melee hit trains: accurate (Attack), aggressive (Strength), defensive (Defence) or controlled (a third of the xp in each). The skills panel (U) lists the four with the one in use marked, and the sword's hotbar line shows it.
 
 ### Smithing
-- A new skill, as in Old School RuneScape. Smelting ore into an ingot or a bar, and making swords, armour, the iron shield, metal pickaxes, axes, chisels and buckets at the crafting table, now gives Smithing xp instead of Crafting xp (everything else made there is still Crafting). The skills panel (U) lists it under Mining, and the world file saves it in an "xp3" line.
+- A new skill, as in Old School RuneScape. Smelting ore into an ingot or a bar, and making swords, armour, the iron shield, metal pickaxes, axes, chisels and buckets at the crafting table, now gives Smithing xp instead of Crafting xp (everything else made there is still Crafting). The skills panel (U) lists it under Mining. The world file saves it, and every skill after it, in an "xpn" line that starts with how many skills it holds, so a new skill only makes it longer (an "xp3" line, which held Smithing alone for one version, still loads).
 - Smelting takes a Smithing level and gives the OSRS xp: copper and bronze 1 (6.2 xp), iron 15 (12.5), silver 20 (13.7), steel 30 (17.5), gold 40 (22.5), mithril 50 (30), adamant 70 (37.5), rune 85 (50).
 - Smithing an item takes its metal's level (bronze and copper 0, then where its bar is) plus the piece's OSRS bronze level: sword 4, helmet 7, leggings 16, chestplate 18, shield 12, pickaxe 5, axe 1 (boots 10, chisel 2, bucket 1), never above 99; so a rune sword takes 89 and a rune chestplate 99. It gives the metal's xp for every bar used: bronze and copper 12.5, iron 25, silver 30, steel 37.5, gold 45, mithril 50, adamant 62.5, rune 75. Under the level the crafting window says what it takes, and the server refuses it.
 - A higher Smithing level works the table faster for metalwork, as Crafting does for the rest.
+
+### Fletching
+- A new skill, as in Old School RuneScape: making wooden gear at the crafting table gives Fletching xp instead of Crafting xp, and some of it takes a Fletching level. Four arrows: level 1, 10.5 xp (four bronze arrows' shafts, headless arrows and tips). The bow: level 5, 10 xp (a shortbow cut and strung). The wooden shield: level 27, 50 xp (an oak shield). The fishing rod (6 xp) and the wooden pickaxe, axe and chisel (2 xp a piece of wood) from level 1. Under the level the crafting window says what it takes, and the server refuses it; a higher Fletching level works the table faster for these.
+- Planks, furniture and the other wood pieces, and the stone tools, are still Crafting.
+- The skills panel lists Fletching under Woodcutting; "U: CLOSE" moved up to the title row to make room.
 
 ### Level requirements
 - Ores take a Mining level: rock, coal, copper and tin 1, iron 15, silver 20, gold 40, mithril 55, adamantite 70, runite 85 (the pickaxe tier they need still counts). Under the level the aim marker stays red and the server says what it takes.

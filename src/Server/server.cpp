@@ -2710,7 +2710,7 @@ namespace {
     }
     void Server::handleCraft(Player& player, const Net::CraftRequestMessage& request) {
         const int matched = Crafting::match(request.cells);
-        // What the make trains: Smithing for metalwork, else Crafting. A higher level in it works the table faster (less
+        // What the make trains: Smithing for metalwork, Fletching for bows, arrows and wooden gear, else Crafting. A higher level in it works the table faster (less
         // of the build budget per make).
         const Crafting::Training& training = Crafting::training(matched);
         if (!takeBuildToken(player, Skills::reductionFactor(player.experience.level(training.skill)))) {

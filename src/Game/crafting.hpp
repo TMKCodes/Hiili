@@ -54,11 +54,14 @@ namespace Tomulo {
         // What making a recipe trains and takes, as in Old School RuneScape: smelting ore into an ingot or a bar, and working
         // ingots and bars into swords, armour, shields, tools and buckets, is Smithing and takes a Smithing level (bars: bronze
         // 1, iron 15, silver 20, steel 30, gold 40, mithril 50, adamant 70, rune 85; an item: its metal's bar level and a
-        // little more for the bigger pieces, up to 99); everything else is Crafting, from level 1.
+        // little more for the bigger pieces, up to 99); whittling arrows, the bow, the wooden shield, the fishing rod and the
+        // wooden tools is Fletching (arrows 1, the bow 5, the wooden shield 27, the rest 1); everything else is Crafting,
+        // from level 1.
         struct Training {
             Tomulo::Skills::Skill skill = Tomulo::Skills::Crafting;
             int level = 1;
-            // What one make gives: a bar what smelting it does in OSRS, an item its metal's xp per bar for every bar in it.
+            // What one make gives: a bar what smelting it does in OSRS, an item its metal's xp per bar for every bar in it,
+            // a fletched item its OSRS counterpart's xp, anything else Skills::craftingXpFor its filled cells.
             float xp = 0.0f;
         };
         // For recipes()[recipe].

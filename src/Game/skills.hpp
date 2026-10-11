@@ -29,7 +29,7 @@ namespace Tomulo {
             Sailing = 6,
             // Landing a shot arrow.
             Ranged = 7,
-            // Making something at a crafting table that is not Smithing.
+            // Making something at a crafting table that is not Smithing or Fletching.
             Crafting = 8,
             // Carving or adding cells with the chisel at a sculpting table.
             Sculpting = 9,
@@ -39,11 +39,15 @@ namespace Tomulo {
             Defence = 11,
             // Smelting ore into an ingot or a bar, and working ingots and bars into arms, tools and buckets, at a crafting
             // table (Crafting::training).
-            Smithing = 12
+            Smithing = 12,
+            // Whittling ranged arms and other wooden gear at a crafting table: the bow, arrows, the fishing rod and the
+            // wooden shield (Crafting::training).
+            Fletching = 13
         };
-        constexpr size_t Count = 13;
+        constexpr size_t Count = 14;
         // The skills the world file's "xp" line holds (a world saved before Strength and Defence has just these; the two
-        // newer ones are saved in an "xp2" line of their own, up to SecondCount, and Smithing in an "xp3" line).
+        // newer ones are saved in an "xp2" line of their own, up to SecondCount, and every skill after them in an "xpn"
+        // line that says how many it holds, so a new skill only makes it longer).
         constexpr size_t LegacyCount = 10;
         constexpr size_t SecondCount = 12;
         // "Attack", "Mining", ... ("?" for anything out of range).
