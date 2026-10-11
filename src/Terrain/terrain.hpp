@@ -175,10 +175,17 @@ namespace Tomulo {
             // Molten rock in pockets deep in the rock (the generator's rockMaterial). It runs like loose ground does, only much
             // flatter (LavaReposeUnits), burns whoever stands in it, and only an iron bucket (or better) scoops or pours it. In
             // the bag it is an item like the other materials: traded, kept in chests, crafted with and sculpted.
-            Lava = 13
+            Lava = 13,
+            // Ores of Old School RuneScape, deeper the better the metal: tin, silver, mithril, adamantite and runite. Like lava
+            // (which came before them) they are item kinds from OreItemBase (materialItem/itemMaterial below).
+            TinOre = 14,
+            SilverOre = 15,
+            MithrilOre = 16,
+            AdamantiteOre = 17,
+            RuniteOre = 18
         };
         // Every material a voxel can be (and Inventory::units holds).
-        constexpr int MaterialCount = 14;
+        constexpr int MaterialCount = 19;
         // The materials under this are item kinds by their own number, and the item kinds of everything else (woods, loot,
         // tools, ...) count on from here. It must never change again: saved bags, chests and trades hold those numbers, and
         // since the wood pieces run right up to LaterLootBase there is no room left to shift them. Lava, which came later,
@@ -208,7 +215,7 @@ namespace Tomulo {
         // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
         // fish (47 to 51). Then what the animals of the hotspots drop (Game/chickens.hpp): wool (52, a sheep's), a bone (53,
         // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
-        constexpr int LootKinds = 67;
+        constexpr int LootKinds = 73;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -232,6 +239,10 @@ namespace Tomulo {
         // (lootItem), since the numbers from LaterLootBase up to the statues are used up.
         constexpr int GemKinds = 10;
         constexpr int FirstGemLoot = 57;
+        // Bars smelted at a crafting table from the new ores (Game/crafting.hpp): bronze, steel, silver, mithril, adamant and
+        // rune (67 to 72). Their item kinds follow the gems'.
+        constexpr int BarKinds = 6;
+        constexpr int FirstBarLoot = 67;
         constexpr int ShieldKinds = 2;
         constexpr int MetalKinds = 3;
         constexpr int ArmourPieces = 4;
@@ -246,7 +257,7 @@ namespace Tomulo {
         }
         inline bool isLoot(ItemKind kind) {
             return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + FirstGemLoot - FirstLaterLoot)
-                   || (kind >= GemItemBase && kind < GemItemBase + GemKinds);
+                   || (kind >= GemItemBase && kind < GemItemBase + LootKinds - FirstGemLoot);
         }
         // The loot number of an item kind (isLoot).
         inline int lootOf(ItemKind kind) {
@@ -375,17 +386,24 @@ namespace Tomulo {
         // tools because the numbers under MaterialItemEnd + WoodKinds are all taken.
         constexpr ItemKind LavaItem = ToolTierEnd;
         // A material's item kind, and the material an item kind is (Air for anything that is not a material).
-        constexpr ItemKind materialItem(uint8_t material) { return material == Lava ? LavaItem : static_cast<ItemKind>(material); }
+        // The ores that came after lava: item kinds from OreItemBase, after the gems and bars.
+        constexpr ItemKind OreItemBase = 340;
+        constexpr int OreKinds = MaterialCount - TinOre;
+        constexpr ItemKind materialItem(uint8_t material) {
+            return material == Lava ? LavaItem : material >= TinOre ? static_cast<ItemKind>(OreItemBase + material - TinOre) : static_cast<ItemKind>(material);
+        }
         constexpr uint8_t itemMaterial(ItemKind kind) {
-            return kind == LavaItem ? static_cast<uint8_t>(Lava) : kind < MaterialItemEnd ? static_cast<uint8_t>(kind) : static_cast<uint8_t>(Air);
+            return kind == LavaItem ? static_cast<uint8_t>(Lava)
+                 : kind >= OreItemBase && kind < OreItemBase + OreKinds ? static_cast<uint8_t>(TinOre + kind - OreItemBase)
+                 : kind < MaterialItemEnd ? static_cast<uint8_t>(kind) : static_cast<uint8_t>(Air);
         }
         constexpr bool isMaterialItem(ItemKind kind) { return itemMaterial(kind) != Air; }
         // One past the highest item kind there is (for reading kinds from saves and messages).
-        static_assert(LavaItem < GemItemBase, "item kinds overlap");
-        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(GemItemBase + GemKinds);
+        static_assert(LavaItem < GemItemBase && GemItemBase + LootKinds - FirstGemLoot <= OreItemBase, "item kinds overlap");
+        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(OreItemBase + OreKinds);
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
-            return (kind >= 1 && kind < MaterialItemEnd + WoodKinds) || kind == LavaItem || isTool(kind) || isStatueItem(kind);
+            return (kind >= 1 && kind < MaterialItemEnd + WoodKinds) || isMaterialItem(kind) || isTool(kind) || isStatueItem(kind);
         }
         const char* toolName(int tool);
         enum class Tool : uint8_t {

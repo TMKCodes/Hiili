@@ -20,6 +20,11 @@ namespace Tomulo {
             case Tomulo::Terrain::IronOre: return "textures/mat_iron.png";
             case Tomulo::Terrain::CopperOre: return "textures/mat_copper.png";
             case Tomulo::Terrain::GoldOre: return "textures/mat_gold.png";
+            case Tomulo::Terrain::TinOre: return "textures/mat_tin.png";
+            case Tomulo::Terrain::SilverOre: return "textures/mat_silver.png";
+            case Tomulo::Terrain::MithrilOre: return "textures/mat_mithril.png";
+            case Tomulo::Terrain::AdamantiteOre: return "textures/mat_adamantite.png";
+            case Tomulo::Terrain::RuniteOre: return "textures/mat_runite.png";
             case Tomulo::Terrain::Snow: return "textures/mat_snow.png";
             case Tomulo::Terrain::Ice: return "textures/mat_ice.png";
             case Tomulo::Terrain::Lava: return "textures/mat_lava.png";

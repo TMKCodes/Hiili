@@ -163,9 +163,15 @@ namespace Tomulo {
                     if (inDeposit(x, y, z, 0x1A7A, 16, 120, 14)) return Lava;
                     if (depthMm >= 45000 && inDeposit(x, y, z, 0x1A7B, 24, 220, 40)) return Lava;
                 }
+                // The metals of Old School RuneScape, each deeper (and rarer) than the last.
+                if (depthMm >= 35000 && inDeposit(x, y, z, 0xB07E, 8, 25, 3)) return RuniteOre;
+                if (depthMm >= 20000 && inDeposit(x, y, z, 0xB07D, 8, 40, 3)) return AdamantiteOre;
+                if (depthMm >= 12000 && inDeposit(x, y, z, 0xB07C, 8, 55, 3)) return MithrilOre;
+                if (depthMm >= 6000 && inDeposit(x, y, z, 0xB07B, 8, 70, 4)) return SilverOre;
                 if (depthMm >= 8000 && inDeposit(x, y, z, 0xA01D, 8, 70, 3)) return GoldOre;
                 if (depthMm >= 4000 && inDeposit(x, y, z, 0x1204, 8, 150, 8)) return IronOre;
                 if (depthMm >= 3000 && inDeposit(x, y, z, 0xC099, 8, 150, 6)) return CopperOre;
+                if (depthMm >= 2500 && inDeposit(x, y, z, 0xB07A, 8, 130, 6)) return TinOre;
                 if (depthMm >= 2000 && inDeposit(x, y, z, 0xC0A1, 8, 220, 8)) return Coal;
                 return Rock;
             }
@@ -814,7 +820,8 @@ namespace Tomulo {
                                                     "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow", "wooden shield", "iron shield",
                                                     "campfire", "cooked chicken", "cooked beef", "cooked duck", "cooked frog legs", "cooked fish",
                                                     "wool", "bone", "raw meat", "cooked meat", "unicorn horn",
-                                                    "opal", "jade", "red topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone", "onyx", "zenyte"};
+                                                    "opal", "jade", "red topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone", "onyx", "zenyte",
+                                                    "bronze bar", "steel bar", "silver bar", "mithril bar", "adamant bar", "rune bar"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {
@@ -930,6 +937,11 @@ namespace Tomulo {
                 case IronOre: return "iron ore";
                 case CopperOre: return "copper ore";
                 case GoldOre: return "gold ore";
+                case TinOre: return "tin ore";
+                case SilverOre: return "silver ore";
+                case MithrilOre: return "mithril ore";
+                case AdamantiteOre: return "adamantite ore";
+                case RuniteOre: return "runite ore";
                 case Snow: return "snow";
                 case Ice: return "ice";
                 case Lava: return "lava";
@@ -948,8 +960,9 @@ namespace Tomulo {
                 // stone pickaxe (copper, iron) or an iron one (gold). tier < 0 means no pickaxe at all.
                 case Tool::Pickaxe:
                     if (tier < 0 || material == Air || material == Water || material == Lava) return false;
-                    if (material == GoldOre) return tier >= TierIron;
-                    if (material == IronOre || material == CopperOre) return tier >= TierStone;
+                    if (material == MithrilOre || material == AdamantiteOre || material == RuniteOre) return tier >= TierGold;
+                    if (material == GoldOre || material == SilverOre) return tier >= TierIron;
+                    if (material == IronOre || material == CopperOre || material == TinOre) return tier >= TierStone;
                     return true;
             }
             return false;
@@ -3377,6 +3390,11 @@ namespace Tomulo {
                     case IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
                     case CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
                     case GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
+                    case TinOre: return glm::vec3(0.66f, 0.68f, 0.64f);
+                    case SilverOre: return glm::vec3(0.82f, 0.84f, 0.90f);
+                    case MithrilOre: return glm::vec3(0.30f, 0.34f, 0.66f);
+                    case AdamantiteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
+                    case RuniteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
                     case Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
                     case Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
                     // (shader.frag paints lava itself, see the uv in buildChunkMesh: this is its crust.)

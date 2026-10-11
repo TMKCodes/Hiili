@@ -94,6 +94,11 @@ namespace Tomulo {
                 case Tomulo::Terrain::IronOre: return 14.0f * perVoxel;
                 case Tomulo::Terrain::CopperOre: return 8.0f * perVoxel;
                 case Tomulo::Terrain::GoldOre: return 25.0f * perVoxel;
+                case Tomulo::Terrain::TinOre: return 8.0f * perVoxel;
+                case Tomulo::Terrain::SilverOre: return 20.0f * perVoxel;
+                case Tomulo::Terrain::MithrilOre: return 32.0f * perVoxel;
+                case Tomulo::Terrain::AdamantiteOre: return 40.0f * perVoxel;
+                case Tomulo::Terrain::RuniteOre: return 55.0f * perVoxel;
                 case Tomulo::Terrain::Ice: return 5.0f * perVoxel;
                 default: return 0.0f;
             }

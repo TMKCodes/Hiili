@@ -79,7 +79,7 @@ namespace Tomulo {
     // Keys of our own arrows shown before the server's message for them (its ids are counted from 1).
     static constexpr uint32_t OwnArrowBase = 0x80000000u;
     static const char* CraftingTableModel = "primitive:crafting_table";
-    // "primitive:ingot_0" to "primitive:ingot_2": iron, copper and gold.
+    // "primitive:ingot_0" to "primitive:ingot_8": iron, copper, gold, bronze, steel, silver, mithril, adamant and rune.
     static const char* IngotModelPrefix = "primitive:ingot_";
     // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp.
     static const char* GemModelPrefix = "primitive:gem_";
@@ -105,6 +105,12 @@ namespace Tomulo {
             case 64: return "primitive:gem_7";
             case 65: return "primitive:gem_8";
             case 66: return "primitive:gem_9";
+            case 67: return "primitive:ingot_3";
+            case 68: return "primitive:ingot_4";
+            case 69: return "primitive:ingot_5";
+            case 70: return "primitive:ingot_6";
+            case 71: return "primitive:ingot_7";
+            case 72: return "primitive:ingot_8";
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
             case Tomulo::Terrain::CampfireLoot: return CampfireModel;
             case Tomulo::Terrain::CookedChickenLoot:
@@ -3572,6 +3578,11 @@ namespace Tomulo {
                 case Tomulo::Terrain::IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
                 case Tomulo::Terrain::CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
                 case Tomulo::Terrain::GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
+                case Tomulo::Terrain::TinOre: return glm::vec3(0.66f, 0.68f, 0.64f);
+                case Tomulo::Terrain::SilverOre: return glm::vec3(0.82f, 0.84f, 0.90f);
+                case Tomulo::Terrain::MithrilOre: return glm::vec3(0.30f, 0.34f, 0.66f);
+                case Tomulo::Terrain::AdamantiteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
+                case Tomulo::Terrain::RuniteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
                 case Tomulo::Terrain::Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
                 case Tomulo::Terrain::Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
                 case Tomulo::Terrain::Lava: return glm::vec3(1.0f, 0.42f, 0.06f);

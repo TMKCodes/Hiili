@@ -154,6 +154,9 @@ namespace Tomulo {
             using Tomulo::Terrain::GoldOre;
             using Tomulo::Terrain::IronOre;
             using Tomulo::Terrain::Sand;
+            using Tomulo::Terrain::materialItem;
+            using Tomulo::Terrain::lootItem;
+            using Tomulo::Terrain::FirstBarLoot;
             // Coal is the fuel of everything that is fired or smelted.
             static const std::vector<Recipe> all = {
                 {"brick", "Brick", {"CC", "CK"}, {{'C', Clay}, {'K', Coal}}, {Brick, 2}},
@@ -161,6 +164,14 @@ namespace Tomulo {
                 {"iron_ingot", "Iron ingot", {"OOO", " K "}, {{'O', IronOre}, {'K', Coal}}, {IronIngot, 1}},
                 {"copper_ingot", "Copper ingot", {"OOO", " K "}, {{'O', CopperOre}, {'K', Coal}}, {CopperIngot, 1}},
                 {"gold_ingot", "Gold ingot", {"OOO", " K "}, {{'O', GoldOre}, {'K', Coal}}, {GoldIngot, 1}},
+                // The metals of Old School RuneScape: bronze is copper and tin, steel iron and coal; the rest are their ore and
+                // more and more coal.
+                {"bronze_bar", "Bronze bar", {"CT", " K"}, {{'C', CopperOre}, {'T', materialItem(Tomulo::Terrain::TinOre)}, {'K', Coal}}, {lootItem(FirstBarLoot), 1}},
+                {"steel_bar", "Steel bar", {"IK", " K"}, {{'I', IronOre}, {'K', Coal}}, {lootItem(FirstBarLoot + 1), 1}},
+                {"silver_bar", "Silver bar", {"OOO", " K "}, {{'O', materialItem(Tomulo::Terrain::SilverOre)}, {'K', Coal}}, {lootItem(FirstBarLoot + 2), 1}},
+                {"mithril_bar", "Mithril bar", {"OOO", "KKK"}, {{'O', materialItem(Tomulo::Terrain::MithrilOre)}, {'K', Coal}}, {lootItem(FirstBarLoot + 3), 1}},
+                {"adamant_bar", "Adamant bar", {"OOO", "KKK", "KKK"}, {{'O', materialItem(Tomulo::Terrain::AdamantiteOre)}, {'K', Coal}}, {lootItem(FirstBarLoot + 4), 1}},
+                {"rune_bar", "Rune bar", {"OOO", "KKK", "KKK"}, {{'O', materialItem(Tomulo::Terrain::RuniteOre)}, {'K', Coal}}, {lootItem(FirstBarLoot + 5), 1}},
                 {"torch", "Torch", {"K", "W"}, {{'K', Coal}, {'W', AnyWood}}, {Torch, 4}},
                 // Each shape is one species. Oak planks are not pine planks, and a mix of the two makes nothing.
                 // Splitting timber yields more boards and beams than it costs. The other shapes spend the wood.
@@ -303,7 +314,7 @@ namespace Tomulo {
         }
 
         bool validKind(Tomulo::Terrain::ItemKind kind) {
-            return kind < Tomulo::Terrain::lootItem(0) || kind == Tomulo::Terrain::LavaItem || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind)
+            return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isMaterialItem(kind) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind)
                 || kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isWoodPiece(kind);
         }
 

@@ -546,9 +546,11 @@ namespace Tomulo {
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
-        // Iron, copper, gold.
-        const glm::vec3 tints[3] = {glm::vec3(0.68f, 0.70f, 0.74f), glm::vec3(0.86f, 0.50f, 0.32f), glm::vec3(0.96f, 0.80f, 0.28f)};
-        const glm::vec3 base = tints[metal < 0 ? 0 : metal > 2 ? 2 : metal];
+        // Iron, copper, gold, bronze, steel, silver, mithril, adamant, rune.
+        const glm::vec3 tints[9] = {glm::vec3(0.68f, 0.70f, 0.74f), glm::vec3(0.86f, 0.50f, 0.32f), glm::vec3(0.96f, 0.80f, 0.28f),
+                                    glm::vec3(0.72f, 0.46f, 0.20f), glm::vec3(0.52f, 0.55f, 0.60f), glm::vec3(0.84f, 0.86f, 0.92f),
+                                    glm::vec3(0.30f, 0.38f, 0.78f), glm::vec3(0.26f, 0.62f, 0.34f), glm::vec3(0.30f, 0.80f, 0.84f)};
+        const glm::vec3 base = tints[metal < 0 ? 0 : metal > 8 ? 8 : metal];
         const glm::vec3 top = base * 1.12f;
         // Two bars, one on the other and turned a little: a wide foot, a narrower, brighter top.
         for (int i = 0; i < 2; i++) {

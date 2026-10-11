@@ -22,7 +22,9 @@ namespace Tomulo {
         // Whether breaking this material can yield a gem (rock, coal and the ores; not soil, sand or ice).
         constexpr bool inRock(uint8_t material) {
             return material == Terrain::Rock || material == Terrain::Coal || material == Terrain::IronOre
-                   || material == Terrain::CopperOre || material == Terrain::GoldOre;
+                   || material == Terrain::CopperOre || material == Terrain::GoldOre || material == Terrain::TinOre
+                   || material == Terrain::SilverOre || material == Terrain::MithrilOre || material == Terrain::AdamantiteOre
+                   || material == Terrain::RuniteOre;
         }
         // The chance a mined voxel's worth (255 units) holds a gem: ore is richer than plain rock.
         constexpr float chancePerVoxel(uint8_t material) { return material == Terrain::Rock ? 0.03f : 0.06f; }

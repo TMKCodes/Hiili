@@ -11,7 +11,7 @@ namespace Tomulo {
                 if (kind == 0) {
                     return false;
                 }
-                return kind < Tomulo::Terrain::lootItem(0) || kind == Tomulo::Terrain::LavaItem || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind)
+                return kind < Tomulo::Terrain::lootItem(0) || Tomulo::Terrain::isMaterialItem(kind) || Tomulo::Terrain::isLoot(kind) || Tomulo::Terrain::isTool(kind)
                     || Tomulo::Terrain::isWoodPiece(kind);
             }
             // The counter of a kind that is not a material (a material is kept in units).
