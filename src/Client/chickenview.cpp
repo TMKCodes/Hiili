@@ -437,6 +437,27 @@ namespace Tomulo {
             {{-1.10f, 0.32f, 0.00f}, {0.70f, 0.30f, 0.26f}, ScyllaSkin, false, 0},
             {{-1.55f, 0.50f, 0.00f}, {0.16f, 0.56f, 0.05f}, ScyllaFin, false, 1}
         };
+        // A griffin: an eagle's head, wings and forelegs on a lion's body.
+        const char* GriffinFur = "textures/horse_coat_1.png";
+        const char* GriffinFeather = "textures/eagle_feather.png";
+        const char* GriffinWhite = "textures/eagle_white.png";
+        const char* GriffinBeak = "textures/eagle_beak.png";
+        const Part GriffinParts[] = {
+            {{-0.10f, 0.80f, 0.00f}, {1.00f, 0.48f, 0.44f}, GriffinFur, false, 0},
+            {{0.42f, 0.88f, 0.00f}, {0.36f, 0.56f, 0.46f}, GriffinFeather, false, 0},
+            {{0.66f, 1.06f, 0.00f}, {0.30f, 0.30f, 0.28f}, GriffinWhite, true, 0},
+            {{0.88f, 1.02f, 0.00f}, {0.22f, 0.12f, 0.12f}, GriffinBeak, true, 0},
+            {{0.80f, 1.14f, 0.08f}, {0.04f, 0.04f, 0.04f}, GriffinBeak, true, 0},
+            {{0.80f, 1.14f, -0.08f}, {0.04f, 0.04f, 0.04f}, GriffinBeak, true, 0},
+            {{-0.05f, 1.10f, 0.62f}, {0.80f, 0.05f, 0.80f}, GriffinFeather, false, 0},
+            {{-0.05f, 1.10f, -0.62f}, {0.80f, 0.05f, 0.80f}, GriffinFeather, false, 0},
+            {{-0.62f, 0.82f, 0.00f}, {0.46f, 0.08f, 0.08f}, GriffinFur, false, 0},
+            {{-0.90f, 0.86f, 0.00f}, {0.16f, 0.16f, 0.16f}, GriffinWhite, false, 0},
+            {{0.40f, 0.34f, 0.15f}, {0.10f, 0.66f, 0.10f}, GriffinBeak, false, 1},
+            {{0.40f, 0.34f, -0.15f}, {0.10f, 0.66f, 0.10f}, GriffinBeak, false, -1},
+            {{-0.42f, 0.34f, 0.15f}, {0.16f, 0.66f, 0.16f}, GriffinFur, false, -1},
+            {{-0.42f, 0.34f, -0.15f}, {0.16f, 0.66f, 0.16f}, GriffinFur, false, 1}
+        };
         const SpeciesLook Looks[] = {
             {ChickenParts, sizeof(ChickenParts) / sizeof(ChickenParts[0]), 0.30f, 0.14f, 0.20f, 0.07f, 0.07f, 0.28f, 0.6f, 0.3f, 0.4f},
             {CowParts, sizeof(CowParts) / sizeof(CowParts[0]), 0.95f, 0.33f, 0.45f, 0.12f, 0.20f, 0.8f, 0.5f, 0.95f, 0.85f},
@@ -458,7 +479,8 @@ namespace Tomulo {
             {EagleParts, sizeof(EagleParts) / sizeof(EagleParts[0]), 0.374f, 0.155f, 0.12f, 0.08f, 0.1f, 0.45f, 0.3f, 0.4f, 0.45f},
             {ChimeraParts, sizeof(ChimeraParts) / sizeof(ChimeraParts[0]), 0.80f, 0.23f, 0.30f, 0.10f, 0.30f, 1.2f, 0.6f, 0.9f, 0.7f},
             {ManticoreParts, sizeof(ManticoreParts) / sizeof(ManticoreParts[0]), 0.86f, 0.26f, 0.30f, 0.10f, 0.32f, 1.2f, 0.6f, 1.0f, 0.75f},
-            {ScyllaParts, sizeof(ScyllaParts) / sizeof(ScyllaParts[0]), 0.30f, 0.30f, 0.0f, 0.0f, 0.15f, 1.5f, 1.0f, 0.4f, 0.8f}
+            {ScyllaParts, sizeof(ScyllaParts) / sizeof(ScyllaParts[0]), 0.30f, 0.30f, 0.0f, 0.0f, 0.15f, 1.5f, 1.0f, 0.4f, 0.8f},
+            {GriffinParts, sizeof(GriffinParts) / sizeof(GriffinParts[0]), 0.80f, 0.22f, 0.30f, 0.10f, 0.30f, 1.2f, 0.6f, 0.9f, 0.8f}
         };
         const SpeciesLook& lookOf(uint8_t species) {
             return Looks[species < Net::Species::Count ? species : 0];
@@ -490,6 +512,7 @@ namespace Tomulo {
                 case Net::Species::Shark: return 0.6f;
                 case Net::Species::Whale: return 2.0f;
                 case Net::Species::Scylla: return 0.8f;
+                case Net::Species::Griffin: return 0.6f;
                 case Net::Species::Octopus: return 0.4f;
                 case Net::Species::Wolf: return 0.2f;
                 case Net::Species::Chimera: return 0.5f;
@@ -879,7 +902,7 @@ namespace Tomulo {
         float bestDistance = range;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
-            const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Scylla || view.species == Net::Species::Chimera || view.species == Net::Species::Manticore || view.species == Net::Species::Krikkenkakkelkookel
+            const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Griffin || view.species == Net::Species::Scylla || view.species == Net::Species::Chimera || view.species == Net::Species::Manticore || view.species == Net::Species::Krikkenkakkelkookel
                                 || view.species == Net::Species::Crocodile || view.species == Net::Species::Shark || view.species == Net::Species::Whale
                                 || view.species == Net::Species::Octopus;
             const float distance = glm::distance(view.position, position) - Tomulo::Chickens::bodyRadius(view.species);

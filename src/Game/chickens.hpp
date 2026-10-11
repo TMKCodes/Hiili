@@ -104,19 +104,19 @@ namespace Tomulo {
 
         // How big an animal is (by Net::Species): the radius of its round body (meters) and its height.
         inline float bodyRadius(uint8_t species) {
-            static const float radii[] = {0.22f, 0.65f, 0.2f, 0.08f, 1.3f, 0.4f, 0.35f, 0.6f, 0.6f, 0.42f, 0.6f, 0.55f, 0.65f, 1.7f, 0.5f, 0.16f, 0.35f, 0.7f, 0.75f, 0.8f};
-            return species < 20 ? radii[species] : 0.22f;
+            static const float radii[] = {0.22f, 0.65f, 0.2f, 0.08f, 1.3f, 0.4f, 0.35f, 0.6f, 0.6f, 0.42f, 0.6f, 0.55f, 0.65f, 1.7f, 0.5f, 0.16f, 0.35f, 0.7f, 0.75f, 0.8f, 0.7f};
+            return species < 21 ? radii[species] : 0.22f;
         }
         inline float bodyHeight(uint8_t species) {
             // (A sea animal's position is the bottom of its body in the water, see Flock::seaSpot.)
-            static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f, 0.4f, 0.85f, 1.3f, 1.4f, 0.8f};
-            return species < 20 ? heights[species] : 0.65f;
+            static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f, 0.4f, 0.85f, 1.3f, 1.4f, 0.8f, 1.2f};
+            return species < 21 ? heights[species] : 0.65f;
         }
         // What it is called (for the log and for what killed a player).
         inline const char* speciesName(uint8_t species) {
             static const char* const names[] = {"chicken", "cow", "duck", "frog", "Krikkenkakkelkookel", "sheep", "wolf", "horse", "unicorn", "pig", "crocodile",
-                                                "dolphin", "shark", "whale", "octopus", "crow", "eagle", "chimera", "manticore", "Scylla"};
-            return species < 20 ? names[species] : "animal";
+                                                "dolphin", "shark", "whale", "octopus", "crow", "eagle", "chimera", "manticore", "Scylla", "griffin"};
+            return species < 21 ? names[species] : "animal";
         }
         // The birds (Net::Species::Crow and Eagle): they fly.
         inline bool bird(uint8_t species) { return species == 15 || species == 16; }
@@ -252,6 +252,13 @@ namespace Tomulo {
                 static constexpr size_t WantedScyllas = 1;
                 static constexpr int ScyllaOdds = 5;
                 static constexpr float ScyllaSwimSpeed = 1.8f;
+                // The griffin: one near a player on high ground (from GriffinMinGround meters up), by day and by night.
+                static constexpr size_t WantedGriffins = 1;
+                static constexpr float GriffinMinGround = 25.0f;
+                static constexpr float GriffinCruiseSpeed = 8.0f;
+                static constexpr float GriffinRetreatSpeed = 9.0f;
+                static constexpr float GriffinDiveSpeed = 11.0f;
+                static constexpr float GriffinSense = 35.0f;
                 static constexpr float CrocodileWalkSpeed = 0.5f;
                 static constexpr float CrocodileChargeSpeed = 5.0f;
                 // A crocodile bites this close, then waits this long; it goes for a player this close (any time of day, not
@@ -401,6 +408,8 @@ namespace Tomulo {
                 bool inDark(const glm::vec3& at) const;
                 // Whether there is ground over a point from 15 m up to 25 m: deep under the surface.
                 bool inDeep(const glm::vec3& at) const;
+                // A griffin flies: it circles high, dives on a player or a small animal near it, strikes and climbs away.
+                void stepGriffin(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
                 // Whether a predator goes after this animal.
                 static bool preyOf(uint8_t predator, uint8_t other);
                 // A predator with no player to chase goes for the nearest animal it hunts. True if it spent this step on that.

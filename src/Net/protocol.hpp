@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 85;
+        constexpr uint16_t ProtocolVersion = 86;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -569,6 +569,9 @@ namespace Tomulo {
         // Scylla, the third chimera, of deep water.
         constexpr float ScyllaHealth = 4.0f;
         constexpr float ScyllaBiteDamage = 0.25f;
+        // The griffin, the fourth chimera, which flies.
+        constexpr float GriffinHealth = 3.5f;
+        constexpr float GriffinClawDamage = 0.22f;
         namespace Species {
             constexpr uint8_t Chicken = 0;
             constexpr uint8_t Cow = 1;
@@ -614,7 +617,10 @@ namespace Tomulo {
             // The third chimera, Scylla: a sea serpent's long body with three snarling dogs' heads and a ring of tentacles. It
             // lurks in deep water, rarely, and goes for players near the water and for dolphins and ducks.
             constexpr uint8_t Scylla = 19;
-            constexpr uint8_t Count = 20;
+            // The fourth chimera, the griffin: an eagle's head, wings and forelegs on a lion's body. It soars over the high
+            // ground (mountains), dives on players and on small animals, strikes and climbs away again.
+            constexpr uint8_t Griffin = 20;
+            constexpr uint8_t Count = 21;
         }
         inline float maxHealth(uint8_t species) {
             switch (species) {
@@ -637,6 +643,7 @@ namespace Tomulo {
                 case Species::Chimera: return ChimeraHealth;
                 case Species::Manticore: return ManticoreHealth;
                 case Species::Scylla: return ScyllaHealth;
+                case Species::Griffin: return GriffinHealth;
                 default: return ChickenHealth;
             }
         }

@@ -10,6 +10,7 @@ Network protocol 81: clients and servers of 0.26.0 do not talk to this one (the 
 - Two chimeras guard the room of the Krikkenkakkelkookel in each dungeon (they come back with the boss).
 - The manticore, a second chimera (protocol 84): a bull's body, a bearded face, bat wings and a scorpion's tail. It lives deep underground (25 m of ground over it), by itself, and stings hard.
 - Scylla, a third chimera that lives in water (protocol 85): a long sea body with three dogs' heads and tentacles. It lurks in deep water (seldom), goes for players near the water and hunts dolphins and ducks.
+- The griffin, a fourth chimera that flies (protocol 86): an eagle's head, wings and forelegs on a lion's body. It circles over high ground, dives on players and small animals, strikes and climbs away.
 - Monsters and aggressive animals also attack other animals: a chimera goes for anything that walks, a wolf (at night) for chickens, sheep, pigs, ducks and frogs, a crocodile for small animals and cows, a shark for dolphins. The prey runs.
 
 ### Characters

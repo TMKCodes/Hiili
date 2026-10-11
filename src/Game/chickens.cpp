@@ -125,6 +125,7 @@ namespace Tomulo {
                 case Net::Species::Shark: return WantedSharks;
                 case Net::Species::Whale: return WantedWhales;
                 case Net::Species::Scylla: return WantedScyllas;
+                case Net::Species::Griffin: return at.y >= GriffinMinGround && !inDark(at + glm::vec3(0.0f, 1.0f, 0.0f)) ? WantedGriffins : 0;
                 case Net::Species::Octopus: return WantedOctopuses;
                 case Net::Species::Crow:
                 case Net::Species::Eagle: return night ? 0 : birdKind(species).wanted;
@@ -238,6 +239,7 @@ namespace Tomulo {
             static const Fighting chimera{ChimeraSense, 40.0f, ChimeraChargeSpeed, 2.0f, 1.4f, 1.1f, 0.4f, Net::ChimeraBiteDamage, 6.0f, 2.0f};
             static const Fighting manticore{ManticoreSense, 45.0f, ManticoreChargeSpeed, 2.4f, 1.6f, 1.3f, 0.5f, Net::ManticoreStingDamage, 8.0f, 2.5f};
             static const Fighting scylla{12.0f, 30.0f, 5.5f, 2.6f, 1.6f, 1.2f, 0.4f, Net::ScyllaBiteDamage, 5.0f, 1.5f};
+            static const Fighting griffin{GriffinSense, 60.0f, GriffinDiveSpeed, 2.4f, 0.0f, 1.5f, 2.5f, Net::GriffinClawDamage, 5.0f, 3.0f};
             static const Fighting shark{14.0f, 30.0f, 6.0f, 2.1f, 1.3f, 1.4f, 0.4f, Net::SharkBiteDamage, 4.0f, 1.0f};
             static const Fighting whale{18.0f, 35.0f, 3.5f, 3.8f, 3.0f, 5.0f, 1.2f, Net::WhaleSlapDamage, 9.0f, 4.0f};
             static const Fighting octopus{6.0f, 9.0f, 2.5f, 2.4f, 1.0f, 1.1f, 0.2f, Net::OctopusGripDamage, -6.0f, 0.0f};
@@ -250,6 +252,7 @@ namespace Tomulo {
                 case Net::Species::Shark: return &shark;
                 case Net::Species::Whale: return &whale;
                 case Net::Species::Scylla: return &scylla;
+                case Net::Species::Griffin: return &griffin;
                 case Net::Species::Octopus: return &octopus;
                 default: return nullptr;
             }
@@ -333,6 +336,33 @@ namespace Tomulo {
 
         bool Flock::spawnNear(const glm::vec3& player, uint8_t species) {
             const bool cow = species == Net::Species::Cow;
+            if (species == Net::Species::Griffin) {
+                // In the air over high ground a good way off.
+                for (int attempt = 0; attempt < 12; attempt++) {
+                    const float angle = uniform(0.0f, 6.2831853f);
+                    const float distance = uniform(40.0f, 80.0f);
+                    const float x = player.x + std::cos(angle) * distance;
+                    const float z = player.z + std::sin(angle) * distance;
+                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 10.0f) {
+                        continue;
+                    }
+                    const float ground = terrain.groundHeight(x, z, player.y + 80.0f);
+                    if (ground < GriffinMinGround || std::fabs(ground - player.y) > 60.0f) {
+                        continue;
+                    }
+                    Chicken animal;
+                    animal.id = Net::ChickenIdBase + (nextId++ & 0x3fffffffu);
+                    animal.species = species;
+                    animal.altitude = uniform(9.0f, 14.0f);
+                    animal.position = glm::vec3(x, ground + animal.altitude, z);
+                    animal.circle = glm::vec2(x, z);
+                    animal.yaw = uniform(0.0f, 360.0f);
+                    animal.health = Net::maxHealth(species);
+                    chickens.push_back(animal);
+                    return true;
+                }
+                return false;
+            }
             if (species == Net::Species::Chimera || species == Net::Species::Manticore) {
                 // On a floor in the dark close to the player (out of arm's reach), under a roof and on dry ground.
                 for (int attempt = 0; attempt < 16; attempt++) {
@@ -708,7 +738,13 @@ namespace Tomulo {
                     chicken.deadTime -= deltaTime;
                     if (bird(chicken.species)) {
                         fallDead(chicken, deltaTime);
+                    } else if (chicken.species == Net::Species::Griffin) {
+                        // Down like a stone.
+                        const float ground = terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f);
+                        chicken.position.y = std::max(ground > -1000.0f ? ground : chicken.position.y, chicken.position.y - 9.0f * deltaTime);
                     }
+                } else if (chicken.species == Net::Species::Griffin) {
+                    stepGriffin(chicken, deltaTime, players, rams);
                 } else if (chicken.species == Net::Species::Krikkenkakkelkookel) {
                     stepBoss(chicken, deltaTime, players, rams);
                 } else if (bird(chicken.species) && stepBird(chicken, deltaTime, players)) {
@@ -1113,8 +1149,131 @@ namespace Tomulo {
                 case S::Crocodile: return other == S::Chicken || other == S::Duck || other == S::Frog || other == S::Pig || other == S::Sheep || other == S::Cow;
                 case S::Shark: return other == S::Dolphin;
                 case S::Scylla: return other == S::Dolphin || other == S::Duck;
+                case S::Griffin: return other == S::Chicken || other == S::Sheep || other == S::Pig || other == S::Duck || other == S::Frog;
                 default: return false;
             }
+        }
+
+        void Flock::stepGriffin(Chicken& griffin, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
+            const Fighting* fighting = fightingOf(griffin.species);
+            const glm::vec2 here(griffin.position.x, griffin.position.z);
+            griffin.ramCooldown = std::max(0.0f, griffin.ramCooldown - deltaTime);
+            griffin.huntClock -= deltaTime;
+            if (griffin.altitude <= 0.0f) {
+                griffin.altitude = uniform(9.0f, 14.0f);
+                griffin.circle = here;
+            }
+            if (griffin.circleRadius <= 0.0f) {
+                griffin.circleRadius = uniform(14.0f, 24.0f);
+                griffin.circleWay = uniform(0.0f, 1.0f) < 0.5f ? 1.0f : -1.0f;
+                griffin.moveTime = uniform(0.0f, 6.2831853f);
+            }
+            // Who it is after: a player (one close by comes first), else a small animal.
+            const Target* player = nullptr;
+            if (griffin.rage > 0.0f) {
+                griffin.rage -= deltaTime;
+                for (const Target& candidate : players) {
+                    if (candidate.id == griffin.target) {
+                        player = &candidate;
+                    }
+                }
+                if (player == nullptr || griffin.rage <= 0.0f || glm::distance(glm::vec2(player->position.x, player->position.z), here) > fighting->giveUp) {
+                    griffin.rage = 0.0f;
+                    griffin.target = 0;
+                    player = nullptr;
+                }
+            } else {
+                float nearest = fighting->sense;
+                for (const Target& candidate : players) {
+                    const float distance = glm::distance(glm::vec2(candidate.position.x, candidate.position.z), here);
+                    if (!candidate.safe && distance < nearest) {
+                        nearest = distance;
+                        player = &candidate;
+                    }
+                }
+                if (player != nullptr) {
+                    griffin.target = player->id;
+                    griffin.rage = RageSeconds;
+                    griffin.backOff = 0.0f;
+                    griffin.animalTarget = 0;
+                }
+            }
+            Chicken* prey = nullptr;
+            if (player == nullptr) {
+                prey = griffin.animalTarget != 0 ? find(griffin.animalTarget) : nullptr;
+                if (prey != nullptr && (prey->dead || glm::distance(glm::vec2(prey->position.x, prey->position.z), here) > 40.0f)) {
+                    prey = nullptr;
+                }
+                if (prey == nullptr) {
+                    griffin.animalTarget = 0;
+                    if (griffin.huntClock <= 0.0f) {
+                        griffin.huntClock = 1.0f;
+                        float nearest = 25.0f;
+                        for (Chicken& other : chickens) {
+                            const float distance = glm::distance(glm::vec2(other.position.x, other.position.z), here);
+                            if (!other.dead && preyOf(griffin.species, other.species) && distance < nearest) {
+                                nearest = distance;
+                                prey = &other;
+                            }
+                        }
+                        griffin.animalTarget = prey != nullptr ? prey->id : 0;
+                    }
+                }
+            }
+            auto groundAt = [&](float x, float z) {
+                const float ground = terrain.groundHeight(x, z, griffin.position.y + 40.0f);
+                return ground > -1000.0f ? ground : griffin.position.y - griffin.altitude;
+            };
+            glm::vec3 goal;
+            float speed = GriffinCruiseSpeed;
+            if (player != nullptr || prey != nullptr) {
+                const glm::vec3 there = player != nullptr ? player->position : prey->position;
+                const glm::vec2 flat(there.x, there.z);
+                if (griffin.backOff > 0.0f) {
+                    // Away and up after a strike.
+                    griffin.backOff -= deltaTime;
+                    glm::vec2 away = here - flat;
+                    away = glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec2(1.0f, 0.0f);
+                    const glm::vec2 to = here + away * 20.0f;
+                    goal = glm::vec3(to.x, groundAt(to.x, to.y) + griffin.altitude + 4.0f, to.y);
+                    speed = GriffinRetreatSpeed;
+                } else {
+                    goal = there + glm::vec3(0.0f, player != nullptr ? 0.9f : 0.4f, 0.0f);
+                    speed = fighting->charge;
+                    if (glm::distance(flat, here) < fighting->reach && std::fabs(griffin.position.y - goal.y) < 2.2f && griffin.ramCooldown <= 0.0f) {
+                        if (player != nullptr) {
+                            rams.push_back({griffin.id, player->id, fighting->damage, griffin.position, fighting->throwSpeed, fighting->lift});
+                        } else {
+                            Target by;
+                            by.id = griffin.id;
+                            by.position = griffin.position;
+                            by.yaw = griffin.yaw;
+                            hit(*prey, fighting->damage, by, false);
+                        }
+                        griffin.ramCooldown = fighting->pause;
+                        griffin.backOff = fighting->backOff;
+                    }
+                }
+            } else {
+                // Circling over the high ground.
+                if (glm::distance(here, griffin.circle) > 60.0f) {
+                    griffin.circle = here;
+                }
+                griffin.moveTime += deltaTime * 6.0f / griffin.circleRadius * griffin.circleWay;
+                const glm::vec2 on = griffin.circle + griffin.circleRadius * glm::vec2(std::cos(griffin.moveTime), std::sin(griffin.moveTime));
+                goal = glm::vec3(on.x, groundAt(on.x, on.y) + griffin.altitude, on.y);
+            }
+            const glm::vec3 delta = goal - griffin.position;
+            const float length = glm::length(delta);
+            if (length > 0.01f) {
+                const glm::vec3 step = delta / length * std::min(length, speed * deltaTime);
+                griffin.position += step;
+                if (glm::length(glm::vec2(step.x, step.z)) > 0.001f) {
+                    griffin.yaw = glm::degrees(std::atan2(-step.z, step.x));
+                }
+            }
+            // Never into the ground.
+            griffin.position.y = std::max(griffin.position.y, groundAt(griffin.position.x, griffin.position.z) + 1.2f);
         }
 
         bool Flock::huntAnimals(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
@@ -1306,6 +1465,11 @@ namespace Tomulo {
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
             } else if (chicken.species == Net::Species::Dolphin || chicken.species == Net::Species::Octopus) {
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 2.0f));
+            } else if (chicken.species == Net::Species::Griffin) {
+                // Great feathers, meat and hide.
+                dropped.pieces[1] = 3 + static_cast<uint32_t>(uniform(0.0f, 4.0f));
+                dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 2 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
+                dropped.pieces[3] = 1 + static_cast<uint32_t>(uniform(0.0f, 2.0f));
             } else if (chicken.species == Net::Species::Scylla) {
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 3 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
                 dropped.pieces[Tomulo::Terrain::BoneLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
