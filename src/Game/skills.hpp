@@ -29,19 +29,23 @@ namespace Tomulo {
             Sailing = 6,
             // Landing a shot arrow.
             Ranged = 7,
-            // Making something at a crafting table.
+            // Making something at a crafting table that is not Smithing.
             Crafting = 8,
             // Carving or adding cells with the chisel at a sculpting table.
             Sculpting = 9,
             // Melee hits in the aggressive combat style: raises the damage of every blow (Combat::Style).
             Strength = 10,
             // Melee hits in the defensive combat style: takes a share off every hit taken.
-            Defence = 11
+            Defence = 11,
+            // Smelting ore into an ingot or a bar, and working ingots and bars into arms, tools and buckets, at a crafting
+            // table (Crafting::training).
+            Smithing = 12
         };
-        constexpr size_t Count = 12;
+        constexpr size_t Count = 13;
         // The skills the world file's "xp" line holds (a world saved before Strength and Defence has just these; the two
-        // newer ones are saved in an "xp2" line of their own).
+        // newer ones are saved in an "xp2" line of their own, up to SecondCount, and Smithing in an "xp3" line).
         constexpr size_t LegacyCount = 10;
+        constexpr size_t SecondCount = 12;
         // "Attack", "Mining", ... ("?" for anything out of range).
         const char* name(Skill skill);
 
@@ -91,7 +95,7 @@ namespace Tomulo {
         // Sailing: granted once a second while actually rowing a boat under way.
         constexpr float SailingXpPerSecond = 2.0f;
         // Crafting: making something at a crafting table, by how many cells of the recipe's pattern were filled (more
-        // ingredients, a more complex make, more xp).
+        // ingredients, a more complex make, more xp). Smithing's xp and levels are the recipe's (Crafting::training).
         float craftingXpFor(int filledCells);
         // Sculpting: carving or adding cells with the chisel at a sculpting table, per cell changed in one stroke.
         constexpr float SculptingXpPerCell = 1.5f;

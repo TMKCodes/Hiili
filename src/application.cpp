@@ -6394,7 +6394,10 @@ namespace Tomulo {
             const float x = 0.3f, y = 0.27f, size = 0.22f;
             const int recipe = Tomulo::Crafting::match(craftGrid);
             const Tomulo::Crafting::Outcome outcome = Tomulo::Crafting::canCraft(carrying, craftGrid);
-            const bool can = outcome == Tomulo::Crafting::Outcome::Ok;
+            // Metalwork takes a Smithing level (the server checks it too).
+            const Tomulo::Crafting::Training& training = Tomulo::Crafting::training(recipe);
+            const bool skilled = skills.level(training.skill) >= training.level;
+            const bool can = outcome == Tomulo::Crafting::Outcome::Ok && skilled;
             const bool hovered = over(x, y, size);
             Tomulo::Crafting::Stack output;
             const bool hasOutput = recipe >= 0;
@@ -6406,7 +6409,9 @@ namespace Tomulo {
             label(0.05f, y, 0.1f, ">", true);
             if (hasOutput) {
                 label(x, y - 0.17f, 0.04f, Tomulo::Crafting::kindName(output.kind) + " x" + std::to_string(output.items), true);
-                if (!can) {
+                if (!skilled) {
+                    label(x, y - 0.22f, 0.028f, upperCase(std::string("NEEDS ") + Tomulo::Skills::name(training.skill) + " LEVEL " + std::to_string(training.level)), true);
+                } else if (!can) {
                     label(x, y - 0.22f, 0.028f, outcome == Tomulo::Crafting::Outcome::NoRoom ? "NO ROOM IN THE BAG" : "YOU DO NOT HAVE THESE", true);
                 }
             } else if (mixed) {
@@ -6418,7 +6423,9 @@ namespace Tomulo {
                     net->sendCraft(craftGrid);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.35f);
                 } else {
-                    showMessage(mixed ? "Use one kind of wood: oak with oak, pine with pine" : hasOutput ? "You can't make that now" : "Those items make nothing: a recipe is a shape");
+                    showMessage(mixed ? "Use one kind of wood: oak with oak, pine with pine"
+                                : hasOutput && !skilled ? std::string("You need ") + Tomulo::Skills::name(training.skill) + " level " + std::to_string(training.level) + " to make that"
+                                : hasOutput ? "You can't make that now" : "Those items make nothing: a recipe is a shape");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
                 }
             }
@@ -8818,8 +8825,8 @@ namespace Tomulo {
         std::vector<std::string> lines;
         if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
             // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
-            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Woodcutting,
-                                                           Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Crafting, Tomulo::Skills::Construction,
+            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
+                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Crafting, Tomulo::Skills::Construction,
                                                            Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
 
             lines.push_back("SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel()));

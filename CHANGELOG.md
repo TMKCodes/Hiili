@@ -16,6 +16,12 @@ Network protocol 80: clients and servers of 0.26.0 do not talk to this one (the 
 - Strength and Defence, with Attack the three melee skills. Strength makes every blow land harder (up to 40 % at level 99, Attack adds up to 20 %), Defence takes up to 30 % off every hit you take, on top of armour.
 - Combat styles, as in Old School RuneScape: press H (Shift+H the other way) to pick what a landed melee hit trains: accurate (Attack), aggressive (Strength), defensive (Defence) or controlled (a third of the xp in each). The skills panel (U) lists the four with the one in use marked, and the sword's hotbar line shows it.
 
+### Smithing
+- A new skill, as in Old School RuneScape. Smelting ore into an ingot or a bar, and making swords, armour, the iron shield, metal pickaxes, axes, chisels and buckets at the crafting table, now gives Smithing xp instead of Crafting xp (everything else made there is still Crafting). The skills panel (U) lists it under Mining, and the world file saves it in an "xp3" line.
+- Smelting takes a Smithing level and gives the OSRS xp: copper and bronze 1 (6.2 xp), iron 15 (12.5), silver 20 (13.7), steel 30 (17.5), gold 40 (22.5), mithril 50 (30), adamant 70 (37.5), rune 85 (50).
+- Smithing an item takes its metal's level (bronze and copper 0, then where its bar is) plus the piece's OSRS bronze level: sword 4, helmet 7, leggings 16, chestplate 18, shield 12, pickaxe 5, axe 1 (boots 10, chisel 2, bucket 1), never above 99; so a rune sword takes 89 and a rune chestplate 99. It gives the metal's xp for every bar used: bronze and copper 12.5, iron 25, silver 30, steel 37.5, gold 45, mithril 50, adamant 62.5, rune 75. Under the level the crafting window says what it takes, and the server refuses it.
+- A higher Smithing level works the table faster for metalwork, as Crafting does for the rest.
+
 ### Level requirements
 - Ores take a Mining level: rock, coal, copper and tin 1, iron 15, silver 20, gold 40, mithril 55, adamantite 70, runite 85 (the pickaxe tier they need still counts). Under the level the aim marker stays red and the server says what it takes.
 - Armour takes a Defence level to put on and a sword an Attack level to wield (below it the blow is a fist's), as in Old School RuneScape: copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.

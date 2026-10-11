@@ -295,6 +295,77 @@ namespace Tomulo {
             return all;
         }
 
+        const Training& training(int recipe) {
+            static const std::vector<Training> all = [] {
+                // Smelting a bar, as in OSRS (copper, an ore only there, as bronze).
+                struct Bar {
+                    const char* id;
+                    int level;
+                    float xp;
+                };
+                static const Bar bars[] = {{"copper_ingot", 1, 6.2f}, {"bronze_bar", 1, 6.2f},  {"iron_ingot", 15, 12.5f},
+                                           {"silver_bar", 20, 13.7f}, {"steel_bar", 30, 17.5f}, {"gold_ingot", 40, 22.5f},
+                                           {"mithril_bar", 50, 30.0f}, {"adamant_bar", 70, 37.5f}, {"rune_bar", 85, 50.0f}};
+                // Smithing an item, "<metal>_<piece>": the metal's level plus the piece's, and the metal's xp for every bar
+                // in it. Bronze counts from 0 as in OSRS (a bronze sword 4, an iron one 19); copper, silver and gold, which
+                // OSRS does not smith into arms, stand where their bars do.
+                struct Metal {
+                    const char* name;
+                    int level;
+                    float xpPerBar;
+                };
+                static const Metal metals[] = {{"copper", 0, 12.5f}, {"bronze", 0, 12.5f},  {"iron", 15, 25.0f},
+                                               {"silver", 20, 30.0f}, {"steel", 30, 37.5f},  {"gold", 40, 45.0f},
+                                               {"mithril", 50, 50.0f}, {"adamant", 70, 62.5f}, {"rune", 85, 75.0f}};
+                // The OSRS bronze levels: sword 4, full helm 7, platelegs 16, platebody 18, axe 1, pickaxe 5, kiteshield 12.
+                // Boots, chisels and buckets, which OSRS does not smith, put among them.
+                struct Piece {
+                    const char* name;
+                    int level;
+                };
+                static const Piece pieces[] = {{"sword", 4}, {"helmet", 7}, {"leggings", 16}, {"chestplate", 18}, {"boots", 10},
+                                               {"axe", 1},   {"pickaxe", 5}, {"chisel", 2},     {"shield", 12},     {"bucket", 1}};
+                std::vector<Training> result;
+                for (const Recipe& recipe : recipes()) {
+                    Training made;
+                    int filled = 0;
+                    int metalCells = 0;
+                    for (const std::string& row : recipe.pattern) {
+                        for (char symbol : row) {
+                            if (symbol != ' ') {
+                                filled++;
+                                metalCells += wanted(recipe, symbol) != AnyWood ? 1 : 0;
+                            }
+                        }
+                    }
+                    made.xp = Tomulo::Skills::craftingXpFor(filled);
+                    // The plain bucket is the copper one.
+                    const std::string id = recipe.id == "bucket" ? "copper_bucket" : recipe.id;
+                    for (const Bar& bar : bars) {
+                        if (id == bar.id) {
+                            made = {Tomulo::Skills::Smithing, bar.level, bar.xp};
+                        }
+                    }
+                    const size_t split = id.find('_');
+                    for (const Metal& metal : metals) {
+                        if (split == std::string::npos || id.compare(0, split, metal.name) != 0) {
+                            continue;
+                        }
+                        for (const Piece& piece : pieces) {
+                            if (id.compare(split + 1, std::string::npos, piece.name) == 0) {
+                                made = {Tomulo::Skills::Smithing, std::min(Tomulo::Skills::MaxLevel, metal.level + piece.level),
+                                        metal.xpPerBar * static_cast<float>(metalCells)};
+                            }
+                        }
+                    }
+                    result.push_back(made);
+                }
+                return result;
+            }();
+            static const Training none;
+            return recipe >= 0 && static_cast<size_t>(recipe) < all.size() ? all[static_cast<size_t>(recipe)] : none;
+        }
+
         int match(const Grid& grid) {
             const std::vector<Recipe>& all = recipes();
             for (size_t i = 0; i < all.size(); i++) {

@@ -2709,8 +2709,11 @@ namespace {
         }
     }
     void Server::handleCraft(Player& player, const Net::CraftRequestMessage& request) {
-        // A higher Crafting level works the table faster (less of the build budget per make).
-        if (!takeBuildToken(player, Skills::reductionFactor(player.experience.level(Skills::Crafting)))) {
+        const int matched = Crafting::match(request.cells);
+        // What the make trains: Smithing for metalwork, else Crafting. A higher level in it works the table faster (less
+        // of the build budget per make).
+        const Crafting::Training& training = Crafting::training(matched);
+        if (!takeBuildToken(player, Skills::reductionFactor(player.experience.level(training.skill)))) {
             reject(player, 0, Building::Result::RateLimited);
             return;
         }
@@ -2726,10 +2729,20 @@ namespace {
                 }
             }
         }
-        const int matched = Crafting::match(request.cells);
         const bool makingTable = matched >= 0 && Crafting::recipes()[static_cast<size_t>(matched)].id == "crafting_table";
         if (!nearTable && !makingTable) {
             reject(player, 0, Building::Result::NoTable);
+            return;
+        }
+        if (matched >= 0 && player.experience.level(training.skill) < training.level) {
+            if (player.peer != nullptr) {
+                Net::ChatMessage chat;
+                chat.name = Skills::name(training.skill);
+                chat.text = std::string("You need ") + Skills::name(training.skill) + " level " + std::to_string(training.level) + " to make "
+                    + Crafting::kindName(Crafting::product(Crafting::recipes()[static_cast<size_t>(matched)], request.cells).kind);
+                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+            }
+            reject(player, 0, Building::Result::NeedIngredients);
             return;
         }
         int made = -1;
@@ -2750,11 +2763,7 @@ namespace {
         sendInventory(player);
         const Crafting::Recipe& recipe = Crafting::recipes()[static_cast<size_t>(made)];
         const Crafting::Stack output = Crafting::product(recipe, request.cells);
-        int filledCells = 0;
-        for (const std::string& row : recipe.pattern) {
-            filledCells += static_cast<int>(std::count_if(row.begin(), row.end(), [](char c) { return c != ' '; }));
-        }
-        grantXp(player, Skills::Crafting, Skills::craftingXpFor(filledCells));
+        grantXp(player, training.skill, training.xp);
         std::cout << "[server] " << player.name << " crafted " << output.items << " " << Crafting::kindName(output.kind) << std::endl;
     }
     void Server::sendNotices(uint32_t boardId) {
