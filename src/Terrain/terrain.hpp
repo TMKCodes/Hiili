@@ -215,7 +215,7 @@ namespace Tomulo {
         // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
         // fish (47 to 51). Then what the animals of the hotspots drop (Game/chickens.hpp): wool (52, a sheep's), a bone (53,
         // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
-        constexpr int LootKinds = 73;
+        constexpr int LootKinds = 103;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -244,7 +244,12 @@ namespace Tomulo {
         constexpr int BarKinds = 6;
         constexpr int FirstBarLoot = 67;
         constexpr int ShieldKinds = 2;
-        constexpr int MetalKinds = 3;
+        // The metals of arms and armour (Game/combat.hpp's Metal): copper, iron, gold, then the bars of the Old School RuneScape
+        // metals (bronze, steel, silver, mithril, adamant, rune), whose swords and armour are the loot from FirstNewSwordLoot.
+        constexpr int MetalKinds = 9;
+        constexpr int FirstNewMetal = 3;
+        constexpr int FirstNewSwordLoot = 73;
+        constexpr int FirstNewArmourLoot = 79;
         constexpr int ArmourPieces = 4;
         constexpr int FirstLaterLoot = 12;
         constexpr ItemKind LaterLootBase = 150;
@@ -387,7 +392,7 @@ namespace Tomulo {
         constexpr ItemKind LavaItem = ToolTierEnd;
         // A material's item kind, and the material an item kind is (Air for anything that is not a material).
         // The ores that came after lava: item kinds from OreItemBase, after the gems and bars.
-        constexpr ItemKind OreItemBase = 340;
+        constexpr ItemKind OreItemBase = 400;
         constexpr int OreKinds = MaterialCount - TinOre;
         constexpr ItemKind materialItem(uint8_t material) {
             return material == Lava ? LavaItem : material >= TinOre ? static_cast<ItemKind>(OreItemBase + material - TinOre) : static_cast<ItemKind>(material);

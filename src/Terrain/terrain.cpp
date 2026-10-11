@@ -821,7 +821,9 @@ namespace Tomulo {
                                                     "campfire", "cooked chicken", "cooked beef", "cooked duck", "cooked frog legs", "cooked fish",
                                                     "wool", "bone", "raw meat", "cooked meat", "unicorn horn",
                                                     "opal", "jade", "red topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone", "onyx", "zenyte",
-                                                    "bronze bar", "steel bar", "silver bar", "mithril bar", "adamant bar", "rune bar"};
+                                                    "bronze bar", "steel bar", "silver bar", "mithril bar", "adamant bar", "rune bar",
+                                                    "bronze sword", "steel sword", "silver sword", "mithril sword", "adamant sword", "rune sword",
+                                                    "bronze helmet", "bronze chestplate", "bronze leggings", "bronze boots", "steel helmet", "steel chestplate", "steel leggings", "steel boots", "silver helmet", "silver chestplate", "silver leggings", "silver boots", "mithril helmet", "mithril chestplate", "mithril leggings", "mithril boots", "adamant helmet", "adamant chestplate", "adamant leggings", "adamant boots", "rune helmet", "rune chestplate", "rune leggings", "rune boots"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

@@ -19,6 +19,12 @@ namespace Tomulo {
                 case Copper: return 0.28f;
                 case Iron: return 0.34f;
                 case Gold: return 0.4f;
+                case Bronze: return 0.3f;
+                case Silver: return 0.36f;
+                case Steel: return 0.4f;
+                case Mithril: return 0.45f;
+                case Adamant: return 0.5f;
+                case Rune: return 0.56f;
                 default: return 0.04f;
             }
         }
@@ -26,7 +32,7 @@ namespace Tomulo {
         float pieceProtection(int metal, int piece) {
             // Of a full set: the chestplate 40 %, the leggings 30 %, the helmet 20 %, the boots 10 %.
             static const float share[Tomulo::Terrain::ArmourPieces] = {0.2f, 0.4f, 0.3f, 0.1f};
-            static const float full[Tomulo::Terrain::MetalKinds] = {0.2f, 0.35f, 0.5f};
+            static const float full[Tomulo::Terrain::MetalKinds] = {0.2f, 0.35f, 0.5f, 0.22f, 0.45f, 0.3f, 0.55f, 0.65f, 0.75f};
             if (metal < 0 || metal >= Tomulo::Terrain::MetalKinds || piece < 0 || piece >= Tomulo::Terrain::ArmourPieces) {
                 return 0.0f;
             }
@@ -48,10 +54,18 @@ namespace Tomulo {
             if (!Tomulo::Terrain::isLoot(kind)) {
                 return false;
             }
-            const int index = Tomulo::Terrain::lootOf(kind) - Tomulo::Terrain::FirstArmourLoot;
-            if (index < 0 || index >= Tomulo::Terrain::MetalKinds * Tomulo::Terrain::ArmourPieces) {
+            const int loot = Tomulo::Terrain::lootOf(kind);
+            int index = loot - Tomulo::Terrain::FirstArmourLoot;
+            if (index >= 0 && index < Tomulo::Terrain::FirstNewMetal * Tomulo::Terrain::ArmourPieces) {
+                metal = index / Tomulo::Terrain::ArmourPieces;
+                piece = index % Tomulo::Terrain::ArmourPieces;
+                return true;
+            }
+            index = loot - Tomulo::Terrain::FirstNewArmourLoot;
+            if (index < 0 || index >= (Tomulo::Terrain::MetalKinds - Tomulo::Terrain::FirstNewMetal) * Tomulo::Terrain::ArmourPieces) {
                 return false;
             }
+            index += Tomulo::Terrain::FirstNewMetal * Tomulo::Terrain::ArmourPieces;
             metal = index / Tomulo::Terrain::ArmourPieces;
             piece = index % Tomulo::Terrain::ArmourPieces;
             return true;
@@ -61,6 +75,12 @@ namespace Tomulo {
             switch (metal) {
                 case Copper: return 40;
                 case Gold: return 60;
+                case Bronze: return 60;
+                case Silver: return 70;
+                case Steel: return 110;
+                case Mithril: return 140;
+                case Adamant: return 180;
+                case Rune: return 240;
                 default: return 80;
             }
         }
@@ -190,18 +210,18 @@ namespace Tomulo {
             return std::min(sum, 0.9f);
         }
 
-        uint8_t packWorn(const Worn& worn) {
-            uint8_t packed = 0;
+        uint16_t packWorn(const Worn& worn) {
+            uint16_t packed = 0;
             for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
-                packed |= static_cast<uint8_t>((worn.metal[piece] + 1) << (piece * 2));
+                packed |= static_cast<uint16_t>((worn.metal[piece] + 1) << (piece * 4));
             }
             return packed;
         }
 
-        Worn unpackWorn(uint8_t packed) {
+        Worn unpackWorn(uint16_t packed) {
             Worn worn;
             for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
-                worn.metal[piece] = ((packed >> (piece * 2)) & 3) - 1;
+                worn.metal[piece] = ((packed >> (piece * 4)) & 15) - 1;
             }
             return worn;
         }

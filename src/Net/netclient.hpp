@@ -41,7 +41,7 @@ namespace Tomulo {
                 // The horse or unicorn it rides and its coat (World::packMount), 0 on foot.
                 uint8_t mount = 0;
                 // The armour it wears (Combat::packWorn).
-                uint8_t armour = 0;
+                uint16_t armour = 0;
                 // The shield it wears and whether it is up (Combat::packShield).
                 uint8_t shield = 0;
             };

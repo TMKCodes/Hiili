@@ -1627,7 +1627,7 @@ namespace Tomulo {
                 const int packed = worn != net->getEntities().end() ? worn->second.armour : 0;
                 if (packed != rig.armourWorn) {
                     rig.armourWorn = packed;
-                    const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint8_t>(packed));
+                    const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint16_t>(packed));
                     for (int i = 0; i < 6; i++) {
                         // Part 0 the head (helmet), 1 the torso and 2, 3 the arms (chestplate), 4, 5 the legs (leggings, boots).
                         const int partKind = i == 0 ? 0 : i == 1 ? 1 : i < 4 ? 2 : 3;

@@ -231,7 +231,7 @@ namespace Tomulo {
                 w.f32(message.entities[i].pushX);
                 w.f32(message.entities[i].pushZ);
                 w.u8(message.entities[i].flags);
-                w.u8(message.entities[i].armour);
+                w.u16(message.entities[i].armour);
                 w.u8(message.entities[i].shield);
                 w.u8(message.entities[i].mount);
             }
@@ -310,7 +310,7 @@ namespace Tomulo {
                 state.pushX = r.f32();
                 state.pushZ = r.f32();
                 state.flags = r.u8();
-                state.armour = r.u8();
+                state.armour = r.u16();
                 state.shield = r.u8();
                 state.mount = r.u8();
                 message.entities.push_back(state);

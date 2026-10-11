@@ -2,13 +2,15 @@
 
 ## Unreleased
 
-Network protocol 78: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, and birds fly).
+Network protocol 79: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, and birds fly).
 
 ### Gems
 - The gems of Old School RuneScape: opal, jade, red topaz, sapphire, emerald, ruby, diamond, dragonstone, onyx and zenyte. Mining rock, coal and ore with a pickaxe sometimes turns one up (ore more often than plain rock; the rarer the gem, the rarer the find). Dragonstone needs an iron pickaxe, onyx and zenyte a gold one. Gems stack in the bag and chests like other loot.
 
 ### Metals
 - More of the metals of Old School RuneScape. New ores in the rock, deeper the better: tin (2.5 m, a stone pickaxe), silver (6 m, iron), mithril (12 m), adamantite (20 m) and runite (35 m), the last three needing a gold pickaxe. New bars made at a crafting table: bronze (copper ore, tin ore, coal), steel (iron ore, two coal), silver, and mithril, adamant and rune (three ore and three, then six, coal). Ores can also hide gems, and they earn mining xp.
+
+- Swords and armour (helmet, chestplate, leggings, boots) of the new bars, crafted like the older ones (sword: two bars on a wooden grip). Each is stronger than the last: bronze, silver, steel, mithril, adamant and rune, a full set of rune taking 75 % off every hit and lasting 240 hits a piece. The armour worn is now sent in two bytes.
 
 ### Video
 - Record the game from the menu (Esc, RECORD VIDEO / STOP RECORDING) to `recordings/*.mp4`, 60 frames per second, encoded by ffmpeg on the graphics card when it can. The menu is never in the video, and the HUD is left out unless Options, Display, HUD IN VIDEO is on. Needs ffmpeg (Windows: `winget install Gyan.FFmpeg`).

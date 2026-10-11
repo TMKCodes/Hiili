@@ -237,12 +237,18 @@ namespace Tomulo {
     static const glm::vec2 MetalUV(0.25f, 0.75f);
     static const glm::vec2 SleeveUV(0.75f, 0.75f);
     namespace {
-        // A metal's tint over the plain metal texture (0 copper, 1 iron, 2 gold): Primitives::sword and the armour
+        // A metal's tint over the plain metal texture (0 copper, 1 iron, 2 gold, 3 bronze, 4 steel, 5 silver, 6 mithril, 7 adamant, 8 rune): Primitives::sword and the armour
         // use it on their own metal boxes, and a tiered tool's head above stone uses it the same way.
         glm::vec3 metalTint(int metal) {
             switch (metal) {
                 case 0: return glm::vec3(0.82f, 0.48f, 0.28f);
                 case 2: return glm::vec3(1.0f, 0.82f, 0.26f);
+                case 3: return glm::vec3(0.72f, 0.46f, 0.20f);
+                case 4: return glm::vec3(0.52f, 0.55f, 0.60f);
+                case 5: return glm::vec3(0.88f, 0.90f, 0.96f);
+                case 6: return glm::vec3(0.34f, 0.42f, 0.84f);
+                case 7: return glm::vec3(0.30f, 0.68f, 0.38f);
+                case 8: return glm::vec3(0.34f, 0.84f, 0.88f);
                 default: return glm::vec3(0.74f, 0.76f, 0.8f);
             }
         }

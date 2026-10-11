@@ -31,7 +31,7 @@ namespace Tomulo {
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
     //   Snapshot       server -> client  unreliable  tick u32, count u16, count x (id u32, inputAck u32, transform, verticalSpeed f32, push x f32, push z f32,
-    //                                                flags u8, armour u8 (Combat::packWorn), shield u8 (Combat::packShield), mount u8 (World::packMount:
+    //                                                flags u8, armour u16 (Combat::packWorn), shield u8 (Combat::packShield), mount u8 (World::packMount:
     //                                                the animal ridden and its coat, 0 on foot))
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 78;
+        constexpr uint16_t ProtocolVersion = 79;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -299,7 +299,7 @@ namespace Tomulo {
             // Players: Crouched and further movement flags (shared simulation).
             uint8_t flags = 0;
             // Players: the armour worn (Combat::packWorn), drawn on the body.
-            uint8_t armour = 0;
+            uint16_t armour = 0;
             // Players: the shield worn (Combat::packShield: its kind + 1, and ShieldRaised while it blocks).
             uint8_t shield = 0;
             // Players: the horse or unicorn ridden and its coat (World::packMount), 0 on foot.
@@ -454,9 +454,15 @@ namespace Tomulo {
             // Swords (Game/combat.hpp): FirstSword + their metal.
             CopperSword = 4,
             IronSword = 5,
-            GoldSword = 6
+            GoldSword = 6,
+            BronzeSword = 7,
+            SteelSword = 8,
+            SilverSword = 9,
+            MithrilSword = 10,
+            AdamantSword = 11,
+            RuneSword = 12
         };
-        constexpr uint8_t WeaponCount = 7;
+        constexpr uint8_t WeaponCount = 13;
         constexpr uint8_t FirstSword = 4;
         inline float weaponDamage(uint8_t weapon) {
             switch (static_cast<Weapon>(weapon)) {
@@ -467,6 +473,12 @@ namespace Tomulo {
                 case Weapon::CopperSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Copper);
                 case Weapon::IronSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Iron);
                 case Weapon::GoldSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Gold);
+                case Weapon::BronzeSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Bronze);
+                case Weapon::SteelSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Steel);
+                case Weapon::SilverSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Silver);
+                case Weapon::MithrilSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Mithril);
+                case Weapon::AdamantSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Adamant);
+                case Weapon::RuneSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Rune);
             }
             return 0.0f;
         }
