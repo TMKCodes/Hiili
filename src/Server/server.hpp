@@ -126,6 +126,8 @@ namespace Tomulo {
                 uint32_t lastReceivedSequence = 0;
                 // Sent back in snapshots so the client can reconcile its prediction.
                 uint32_t lastAppliedSequence = 0;
+                // The other players in this player's last snapshot (sorted ids): they stay in it out to Net::SnapshotLeaveRange.
+                std::vector<uint32_t> inSnapshot;
                 double buildTokens = BuildBurst;
                 double digTokens = DigBurst;
                 Terrain::Inventory inventory;
@@ -452,7 +454,6 @@ namespace Tomulo {
             void reclaimLooseTorches();
             // Loot chests (owner LootChestOwner) turn up near players, hold random loot, and are cleared away once empty and left behind.
             void updateLootChests(float deltaTime);
-            float lootChestClock = 0.0f;
             // The generated sites (Terrain::lootChestSite, by cell) already given their chest this run.
             std::unordered_set<uint64_t> lootChestsMade;
             void sendTreesSync(_ENetPeer* peer);

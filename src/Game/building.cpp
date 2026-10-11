@@ -379,6 +379,81 @@ namespace Tomulo {
 
         PlacedObjects::PlacedObjects(size_t maxObjects) : maxObjects{maxObjects} {
         }
+        namespace {
+            int64_t gridKey(int cx, int cz) {
+                return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz);
+            }
+            int gridCoord(float value, float cell) {
+                return static_cast<int>(std::floor(value / cell));
+            }
+            // How far a box reaches from its center at most, over every asset: what a search for boxes that may touch a
+            // point must look at.
+            float largestReach() {
+                static const float reach = [] {
+                    float most = 0.0f;
+                    for (const Asset& asset : palette()) {
+                        most = std::max(most, 0.5f * glm::length(asset.size));
+                    }
+                    return most;
+                }();
+                return reach;
+            }
+        }
+        void PlacedObjects::gridAdd(const PlacedObject& object) {
+            grid[gridKey(gridCoord(object.position.x, GridCell), gridCoord(object.position.z, GridCell))].push_back(object.id);
+        }
+        void PlacedObjects::gridRemove(const PlacedObject& object) {
+            auto cell = grid.find(gridKey(gridCoord(object.position.x, GridCell), gridCoord(object.position.z, GridCell)));
+            if (cell == grid.end()) {
+                return;
+            }
+            auto& ids = cell->second;
+            ids.erase(std::remove(ids.begin(), ids.end(), object.id), ids.end());
+            if (ids.empty()) {
+                grid.erase(cell);
+            }
+        }
+        void PlacedObjects::nearbyObjects(const glm::vec3& point, float radius, std::vector<const Entry*>& found) const {
+            found.clear();
+            for (int cz = gridCoord(point.z - radius, GridCell); cz <= gridCoord(point.z + radius, GridCell); cz++) {
+                for (int cx = gridCoord(point.x - radius, GridCell); cx <= gridCoord(point.x + radius, GridCell); cx++) {
+                    auto cell = grid.find(gridKey(cx, cz));
+                    if (cell == grid.end()) {
+                        continue;
+                    }
+                    for (uint32_t id : cell->second) {
+                        auto it = objects.find(id);
+                        if (it != objects.end()) {
+                            found.push_back(&*it);
+                        }
+                    }
+                }
+            }
+            std::sort(found.begin(), found.end(), [](const Entry* a, const Entry* b) { return a->first < b->first; });
+        }
+        bool PlacedObjects::anyWithin(float x, float z, float radius) const {
+            const float limit = radius * radius;
+            for (int cz = gridCoord(z - radius, GridCell); cz <= gridCoord(z + radius, GridCell); cz++) {
+                for (int cx = gridCoord(x - radius, GridCell); cx <= gridCoord(x + radius, GridCell); cx++) {
+                    auto cell = grid.find(gridKey(cx, cz));
+                    if (cell == grid.end()) {
+                        continue;
+                    }
+                    for (uint32_t id : cell->second) {
+                        auto it = objects.find(id);
+                        if (it == objects.end()) {
+                            continue;
+                        }
+                        const float dx = it->second.position.x - x;
+                        const float dz = it->second.position.z - z;
+                        if (dx * dx + dz * dz < limit) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
         void PlacedObjects::setTerrain(Tomulo::Terrain::Field* field) {
             if (field == terrain) {
                 return;
@@ -549,7 +624,10 @@ namespace Tomulo {
         bool PlacedObjects::flushWithAnother(const glm::vec3& raw, const Asset& asset, const glm::mat3& mine, const glm::vec3& axis, const PlacedObject& base,
                                              uint32_t skip, float& along) const {
             const float ha = halfAlong(asset, mine, axis);
-            for (const auto& entry : objects) {
+            std::vector<const Entry*> nearby;
+            nearbyObjects(raw, largestReach() + 0.5f * glm::length(asset.size) + 0.1f, nearby);
+            for (const Entry* found : nearby) {
+                const auto& entry = *found;
                 if (entry.first == skip) {
                     continue;
                 }
@@ -585,7 +663,10 @@ namespace Tomulo {
                 return snapPlaced(asset, raw, turned);
             }
             const glm::mat3 mine = cleanAxes(turned);
-            for (const auto& entry : objects) {
+            std::vector<const Entry*> nearby;
+            nearbyObjects(raw, largestReach() + 0.5f * glm::length(asset.size) + 0.1f, nearby);
+            for (const Entry* found : nearby) {
+                const auto& entry = *found;
                 const PlacedObject& neighbour = entry.second;
                 const Asset* other = findAsset(neighbour.asset);
                 if (other == nullptr || !occupiesBox(other->model)) {
@@ -636,7 +717,10 @@ namespace Tomulo {
             }
             const glm::mat3 mine = cleanAxes(snapRotation(rotation));
             const glm::vec3 half = glm::max(asset.size * 0.5f - glm::vec3(OverlapSlack), glm::vec3(0.001f));
-            for (const auto& entry : objects) {
+            std::vector<const Entry*> nearby;
+            nearbyObjects(position, largestReach() + 0.5f * glm::length(asset.size), nearby);
+            for (const Entry* found : nearby) {
+                const auto& entry = *found;
                 const Asset* other = findAsset(entry.second.asset);
                 if (other == nullptr || !occupiesBox(other->model) || (ignoreFurniture && isFurniture(*other))) {
                     continue;
@@ -681,7 +765,10 @@ namespace Tomulo {
             if (objects.size() >= maxObjects) {
                 return Result::TooManyObjects;
             }
-            for (const auto& entry : objects) {
+            std::vector<const Entry*> nearby;
+            nearbyObjects(position, 0.02f, nearby);
+            for (const Entry* found : nearby) {
+                const auto& entry = *found;
                 if (entry.second.asset == asset->id && glm::distance(entry.second.position, position) < 0.01f
                     && glm::distance(entry.second.rotation, turned) < 0.01f) {
                     return Result::Occupied;
@@ -734,7 +821,10 @@ namespace Tomulo {
                     return true;
                 }
             }
-            for (const auto& entry : objects) {
+            std::vector<const Entry*> nearby;
+            nearbyObjects(foot, largestReach() + 0.5f, nearby);
+            for (const Entry* found : nearby) {
+                const auto& entry = *found;
                 const Asset* other = findAsset(entry.second.asset);
                 if (other == nullptr || !occupiesBox(other->model)) {
                     continue;
@@ -851,10 +941,12 @@ namespace Tomulo {
             auto existing = objects.find(object.id);
             if (existing != objects.end()) {
                 blockTerrain(existing->second, -1);
+                gridRemove(existing->second);
             }
             PlacedObject& stored = objects[object.id];
             stored = object;
             blockTerrain(stored, 1);
+            gridAdd(stored);
             return stored;
         }
 
@@ -896,6 +988,7 @@ namespace Tomulo {
             }
             scene.removeObject(it->second.sceneId);
             blockTerrain(it->second, -1);
+            gridRemove(it->second);
             objects.erase(it);
             dirty = true;
             return true;
@@ -906,6 +999,7 @@ namespace Tomulo {
                 blockTerrain(entry.second, -1);
             }
             objects.clear();
+            grid.clear();
             dirty = true;
         }
         const PlacedObject* PlacedObjects::find(uint32_t id) const {

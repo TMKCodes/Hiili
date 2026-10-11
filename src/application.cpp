@@ -469,16 +469,7 @@ namespace Tomulo {
         terrain.setTreeClock(glfwGetTime());
         // New trees do not grow within 8 m of anything players placed.
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
-            const float x = static_cast<float>(xMm) * 0.001f;
-            const float z = static_cast<float>(zMm) * 0.001f;
-            for (const auto& entry : placed.getObjects()) {
-                float dx = entry.second.position.x - x;
-                float dz = entry.second.position.z - z;
-                if (dx * dx + dz * dz < 64.0f) {
-                    return true;
-                }
-            }
-            return false;
+            return placed.anyWithin(static_cast<float>(xMm) * 0.001f, static_cast<float>(zMm) * 0.001f, 8.0f);
         });
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
@@ -1501,8 +1492,14 @@ namespace Tomulo {
 
     void Application::syncNetObjects() {
         const auto& entities = net->getEntities();
+        // Others only while they are in our snapshots (near our player, Net::SnapshotRange): a body for every player on
+        // the server would be thousands of them, standing where they were last seen.
+        auto shown = [&](const Tomulo::NetClient::RemoteEntity& entity) {
+            return entity.id == net->getPlayerId() || entity.inRange;
+        };
         for (auto it = netObjects.begin(); it != netObjects.end();) {
-            if (entities.count(it->first) == 0) {
+            auto entity = entities.find(it->first);
+            if (entity == entities.end() || !shown(entity->second)) {
                 scene->removeObject(it->second);
                 it = netObjects.erase(it);
             } else {
@@ -1511,6 +1508,9 @@ namespace Tomulo {
         }
         for (const auto& entry : entities) {
             const Tomulo::NetClient::RemoteEntity& entity = entry.second;
+            if (!shown(entity)) {
+                continue;
+            }
             bool own = entity.id == net->getPlayerId();
             Tomulo::GameObject* object = nullptr;
             auto found = netObjects.find(entity.id);
@@ -8972,7 +8972,8 @@ namespace Tomulo {
         std::map<uint32_t, int> rowing;
         if (net != nullptr) {
             for (const auto& entry : net->getEntities()) {
-                const int wood = entry.first == net->getPlayerId() ? net->ownBoat() : entry.second.boat;
+                const bool own = entry.first == net->getPlayerId();
+                const int wood = own ? net->ownBoat() : entry.second.inRange ? entry.second.boat : -1;
                 if (wood >= 0 && wood < Tomulo::Terrain::WoodKinds) {
                     rowing[entry.first] = wood;
                 }

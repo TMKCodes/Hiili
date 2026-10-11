@@ -239,6 +239,11 @@ namespace Tomulo {
                 lastSnapshotTick = message.tick;
                 snapshotCount++;
                 double time = message.tick / tickRate;
+                // Only the players near ours are in it (Net::SnapshotRange): the others went out of range. Their history
+                // goes, so coming back they appear where they are instead of sliding over from where they left.
+                for (auto& entry : entities) {
+                    entry.second.inRange = false;
+                }
                 // Follow the server clock: jump on big differences, otherwise ease towards it.
                 if (!clockValid || std::fabs(time - serverTime) > 0.25) {
                     serverTime = time;
@@ -262,6 +267,7 @@ namespace Tomulo {
                     if (it == entities.end()) {
                         continue;
                     }
+                    it->second.inRange = true;
                     it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
                     it->second.pose = poseOf(state.flags);
                     it->second.boat = boatOf(state);
@@ -274,6 +280,11 @@ namespace Tomulo {
                     // Keep about a second, which is plenty for the interpolation delay.
                     while (history.size() > 2 && history.front().first < time - 1.0) {
                         history.pop_front();
+                    }
+                }
+                for (auto& entry : entities) {
+                    if (!entry.second.inRange) {
+                        entry.second.history.clear();
                     }
                 }
                 break;
@@ -544,7 +555,7 @@ namespace Tomulo {
     }
     bool NetClient::sample(uint32_t id, Tomulo::Transform& out) const {
         auto it = entities.find(id);
-        if (it == entities.end()) {
+        if (it == entities.end() || !it->second.inRange) {
             return false;
         }
         const auto& history = it->second.history;

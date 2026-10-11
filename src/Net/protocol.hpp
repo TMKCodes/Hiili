@@ -140,13 +140,20 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 87;
+        constexpr uint16_t ProtocolVersion = 88;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
         constexpr uint8_t ChannelCount = 2;
         constexpr size_t MaxNameLength = 16;
         constexpr uint16_t MaxSnapshotEntities = 1024;
+        // A client's snapshots hold its own player and the players near it, not everyone on the server: one comes into
+        // them closer than SnapshotRange and leaves them beyond SnapshotLeaveRange (so walking along the edge does not
+        // make it blink in and out), at most MaxSnapshotPlayers of them, the nearest. The others are still known
+        // (Spawn, Despawn), just not where they are.
+        constexpr float SnapshotRange = 150.0f;
+        constexpr float SnapshotLeaveRange = 165.0f;
+        constexpr size_t MaxSnapshotPlayers = 64;
         // Inputs repeated in one Input message.
         constexpr uint8_t MaxInputsPerMessage = 8;
         // Voxel changes in one TerrainEdit message (10 bytes each).

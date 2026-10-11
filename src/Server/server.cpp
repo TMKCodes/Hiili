@@ -103,17 +103,12 @@ namespace {
         }
         terrain.setTreeClock(unixSeconds());
         // New trees do not grow within 8 m of anything players placed: build without trees coming up.
+        // Players walking into new ground need the generator's tiles there, most of a millisecond each: other threads
+        // make them ahead (prepareTiles in step), and the caches are sized for many players spread out.
+        terrain.startPreparing(std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 8));
+        terrain.setGeneratedCache(size_t(1) << 17);
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
-            const float x = static_cast<float>(xMm) * 0.001f;
-            const float z = static_cast<float>(zMm) * 0.001f;
-            for (const auto& entry : world.getObjects()) {
-                float dx = entry.second.position.x - x;
-                float dz = entry.second.position.z - z;
-                if (dx * dx + dz * dz < 64.0f) {
-                    return true;
-                }
-            }
-            return false;
+            return world.anyWithin(static_cast<float>(xMm) * 0.001f, static_cast<float>(zMm) * 0.001f, 8.0f);
         });
         if (config.worldPath != "none") {
             // The terrain first: placed objects are checked against it.
@@ -1075,6 +1070,17 @@ namespace {
     }
 
     void Server::step(float deltaTime) {
+        // The tiles the preparing threads made go in; every few ticks the ones around each player are asked for, far
+        // enough ahead that a walking (or galloping) player finds them made.
+        terrain.takePreparedTiles();
+        if (simulation.getTick() % 4 == 0) {
+            terrain.setTileCache(std::max<size_t>(4096, players.size() * 12));
+            for (const auto& entry : players) {
+                if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
+                    terrain.prepareTiles(body->transform.position.x, body->transform.position.z, 16.0f);
+                }
+            }
+        }
         // Sculptures woken by a neighbour passing E on.
         chainClock += deltaTime;
         if (!pendingPasses.empty()) {
@@ -4314,11 +4320,11 @@ namespace {
         // is the terrain generator's say (Terrain::lootChestSite); this puts one there when a player comes near.
         static const std::string LootChestOwner = "world";
         constexpr float SpawnRange = 100.0f;
-        lootChestClock += deltaTime;
-        if (lootChestClock < 3.0f) {
-            return;
-        }
-        lootChestClock = 0.0f;
+        // Each player's surroundings are looked at every 3 seconds, a sixtieth of the players each tick: all of them at
+        // once made one long tick (the sites reach 100 m out, often into ground not generated yet).
+        (void)deltaTime;
+        constexpr uint32_t LootTurns = 60;
+        const uint32_t turn = static_cast<uint32_t>(simulation.getTick() % LootTurns);
         static std::mt19937 random{std::random_device{}()};
         auto uniform = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
         const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceChest)) + "_" + Terrain::woodName(0);
@@ -4327,7 +4333,7 @@ namespace {
             return;
         }
         for (const auto& entry : players) {
-            const Tomulo::GameObject* body = entry.second.bot ? nullptr : scene.findById(entry.first);
+            const Tomulo::GameObject* body = entry.second.bot || entry.first % LootTurns != turn ? nullptr : scene.findById(entry.first);
             if (body == nullptr) {
                 continue;
             }
@@ -4588,10 +4594,17 @@ namespace {
         return true;
     }
     void Server::broadcastSnapshot() {
-        Net::SnapshotMessage snapshot;
-        snapshot.tick = static_cast<uint32_t>(simulation.getTick());
-        // Only players are networked; the static world is built identically on every client.
-        for (const auto& entry : players) {
+        // Every player's state once; then each client gets its own player and the players nearby it (Net::SnapshotRange),
+        // found through a grid of cells as wide as the range, so a snapshot costs about the same with 50 players on the
+        // server or 5000.
+        struct Shown {
+            Player* player = nullptr;
+            glm::vec3 position = glm::vec3(0.0f);
+            Net::EntityState state;
+        };
+        std::vector<Shown> bodies;
+        bodies.reserve(players.size());
+        for (auto& entry : players) {
             Tomulo::GameObject* object = scene.findById(entry.first);
             if (object != nullptr) {
                 Net::EntityState state;
@@ -4616,36 +4629,105 @@ namespace {
                     state.flags |= Net::EntityState::Seated | Net::EntityState::Boat;
                     state.boatWood = static_cast<uint8_t>(entry.second.boatWood);
                 }
-                snapshot.entities.push_back(state);
+                bodies.push_back({&entry.second, object->transform.position, state});
             }
         }
-        broadcast(Net::encode(snapshot), Net::UnreliableChannel, false);
-        // Each player is told of the chickens near it (the whole list each time, so a lost packet costs nothing).
-        for (const auto& entry : players) {
-            const Tomulo::GameObject* body = scene.findById(entry.first);
-            if (entry.second.peer == nullptr || body == nullptr) {
+        auto cellKey = [](int cx, int cz) {
+            return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz);
+        };
+        auto cellOf = [](const glm::vec3& position, float size) {
+            return std::make_pair(static_cast<int>(std::floor(position.x / size)), static_cast<int>(std::floor(position.z / size)));
+        };
+        std::unordered_map<int64_t, std::vector<uint32_t>> playerGrid;
+        for (uint32_t i = 0; i < bodies.size(); i++) {
+            const auto [cx, cz] = cellOf(bodies[i].position, Net::SnapshotLeaveRange);
+            playerGrid[cellKey(cx, cz)].push_back(i);
+        }
+        // The chickens the same way, in cells of Net::ChickenRange.
+        const auto& animals = flock.all();
+        std::unordered_map<int64_t, std::vector<uint32_t>> chickenGrid;
+        for (uint32_t i = 0; i < animals.size(); i++) {
+            const auto [cx, cz] = cellOf(animals[i].position, Net::ChickenRange);
+            chickenGrid[cellKey(cx, cz)].push_back(i);
+        }
+        Net::SnapshotMessage snapshot;
+        snapshot.tick = static_cast<uint32_t>(simulation.getTick());
+        std::vector<std::pair<float, uint32_t>> nearby;
+        std::vector<uint32_t> seen;
+        for (const Shown& self : bodies) {
+            Player& player = *self.player;
+            if (player.peer == nullptr) {
                 continue;
             }
-            Net::ChickensMessage message;
-            for (const Tomulo::Chickens::Chicken& chicken : flock.all()) {
-                if (message.chickens.size() >= Net::MaxChickensPerMessage || glm::distance(chicken.position, body->transform.position) > Net::ChickenRange) {
-                    continue;
+            nearby.clear();
+            const auto [px, pz] = cellOf(self.position, Net::SnapshotLeaveRange);
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    auto cell = playerGrid.find(cellKey(px + dx, pz + dz));
+                    if (cell == playerGrid.end()) {
+                        continue;
+                    }
+                    for (uint32_t index : cell->second) {
+                        const Shown& other = bodies[index];
+                        if (other.player == &player) {
+                            continue;
+                        }
+                        const glm::vec3 offset = other.position - self.position;
+                        const float distance2 = glm::dot(offset, offset);
+                        const bool already = std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), other.player->id);
+                        const float range = already ? Net::SnapshotLeaveRange : Net::SnapshotRange;
+                        if (distance2 < range * range) {
+                            nearby.emplace_back(distance2, index);
+                        }
+                    }
                 }
-                Net::ChickenEntry shown;
-                shown.id = chicken.id;
-                shown.species = chicken.species;
-                shown.position = chicken.position;
-                shown.yaw = chicken.yaw;
-                if (chicken.species == Net::Species::Krikkenkakkelkookel) {
-                    shown.state = chicken.dead ? Net::BossState::Dead : chicken.move;
-                } else {
-                    shown.state = chicken.dead ? Net::ChickenState::Dead : Tomulo::Chickens::flying(chicken) ? Net::ChickenState::Flying
-                                  : (chicken.panic > 0.0f || chicken.rage > 0.0f || chicken.animalTarget != 0) ? Net::ChickenState::Running : Net::ChickenState::Walking;
-                }
-                shown.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(chicken.health / Net::maxHealth(chicken.species) * 255.0f)), 0, 255));
-                message.chickens.push_back(shown);
             }
-            send(entry.second.peer, Net::encode(message), Net::UnreliableChannel, false);
+            if (nearby.size() > Net::MaxSnapshotPlayers) {
+                std::nth_element(nearby.begin(), nearby.begin() + Net::MaxSnapshotPlayers, nearby.end());
+                nearby.resize(Net::MaxSnapshotPlayers);
+            }
+            snapshot.entities.clear();
+            snapshot.entities.push_back(self.state);
+            seen.clear();
+            for (const auto& entry : nearby) {
+                snapshot.entities.push_back(bodies[entry.second].state);
+                seen.push_back(bodies[entry.second].player->id);
+            }
+            std::sort(seen.begin(), seen.end());
+            player.inSnapshot.swap(seen);
+            send(player.peer, Net::encode(snapshot), Net::UnreliableChannel, false);
+
+            // The chickens nearby it (the whole list each time, so a lost packet costs nothing).
+            Net::ChickensMessage message;
+            const auto [ax, az] = cellOf(self.position, Net::ChickenRange);
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    auto cell = chickenGrid.find(cellKey(ax + dx, az + dz));
+                    if (cell == chickenGrid.end()) {
+                        continue;
+                    }
+                    for (uint32_t index : cell->second) {
+                        const Tomulo::Chickens::Chicken& chicken = animals[index];
+                        if (message.chickens.size() >= Net::MaxChickensPerMessage || glm::distance(chicken.position, self.position) > Net::ChickenRange) {
+                            continue;
+                        }
+                        Net::ChickenEntry shown;
+                        shown.id = chicken.id;
+                        shown.species = chicken.species;
+                        shown.position = chicken.position;
+                        shown.yaw = chicken.yaw;
+                        if (chicken.species == Net::Species::Krikkenkakkelkookel) {
+                            shown.state = chicken.dead ? Net::BossState::Dead : chicken.move;
+                        } else {
+                            shown.state = chicken.dead ? Net::ChickenState::Dead : Tomulo::Chickens::flying(chicken) ? Net::ChickenState::Flying
+                                          : (chicken.panic > 0.0f || chicken.rage > 0.0f || chicken.animalTarget != 0) ? Net::ChickenState::Running : Net::ChickenState::Walking;
+                        }
+                        shown.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(chicken.health / Net::maxHealth(chicken.species) * 255.0f)), 0, 255));
+                        message.chickens.push_back(shown);
+                    }
+                }
+            }
+            send(player.peer, Net::encode(message), Net::UnreliableChannel, false);
         }
         snapshotsSent++;
     }

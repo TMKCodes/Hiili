@@ -745,6 +745,18 @@ namespace Tomulo {
                 // How many bricks of generated voxels to keep (Brick), in sets of four: about 150 bytes each. The default
                 // (32768 sets, 19 MB) suits a client; a server with many players spread out wants more.
                 void setGeneratedCache(size_t sets);
+                // Tiles (the generated columns of a 16 x 16 m square, which everything about the ground there starts from)
+                // made ahead of time on other threads: one takes most of a millisecond, and a player walking into the
+                // unknown needs one or two a second. startPreparing starts the threads; prepareTiles asks for the tiles
+                // around a point that are not made yet; takePreparedTiles puts the finished ones in. Call all three from
+                // the thread that uses the field. A tile nobody prepared is made when it is first read, as always, so
+                // the answers are the same either way.
+                void startPreparing(int threads);
+                void prepareTiles(float x, float z, float radius);
+                size_t takePreparedTiles();
+                // How many tiles to keep (32 KB each), 4096 by default: a server with players spread out needs a few
+                // for each of them.
+                void setTileCache(size_t tiles);
                 static constexpr int GrowthReach = 4;
                 bool recalledGrowth(int32_t xMm, int32_t zMm, float& ground) const;
                 void rememberGrowth(int32_t xMm, int32_t zMm, float ground) const;
@@ -851,6 +863,11 @@ namespace Tomulo {
                 // Generated surface of every 32 x 32 columns, made when first needed and dropped
                 // again (oldest first) when too many pile up: it is cheap to make again.
                 mutable std::unordered_map<int, std::unique_ptr<Tile>> tiles;
+                size_t maxTiles = 4096;
+                // The threads making tiles ahead (startPreparing), null when there are none.
+                struct Preparer;
+                std::unique_ptr<Preparer> preparer;
+                int preparerThreads = 0;
                 mutable uint64_t tileClock = 0;
                 mutable const Tile* lastTile = nullptr;
                 mutable int lastTileX = -1;

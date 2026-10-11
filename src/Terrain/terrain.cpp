@@ -1,6 +1,9 @@
 #include "terrain.hpp"
 
 #include <algorithm>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <unordered_set>
 #include <array>
 #include <queue>
@@ -1137,6 +1140,9 @@ namespace Tomulo {
 
         void Field::generate(uint32_t newSeed) {
             seed = newSeed;
+            if (preparer) {
+                preparer = std::make_unique<Preparer>(seed, preparerThreads);
+            }
             chunks.clear();
             lastChunkId = -1;
             lastChunk = nullptr;
@@ -1274,6 +1280,59 @@ namespace Tomulo {
             return lastChunk;
         }
 
+        namespace {
+            // A tile as the generator makes it: the columns from the seed, and the dungeon parts over it. dungeons keeps
+            // the dungeons of the 256 m cells (null where a cell has none), filled in as they are needed. Touches nothing
+            // else, so the threads preparing tiles can call it with dungeons of their own.
+            template <typename Tile>
+            void buildTile(Tile& tile, int tileX, int tileZ, uint32_t seed, std::unordered_map<uint64_t, std::unique_ptr<Dungeon>>& dungeons) {
+                tile.minSurface = std::numeric_limits<int32_t>::max();
+                tile.maxSurface = std::numeric_limits<int32_t>::min();
+                for (int lz = 0; lz < ChunkVoxels; lz++) {
+                    for (int lx = 0; lx < ChunkVoxels; lx++) {
+                        int32_t xMm = OriginXMm + VoxelMm * (tileX * ChunkVoxels + lx) + VoxelMm / 2;
+                        int32_t zMm = OriginZMm + VoxelMm * (tileZ * ChunkVoxels + lz) + VoxelMm / 2;
+                        Column& column = tile.columns[static_cast<size_t>(lz) * ChunkVoxels + lx];
+                        column = makeColumn(xMm, zMm, seed);
+                        tile.minSurface = std::min(tile.minSurface, column.surface);
+                        tile.maxSurface = std::max(tile.maxSurface, column.surface);
+                    }
+                }
+                // The dungeons whose boxes reach over this tile: from the 3 x 3 cells around it.
+                const int32_t tileX0 = OriginXMm + tileX * ChunkVoxels * VoxelMm;
+                const int32_t tileZ0 = OriginZMm + tileZ * ChunkVoxels * VoxelMm;
+                const int32_t tileX1 = tileX0 + ChunkVoxels * VoxelMm;
+                const int32_t tileZ1 = tileZ0 + ChunkVoxels * VoxelMm;
+                const int32_t cellX = floorDiv(tileX0, DungeonCellMm);
+                const int32_t cellZ = floorDiv(tileZ0, DungeonCellMm);
+                for (int32_t cz = cellZ - 1; cz <= cellZ + 1; cz++) {
+                    for (int32_t cx = cellX - 1; cx <= cellX + 1; cx++) {
+                        const uint64_t dungeonKey = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+                        auto found = dungeons.find(dungeonKey);
+                        if (found == dungeons.end()) {
+                            found = dungeons.emplace(dungeonKey, buildDungeon(cx, cz, seed)).first;
+                        }
+                        if (!found->second) {
+                            continue;
+                        }
+                        for (const Shape& shape : found->second->shapes) {
+                            // One voxel around the tile too: the mesh of a chunk reads the voxels next to it, so a dungeon wall
+                            // just outside the tile still gives the chunk a surface.
+                            if (shape.x1 <= tileX0 - VoxelMm || shape.x0 >= tileX1 + VoxelMm || shape.z1 <= tileZ0 - VoxelMm || shape.z0 >= tileZ1 + VoxelMm) {
+                                continue;
+                            }
+                            if (tile.shapes.empty()) {
+                                tile.shapeMinY = shape.y0;
+                                tile.shapeMaxY = shape.y1;
+                            }
+                            tile.shapeMinY = std::min(tile.shapeMinY, shape.y0);
+                            tile.shapeMaxY = std::max(tile.shapeMaxY, shape.y1);
+                            tile.shapes.push_back(shape);
+                        }
+                    }
+                }
+            }
+        }
         const Field::Tile& Field::tileAt(int tileX, int tileZ) const {
             const int key = tileZ * ChunksX + tileX;
             auto found = tiles.find(key);
@@ -1281,60 +1340,140 @@ namespace Tomulo {
                 found->second->used = ++tileClock;
                 return *found->second;
             }
-            // Keep the tiles of about 4096 x 16 m x 16 m (64 MB) at most.
-            if (tiles.size() >= 4096) {
+            // Keep maxTiles of them at most (32 KB each).
+            if (tiles.size() >= maxTiles) {
                 evictTiles();
             }
             std::unique_ptr<Tile>& slot = tiles[key];
             slot = std::make_unique<Tile>();
             Tile& tile = *slot;
             tile.used = ++tileClock;
-            tile.minSurface = std::numeric_limits<int32_t>::max();
-            tile.maxSurface = std::numeric_limits<int32_t>::min();
-            for (int lz = 0; lz < ChunkVoxels; lz++) {
-                for (int lx = 0; lx < ChunkVoxels; lx++) {
-                    int32_t xMm = OriginXMm + VoxelMm * (tileX * ChunkVoxels + lx) + VoxelMm / 2;
-                    int32_t zMm = OriginZMm + VoxelMm * (tileZ * ChunkVoxels + lz) + VoxelMm / 2;
-                    Column& column = tile.columns[static_cast<size_t>(lz) * ChunkVoxels + lx];
-                    column = makeColumn(xMm, zMm, seed);
-                    tile.minSurface = std::min(tile.minSurface, column.surface);
-                    tile.maxSurface = std::max(tile.maxSurface, column.surface);
-                }
-            }
-            // The dungeons whose boxes reach over this tile: from the 3 x 3 cells around it.
-            const int32_t tileX0 = OriginXMm + tileX * ChunkVoxels * VoxelMm;
-            const int32_t tileZ0 = OriginZMm + tileZ * ChunkVoxels * VoxelMm;
-            const int32_t tileX1 = tileX0 + ChunkVoxels * VoxelMm;
-            const int32_t tileZ1 = tileZ0 + ChunkVoxels * VoxelMm;
-            const int32_t cellX = floorDiv(tileX0, DungeonCellMm);
-            const int32_t cellZ = floorDiv(tileZ0, DungeonCellMm);
-            for (int32_t cz = cellZ - 1; cz <= cellZ + 1; cz++) {
-                for (int32_t cx = cellX - 1; cx <= cellX + 1; cx++) {
-                    const uint64_t dungeonKey = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
-                    auto found = dungeons.find(dungeonKey);
-                    if (found == dungeons.end()) {
-                        found = dungeons.emplace(dungeonKey, buildDungeon(cx, cz, seed)).first;
-                    }
-                    if (!found->second) {
-                        continue;
-                    }
-                    for (const Shape& shape : found->second->shapes) {
-                        // One voxel around the tile too: the mesh of a chunk reads the voxels next to it, so a dungeon wall
-                        // just outside the tile still gives the chunk a surface.
-                        if (shape.x1 <= tileX0 - VoxelMm || shape.x0 >= tileX1 + VoxelMm || shape.z1 <= tileZ0 - VoxelMm || shape.z0 >= tileZ1 + VoxelMm) {
-                            continue;
-                        }
-                        if (tile.shapes.empty()) {
-                            tile.shapeMinY = shape.y0;
-                            tile.shapeMaxY = shape.y1;
-                        }
-                        tile.shapeMinY = std::min(tile.shapeMinY, shape.y0);
-                        tile.shapeMaxY = std::max(tile.shapeMaxY, shape.y1);
-                        tile.shapes.push_back(shape);
-                    }
-                }
-            }
+            buildTile(tile, tileX, tileZ, seed, dungeons);
             return tile;
+        }
+
+        // The threads making tiles ahead (Field::startPreparing). They share nothing with the field but the queues
+        // here: each has its own dungeons, and a finished tile waits in done until the field's thread takes it.
+        struct Field::Preparer {
+            uint32_t seed = 0;
+            std::mutex mutex;
+            std::condition_variable wake;
+            std::deque<int> wanted;
+            // Asked for and not taken in yet (so a tile is not asked for twice).
+            std::unordered_set<int> pending;
+            std::vector<std::pair<int, std::unique_ptr<Tile>>> done;
+            bool stopping = false;
+            std::vector<std::thread> threads;
+
+            Preparer(uint32_t seed, int count) : seed{seed} {
+                for (int i = 0; i < count; i++) {
+                    threads.emplace_back([this] { run(); });
+                }
+            }
+            ~Preparer() {
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    stopping = true;
+                }
+                wake.notify_all();
+                for (std::thread& thread : threads) {
+                    thread.join();
+                }
+            }
+            void run() {
+                std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
+                while (true) {
+                    int key = 0;
+                    {
+                        std::unique_lock<std::mutex> lock(mutex);
+                        wake.wait(lock, [this] { return stopping || !wanted.empty(); });
+                        if (stopping) {
+                            return;
+                        }
+                        key = wanted.front();
+                        wanted.pop_front();
+                    }
+                    auto tile = std::make_unique<Tile>();
+                    buildTile(*tile, key % ChunksX, key / ChunksX, seed, dungeons);
+                    // The dungeons of a few cells are enough to keep (a tile reads the 3 x 3 cells around it).
+                    if (dungeons.size() > 256) {
+                        dungeons.clear();
+                    }
+                    std::lock_guard<std::mutex> lock(mutex);
+                    done.emplace_back(key, std::move(tile));
+                }
+            }
+        };
+        void Field::startPreparing(int threads) {
+            preparer.reset();
+            preparerThreads = std::max(0, threads);
+            if (preparerThreads > 0) {
+                preparer = std::make_unique<Preparer>(seed, preparerThreads);
+            }
+        }
+        void Field::prepareTiles(float x, float z, float radius) {
+            if (!preparer) {
+                return;
+            }
+            const int x0 = std::max(0, static_cast<int>(std::floor((x - radius - OriginX) / (VoxelSize * ChunkVoxels))));
+            const int x1 = std::min(ChunksX - 1, static_cast<int>(std::floor((x + radius - OriginX) / (VoxelSize * ChunkVoxels))));
+            const int z0 = std::max(0, static_cast<int>(std::floor((z - radius - OriginZ) / (VoxelSize * ChunkVoxels))));
+            const int z1 = std::min(ChunksZ - 1, static_cast<int>(std::floor((z + radius - OriginZ) / (VoxelSize * ChunkVoxels))));
+            std::vector<int> missing;
+            for (int tz = z0; tz <= z1; tz++) {
+                for (int tx = x0; tx <= x1; tx++) {
+                    const int key = tz * ChunksX + tx;
+                    if (tiles.count(key) == 0) {
+                        missing.push_back(key);
+                    }
+                }
+            }
+            if (missing.empty()) {
+                return;
+            }
+            bool any = false;
+            {
+                std::lock_guard<std::mutex> lock(preparer->mutex);
+                for (int key : missing) {
+                    if (preparer->pending.insert(key).second) {
+                        preparer->wanted.push_back(key);
+                        any = true;
+                    }
+                }
+            }
+            if (any) {
+                preparer->wake.notify_all();
+            }
+        }
+        size_t Field::takePreparedTiles() {
+            if (!preparer) {
+                return 0;
+            }
+            std::vector<std::pair<int, std::unique_ptr<Tile>>> finished;
+            {
+                std::lock_guard<std::mutex> lock(preparer->mutex);
+                finished.swap(preparer->done);
+                for (const auto& entry : finished) {
+                    preparer->pending.erase(entry.first);
+                }
+            }
+            size_t taken = 0;
+            for (auto& entry : finished) {
+                if (tiles.count(entry.first) != 0) {
+                    // Made on this thread meanwhile (read before it was ready): the same tile.
+                    continue;
+                }
+                if (tiles.size() >= maxTiles) {
+                    evictTiles();
+                }
+                entry.second->used = ++tileClock;
+                tiles.emplace(entry.first, std::move(entry.second));
+                taken++;
+            }
+            return taken;
+        }
+        void Field::setTileCache(size_t count) {
+            maxTiles = std::max<size_t>(64, count);
         }
 
         bool Field::columnAt(int x, int z, int32_t& surfaceMm, int32_t& rockMm) const {

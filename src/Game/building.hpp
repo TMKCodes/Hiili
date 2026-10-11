@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
@@ -280,6 +281,9 @@ namespace Tomulo {
                 const PlacedObject* find(uint32_t id) const;
                 const PlacedObject* findBySceneId(uint32_t sceneId) const;
                 const std::map<uint32_t, PlacedObject>& getObjects() const;
+                // Is any object's position closer than radius (horizontally) to the point? Through a grid, not all the objects:
+                // the trees ask it for every spot they might grow on.
+                bool anyWithin(float x, float z, float radius) const;
                 size_t getMaxObjects() const;
 
                 // World file: a text file, one object or inventory per line (see save()). Load adds the objects
@@ -356,6 +360,16 @@ namespace Tomulo {
                 // Marks (delta 1) or clears (-1) the voxels under an object's box in the terrain.
                 void blockTerrain(const PlacedObject& object, int delta);
                 std::map<uint32_t, PlacedObject> objects;
+                // The objects by GridCell square of their position (ids), so a question about one place looks at the
+                // objects near it and not at all of them (a world with many players has many objects).
+                static constexpr float GridCell = 16.0f;
+                std::unordered_map<int64_t, std::vector<uint32_t>> grid;
+                void gridAdd(const PlacedObject& object);
+                void gridRemove(const PlacedObject& object);
+                using Entry = std::pair<const uint32_t, PlacedObject>;
+                // The objects whose position is within radius (horizontally) of a point, in the order of objects (by id),
+                // so a search through them finds what a search through all of them found first.
+                void nearbyObjects(const glm::vec3& point, float radius, std::vector<const Entry*>& found) const;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
                 std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
                 std::map<uint64_t, std::vector<Tomulo::Notices::Notice>> notices;

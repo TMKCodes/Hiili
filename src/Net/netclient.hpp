@@ -31,6 +31,9 @@ namespace Tomulo {
                 Tomulo::Transform spawnTransform;
                 // (server time in seconds, transform), oldest first.
                 std::deque<std::pair<double, Tomulo::Transform>> history;
+                // In the newest snapshot: near enough to our player (Net::SnapshotRange) for the server to say where it is.
+                // Out of range it is still on the server, but nowhere to draw (sample() is false).
+                bool inRange = false;
                 // Latest snapshot: crouched (for drawing others lower), and sitting (1) or lying (2) on a seat
                 // (Building::SeatPose).
                 bool crouched = false;
@@ -222,7 +225,7 @@ namespace Tomulo {
             uint32_t getTerrainSeed() const;
             double getInterpolationDelay() const;
             const std::map<uint32_t, RemoteEntity>& getEntities() const;
-            // Interpolated transform of an entity at the current render time.
+            // Interpolated transform of an entity at the current render time; false if it is unknown or out of range.
             bool sample(uint32_t id, Tomulo::Transform& out) const;
             uint32_t getRoundTripMs() const;
             // Snapshots received since the last call.

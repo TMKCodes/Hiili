@@ -246,6 +246,9 @@ int main(int argc, char* argv[]) {
             int counts[5] = {};
             std::vector<uint32_t> rtts;
             std::vector<uint32_t> rates;
+            // Other players in the bots' snapshots (near them, Net::SnapshotRange).
+            uint64_t inView = 0;
+            uint32_t mostInView = 0;
             for (auto& entry : bots) {
                 Bot& bot = *entry;
                 State state = bot.state;
@@ -256,6 +259,12 @@ int main(int argc, char* argv[]) {
                 }
                 if (state == State::Playing) {
                     rtts.push_back(bot.net->getRoundTripMs());
+                    uint32_t seen = 0;
+                    for (const auto& entity : bot.net->getEntities()) {
+                        seen += entity.second.inRange && entity.first != bot.net->getPlayerId() ? 1 : 0;
+                    }
+                    inView += seen;
+                    mostInView = std::max(mostInView, seen);
                     if (bot.wholeWindow) {
                         rates.push_back(static_cast<uint32_t>(bot.snapshots / statsSeconds + 0.5));
                     }
@@ -274,6 +283,7 @@ int main(int argc, char* argv[]) {
                       << ", failed " << counts[static_cast<int>(State::Failed)] << ", dropped " << counts[static_cast<int>(State::Dropped)]
                       << ", rtt avg " << rttAverage << " ms p99 " << rttP99 << " ms"
                       << ", snapshots/s median " << rateMedian << " low 1% " << rateLow
+                      << ", in view avg " << (rtts.empty() ? 0.0 : static_cast<double>(inView) / rtts.size()) << " max " << mostInView
                       << ", loadtest busy " << 100.0 * busySeconds / statsSeconds << "%" << std::endl;
             for (const auto& problem : problems) {
                 std::cout << "[loadtest]   " << problem.second << " x " << problem.first << std::endl;
