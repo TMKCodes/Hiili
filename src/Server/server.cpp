@@ -18,6 +18,7 @@
 #include "Game/combat.hpp"
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
+#include "Game/gems.hpp"
 #include "Game/skills.hpp"
 #include "Wallet/hash.hpp"
 
@@ -1406,6 +1407,21 @@ namespace {
             // Mining xp: ore and rock gained by digging with the pickaxe (not soil, clay, sand or gravel).
             if (request.action == Net::TerrainRequestMessage::Dig && tool == Terrain::Tool::Pickaxe && edit.units[m] > 0) {
                 miningXp += static_cast<double>(edit.units[m]) * Skills::miningXpPerUnit(static_cast<Terrain::Material>(m));
+            }
+        }
+        // Gems turn up in the rock and ore a pickaxe breaks.
+        if (request.action == Net::TerrainRequestMessage::Dig && tool == Terrain::Tool::Pickaxe) {
+            static std::mt19937 gemRandom{std::random_device{}()};
+            const int tier = Terrain::bestPickaxeTier(player.inventory);
+            for (int m = 1; m < Terrain::MaterialCount; m++) {
+                if (edit.units[m] <= 0) {
+                    continue;
+                }
+                const int gem = Gems::roll(gemRandom, static_cast<uint8_t>(m), static_cast<uint32_t>(edit.units[m]), tier);
+                const Terrain::ItemKind kind = Terrain::lootItem(Gems::loot(std::max(gem, 0)));
+                if (gem >= 0 && player.inventory.roomFor(kind) > 0) {
+                    player.inventory.loot[static_cast<size_t>(Gems::loot(gem))] += 1;
+                }
             }
         }
         terrainDirty = true;

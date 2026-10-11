@@ -81,6 +81,8 @@ namespace Tomulo {
     static const char* CraftingTableModel = "primitive:crafting_table";
     // "primitive:ingot_0" to "primitive:ingot_2": iron, copper and gold.
     static const char* IngotModelPrefix = "primitive:ingot_";
+    // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp.
+    static const char* GemModelPrefix = "primitive:gem_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
@@ -93,6 +95,16 @@ namespace Tomulo {
             case 7: return "primitive:ingot_1";
             case 8: return "primitive:ingot_2";
             case 9: return TorchModel;
+            case 57: return "primitive:gem_0";
+            case 58: return "primitive:gem_1";
+            case 59: return "primitive:gem_2";
+            case 60: return "primitive:gem_3";
+            case 61: return "primitive:gem_4";
+            case 62: return "primitive:gem_5";
+            case 63: return "primitive:gem_6";
+            case 64: return "primitive:gem_7";
+            case 65: return "primitive:gem_8";
+            case 66: return "primitive:gem_9";
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
             case Tomulo::Terrain::CampfireLoot: return CampfireModel;
             case Tomulo::Terrain::CookedChickenLoot:
@@ -774,6 +786,10 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name.rfind(GemModelPrefix, 0) == 0) {
+            Tomulo::Primitives::gem(vertices, indices, std::atoi(name.c_str() + std::strlen(GemModelPrefix)));
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == BrickModel || name == GlassModel || name == TorchModel || name.rfind(IngotModelPrefix, 0) == 0) {
             if (name == BrickModel) {
                 Tomulo::Primitives::brick(vertices, indices);
@@ -1102,11 +1118,11 @@ namespace Tomulo {
                             if (event.inventory.loot[k] > inventory.loot[k]) {
                                 // What animals dropped is looted. A craft we just asked for is crafted. A torch picked
                                 // back up is only the count on the hotbar (the remove already sounded).
-                                const bool made = kind >= Tomulo::Crafting::FirstCraftedLoot;
+                                const bool made = kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot;
                                 if (made && !craftAwaiting) {
                                     continue;
                                 }
-                                text << (gained ? ", " : made ? "Crafted: " : "Looted: ") << (event.inventory.loot[k] - inventory.loot[k]) << " " << Tomulo::Terrain::lootName(kind);
+                                text << (gained ? ", " : made ? "Crafted: " : kind >= Tomulo::Terrain::FirstGemLoot ? "Found: " : "Looted: ") << (event.inventory.loot[k] - inventory.loot[k]) << " " << Tomulo::Terrain::lootName(kind);
                                 gained = true;
                             }
                         }

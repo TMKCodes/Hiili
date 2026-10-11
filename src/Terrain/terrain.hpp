@@ -208,7 +208,7 @@ namespace Tomulo {
         // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
         // fish (47 to 51). Then what the animals of the hotspots drop (Game/chickens.hpp): wool (52, a sheep's), a bone (53,
         // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
-        constexpr int LootKinds = 57;
+        constexpr int LootKinds = 67;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -227,6 +227,11 @@ namespace Tomulo {
         constexpr int RawMeatLoot = 54;
         constexpr int CookedMeatLoot = 55;
         constexpr int UnicornHornLoot = 56;
+        // Gems (Game/gems.hpp), from Old School RuneScape: opal, jade, red topaz, sapphire, emerald, ruby, diamond, dragonstone,
+        // onyx and zenyte (57 to 66). Found by mining rock and ore. They are the loot that sits at item kinds from GemItemBase
+        // (lootItem), since the numbers from LaterLootBase up to the statues are used up.
+        constexpr int GemKinds = 10;
+        constexpr int FirstGemLoot = 57;
         constexpr int ShieldKinds = 2;
         constexpr int MetalKinds = 3;
         constexpr int ArmourPieces = 4;
@@ -235,15 +240,17 @@ namespace Tomulo {
         constexpr int FishingRodLoot = 12;
         constexpr int FirstFishLoot = 13;
         constexpr int FishKinds = 12;
+        constexpr ItemKind GemItemBase = 320;
         constexpr ItemKind lootItem(int loot) {
-            return loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialItemEnd + WoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
+            return loot >= FirstGemLoot ? static_cast<ItemKind>(GemItemBase + loot - FirstGemLoot) : loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialItemEnd + WoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
         }
         inline bool isLoot(ItemKind kind) {
-            return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + LootKinds - FirstLaterLoot);
+            return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + FirstGemLoot - FirstLaterLoot)
+                   || (kind >= GemItemBase && kind < GemItemBase + GemKinds);
         }
         // The loot number of an item kind (isLoot).
         inline int lootOf(ItemKind kind) {
-            return kind >= LaterLootBase ? FirstLaterLoot + (kind - LaterLootBase) : kind - lootItem(0);
+            return kind >= GemItemBase ? FirstGemLoot + (kind - GemItemBase) : kind >= LaterLootBase ? FirstLaterLoot + (kind - LaterLootBase) : kind - lootItem(0);
         }
         const char* lootName(int loot);
         // Building pieces made at a crafting table from one kind of wood. The number is also the mesh (Primitives::woodForm).
@@ -361,7 +368,7 @@ namespace Tomulo {
         // A chest has as many places of its own; a sculpture moved into a chest or traded takes a free place there.
         constexpr int StatueSlots = 32;
         constexpr ItemKind StatueItemBase = 200;
-        static_assert(WoodPieceBase + FirstLaterPiece * WoodKinds <= LaterLootBase && LaterLootBase + LootKinds - FirstLaterLoot <= StatueItemBase
+        static_assert(WoodPieceBase + FirstLaterPiece * WoodKinds <= LaterLootBase && LaterLootBase + FirstGemLoot - FirstLaterLoot <= StatueItemBase
                       && StatueItemBase + StatueSlots <= LaterPieceBase, "item kinds overlap");
         inline bool isStatueItem(ItemKind kind) { return kind >= StatueItemBase && kind < StatueItemBase + StatueSlots; }
         // Lava carried in the bag (in units, like every material): the material Lava as an item kind. It comes after the
@@ -374,7 +381,8 @@ namespace Tomulo {
         }
         constexpr bool isMaterialItem(ItemKind kind) { return itemMaterial(kind) != Air; }
         // One past the highest item kind there is (for reading kinds from saves and messages).
-        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(LavaItem + 1);
+        static_assert(LavaItem < GemItemBase, "item kinds overlap");
+        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(GemItemBase + GemKinds);
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
             return (kind >= 1 && kind < MaterialItemEnd + WoodKinds) || kind == LavaItem || isTool(kind) || isStatueItem(kind);

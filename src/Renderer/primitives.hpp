@@ -121,6 +121,9 @@ namespace Tomulo {
             static void glass(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void ingot(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int metal);
             static void torch(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A cut gem (Game/gems.hpp: 0 opal, 1 jade, 2 red topaz, 3 sapphire, 4 emerald, 5 ruby, 6 diamond, 7 dragonstone,
+            // 8 onyx, 9 zenyte): a faceted stone with a bright glint.
+            static void gem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
             // A campfire filling the unit cube (Game/cooking.hpp): a ring of stones, logs leaning in over the ashes and a flame,
             // on the white cell of the player atlas with vertex colours.
             static void campfire(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

@@ -558,6 +558,25 @@ namespace Tomulo {
             addBox(vertices, indices, {shift, y + 0.04f, 0.0f}, {0.24f, 0.03f, 0.09f}, white, nullptr, spread, top);
         }
     }
+    void Primitives::gem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 tints[10] = {
+            glm::vec3(0.86f, 0.90f, 0.94f), glm::vec3(0.22f, 0.68f, 0.38f), glm::vec3(0.84f, 0.26f, 0.20f), glm::vec3(0.16f, 0.32f, 0.86f),
+            glm::vec3(0.10f, 0.74f, 0.30f), glm::vec3(0.84f, 0.10f, 0.16f), glm::vec3(0.88f, 0.96f, 1.00f), glm::vec3(0.60f, 0.26f, 0.76f),
+            glm::vec3(0.12f, 0.12f, 0.15f), glm::vec3(0.94f, 0.58f, 0.16f)};
+        const glm::vec3 base = tints[kind < 0 ? 0 : kind > 9 ? 9 : kind];
+        // A cut stone seen on its side: a narrow girdle in the middle, a table above and a point below, each step a little
+        // narrower and in a darker or lighter shade of the stone, then a glint on the upper left.
+        addBox(vertices, indices, {0.0f, -0.12f, 0.0f}, {0.06f, 0.05f, 0.06f}, white, nullptr, spread, base * 0.7f);
+        addBox(vertices, indices, {0.0f, -0.075f, 0.0f}, {0.14f, 0.05f, 0.14f}, white, nullptr, spread, base * 0.85f);
+        addBox(vertices, indices, {0.0f, -0.02f, 0.0f}, {0.22f, 0.06f, 0.22f}, white, nullptr, spread, base);
+        addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.18f, 0.06f, 0.18f}, white, nullptr, spread, base * 1.1f);
+        addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.11f, 0.05f, 0.11f}, white, nullptr, spread, base * 1.2f);
+        addBox(vertices, indices, {-0.05f, 0.05f, 0.1f}, {0.03f, 0.08f, 0.03f}, white, nullptr, spread, glm::vec3(1.0f));
+    }
     void Primitives::flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
