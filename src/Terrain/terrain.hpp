@@ -468,6 +468,14 @@ namespace Tomulo {
             bool operator==(const Voxel& other) const { return fill == other.fill && material == other.material; }
             bool operator!=(const Voxel& other) const { return !(*this == other); }
         };
+        // Voxel densities already worked out, for Field::sample: a small table, a key per entry (a later voxel
+        // landing on the same entry replaces it). Good only while the terrain does not change.
+        struct DensityMemo {
+            static constexpr size_t Size = 512;
+            std::array<uint64_t, Size> keys;
+            std::array<float, Size> values;
+            DensityMemo() { keys.fill(~0ull); }
+        };
         // New absolute value of one voxel. Edits travel as absolute values, so applying one twice
         // or after a prediction always ends in the same state.
         struct VoxelChange {
@@ -730,6 +738,16 @@ namespace Tomulo {
                 // coming up). Set by whoever knows them; none by default.
                 void setTreeBlocker(std::function<bool(int32_t xMm, int32_t zMm)> blocker);
                 bool treeBlocked(int32_t xMm, int32_t zMm) const;
+                // What Clutter::growsAt found from the voxels around a spot (millimeters): the drawn ground there, or NaN where
+                // nothing grows. That is the costly part of it (the ground is made again from the voxels, which mostly come
+                // from the generator), and every player's movement asks it for the items around them every tick. Kept
+                // per voxel column, for the last spot asked there, until a voxel within GrowthReach columns changes.
+                // How many bricks of generated voxels to keep (Brick), in sets of four: about 150 bytes each. The default
+                // (32768 sets, 19 MB) suits a client; a server with many players spread out wants more.
+                void setGeneratedCache(size_t sets);
+                static constexpr int GrowthReach = 4;
+                bool recalledGrowth(int32_t xMm, int32_t zMm, float& ground) const;
+                void rememberGrowth(int32_t xMm, int32_t zMm, float ground) const;
                 // Placed objects keep placed ground out of their boxes: place() and slumping leave a blocked voxel as it is
                 // (Building::PlacedObjects counts the voxels under each object it adds or removes). Counted, so objects that
                 // overlap add up. Not touched by generate(): the objects stay when the terrain is made again.
@@ -774,6 +792,9 @@ namespace Tomulo {
                 // Fullness 0..1 at a world position, interpolated between voxel centers. The ground
                 // surface is where it crosses 0.5.
                 float sample(const glm::vec3& position) const;
+                // The same, remembering the voxels' densities in memo: for many samples close together while the terrain
+                // stays as it is (one body's collision tests in a tick read the same few voxels over and over).
+                float sample(const glm::vec3& position, DensityMemo& memo) const;
                 // Surface normal (pointing out of the ground) at a position near the surface.
                 glm::vec3 normal(const glm::vec3& position) const;
                 // Height of the ground under (x, z), searching down from about fromY + 1 m. If that
@@ -851,7 +872,28 @@ namespace Tomulo {
                 void evictTiles() const;
                 // The edited chunk, or null if the chunk is still as generated.
                 const Chunk* chunkPtr(int chunk) const;
+                // The voxel as the generator makes it (from the brick cache, see bricks).
                 Voxel generated(int x, int y, int z) const;
+                // The generator itself, uncached: the materials, ores and caves come from noise, about a microsecond a voxel.
+                // Safe to call from another thread only as far as tileAt is.
+                Voxel generateVoxel(int x, int y, int z) const;
+                // Generated voxels in bricks of BrickVoxels^3, kept while they are used: the players' movement probes the
+                // same few voxels around each of them every tick, and nearly all of them are still as generated. Holds
+                // nothing but the generator's output (it depends on the seed alone), so it never goes stale; edits are in
+                // the chunks. A set-associative table (BrickWays bricks per set, the least recently used one replaced),
+                // allocated on first use: a lookup is a few compares, not a hash map's.
+                static constexpr int BrickVoxels = 4;
+                static constexpr size_t BrickWays = 4;
+                struct Brick {
+                    uint64_t key = ~0ull;
+                    uint64_t used = 0;
+                    std::array<Voxel, BrickVoxels * BrickVoxels * BrickVoxels> voxels;
+                };
+                size_t brickSets = size_t(1) << 15;
+                mutable std::vector<Brick> bricks;
+                mutable const Brick* lastBrick = nullptr;
+                mutable uint64_t lastBrickKey = ~0ull;
+                mutable uint64_t brickClock = 0;
                 // Voxel by grid coordinates / index, which must be inside the grid.
                 Voxel read(int x, int y, int z) const;
                 Voxel readIndex(VoxelIndex index) const;
@@ -871,6 +913,13 @@ namespace Tomulo {
                 // The ground on the fine grid (latticeGround), and the lowest generated ground within GroundWaterReach of a column (mm).
                 mutable std::unordered_map<uint64_t, float> groundCache;
                 mutable std::unordered_map<uint32_t, int32_t> lakeNearCache;
+                struct Growth {
+                    int32_t xMm = 0;
+                    int32_t zMm = 0;
+                    float ground = 0.0f;
+                };
+                // recalledGrowth, by column.
+                mutable std::unordered_map<uint32_t, Growth> growthCache;
                 void setDepth(uint32_t column, int depth, Edit* edit);
                 // The top of the solid voxels of a column (columnSupport), with that voxel and its height (-1: none).
                 float supportAt(int x, int z, int& top, Voxel& voxel) const;

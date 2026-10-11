@@ -1143,6 +1143,10 @@ namespace Tomulo {
             tiles.clear();
             lastTile = nullptr;
             lastTileX = lastTileZ = -1;
+            bricks.clear();
+            bricks.shrink_to_fit();
+            lastBrick = nullptr;
+            lastBrickKey = ~0ull;
             markedSet.clear();
             markedColumns.clear();
             waterQueue.clear();
@@ -1152,6 +1156,7 @@ namespace Tomulo {
             dugColumns.clear();
             groundCache.clear();
             lakeNearCache.clear();
+            growthCache.clear();
             felledTrees.clear();
             felledCells.clear();
             dungeons.clear();
@@ -1454,6 +1459,58 @@ namespace Tomulo {
         }
 
         Voxel Field::generated(int x, int y, int z) const {
+            const uint64_t key = (static_cast<uint64_t>(x / BrickVoxels) << 32) | (static_cast<uint64_t>(z / BrickVoxels) << 12) | static_cast<uint64_t>(y / BrickVoxels);
+            const size_t local = (static_cast<size_t>(y % BrickVoxels) * BrickVoxels + static_cast<size_t>(z % BrickVoxels)) * BrickVoxels + static_cast<size_t>(x % BrickVoxels);
+            if (key == lastBrickKey) {
+                return lastBrick->voxels[local];
+            }
+            if (bricks.empty()) {
+                bricks.resize(brickSets * BrickWays);
+            }
+            const size_t set = static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> 40) & (brickSets - 1);
+            Brick* ways = &bricks[set * BrickWays];
+            Brick* brick = nullptr;
+            for (size_t w = 0; w < BrickWays; w++) {
+                if (ways[w].key == key) {
+                    brick = &ways[w];
+                    break;
+                }
+            }
+            if (brick == nullptr) {
+                brick = &ways[0];
+                for (size_t w = 1; w < BrickWays; w++) {
+                    if (ways[w].used < brick->used) {
+                        brick = &ways[w];
+                    }
+                }
+                const int x0 = x / BrickVoxels * BrickVoxels, y0 = y / BrickVoxels * BrickVoxels, z0 = z / BrickVoxels * BrickVoxels;
+                size_t n = 0;
+                for (int by = y0; by < y0 + BrickVoxels; by++) {
+                    for (int bz = z0; bz < z0 + BrickVoxels; bz++) {
+                        for (int bx = x0; bx < x0 + BrickVoxels; bx++, n++) {
+                            brick->voxels[n] = generateVoxel(bx, by, bz);
+                        }
+                    }
+                }
+                brick->key = key;
+            }
+            brick->used = ++brickClock;
+            lastBrick = brick;
+            lastBrickKey = key;
+            return brick->voxels[local];
+        }
+        void Field::setGeneratedCache(size_t sets) {
+            size_t power = 1;
+            while (power < sets) {
+                power <<= 1;
+            }
+            brickSets = power;
+            bricks.clear();
+            bricks.shrink_to_fit();
+            lastBrick = nullptr;
+            lastBrickKey = ~0ull;
+        }
+        Voxel Field::generateVoxel(int x, int y, int z) const {
             if (y == 0) {
                 // Bedrock, can't be dug.
                 return Voxel{FullFill, Rock};
@@ -1524,7 +1581,7 @@ namespace Tomulo {
                 for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
                     for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
                         for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++, n++) {
-                            slot->voxels[n] = generated(x, y, z);
+                            slot->voxels[n] = generateVoxel(x, y, z);
                         }
                     }
                 }
@@ -1699,25 +1756,46 @@ namespace Tomulo {
             }
         }
 
-        float Field::sample(const glm::vec3& position) const {
-            float u = (position.x - OriginX) / VoxelSize - 0.5f;
-            float v = (position.y - OriginY) / VoxelSize - 0.5f;
-            float w = (position.z - OriginZ) / VoxelSize - 0.5f;
-            int x0 = static_cast<int>(std::floor(u));
-            int y0 = static_cast<int>(std::floor(v));
-            int z0 = static_cast<int>(std::floor(w));
-            float fx = u - x0;
-            float fy = v - y0;
-            float fz = w - z0;
-            float result = 0.0f;
-            for (int corner = 0; corner < 8; corner++) {
-                int dx = corner & 1;
-                int dy = (corner >> 1) & 1;
-                int dz = (corner >> 2) & 1;
-                float weight = (dx ? fx : 1.0f - fx) * (dy ? fy : 1.0f - fy) * (dz ? fz : 1.0f - fz);
-                result += weight * columnDensityAt(*this, x0 + dx, y0 + dy, z0 + dz);
+        namespace {
+            // Field::sample, with the density of a voxel from density(x, y, z): one body of code for both, so they agree
+            // to the last bit.
+            template <typename Density>
+            float sampleWith(const glm::vec3& position, Density density) {
+                float u = (position.x - OriginX) / VoxelSize - 0.5f;
+                float v = (position.y - OriginY) / VoxelSize - 0.5f;
+                float w = (position.z - OriginZ) / VoxelSize - 0.5f;
+                int x0 = static_cast<int>(std::floor(u));
+                int y0 = static_cast<int>(std::floor(v));
+                int z0 = static_cast<int>(std::floor(w));
+                float fx = u - x0;
+                float fy = v - y0;
+                float fz = w - z0;
+                float result = 0.0f;
+                for (int corner = 0; corner < 8; corner++) {
+                    int dx = corner & 1;
+                    int dy = (corner >> 1) & 1;
+                    int dz = (corner >> 2) & 1;
+                    float weight = (dx ? fx : 1.0f - fx) * (dy ? fy : 1.0f - fy) * (dz ? fz : 1.0f - fz);
+                    result += weight * density(x0 + dx, y0 + dy, z0 + dz);
+                }
+                return result / FullFill;
             }
-            return result / FullFill;
+        }
+        float Field::sample(const glm::vec3& position) const {
+            return sampleWith(position, [this](int x, int y, int z) { return columnDensityAt(*this, x, y, z); });
+        }
+        float Field::sample(const glm::vec3& position, DensityMemo& memo) const {
+            return sampleWith(position, [this, &memo](int x, int y, int z) {
+                const uint64_t key = ((static_cast<uint64_t>(static_cast<uint32_t>(x)) & 0x1FFFFF) << 42)
+                                     | ((static_cast<uint64_t>(static_cast<uint32_t>(y)) & 0x1FFFFF) << 21)
+                                     | (static_cast<uint64_t>(static_cast<uint32_t>(z)) & 0x1FFFFF);
+                const size_t slot = static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> 55) & (DensityMemo::Size - 1);
+                if (memo.keys[slot] != key) {
+                    memo.keys[slot] = key;
+                    memo.values[slot] = columnDensityAt(*this, x, y, z);
+                }
+                return memo.values[slot];
+            });
         }
         glm::vec3 Field::normal(const glm::vec3& position) const {
             const float h = 0.25f;
@@ -2021,6 +2099,31 @@ namespace Tomulo {
         bool Field::isEdited(int chunk) const {
             return chunkPtr(chunk) != nullptr;
         }
+        bool Field::recalledGrowth(int32_t xMm, int32_t zMm, float& ground) const {
+            const int x = floorDiv(xMm - OriginXMm, VoxelMm);
+            const int z = floorDiv(zMm - OriginZMm, VoxelMm);
+            if (!columnInside(x, z)) {
+                return false;
+            }
+            auto found = growthCache.find(columnOf(x, z));
+            if (found == growthCache.end() || found->second.xMm != xMm || found->second.zMm != zMm) {
+                return false;
+            }
+            ground = found->second.ground;
+            return true;
+        }
+        void Field::rememberGrowth(int32_t xMm, int32_t zMm, float ground) const {
+            const int x = floorDiv(xMm - OriginXMm, VoxelMm);
+            const int z = floorDiv(zMm - OriginZMm, VoxelMm);
+            if (!columnInside(x, z)) {
+                return;
+            }
+            // About 16 MB at most.
+            if (growthCache.size() >= 262144) {
+                growthCache.clear();
+            }
+            growthCache[columnOf(x, z)] = Growth{xMm, zMm, ground};
+        }
         uint32_t Field::waterDepth(int x, int z) const {
             if (!columnInside(x, z)) {
                 return 0;
@@ -2088,6 +2191,15 @@ namespace Tomulo {
                 for (int i = 4 * (x - 2); i <= 4 * (x + 3); i++) {
                     if (i >= 0 && j >= 0) {
                         groundCache.erase(static_cast<uint64_t>(j) * static_cast<uint64_t>(4 * SizeX + 1) + static_cast<uint64_t>(i));
+                    }
+                }
+            }
+            if (!growthCache.empty()) {
+                for (int dz = -GrowthReach; dz <= GrowthReach; dz++) {
+                    for (int dx = -GrowthReach; dx <= GrowthReach; dx++) {
+                        if (columnInside(x + dx, z + dz)) {
+                            growthCache.erase(columnOf(x + dx, z + dz));
+                        }
                     }
                 }
             }
@@ -3285,7 +3397,7 @@ namespace Tomulo {
                 for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
                     for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
                         for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++, n++) {
-                            if (data->voxels[n] != generated(x, y, z)) {
+                            if (data->voxels[n] != generateVoxel(x, y, z)) {
                                 result.push_back({index(x, y, z), data->voxels[n].fill, data->voxels[n].material});
                             }
                         }

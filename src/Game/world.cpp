@@ -160,6 +160,8 @@ namespace Tomulo {
             struct Obstacles {
                 const Tomulo::Terrain::Field& terrain;
                 std::vector<Box> boxes;
+                // The terrain does not change during a step, and its tests sample the same few voxels many times.
+                mutable Tomulo::Terrain::DensityMemo densities;
             };
 
             // Does the body (PlayerRadius to each side, from feet.y + bottom to feet.y + top) overlap
@@ -196,8 +198,8 @@ namespace Tomulo {
                 }
                 return true;
             }
-            bool solidAt(const Tomulo::Terrain::Field& terrain, const glm::vec3& point) {
-                return terrain.sample(point) >= 0.5f;
+            bool solidAt(const Obstacles& world, const glm::vec3& point) {
+                return world.terrain.sample(point, world.densities) >= 0.5f;
             }
             // The body's sample points: the center and four corners of the box, at its bottom and in
             // rows up to the head (closer than the 0.5 m voxels, so no wall slips between them).
@@ -212,7 +214,7 @@ namespace Tomulo {
                 for (int row = 0; row <= static_cast<int>(BodyRows); row++) {
                     float y = bottom + (height - bottom) * static_cast<float>(row) / BodyRows;
                     for (const auto& offset : offsets) {
-                        if (solidAt(world.terrain, feet + glm::vec3(offset[0], y, offset[1]))) {
+                        if (solidAt(world, feet + glm::vec3(offset[0], y, offset[1]))) {
                             return false;
                         }
                     }
@@ -229,7 +231,7 @@ namespace Tomulo {
                     }
                 }
                 for (const auto& offset : offsets) {
-                    if (solidAt(world.terrain, feet + glm::vec3(offset[0], 0.0f, offset[1]))) {
+                    if (solidAt(world, feet + glm::vec3(offset[0], 0.0f, offset[1]))) {
                         return false;
                     }
                 }

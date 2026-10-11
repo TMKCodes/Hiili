@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 
 namespace Tomulo {
     namespace Terrain {
@@ -11,11 +12,44 @@ namespace Tomulo {
                     int32_t q = a / b;
                     return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
                 }
+
+                // growsAt's checks of the voxels around the spot (column vx, vz, whose generated ground is at surface): the
+                // ground drawn there is at the voxel surface, not steep, and the soil around it is untouched.
+                bool groundGrows(const Field& field, int32_t x, int32_t z, int32_t vx, int32_t vz, int32_t surface, float& ground) {
+                    const int32_t originY = static_cast<int32_t>(OriginY * 1000.0f);
+                    ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
+                    if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 150.0f) {
+                        return false;
+                    }
+                    int32_t sx = 0, sz = 0, r = 0;
+                    if (!field.columnAt(vx + 1, vz, sx, r) || !field.columnAt(vx, vz + 1, sz, r) || std::abs(sx - surface) > 450 || std::abs(sz - surface) > 450) {
+                        return false;
+                    }
+                    const int vy = floorDiv(surface - originY, 500);
+                    for (int dy = -2; dy <= 1; dy++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            for (int dx = -1; dx <= 1; dx++) {
+                                if (!Field::inside(vx + dx, vy + dy, vz + dz)) {
+                                    return false;
+                                }
+                                VoxelIndex index = Field::index(vx + dx, vy + dy, vz + dz);
+                                const Voxel voxel = field.at(index);
+                                if (voxel != field.base(index)) {
+                                    return false;
+                                }
+                                // Only on soil: not on sand, gravel, clay or rock showing at the surface.
+                                if (dy >= -1 && voxel.fill > 0 && voxel.material != Soil && voxel.material != Air) {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                    return true;
+                }
             }
 
             bool growsAt(const Field& field, int32_t x, int32_t z, float& ground, int32_t lake) {
                 const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
-                const int32_t originY = static_cast<int32_t>(OriginY * 1000.0f);
                 const int32_t originZ = static_cast<int32_t>(OriginZ * 1000.0f);
                 int32_t vx = floorDiv(x - originX, 500);
                 int32_t vz = floorDiv(z - originZ, 500);
@@ -31,34 +65,22 @@ namespace Tomulo {
                         }
                     }
                 }
-                ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
-                if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 150.0f || field.treeBlocked(x, z)) {
+                if (field.treeBlocked(x, z)) {
                     return false;
                 }
-                int32_t sx = 0, sz = 0, r = 0;
-                if (!field.columnAt(vx + 1, vz, sx, r) || !field.columnAt(vx, vz + 1, sz, r) || std::abs(sx - surface) > 450 || std::abs(sz - surface) > 450) {
-                    return false;
-                }
-                const int vy = floorDiv(surface - originY, 500);
-                for (int dy = -2; dy <= 1; dy++) {
-                    for (int dz = -1; dz <= 1; dz++) {
-                        for (int dx = -1; dx <= 1; dx++) {
-                            if (!Field::inside(vx + dx, vy + dy, vz + dz)) {
-                                return false;
-                            }
-                            VoxelIndex index = Field::index(vx + dx, vy + dy, vz + dz);
-                            const Voxel voxel = field.at(index);
-                            if (voxel != field.base(index)) {
-                                return false;
-                            }
-                            // Only on soil: not on sand, gravel, clay or rock showing at the surface.
-                            if (dy >= -1 && voxel.fill > 0 && voxel.material != Soil && voxel.material != Air) {
-                                return false;
-                            }
-                        }
+                // The rest depends on the voxels around the spot alone, and is the costly part: kept by the field until
+                // one of them changes.
+                float remembered = 0.0f;
+                if (field.recalledGrowth(x, z, remembered)) {
+                    if (std::isnan(remembered)) {
+                        return false;
                     }
+                    ground = remembered;
+                    return true;
                 }
-                return true;
+                const bool grows = groundGrows(field, x, z, vx, vz, surface, ground);
+                field.rememberGrowth(x, z, grows ? ground : std::numeric_limits<float>::quiet_NaN());
+                return grows;
             }
 
             bool itemInCell(const Field& field, int32_t ix, int32_t iz, Item& item) {
