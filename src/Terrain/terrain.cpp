@@ -758,6 +758,17 @@ namespace Tomulo {
         uint32_t cellHash(int32_t x, int32_t z, uint32_t seed) {
             return hash(x, z, seed);
         }
+        bool lootChestSite(int cellX, int cellZ, uint32_t seed, float& x, float& z, float& yaw) {
+            const uint32_t h = cellHash(cellX, cellZ, (seed & ~HotspotSeedBit) + 0x10071u);
+            // About one cell in five has a chest.
+            if (h % 100u >= 20u) {
+                return false;
+            }
+            x = (static_cast<float>(cellX) + 0.1f + 0.8f * static_cast<float>((h >> 8) & 0xFFu) / 255.0f) * LootChestCellSize;
+            z = (static_cast<float>(cellZ) + 0.1f + 0.8f * static_cast<float>((h >> 16) & 0xFFu) / 255.0f) * LootChestCellSize;
+            yaw = static_cast<float>((h >> 24) & 0xFFu) * 360.0f / 256.0f;
+            return true;
+        }
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
             return valueNoise(xMm, zMm, cellMm, seed);
         }

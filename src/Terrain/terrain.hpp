@@ -541,6 +541,11 @@ namespace Tomulo {
         // The generator's noise, for things that grow on the generated ground (Terrain/trees.hpp): a hash
         // of a grid cell, and smooth value noise in 0..1000 with lattice cells of cellMm millimeters.
         uint32_t cellHash(int32_t x, int32_t z, uint32_t seed);
+        // Loot chests are part of the generated world: each LootChestCellSize square of it may hold one, at a place and a
+        // turn the seed decides (meters, degrees). False when this cell has none. The server puts the chest there when a
+        // player comes near (the ground may not take it: water, lava, a parcel).
+        constexpr float LootChestCellSize = 48.0f;
+        bool lootChestSite(int cellX, int cellZ, uint32_t seed, float& x, float& z, float& yaw);
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed);
         // 0..1024: how far inside a forest hotspot of the generator the place is (trees grow thick there).
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed);
