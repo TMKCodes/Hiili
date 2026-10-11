@@ -1322,7 +1322,7 @@ namespace Tomulo {
                     } else if (event.vitals.event == 8) {
                         const Tomulo::GameObject* self = ownPlayerObject();
                         const uint8_t attacker = chickenView != nullptr && self != nullptr ? chickenView->attackerNear(self->transform.position, 3.0f) : Tomulo::Net::Species::Count;
-                        showMessage(attacker == Tomulo::Net::Species::Chimera ? "A chimera mauled you!" : attacker == Tomulo::Net::Species::Wolf ? "A wolf bit you!" : attacker == Tomulo::Net::Species::Crocodile ? "A crocodile bit you!"
+                        showMessage(attacker == Tomulo::Net::Species::Manticore ? "A manticore stung you!" : attacker == Tomulo::Net::Species::Chimera ? "A chimera mauled you!" : attacker == Tomulo::Net::Species::Wolf ? "A wolf bit you!" : attacker == Tomulo::Net::Species::Crocodile ? "A crocodile bit you!"
                                     : attacker == Tomulo::Net::Species::Shark ? "A shark bit you!" : attacker == Tomulo::Net::Species::Whale ? "A whale's tail struck you!"
                                     : attacker == Tomulo::Net::Species::Octopus ? "An octopus grabbed you!" : attacker == Tomulo::Net::Species::Krikkenkakkelkookel ? "Krikkenkakkelkookel struck you!" : "A cow rammed you!", 1.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Ram, 1.0f);

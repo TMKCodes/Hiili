@@ -138,7 +138,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 83;
+        constexpr uint16_t ProtocolVersion = 84;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -563,6 +563,9 @@ namespace Tomulo {
         // The chimera (it lives in the dark, under the ground): tougher than a wolf, and its bite is worse.
         constexpr float ChimeraHealth = 3.0f;
         constexpr float ChimeraBiteDamage = 0.2f;
+        // The manticore, the second chimera: deeper down, tougher, and its tail stings hard.
+        constexpr float ManticoreHealth = 4.5f;
+        constexpr float ManticoreStingDamage = 0.3f;
         namespace Species {
             constexpr uint8_t Chicken = 0;
             constexpr uint8_t Cow = 1;
@@ -602,7 +605,10 @@ namespace Tomulo {
             // The first chimera: a lion's body, a goat's head on its back, a snake for a tail and small wings. It lives where there
             // is no light (under a roof, in caves and dungeons), at any hour, hunts players and also other animals.
             constexpr uint8_t Chimera = 17;
-            constexpr uint8_t Count = 18;
+            // The second chimera, the manticore: a bull's body, a bearded man's face, bat wings and a scorpion's tail. It lives
+            // deep under the ground (far below the surface), by itself.
+            constexpr uint8_t Manticore = 18;
+            constexpr uint8_t Count = 19;
         }
         inline float maxHealth(uint8_t species) {
             switch (species) {
@@ -623,6 +629,7 @@ namespace Tomulo {
                 case Species::Crow: return CrowHealth;
                 case Species::Eagle: return EagleHealth;
                 case Species::Chimera: return ChimeraHealth;
+                case Species::Manticore: return ManticoreHealth;
                 default: return ChickenHealth;
             }
         }
