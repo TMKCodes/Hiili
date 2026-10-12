@@ -46,7 +46,7 @@ namespace Tomulo {
         inline int swordLevel(int metal) { return armourLevel(metal); }
         // The metal and the piece of an armour item kind (false if it is none).
         bool armourOf(Tomulo::Terrain::ItemKind kind, int& metal, int& piece);
-        // How many hits a piece takes before it breaks: copper 40, gold 60, iron 80, up to rune 240.
+        // How many hits a piece takes before it breaks: copper 200, gold 300, iron 400, up to rune 1200.
         uint16_t durability(int metal);
         // Puts on a piece (or a shield) from the bag (into its own slot; one worn there goes back to the bag), or takes the
         // one on a slot (ShieldSlot: the shield) off into the bag. False (nothing changed) when there is none to put on or no room in the bag.

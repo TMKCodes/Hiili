@@ -78,15 +78,15 @@ namespace Tomulo {
 
         uint16_t durability(int metal) {
             switch (metal) {
-                case Copper: return 40;
-                case Gold: return 60;
-                case Bronze: return 60;
-                case Silver: return 70;
-                case Steel: return 110;
-                case Mithril: return 140;
-                case Adamant: return 180;
-                case Rune: return 240;
-                default: return 80;
+                case Copper: return 200;
+                case Gold: return 300;
+                case Bronze: return 300;
+                case Silver: return 350;
+                case Steel: return 550;
+                case Mithril: return 700;
+                case Adamant: return 900;
+                case Rune: return 1200;
+                default: return 400;
             }
         }
 
