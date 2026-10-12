@@ -42,9 +42,11 @@ namespace Tomulo {
             Smithing = 12,
             // Whittling ranged arms and other wooden gear at a crafting table: the bow, arrows, the fishing rod and the
             // wooden shield (Crafting::training).
-            Fletching = 13
+            Fletching = 13,
+            // Mixing potions and salves at a crafting table from the herbs a shovel turns up (Game/herblore.hpp).
+            Herblore = 14
         };
-        constexpr size_t Count = 14;
+        constexpr size_t Count = 15;
         // The skills the world file's "xp" line holds (a world saved before Strength and Defence has just these; the two
         // newer ones are saved in an "xp2" line of their own, up to SecondCount, and every skill after them in an "xpn"
         // line that says how many it holds, so a new skill only makes it longer).

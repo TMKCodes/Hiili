@@ -19,6 +19,7 @@
 #include "Game/world.hpp"
 #include "Game/building.hpp"
 #include "Game/chickens.hpp"
+#include "Game/herblore.hpp"
 #include "accounts.hpp"
 #include "parcelledger.hpp"
 #include "workers.hpp"
@@ -220,8 +221,21 @@ namespace Tomulo {
                 uint8_t combatStyle = 0;
                 // An effective combat level (Skills::effectiveLevel): Attack, Strength or Defence with the bonus of the
                 // combat style, Ranged as it is.
+                // A potion's boost counts on top of the level (Game/herblore.hpp).
                 int effectiveLevel(Tomulo::Skills::Skill skill) const {
-                    return Tomulo::Skills::effectiveLevel(experience.level(skill), skill == Tomulo::Skills::Ranged ? 0 : Combat::styleBonus(combatStyle, skill));
+                    return Tomulo::Skills::effectiveLevel(experience.level(skill) + potionBoost(skill),
+                                                          skill == Tomulo::Skills::Ranged ? 0 : Combat::styleBonus(combatStyle, skill));
+                }
+                // Potions drunk (Game/herblore.hpp): steady clock seconds until each one's effect ends (0: not on), and the
+                // levels the Attack, Strength and Defence ones add while on. Server::updatePotions ends them.
+                std::array<double, Tomulo::Herblore::PotionKinds> potionUntil{};
+                std::array<int, Tomulo::Herblore::PotionKinds> potionLevels{};
+                bool potionOn(int potion) const { return potionUntil[static_cast<size_t>(potion)] > 0.0; }
+                int potionBoost(Tomulo::Skills::Skill skill) const {
+                    const int potion = skill == Tomulo::Skills::Attack ? Tomulo::Herblore::AttackPotion
+                                     : skill == Tomulo::Skills::Strength ? Tomulo::Herblore::StrengthPotion
+                                     : skill == Tomulo::Skills::Defence ? Tomulo::Herblore::DefencePotion : -1;
+                    return potion >= 0 && potionOn(potion) ? potionLevels[static_cast<size_t>(potion)] : 0;
                 }
                 // Steady clock seconds before the next "you need level" notice about a sword.
                 double levelNoticeAt = 0.0;
@@ -437,6 +451,7 @@ namespace Tomulo {
             // Cooking on a campfire and eating (Game/cooking.hpp).
             void handleCook(Player& player, const Net::CookMessage& request);
             void handleEat(Player& player, const Net::EatMessage& request);
+            void drinkPotion(Player& player, Tomulo::Terrain::ItemKind kind);
             // Cuts one uncut gem from the bag with the chisel (Game/gems.hpp).
             void handleCutGem(Player& player, const Net::CutGemMessage& request);
             // Each tick: a piece on the fire is cooked when its time is up, or taken off when the cook walked away, the fire is

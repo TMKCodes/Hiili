@@ -561,6 +561,9 @@ namespace Tomulo {
             // button with cooked food eats one piece: since when (glfwGetTime seconds, -1 when not eating), the last frame it
             // was held, and whether one was eaten in this press (the next takes letting go and pressing again).
             std::string eatenName;
+            // Potions on (Game/herblore.hpp, told by the server): glfwGetTime when each ends (0: not on), and the levels it adds.
+            std::array<double, 5> potionEndsAt{};
+            std::array<int, 5> potionBoosts{};
             double eatStart = -1.0;
             double eatSeen = -1.0;
             bool eatWaitRelease = false;

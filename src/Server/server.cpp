@@ -1644,6 +1644,14 @@ namespace {
                 }
             }
         }
+        // Herbs turn up in the turf a shovel digs (Game/herblore.hpp).
+        if (request.action == Net::TerrainRequestMessage::Dig && tool == Terrain::Tool::Shovel && edit.units[Terrain::Soil] > 0) {
+            static std::mt19937 herbRandom{std::random_device{}()};
+            const int herb = Herblore::roll(herbRandom, Terrain::Soil, static_cast<uint32_t>(edit.units[Terrain::Soil]));
+            if (herb >= 0 && player.inventory.roomFor(Terrain::lootItem(Herblore::herbLoot(herb))) > 0) {
+                player.inventory.loot[static_cast<size_t>(Herblore::herbLoot(herb))] += 1;
+            }
+        }
         terrainDirty = true;
         world.setInventory(player.name, player.inventory);
         if (miningXp > 0.0) {
@@ -1813,8 +1821,24 @@ namespace {
     void Server::updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime) {
         const glm::vec3 head = object.transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : Tomulo::World::PlayerEyeHeight, 0.0f);
         const bool underwater = terrain.waterTopAt(head.x, head.y, head.z) > -1.0e8f;
+        // Potions that ran out end here (Game/herblore.hpp), and the client is told.
+        const double potionNow = steadySeconds();
+        for (int potion = 0; potion < Herblore::PotionKinds; potion++) {
+            double& until = player.potionUntil[static_cast<size_t>(potion)];
+            if (until > 0.0 && potionNow >= until) {
+                until = 0.0;
+                player.potionLevels[static_cast<size_t>(potion)] = 0;
+                if (player.peer != nullptr) {
+                    Net::PotionMessage message;
+                    message.potion = static_cast<uint8_t>(potion);
+                    send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+                }
+            }
+        }
         if (underwater) {
-            player.breath = std::max(0.0f, player.breath - deltaTime / BreathSeconds);
+            // A swimming potion makes the breath last longer.
+            const float breathFactor = player.potionOn(Herblore::SwimmingPotion) ? Herblore::SwimBreathFactor : 1.0f;
+            player.breath = std::max(0.0f, player.breath - deltaTime / (BreathSeconds * breathFactor));
         } else {
             player.breath = std::min(1.0f, player.breath + deltaTime * 0.5f);
         }
@@ -1853,7 +1877,8 @@ namespace {
             player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
         }
         // Lava burns whoever stands in it (not someone up on a horse or in a boat over it).
-        const bool burning = !player.riding && player.seat == 0 && terrain.lavaAt(feet);
+        // (A fire resistance potion keeps it off.)
+        const bool burning = !player.riding && player.seat == 0 && !player.potionOn(Herblore::FireResistance) && terrain.lavaAt(feet);
         const bool startedBurning = burning && !player.burning;
         player.burning = burning;
         if (burning) {
@@ -3798,6 +3823,10 @@ namespace {
         endCooking(player, Net::CookMessage::Done);
     }
     void Server::handleEat(Player& player, const Net::EatMessage& request) {
+        if (Herblore::drinkable(request.kind)) {
+            drinkPotion(player, request.kind);
+            return;
+        }
         if (!Cooking::edible(request.kind)) {
             reject(player, 0, Building::Result::NotFood);
             return;
@@ -3823,6 +3852,49 @@ namespace {
         player.sentBreath = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
         player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
         std::cout << "[server] " << player.name << " ate " << Crafting::kindName(request.kind) << " (health " << player.health << ")" << std::endl;
+    }
+    // Drinking a potion (Game/herblore.hpp; asked for as an Eat): one out of the bag, its empty vial back in, and its effect
+    // on from now for Herblore::seconds (another of the same starts it over). A boost is worked out from the real level now.
+    void Server::drinkPotion(Player& player, Terrain::ItemKind kind) {
+        const int potion = Herblore::potionOfItem(kind);
+        uint32_t& held = player.inventory.loot[static_cast<size_t>(Terrain::lootOf(kind))];
+        if (potion < 0 || held == 0) {
+            reject(player, 0, Building::Result::NeedIngredients);
+            sendInventory(player);
+            return;
+        }
+        const double now = steadySeconds();
+        if (player.health <= 0.0f || now - player.lastEat < Herblore::DrinkSeconds * 0.75) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.lastEat = now;
+        held -= 1;
+        // The vial goes back in the slot the potion leaves (or not at all when the bag has no room for it).
+        const Terrain::ItemKind vial = Terrain::lootItem(Herblore::VialLoot);
+        if (player.inventory.roomFor(vial) > 0) {
+            player.inventory.loot[static_cast<size_t>(Herblore::VialLoot)] += 1;
+        }
+        const Skills::Skill boosted = potion == Herblore::AttackPotion ? Skills::Attack
+                                    : potion == Herblore::StrengthPotion ? Skills::Strength
+                                    : potion == Herblore::DefencePotion ? Skills::Defence : Skills::Herblore;
+        const int boost = boosted != Skills::Herblore ? Herblore::boost(player.experience.level(boosted)) : 0;
+        player.potionUntil[static_cast<size_t>(potion)] = now + Herblore::seconds(potion);
+        player.potionLevels[static_cast<size_t>(potion)] = boost;
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        if (player.peer != nullptr) {
+            Net::PotionMessage message;
+            message.potion = static_cast<uint8_t>(potion);
+            message.boost = static_cast<uint8_t>(boost);
+            message.seconds = Herblore::seconds(potion);
+            send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+        }
+        std::cout << "[server] " << player.name << " drank " << Crafting::kindName(kind) << " (" << Herblore::effectName(potion);
+        if (boost > 0) {
+            std::cout << " +" << boost;
+        }
+        std::cout << " for " << Herblore::seconds(potion) << " s)" << std::endl;
     }
     void Server::handleCutGem(Player& player, const Net::CutGemMessage& request) {
         const int gem = Terrain::isLoot(request.kind) ? Gems::uncutGemOf(Terrain::lootOf(request.kind)) : -1;

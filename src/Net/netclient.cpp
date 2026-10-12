@@ -464,6 +464,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Potion: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.potion)) {
+                    event.type = WorldEvent::Type::Potion;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Experience: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.experience)) {

@@ -616,6 +616,53 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.11f, 0.05f, 0.11f}, white, nullptr, spread, base * 1.2f);
         addBox(vertices, indices, {-0.05f, 0.05f, 0.1f}, {0.03f, 0.08f, 0.03f}, white, nullptr, spread, glm::vec3(1.0f));
     }
+    void Primitives::herb(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        if (kind >= 5) {
+            // The poultice: a white pad of wool, a green smear of herbs on it, tied with a darker band.
+            addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.24f, 0.07f, 0.18f}, white, nullptr, spread, glm::vec3(0.90f, 0.88f, 0.82f));
+            addBox(vertices, indices, {0.0f, 0.012f, 0.0f}, {0.16f, 0.02f, 0.12f}, white, nullptr, spread, glm::vec3(0.30f, 0.55f, 0.22f));
+            addBox(vertices, indices, {0.0f, -0.02f, 0.0f}, {0.03f, 0.09f, 0.20f}, white, nullptr, spread, glm::vec3(0.55f, 0.42f, 0.28f));
+            return;
+        }
+        // Leaf colour and the colour of its flowers or berries: guam, marrentill, tarromin, ranarr, snapdragon.
+        const glm::vec3 leaves[5] = {glm::vec3(0.36f, 0.62f, 0.22f), glm::vec3(0.26f, 0.52f, 0.30f), glm::vec3(0.46f, 0.56f, 0.20f),
+                                     glm::vec3(0.20f, 0.46f, 0.18f), glm::vec3(0.30f, 0.58f, 0.26f)};
+        const glm::vec3 blooms[5] = {glm::vec3(0.62f, 0.78f, 0.34f), glm::vec3(0.86f, 0.84f, 0.36f), glm::vec3(0.76f, 0.56f, 0.30f),
+                                     glm::vec3(0.82f, 0.22f, 0.20f), glm::vec3(0.92f, 0.44f, 0.70f)};
+        const int k = kind < 0 ? 0 : kind;
+        const glm::vec3 leaf = leaves[k], bloom = blooms[k];
+        // A pale stem, leaves fanning out from it at three heights, and a head of flowers on top.
+        addBox(vertices, indices, {0.0f, -0.04f, 0.0f}, {0.025f, 0.24f, 0.025f}, white, nullptr, spread, glm::vec3(0.56f, 0.66f, 0.36f));
+        for (int i = 0; i < 3; i++) {
+            const float y = -0.10f + 0.07f * static_cast<float>(i);
+            const float width = 0.20f - 0.04f * static_cast<float>(i);
+            addBox(vertices, indices, {(i % 2 == 0 ? 0.04f : -0.04f), y, 0.0f}, {width, 0.025f, 0.07f}, white, nullptr, spread, leaf * (0.9f + 0.08f * static_cast<float>(i)));
+        }
+        addBox(vertices, indices, {0.0f, 0.10f, 0.0f}, {0.07f, 0.05f, 0.07f}, white, nullptr, spread, bloom);
+    }
+    void Primitives::vial(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        // The potion's colour: attack, swimming, strength, defence, fire resistance.
+        const glm::vec3 liquids[5] = {glm::vec3(0.30f, 0.62f, 0.86f), glm::vec3(0.30f, 0.82f, 0.78f), glm::vec3(0.86f, 0.34f, 0.24f),
+                                      glm::vec3(0.40f, 0.78f, 0.30f), glm::vec3(0.96f, 0.56f, 0.14f)};
+        const glm::vec3 glassTint(0.74f, 0.88f, 0.92f);
+        // A round-bellied vial: the body, a narrow neck, a cork; the liquid in the belly (a little wider so it shows).
+        addBox(vertices, indices, {0.0f, -0.07f, 0.0f}, {0.15f, 0.14f, 0.15f}, white, nullptr, spread, glassTint);
+        addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.06f, 0.08f, 0.06f}, white, nullptr, spread, glassTint * 1.05f);
+        addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.05f, 0.04f, 0.05f}, white, nullptr, spread, glm::vec3(0.62f, 0.46f, 0.30f));
+        if (kind >= 1 && kind <= 5) {
+            addBox(vertices, indices, {0.0f, -0.085f, 0.0f}, {0.16f, 0.10f, 0.16f}, white, nullptr, spread, liquids[kind - 1]);
+        }
+        // A glint.
+        addBox(vertices, indices, {-0.045f, -0.04f, 0.081f}, {0.02f, 0.06f, 0.005f}, white, nullptr, spread, glm::vec3(1.0f));
+    }
     void Primitives::uncutGem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
         vertices.clear();
         indices.clear();

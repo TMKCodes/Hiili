@@ -5,6 +5,7 @@
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
 #include "Game/gems.hpp"
+#include "Game/herblore.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -85,6 +86,10 @@ namespace Tomulo {
     // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp, and "primitive:uncut_gem_0" to 9 the same uncut.
     static const char* GemModelPrefix = "primitive:gem_";
     static const char* UncutGemModelPrefix = "primitive:uncut_gem_";
+    // Herblore (Game/herblore.hpp): "primitive:herb_0" to 4 the herbs and 5 the poultice, "primitive:vial_0" the empty vial
+    // and 1 to 5 the potions.
+    static const char* HerbModelPrefix = "primitive:herb_";
+    static const char* VialModelPrefix = "primitive:vial_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
@@ -135,6 +140,18 @@ namespace Tomulo {
             case Tomulo::Terrain::RawMeatLoot: return MeatModel;
             case Tomulo::Terrain::CookedMeatLoot: return CookedMeatModel;
             case Tomulo::Terrain::UnicornHornLoot: return UnicornHornModel;
+            case Tomulo::Herblore::FirstHerbLoot + 0: return "primitive:herb_0";
+            case Tomulo::Herblore::FirstHerbLoot + 1: return "primitive:herb_1";
+            case Tomulo::Herblore::FirstHerbLoot + 2: return "primitive:herb_2";
+            case Tomulo::Herblore::FirstHerbLoot + 3: return "primitive:herb_3";
+            case Tomulo::Herblore::FirstHerbLoot + 4: return "primitive:herb_4";
+            case Tomulo::Herblore::PoulticeLoot: return "primitive:herb_5";
+            case Tomulo::Herblore::VialLoot: return "primitive:vial_0";
+            case Tomulo::Herblore::FirstPotionLoot + 0: return "primitive:vial_1";
+            case Tomulo::Herblore::FirstPotionLoot + 1: return "primitive:vial_2";
+            case Tomulo::Herblore::FirstPotionLoot + 2: return "primitive:vial_3";
+            case Tomulo::Herblore::FirstPotionLoot + 3: return "primitive:vial_4";
+            case Tomulo::Herblore::FirstPotionLoot + 4: return "primitive:vial_5";
             default: break;
         }
         const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
@@ -777,6 +794,14 @@ namespace Tomulo {
             Tomulo::Primitives::gem(vertices, indices, std::atoi(name.c_str() + std::strlen(GemModelPrefix)));
             return assets->createModel(name, vertices, indices);
         }
+        if (name.rfind(HerbModelPrefix, 0) == 0) {
+            Tomulo::Primitives::herb(vertices, indices, std::atoi(name.c_str() + std::strlen(HerbModelPrefix)));
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(VialModelPrefix, 0) == 0) {
+            Tomulo::Primitives::vial(vertices, indices, std::atoi(name.c_str() + std::strlen(VialModelPrefix)));
+            return assets->createModel(name, vertices, indices);
+        }
         if (name.rfind(UncutGemModelPrefix, 0) == 0) {
             Tomulo::Primitives::uncutGem(vertices, indices, std::atoi(name.c_str() + std::strlen(UncutGemModelPrefix)));
             return assets->createModel(name, vertices, indices);
@@ -1129,7 +1154,8 @@ namespace Tomulo {
                                 // (Crafted: what comes before the gems, the bars, swords and armour after them, and the bows.)
                                 const bool made = (kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot)
                                                   || (kind >= Tomulo::Terrain::FirstBarLoot && kind < Tomulo::Terrain::FirstUncutGemLoot)
-                                                  || kind >= Tomulo::Terrain::FirstWoodBowLoot;
+                                                  || (kind >= Tomulo::Terrain::FirstWoodBowLoot && kind < Tomulo::Herblore::FirstHerbLoot)
+                                                  || kind >= Tomulo::Herblore::VialLoot;
                                 if (made && !craftAwaiting) {
                                     continue;
                                 }
@@ -1182,6 +1208,26 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Cook:
                     applyCook(event.cook);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Potion: {
+                    // A potion's effect on (drunk) or over: the server times it, we show what is left (updateHud).
+                    const int potion = event.potion.potion;
+                    const double now = glfwGetTime();
+                    potionEndsAt[static_cast<size_t>(potion)] = event.potion.seconds > 0.0f ? now + event.potion.seconds : 0.0;
+                    potionBoosts[static_cast<size_t>(potion)] = event.potion.boost;
+                    std::string effect = Tomulo::Herblore::effectName(potion);
+                    if (event.potion.boost > 0) {
+                        effect += " +" + std::to_string(event.potion.boost);
+                    }
+                    if (event.potion.seconds > 0.0f) {
+                        showMessage("Drank " + std::string(Tomulo::Terrain::lootName(Tomulo::Herblore::potionLoot(potion))) + ": " + effect + " for "
+                                        + std::to_string(static_cast<int>(event.potion.seconds / 60.0f)) + " min",
+                                    3.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
+                    } else {
+                        showMessage(effect + " has worn off", 3.0);
+                    }
+                    break;
+                }
                 case Tomulo::NetClient::WorldEvent::Type::Experience: {
                     if (event.experience.skill < Tomulo::Skills::Count) {
                         const size_t index = event.experience.skill;
@@ -2832,13 +2878,13 @@ namespace Tomulo {
                     eatStart = now;
                 }
                 eatSeen = now;
-                showMessage(std::string("Eating ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food)) + "... health "
+                showMessage(std::string(Tomulo::Herblore::drinkable(food) ? "Drinking " : "Eating ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food)) + "... health "
                             + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 0.4);
                 // Chewing: the hand bobs.
                 if (swingAge > 0.3) {
                     swingAge = 0.0;
                 }
-                if (now - eatStart >= Tomulo::Cooking::EatSeconds) {
+                if (now - eatStart >= (Tomulo::Herblore::drinkable(food) ? Tomulo::Herblore::DrinkSeconds : Tomulo::Cooking::EatSeconds)) {
                     eatHeld();
                     eatStart = -1.0;
                     eatWaitRelease = true;
@@ -4016,7 +4062,8 @@ namespace Tomulo {
 
     Tomulo::Terrain::ItemKind Application::heldFood() const {
         const size_t at = hotbar.getSelectedIndex();
-        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Cooking::edible(barCells[at].material)) {
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4
+            && (Tomulo::Cooking::edible(barCells[at].material) || Tomulo::Herblore::drinkable(barCells[at].material))) {
             return barCells[at].material;
         }
         return 0;
@@ -7416,6 +7463,19 @@ namespace Tomulo {
             };
             float bagHeight = slotSize * 0.5f + gap + digitHeight + slotSize * 0.14f + glyphHeight * 0.5f;
             std::ostringstream bag;
+            // Potions on (Game/herblore.hpp), with the minutes and seconds left.
+            for (int potion = 0; potion < Tomulo::Herblore::PotionKinds; potion++) {
+                const double left = potionEndsAt[static_cast<size_t>(potion)] - now;
+                if (potionEndsAt[static_cast<size_t>(potion)] <= 0.0 || left <= 0.0) {
+                    continue;
+                }
+                const int whole = static_cast<int>(std::ceil(left));
+                bag << Tomulo::Herblore::effectName(potion);
+                if (potionBoosts[static_cast<size_t>(potion)] > 0) {
+                    bag << " +" << potionBoosts[static_cast<size_t>(potion)];
+                }
+                bag << " " << whole / 60 << ":" << (whole % 60 < 10 ? "0" : "") << whole % 60 << "   ";
+            }
             if (shieldUp) {
                 bag << "SHIELD UP   ";
             }
@@ -8895,7 +8955,7 @@ namespace Tomulo {
         if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
             // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
             static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
-                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Crafting,
+                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Crafting,
                                                            Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
 
             // How to close it at the right end of the title row (the rows below are all taken).

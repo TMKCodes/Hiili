@@ -892,7 +892,9 @@ namespace Tomulo {
                                                     "bronze sword", "steel sword", "silver sword", "mithril sword", "adamant sword", "rune sword",
                                                     "bronze helmet", "bronze chestplate", "bronze leggings", "bronze boots", "steel helmet", "steel chestplate", "steel leggings", "steel boots", "silver helmet", "silver chestplate", "silver leggings", "silver boots", "mithril helmet", "mithril chestplate", "mithril leggings", "mithril boots", "adamant helmet", "adamant chestplate", "adamant leggings", "adamant boots", "rune helmet", "rune chestplate", "rune leggings", "rune boots",
                                                     "uncut opal", "uncut jade", "uncut red topaz", "uncut sapphire", "uncut emerald", "uncut ruby", "uncut diamond", "uncut dragonstone", "uncut onyx", "uncut zenyte",
-                                                    "oak bow", "willow bow", "cherry bow", "maple bow", "mahogany bow", "yew bow", "magic bow", "redwood bow"};
+                                                    "oak bow", "willow bow", "cherry bow", "maple bow", "mahogany bow", "yew bow", "magic bow", "redwood bow",
+                                                    "guam leaf", "marrentill", "tarromin", "ranarr weed", "snapdragon", "vial",
+                                                    "attack potion", "swimming potion", "strength potion", "defence potion", "fire resistance potion", "herbal poultice"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

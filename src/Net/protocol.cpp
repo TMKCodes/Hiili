@@ -9,6 +9,7 @@
 #include <enet/enet.h>
 
 #include "protocol.hpp"
+#include "Game/herblore.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -1208,6 +1209,21 @@ namespace Tomulo {
             if (!expect(r, MessageType::CutGem)) return false;
             message.kind = r.u16();
             return finish(r);
+        }
+        std::vector<uint8_t> encode(const PotionMessage& message) {
+            Writer w = begin(MessageType::Potion);
+            w.u8(message.potion);
+            w.u8(message.boost);
+            w.f32(message.seconds);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, PotionMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Potion)) return false;
+            message.potion = r.u8();
+            message.boost = r.u8();
+            message.seconds = r.f32();
+            return finish(r) && message.potion < Tomulo::Herblore::PotionKinds && message.seconds >= 0.0f && message.seconds <= 3600.0f;
         }
         std::vector<uint8_t> encode(const ExperienceMessage& message) {
             Writer w = begin(MessageType::Experience);

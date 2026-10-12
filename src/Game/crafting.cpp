@@ -1,5 +1,6 @@
 #include "crafting.hpp"
 #include "Game/combat.hpp"
+#include "Game/herblore.hpp"
 
 #include <algorithm>
 #include <map>
@@ -301,6 +302,15 @@ namespace Tomulo {
                 {"copper_chisel", "Copper chisel", {"M", "W"}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierCopper), 1}},
                 {"iron_chisel", "Iron chisel", {"M", "W"}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierIron), 1}},
                 {"gold_chisel", "Gold chisel", {"M", "W"}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierGold), 1}},
+                // Herblore (Game/herblore.hpp): glass blown into three vials, then a herb over a measure of water over a vial is a
+                // potion; guam and marrentill pressed into wool a healing poultice.
+                {"vial", "Vial", {"G G", " G "}, {{'G', Glass}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot), 3}},
+                {"attack_potion", "Attack potion", {"H", "A", "V"}, {{'H', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Guam))}, {'A', Tomulo::Terrain::materialItem(Tomulo::Terrain::Water)}, {'V', Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::potionLoot(Tomulo::Herblore::AttackPotion)), 1}},
+                {"swimming_potion", "Swimming potion", {"H", "A", "V"}, {{'H', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Marrentill))}, {'A', Tomulo::Terrain::materialItem(Tomulo::Terrain::Water)}, {'V', Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::potionLoot(Tomulo::Herblore::SwimmingPotion)), 1}},
+                {"strength_potion", "Strength potion", {"H", "A", "V"}, {{'H', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Tarromin))}, {'A', Tomulo::Terrain::materialItem(Tomulo::Terrain::Water)}, {'V', Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::potionLoot(Tomulo::Herblore::StrengthPotion)), 1}},
+                {"defence_potion", "Defence potion", {"H", "A", "V"}, {{'H', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Ranarr))}, {'A', Tomulo::Terrain::materialItem(Tomulo::Terrain::Water)}, {'V', Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::potionLoot(Tomulo::Herblore::DefencePotion)), 1}},
+                {"fire_resistance_potion", "Fire resistance potion", {"H", "A", "V"}, {{'H', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Snapdragon))}, {'A', Tomulo::Terrain::materialItem(Tomulo::Terrain::Water)}, {'V', Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::potionLoot(Tomulo::Herblore::FireResistance)), 1}},
+                {"herbal_poultice", "Herbal poultice", {"GM", "WW"}, {{'G', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Guam))}, {'M', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Marrentill))}, {'W', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::PoulticeLoot), 2}},
             };
             return all;
         }
@@ -376,6 +386,16 @@ namespace Tomulo {
                         if (id == fletch.id) {
                             made = {Tomulo::Skills::Fletching, fletch.level, fletch.xp};
                         }
+                    }
+                    // Herblore: each potion its herb's level and xp (Herblore::level, xp); the poultice level 8, 20 xp. Blowing
+                    // vials stays Crafting (level 1, 12 xp for the three).
+                    const int potion = Tomulo::Herblore::potionOfItem(recipe.output.kind);
+                    if (potion >= 0) {
+                        made = {Tomulo::Skills::Herblore, Tomulo::Herblore::level(potion), Tomulo::Herblore::xp(potion)};
+                    } else if (id == "herbal_poultice") {
+                        made = {Tomulo::Skills::Herblore, 8, 20.0f};
+                    } else if (id == "vial") {
+                        made = {Tomulo::Skills::Crafting, 1, 12.0f};
                     }
                     const size_t split = id.find('_');
                     for (const Metal& metal : metals) {

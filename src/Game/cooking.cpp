@@ -1,4 +1,5 @@
 #include "cooking.hpp"
+#include "Game/herblore.hpp"
 
 namespace Tomulo {
     namespace Cooking {
@@ -42,6 +43,8 @@ namespace Tomulo {
                 case Tomulo::Terrain::CookedFrogLegsLoot: return 0.15f;
                 case Tomulo::Terrain::CookedFishLoot: return 0.2f;
                 case Tomulo::Terrain::CookedMeatLoot: return 0.35f;
+                // A salve of herbs and wool: a good share back, without a fire.
+                case Tomulo::Herblore::PoulticeLoot: return 0.3f;
                 default: return 0.0f;
             }
         }

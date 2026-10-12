@@ -127,6 +127,10 @@ namespace Tomulo {
             static void gem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
             // The same gem uncut, as mining finds it: a rough, dull lump of the stone with grey rock still on it.
             static void uncutGem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
+            // Herblore (Game/herblore.hpp): a sprig of a herb (0 guam, 1 marrentill, 2 tarromin, 3 ranarr, 4 snapdragon), or 5
+            // the herbal poultice, a pad of wool with green in it; and a glass vial, empty (0) or with a potion (1 to 5).
+            static void herb(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
+            static void vial(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
             // A campfire filling the unit cube (Game/cooking.hpp): a ring of stones, logs leaning in over the ashes and a flame,
             // on the white cell of the player atlas with vertex colours.
             static void campfire(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
