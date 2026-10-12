@@ -1,5 +1,6 @@
 #include "fishing.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace Tomulo {
@@ -61,12 +62,16 @@ namespace Tomulo {
             return kind >= 0 && kind < CatchKinds ? catches[kind].fight : catches[0].fight;
         }
 
-        int fishFor(float roll, float depth, bool night, bool rain) {
+        int fishFor(float roll, float depth, bool night, bool rain, int level) {
+            // How much more (or less) often each rarity bites at level 99 than at 1, in a straight line between.
+            static const float boost[] = {-0.6f, 3.0f, 9.0f, 12.0f, -0.5f};
+            const float share = static_cast<float>(std::clamp(level, 1, 99) - 1) / 98.0f;
             float weights[CatchKinds];
             float total = 0.0f;
             for (int i = 0; i < CatchKinds; i++) {
                 const Catch& c = catches[i];
-                weights[i] = depth < c.minDepth ? 0.0f : c.weight * (night ? c.night : 1.0f) * (rain ? c.rain : 1.0f);
+                weights[i] = depth < c.minDepth ? 0.0f
+                                                : c.weight * (night ? c.night : 1.0f) * (rain ? c.rain : 1.0f) * (1.0f + boost[c.rarity] * share);
                 total += weights[i];
             }
             float at = roll * total;

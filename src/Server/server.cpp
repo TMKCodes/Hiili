@@ -1299,7 +1299,7 @@ namespace {
                         const double now = steadySeconds();
                         if ((input.buttons & Rowing) != 0 && now - player.lastSailXp >= 1.0) {
                             player.lastSailXp = now;
-                            grantXp(player, Skills::Sailing, Skills::SailingXpPerSecond);
+                            grantXp(player, Skills::Sailing, Skills::sailingXpPerSecond(player.experience.level(Skills::Sailing)));
                         }
                     }
                 } else {
@@ -3052,10 +3052,17 @@ namespace {
             sendInventory(player);
         }
         if (pieceItem != 0) {
-            // Construction xp: a built wood piece (a wall, a door, furniture, ...) went into the world.
+            // Construction xp: a built wood piece (a wall, a door, furniture, ...) went into the world, unless it is one the
+            // player took down before.
+            std::vector<uint32_t>& takenDown = piecesTakenDown[player.name];
+            const size_t slot = static_cast<size_t>(Terrain::pieceSlot(pieceItem));
             const Building::Asset* asset = Building::findAsset(request.asset);
-            const float volume = asset != nullptr ? asset->size.x * asset->size.y * asset->size.z : 0.0f;
-            grantXp(player, Skills::Construction, Skills::constructionXpFor(volume));
+            if (slot < takenDown.size() && takenDown[slot] > 0) {
+                takenDown[slot]--;
+            } else if (asset != nullptr) {
+                grantXp(player, Skills::Construction,
+                        Skills::constructionXpFor(Crafting::woodPerPiece(asset->woodPiece), Terrain::Trees::xpPerPiece(static_cast<uint8_t>(asset->wood))));
+            }
         }
         std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
                   << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
@@ -3461,7 +3468,7 @@ namespace {
         world.setSculpt(table->uid, block);
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
-        grantXp(player, Skills::Sculpting, static_cast<double>(changes.size()) * Skills::SculptingXpPerCell);
+        grantXp(player, Skills::Sculpting, Skills::SculptingXpPerStroke);
         Net::SculptMessage message;
         message.table = table->id;
         for (const Sculpt::Change& change : changes) {
@@ -3884,7 +3891,7 @@ namespace {
             // What bites depends on the water under the float, the night and the rain.
             const double wallClock = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
             const float depth = surface - terrain.drawnGround(request.point.x, request.point.z);
-            player.fishKind = Fishing::fishFor(unit(random), depth, Fishing::nightAt(wallClock), raining);
+            player.fishKind = Fishing::fishFor(unit(random), depth, Fishing::nightAt(wallClock), raining, player.experience.level(Skills::Fishing));
             reply.action = Net::FishMessage::Cast;
             reply.point = player.bobber;
             reply.seconds = wait;
@@ -4597,7 +4604,13 @@ namespace {
                 player.inventory.loot[static_cast<size_t>(lootKind)] += lootRefund;
             }
             if (pieceItem != 0) {
-                player.inventory.built[static_cast<size_t>(Terrain::pieceSlot(pieceItem))] += 1;
+                const size_t slot = static_cast<size_t>(Terrain::pieceSlot(pieceItem));
+                player.inventory.built[slot] += 1;
+                std::vector<uint32_t>& takenDown = piecesTakenDown[player.name];
+                if (takenDown.size() <= slot) {
+                    takenDown.resize(slot + 1, 0);
+                }
+                takenDown[slot]++;
             }
             if (table) {
                 player.inventory.table = 1;

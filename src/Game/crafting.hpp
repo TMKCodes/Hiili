@@ -66,6 +66,9 @@ namespace Tomulo {
         };
         // For recipes()[recipe].
         const Training& training(int recipe);
+        // Pieces of wood that go into one wood piece (Terrain::WoodPiece) by its recipe: its wood cells over how many it
+        // makes (a wall 3, a plank 0.75); 1 for a piece no recipe makes.
+        float woodPerPiece(int piece);
         // The recipe the grid makes, or -1 if its arrangement is none.
         int match(const Grid& grid);
         // What that recipe produces from this grid. A wood piece takes its species from the wood in the cells.

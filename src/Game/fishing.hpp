@@ -36,7 +36,10 @@ namespace Tomulo {
         Rarity rarityOf(int kind);
         const char* rarityName(Rarity rarity);
         // What bites for a roll in 0..1, by the water under the float (meters deep), the night and the rain.
-        int fishFor(float roll, float depth, bool night, bool rain);
+        // level: the angler's Fishing level. The higher, the more often the rarer fish bite (as OSRS's better fish come
+        // with the level): at 99 an uncommon one 4 times as often as at 1, a rare one 10 times, a legendary one 13 times,
+        // a common one 0.4 times and junk half as often.
+        int fishFor(float roll, float depth, bool night, bool rain, int level = 1);
         // The day and night of the wall clock (unix seconds): a day lasts DayLengthSeconds, as on the clients.
         constexpr double DayLengthSeconds = 1200.0;
         bool nightAt(double unixSeconds);

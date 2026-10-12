@@ -489,6 +489,9 @@ namespace Tomulo {
             std::unordered_map<uint64_t, int> chopHits;
             // Axe hits already landed on someone else's wooden piece. Dropped when that piece comes down.
             std::unordered_map<uint32_t, int> woodHits;
+            // Wood pieces each player has taken down and not yet put up again, by name and Terrain::pieceSlot: putting one up
+            // again gives no Construction xp (else taking a piece down and putting it back up was xp for nothing).
+            std::unordered_map<std::string, std::vector<uint32_t>> piecesTakenDown;
             // Trees that lost their ground in an edit fall (sent to everyone, saved with the terrain).
             void fellTrees(const Terrain::Edit& edit);
             // Torches whose floor or wall is gone come down, and the torch goes back to whoever placed it.

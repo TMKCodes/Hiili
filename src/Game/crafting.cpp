@@ -397,6 +397,22 @@ namespace Tomulo {
             return recipe >= 0 && static_cast<size_t>(recipe) < all.size() ? all[static_cast<size_t>(recipe)] : none;
         }
 
+        float woodPerPiece(int piece) {
+            for (const Recipe& recipe : recipes()) {
+                if (recipe.woodPiece != piece || recipe.output.items == 0) {
+                    continue;
+                }
+                int wood = 0;
+                for (const std::string& row : recipe.pattern) {
+                    for (char symbol : row) {
+                        wood += symbol != ' ' && wanted(recipe, symbol) == AnyWood ? 1 : 0;
+                    }
+                }
+                return static_cast<float>(wood) / static_cast<float>(recipe.output.items);
+            }
+            return 1.0f;
+        }
+
         int match(const Grid& grid) {
             const std::vector<Recipe>& all = recipes();
             for (size_t i = 0; i < all.size(); i++) {

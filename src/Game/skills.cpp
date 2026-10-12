@@ -119,20 +119,16 @@ namespace Tomulo {
 
         float fishingXpFor(int rarity) {
             switch (rarity) {
-                case 1: return 25.0f;  // Uncommon
-                case 2: return 60.0f;  // Rare
-                case 3: return 150.0f; // Legendary
-                case 4: return 5.0f;   // Junk (an old boot, a pearl)
-                default: return 10.0f; // Common
+                case 1: return 90.0f;  // Uncommon
+                case 2: return 250.0f; // Rare
+                case 3: return 700.0f; // Legendary
+                case 4: return 5.0f;   // Junk (an old boot)
+                default: return 30.0f; // Common
             }
         }
 
         float cookingXpFor(float healthGiven) {
-            return healthGiven * 100.0f;
-        }
-
-        float constructionXpFor(float volume) {
-            return std::clamp(volume * 40.0f, 5.0f, 60.0f);
+            return healthGiven * 400.0f;
         }
 
         float craftingXpFor(int filledCells) {

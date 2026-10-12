@@ -95,21 +95,32 @@ namespace Tomulo {
         // Woodcutting: wood gained from one axe hit, per piece, by the kind of tree (Terrain::Trees::xpPerPiece: 2 for pine
         // and birch, up to about 30 for redwood), which also says the level each kind takes (Trees::levelNeeded).
         // Fishing: landing a fish, by its rarity (Fishing::Rarity, passed as an int to avoid a dependency on
-        // Game/fishing.hpp here).
+        // Game/fishing.hpp here). With the rarer fish biting more often at a higher level (Fishing::fishFor), a catch
+        // comes to about 43 xp on average at level 1 and 114 at 99: some 12k xp an hour at level 1, 26k at 50 and 42k at
+        // 99 in deep water, about OSRS's from shrimp to fly and barbarian fishing.
         float fishingXpFor(int rarity);
         // Cooking: finishing a piece of food on the fire, by the health it gives back (Cooking::healthOf): tougher food,
-        // more xp.
+        // more xp (a fish 80, beef 160). One piece at a time, a cook a level 99 does twice as fast: about 50k-65k xp an
+        // hour at level 1 and 90k-120k at 99 with the food at hand, OSRS's from shrimp toward lobsters.
         float cookingXpFor(float healthGiven);
-        // Construction: placing a built wood piece into the world, by the size of its box (Building::Asset::size):
-        // bigger pieces, more xp.
-        float constructionXpFor(float volume);
-        // Sailing: granted once a second while actually rowing a boat under way.
-        constexpr float SailingXpPerSecond = 2.0f;
+        // Construction: placing a built wood piece into the world, by the wood that went into it (woodUsed pieces, as its
+        // recipe takes them) and the Woodcutting xp a piece of that wood gives (Terrain::Trees::xpPerPiece): one and a
+        // half times what chopping it gave, as OSRS's planks give about that over their logs. A pine wall (3 pieces) is 9
+        // xp, a yew one 63, a redwood one 137: some 30k xp an hour putting up pine walls, 200k with yew, 500k with
+        // redwood. A piece the player took down gives none when put up again (Server::piecesTakenDown).
+        inline float constructionXpFor(float woodUsed, float woodcuttingXpPerPiece) { return 1.5f * woodUsed * woodcuttingXpPerPiece; }
+        // Sailing: granted once a second while actually rowing a boat under way, more the higher the level (the boat goes
+        // faster too): 3 xp a second at level 1 up to 25 at 99, about 11k xp an hour to 90k, under OSRS's charting at low
+        // level and its trials higher up, rowing being the easier thing.
+        inline float sailingXpPerSecond(int level) { return 3.0f + 22.0f * static_cast<float>(std::clamp(level, 1, 99) - 1) / 98.0f; }
         // Crafting: making something at a crafting table, by how many cells of the recipe's pattern were filled (more
         // ingredients, a more complex make, more xp). Smithing's xp and levels are the recipe's (Crafting::training).
         float craftingXpFor(int filledCells);
-        // Sculpting: carving or adding cells with the chisel at a sculpting table, per cell changed in one stroke.
-        constexpr float SculptingXpPerCell = 1.5f;
+        // Sculpting: a stroke of the chisel at a sculpting table that carved or added at least one cell, however many (a
+        // carved cell gives its material back, so paying by the cell paid for filling and carving the same block over and
+        // over: a big brush changes hundreds at a stroke). A stroke every 0.15 s (Sculpt::StrokeSeconds) comes to at most
+        // about 48k xp an hour.
+        constexpr float SculptingXpPerStroke = 2.0f;
 
         // ---- Levels make what they are for easier: level 1 is the baseline, level 99 (MaxLevel) is HighLevelBonus
         // better. Linear in the level, like the xp curve is not: the point is a steady sense of progress action by
