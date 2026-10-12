@@ -61,6 +61,11 @@ namespace Tomulo {
         return imageView;
     }
     void Image::transitionLayout(Tomulo::CommandPool* commandpool, VkImageLayout oldLayout, VkImageLayout newLayout) {
+        SingleTimeCommands commands(device, commandpool);
+        transitionLayout(commands.get(), oldLayout, newLayout);
+        commands.submit();
+    }
+    void Image::transitionLayout(VkCommandBuffer commandBuffer, VkImageLayout oldLayout, VkImageLayout newLayout) {
         VkImageMemoryBarrier barrier{};
         barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         barrier.oldLayout = oldLayout;
@@ -90,9 +95,7 @@ namespace Tomulo {
             throw std::invalid_argument("Unsupported image layout transition!");
         }
 
-        SingleTimeCommands commands(device, commandpool);
-        vkCmdPipelineBarrier(commands.get(), sourceStage, destinationStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
-        commands.submit();
+        vkCmdPipelineBarrier(commandBuffer, sourceStage, destinationStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
     }
     uint32_t Image::getMipLevels() {
         return mipLevels;
@@ -108,7 +111,10 @@ namespace Tomulo {
     }
     void Image::generateMipmaps(Tomulo::CommandPool* commandpool) {
         SingleTimeCommands commands(device, commandpool);
-        VkCommandBuffer cmd = commands.get();
+        generateMipmaps(commands.get());
+        commands.submit();
+    }
+    void Image::generateMipmaps(VkCommandBuffer cmd) {
 
         VkImageMemoryBarrier barrier{};
         barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -166,10 +172,13 @@ namespace Tomulo {
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
-
-        commands.submit();
     }
     void Image::copyFromBuffer(Tomulo::CommandPool* commandpool, VkBuffer buffer) {
+        SingleTimeCommands commands(device, commandpool);
+        copyFromBuffer(commands.get(), buffer);
+        commands.submit();
+    }
+    void Image::copyFromBuffer(VkCommandBuffer commandBuffer, VkBuffer buffer) {
         VkBufferImageCopy region{};
         region.bufferOffset = 0;
         region.bufferRowLength = 0;
@@ -181,8 +190,6 @@ namespace Tomulo {
         region.imageOffset = {0, 0, 0};
         region.imageExtent = {width, height, 1};
 
-        SingleTimeCommands commands(device, commandpool);
-        vkCmdCopyBufferToImage(commands.get(), buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        commands.submit();
+        vkCmdCopyBufferToImage(commandBuffer, buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
     }
 }

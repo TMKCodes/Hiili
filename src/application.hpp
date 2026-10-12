@@ -894,6 +894,6 @@ namespace Tomulo {
             // Shows a short message above the hotbar and in the window title (and prints it);
             // the same message again just stays longer.
             void showMessage(const std::string& text, double seconds = 2.5);
-            void printStats(double seconds, uint32_t frames, uint64_t steps, uint64_t dropped);
+            void printStats(double seconds, uint32_t frames, double worstFrame, uint64_t steps, uint64_t dropped);
     };
 }

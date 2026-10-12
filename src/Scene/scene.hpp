@@ -28,10 +28,11 @@ namespace Tomulo {
             std::list<Tomulo::GameObject>& getObjects();
         private:
             std::list<Tomulo::GameObject> objects;
-            // findById's index: the objects list gives pointer stability (the reason it's a list and not
-            // a vector), but every HUD/menu glyph is looked up by id every frame, so a linear scan through
-            // it does not scale with how many there are. Kept in sync with objects in addObject/removeObject.
-            std::unordered_map<uint32_t, Tomulo::GameObject*> objectsById;
+            // findById's and removeObject's index: the objects list gives pointer stability (the reason it's a list and
+            // not a vector), but every HUD/menu glyph is looked up by id every frame, and walking over a chunk's border
+            // removes dozens of terrain objects, so a linear scan through it does not scale with how many there are.
+            // Kept in sync with objects in addObject/removeObject.
+            std::unordered_map<uint32_t, std::list<Tomulo::GameObject>::iterator> objectsById;
             uint32_t nextId = 1;
     };
 }

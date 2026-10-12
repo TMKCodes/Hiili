@@ -1,0 +1,57 @@
+#pragma once
+
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "Terrain/terrain.hpp"
+
+namespace Tomulo {
+    // Threads that work out what the client draws from the terrain (chunk meshes, the grass of a column), so a frame
+    // never waits for it: a chunk's mesh takes several milliseconds, and walking over a chunk's border brings dozens into
+    // view. Each thread has a field of its own from the same seed. The generated ground depends on the seed alone; the
+    // edits the work reads are copied from the game's field when it is handed in. Client only.
+    class TerrainWorkers {
+        public:
+            // threads: at least one.
+            explicit TerrainWorkers(int threads);
+            ~TerrainWorkers();
+            TerrainWorkers(const TerrainWorkers&) = delete;
+            TerrainWorkers& operator=(const TerrainWorkers&) = delete;
+            // Hands in work: run is called on one of the threads with a field of field's seed that holds field's edits of
+            // the chunks listed (as they are now) and of no others, so it may read the voxels of those chunks and the
+            // generated ground anywhere, nothing else that changes. It keeps what it makes itself; take hands back the
+            // stamp once it has run. Urgent work goes before the rest.
+            void submit(const Tomulo::Terrain::Field& field, const std::vector<int>& chunks, std::function<void(const Tomulo::Terrain::Field&)> run,
+                        uint64_t stamp, bool urgent);
+            // The stamps of the work that ran since the last call, in the order it finished.
+            void take(std::vector<uint64_t>& stamps);
+            // Drops the work not started yet (what is running still comes back through take).
+            void cancel();
+            // Work handed in and not taken back yet.
+            size_t pending() const;
+            int threads() const;
+        private:
+            struct Job {
+                uint64_t stamp = 0;
+                uint32_t seed = 0;
+                std::vector<std::pair<int, std::shared_ptr<const std::vector<Tomulo::Terrain::Voxel>>>> edits;
+                std::function<void(const Tomulo::Terrain::Field&)> run;
+            };
+            mutable std::mutex mutex;
+            std::condition_variable wake;
+            std::deque<Job> jobs;
+            std::vector<uint64_t> done;
+            // Handed in and not taken back (queued, running, or done).
+            size_t outstanding = 0;
+            bool stopping = false;
+            std::vector<std::thread> pool;
+            std::vector<Tomulo::Terrain::Voxel> copy;
+            void work();
+    };
+}

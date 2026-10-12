@@ -8,6 +8,33 @@
 
 namespace Tomulo {
     Texture::Texture(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::string& filename) : device{device} {
+        Tomulo::Buffer* stagingBuffer = load(filename);
+        image->transitionLayout(commandpool, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        image->copyFromBuffer(commandpool, stagingBuffer->getBuffer());
+        if (image->getMipLevels() > 1) {
+            image->generateMipmaps(commandpool);
+        } else {
+            image->transitionLayout(commandpool, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        delete stagingBuffer;
+        createSampler();
+    }
+    Texture::Texture(Tomulo::Device* device, const std::string& filename, std::function<void(VkCommandBuffer)>& upload, Tomulo::Buffer*& staging) : device{device} {
+        staging = load(filename);
+        Tomulo::Image* target = image;
+        VkBuffer source = staging->getBuffer();
+        upload = [target, source](VkCommandBuffer commandBuffer) {
+            target->transitionLayout(commandBuffer, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            target->copyFromBuffer(commandBuffer, source);
+            if (target->getMipLevels() > 1) {
+                target->generateMipmaps(commandBuffer);
+            } else {
+                target->transitionLayout(commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+        };
+        createSampler();
+    }
+    Tomulo::Buffer* Texture::load(const std::string& filename) {
         int texWidth, texHeight, texChannels;
         stbi_uc* pixels = stbi_load(filename.c_str(), &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
         if (!pixels) {
@@ -38,16 +65,7 @@ namespace Tomulo {
             usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         }
         image = new Tomulo::Image(device, width, height, format, VK_IMAGE_TILING_OPTIMAL, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_COLOR_BIT, mipLevels);
-        image->transitionLayout(commandpool, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        image->copyFromBuffer(commandpool, stagingBuffer->getBuffer());
-        if (mipLevels > 1) {
-            image->generateMipmaps(commandpool);
-        } else {
-            image->transitionLayout(commandpool, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        }
-
-        delete stagingBuffer;
-        createSampler();
+        return stagingBuffer;
     }
     Texture::~Texture() {
         vkDestroySampler(device->logical(), sampler, nullptr);

@@ -129,6 +129,9 @@ namespace Tomulo {
             Tomulo::DescriptorPool* descriptorpool;
             Tomulo::DescriptorSets* descriptorsets;
             Tomulo::CommandBuffers* commandbuffers;
+            // One per frame in flight: the copies of the meshes made since the last frame (Assets::recordUploads),
+            // submitted just before that frame's drawing.
+            std::vector<VkCommandBuffer> uploadCommands;
             Tomulo::SynObjects* synobjects;
             VkInstance instance;
             VkSurfaceKHR surface;

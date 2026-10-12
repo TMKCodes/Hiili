@@ -797,6 +797,9 @@ namespace Tomulo {
                 // ground (not counting walls at the world's sides), so streaming can skip them without
                 // meshing. Always true for a chunk with edits.
                 bool chunkHasSurface(int chunk) const;
+                // chunkHasSurface for the chunks cyLow..cyHigh of one column of chunks (cx, cz), the tiles around it read
+                // once: has[cy - cyLow].
+                void columnHasSurface(int cx, int cz, int cyLow, int cyHigh, std::vector<bool>& has) const;
                 // Chunks that hold edits (and so memory).
                 size_t editedChunkCount() const;
                 // World position of a voxel's center.
@@ -809,6 +812,12 @@ namespace Tomulo {
                 Voxel base(VoxelIndex index) const;
                 void set(VoxelIndex index, Voxel voxel);
                 void apply(const std::vector<VoxelChange>& changes);
+                // The edits of a chunk, to read it elsewhere (another field from the same seed, on another thread):
+                // copyEdits gives every voxel of the chunk (ChunkVoxels^3 of them, in Field's order) and true if it has edits, false
+                // if it is still as generated. setEdits makes a chunk hold those voxels; clearEdits drops every edit.
+                bool copyEdits(int chunk, std::vector<Voxel>& voxels) const;
+                void setEdits(int chunk, const std::vector<Voxel>& voxels);
+                void clearEdits();
 
                 // Fullness 0..1 at a world position, interpolated between voxel centers. The ground
                 // surface is where it crosses 0.5.
@@ -918,6 +927,10 @@ namespace Tomulo {
                 // The generator itself, uncached: the materials, ores and caves come from noise, about a microsecond a voxel.
                 // Safe to call from another thread only as far as tileAt is.
                 Voxel generateVoxel(int x, int y, int z) const;
+                // The caves down one column of voxels (x, z): the noise they come from, kept for the voxels of the column
+                // that are made one after another (a brick, a chunk), which share most of it.
+                struct CaveColumn;
+                Voxel generateVoxel(int x, int y, int z, CaveColumn& caves) const;
                 // Generated voxels in bricks of BrickVoxels^3, kept while they are used: the players' movement probes the
                 // same few voxels around each of them every tick, and nearly all of them are still as generated. Holds
                 // nothing but the generator's output (it depends on the seed alone), so it never goes stale; edits are in
@@ -967,6 +980,9 @@ namespace Tomulo {
                     std::unordered_map<uint32_t, Growth> columns;
                 };
                 mutable std::array<GrowthShard, GrowthShards> growthShards;
+                // Drops what was worked out from the voxels (the growth and ground caches): setEdits and clearEdits change
+                // them without write().
+                void forgetEditCaches();
                 void setDepth(uint32_t column, int depth, Edit* edit);
                 // The top of the solid voxels of a column (columnSupport), with that voxel and its height (-1: none).
                 float supportAt(int x, int z, int& top, Voxel& voxel) const;

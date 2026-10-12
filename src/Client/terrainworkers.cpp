@@ -1,0 +1,113 @@
+#include "terrainworkers.hpp"
+
+#include <algorithm>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+namespace Tomulo {
+    namespace {
+        // A thread's own field: enough tiles and generated bricks for the ground around the camera, less than the game's.
+        constexpr size_t FieldTiles = 1024;
+        constexpr size_t FieldBrickSets = 16384;
+    }
+
+    TerrainWorkers::TerrainWorkers(int threads) {
+        for (int i = 0; i < std::max(1, threads); i++) {
+            pool.emplace_back([this] { work(); });
+        }
+    }
+    TerrainWorkers::~TerrainWorkers() {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            stopping = true;
+        }
+        wake.notify_all();
+        for (std::thread& thread : pool) {
+            thread.join();
+        }
+    }
+    int TerrainWorkers::threads() const {
+        return static_cast<int>(pool.size());
+    }
+
+    void TerrainWorkers::submit(const Tomulo::Terrain::Field& field, const std::vector<int>& chunks, std::function<void(const Tomulo::Terrain::Field&)> run,
+                                uint64_t stamp, bool urgent) {
+        Job job;
+        job.stamp = stamp;
+        job.seed = field.getSeed();
+        job.run = std::move(run);
+        for (int chunk : chunks) {
+            if (field.copyEdits(chunk, copy)) {
+                job.edits.emplace_back(chunk, std::make_shared<const std::vector<Tomulo::Terrain::Voxel>>(copy));
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (urgent) {
+                jobs.push_front(std::move(job));
+            } else {
+                jobs.push_back(std::move(job));
+            }
+            outstanding++;
+        }
+        wake.notify_one();
+    }
+
+    void TerrainWorkers::take(std::vector<uint64_t>& stamps) {
+        std::lock_guard<std::mutex> lock(mutex);
+        stamps.insert(stamps.end(), done.begin(), done.end());
+        outstanding -= done.size();
+        done.clear();
+    }
+
+    void TerrainWorkers::cancel() {
+        std::lock_guard<std::mutex> lock(mutex);
+        outstanding -= jobs.size();
+        jobs.clear();
+    }
+
+    size_t TerrainWorkers::pending() const {
+        std::lock_guard<std::mutex> lock(mutex);
+        return outstanding;
+    }
+
+    void TerrainWorkers::work() {
+#ifdef _WIN32
+        // The frame comes first: this is what is left of the machine.
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+        Tomulo::Terrain::Field field;
+        field.setTileCache(FieldTiles);
+        field.setGeneratedCache(FieldBrickSets);
+        while (true) {
+            Job job;
+            {
+                std::unique_lock<std::mutex> lock(mutex);
+                wake.wait(lock, [this] { return stopping || !jobs.empty(); });
+                if (stopping) {
+                    return;
+                }
+                job = std::move(jobs.front());
+                jobs.pop_front();
+            }
+            if (field.getSeed() != job.seed) {
+                field.generate(job.seed);
+            }
+            field.clearEdits();
+            for (const auto& edit : job.edits) {
+                field.setEdits(edit.first, *edit.second);
+            }
+            job.run(field);
+            std::lock_guard<std::mutex> lock(mutex);
+            done.push_back(job.stamp);
+        }
+    }
+}

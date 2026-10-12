@@ -461,8 +461,10 @@ namespace Tomulo {
     void Application::createScene() {
         // The world is shared with the server; the client adds models and textures to it.
         Tomulo::World::build(*scene);
-        // The terrain: generated from the server's seed (its changes arrive as edits).
+        // The terrain: generated from the server's seed (its changes arrive as edits). The tiles coming into view are made
+        // ahead on a thread of their own (the frame loop asks for them).
         terrain.generate(net->getTerrainSeed());
+        terrain.startPreparing(1);
         placed.setTerrain(&terrain);
         // Someone else's parcel is not ours to dig (the same guard as the server's, so our predictions match).
         terrain.setColumnParcel([this](int column, int row) { return parcelMap.columnParcel(column, row); });
@@ -821,6 +823,8 @@ namespace Tomulo {
         auto lastTime = Clock::now();
         auto statsStart = lastTime;
         uint32_t statsFrames = 0;
+        // The longest frame of the second: a stutter hides in the average.
+        double statsWorstFrame = 0.0;
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
         std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: mute." << std::endl;
@@ -890,8 +894,14 @@ namespace Tomulo {
             updateSculpts(frameSeconds);
             // Edits from the server, our own digs and slumping all just marked chunks; rebuild them
             // once per frame.
-            // Until the ground around you is there (just started, or teleported) meshing gets more time.
-            bool arriving = terrainView->waitingChunks() > 60 || (terrainView->waitingChunks() > 0 && terrainView->loadedChunks() < 150);
+            // Until the ground around you is there (just started, or teleported: most of the view is missing) putting it
+            // on the GPU gets more time. Not when walking over a chunk's border, which brings some 30-100 chunks into view.
+            bool arriving = terrainView->waitingChunks() > terrainView->loadedChunks();
+            // The tiles a little past the edge of view are made ahead on another thread: which chunks there have a surface
+            // (TerrainView's scan) starts from them, and a tile takes most of a millisecond to make.
+            terrain.takePreparedTiles();
+            terrain.prepareTiles(camera->getPosition().x, camera->getPosition().z,
+                                 static_cast<float>(terrainView->getViewChunks() + 3) * Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize);
             terrainView->rebuild(terrain, camera->getPosition(), arriving ? 60.0 : Tomulo::TerrainView::FrameBudgetMs);
             terrainView->update(static_cast<float>(std::min(frameSeconds, 0.1)));
             terrain.setTreeClock(glfwGetTime());
@@ -965,13 +975,14 @@ namespace Tomulo {
             camera->setPosition(cameraPosition);
 
             statsFrames++;
+            statsWorstFrame = std::max(statsWorstFrame, frameSeconds);
             double statsSeconds = std::chrono::duration<double>(currentTime - statsStart).count();
             if (statsSeconds >= 1.0) {
                 net->takeInterpolationStats(interpolationSamplesSecond, interpolationHoldsSecond);
                 interpolationSamplesTotal += interpolationSamplesSecond;
                 interpolationHoldsTotal += interpolationHoldsSecond;
                 if (config.printStats) {
-                    printStats(statsSeconds, statsFrames, simulation->getTick() - statsTick, simulation->getDroppedSteps() - statsDropped);
+                    printStats(statsSeconds, statsFrames, statsWorstFrame, simulation->getTick() - statsTick, simulation->getDroppedSteps() - statsDropped);
                 }
                 displayFps = statsFrames / statsSeconds;
                 predictionSecond = PredictionStats();
@@ -980,6 +991,7 @@ namespace Tomulo {
                 terrainView->takeSecondStats();
                 statsStart = currentTime;
                 statsFrames = 0;
+                statsWorstFrame = 0.0;
                 statsTick = simulation->getTick();
                 statsDropped = simulation->getDroppedSteps();
             }
@@ -7785,12 +7797,12 @@ namespace Tomulo {
         }
     }
 
-    void Application::printStats(double seconds, uint32_t frames, uint64_t steps, uint64_t dropped) {
+    void Application::printStats(double seconds, uint32_t frames, double worstFrame, uint64_t steps, uint64_t dropped) {
         std::ostringstream line;
         line << std::fixed << std::setprecision(1)
              << "sim " << steps / seconds << " Hz (target " << simulation->getTickRate() << ", dropped " << dropped << ")"
              << ", render " << frames / seconds << " fps"
-             << ", frame " << 1000.0 * seconds / frames << " ms";
+             << ", frame " << 1000.0 * seconds / frames << " ms (longest " << 1000.0 * worstFrame << ")";
         if (net) {
             line << ", net " << net->takeSnapshotCount() / seconds << " snapshots/s, rtt " << net->getRoundTripMs() << " ms";
             if (net->getSimulatedLatencyMs() > 0.0) {

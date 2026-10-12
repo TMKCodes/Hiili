@@ -453,59 +453,54 @@ namespace Tomulo {
                 return Voxel{static_cast<uint8_t>(fill), material};
             }
 
-            // Smooth 3D value noise in 0..1000 (cells of cellMm, squashed to cellYMm up and down).
-            int32_t valueNoise3(int32_t xMm, int32_t yMm, int32_t zMm, int32_t cellMm, int32_t cellYMm, uint32_t seed) {
-                const int32_t cx = floorDiv(xMm, cellMm);
-                const int32_t cy = floorDiv(yMm, cellYMm);
-                const int32_t cz = floorDiv(zMm, cellMm);
-                auto smooth = [](int64_t f) { return f * f * (3 * 1024 - 2 * f) / (1024 * 1024); };
-                const int64_t sx = smooth(static_cast<int64_t>(xMm - cx * cellMm) * 1024 / cellMm);
-                const int64_t sy = smooth(static_cast<int64_t>(yMm - cy * cellYMm) * 1024 / cellYMm);
-                const int64_t sz = smooth(static_cast<int64_t>(zMm - cz * cellMm) * 1024 / cellMm);
-                auto corner = [&](int dx, int dy, int dz) {
-                    return static_cast<int64_t>(hash(cx + dx, cz + dz, seed + static_cast<uint32_t>(cy + dy) * 0x9E3779B1u) % 1001);
-                };
-                int64_t layer[2];
-                for (int dy = 0; dy < 2; dy++) {
-                    const int64_t top = corner(0, dy, 0) * (1024 - sx) + corner(1, dy, 0) * sx;
-                    const int64_t bottom = corner(0, dy, 1) * (1024 - sx) + corner(1, dy, 1) * sx;
-                    layer[dy] = (top * (1024 - sz) + bottom * sz) / (1024 * 1024);
-                }
-                return static_cast<int32_t>((layer[0] * (1024 - sy) + layer[1] * sy) / 1024);
-            }
-            // Caves: winding tunnels where two noise fields are both near zero (a tube along the crossing), and now and then
-            // a wide cavern. They keep a roof over them except at a few mouths, where a tunnel breaks out into the open.
-            bool caveAt(const Column& column, uint8_t material, int x, int y, int z, uint32_t seed) {
-                const int32_t xMm = OriginXMm + VoxelMm * x + VoxelMm / 2;
-                const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
-                const int32_t zMm = OriginZMm + VoxelMm * z + VoxelMm / 2;
-                const int32_t depth = column.surface - yMm;
-                if (depth < 0 || depth > CaveMaxDepthMm || y < 4) {
-                    return false;
-                }
-                // Loose ground (soil, clay, sand, gravel) under a roof would slump and cave in as soon as a chunk is edited,
-                // so tunnels and caverns are cut in stone only; they open through the soil only at a mouth.
-                // Pockets of lava and gravel inside the rock go with it, or they would hang in the air.
-                const bool inRock = yMm < column.rock - 1000;
-                if (!inRock && depth >= CaveRoofMm) {
-                    return false;
-                }
-                if (depth < CaveRoofMm) {
-                    // A mouth: only where a slow noise peaks, and not on a beach or ice.
-                    if (column.beach || column.iceMm > 0 || valueNoise(xMm, zMm, 36000, seed + 0xCA7E) < 880) {
-                        return false;
+            // Smooth 3D value noise in 0..1000 (cells of cellMm, squashed to cellYMm up and down), down one column (x and z
+            // fixed): at(yMm) mixes two lattice rows, each worked out once and kept while the column goes through it, so the
+            // voxels of a column share them (a row is 14 m or more, a voxel 0.5 m).
+            class NoiseColumn {
+                public:
+                    NoiseColumn(int32_t xMm, int32_t zMm, int32_t cellMm, int32_t cellYMm, uint32_t seed)
+                        : cx{floorDiv(xMm, cellMm)}, cz{floorDiv(zMm, cellMm)}, cellYMm{cellYMm}, seed{seed} {
+                        sx = smooth(static_cast<int64_t>(xMm - cx * cellMm) * 1024 / cellMm);
+                        sz = smooth(static_cast<int64_t>(zMm - cz * cellMm) * 1024 / cellMm);
                     }
-                }
-                const int32_t a = valueNoise3(xMm, yMm, zMm, 22000, 14000, seed + 0xC001) - 500;
-                const int32_t b = valueNoise3(xMm, yMm, zMm, 22000, 14000, seed + 0xC002) - 500;
-                // The tunnel gets wider and narrower along its way.
-                const int32_t width = 56 + valueNoise(xMm, zMm, 15000, seed + 0xC003) / 14;
-                if (a * a + b * b < width * width) {
-                    return true;
-                }
-                // A cavern: a big soft blob, only deep enough to have a thick roof.
-                return depth > 7000 && valueNoise3(xMm, yMm, zMm, 30000, 16000, seed + 0xC004) > 885;
-            }
+                    int32_t at(int32_t yMm) {
+                        const int32_t cy = floorDiv(yMm, cellYMm);
+                        const int64_t sy = smooth(static_cast<int64_t>(yMm - cy * cellYMm) * 1024 / cellYMm);
+                        return static_cast<int32_t>((row(cy) * (1024 - sy) + row(cy + 1) * sy) / 1024);
+                    }
+                private:
+                    struct Row {
+                        bool valid = false;
+                        int32_t cy = 0;
+                        int64_t value = 0;
+                    };
+                    int32_t cx, cz, cellYMm;
+                    uint32_t seed;
+                    int64_t sx = 0, sz = 0;
+                    Row rows[2];
+                    int nextRow = 0;
+                    static int64_t smooth(int64_t f) {
+                        return f * f * (3 * 1024 - 2 * f) / (1024 * 1024);
+                    }
+                    int64_t row(int32_t cy) {
+                        for (const Row& kept : rows) {
+                            if (kept.valid && kept.cy == cy) {
+                                return kept.value;
+                            }
+                        }
+                        auto corner = [&](int dx, int dz) {
+                            return static_cast<int64_t>(hash(cx + dx, cz + dz, seed + static_cast<uint32_t>(cy) * 0x9E3779B1u) % 1001);
+                        };
+                        const int64_t top = corner(0, 0) * (1024 - sx) + corner(1, 0) * sx;
+                        const int64_t bottom = corner(0, 1) * (1024 - sx) + corner(1, 1) * sx;
+                        Row& made = rows[nextRow];
+                        nextRow ^= 1;
+                        made.valid = true;
+                        made.cy = cy;
+                        made.value = (top * (1024 - sz) + bottom * sz) / (1024 * 1024);
+                        return made.value;
+                    }
+            };
 
             int columnIndex(int x, int z) {
                 return z * SizeX + x;
@@ -1693,6 +1688,89 @@ namespace Tomulo {
             }
         }
 
+        // Caves: winding tunnels where two noise fields are both near zero (a tube along the crossing), and now and then
+        // a wide cavern. They keep a roof over them except at a few mouths, where a tunnel breaks out into the open.
+        // One column of voxels at a time: what depends on x and z alone is worked out once, the noise along the column
+        // is kept per lattice row (NoiseColumn), and the last few answers are kept too, since a voxel is asked about
+        // for itself and again for the voxels over and under it.
+        struct Field::CaveColumn {
+            public:
+                CaveColumn(int x, int z, uint32_t seed)
+                    : xMm{OriginXMm + VoxelMm * x + VoxelMm / 2}, zMm{OriginZMm + VoxelMm * z + VoxelMm / 2}, seed{seed},
+                      tunnelA{xMm, zMm, 22000, 14000, seed + 0xC001}, tunnelB{xMm, zMm, 22000, 14000, seed + 0xC002},
+                      cavern{xMm, zMm, 30000, 16000, seed + 0xC004} {
+                }
+                // Is voxel y of the column (on the generated ground of column) in a cave?
+                bool at(const Column& column, int y) {
+                    for (const Answer& answer : answers) {
+                        if (answer.y == y) {
+                            return answer.cave;
+                        }
+                    }
+                    Answer& answer = answers[nextAnswer];
+                    nextAnswer = (nextAnswer + 1) % Answers;
+                    answer.y = y;
+                    answer.cave = work(column, y);
+                    return answer.cave;
+                }
+
+            private:
+                struct Answer {
+                    int y = -1;
+                    bool cave = false;
+                };
+                static constexpr int Answers = 4;
+                const int32_t xMm, zMm;
+                const uint32_t seed;
+                NoiseColumn tunnelA, tunnelB, cavern;
+                // valueNoise of the column, worked out when first needed (-1 until then).
+                int32_t mouth = -1;
+                int32_t width = -1;
+                Answer answers[Answers];
+                int nextAnswer = 0;
+
+                bool work(const Column& column, int y) {
+                    const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
+                    const int32_t depth = column.surface - yMm;
+                    if (depth < 0 || depth > CaveMaxDepthMm || y < 4) {
+                        return false;
+                    }
+                    // Loose ground (soil, clay, sand, gravel) under a roof would slump and cave in as soon as a chunk is edited,
+                    // so tunnels and caverns are cut in stone only; they open through the soil only at a mouth.
+                    // Pockets of lava and gravel inside the rock go with it, or they would hang in the air.
+                    const bool inRock = yMm < column.rock - 1000;
+                    if (!inRock && depth >= CaveRoofMm) {
+                        return false;
+                    }
+                    if (depth < CaveRoofMm) {
+                        // A mouth: only where a slow noise peaks, and not on a beach or ice.
+                        if (column.beach || column.iceMm > 0) {
+                            return false;
+                        }
+                        if (mouth < 0) {
+                            mouth = valueNoise(xMm, zMm, 36000, seed + 0xCA7E);
+                        }
+                        if (mouth < 880) {
+                            return false;
+                        }
+                    }
+                    // The tunnel gets wider and narrower along its way.
+                    if (width < 0) {
+                        width = 56 + valueNoise(xMm, zMm, 15000, seed + 0xC003) / 14;
+                    }
+                    const int32_t a = tunnelA.at(yMm) - 500;
+                    // (b is only needed when a leaves room for the tunnel: a * a + b * b is at least a * a.)
+                    if (a * a < width * width) {
+                        const int32_t b = tunnelB.at(yMm) - 500;
+                        if (a * a + b * b < width * width) {
+                            return true;
+                        }
+                    }
+                    // A cavern: a big soft blob, only deep enough to have a thick roof.
+                    return depth > 7000 && cavern.at(yMm) > 885;
+                }
+        };
+
         void Field::allocateBricks() const {
             if (bricks.empty()) {
                 bricks.resize(brickSets * BrickWays);
@@ -1736,11 +1814,13 @@ namespace Tomulo {
                     }
                 }
                 const int x0 = x / BrickVoxels * BrickVoxels, y0 = y / BrickVoxels * BrickVoxels, z0 = z / BrickVoxels * BrickVoxels;
-                size_t n = 0;
-                for (int by = y0; by < y0 + BrickVoxels; by++) {
-                    for (int bz = z0; bz < z0 + BrickVoxels; bz++) {
-                        for (int bx = x0; bx < x0 + BrickVoxels; bx++, n++) {
-                            brick->voxels[n] = generateVoxel(bx, by, bz);
+                // Up each column, which shares its caves (CaveColumn).
+                for (int bz = z0; bz < z0 + BrickVoxels; bz++) {
+                    for (int bx = x0; bx < x0 + BrickVoxels; bx++) {
+                        CaveColumn caves(bx, bz, seed);
+                        for (int by = y0; by < y0 + BrickVoxels; by++) {
+                            const size_t n = (static_cast<size_t>(by - y0) * BrickVoxels + static_cast<size_t>(bz - z0)) * BrickVoxels + static_cast<size_t>(bx - x0);
+                            brick->voxels[n] = generateVoxel(bx, by, bz, caves);
                         }
                     }
                 }
@@ -1763,6 +1843,10 @@ namespace Tomulo {
             brickLocks.reset();
         }
         Voxel Field::generateVoxel(int x, int y, int z) const {
+            CaveColumn caves(x, z, seed);
+            return generateVoxel(x, y, z, caves);
+        }
+        Voxel Field::generateVoxel(int x, int y, int z, CaveColumn& caves) const {
             if (y == 0) {
                 // Bedrock, can't be dug.
                 return Voxel{FullFill, Rock};
@@ -1786,7 +1870,7 @@ namespace Tomulo {
                     ground.material = Rock;
                 }
             }
-            if (ground.fill > 0 && caveAt(column, ground.material, x, y, z, seed)) {
+            if (ground.fill > 0 && caves.at(column, y)) {
                 const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
                 if (lastTile->shapes.empty() || yMm < lastTile->shapeMinY - 2000 || yMm >= lastTile->shapeMaxY + 2000) {
                     return Voxel{};
@@ -1795,13 +1879,11 @@ namespace Tomulo {
                 // No stone hanging in the air in a cave: a voxel with cave above and below it (a thin slab or a lone chunk the
                 // carving left) goes too.
                 const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
-                if (lastTile->shapes.empty() || yMm < lastTile->shapeMinY - 2000 || yMm >= lastTile->shapeMaxY + 2000) {
-                    const Voxel above = groundVoxel(column, x, y + 1, z);
-                    const Voxel below = groundVoxel(column, x, y - 1, z);
-                    auto carved = [&](const Voxel& voxel, int at) { return voxel.fill > 0 && caveAt(column, voxel.material, x, at, z, seed); };
-                    if (carved(above, y + 1) && carved(below, y - 1)) {
-                        return Voxel{};
-                    }
+                // (The caves first: they rarely are, and they do not depend on the ground there, which costs more to make.)
+                if ((lastTile->shapes.empty() || yMm < lastTile->shapeMinY - 2000 || yMm >= lastTile->shapeMaxY + 2000)
+                    && caves.at(column, y + 1) && caves.at(column, y - 1)
+                    && groundVoxel(column, x, y + 1, z).fill > 0 && groundVoxel(column, x, y - 1, z).fill > 0) {
+                    return Voxel{};
                 }
             }
             return ground;
@@ -1823,11 +1905,12 @@ namespace Tomulo {
                 slot = std::make_unique<Chunk>();
                 int cx, cy, cz;
                 chunkCoords(chunk, cx, cy, cz);
-                size_t n = 0;
-                for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
-                    for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
-                        for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++, n++) {
-                            slot->voxels[n] = generateVoxel(x, y, z);
+                // Up each column, which shares its caves (CaveColumn).
+                for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                    for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                        CaveColumn caves(x, z, seed);
+                        for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                            slot->voxels[static_cast<size_t>(localIndex(x, y, z))] = generateVoxel(x, y, z, caves);
                         }
                     }
                 }
@@ -1859,15 +1942,15 @@ namespace Tomulo {
             return chunks.size();
         }
         bool Field::chunkHasSurface(int chunk) const {
-            if (chunkPtr(chunk) != nullptr) {
-                return true;
-            }
             int cx, cy, cz;
             chunkCoords(chunk, cx, cy, cz);
+            std::vector<bool> has;
+            columnHasSurface(cx, cz, cy, cy, has);
+            return has[0];
+        }
+        void Field::columnHasSurface(int cx, int cz, int cyLow, int cyHigh, std::vector<bool>& has) const {
+            has.assign(static_cast<size_t>(std::max(0, cyHigh - cyLow + 1)), false);
             const Tile& tile = tileAt(cx, cz);
-            // The mesh also reads one voxel layer around the chunk.
-            int32_t bottom = OriginYMm + VoxelMm * (cy * ChunkVoxels - 1);
-            int32_t top = OriginYMm + VoxelMm * ((cy + 1) * ChunkVoxels + 1);
             // The mesh also reads the voxels around the chunk sideways, so the ground of the tiles next to it counts too (a
             // sheer wall, like the side of a crevice, would otherwise leave a hole in the wall at the edge of a tile).
             int32_t lowest = tile.minSurface;
@@ -1882,24 +1965,36 @@ namespace Tomulo {
                     highest = std::max(highest, next.maxSurface);
                 }
             }
-            bool allAir = bottom >= highest;
-            bool allGround = top <= lowest;
-            if (allAir) {
-                return false;
-            }
-            if (allGround) {
-                // Caves in it have surfaces of their own.
-                if (bottom < highest - CaveRoofMm && top > lowest - CaveMaxDepthMm) {
+            // (tileAt again: reading the tiles around may have made room for them by dropping old ones, this one among them.)
+            const Tile& own = tileAt(cx, cz);
+            for (int cy = cyLow; cy <= cyHigh; cy++) {
+                has[static_cast<size_t>(cy - cyLow)] = [&]() {
+                    if (chunkPtr((cy * ChunksZ + cz) * ChunksX + cx) != nullptr) {
+                        return true;
+                    }
+                    // The mesh also reads one voxel layer around the chunk.
+                    int32_t bottom = OriginYMm + VoxelMm * (cy * ChunkVoxels - 1);
+                    int32_t top = OriginYMm + VoxelMm * ((cy + 1) * ChunkVoxels + 1);
+                    bool allAir = bottom >= highest;
+                    bool allGround = top <= lowest;
+                    if (allAir) {
+                        return false;
+                    }
+                    if (allGround) {
+                        // Caves in it have surfaces of their own.
+                        if (bottom < highest - CaveRoofMm && top > lowest - CaveMaxDepthMm) {
+                            return true;
+                        }
+                        // A dungeon in it has surfaces of its own.
+                        if (!own.shapes.empty() && top > own.shapeMinY && bottom < own.shapeMaxY) {
+                            return true;
+                        }
+                        // Still has the wall that closes off the world at its sides.
+                        return cx == 0 || cz == 0 || cx == ChunksX - 1 || cz == ChunksZ - 1;
+                    }
                     return true;
-                }
-                // A dungeon in it has surfaces of its own.
-                if (!tile.shapes.empty() && top > tile.shapeMinY && bottom < tile.shapeMaxY) {
-                    return true;
-                }
-                // Still has the wall that closes off the world at its sides.
-                return cx == 0 || cz == 0 || cx == ChunksX - 1 || cz == ChunksZ - 1;
+                }();
             }
-            return true;
         }
 
         bool Field::inside(int x, int y, int z) {
@@ -1952,6 +2047,37 @@ namespace Tomulo {
             for (const VoxelChange& change : changes) {
                 set(change.index, Voxel{change.fill, change.fill == 0 ? static_cast<uint8_t>(Air) : change.material});
             }
+        }
+        bool Field::copyEdits(int chunk, std::vector<Voxel>& voxels) const {
+            auto found = chunks.find(chunk);
+            if (found == chunks.end()) {
+                return false;
+            }
+            voxels.assign(found->second->voxels.begin(), found->second->voxels.end());
+            return true;
+        }
+        void Field::setEdits(int chunk, const std::vector<Voxel>& voxels) {
+            std::unique_ptr<Chunk>& slot = chunks[chunk];
+            if (!slot) {
+                slot = std::make_unique<Chunk>();
+            }
+            std::copy_n(voxels.begin(), std::min(voxels.size(), slot->voxels.size()), slot->voxels.begin());
+            chunkEpoch++;
+            forgetEditCaches();
+        }
+        void Field::clearEdits() {
+            chunks.clear();
+            chunkEpoch++;
+            forgetEditCaches();
+        }
+        void Field::forgetEditCaches() {
+            // (write() forgets only what is around the voxel it changes.)
+            for (GrowthShard& shard : growthShards) {
+                std::lock_guard<std::mutex> lock(shard.mutex);
+                shard.columns.clear();
+            }
+            std::lock_guard<std::mutex> lock(cacheMutex);
+            groundCache.clear();
         }
 
         namespace {
@@ -3663,12 +3789,14 @@ namespace Tomulo {
                 const Chunk* data = entry.second.get();
                 int cx, cy, cz;
                 chunkCoords(chunk, cx, cy, cz);
-                size_t n = 0;
-                for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
-                    for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
-                        for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++, n++) {
-                            if (data->voxels[n] != generateVoxel(x, y, z)) {
-                                result.push_back({index(x, y, z), data->voxels[n].fill, data->voxels[n].material});
+                // Up each column, which shares its caves (CaveColumn).
+                for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                    for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                        CaveColumn caves(x, z, seed);
+                        for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                            const Voxel& voxel = data->voxels[static_cast<size_t>(localIndex(x, y, z))];
+                            if (voxel != generateVoxel(x, y, z, caves)) {
+                                result.push_back({index(x, y, z), voxel.fill, voxel.material});
                             }
                         }
                     }

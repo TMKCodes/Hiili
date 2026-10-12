@@ -26,7 +26,11 @@ namespace Tomulo {
     Model::Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
         upload(device, commandpool, vertices, indices);
     }
-    void Model::upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData) {
+    Model::Model(Tomulo::Device* device, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, std::vector<PendingUpload>& pending) {
+        upload(device, nullptr, vertices, indices, &pending);
+    }
+    void Model::upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData,
+                       std::vector<PendingUpload>* pending) {
         if (vertexData.empty() || indexData.empty()) {
             throw std::runtime_error("A model needs at least one vertex and one index!");
         }
@@ -48,19 +52,24 @@ namespace Tomulo {
         indexOffset = vertexBytes;
         VkDeviceSize total = vertexBytes + indexBytes;
 
-        Tomulo::Buffer staging(device, total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        Tomulo::Buffer* staging = new Tomulo::Buffer(device, total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         void* data;
-        vkMapMemory(device->logical(), staging.getMemory(), 0, total, 0, &data);
+        vkMapMemory(device->logical(), staging->getMemory(), 0, total, 0, &data);
         memcpy(data, vertexData.data(), static_cast<size_t>(vertexBytes));
         memcpy(static_cast<char*>(data) + vertexBytes, indexData.data(), static_cast<size_t>(indexBytes));
-        vkUnmapMemory(device->logical(), staging.getMemory());
+        vkUnmapMemory(device->logical(), staging->getMemory());
 
         buffer = new Tomulo::Buffer(device, total, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (pending != nullptr) {
+            pending->push_back({staging, buffer->getBuffer(), total});
+            return;
+        }
         SingleTimeCommands commands(device, commandpool);
         VkBufferCopy copyRegion{};
         copyRegion.size = total;
-        vkCmdCopyBuffer(commands.get(), staging.getBuffer(), buffer->getBuffer(), 1, &copyRegion);
+        vkCmdCopyBuffer(commands.get(), staging->getBuffer(), buffer->getBuffer(), 1, &copyRegion);
         commands.submit();
+        delete staging;
     }
     Model::~Model() {
         delete buffer;

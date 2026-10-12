@@ -4,8 +4,36 @@
 
 namespace Tomulo {
     Assets::Assets(Tomulo::Device* device, Tomulo::CommandPool* commandpool, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool) : device{device}, commandpool{commandpool}, descriptors{descriptors}, descriptorpool{descriptorpool} {
+        reaper = std::thread([this] { reap(); });
+    }
+    void Assets::reap() {
+        while (true) {
+            std::vector<Tomulo::Model*> models;
+            std::vector<Tomulo::Buffer*> buffers;
+            {
+                std::unique_lock<std::mutex> lock(reapMutex);
+                reapWake.wait(lock, [this] { return reapStopping || !reapModels.empty() || !reapBuffers.empty(); });
+                models.swap(reapModels);
+                buffers.swap(reapBuffers);
+                if (reapStopping && models.empty() && buffers.empty()) {
+                    return;
+                }
+            }
+            for (Tomulo::Model* model : models) {
+                delete model;
+            }
+            for (Tomulo::Buffer* buffer : buffers) {
+                delete buffer;
+            }
+        }
     }
     Assets::~Assets() {
+        {
+            std::lock_guard<std::mutex> lock(reapMutex);
+            reapStopping = true;
+        }
+        reapWake.notify_one();
+        reaper.join();
         for (auto& entry : materials) {
             delete entry.second;
         }
@@ -21,14 +49,66 @@ namespace Tomulo {
         for (auto& entry : retiredModels) {
             delete entry.first;
         }
+        for (Tomulo::Model::PendingUpload& upload : pendingUploads) {
+            delete upload.staging;
+        }
+        for (auto& pending : pendingTextures) {
+            delete pending.second;
+        }
+        for (auto& entry : uploadedStaging) {
+            delete entry.first;
+        }
         for (auto& entry : gltfAssets) {
             delete entry.second;
         }
     }
     Tomulo::Model* Assets::createDynamicModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
-        Tomulo::Model* model = new Tomulo::Model(device, commandpool, vertices, indices);
+        Tomulo::Model* model = new Tomulo::Model(device, vertices, indices, pendingUploads);
         dynamicModels.push_back(model);
         return model;
+    }
+    Tomulo::Model* Assets::makeModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, Tomulo::Model::PendingUpload& upload) const {
+        std::vector<Tomulo::Model::PendingUpload> pending;
+        Tomulo::Model* model = new Tomulo::Model(device, vertices, indices, pending);
+        upload = pending.front();
+        return model;
+    }
+    void Assets::adoptModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload) {
+        dynamicModels.push_back(model);
+        pendingUploads.push_back(upload);
+    }
+    void Assets::discardModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload) {
+        // Never on the GPU: nothing to wait for.
+        delete upload.staging;
+        delete model;
+    }
+    bool Assets::recordUploads(VkCommandBuffer commandBuffer, uint64_t frameNumber) {
+        if (pendingUploads.empty() && pendingTextures.empty()) {
+            return false;
+        }
+        // (A texture's commands end with its own barrier for the fragment shader.)
+        for (auto& pending : pendingTextures) {
+            pending.first(commandBuffer);
+            uploadedStaging.emplace_back(pending.second, frameNumber);
+        }
+        pendingTextures.clear();
+        if (pendingUploads.empty()) {
+            return true;
+        }
+        for (const Tomulo::Model::PendingUpload& upload : pendingUploads) {
+            VkBufferCopy region{};
+            region.size = upload.size;
+            vkCmdCopyBuffer(commandBuffer, upload.staging->getBuffer(), upload.target, 1, &region);
+            uploadedStaging.emplace_back(upload.staging, frameNumber);
+        }
+        pendingUploads.clear();
+        // Everything after it on the queue (this frame's drawing) reads the copied vertices and indices.
+        VkMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+        vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        return true;
     }
     void Assets::retireModel(Tomulo::Model* model) {
         auto found = std::find(dynamicModels.begin(), dynamicModels.end(), model);
@@ -42,15 +122,35 @@ namespace Tomulo {
         currentFrame = frameNumber;
         // A model retired when N frames were submitted may be used by frames up to N. Waiting for
         // the fence of the next frame slot guarantees frame (submitted - MAX_FRAMES_IN_FLIGHT + 1)
-        // finished; one frame more than needed keeps it simple and safe.
+        // finished; one frame more than needed keeps it simple and safe. The same for the staging buffers of the copies
+        // recorded with a frame. They are freed on the reaper's thread.
+        std::vector<Tomulo::Model*> models;
+        std::vector<Tomulo::Buffer*> buffers;
         for (auto it = retiredModels.begin(); it != retiredModels.end();) {
             if (frameNumber >= it->second + MAX_FRAMES_IN_FLIGHT) {
-                delete it->first;
+                models.push_back(it->first);
                 it = retiredModels.erase(it);
             } else {
                 ++it;
             }
         }
+        for (auto it = uploadedStaging.begin(); it != uploadedStaging.end();) {
+            if (frameNumber >= it->second + MAX_FRAMES_IN_FLIGHT) {
+                buffers.push_back(it->first);
+                it = uploadedStaging.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (models.empty() && buffers.empty()) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(reapMutex);
+            reapModels.insert(reapModels.end(), models.begin(), models.end());
+            reapBuffers.insert(reapBuffers.end(), buffers.begin(), buffers.end());
+        }
+        reapWake.notify_one();
     }
     Tomulo::Model* Assets::loadModel(const std::string& filename) {
         auto found = models.find(filename);
@@ -66,7 +166,9 @@ namespace Tomulo {
         if (found != models.end()) {
             return found->second;
         }
-        Tomulo::Model* model = new Tomulo::Model(device, commandpool, vertices, indices);
+        // Without waiting for the GPU, like the dynamic ones: new kinds of things (an animal, an item) are made the first
+        // time one comes into view, in the middle of play.
+        Tomulo::Model* model = new Tomulo::Model(device, vertices, indices, pendingUploads);
         models[name] = model;
         return model;
     }
@@ -87,7 +189,12 @@ namespace Tomulo {
         if (materials.size() >= MAX_MATERIALS) {
             throw std::runtime_error("Too many materials, raise MAX_MATERIALS in assets.hpp!");
         }
-        Tomulo::Texture* texture = textures[textureFilename] = new Tomulo::Texture(device, commandpool, textureFilename);
+        // Without waiting for the GPU: the copy goes with the next frame (recordUploads), before it draws anything. New
+        // kinds of things (an animal) bring their textures in the middle of play.
+        std::function<void(VkCommandBuffer)> upload;
+        Tomulo::Buffer* staging = nullptr;
+        Tomulo::Texture* texture = textures[textureFilename] = new Tomulo::Texture(device, textureFilename, upload, staging);
+        pendingTextures.emplace_back(std::move(upload), staging);
         Tomulo::Material* material = new Tomulo::Material(device, descriptors, descriptorpool, texture);
         materials[textureFilename] = material;
         return material;

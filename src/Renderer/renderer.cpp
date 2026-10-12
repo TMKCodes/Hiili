@@ -59,6 +59,15 @@ namespace Tomulo {
         descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers, shadows->getView(), shadows->getSampler());
         assets = new Tomulo::Assets(device, commandpool, descriptors, descriptorpool);
         commandbuffers = new Tomulo::CommandBuffers(device, renderpass, overlayRenderpass, pipeline, commandpool);
+        uploadCommands.resize(MAX_FRAMES_IN_FLIGHT);
+        VkCommandBufferAllocateInfo uploadInfo{};
+        uploadInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        uploadInfo.commandPool = commandpool->get();
+        uploadInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        uploadInfo.commandBufferCount = static_cast<uint32_t>(uploadCommands.size());
+        if (vkAllocateCommandBuffers(device->logical(), &uploadInfo, uploadCommands.data()) != VK_SUCCESS) {
+            throw std::runtime_error("Failed to allocate upload command buffers!");
+        }
         synobjects = new Tomulo::SynObjects(device, static_cast<uint32_t>(swapchain->getSwapchainImages().size()));
     }
     Renderer::~Renderer() {
@@ -69,6 +78,7 @@ namespace Tomulo {
         }
         delete synobjects;
         delete commandbuffers;
+        vkFreeCommandBuffers(device->logical(), commandpool->get(), static_cast<uint32_t>(uploadCommands.size()), uploadCommands.data());
         delete assets;
         delete descriptorsets;
         delete descriptorpool;
@@ -457,9 +467,24 @@ namespace Tomulo {
         submitInfo.pWaitSemaphores = waitSemaphores;
         submitInfo.pWaitDstStageMask = waitStages;
 
-        submitInfo.commandBufferCount = 1;
-        VkCommandBuffer commandBuffer = commandbuffers->get(currentFrame);
-        submitInfo.pCommandBuffers = &commandBuffer;
+        // The copies of the meshes and textures made since the last frame go first (this slot's upload buffer was last
+        // used by the frame whose fence was waited for above).
+        VkCommandBuffer commandBuffers[2];
+        uint32_t commandBufferCount = 0;
+        VkCommandBuffer uploads = uploadCommands[currentFrame];
+        vkResetCommandBuffer(uploads, 0);
+        VkCommandBufferBeginInfo uploadBegin{};
+        uploadBegin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        uploadBegin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkBeginCommandBuffer(uploads, &uploadBegin);
+        const bool uploaded = assets->recordUploads(uploads, submittedFrames);
+        vkEndCommandBuffer(uploads);
+        if (uploaded) {
+            commandBuffers[commandBufferCount++] = uploads;
+        }
+        commandBuffers[commandBufferCount++] = commandbuffers->get(currentFrame);
+        submitInfo.commandBufferCount = commandBufferCount;
+        submitInfo.pCommandBuffers = commandBuffers;
 
         VkSemaphore signalSemaphores[] = {synobjects->renderFinishedSemaphores[imageIndex]};
         submitInfo.signalSemaphoreCount = 1;

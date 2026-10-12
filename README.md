@@ -123,7 +123,7 @@ directory, and the build copies `textures/` and `models/` there. Re-run `cmake` 
 source or asset files. Debug builds (no `NDEBUG`) enable the Vulkan validation layers.
 
 Hiili is played on a server (see Multiplayer; `run-multiplayer.ps1` starts a local one and a client). Options:
-`--stats` prints simulation and render rates once per second, e.g. `./Hiili --stats`.
+`--stats` prints simulation and render rates once per second (with the second's longest frame), e.g. `./Hiili --stats`.
 
 # Controls
 
@@ -622,8 +622,11 @@ How it works:
   memory (or space in the terrain file), everything else is generated again when read. Everything that
   changes it works in integer units, so material is conserved exactly. Clients stream the terrain
   around the camera: they draw it as a smooth surface (surface nets) for the chunks within 160 m
-  (nearest first, a few milliseconds of meshing per frame), unload the ones behind and remesh only
-  the chunks an edit touches.
+  (nearest first), unload the ones behind and remesh only the chunks an edit touches. The meshes, and
+  the trees and grass of each 16 x 16 m column, are made on a few threads of their own (each with its
+  own copy of the terrain from the seed, and the edits around the work copied in), GPU buffers and all.
+  Nothing waits for the GPU: new meshes and textures are copied by the next frame's commands, and old
+  ones are freed on a thread of their own, so walking holds the frame rate (180 fps at 180 Hz).
 - Digging: the client sends a terrain request (dig or place, tool, the aimed point and surface
   normal). The server checks the rate (10 at once, then 8 per second, more than the fastest tool needs), the reach (5.5 m from the
   eyes), that the point is on the surface (it snaps a point that the surface moved away from by a

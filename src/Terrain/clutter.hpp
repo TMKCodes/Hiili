@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -35,11 +36,18 @@ namespace Tomulo {
             // ground height. Grass uses it too.
             // lakeMm: the lake level it must stand above (millimeters).
             bool growsAt(const Field& field, int32_t xMm, int32_t zMm, float& ground, int32_t lakeMm);
+            // growsAt in two parts, so the costly one can be worked out elsewhere (on another thread, from another field of
+            // the same seed holding the same edits around the spot): mayGrowAt is what needs the game's field itself (the
+            // lake, poured water, what players placed), groundGrowsAt what needs only the voxels around the spot.
+            bool mayGrowAt(const Field& field, int32_t xMm, int32_t zMm, int32_t lakeMm);
+            bool groundGrowsAt(const Field& field, int32_t xMm, int32_t zMm, float& ground);
+            // Something that answers growsAt (field, x, z, ground, lakeMm) in its place.
+            using Grows = std::function<bool(int32_t xMm, int32_t zMm, int32_t lakeMm, float& ground)>;
             // Items lie only above the highest the lakes rise (Server::updateWeather keeps them within -3.2 to -0.9 m), so
             // the weather never changes which items are there: the server and the clients always agree on what is solid.
             constexpr int32_t ItemLakeMm = -900;
-            // The item of one 3 m cell, if there is one.
-            bool itemInCell(const Field& field, int32_t cellX, int32_t cellZ, Item& item);
+            // The item of one 3 m cell, if there is one. grows, if given, is asked instead of growsAt.
+            bool itemInCell(const Field& field, int32_t cellX, int32_t cellZ, Item& item, const Grows* grows = nullptr);
             // A solid part of an item: a box turned by yaw (radians) around the vertical, local X along (cos, 0, sin).
             struct Solid {
                 glm::vec3 center = glm::vec3(0.0f);

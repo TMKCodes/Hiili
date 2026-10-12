@@ -2,7 +2,11 @@
 
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 #include <unordered_map>
 
@@ -32,8 +36,19 @@ namespace Tomulo {
             // once no matter how many Rig instances share it.
             Tomulo::GltfAsset* loadGltfAsset(const std::string& filename);
             Tomulo::Material* loadMaterial(const std::string& textureFilename);
-            // Meshes that change at runtime (terrain chunks): owned here but not cached by name.
+            // Meshes that change at runtime (terrain chunks): owned here but not cached by name. Made without waiting for the
+            // GPU: the renderer records their copies before the next frame draws (recordUploads).
             Tomulo::Model* createDynamicModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
+            // createDynamicModel in two halves, so the costly one (making the buffers and their memory, filling the staging
+            // one) can run on another thread: makeModel may be called from any thread, and touches nothing here; the render
+            // thread then hands what it made to adoptModel before drawing it, or to discardModel.
+            Tomulo::Model* makeModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, Tomulo::Model::PendingUpload& upload) const;
+            void adoptModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload);
+            static void discardModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload);
+            // Records the copies of the models and textures made since the last call into commandBuffer, and a barrier after
+            // them; false if there were none. frameNumber: the frame it goes with (its staging buffers are freed once it
+            // is done, see collectRetired).
+            bool recordUploads(VkCommandBuffer commandBuffer, uint64_t frameNumber);
             // Frees a dynamic model once no frame in flight can still use it (the renderer calls
             // collectRetired every frame). Stop drawing it before retiring it.
             void retireModel(Tomulo::Model* model);
@@ -51,6 +66,20 @@ namespace Tomulo {
             std::vector<Tomulo::Model*> dynamicModels;
             // Retired models with the frame number at retirement.
             std::vector<std::pair<Tomulo::Model*, uint64_t>> retiredModels;
+            // Copies not recorded yet (models', and textures' with their staging buffers), and staging buffers recorded with
+            // the frame number they went with.
+            std::vector<Tomulo::Model::PendingUpload> pendingUploads;
+            std::vector<std::pair<std::function<void(VkCommandBuffer)>, Tomulo::Buffer*>> pendingTextures;
+            std::vector<std::pair<Tomulo::Buffer*, uint64_t>> uploadedStaging;
+            // Frees what collectRetired found done with, on a thread of its own: freeing a buffer's memory takes a while, and
+            // walking over a chunk's border frees dozens.
+            std::thread reaper;
+            std::mutex reapMutex;
+            std::condition_variable reapWake;
+            std::vector<Tomulo::Model*> reapModels;
+            std::vector<Tomulo::Buffer*> reapBuffers;
+            bool reapStopping = false;
+            void reap();
             uint64_t currentFrame = 0;
     };
 }

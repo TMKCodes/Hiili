@@ -5,7 +5,7 @@ namespace Tomulo {
         objects.emplace_back(name, model, material, transform);
         Tomulo::GameObject& object = objects.back();
         object.id = nextId++;
-        objectsById[object.id] = &object;
+        objectsById[object.id] = std::prev(objects.end());
         return object;
     }
     Tomulo::GameObject* Scene::find(const std::string& name) {
@@ -18,17 +18,16 @@ namespace Tomulo {
     }
     Tomulo::GameObject* Scene::findById(uint32_t id) {
         auto it = objectsById.find(id);
-        return it != objectsById.end() ? it->second : nullptr;
+        return it != objectsById.end() ? &*it->second : nullptr;
     }
     bool Scene::removeObject(uint32_t id) {
-        for (auto it = objects.begin(); it != objects.end(); ++it) {
-            if (it->id == id) {
-                objects.erase(it);
-                objectsById.erase(id);
-                return true;
-            }
+        auto it = objectsById.find(id);
+        if (it == objectsById.end()) {
+            return false;
         }
-        return false;
+        objects.erase(it->second);
+        objectsById.erase(it);
+        return true;
     }
     void Scene::beginStep() {
         for (auto& object : objects) {

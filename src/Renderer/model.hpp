@@ -14,8 +14,18 @@ namespace Tomulo {
     // Mesh in GPU vertex and index buffers, loaded from a Wavefront OBJ file or from generated data.
     class Model {
         public:
+            // A copy from a staging buffer into a model's buffer that is still to be made (see the constructor below).
+            struct PendingUpload {
+                Tomulo::Buffer* staging = nullptr;
+                VkBuffer target = VK_NULL_HANDLE;
+                VkDeviceSize size = 0;
+            };
             Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::string& filename);
+            // These two wait for the GPU to copy the data into the model's buffer (fine while loading).
             Model(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
+            // This one does not: the copy goes into pending, to be recorded on the queue before anything draws the model
+            // (Assets::recordUploads), and the staging buffer freed once that has run.
+            Model(Tomulo::Device* device, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, std::vector<PendingUpload>& pending);
             ~Model();
             void bind(VkCommandBuffer commandBuffer);
             void draw(VkCommandBuffer commandBuffer);
@@ -36,7 +46,9 @@ namespace Tomulo {
             bool lit = false;
             glm::vec3 center{0.0f};
             float radius = 0.0f;
-            void upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData);
+            // Without pending, waits for the copy (commandpool needed); with it, leaves the copy there.
+            void upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData,
+                        std::vector<PendingUpload>* pending = nullptr);
             static void loadObj(const std::string& filename, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // All of a glTF file's nodes, flattened (by each node's local-to-root transform) into one
             // static mesh, bind pose only (skins are ignored here -- see Tomulo::Rig for an animated,

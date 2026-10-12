@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
+#include "Client/terrainworkers.hpp"
 #include "Renderer/assets.hpp"
 #include "Scene/scene.hpp"
 #include "Terrain/terrain.hpp"
@@ -12,15 +14,16 @@
 namespace Tomulo {
     // Draws the voxel terrain: one scene object per chunk (surface nets, see
     // Terrain::buildChunkMesh), only for the chunks around the camera. Chunks stream in as the
-    // camera moves (nearest first, a few milliseconds of meshing per frame) and out again behind
-    // it; a chunk's mesh is rebuilt when voxels in or next to it change. Client only.
+    // camera moves (nearest first, meshed on other threads by TerrainWorkers and put on the GPU a few
+    // milliseconds' worth per frame) and out again behind it; a chunk's mesh is rebuilt when voxels
+    // in or next to it change. Client only.
     class TerrainView {
         public:
             struct Stats {
                 // Frames that rebuilt at least one chunk, and the chunks rebuilt.
                 uint64_t rebuilds = 0;
                 uint64_t chunks = 0;
-                // Per rebuild: CPU meshing plus GPU upload, in milliseconds.
+                // Per rebuild: CPU meshing (on the mesher's threads) plus GPU upload, in milliseconds.
                 double msSum = 0.0;
                 double msMax = 0.0;
                 double meshMsSum = 0.0;
@@ -32,8 +35,9 @@ namespace Tomulo {
             static constexpr const char* TreeMaterial = "textures/tree.png";
             // How far around the camera chunks are drawn, in chunks (16 m each), unless changed by setViewChunks.
             static constexpr int DefaultViewChunks = 10;
-            // Meshing time per frame once the first view is built, in milliseconds.
-            static constexpr double FrameBudgetMs = 6.0;
+            // Time per frame for putting finished meshes on the GPU once the first view is built, in milliseconds: little,
+            // for a frame at 180 Hz has 5.5 ms in all (at least one goes up each frame, so 180 a second or more).
+            static constexpr double FrameBudgetMs = 1.0;
 
             TerrainView(Tomulo::Assets* assets, Tomulo::Scene* scene);
             ~TerrainView();
@@ -46,12 +50,13 @@ namespace Tomulo {
             // Water columns changed: the water of the chunks that draw them (and their neighbours, whose corners meet
             // them) is built again.
             void markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes);
-            // Streams chunks around center: rebuilds changed ones, loads missing ones nearest first
-            // and unloads the far ones. Stops after budgetMs of meshing (but always builds at
-            // least one chunk if there is work); a negative budget builds everything. Returns how
-            // many chunks were built.
+            // Streams chunks around center: has changed ones meshed again, missing ones meshed nearest
+            // first, and unloads the far ones. The meshes finished since the last call are put on the
+            // GPU until budgetMs is used up (at least one if there are any); a negative budget puts them
+            // all. Returns how many chunks were put on the GPU.
             int rebuild(const Tomulo::Terrain::Field& field, const glm::vec3& center, double budgetMs = FrameBudgetMs);
-            // Chunks with a mesh on screen now, and chunks still waiting to be built.
+            // Chunks with a mesh on screen now, and chunks still waiting for one (to be meshed, being meshed, or
+            // meshed and not on the GPU yet).
             size_t loadedChunks() const;
             size_t waitingChunks() const;
             // A tree fell (Terrain::Trees::fellAfterEdit, or a message from the server): it is taken out
@@ -99,8 +104,10 @@ namespace Tomulo {
             };
             std::unordered_map<int, TreeColumn> treeColumns;
             std::unordered_map<int, int> columnChunks;
+            // Columns whose trees are to be made: new in view, or changed (a tree fell or grew, the ground under them
+            // changed; their old mesh stays until the new one is there).
             std::vector<int> treeQueue;
-            void buildTreeColumn(const Tomulo::Terrain::Field& field, int column);
+            void plantTrees(const Tomulo::Terrain::Field& field, int column, bool urgent);
             void buildWaterColumn(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry);
             void dropTreeColumn(int column);
             struct FallingTree {
@@ -120,13 +127,42 @@ namespace Tomulo {
             int centerChunk = -1;
             bool rescan = true;
             std::vector<int> touched;
-            std::vector<Tomulo::Terrain::MeshVertex> meshVertices;
-            std::vector<uint32_t> meshIndices;
-            std::vector<Tomulo::Vertex> vertices;
+            std::unique_ptr<Tomulo::TerrainWorkers> workers;
+            // What the workers make: a chunk's mesh, or a column's trees, grass and things lying about, already in a model of
+            // its own (Assets::makeModel; null when there is nothing to draw). One that never goes into the view is freed
+            // with it, by whichever holds it last.
+            struct Made {
+                Tomulo::Model* model = nullptr;
+                Tomulo::Model::PendingUpload upload;
+                double ms = 0.0;
+                Made() = default;
+                Made(const Made&) = delete;
+                Made& operator=(const Made&) = delete;
+                ~Made();
+                // The model, now the caller's (adopted by assets), or null.
+                Tomulo::Model* adopt(Tomulo::Assets* assets);
+            };
+            struct Work {
+                // The chunk meshed, or (-1) the column whose trees were made.
+                int chunk = -1;
+                int column = -1;
+                std::shared_ptr<Made> made;
+            };
+            // Handed to the workers and not back yet, by stamp.
+            std::unordered_map<uint64_t, Work> work;
+            uint64_t nextStamp = 0;
+            // Chunks being meshed and columns whose trees are being made, with the stamp of the work they wait for: work
+            // with another stamp is old (the chunk changed since, or went out of view) and is dropped.
+            std::unordered_map<int, uint64_t> meshing;
+            std::unordered_map<int, uint64_t> planting;
+            // Work back from the workers, not on the GPU yet.
+            std::vector<uint64_t> finished;
             Stats second;
             Stats total;
             void scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz);
-            void build(const Tomulo::Terrain::Field& field, int chunk, double& meshMs, double& uploadMs);
+            void submit(const Tomulo::Terrain::Field& field, int chunk, bool urgent);
+            void apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, double& uploadMs);
+            void applyTrees(int column, Made& made);
             void unload(std::unordered_map<int, Loaded>::iterator it);
             void buildWater(const Tomulo::Terrain::Field& field, int chunk, Loaded& entry);
     };

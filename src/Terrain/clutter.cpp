@@ -49,6 +49,9 @@ namespace Tomulo {
             }
 
             bool growsAt(const Field& field, int32_t x, int32_t z, float& ground, int32_t lake) {
+                return mayGrowAt(field, x, z, lake) && groundGrowsAt(field, x, z, ground);
+            }
+            bool mayGrowAt(const Field& field, int32_t x, int32_t z, int32_t lake) {
                 const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
                 const int32_t originZ = static_cast<int32_t>(OriginZ * 1000.0f);
                 int32_t vx = floorDiv(x - originX, 500);
@@ -65,11 +68,19 @@ namespace Tomulo {
                         }
                     }
                 }
-                if (field.treeBlocked(x, z)) {
+                return !field.treeBlocked(x, z);
+            }
+            bool groundGrowsAt(const Field& field, int32_t x, int32_t z, float& ground) {
+                const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
+                const int32_t originZ = static_cast<int32_t>(OriginZ * 1000.0f);
+                int32_t vx = floorDiv(x - originX, 500);
+                int32_t vz = floorDiv(z - originZ, 500);
+                int32_t surface = 0, rock = 0;
+                if (!field.columnAt(vx, vz, surface, rock)) {
                     return false;
                 }
-                // The rest depends on the voxels around the spot alone, and is the costly part: kept by the field until
-                // one of them changes.
+                // This depends on the voxels around the spot alone, and is the costly part: kept by the field until one of
+                // them changes.
                 float remembered = 0.0f;
                 if (field.recalledGrowth(x, z, remembered)) {
                     if (std::isnan(remembered)) {
@@ -83,7 +94,7 @@ namespace Tomulo {
                 return grows;
             }
 
-            bool itemInCell(const Field& field, int32_t ix, int32_t iz, Item& item) {
+            bool itemInCell(const Field& field, int32_t ix, int32_t iz, Item& item, const Grows* grows) {
                 const uint32_t seed = field.getSeed();
                 const uint32_t h = cellHash(ix, iz, seed ^ 0x17E5u);
                 const int32_t x = ix * ItemCellMm + static_cast<int32_t>(h % static_cast<uint32_t>(ItemCellMm));
@@ -96,7 +107,7 @@ namespace Tomulo {
                     return false;
                 }
                 float ground = 0.0f;
-                if (!growsAt(field, x, z, ground, ItemLakeMm)) {
+                if (!(grows != nullptr ? (*grows)(x, z, ItemLakeMm, ground) : growsAt(field, x, z, ground, ItemLakeMm))) {
                     return false;
                 }
                 const uint32_t roll = (h >> 5) % 100u;
