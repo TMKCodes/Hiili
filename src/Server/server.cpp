@@ -2213,8 +2213,20 @@ namespace {
     void Server::handleShoot(Player& player, const Net::ShootRequestMessage& request) {
         Tomulo::GameObject* self = scene.findById(player.id);
         const double now = steadySeconds();
-        if (self == nullptr || player.blocking || now - player.lastShot < Combat::ShotSeconds * 0.8 || request.draw < Combat::MinDraw * 0.9f
-            || player.inventory.items(Combat::bowItem()) < 1) {
+        const int bow = Combat::bowTier(request.bow);
+        if (self == nullptr || player.blocking || now - player.lastShot < Combat::ShotSeconds * 0.8 || request.draw < Combat::MinDraw * 0.9f || bow < 0
+            || player.inventory.items(request.bow) < 1) {
+            return;
+        }
+        if (player.experience.level(Skills::Ranged) < Combat::bowLevel(bow)) {
+            // (The client does not shoot it either; said at most every few seconds all the same.)
+            if (player.peer != nullptr && now >= player.levelNoticeAt) {
+                player.levelNoticeAt = now + 4.0;
+                Net::ChatMessage chat;
+                chat.name = "Ranged";
+                chat.text = "You need Ranged level " + std::to_string(Combat::bowLevel(bow)) + " to shoot " + Crafting::kindName(request.bow);
+                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+            }
             return;
         }
         if (player.inventory.items(Combat::arrowItem()) < 1) {
@@ -2234,7 +2246,7 @@ namespace {
         // From in front of the eye (the tip a little past the bow).
         arrow.position = eye + direction * 0.6f;
         arrow.velocity = direction * Combat::arrowSpeed(draw);
-        arrow.damage = Combat::arrowDamage(draw) * Skills::growthFactor(player.experience.level(Skills::Ranged));
+        arrow.damage = Combat::arrowDamage(draw) * Combat::bowDamage(bow) * Skills::damageFactor(player.effectiveLevel(Skills::Ranged));
         arrow.throwSpeed = Combat::arrowThrow(draw);
         arrow.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
         arrows.push_back(arrow);
@@ -2570,7 +2582,7 @@ namespace {
         }
     }
     float Server::meleeBlow(const Player& player, uint8_t weapon) const {
-        return Net::weaponDamage(weapon) * Skills::strengthFactor(player.effectiveLevel(Skills::Strength));
+        return Net::weaponDamage(weapon) * Skills::damageFactor(player.effectiveLevel(Skills::Strength));
     }
     float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed) {
         const float before = std::max(animal.health, 0.0f);
@@ -4717,7 +4729,8 @@ namespace {
                         {Terrain::FirstBarLoot, 6, 1, 4, 22.0f}, {Terrain::FirstUncutGemLoot, 10, 1, 2, 10.0f},
                         {Terrain::FirstSwordLoot, 3, 1, 1, 7.0f}, {Terrain::FirstNewSwordLoot, 6, 1, 1, 4.0f},
                         {Terrain::FirstArmourLoot, 12, 1, 1, 7.0f}, {Terrain::FirstNewArmourLoot, 24, 1, 1, 3.0f},
-                        {Terrain::BowLoot, 1, 1, 1, 7.0f}, {Terrain::FirstShieldLoot, 2, 1, 1, 7.0f}
+                        {Terrain::BowLoot, 1, 1, 1, 7.0f}, {Terrain::FirstWoodBowLoot, Combat::BowTiers - 1, 1, 1, 3.0f},
+                        {Terrain::FirstShieldLoot, 2, 1, 1, 7.0f}
                     };
                     float total = 0.0f;
                     for (const Prize& prize : prizes) {

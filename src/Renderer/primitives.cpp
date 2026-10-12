@@ -827,10 +827,15 @@ namespace Tomulo {
             }
         }
     }
-    void Primitives::bow(float draw, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::bow(float draw, int wood, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
         draw = std::clamp(draw, 0.0f, 1.0f);
+        // The limbs' colour by the wood (Terrain::Trees::Kind order): oak, pine, birch, maple, cherry, willow, mahogany, yew,
+        // magic (a green sheen, as OSRS's magic logs) and redwood.
+        static const glm::vec3 woods[] = {{0.78f, 0.58f, 0.36f}, {0.85f, 0.62f, 0.42f}, {0.95f, 0.85f, 0.68f}, {0.95f, 0.74f, 0.5f},  {0.86f, 0.46f, 0.36f},
+                                          {0.9f, 0.82f, 0.56f},  {0.58f, 0.3f, 0.22f},  {0.78f, 0.5f, 0.26f},  {0.48f, 0.82f, 0.68f}, {0.92f, 0.38f, 0.28f}};
+        const glm::vec3 limb = woods[std::clamp(wood, 0, static_cast<int>(std::size(woods)) - 1)];
         // A leather-wrapped grip, and above and below it a limb bending back toward the archer, the more the further drawn.
         addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.032f, 0.075f, 0.03f}, SleeveUV, nullptr, 0.1f, glm::vec3(0.75f, 0.5f, 0.32f));
         const float half = 0.26f * (1.0f - 0.07f * draw);
@@ -843,12 +848,12 @@ namespace Tomulo {
                 const float f = static_cast<float>(i) / Segments;
                 const glm::vec3 point(-bend * f * f, side * (0.03f + (half - 0.03f) * f), 0.0f);
                 const float thick = 0.026f - 0.012f * f;
-                addRod(vertices, indices, last, point, glm::vec2(thick, 0.02f), WoodUV, glm::vec3(0.85f, 0.62f, 0.42f));
+                addRod(vertices, indices, last, point, glm::vec2(thick, 0.02f), WoodUV, limb);
                 last = point;
             }
             tips[side < 0 ? 0 : 1] = last;
             // A dark tip where the string is tied.
-            addBox(vertices, indices, last, glm::vec3(0.018f), WoodUV, nullptr, 0.1f, glm::vec3(0.45f, 0.3f, 0.2f));
+            addBox(vertices, indices, last, glm::vec3(0.018f), WoodUV, nullptr, 0.1f, limb * 0.53f);
         }
         // The string, straight between the tips, or pulled back to the nock.
         const glm::vec3 nock(-bend - 0.2f * draw, 0.0f, 0.0f);

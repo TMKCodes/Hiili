@@ -250,6 +250,16 @@ namespace Tomulo {
                 {"rune_boots", "Rune boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Rune, Tomulo::Combat::Boots), 1}},
                 // A bow: a bent stave of wood strung with a strip of leather. Arrows: a stone tip on a shaft, a feather at the
                 // end; four at once.
+                // A bow of one of the better woods (all three of it; before the plain bow, which takes any wood: pine, birch
+                // or mixed).
+                {"oak_bow", "Oak bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(1))}, {'L', Leather}}, {Tomulo::Combat::bowItem(1), 1}},
+                {"willow_bow", "Willow bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(2))}, {'L', Leather}}, {Tomulo::Combat::bowItem(2), 1}},
+                {"cherry_bow", "Cherry bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(3))}, {'L', Leather}}, {Tomulo::Combat::bowItem(3), 1}},
+                {"maple_bow", "Maple bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(4))}, {'L', Leather}}, {Tomulo::Combat::bowItem(4), 1}},
+                {"mahogany_bow", "Mahogany bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(5))}, {'L', Leather}}, {Tomulo::Combat::bowItem(5), 1}},
+                {"yew_bow", "Yew bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(6))}, {'L', Leather}}, {Tomulo::Combat::bowItem(6), 1}},
+                {"magic_bow", "Magic bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(7))}, {'L', Leather}}, {Tomulo::Combat::bowItem(7), 1}},
+                {"redwood_bow", "Redwood bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(8))}, {'L', Leather}}, {Tomulo::Combat::bowItem(8), 1}},
                 {"bow", "Bow", {" WL", "W L", " WL"}, {{'W', AnyWood}, {'L', Leather}}, {Tomulo::Combat::bowItem(), 1}},
                 // Shields: planks round an iron boss, or iron plates on a wooden grip.
                 {"wooden_shield", "Wooden shield", {"WWW", "WIW", "WWW"}, {{'W', AnyWood}, {'I', IronIngot}}, {Tomulo::Combat::shieldItem(0), 1}},
@@ -326,14 +336,19 @@ namespace Tomulo {
                 static const Piece pieces[] = {{"sword", 4}, {"helmet", 7}, {"leggings", 16}, {"chestplate", 18}, {"boots", 10},
                                                {"axe", 1},   {"pickaxe", 5}, {"chisel", 2},     {"shield", 12},     {"bucket", 1}};
                 // Fletching, as in OSRS where it has them: four arrows the shafts, the headless arrows and the tips of four
-                // bronze arrows (level 1), the bow a shortbow cut and strung (5), the wooden shield an oak shield (27). The
-                // fishing rod and the wooden tools, which OSRS does not fletch, from level 1 at 2 xp a piece of wood.
+                // bronze arrows (level 1), a bow a shortbow of its logs cut and strung (plain 5, oak 20, willow 35, maple 50,
+                // yew 65, magic 80; cherry, mahogany and redwood, which OSRS makes no bow of, between them and above), the
+                // wooden shield an oak shield (27). The fishing rod and the wooden tools, which OSRS does not fletch, from
+                // level 1 at 2 xp a piece of wood.
                 struct Fletch {
                     const char* id;
                     int level;
                     float xp;
                 };
-                static const Fletch fletches[] = {{"arrows", 1, 10.5f}, {"bow", 5, 10.0f},    {"wooden_shield", 27, 50.0f},
+                static const Fletch fletches[] = {{"arrows", 1, 10.5f}, {"bow", 5, 10.0f},    {"oak_bow", 20, 33.0f},
+                                                  {"willow_bow", 35, 66.5f}, {"cherry_bow", 40, 75.0f}, {"maple_bow", 50, 100.0f},
+                                                  {"mahogany_bow", 55, 110.0f}, {"yew_bow", 65, 135.0f}, {"magic_bow", 80, 166.5f},
+                                                  {"redwood_bow", 90, 200.0f}, {"wooden_shield", 27, 50.0f},
                                                   {"fishing_rod", 1, 6.0f}, {"pickaxe", 1, 10.0f}, {"axe", 1, 8.0f},
                                                   {"chisel", 1, 4.0f}};
                 std::vector<Training> result;

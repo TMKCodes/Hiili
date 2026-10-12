@@ -704,6 +704,10 @@ namespace Tomulo {
             // Swords (Game/combat.hpp): the metal of the one selected on the hotbar (-1: none), F1 to F4 (useSkills), and what
             // the server says was used (applySkill): glfwGetTime seconds when each skill is ready again, and the guard.
             int heldSwordMetal() const;
+            // The bow on the hotbar slot in use (its item kind; 0 for none), and the name of its model drawn this far (in
+            // BowDrawSteps).
+            Tomulo::Terrain::ItemKind heldBow() const;
+            std::string heldBowModel(int step) const;
             // The cooked food selected on the hotbar (its item kind), 0 for none. Holding the right button eats (eatHeld sends one).
             Tomulo::Terrain::ItemKind heldFood() const;
             void eatHeld();

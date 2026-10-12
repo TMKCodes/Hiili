@@ -245,8 +245,8 @@ namespace Tomulo {
             material = ItemsMaterial;
             return;
         }
-        if (kind == Tomulo::Combat::bowItem() || kind == Tomulo::Combat::arrowItem()) {
-            model = kind == Tomulo::Combat::bowItem() ? std::string(BowModelPrefix) + "0" : std::string(ArrowIconModel);
+        if (const int bow = Tomulo::Combat::bowTier(kind); bow >= 0 || kind == Tomulo::Combat::arrowItem()) {
+            model = bow >= 0 ? std::string(BowModelPrefix) + "0" + (bow > 0 ? "_" + std::to_string(bow) : std::string()) : std::string(ArrowIconModel);
             material = ItemsMaterial;
             return;
         }
@@ -703,7 +703,11 @@ namespace Tomulo {
         static const std::string ArmourPrefix = "primitive:armour_";
         static const std::string ArmourIconPrefix = "primitive:armouricon_";
         if (name.rfind(BowModelPrefix, 0) == 0) {
-            Tomulo::Primitives::bow(static_cast<float>(std::atoi(name.c_str() + std::strlen(BowModelPrefix))) / BowDrawSteps, vertices, indices);
+            // "<step>", and "_<tier>" after it for a bow of one of the better woods.
+            const char* step = name.c_str() + std::strlen(BowModelPrefix);
+            const char* tier = std::strchr(step, '_');
+            Tomulo::Primitives::bow(static_cast<float>(std::atoi(step)) / BowDrawSteps, Tomulo::Combat::bowWood(tier != nullptr ? std::atoi(tier + 1) : 0), vertices,
+                                    indices);
             return assets->createModel(name, vertices, indices);
         }
         if (name.rfind("primitive:shield_", 0) == 0 || name.rfind("primitive:shieldicon_", 0) == 0) {
@@ -1122,7 +1126,10 @@ namespace Tomulo {
                                 const int cutGem = Tomulo::Gems::cutGemOf(kind);
                                 const bool cut = cutGem >= 0 && event.inventory.loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(cutGem))]
                                                                     < inventory.loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(cutGem))];
-                                const bool made = kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot;
+                                // (Crafted: what comes before the gems, the bars, swords and armour after them, and the bows.)
+                                const bool made = (kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot)
+                                                  || (kind >= Tomulo::Terrain::FirstBarLoot && kind < Tomulo::Terrain::FirstUncutGemLoot)
+                                                  || kind >= Tomulo::Terrain::FirstWoodBowLoot;
                                 if (made && !craftAwaiting) {
                                     continue;
                                 }
@@ -3996,6 +4003,15 @@ namespace Tomulo {
         const size_t at = hotbar.getSelectedIndex();
         return at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 ? Tomulo::Combat::swordMetal(barCells[at].material) : -1;
     }
+    Tomulo::Terrain::ItemKind Application::heldBow() const {
+        const size_t at = hotbar.getSelectedIndex();
+        return at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Combat::bowTier(barCells[at].material) >= 0 ? barCells[at].material
+                                                                                                                                              : 0;
+    }
+    std::string Application::heldBowModel(int step) const {
+        const int tier = std::max(0, Tomulo::Combat::bowTier(heldBow()));
+        return BowModelPrefix + std::to_string(step) + (tier > 0 ? "_" + std::to_string(tier) : std::string());
+    }
 
     Tomulo::Terrain::ItemKind Application::heldFood() const {
         const size_t at = hotbar.getSelectedIndex();
@@ -4329,6 +4345,14 @@ namespace Tomulo {
                 }
                 return;
             }
+            if (const int level = Tomulo::Combat::bowLevel(std::max(0, Tomulo::Combat::bowTier(heldBow())));
+                skills.level(Tomulo::Skills::Ranged) < level) {
+                if (leftPressed) {
+                    showMessage("You need Ranged level " + std::to_string(level) + " to shoot " + Tomulo::Crafting::kindName(heldBow()));
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                }
+                return;
+            }
             // The string creaks back. The view turns to where the cursor pointed: from now the mouse turns it, and the arrow
             // goes to the middle of the screen (the crosshair).
             if (!cameraController->isLooking() && aiming) {
@@ -4356,7 +4380,7 @@ namespace Tomulo {
         if (draw < Tomulo::Combat::MinDraw || !aiming || !bowAim(origin, direction, eye, aim)) {
             return;
         }
-        net->sendShoot(draw, aim);
+        net->sendShoot(draw, aim, heldBow());
         attackReadyTime = now + Tomulo::Combat::ShotSeconds;
         // Shown flying at once; the server's message for it takes it over.
         ShownArrow shown;
@@ -4499,7 +4523,7 @@ namespace Tomulo {
                 id = "fishing_rod";
             } else if (barCells[at].type == 4 && Tomulo::Combat::swordMetal(barCells[at].material) >= 0) {
                 id = "sword";
-            } else if (barCells[at].type == 4 && barCells[at].material == Tomulo::Combat::bowItem()) {
+            } else if (barCells[at].type == 4 && Tomulo::Combat::bowTier(barCells[at].material) >= 0) {
                 id = "bow";
             }
             if (id != nullptr) {
@@ -8414,7 +8438,7 @@ namespace Tomulo {
         } else if (bow) {
             // Upright in the fist, tipped a little toward the middle of the view, the string toward the eye; drawn, the string
             // and the arrow come back toward the eye, the arrow pointing at the crosshair.
-            model = BowModelPrefix + std::to_string(static_cast<int>(std::lround(drawn * BowDrawSteps)));
+            model = heldBowModel(static_cast<int>(std::lround(drawn * BowDrawSteps)));
             material = ItemsMaterial;
             const float scale = 2.0f * armScale * 0.8f;
             size = glm::vec3(scale);
@@ -9538,7 +9562,7 @@ namespace Tomulo {
             const bool rod = item.kind == Tomulo::Items::Kind::FishingRod;
             const bool bow = item.kind == Tomulo::Items::Kind::Bow;
             std::string model = bucket ? heldBucketModel(carried())
-                              : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? FishingRodModel : bow ? BowModelPrefix + std::to_string(bowStep)
+                              : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? FishingRodModel : bow ? heldBowModel(bowStep)
                               : item.kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel
                               : item.kind == Tomulo::Items::Kind::Pickaxe ? pickaxeModel(Tomulo::Terrain::bestPickaxeTier(carried()))

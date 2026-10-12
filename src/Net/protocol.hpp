@@ -99,7 +99,8 @@ namespace Tomulo {
     //   Equip          client -> server  reliable    piece u8 (Combat::Piece, or Combat::ShieldSlot), kind u16: put on that armour or
     //                                                shield from the bag, or take the piece's off (kind 0);
     //                                                the Inventory message says how it went (it carries what is worn)
-    //   ShootRequest   client -> server  reliable    draw f32 (0 to 1), direction vec3: looses an arrow from the bow held (Combat's archery)
+    //   ShootRequest   client -> server  reliable    draw f32 (0 to 1), direction vec3, bow u16 (its item kind): looses an arrow from the
+    //                                                bow held (Combat's archery)
     //   Arrow          server -> client  reliable    id u32, shooter u32, state u8 (ArrowMessage::Flying ...), position vec3 (the tip),
     //                                                velocity vec3: an arrow shot (the client flies it the same), stuck, struck or gone
     //   NoticeRequest  client -> server  reliable    action u8 (open, close, post, fill, cancel, collect), board u32, notice u32, want kind u16,
@@ -149,7 +150,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 89;
+        constexpr uint16_t ProtocolVersion = 90;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -536,6 +537,8 @@ namespace Tomulo {
         struct ShootRequestMessage {
             float draw = 0.0f;
             glm::vec3 direction{1.0f, 0.0f, 0.0f};
+            // The bow held (Combat::bowItem of its tier).
+            Tomulo::Terrain::ItemKind bow = 0;
         };
         // An arrow: shot (flying from position with velocity), stuck at position (velocity: how it flew in), struck someone
         // there, or gone (picked up, or its time ran out).

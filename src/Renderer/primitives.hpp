@@ -81,9 +81,10 @@ namespace Tomulo {
             static void sword(int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Archery (Game/combat.hpp), on the item atlas. A bow drawn this far (0 to 1), about 0.52 tall: the grip at the
             // origin, the limbs up and down along Y, bent back toward -X (the archer), the string behind them pulled back
-            // along -X as it is drawn, with an arrow on it (drawn above 0) pointing along +X. An arrow in meters, the tip at
-            // the origin and the shaft back along -X (Combat::ArrowLength); its picture, about 0.45 across on a slant.
-            static void bow(float draw, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // along -X as it is drawn, with an arrow on it (drawn above 0) pointing along +X; the limbs in the colour of its
+            // wood (Terrain::Trees::Kind). An arrow in meters, the tip at the origin and the shaft back along -X
+            // (Combat::ArrowLength); its picture, about 0.45 across on a slant.
+            static void bow(float draw, int wood, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void arrow(bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A shield (Game/combat.hpp; kind 0 wooden, 1 iron) on the item atlas, in meters: about 0.62 tall and 0.5 wide in
             // the YZ plane, its face toward +X, the grip behind at the origin. Its picture: smaller, the face toward +Z.

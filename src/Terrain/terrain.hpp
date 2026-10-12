@@ -234,7 +234,7 @@ namespace Tomulo {
         // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
         // fish (47 to 51). Then what the animals of the hotspots drop (Game/chickens.hpp): wool (52, a sheep's), a bone (53,
         // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
-        constexpr int LootKinds = 113;
+        constexpr int LootKinds = 121;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -272,6 +272,9 @@ namespace Tomulo {
         // The same gems uncut, as mining turns them up (103 to 112, item kinds after the new armour's): the chisel cuts them
         // into the gems above (Game/gems.hpp).
         constexpr int FirstUncutGemLoot = 103;
+        // Bows of the better woods (113 to 120; Game/combat.hpp's bowItem): oak, willow, cherry, maple, mahogany, yew, magic
+        // and redwood. The plain bow (BowLoot) is of pine or birch.
+        constexpr int FirstWoodBowLoot = 113;
         constexpr int ArmourPieces = 4;
         constexpr int FirstLaterLoot = 12;
         constexpr ItemKind LaterLootBase = 150;

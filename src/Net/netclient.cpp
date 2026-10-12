@@ -732,10 +732,11 @@ namespace Tomulo {
     void NetClient::sendSkill(const Net::SkillRequestMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendShoot(float draw, const glm::vec3& direction) {
+    void NetClient::sendShoot(float draw, const glm::vec3& direction, Tomulo::Terrain::ItemKind bow) {
         Net::ShootRequestMessage message;
         message.draw = draw;
         message.direction = direction;
+        message.bow = bow;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNotice(const Net::NoticeRequestMessage& message) {

@@ -9,6 +9,7 @@
 #include "Game/skills.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
+#include "Terrain/trees.hpp"
 
 namespace Tomulo {
     // Arms made of the metals mined and smelted at a crafting table: swords and armour of copper, iron or gold (metal 0, 1, 2).
@@ -150,7 +151,38 @@ namespace Tomulo {
         // the longer it was drawn. The server flies every arrow (stepArrow, the clients the same to draw it): one that meets
         // a player or an animal strikes it and is gone; one that meets the ground, a tree or a placed piece sticks there
         // until someone walks over it (back in the bag) or ArrowStuckSeconds pass. ----
-        inline Tomulo::Terrain::ItemKind bowItem() { return Tomulo::Terrain::lootItem(Tomulo::Terrain::BowLoot); }
+        // Bows by their wood, as OSRS's by their logs: the plain bow (tier 0, of pine or birch, the plain trees, or of
+        // mixed woods), then one of every other wood in the order of the Woodcutting levels of its trees: oak, willow,
+        // cherry, maple, mahogany, yew, magic and redwood (tiers 1 to 8). A better bow shoots harder (bowDamage), takes a
+        // Ranged level to shoot (bowLevel) and a Fletching level to make (Crafting::training).
+        constexpr int BowTiers = 9;
+        inline Tomulo::Terrain::ItemKind bowItem(int tier = 0) {
+            return Tomulo::Terrain::lootItem(tier <= 0 ? Tomulo::Terrain::BowLoot : Tomulo::Terrain::FirstWoodBowLoot + tier - 1);
+        }
+        // The tier of a bow item kind, -1 if it is none.
+        inline int bowTier(Tomulo::Terrain::ItemKind kind) {
+            for (int tier = 0; tier < BowTiers; tier++) {
+                if (kind == bowItem(tier)) {
+                    return tier;
+                }
+            }
+            return -1;
+        }
+        // The wood of a tier (Terrain::Trees::Kind; the plain bow's: pine).
+        inline int bowWood(int tier) {
+            using namespace Tomulo::Terrain::Trees;
+            static const int woods[BowTiers] = {Pine, Oak, Willow, Cherry, Maple, Mahogany, Yew, Magic, Redwood};
+            return woods[std::clamp(tier, 0, BowTiers - 1)];
+        }
+        // How much harder its arrows strike than the plain bow's: 1 up to 1.8 (redwood), as the swords go from copper to
+        // rune.
+        inline float bowDamage(int tier) { return 1.0f + 0.1f * static_cast<float>(std::clamp(tier, 0, BowTiers - 1)); }
+        // The Ranged level it takes to shoot: OSRS's shortbows where it has them (plain 1, oak 5, willow 20, maple 30, yew
+        // 40, magic 50), the woods it has none of between them, and redwood above magic.
+        inline int bowLevel(int tier) {
+            static const int levels[BowTiers] = {1, 5, 20, 25, 30, 35, 40, 50, 60};
+            return levels[std::clamp(tier, 0, BowTiers - 1)];
+        }
         inline Tomulo::Terrain::ItemKind arrowItem() { return Tomulo::Terrain::lootItem(Tomulo::Terrain::ArrowLoot); }
         constexpr double BowDrawSeconds = 0.9;
         // Drawn less than this (a share of a full draw), letting go shoots nothing.
@@ -159,7 +191,8 @@ namespace Tomulo {
         constexpr double ShotSeconds = 0.25;
         // Meters per second an arrow leaves the bow with, by how far it was drawn (0 to 1): 14 to 44.
         inline float arrowSpeed(float draw) { return 14.0f + 30.0f * std::clamp(draw, 0.0f, 1.0f); }
-        // How much of the health it takes (before armour): 0.1 to 0.38 (a full draw strikes about like a gold sword).
+        // How much of the health it takes (before armour) from the plain bow: 0.1 to 0.38 (a full draw strikes about like a
+        // gold sword); times bowDamage and Skills::damageFactor of the Ranged level, as a blade's by Strength.
         inline float arrowDamage(float draw) { return 0.1f + 0.28f * std::clamp(draw, 0.0f, 1.0f); }
         // How hard a hit throws (m/s).
         inline float arrowThrow(float draw) { return 2.0f + 5.0f * std::clamp(draw, 0.0f, 1.0f); }

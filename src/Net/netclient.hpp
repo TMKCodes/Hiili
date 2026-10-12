@@ -168,7 +168,7 @@ namespace Tomulo {
             // Uses a sword skill (Net::SkillRequestMessage); answered with a Skill event when it was used.
             void sendSkill(const Net::SkillRequestMessage& message);
             // Looses an arrow (Net::ShootRequestMessage); every client near gets an Arrow event when it flies.
-            void sendShoot(float draw, const glm::vec3& direction);
+            void sendShoot(float draw, const glm::vec3& direction, Tomulo::Terrain::ItemKind bow);
             // Puts armour on or takes it off (Net::EquipMessage); the Inventory event shows what is worn.
             void sendEquip(const Net::EquipMessage& message);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.

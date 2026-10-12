@@ -1129,6 +1129,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::ShootRequest);
             w.f32(message.draw);
             w.vec3(message.direction);
+            w.u16(message.bow);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, ShootRequestMessage& message) {
@@ -1136,6 +1137,7 @@ namespace Tomulo {
             if (!expect(r, MessageType::ShootRequest)) return false;
             message.draw = r.f32();
             message.direction = r.vec3();
+            message.bow = r.u16();
             return finish(r) && std::isfinite(message.draw) && std::isfinite(message.direction.x) && std::isfinite(message.direction.y)
                    && std::isfinite(message.direction.z) && glm::length(message.direction) > 0.5f;
         }

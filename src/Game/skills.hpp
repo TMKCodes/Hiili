@@ -27,13 +27,13 @@ namespace Tomulo {
             Construction = 5,
             // Rowing a boat.
             Sailing = 6,
-            // Landing a shot arrow.
+            // Landing a shot arrow: more of every arrow lands (hitShare) and it strikes harder (damageFactor).
             Ranged = 7,
             // Making something at a crafting table that is not Smithing or Fletching, and cutting gems with the chisel.
             Crafting = 8,
             // Carving or adding cells with the chisel at a sculpting table.
             Sculpting = 9,
-            // Melee hits in the aggressive combat style: makes every melee blow harder (strengthFactor).
+            // Melee hits in the aggressive combat style: makes every melee blow harder (damageFactor).
             Strength = 10,
             // Melee hits in the defensive combat style: less of every hit taken lands (hitShare).
             Defence = 11,
@@ -83,7 +83,9 @@ namespace Tomulo {
         // copper sword, 50k at 50 with steel and 100k at 99 with rune; with the walking between animals far less (a cow
         // is 12 xp). Animals far below one's level die in a blow or two, so the high rates take the big ones.
         constexpr float MeleeXpPerDamage = 10.0f;
-        // Ranged: landing a shot arrow, by the health it took (same scale as MeleeXpPerDamage).
+        // Ranged: landing a shot arrow, by the health it took (same scale as MeleeXpPerDamage). Shooting without a pause at a
+        // target of one's own level, full draws one after another (short ones as fast as allowed): about 15k (26k) xp an
+        // hour at level 1 with the plain bow, 45k (75k) at 50 with a magic bow and 67k (113k) at 99 with a redwood one.
         constexpr float RangedXpPerDamage = 10.0f;
         // Mining: digging up ore or rock with the pickaxe, per fine unit gained, priced so a whole voxel's worth
         // (Terrain::FullFill * Terrain::ItemsPerFill units) gives a flat amount tuned so that an hour of mining earns
@@ -135,8 +137,9 @@ namespace Tomulo {
             const float chance = a > d ? 1.0f - (d + 2.0f) / (2.0f * (a + 1.0f)) : a / (2.0f * (d + 1.0f));
             return 2.0f * chance;
         }
-        // How hard a melee blow is (times the weapon's damage): in step with effective Strength like OSRS's max hit, but from
-        // 1 (level 1) to 2.5 (level 99, aggressive) instead of its ninefold, the weapon setting more of the blow here.
-        inline float strengthFactor(int effectiveStrength) { return static_cast<float>(effectiveStrength + 58) / 67.0f; }
+        // How hard a blow is (times the weapon's damage), by effective Strength for a melee blow and effective Ranged for an
+        // arrow: in step with the level like OSRS's max hit, but from 1 (level 1) to 2.5 (level 99 with the style's bonus)
+        // instead of its ninefold, the weapon setting more of the blow here.
+        inline float damageFactor(int effectiveLevel) { return static_cast<float>(effectiveLevel + 58) / 67.0f; }
     }
 }

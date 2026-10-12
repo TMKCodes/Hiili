@@ -42,7 +42,7 @@ namespace Tomulo {
             FishingRod,
             // A sword (a stack of a Combat sword loot on the hotbar): strikes harder than a tool; F1 to F4 use its skills.
             Sword,
-            // A bow (a stack of Terrain::BowLoot on the hotbar): holding the left button draws it, letting go shoots an
+            // A bow of any wood (a stack of a Combat::bowItem on the hotbar): holding the left button draws it, letting go shoots an
             // arrow from the bag (Game/combat.hpp's archery).
             Bow,
             // Later: scripted tools.
