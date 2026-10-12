@@ -684,6 +684,30 @@ namespace Tomulo {
                 default: return ChickenHealth;
             }
         }
+        // An animal's level, as an OSRS monster's attack and defence levels (Skills::hitShare): its blows land as tuned on a
+        // player of its own Defence, harder on one below and less on one above, and a player's Attack below it lands less
+        // of every blow on it. The farm animals and the birds are level 1, the boss 100.
+        inline int combatLevel(uint8_t species) {
+            switch (species) {
+                case Species::Cow: return 2;
+                case Species::Pig: return 2;
+                case Species::Horse: return 5;
+                case Species::Dolphin: return 8;
+                case Species::Eagle: return 10;
+                case Species::Wolf: return 12;
+                case Species::Octopus: return 15;
+                case Species::Unicorn: return 18;
+                case Species::Crocodile: return 20;
+                case Species::Shark: return 25;
+                case Species::Whale: return 30;
+                case Species::Chimera: return 40;
+                case Species::Griffin: return 50;
+                case Species::Scylla: return 55;
+                case Species::Manticore: return 65;
+                case Species::Krikkenkakkelkookel: return 100;
+                default: return 1;
+            }
+        }
         namespace ChickenState {
             constexpr uint8_t Walking = 0;
             // A chicken, a sheep, a pig or a horse running away, or a cow, a wolf or a crocodile charging.

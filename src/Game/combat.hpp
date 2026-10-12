@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 
+#include "Game/skills.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -114,7 +115,8 @@ namespace Tomulo {
 
         // ---- Melee combat styles, as in Old School RuneScape: what a landed melee hit trains. The player picks one (H) and the
         // damage of the hit is paid out as experience of that style's skill (the same amount in all, only the skill differs):
-        // accurate trains Attack, aggressive Strength, defensive Defence, controlled shares it between the three. ----
+        // accurate trains Attack, aggressive Strength, defensive Defence, controlled shares it between the three. The style
+        // also lifts the effective level of its skill by 3 (controlled: each by 1; Skills::effectiveLevel). ----
         enum Style : uint8_t { Accurate = 0, Aggressive = 1, Defensive = 2, Controlled = 3 };
         constexpr int StyleCount = 4;
         inline const char* styleName(int style) {
@@ -124,6 +126,14 @@ namespace Tomulo {
                 case Defensive: return "defensive";
                 default: return "controlled";
             }
+        }
+        inline int styleBonus(int style, Tomulo::Skills::Skill skill) {
+            if (style == Controlled) {
+                return 1;
+            }
+            const bool favoured = (style == Accurate && skill == Tomulo::Skills::Attack) || (style == Aggressive && skill == Tomulo::Skills::Strength)
+                                  || (style == Defensive && skill == Tomulo::Skills::Defence);
+            return favoured ? 3 : 0;
         }
         // The skill(s) a style trains, for the panel.
         inline const char* styleTrains(int style) {

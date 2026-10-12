@@ -891,10 +891,11 @@ namespace Tomulo {
                 if (body == nullptr) {
                     break;
                 }
-                const float damage = std::clamp(hit.damage, 0.0f, 2.0f);
+                // (A heavy blow of rune at level 99 Strength is about 3.1.)
+                const float damage = std::clamp(hit.damage, 0.0f, 4.0f);
                 const float throwSpeed = std::clamp(hit.throwSpeed, -Tomulo::World::MaxPush, Tomulo::World::MaxPush);
                 if ((hit.flags & Cluster::HitMessage::Animal) != 0) {
-                    takeRam(victim->second, *body, damage, hit.from, throwSpeed, std::clamp(hit.lift, 0.0f, 20.0f), hit.by.empty() ? std::string("an animal") : hit.by);
+                    takeRam(victim->second, *body, damage, hit.from, throwSpeed, std::clamp(hit.lift, 0.0f, 20.0f), hit.by.empty() ? std::string("an animal") : hit.by, hit.attack);
                     break;
                 }
                 // The striker as this server shows it (or, gone meanwhile, a stand-in with its name).
@@ -909,7 +910,7 @@ namespace Tomulo {
                     stand.originId = hit.striker;
                     striker = &stand;
                 }
-                strikePlayer(*striker, hit.from, victim->second, *body, damage, throwSpeed, (hit.flags & Cluster::HitMessage::Arrow) != 0);
+                strikePlayer(*striker, hit.from, victim->second, *body, damage, throwSpeed, hit.attack, (hit.flags & Cluster::HitMessage::Arrow) != 0);
                 break;
             }
             case Cluster::Type::Shove: {
@@ -1081,7 +1082,7 @@ namespace Tomulo {
                 Cluster::AnimalHitMessage hit;
                 Tomulo::Chickens::Chicken* animal = Cluster::decode(data, size, hit) ? flock.find(hit.animal) : nullptr;
                 if (animal != nullptr && !animal->dead) {
-                    if (flock.hit(*animal, std::clamp(hit.damage, 0.0f, 5.0f), {localPlayer(link.node, hit.attacker), hit.from}, hit.arrow != 0)) {
+                    if (flock.hit(*animal, std::clamp(hit.damage, 0.0f, 8.0f), {localPlayer(link.node, hit.attacker), hit.from}, hit.arrow != 0)) {
                         std::cout << "[cluster] a player of server " << link.node << " killed a " << Tomulo::Chickens::speciesName(animal->species) << std::endl;
                     }
                 }
@@ -1130,7 +1131,7 @@ namespace Tomulo {
 
     // ---- What players of different servers do to each other. ----
     void Server::sendHit(const Player& victim, const Player* striker, const std::string& by, const glm::vec3& from, float damage, float throwSpeed, float lift,
-                         uint8_t flags) {
+                         uint8_t flags, int attack) {
         Cluster::HitMessage hit;
         hit.victim = victim.originId;
         hit.striker = striker != nullptr && !striker->remote() ? striker->id : 0;
@@ -1140,6 +1141,7 @@ namespace Tomulo {
         hit.throwSpeed = throwSpeed;
         hit.lift = lift;
         hit.flags = flags;
+        hit.attack = static_cast<uint8_t>(std::clamp(attack, 0, 255));
         clusterSend(victim.node, Cluster::encode(hit));
     }
 
@@ -1162,11 +1164,13 @@ namespace Tomulo {
         return nullptr;
     }
 
-    void Server::hitRemoteAnimal(Player& player, uint32_t animal, const glm::vec3& from, float damage, bool arrow) {
+    float Server::hitRemoteAnimal(Player& player, uint32_t animal, const glm::vec3& from, float damage, int attack, bool arrow) {
         int node = -1;
-        if (remoteAnimal(animal, &node) == nullptr) {
-            return;
+        const Net::ChickenEntry* entry = remoteAnimal(animal, &node);
+        if (entry == nullptr) {
+            return 0.0f;
         }
+        damage *= Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(entry->species), 1));
         Cluster::AnimalHitMessage hit;
         hit.animal = animal;
         hit.attacker = player.id;
@@ -1174,6 +1178,7 @@ namespace Tomulo {
         hit.damage = damage;
         hit.arrow = arrow ? 1 : 0;
         clusterSend(node, Cluster::encode(hit));
+        return std::min(damage, Net::maxHealth(entry->species) * static_cast<float>(entry->health) / 255.0f);
     }
 
     void Server::sendAccount(const std::string& name) {

@@ -1434,12 +1434,13 @@ namespace {
                 }
                 const bool boss = animal->species == Net::Species::Krikkenkakkelkookel;
                 const std::string by = boss ? Tomulo::Chickens::speciesName(animal->species) : std::string("a ") + Tomulo::Chickens::speciesName(animal->species);
+                const int attack = Skills::effectiveLevel(Net::combatLevel(animal->species), 1);
                 if (victim->second.remote()) {
                     // A player of another server: that server takes the blow.
-                    sendHit(victim->second, nullptr, by, ram.from, ram.damage, ram.throwSpeed, ram.lift, Cluster::HitMessage::Animal);
+                    sendHit(victim->second, nullptr, by, ram.from, ram.damage, ram.throwSpeed, ram.lift, Cluster::HitMessage::Animal, attack);
                     continue;
                 }
-                takeRam(victim->second, *body, ram.damage, ram.from, ram.throwSpeed, ram.lift, by);
+                takeRam(victim->second, *body, ram.damage, ram.from, ram.throwSpeed, ram.lift, by, attack);
             }
             // The boss's news, to everyone near it.
             for (const Tomulo::Chickens::Shout& shout : flock.takeShouts()) {
@@ -1475,12 +1476,14 @@ namespace {
         }
     }
 
-    void Server::takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::vec3& from, float throwSpeed, float lift, const std::string& by) {
-        // A raised shield, armour and a guard take their share of it too.
+    void Server::takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::vec3& from, float throwSpeed, float lift, const std::string& by, int attack) {
+        // As much of it lands as the animal's level against the victim's Defence lets; a raised shield, armour and a guard
+        // take their share of that too.
         const double rammedAt = steadySeconds();
         const float blocked = shieldTakes(victim, body, from, false);
         const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
-        victim.hitDamage += damage * (1.0f - blocked) * (1.0f - armour) * Skills::defenceFactor(victim.experience.level(Skills::Defence)) * (rammedAt < victim.guardUntil ? Combat::GuardShare : 1.0f);
+        victim.hitDamage += damage * Skills::hitShare(attack, victim.effectiveLevel(Skills::Defence)) * (1.0f - blocked) * (1.0f - armour)
+                            * (rammedAt < victim.guardUntil ? Combat::GuardShare : 1.0f);
         if (armour > 0.0f) {
             wearArmour(victim);
         }
@@ -1986,9 +1989,9 @@ namespace {
             }
             player.lastStrike = now;
             player.combatStyle = request.style;
-            const float damage = Net::weaponDamage(wieldedWeapon(player, request.weapon)) * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
-            hitRemoteAnimal(player, request.target, self->transform.position, damage, false);
-            grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+            const float took = hitRemoteAnimal(player, request.target, self->transform.position, meleeBlow(player, wieldedWeapon(player, request.weapon)),
+                                               player.effectiveLevel(Skills::Attack), false);
+            grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
             return;
         }
         // (No blade reaches a bird in the air: only an arrow does.)
@@ -2004,11 +2007,12 @@ namespace {
         player.lastStrike = now;
         const uint8_t weapon = wieldedWeapon(player, request.weapon);
         player.combatStyle = request.style;
-        const float damage = Net::weaponDamage(weapon) * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
-        if (flock.hit(*chicken, damage, {player.id, self->transform.position})) {
+        bool killed = false;
+        const float took = strikeAnimal(*chicken, meleeBlow(player, weapon), player.effectiveLevel(Skills::Attack), {player.id, self->transform.position}, false, &killed);
+        if (killed) {
             std::cout << "[server] " << player.name << " killed a " << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
         }
-        grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+        grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
     }
     void Server::handleLoot(Player& player, const Net::LootRequestMessage& request) {
         Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
@@ -2067,10 +2071,10 @@ namespace {
         }
         player.lastStrike = now;
         player.combatStyle = request.style;
-        const float damage = Net::weaponDamage(wieldedWeapon(player, request.weapon))
-                             * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
-        if (strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage)) {
-            grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+        const float damage = meleeBlow(player, wieldedWeapon(player, request.weapon));
+        float took = 0.0f;
+        if (strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage, player.effectiveLevel(Skills::Attack), false, &took)) {
+            grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
         }
     }
 
@@ -2095,13 +2099,21 @@ namespace {
         return share;
     }
 
-    bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, bool arrow) {
+    bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
+                              bool arrow, float* took) {
+        if (took != nullptr) {
+            *took = 0.0f;
+        }
         // Nobody fights in a parcel: neither the one inside nor at the one inside.
         if (parcelMap.safe(from.x, from.z) || parcelMap.safe(body.transform.position.x, body.transform.position.z)) {
             return false;
         }
         if (victim.remote()) {
-            sendHit(victim, &striker, striker.name, from, damage, throwSpeed, 0.0f, arrow ? Cluster::HitMessage::Arrow : 0);
+            // (Its Defence and armour are for that server to count.)
+            sendHit(victim, &striker, striker.name, from, damage, throwSpeed, 0.0f, arrow ? Cluster::HitMessage::Arrow : 0, attack);
+            if (took != nullptr) {
+                *took = std::min(damage, 1.0f);
+            }
             return true;
         }
         const double now = steadySeconds();
@@ -2129,8 +2141,14 @@ namespace {
         const float blocked = shieldTakes(victim, body, from, arrow);
         damage *= 1.0f - blocked;
         throwSpeed *= blocked > 0.0f ? Combat::BlockThrow : 1.0f;
+        // As much of the blow lands as the striker's attack against the victim's Defence lets.
+        damage *= Skills::hitShare(attack, victim.effectiveLevel(Skills::Defence));
         const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
-        victim.hitDamage += damage * (1.0f - armour) * Skills::defenceFactor(victim.experience.level(Skills::Defence)) * (guarding ? Combat::GuardShare : 1.0f);
+        const float taken = damage * (1.0f - armour) * (guarding ? Combat::GuardShare : 1.0f);
+        if (took != nullptr) {
+            *took = std::clamp(victim.health - victim.hitDamage, 0.0f, taken);
+        }
+        victim.hitDamage += taken;
         if (armour > 0.0f && damage > 0.0f) {
             wearArmour(victim);
         }
@@ -2379,22 +2397,27 @@ namespace {
                 auto target = players.find(victim);
                 Tomulo::GameObject* body = scene.findById(victim);
                 if (target != players.end() && body != nullptr && shooter != players.end() && !arrow.peaceful) {
-                    if (strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, true)) {
-                        grantXp(shooter->second, Skills::Ranged, arrow.damage * Skills::RangedXpPerDamage);
+                    float took = 0.0f;
+                    if (strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, shooter->second.effectiveLevel(Skills::Ranged), true,
+                                     &took)) {
+                        grantXp(shooter->second, Skills::Ranged, took * Skills::RangedXpPerDamage);
                     }
                     std::cout << "[server] " << shooter->second.name << "'s arrow hit " << target->second.name << std::endl;
                 }
             } else if (Tomulo::Chickens::Chicken* animal = flock.find(victim)) {
-                const bool killed = flock.hit(*animal, arrow.damage, {arrow.shooter, cameFrom}, true);
+                // (A shooter gone meanwhile shoots as a level 1.)
+                const int attack = shooter != players.end() ? shooter->second.effectiveLevel(Skills::Ranged) : Skills::effectiveLevel(1, 0);
+                bool killed = false;
+                const float took = strikeAnimal(*animal, arrow.damage, attack, {arrow.shooter, cameFrom}, true, &killed);
                 if (shooter != players.end()) {
-                    grantXp(shooter->second, Skills::Ranged, arrow.damage * Skills::RangedXpPerDamage);
+                    grantXp(shooter->second, Skills::Ranged, took * Skills::RangedXpPerDamage);
                     if (killed) {
                         std::cout << "[server] " << shooter->second.name << " shot an animal" << std::endl;
                     }
                 }
             } else if (shooter != players.end() && remoteAnimal(victim) != nullptr) {
-                hitRemoteAnimal(shooter->second, victim, cameFrom, arrow.damage, true);
-                grantXp(shooter->second, Skills::Ranged, arrow.damage * Skills::RangedXpPerDamage);
+                const float took = hitRemoteAnimal(shooter->second, victim, cameFrom, arrow.damage, shooter->second.effectiveLevel(Skills::Ranged), true);
+                grantXp(shooter->second, Skills::Ranged, took * Skills::RangedXpPerDamage);
             }
             sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Struck)));
             it = arrows.erase(it);
@@ -2416,8 +2439,9 @@ namespace {
         player.skillReady[skill] = now + Combat::skillCooldown(skill);
         player.lastStrike = now;
         player.combatStyle = request.style;
-        const float damage = Net::weaponDamage(weapon) * Combat::skillDamage(skill)
-                             * Skills::meleeFactor(player.experience.level(Skills::Attack), player.experience.level(Skills::Strength));
+        const float damage = meleeBlow(player, weapon) * Combat::skillDamage(skill);
+        const int attack = player.effectiveLevel(Skills::Attack);
+        float took = 0.0f;
         const float reach = Combat::skillReach(skill);
         const float yaw = glm::radians(request.yaw);
         const glm::vec3 look(std::cos(yaw), 0.0f, std::sin(yaw));
@@ -2456,9 +2480,9 @@ namespace {
                     continue;
                 }
                 if (all) {
-                    if (strikePlayer(player, from, entry.second, *body, damage, Combat::skillThrow(skill))) {
+                    if (strikePlayer(player, from, entry.second, *body, damage, Combat::skillThrow(skill), attack, false, &took)) {
                         hits++;
-                        grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+                        grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
                     }
                 } else if (distance < nearest) {
                     nearest = distance;
@@ -2475,9 +2499,8 @@ namespace {
                 }
                 Tomulo::Chickens::Chicken* found = flock.find(animal.id);
                 if (all) {
-                    flock.hit(*found, damage, {player.id, from});
                     hits++;
-                    grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+                    grantMeleeXp(player, strikeAnimal(*found, damage, attack, {player.id, from}) * Skills::MeleeXpPerDamage);
                 } else if (distance < nearest) {
                     nearest = distance;
                     nearestPlayer = nullptr;
@@ -2496,9 +2519,8 @@ namespace {
                         continue;
                     }
                     if (all) {
-                        hitRemoteAnimal(player, animal.id, from, damage, false);
                         hits++;
-                        grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+                        grantMeleeXp(player, hitRemoteAnimal(player, animal.id, from, damage, attack, false) * Skills::MeleeXpPerDamage);
                     } else if (distance < nearest) {
                         nearest = distance;
                         nearestPlayer = nullptr;
@@ -2508,18 +2530,16 @@ namespace {
                 }
             }
             if (nearestPlayer != nullptr) {
-                if (strikePlayer(player, from, *nearestPlayer, *nearestBody, damage, Combat::skillThrow(skill))) {
+                if (strikePlayer(player, from, *nearestPlayer, *nearestBody, damage, Combat::skillThrow(skill), attack, false, &took)) {
                     hits++;
-                    grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+                    grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
                 }
             } else if (nearestAnimal != nullptr) {
-                flock.hit(*nearestAnimal, damage, {player.id, from});
                 hits++;
-                grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+                grantMeleeXp(player, strikeAnimal(*nearestAnimal, damage, attack, {player.id, from}) * Skills::MeleeXpPerDamage);
             } else if (nearestRemote != 0) {
-                hitRemoteAnimal(player, nearestRemote, from, damage, false);
                 hits++;
-                grantMeleeXp(player, damage * Skills::AttackXpPerDamage);
+                grantMeleeXp(player, hitRemoteAnimal(player, nearestRemote, from, damage, attack, false) * Skills::MeleeXpPerDamage);
             }
         }
         std::cout << "[server] " << player.name << " used " << Combat::skillName(skill) << " (" << hits << " hit)" << std::endl;
@@ -2548,6 +2568,17 @@ namespace {
             message.xp = static_cast<uint32_t>(player.experience.xp[i]);
             send(player.peer, Net::encode(message), Net::ReliableChannel, true);
         }
+    }
+    float Server::meleeBlow(const Player& player, uint8_t weapon) const {
+        return Net::weaponDamage(weapon) * Skills::strengthFactor(player.effectiveLevel(Skills::Strength));
+    }
+    float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed) {
+        const float before = std::max(animal.health, 0.0f);
+        const bool died = flock.hit(animal, damage * Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(animal.species), 1)), by, arrow);
+        if (killed != nullptr) {
+            *killed = died;
+        }
+        return before - std::max(animal.health, 0.0f);
     }
     void Server::grantMeleeXp(Player& player, double amount) {
         switch (player.combatStyle) {

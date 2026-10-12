@@ -150,6 +150,9 @@ namespace Tomulo {
             float throwSpeed = 0.0f;
             float lift = 0.0f;
             uint8_t flags = 0;
+            // The striker's effective attack level (Skills::effectiveLevel: Attack, Ranged for an arrow, an animal's level),
+            // for the receiver to set against the victim's Defence (Skills::hitShare).
+            uint8_t attack = 9;
         };
         // A shove for a player of the receiver's (thrown back by a guard).
         struct ShoveMessage {

@@ -218,6 +218,11 @@ namespace Tomulo {
                 double skillReady[Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
                 // The melee combat style (Combat::Style) of the last hit asked for: what melee xp trains.
                 uint8_t combatStyle = 0;
+                // An effective combat level (Skills::effectiveLevel): Attack, Strength or Defence with the bonus of the
+                // combat style, Ranged as it is.
+                int effectiveLevel(Tomulo::Skills::Skill skill) const {
+                    return Tomulo::Skills::effectiveLevel(experience.level(skill), skill == Tomulo::Skills::Ranged ? 0 : Combat::styleBonus(combatStyle, skill));
+                }
                 // Steady clock seconds before the next "you need level" notice about a sword.
                 double levelNoticeAt = 0.0;
                 double guardUntil = 0.0;
@@ -317,6 +322,8 @@ namespace Tomulo {
             void grantXp(Player& player, Tomulo::Skills::Skill skill, double amount);
             // The xp of a landed melee hit, paid to the skill(s) of the player's combat style.
             void grantMeleeXp(Player& player, double amount);
+            // How hard a melee blow with this weapon is before it meets anyone: the weapon's damage, times Strength.
+            float meleeBlow(const Player& player, uint8_t weapon) const;
             // The weapon a request names, or the fist when the player has none of it or lacks the Attack level for the sword.
             uint8_t wieldedWeapon(Player& player, uint8_t weapon);
             // Trading: two players put items from their bags into offers and both confirm; the server then moves
@@ -366,7 +373,14 @@ namespace Tomulo {
             uint32_t nextArrowId = 1;
             Net::ArrowMessage arrowMessage(const FlyingArrow& arrow, uint8_t state) const;
             void wearArmour(Player& player);
-            bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, bool arrow = false);
+            // A blow (an arrow or not) of damage from a striker of this effective attack level (Skills::hitShare against the
+            // victim's Defence); took: the health it took off the victim (what the striker earns xp for; for a player of
+            // another server, the blow before that server's Defence and armour). False when nobody may fight there.
+            bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
+                              bool arrow = false, float* took = nullptr);
+            // A blow at one of this server's animals: the share of it that lands (Skills::hitShare of the attack against the
+            // animal's level), and the health it took (nothing past what it had left; the boss's own rules counted).
+            float strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow = false, bool* killed = nullptr);
             // The share of a hit from from that the victim's raised shield takes (an arrow: all), wearing it down; 0 when it
             // is not up or the hit came from behind.
             float shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::vec3& from, bool arrow);
@@ -570,12 +584,14 @@ namespace Tomulo {
             void applyRemoteTerrain(ClusterLink& link, const std::vector<uint8_t>& bytes);
             // A blow at a player of another server: sent to it (true: sent).
             void sendHit(const Player& victim, const Player* striker, const std::string& by, const glm::vec3& from, float damage, float throwSpeed, float lift,
-                         uint8_t flags);
-            // A ram (or another blow from an animal) at a player of this server.
-            void takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::vec3& from, float throwSpeed, float lift, const std::string& by);
+                         uint8_t flags, int attack);
+            // A ram (or another blow from an animal of this effective attack level) at a player of this server.
+            void takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::vec3& from, float throwSpeed, float lift, const std::string& by, int attack);
             // The animals of the other servers (Net::ChickenEntry, as told), and the one with this id (null if none).
             const Net::ChickenEntry* remoteAnimal(uint32_t id, int* node = nullptr) const;
-            void hitRemoteAnimal(Player& player, uint32_t animal, const glm::vec3& from, float damage, bool arrow);
+            // A blow at another server's animal, sent to it with the share that lands (as strikeAnimal); the health it takes
+            // (nothing past what the animal had left, as last told).
+            float hitRemoteAnimal(Player& player, uint32_t animal, const glm::vec3& from, float damage, int attack, bool arrow);
             void sendAccount(const std::string& name);
             // A world change from a player of a server out of touch with the first one: refused (told why now and then).
             bool refuseWorldChange(Player& player, uint32_t requestId);
