@@ -13,6 +13,7 @@
 .EXAMPLE
     .\run-multiplayer.ps1
     .\run-multiplayer.ps1 -SkipBuild
+    .\run-multiplayer.ps1 -Bind 127.0.0.1
     .\run-multiplayer.ps1 -ServerArgs '--stats' -ClientArgs '--stats'
 #>
 param(
@@ -22,6 +23,8 @@ param(
     [switch]$BuildOnly,
     # Delete build\ first and configure from scratch.
     [switch]$Clean,
+    # Address the server listens on: 0.0.0.0 accepts other machines, 127.0.0.1 keeps it local.
+    [string]$Bind = '0.0.0.0',
     [int]$Port = 7777,
     [int]$Jobs = [Environment]::ProcessorCount,
     # Extra arguments for HiiliServer.exe, e.g. '--stats','--bots','2'.
@@ -103,9 +106,9 @@ foreach ($exe in @($serverExe, $clientExe)) {
 }
 if ($SkipBuild) { Stop-RunningBuilds }
 
-Write-Host "== Starting server on 127.0.0.1:$Port" -ForegroundColor Cyan
+Write-Host "== Starting server on ${Bind}:$Port" -ForegroundColor Cyan
 $server = Start-Process -FilePath $serverExe -WorkingDirectory $buildDir -PassThru `
-    -ArgumentList (@('--bind', '127.0.0.1', '--port', "$Port") + $ServerArgs)
+    -ArgumentList (@('--bind', $Bind, '--port', "$Port") + $ServerArgs)
 
 # Give the server a moment to bind its port before the client connects.
 Start-Sleep -Milliseconds 1000
