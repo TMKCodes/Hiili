@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.29.0 (12.10.2026)
+
+Network protocol 91: clients and servers of 0.28.0 do not talk to this one (snapshots are smaller and hold only the players near you, a shot names its bow, and what a hand holds is two bytes). Worlds saved by 0.28.0 load as they are.
+
+### Combat levels
+- Attack, Strength, Defence and Ranged work as in Old School RuneScape, with effective levels (the level + 8, + 3 for the skill your combat style favours, + 1 each for controlled). Attack, or Ranged for an arrow, against the Defence of the one you hit decides how much of a blow lands: all of it at equal levels, up to nearly twice as much far above, as little as a twelfth far below. Strength makes a melee blow up to 2.5 times harder at level 99, and Ranged an arrow the same. This replaces the old +20 % Attack, +40 % Strength and -30 % Defence.
+- Animals have levels for this too, both for how much of your blow lands on them and how much of theirs lands on you: farm animals and birds 1, horse 5, dolphin 8, eagle 10, wolf 12, octopus 15, unicorn 18, crocodile 20, shark 25, whale 30, chimera 40, griffin 50, Scylla 55, manticore 65, Krikkenkakkelkookel 100. Fighting what is far above you hurts.
+- Armour lasts five times longer: copper 200 hits, gold 300, iron 400, up to rune 1200.
+
+### Bows
+- A bow of every wood: three of one wood with the leather (`_WL / W_L / _WL`) makes a bow of it. Pine, birch or mixed woods make the plain bow; oak, willow, cherry, maple, mahogany, yew, magic and redwood each make their own, its limbs the colour of the wood, and everyone sees which you hold.
+- A better bow strikes harder (oak 1.1 times the plain one, up to redwood 1.8), takes a Ranged level to shoot (oak 5, willow 20, cherry 25, maple 30, mahogany 35, yew 40, magic 50, redwood 60) and a Fletching level to make, as OSRS's shortbows: oak 20 (33 xp), willow 35 (66.5), cherry 40 (75), maple 50 (100), mahogany 55 (110), yew 65 (135), magic 80 (166.5), redwood 90 (200).
+- Loot chests now and then hold one of the better bows.
+
+### Experience at old school rates
+- Every skill checked against the hourly rates of Old School RuneScape. Doing it without a pause, roughly:
+- Attack, Strength and Defence: 10 xp for every bit of health a blow takes (a player has 1), nothing past what the target had left: about 19k xp an hour at level 1 with a copper sword, 50k at 50 with steel, 100k at 99 with rune. It was some 650k an hour at level 1.
+- Ranged: the same 10 xp per health: about 15k an hour at level 1 with the plain bow, 45k at 50 with a magic bow, 67k at 99 with a redwood one.
+- Mining: about 11k an hour at level 1 with a wood pickaxe up to 37k-39k from 55 with a gold one (was 330k-470k). Gems are rarer: about one full hit in 1000 in rock and one in 250 in ore (it was one in twelve).
+- Fishing: a fish gives 30 xp (common), 90 (uncommon), 250 (rare) or 700 (legendary), and the higher your level, the more often the rarer fish bite: about 12k an hour at level 1, 26k at 50, 42k at 99.
+- Cooking: four times the xp (a fish 80, beef 160): about 50k-65k an hour at level 1 and 90k-120k at 99.
+- Construction: a piece gives one and a half times the Woodcutting xp of the wood in it (a pine wall 9, a yew one 63, a redwood one 137). A piece you took down gives no xp when you put it up again.
+- Sailing: 3 xp a second of rowing at level 1, up to 25 at 99 (was 2 at every level).
+- Sculpting: 2 xp for every stroke of the chisel that changes something, however big the brush (it was per cell, and filling and carving the same block gave millions an hour).
+- Crafted bars, swords and armour of the newer metals, and bows, now say "Crafted" when made, not "Found".
+
+### Faster
+- Walking holds 180 frames per second: terrain is meshed on worker threads and nothing waits for the graphics card (crossing a chunk border used to drop to 20-40 fps for a second or two since the caves). Caves are worked out 2.4 times faster, the same terrain as before.
+- Snapshots are 5 to 10 times smaller and hold only the players near you (the nearest within 150 m, at most 64; far ones less often), with the animals in the same packet.
+
+### Servers
+- Server clusters: several servers play one world, and players on different servers see and meet each other (`--cluster`, `--node`, `--cluster-key`). Each server runs its own players and animals; server 0 runs the weather, water, loot chests, bosses and parcel sales and sends a joining server the world.
+- A server keeps up with hundreds of players: players move on every thread (`--threads`), the network thread reads until the socket is empty, terrain reads are cached, placed objects are kept in a grid and have no limit by default (`--max-objects 0`), and up to 4095 players can join (`--max-clients`). `--stats` shows how busy the tick is.
+- `hiili_loadtest` connects many headless players to a server and reports their round trips and snapshot rates; `hiili_clustertest` checks a cluster end to end.
+- `run-multiplayer.ps1`: the server listens on all addresses by default, so other machines can join; `-Bind` picks one.
+
 ## 0.28.0 (11.10.2026)
 
 Network protocol 87: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, birds fly, and a character's look carries its body).
