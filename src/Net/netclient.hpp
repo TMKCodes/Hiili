@@ -53,7 +53,7 @@ namespace Tomulo {
                 // The shield it wears and whether it is up (Combat::packShield).
                 uint8_t shield = 0;
                 // What its hand shows (Net::HeldMessage's kind); a change comes as a Held event too.
-                uint8_t held = 0;
+                uint16_t held = 0;
             };
 
             // World edits from the server, in the order they happened.
@@ -201,7 +201,7 @@ namespace Tomulo {
             // The chickens near us, as of the newest snapshot (replaced as a whole each time).
             const std::vector<Net::ChickenEntry>& getChickens() const;
             // Tells the server what our hand holds (Items::Kind), which goes in the snapshots of the players near.
-            void sendHeld(uint8_t kind);
+            void sendHeld(uint16_t kind);
             // Tells the server (and so everyone) that we swing our tool.
             void sendSwing();
             // Says something; only the players close to ours hear it (a Chat event, ours too).

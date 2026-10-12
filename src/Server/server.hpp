@@ -165,8 +165,8 @@ namespace Tomulo {
                 bool hitByAnimal = false;
                 // Players this one has killed since it last died: the name turns red.
                 uint16_t kills = 0;
-                // What the player holds (Items::Kind), shown to the others.
-                uint8_t held = 0;
+                // What the player holds (Net::HeldMessage's kind), shown to the others.
+                uint16_t held = 0;
                 // steady clock seconds of the last swing that was passed on.
                 double lastSwing = 0.0;
                 // steady clock seconds of the last chat message.

@@ -834,7 +834,7 @@ namespace Tomulo {
         message.text = text;
         send(Net::encode(message, Net::MessageType::ChatRequest), Net::ReliableChannel, true);
     }
-    void NetClient::sendHeld(uint8_t kind) {
+    void NetClient::sendHeld(uint16_t kind) {
         Net::HeldMessage message;
         message.kind = kind;
         send(Net::encode(message), Net::ReliableChannel, true);

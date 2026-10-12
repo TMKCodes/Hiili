@@ -341,7 +341,7 @@ namespace Tomulo {
             if ((extras & EntityState::HasArmour) != 0) w.u16(state.armour);
             if ((extras & EntityState::HasShield) != 0) w.u8(state.shield);
             if ((extras & EntityState::HasMount) != 0) w.u8(state.mount);
-            if ((extras & EntityState::HasHeld) != 0) w.u8(state.held);
+            if ((extras & EntityState::HasHeld) != 0) w.var(state.held);
             if ((state.flags & EntityState::Boat) != 0) w.u8(state.boatWood);
             auto angle = [&](float degrees) {
                 if (exact) {
@@ -365,7 +365,7 @@ namespace Tomulo {
             state.armour = (extras & EntityState::HasArmour) != 0 ? r.u16() : 0;
             state.shield = (extras & EntityState::HasShield) != 0 ? r.u8() : 0;
             state.mount = (extras & EntityState::HasMount) != 0 ? r.u8() : 0;
-            state.held = (extras & EntityState::HasHeld) != 0 ? r.u8() : 0;
+            state.held = (extras & EntityState::HasHeld) != 0 ? static_cast<uint16_t>(r.var()) : 0;
             state.boatWood = (state.flags & EntityState::Boat) != 0 ? r.u8() : 0;
             auto angle = [&]() {
                 return exact ? r.f32() : unpackAngle(r.u16());
@@ -1369,14 +1369,14 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const HeldMessage& message) {
             Writer w = begin(MessageType::Held);
             w.u32(message.id);
-            w.u8(message.kind);
+            w.var(message.kind);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, HeldMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Held)) return false;
             message.id = r.u32();
-            message.kind = r.u8();
+            message.kind = static_cast<uint16_t>(r.var());
             return finish(r);
         }
         std::vector<uint8_t> encode(const KillsMessage& message) {

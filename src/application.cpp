@@ -1990,7 +1990,7 @@ namespace Tomulo {
                 const int code = own ? (heldItem().kind == Tomulo::Items::Kind::Bow ? static_cast<int>(Tomulo::Items::Kind::Bow) | (bowDraw() > 0.0f ? 16 : 0) : 0)
                                      : held != heldKinds.end() ? held->second : 0;
                 if ((code & 15) == static_cast<int>(Tomulo::Items::Kind::Bow) && swimming01 < 0.5f) {
-                    armR = glm::mix(armR, (code >> 4) != 0 ? 84.0f : 28.0f, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
+                    armR = glm::mix(armR, ((code >> 4) & 15) != 0 ? 84.0f : 28.0f, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
                 }
             }
             // A shield worn on the left arm, raised in front of the body to block.
@@ -2110,9 +2110,9 @@ namespace Tomulo {
                 }
                 tool->visible = false;
                 auto held = heldKinds.find(entry.first);
-                // Items::Kind in the low four bits; a sword's metal + 1 above them.
+                // Items::Kind in the low four bits; a sword's metal + 1 above them (Net::HeldMessage).
                 const Tomulo::Items::Kind kind = held != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(held->second & 15) : Tomulo::Items::Kind::Hand;
-                const int swordMetal = held != heldKinds.end() ? std::max(0, (held->second >> 4) - 1) : 0;
+                const int swordMetal = held != heldKinds.end() ? std::max(0, ((held->second >> 4) & 15) - 1) : 0;
                 const bool bucket = kind == Tomulo::Items::Kind::Bucket;
                 const bool shovel = kind == Tomulo::Items::Kind::Shovel;
                 const bool chisel = kind == Tomulo::Items::Kind::Chisel;
@@ -2121,12 +2121,13 @@ namespace Tomulo {
                 const bool known = shovel || bucket || chisel || rod || bow || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe
                                    || kind == Tomulo::Items::Kind::Sword;
                 if (known && otherHandValid && swimming01 < 0.5f) {
-                    // (A bow says how far it is drawn where a sword says its metal.)
+                    // (A bow says how far it is drawn where a sword says its metal, and its tier in bits 8 to 11.)
                     const int bowStep = held != heldKinds.end() ? std::min((held->second >> 4) & 7, BowDrawSteps) : 0;
+                    const int bowTier = held != heldKinds.end() ? std::min((held->second >> 8) & 15, Tomulo::Combat::BowTiers - 1) : 0;
                     // (A bucket says it is iron in bit 4 and what it holds in bits 5 and 6.)
-                    const int bucketBits = held != heldKinds.end() ? held->second >> 4 : 0;
+                    const int bucketBits = held != heldKinds.end() ? (held->second >> 4) & 15 : 0;
                     const std::string model = bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? FishingRodModel
-                                              : bow ? BowModelPrefix + std::to_string(bowStep)
+                                              : bow ? BowModelPrefix + std::to_string(bowStep) + (bowTier > 0 ? "_" + std::to_string(bowTier) : std::string())
                                               : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(swordMetal) : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
                         tool->modelName = model;
@@ -9531,7 +9532,7 @@ namespace Tomulo {
         const Tomulo::Items::Item& item = heldItem();
         // Others see what we hold.
         // (A sword says its metal in the high bits: Items::Kind in the low four, metal + 1 above.)
-        // (A bow says how far it is drawn there, in steps.)
+        // (A bow says how far it is drawn there, in steps, and its tier in bits 8 to 11.)
         // (A bucket says it is iron in bit 4 and what it holds, Primitives::bucket's contents, in bits 5 and 6.)
         const int bowStep = item.kind == Tomulo::Items::Kind::Bow ? static_cast<int>(std::lround(bowDraw() * BowDrawSteps)) : 0;
         int bucketBits = 0;
@@ -9539,11 +9540,12 @@ namespace Tomulo {
             const Tomulo::Terrain::Inventory bag = carried();
             bucketBits = (Tomulo::Terrain::bestBucketTier(bag) >= Tomulo::Terrain::TierIron ? 1 : 0) | (heldBucketContents(bag) << 1);
         }
+        const int bowTier = item.kind == Tomulo::Items::Kind::Bow ? std::max(0, Tomulo::Combat::bowTier(heldBow())) : 0;
         const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0) | (bowStep << 4)
-                             | (bucketBits << 4);
+                             | (bucketBits << 4) | (bowTier << 8);
         if (net != nullptr && sentHeldKind != heldCode) {
             sentHeldKind = heldCode;
-            net->sendHeld(static_cast<uint8_t>(heldCode));
+            net->sendHeld(static_cast<uint16_t>(heldCode));
         }
         Tomulo::GameObject* player = ownPlayerObject();
         bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Axe

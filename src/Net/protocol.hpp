@@ -39,7 +39,7 @@ namespace Tomulo {
     //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss), health u8 (0 to 255 of its full health)).
     //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
     //                                                [armour u16 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
-    //                                                ridden and its coat)], [held u8 (as in Held)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
+    //                                                ridden and its coat)], [held var (as in Held)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
     //                                                (the angles f32 for the own player, angle for the others). What is left out is 0 (scale 1).
     //                                                var = unsigned, 7 bits a byte, low bits first, the top bit set on all but the last;
     //                                                angle = u16, 65536 to the full turn
@@ -64,8 +64,8 @@ namespace Tomulo {
     //                                                you confirmed u8, partner confirmed u8, your offer and the partner's: count u8, count x (kind u8, items u32)
     //   AttackRequest  client -> server  reliable    target u32 (a player's id, or an animal's: ChickenIdBase and up), weapon u8 (Net::Weapon)
     //   Kills          server -> client  reliable    id u32, kills u16, victim u32 (the player just killed, 0 if none; players a player has killed since it last died; names turn red)
-    //   Held           client -> server  reliable    id u32 (ignored), kind u8 (Items::Kind of the selected item: what the hand shows to others, in their
-    //                                                snapshots)
+    //   Held           client -> server  reliable    id u32 (ignored), kind var (Items::Kind of the selected item in the low four bits, what
+    //                                                it is in the bits above: what the hand shows to others, in their snapshots)
     //   Swing          both ways         reliable    id u32 (ignored from a client): the player swings its tool (shown by the players near it)
     //   ChopRequest    client -> server  reliable    requestId u32, tree x mm i32, tree z mm i32
     //   ChatRequest    client -> server  reliable    text str (what the player says)
@@ -150,7 +150,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 90;
+        constexpr uint16_t ProtocolVersion = 91;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -345,7 +345,7 @@ namespace Tomulo {
             // Players rowing (Boat): the boat's kind of wood (Terrain::woodName).
             uint8_t boatWood = 0;
             // Players: what the hand shows (as in HeldMessage).
-            uint8_t held = 0;
+            uint16_t held = 0;
         };
 
         struct ObjectAddMessage {
@@ -942,9 +942,12 @@ namespace Tomulo {
             std::string name;
             std::string text;
         };
+        // What a player's hand shows: Items::Kind in bits 0 to 3; above them a sword's metal + 1, a bow's draw (steps, bits 4
+        // to 6) and its tier (Combat::bowTier, bits 8 to 11), or a bucket's iron (bit 4) and what it holds (bits 5 and 6).
+        // Sent as a var, so what fits in seven bits takes a byte.
         struct HeldMessage {
             uint32_t id = 0;
-            uint8_t kind = 0;
+            uint16_t kind = 0;
         };
         struct KillsMessage {
             uint32_t id = 0;

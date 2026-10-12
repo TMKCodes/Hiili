@@ -547,7 +547,7 @@ namespace Tomulo {
             // Kills of every player (the server's word): the more, the redder the name above the head.
             std::map<uint32_t, uint16_t> killCounts;
             // What every other player holds (Items::Kind), and what we last told the server we hold.
-            std::map<uint32_t, uint8_t> heldKinds;
+            std::map<uint32_t, uint16_t> heldKinds;
             int sentHeldKind = -1;
             double lastSwingAge = 10.0;
             void createTrade();
