@@ -1644,7 +1644,12 @@ namespace {
         terrainDirty = true;
         world.setInventory(player.name, player.inventory);
         if (miningXp > 0.0) {
-            grantXp(player, Skills::Mining, miningXp);
+            player.miningXpCarry += miningXp;
+            const double whole = std::floor(player.miningXpCarry);
+            if (whole >= 1.0) {
+                player.miningXpCarry -= whole;
+                grantXp(player, Skills::Mining, whole);
+            }
         }
         size_t bytes = broadcastTerrainEdit(edit, request.requestId, player.id);
         fellTrees(edit);

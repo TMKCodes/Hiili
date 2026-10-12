@@ -91,19 +91,28 @@ namespace Tomulo {
             // drain more than one voxel (Field::dig's "room" cap lets a pickaxe hit take up to itemFill() fill of
             // ore), so pricing this per fine unit at a "per voxel"-sized number let one swing earn thousands of xp
             // instead of the tens every other skill's actions give.
+            //
+            // Priced for old school hourly rates. A rock hit takes about 12 voxels, an ore hit at most 1.7 (Terrain::itemFill),
+            // at 3.3 hits a second with a wood pickaxe and 5.8 with a gold one (toolTierSpeed). Tunnelling 2 m x 2 m and
+            // digging out the deposits that show in the walls, as the generator lays them (mostly coal, tin, copper and
+            // iron; the deeper metals add well under a voxel a meter), comes to about 11k xp an hour at level 1 with a
+            // wood pickaxe, 15k with stone, 24k from 15 (iron) with copper, 31k from 40 with iron and 37k-39k from 55 on
+            // with gold: about what the old school game gives from copper and tin up to power mining iron. The ores keep
+            // the old school ratio of xp per ore (tin and copper 17.5, iron 35, ... runite 125), coal priced as the
+            // level 1 ore it is here.
             constexpr float perVoxel = 1.0f / static_cast<float>(Tomulo::Terrain::FullFill * Tomulo::Terrain::ItemsPerFill);
             switch (material) {
-                case Tomulo::Terrain::Rock: return 3.0f * perVoxel;
-                case Tomulo::Terrain::Coal: return 18.0f * perVoxel;
-                case Tomulo::Terrain::IronOre: return 14.0f * perVoxel;
-                case Tomulo::Terrain::CopperOre: return 8.0f * perVoxel;
-                case Tomulo::Terrain::GoldOre: return 25.0f * perVoxel;
-                case Tomulo::Terrain::TinOre: return 8.0f * perVoxel;
-                case Tomulo::Terrain::SilverOre: return 20.0f * perVoxel;
-                case Tomulo::Terrain::MithrilOre: return 32.0f * perVoxel;
-                case Tomulo::Terrain::AdamantiteOre: return 40.0f * perVoxel;
-                case Tomulo::Terrain::RuniteOre: return 55.0f * perVoxel;
-                case Tomulo::Terrain::Ice: return 5.0f * perVoxel;
+                case Tomulo::Terrain::Rock: return 0.06f * perVoxel;
+                case Tomulo::Terrain::Coal: return 0.8f * perVoxel;
+                case Tomulo::Terrain::IronOre: return 2.1f * perVoxel;
+                case Tomulo::Terrain::CopperOre: return 0.9f * perVoxel;
+                case Tomulo::Terrain::GoldOre: return 3.8f * perVoxel;
+                case Tomulo::Terrain::TinOre: return 0.9f * perVoxel;
+                case Tomulo::Terrain::SilverOre: return 2.4f * perVoxel;
+                case Tomulo::Terrain::MithrilOre: return 4.7f * perVoxel;
+                case Tomulo::Terrain::AdamantiteOre: return 5.5f * perVoxel;
+                case Tomulo::Terrain::RuniteOre: return 7.2f * perVoxel;
+                case Tomulo::Terrain::Ice: return 0.35f * perVoxel;
                 default: return 0.0f;
             }
         }

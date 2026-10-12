@@ -2,6 +2,7 @@
 
 #include "Terrain/terrain.hpp"
 
+#include <algorithm>
 #include <random>
 
 namespace Tomulo {
@@ -44,17 +45,18 @@ namespace Tomulo {
                    || material == Terrain::SilverOre || material == Terrain::MithrilOre || material == Terrain::AdamantiteOre
                    || material == Terrain::RuniteOre;
         }
-        // The chance a mined voxel's worth (255 units) holds a gem: ore is richer than plain rock. A full pickaxe hit is
-        // about 1.6 voxels, so about one hit in 1000 finds one in rock and one in 250 in ore.
-        constexpr float chancePerVoxel(uint8_t material) { return material == Terrain::Rock ? 0.0006f : 0.0025f; }
-        // The gem found among `units` of a material mined with a pickaxe of `tier`, or -1.
+        // The chance a full pickaxe hit (Terrain::itemUnits of the material) turns up a gem: about one hit in 1000 in
+        // rock and one in 250 in ore. A hit that takes less (the edge of a deposit) has less of a chance.
+        constexpr float chancePerHit(uint8_t material) { return material == Terrain::Rock ? 0.001f : 0.004f; }
+        // The gem found among `units` (fine units, as Inventory::units) of a material mined with a pickaxe of `tier`, or -1.
         template <class Random>
         int roll(Random& random, uint8_t material, uint32_t units, int tier) {
             if (!inRock(material) || units == 0) {
                 return -1;
             }
             std::uniform_real_distribution<float> unit(0.0f, 1.0f);
-            if (unit(random) >= chancePerVoxel(material) * static_cast<float>(units) / 255.0f) {
+            const float share = std::min(1.0f, static_cast<float>(units) / static_cast<float>(Terrain::itemUnits(material)));
+            if (unit(random) >= chancePerHit(material) * share) {
                 return -1;
             }
             float total = 0.0f;

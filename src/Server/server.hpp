@@ -198,6 +198,9 @@ namespace Tomulo {
                 double lastEat = -1.0e9;
                 // Steady clock seconds of the last gem cut with the chisel (handleCutGem).
                 double lastCut = -1.0e9;
+                // Mining xp earned but not yet granted: a pickaxe hit is worth a fraction of an xp to a few, and xp is
+                // granted whole, so what is left over carries to the next hit.
+                double miningXpCarry = 0.0;
                 // The notice board this player has open (object id), 0 for none.
                 uint32_t openBoard = 0;
                 // The bench, stool or bed the player is on (object id), 0 for none; which place, the side faced and the pose.
