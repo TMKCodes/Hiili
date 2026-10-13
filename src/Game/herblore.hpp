@@ -2,14 +2,13 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <random>
 
 #include "Terrain/terrain.hpp"
 
 namespace Tomulo {
-    // Herblore, as in Old School RuneScape: herbs turn up in the turf a shovel digs, glass is blown into vials at a crafting
+    // Herblore, as in Old School RuneScape: herbs grow wild as plants (Game/herbplants.hpp) and are picked, glass is blown into vials at a crafting
     // table, and a herb over a measure of water over a vial makes a potion there (Game/crafting.hpp; each potion takes its
-    // Herblore level and gives its xp). Holding the right button with a potion on the hotbar drinks it, like eating
+    // Herblore level and gives its xp). Holding the left button with a potion on the hotbar drinks it, like eating
     // (Net::EatMessage): the server gives back the empty vial and starts the potion's effect for a while. Only the server
     // starts, times and ends an effect; it tells the client (Net::PotionMessage) so it can show what is on and for how long.
     // No rendering or networking code.
@@ -63,33 +62,9 @@ namespace Tomulo {
         // How much higher a boosted level counts, from the real level: 3 + 10% of it, rounded down.
         constexpr int boost(int realLevel) { return 3 + realLevel / 10; }
         constexpr float SwimBreathFactor = 3.0f;
-        // How long the right button is held to drink one (the server takes at most one about this often).
+        // How long the left button is held to drink one (the server takes at most one about this often).
         constexpr float DrinkSeconds = 1.0f;
         // Name of a potion's effect for the HUD ("ATTACK +5").
         const char* effectName(int potion);
-
-        // The herb found in `units` (fine units, as Inventory::units) of turf a shovel dug, or -1: about one full shovel
-        // load in 30 turns one up, the common herbs far more often than the rare. Only soil (the grassy top of the ground) has
-        // herbs.
-        template <class Random>
-        int roll(Random& random, uint8_t material, uint32_t units) {
-            if (material != Terrain::Soil || units == 0) {
-                return -1;
-            }
-            std::uniform_real_distribution<float> unit(0.0f, 1.0f);
-            const float share = std::min(1.0f, static_cast<float>(units) / static_cast<float>(Terrain::itemUnits(material)));
-            if (unit(random) >= 0.033f * share) {
-                return -1;
-            }
-            constexpr float weights[HerbKinds] = {40.0f, 28.0f, 20.0f, 8.0f, 4.0f};
-            float pick = unit(random) * 100.0f;
-            for (int herb = 0; herb < HerbKinds; herb++) {
-                pick -= weights[herb];
-                if (pick <= 0.0f) {
-                    return herb;
-                }
-            }
-            return Guam;
-        }
     }
 }

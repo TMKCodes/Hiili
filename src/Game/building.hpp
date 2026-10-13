@@ -338,6 +338,11 @@ namespace Tomulo {
                 bool takeChestStatue(uint64_t uid, int place, Tomulo::Sculpt::Carried& statue);
                 // What a placed statue is called (by its uid), kept while it stands.
                 std::map<uint64_t, std::string> statueNames;
+                // Wild herb plants picked (Game/herbplants.hpp): by Plants::keyOf their cell, the Unix time they grow back
+                // (saved as "herb-picked <cell x> <cell z> <unix seconds>" lines).
+                const std::map<uint64_t, int64_t>& herbsPicked() const { return herbPicked; }
+                void pickHerb(uint64_t cell, int64_t regrowsAt) { herbPicked[cell] = regrowsAt; dirty = true; }
+                void regrowHerb(uint64_t cell) { dirty = herbPicked.erase(cell) > 0 || dirty; }
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
@@ -467,6 +472,7 @@ namespace Tomulo {
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;
                 std::map<std::string, Tomulo::Skills::Experience> experience;
+                std::map<uint64_t, int64_t> herbPicked;
         };
 
         struct RayHit {

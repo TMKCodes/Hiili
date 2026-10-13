@@ -6,6 +6,7 @@
 #include "Game/cooking.hpp"
 #include "Game/gems.hpp"
 #include "Game/herblore.hpp"
+#include "Game/herbplants.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -90,6 +91,8 @@ namespace Tomulo {
     // and 1 to 5 the potions.
     static const char* HerbModelPrefix = "primitive:herb_";
     static const char* VialModelPrefix = "primitive:vial_";
+    // Wild herb plants (Game/herbplants.hpp): "primitive:herbplant_0" to 4 by herb, 5 a picked one growing back.
+    static const char* HerbPlantModelPrefix = "primitive:herbplant_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
@@ -794,6 +797,10 @@ namespace Tomulo {
             Tomulo::Primitives::gem(vertices, indices, std::atoi(name.c_str() + std::strlen(GemModelPrefix)));
             return assets->createModel(name, vertices, indices);
         }
+        if (name.rfind(HerbPlantModelPrefix, 0) == 0) {
+            Tomulo::Primitives::herbPlant(vertices, indices, std::atoi(name.c_str() + std::strlen(HerbPlantModelPrefix)));
+            return assets->createModel(name, vertices, indices);
+        }
         if (name.rfind(HerbModelPrefix, 0) == 0) {
             Tomulo::Primitives::herb(vertices, indices, std::atoi(name.c_str() + std::strlen(HerbModelPrefix)));
             return assets->createModel(name, vertices, indices);
@@ -963,6 +970,7 @@ namespace Tomulo {
             updateHud(frameSeconds);
             updateHands(frameSeconds);
             updateFishing();
+            updateHerbPlants();
             updateInventory();
             updateTrade();
             updateCraft();
@@ -1131,6 +1139,8 @@ namespace Tomulo {
                 }
                 case Tomulo::NetClient::WorldEvent::Type::TerrainEdit:
                     applyTerrainEdit(event);
+                    // A dug or filled spot may have taken a herb plant with it.
+                    herbPlantsDirty = true;
                     // The walls stand on the ground as it is drawn.
                     parcelWallsDirty = parcelWallsDirty || !parcelMap.empty();
                     break;
@@ -1208,6 +1218,20 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Cook:
                     applyCook(event.cook);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::HerbPlants: {
+                    // Wild herb plants picked (and when they grow back), or grown back (0).
+                    const double now = glfwGetTime();
+                    for (const auto& entry : event.herbPlants.plants) {
+                        const uint64_t key = Tomulo::Herblore::Plants::keyOf(entry.cellX, entry.cellZ);
+                        if (entry.seconds > 0) {
+                            herbPickedUntil[key] = now + entry.seconds;
+                        } else {
+                            herbPickedUntil.erase(key);
+                        }
+                    }
+                    herbPlantsDirty = true;
+                    break;
+                }
                 case Tomulo::NetClient::WorldEvent::Type::Potion: {
                     // A potion's effect on (drunk) or over: the server times it, we show what is left (updateHud).
                     const int potion = event.potion.potion;
@@ -2863,17 +2887,18 @@ namespace Tomulo {
         }
         double clickX = 0.0, clickY = 0.0;
         bool rightClicked = cameraController->takeLookClick(clickX, clickY);
-        // Cooked food in hand: holding the right button for Cooking::EatSeconds eats one piece (the view still turns
-        // meanwhile), and a click picks nothing up. Let go, or away from this for a moment (a window open), and it starts over.
-        // After a piece nothing more is eaten until the button is let go and pressed again.
-        const bool rightDown = cameraController->mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
-        if (!rightDown) {
+        // Cooked food, a poultice or a potion in hand: holding the left button for Cooking::EatSeconds (a potion
+        // Herblore::DrinkSeconds) eats or drinks one, and the left button does nothing else meanwhile (no punch, no pick). Let
+        // go, or away from this for a moment (a window open, over the hotbar), and it starts over. After one nothing more is
+        // taken until the button is let go and pressed again. The right button stays the camera's.
+        const bool eatDown = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
+        if (!eatDown) {
             eatWaitRelease = false;
         }
         if (const Tomulo::Terrain::ItemKind food = heldFood(); food != 0) {
-            rightClicked = false;
+            leftPressed = false;
             const double now = glfwGetTime();
-            if (net != nullptr && rightDown && !eatWaitRelease) {
+            if (net != nullptr && eatDown && !eatWaitRelease) {
                 if (eatStart < 0.0 || now - eatSeen > 0.25) {
                     eatStart = now;
                 }
@@ -2894,6 +2919,25 @@ namespace Tomulo {
             }
         } else {
             eatStart = -1.0;
+        }
+        // A left click on a wild herb plant within reach picks it (Game/herbplants.hpp), whatever is in hand but the arms,
+        // the fishing rod and the chisel (food and potions took the left button above).
+        if (leftPressed && net != nullptr && net->ownPose() == 0) {
+            const Tomulo::Items::Kind kind = heldItem().kind;
+            if (kind != Tomulo::Items::Kind::Sword && kind != Tomulo::Items::Kind::Bow && kind != Tomulo::Items::Kind::FishingRod && kind != Tomulo::Items::Kind::Chisel) {
+                glm::vec3 pickOrigin, pickDirection;
+                int32_t cellX = 0, cellZ = 0;
+                if (aimRay(pickOrigin, pickDirection) && herbPlantAimed(pickOrigin, pickDirection, cellX, cellZ)) {
+                    const glm::vec3 spot = herbPlantSpot(cellX, cellZ);
+                    if (!parcelRefuses(spot)) {
+                        net->sendHerbPick(cellX, cellZ);
+                        swingAge = 0.0;
+                        digEffects->burst(spot + glm::vec3(0.0f, 0.2f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Soil, 5, 0.4f);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.4f, 1.3f);
+                    }
+                    leftPressed = false;
+                }
+            }
         }
         // Raw meat or fish in hand: a left click on a campfire within reach puts one on the fire (and strikes nothing).
         if (leftPressed && heldRaw() != 0 && net != nullptr && net->ownPose() == 0) {
@@ -4067,6 +4111,102 @@ namespace Tomulo {
             return barCells[at].material;
         }
         return 0;
+    }
+
+    // The wild herb plants within HerbViewRadius of the camera, as scene objects (Game/herbplants.hpp): looked for again when
+    // the camera moved a few meters, the ground was edited or one was picked or grew back.
+    void Application::updateHerbPlants() {
+        constexpr float HerbViewRadius = 48.0f;
+        const glm::vec3 eye = camera->getPosition();
+        const double now = glfwGetTime();
+        for (auto it = herbPickedUntil.begin(); it != herbPickedUntil.end();) {
+            // The server says when they grow back; a little after that without a word, they are shown again anyway.
+            if (now > it->second + 30.0) {
+                it = herbPickedUntil.erase(it);
+                herbPlantsDirty = true;
+            } else {
+                ++it;
+            }
+        }
+        if (!herbPlantsDirty && glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(herbScanCenter.x, herbScanCenter.z)) < 6.0f) {
+            return;
+        }
+        if (now < herbScanAt) {
+            return;
+        }
+        herbScanAt = now + 0.5;
+        herbPlantsDirty = false;
+        herbScanCenter = eye;
+        const int32_t x0 = Tomulo::Herblore::Plants::cellOf(static_cast<int32_t>((eye.x - HerbViewRadius) * 1000.0f));
+        const int32_t x1 = Tomulo::Herblore::Plants::cellOf(static_cast<int32_t>((eye.x + HerbViewRadius) * 1000.0f));
+        const int32_t z0 = Tomulo::Herblore::Plants::cellOf(static_cast<int32_t>((eye.z - HerbViewRadius) * 1000.0f));
+        const int32_t z1 = Tomulo::Herblore::Plants::cellOf(static_cast<int32_t>((eye.z + HerbViewRadius) * 1000.0f));
+        std::map<uint64_t, HerbPlantView> seen;
+        for (int32_t cz = z0; cz <= z1; cz++) {
+            for (int32_t cx = x0; cx <= x1; cx++) {
+                Tomulo::Herblore::Plants::Plant plant;
+                if (!Tomulo::Herblore::Plants::plantInCell(terrain, cx, cz, plant)) {
+                    continue;
+                }
+                const uint64_t key = Tomulo::Herblore::Plants::keyOf(cx, cz);
+                const bool picked = herbPickedUntil.count(key) > 0;
+                const std::string model = HerbPlantModelPrefix + std::to_string(picked ? 5 : plant.herb);
+                auto old = herbPlants.find(key);
+                HerbPlantView view;
+                view.position = glm::vec3(static_cast<float>(plant.xMm) * 0.001f, plant.ground, static_cast<float>(plant.zMm) * 0.001f);
+                view.herb = plant.herb;
+                view.picked = picked;
+                Tomulo::GameObject* object = old != herbPlants.end() ? scene->findById(old->second.id) : nullptr;
+                if (object == nullptr) {
+                    object = &scene->addObject("herb plant", nullptr, renderer->getAssets()->loadMaterial(PlayerMaterial));
+                    object->materialName = PlayerMaterial;
+                    object->solid = false;
+                    const float yaw = static_cast<float>(plant.hash % 360u);
+                    const float size = 1.1f + 0.35f * static_cast<float>((plant.hash >> 9) % 100u) / 100.0f;
+                    object->transform = Tomulo::Transform(view.position, glm::vec3(0.0f, yaw, 0.0f), glm::vec3(size));
+                    object->snap();
+                }
+                if (object->modelName != model) {
+                    object->modelName = model;
+                    object->model = resolveModel(model);
+                }
+                view.id = object->id;
+                seen[key] = view;
+            }
+        }
+        for (const auto& entry : herbPlants) {
+            if (seen.count(entry.first) == 0) {
+                scene->removeObject(entry.second.id);
+            }
+        }
+        herbPlants.swap(seen);
+    }
+    glm::vec3 Application::herbPlantSpot(int32_t cellX, int32_t cellZ) const {
+        auto found = herbPlants.find(Tomulo::Herblore::Plants::keyOf(cellX, cellZ));
+        return found != herbPlants.end() ? found->second.position : glm::vec3(0.0f);
+    }
+    bool Application::herbPlantAimed(const glm::vec3& origin, const glm::vec3& direction, int32_t& cellX, int32_t& cellZ) {
+        // The plant (not picked) closest along the ray, passing within 0.45 m of its middle and within reach of the eyes.
+        float best = 1.0e9f;
+        bool found = false;
+        const glm::vec3 eyes = reachOrigin();
+        for (const auto& entry : herbPlants) {
+            if (entry.second.picked) {
+                continue;
+            }
+            const glm::vec3 middle = entry.second.position + glm::vec3(0.0f, 0.2f, 0.0f);
+            const float along = glm::dot(middle - origin, direction);
+            if (along < 0.0f || glm::distance(eyes, middle) > Tomulo::Herblore::Plants::Reach) {
+                continue;
+            }
+            if (glm::distance(origin + direction * along, middle) <= 0.45f && along < best) {
+                best = along;
+                cellX = Tomulo::Herblore::Plants::keyX(entry.first);
+                cellZ = Tomulo::Herblore::Plants::keyZ(entry.first);
+                found = true;
+            }
+        }
+        return found;
     }
 
     void Application::eatHeld() {

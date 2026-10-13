@@ -19,6 +19,7 @@
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
 #include "Game/gems.hpp"
+#include "Game/herbplants.hpp"
 #include "Game/skills.hpp"
 #include "Wallet/hash.hpp"
 
@@ -542,6 +543,7 @@ namespace {
                 }
                 sendTerrainSync(peer);
                 sendTreesSync(peer);
+                sendHerbPlants(peer);
                 // The arrows stuck about (the flying ones land before long).
                 for (const FlyingArrow& arrow : arrows) {
                     if (arrow.stuck) {
@@ -887,6 +889,19 @@ namespace {
                     break;
                 }
                 handleEat(it->second, message);
+                break;
+            }
+            case Net::MessageType::HerbPick: {
+                Net::HerbPickMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleHerbPick(it->second, message);
                 break;
             }
             case Net::MessageType::CutGem: {
@@ -1463,6 +1478,12 @@ namespace {
             return;
         }
         updateWeather(deltaTime);
+        // Picked herb plants grow back (Game/herbplants.hpp).
+        herbRegrowCheck += deltaTime;
+        if (herbRegrowCheck >= 5.0) {
+            herbRegrowCheck = 0.0;
+            regrowHerbs();
+        }
         // Poured water runs downhill, one cell per step.
         flowClock += deltaTime;
         if (flowClock >= Terrain::FlowInterval) {
@@ -1642,14 +1663,6 @@ namespace {
                     // At most one gem from a blow.
                     break;
                 }
-            }
-        }
-        // Herbs turn up in the turf a shovel digs (Game/herblore.hpp).
-        if (request.action == Net::TerrainRequestMessage::Dig && tool == Terrain::Tool::Shovel && edit.units[Terrain::Soil] > 0) {
-            static std::mt19937 herbRandom{std::random_device{}()};
-            const int herb = Herblore::roll(herbRandom, Terrain::Soil, static_cast<uint32_t>(edit.units[Terrain::Soil]));
-            if (herb >= 0 && player.inventory.roomFor(Terrain::lootItem(Herblore::herbLoot(herb))) > 0) {
-                player.inventory.loot[static_cast<size_t>(Herblore::herbLoot(herb))] += 1;
             }
         }
         terrainDirty = true;
@@ -3895,6 +3908,83 @@ namespace {
             std::cout << " +" << boost;
         }
         std::cout << " for " << Herblore::seconds(potion) << " s)" << std::endl;
+    }
+    // Picking a wild herb plant (Game/herbplants.hpp): the cell must have a plant now (the server's own field decides, as
+    // the client's did), not picked already, within reach, not in someone else's parcel, and the herb must fit in the bag.
+    void Server::handleHerbPick(Player& player, const Net::HerbPickMessage& request) {
+        Herblore::Plants::Plant plant;
+        const uint64_t key = Herblore::Plants::keyOf(request.cellX, request.cellZ);
+        if (!Herblore::Plants::plantInCell(terrain, request.cellX, request.cellZ, plant) || world.herbsPicked().count(key) > 0) {
+            reject(player, 0, Building::Result::BadRequest);
+            sendHerbPlants(player.peer);
+            return;
+        }
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        const glm::vec3 spot(static_cast<float>(plant.xMm) * 0.001f, plant.ground, static_cast<float>(plant.zMm) * 0.001f);
+        if (self == nullptr || player.health <= 0.0f
+            || glm::distance(self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f), spot) > Herblore::Plants::Reach + 1.0f) {
+            reject(player, 0, Building::Result::OutOfReach);
+            return;
+        }
+        if (foreignParcel(player, spot) != nullptr) {
+            reject(player, 0, Building::Result::ParcelProtected);
+            return;
+        }
+        const double now = steadySeconds();
+        if (now - player.lastHerbPick < 0.4) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        const Terrain::ItemKind herb = Terrain::lootItem(Herblore::herbLoot(plant.herb));
+        if (player.inventory.roomFor(herb) < 1) {
+            reject(player, 0, Building::Result::NoRoom);
+            return;
+        }
+        player.lastHerbPick = now;
+        player.inventory.loot[static_cast<size_t>(Herblore::herbLoot(plant.herb))] += 1;
+        world.setInventory(player.name, player.inventory);
+        world.pickHerb(key, static_cast<int64_t>(std::time(nullptr)) + Herblore::Plants::RegrowSeconds);
+        sendInventory(player);
+        grantXp(player, Skills::Herblore, Herblore::Plants::pickXp(plant.herb));
+        broadcastHerbPlant(request.cellX, request.cellZ, static_cast<uint32_t>(Herblore::Plants::RegrowSeconds));
+        std::cout << "[server] " << player.name << " picked " << Terrain::lootName(Herblore::herbLoot(plant.herb)) << " (" << Herblore::Plants::landName(plant.land)
+                  << ") at (" << spot.x << ", " << spot.z << ")" << std::endl;
+    }
+    void Server::sendHerbPlants(_ENetPeer* peer) {
+        if (peer == nullptr) {
+            return;
+        }
+        const int64_t now = static_cast<int64_t>(std::time(nullptr));
+        Net::HerbPlantsMessage message;
+        for (const auto& entry : world.herbsPicked()) {
+            message.plants.push_back({Herblore::Plants::keyX(entry.first), Herblore::Plants::keyZ(entry.first),
+                                      static_cast<uint32_t>(std::max<int64_t>(1, entry.second - now))});
+            if (message.plants.size() == Net::MaxHerbPlants) {
+                send(peer, Net::encode(message), Net::ReliableChannel, true);
+                message.plants.clear();
+            }
+        }
+        if (!message.plants.empty()) {
+            send(peer, Net::encode(message), Net::ReliableChannel, true);
+        }
+    }
+    void Server::broadcastHerbPlant(int32_t cellX, int32_t cellZ, uint32_t seconds) {
+        Net::HerbPlantsMessage message;
+        message.plants.push_back({cellX, cellZ, seconds});
+        broadcast(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void Server::regrowHerbs() {
+        const int64_t now = static_cast<int64_t>(std::time(nullptr));
+        std::vector<uint64_t> grown;
+        for (const auto& entry : world.herbsPicked()) {
+            if (entry.second <= now) {
+                grown.push_back(entry.first);
+            }
+        }
+        for (uint64_t key : grown) {
+            world.regrowHerb(key);
+            broadcastHerbPlant(Herblore::Plants::keyX(key), Herblore::Plants::keyZ(key), 0);
+        }
     }
     void Server::handleCutGem(Player& player, const Net::CutGemMessage& request) {
         const int gem = Terrain::isLoot(request.kind) ? Gems::uncutGemOf(Terrain::lootOf(request.kind)) : -1;

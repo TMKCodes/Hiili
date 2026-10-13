@@ -401,6 +401,22 @@ namespace Tomulo {
             void castOrReel(const glm::vec3& origin, const glm::vec3& direction);
             void reelIn(bool tellServer);
             void updateFishing();
+            // Wild herb plants (Game/herbplants.hpp): shown near the camera, picked with a left click.
+            void updateHerbPlants();
+            bool herbPlantAimed(const glm::vec3& origin, const glm::vec3& direction, int32_t& cellX, int32_t& cellZ);
+            glm::vec3 herbPlantSpot(int32_t cellX, int32_t cellZ) const;
+            struct HerbPlantView {
+                uint32_t id = 0;
+                int herb = 0;
+                bool picked = false;
+                glm::vec3 position = glm::vec3(0.0f);
+            };
+            // By Plants::keyOf their cell: the plants shown, and the picked ones (glfwGetTime when they grow back).
+            std::map<uint64_t, HerbPlantView> herbPlants;
+            std::map<uint64_t, double> herbPickedUntil;
+            glm::vec3 herbScanCenter = glm::vec3(1.0e9f);
+            bool herbPlantsDirty = true;
+            double herbScanAt = 0.0;
             void applyFish(const Tomulo::Net::FishMessage& message);
             // The small box where a tool aims (green within reach and where it works, red otherwise).
             Tomulo::GameObject* aimMarker();

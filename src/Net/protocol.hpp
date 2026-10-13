@@ -133,6 +133,12 @@ namespace Tomulo {
     //   Potion         server -> client  reliable    potion u8 (Herblore::Potion), boost u8 (levels, for Attack, Strength and Defence),
     //                                                seconds f32: that potion's effect is on for this long from now (0: it ran out).
     //                                                Drinking one is an Eat of the potion's item kind (Game/herblore.hpp)
+    //   HerbPick       client -> server  reliable    cellX i32, cellZ i32: pick the wild herb plant of that cell (Game/herbplants.hpp; within
+    //                                                reach, not in someone else's parcel); answered with Inventory and Experience and a
+    //                                                HerbPlants to everyone, or Rejected
+    //   HerbPlants     server -> client  reliable    count u16, count x (cellX i32, cellZ i32, seconds u32): plants picked, and the real
+    //                                                seconds until each grows back (0: it has grown back). All of them after Welcome, then
+    //                                                each change
     //   Experience     server -> client  reliable    skill u8 (Skills::Skill), xp u32: that skill's total xp, sent for every skill right
     //                                                after Welcome and again whenever one changes (Game/skills.hpp)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
@@ -153,7 +159,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 100;
+        constexpr uint16_t ProtocolVersion = 101;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -260,7 +266,9 @@ namespace Tomulo {
             Eat = 64,
             Experience = 65,
             CutGem = 66,
-            Potion = 67
+            Potion = 67,
+            HerbPick = 68,
+            HerbPlants = 69
         };
 
         // Sent as ENet disconnect data.
@@ -930,6 +938,19 @@ namespace Tomulo {
             uint8_t boost = 0;
             float seconds = 0.0f;
         };
+        struct HerbPickMessage {
+            int32_t cellX = 0;
+            int32_t cellZ = 0;
+        };
+        constexpr uint16_t MaxHerbPlants = 4000;
+        struct HerbPlantsMessage {
+            struct Entry {
+                int32_t cellX = 0;
+                int32_t cellZ = 0;
+                uint32_t seconds = 0;
+            };
+            std::vector<Entry> plants;
+        };
         struct ExperienceMessage {
             uint8_t skill = 0;
             uint32_t xp = 0;
@@ -1061,6 +1082,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const CutGemMessage& message);
         std::vector<uint8_t> encode(const ExperienceMessage& message);
         std::vector<uint8_t> encode(const PotionMessage& message);
+        std::vector<uint8_t> encode(const HerbPickMessage& message);
+        std::vector<uint8_t> encode(const HerbPlantsMessage& message);
         std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const NoticeRequestMessage& message);
         std::vector<uint8_t> encode(const NoticesMessage& message);
@@ -1121,6 +1144,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, CutGemMessage& message);
         bool decode(const uint8_t* data, size_t size, ExperienceMessage& message);
         bool decode(const uint8_t* data, size_t size, PotionMessage& message);
+        bool decode(const uint8_t* data, size_t size, HerbPickMessage& message);
+        bool decode(const uint8_t* data, size_t size, HerbPlantsMessage& message);
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);

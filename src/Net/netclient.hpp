@@ -60,7 +60,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion };
+                                  Cook, Experience, Potion, HerbPlants };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -89,6 +89,7 @@ namespace Tomulo {
                 // whenever one changes.
                 Net::ExperienceMessage experience;
                 Net::PotionMessage potion;
+                Net::HerbPlantsMessage herbPlants;
                 // Cells of a sculpting table's block (whole, or what changed).
                 Net::SculptMessage sculpt;
                 // A sculpture's behaviours, and whether it is lit or spinning.
@@ -160,6 +161,8 @@ namespace Tomulo {
             void sendCookCancel();
             // Eats one of a cooked food we carry (Net::EatMessage); answered with Inventory and Vitals events, or Rejected.
             void sendEat(Tomulo::Terrain::ItemKind kind);
+            // Picks the wild herb plant of a cell (Net::HerbPickMessage).
+            void sendHerbPick(int32_t cellX, int32_t cellZ);
             // Cuts one uncut gem we carry with the chisel (Net::CutGemMessage); answered with Inventory and Experience, or Rejected.
             void sendCutGem(Tomulo::Terrain::ItemKind kind);
             // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.

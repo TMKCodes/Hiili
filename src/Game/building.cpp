@@ -1533,6 +1533,14 @@ namespace Tomulo {
                 } else if (keyword == "shield-wear" && first < Tomulo::Terrain::ShieldKinds) {
                     bag.shieldWear[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(second, 65535));
                 }
+            } else if (keyword == "herb-picked") {
+                // herb-picked <cell x> <cell z> <unix seconds it grows back>: a wild herb plant picked (Game/herbplants.hpp).
+                int32_t cellX = 0, cellZ = 0;
+                int64_t regrowsAt = 0;
+                in >> cellX >> cellZ >> regrowsAt;
+                if (!in.fail()) {
+                    herbPicked[(static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ)] = regrowsAt;
+                }
             } else if (keyword == "loot") {
                 // What animals dropped: loot <kind> <pieces> <name>.
                 int kind = 0;
@@ -1982,6 +1990,10 @@ namespace Tomulo {
                 }
                 for (const auto& entry : experience) {
                     writeExperienceLines(file, entry.first, entry.second);
+                }
+                for (const auto& entry : herbPicked) {
+                    file << "herb-picked " << static_cast<int32_t>(static_cast<uint32_t>(entry.first >> 32)) << " "
+                         << static_cast<int32_t>(static_cast<uint32_t>(entry.first & 0xFFFFFFFFu)) << " " << entry.second << "\n";
                 }
                 file.flush();
                 if (!file) {

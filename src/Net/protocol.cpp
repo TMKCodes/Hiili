@@ -1225,6 +1225,43 @@ namespace Tomulo {
             message.seconds = r.f32();
             return finish(r) && message.potion < Tomulo::Herblore::PotionKinds && message.seconds >= 0.0f && message.seconds <= 3600.0f;
         }
+        std::vector<uint8_t> encode(const HerbPickMessage& message) {
+            Writer w = begin(MessageType::HerbPick);
+            w.u32(static_cast<uint32_t>(message.cellX));
+            w.u32(static_cast<uint32_t>(message.cellZ));
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, HerbPickMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::HerbPick)) return false;
+            message.cellX = static_cast<int32_t>(r.u32());
+            message.cellZ = static_cast<int32_t>(r.u32());
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const HerbPlantsMessage& message) {
+            Writer w = begin(MessageType::HerbPlants);
+            const size_t count = std::min<size_t>(message.plants.size(), MaxHerbPlants);
+            w.u16(static_cast<uint16_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                w.u32(static_cast<uint32_t>(message.plants[i].cellX));
+                w.u32(static_cast<uint32_t>(message.plants[i].cellZ));
+                w.u32(message.plants[i].seconds);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, HerbPlantsMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::HerbPlants)) return false;
+            const uint16_t count = r.u16();
+            if (count > MaxHerbPlants) return false;
+            message.plants.resize(count);
+            for (auto& entry : message.plants) {
+                entry.cellX = static_cast<int32_t>(r.u32());
+                entry.cellZ = static_cast<int32_t>(r.u32());
+                entry.seconds = r.u32();
+            }
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const ExperienceMessage& message) {
             Writer w = begin(MessageType::Experience);
             w.u8(message.skill);

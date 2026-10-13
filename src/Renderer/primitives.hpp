@@ -131,6 +131,9 @@ namespace Tomulo {
             // the herbal poultice, a pad of wool with green in it; and a glass vial, empty (0) or with a potion (1 to 5).
             static void herb(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
             static void vial(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
+            // A wild herb plant standing on the ground (its foot at y = 0, about 0.4 m tall): sprigs of the herb (0 to 4, as
+            // herb) round a clump, flowers on top; 5 a picked one, a low green stub growing back.
+            static void herbPlant(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
             // A campfire filling the unit cube (Game/cooking.hpp): a ring of stones, logs leaning in over the ashes and a flame,
             // on the white cell of the player atlas with vertex colours.
             static void campfire(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

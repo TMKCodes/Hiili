@@ -9,7 +9,7 @@ namespace Tomulo {
     // Food. Health does not come back by itself: it comes back by eating. Raw meat (raw chicken, raw beef, raw duck, frog
     // legs, and the raw meat of sheep, wolves, horses and pigs) and fish are cooked on a campfire (the placeable asset CampfireAsset, a loot made at a crafting table): a left
     // click on the fire with a raw piece selected on the hotbar puts that one piece on it, and after cookSeconds it is cooked, as long as
-    // the cook stays by the fire. Holding the right button with cooked food on the hotbar for EatSeconds eats one (the
+    // the cook stays by the fire. Holding the left button with cooked food on the hotbar for EatSeconds eats one (the
     // next takes pressing it again), and each gives back some health (eating at full health is allowed; it gives nothing then). The
     // server checks with the same rules the client uses to show them. No rendering or networking code.
     namespace Cooking {
@@ -17,7 +17,7 @@ namespace Tomulo {
         // How close (meters) a player must be to the middle of a campfire to cook on it, and to stay while it cooks; the
         // server allows a little more.
         constexpr float Reach = 4.0f;
-        // How long the right button is held to eat one piece. The server takes at most one about this often.
+        // How long the left button is held to eat one piece. The server takes at most one about this often.
         constexpr float EatSeconds = 1.2f;
 
         bool isCampfire(const std::string& assetId);

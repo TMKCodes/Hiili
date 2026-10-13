@@ -197,6 +197,7 @@ namespace Tomulo {
                 double cookDoneAt = 0.0;
                 // Steady clock seconds of the last piece eaten (one per Cooking::EatSeconds of holding the button).
                 double lastEat = -1.0e9;
+                double lastHerbPick = -1.0e9;
                 // Steady clock seconds of the last gem cut with the chisel (handleCutGem).
                 double lastCut = -1.0e9;
                 // Mining xp earned but not yet granted: a pickaxe hit is worth a fraction of an xp to a few, and xp is
@@ -452,6 +453,13 @@ namespace Tomulo {
             void handleCook(Player& player, const Net::CookMessage& request);
             void handleEat(Player& player, const Net::EatMessage& request);
             void drinkPotion(Player& player, Tomulo::Terrain::ItemKind kind);
+            void handleHerbPick(Player& player, const Net::HerbPickMessage& request);
+            // Every picked herb plant to one client (peer), or one change to everyone (peer null).
+            void sendHerbPlants(_ENetPeer* peer);
+            void broadcastHerbPlant(int32_t cellX, int32_t cellZ, uint32_t seconds);
+            // Plants whose time is up grow back (a few times a minute).
+            void regrowHerbs();
+            double herbRegrowCheck = 0.0;
             // Cuts one uncut gem from the bag with the chisel (Game/gems.hpp).
             void handleCutGem(Player& player, const Net::CutGemMessage& request);
             // Each tick: a piece on the fire is cooked when its time is up, or taken off when the cook walked away, the fire is

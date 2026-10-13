@@ -302,7 +302,7 @@ and left click it. One piece goes on the fire and turns over the flames: frog le
 and meat 7 and beef 8 (the message counts down). Stay within reach of the fire meanwhile: walk away, or let the piece leave your
 bag, and it comes off uncooked (you keep the raw piece); E at the fire takes your own piece off on purpose before
 it's done, the same way. One piece at a time per player; others can cook on the same fire. Put cooked food on the
-hotbar, select it and hold the right mouse button for 1.2 seconds to eat one piece (you can still turn the view
+hotbar, select it and hold the left mouse button for 1.2 seconds to eat one piece (you can still turn the view
 meanwhile); let go and hold it again for the next. Cooked beef gives back 40 % of your health, meat 35 %, duck 30 %,
 chicken 25 %, fish 20 % and frog legs 15 %; at full health you can still eat, it just gives nothing. A campfire gives
 light like a torch, and an empty hand's right click (or X / Delete, aimed at it) picks it back up, same as a torch; an

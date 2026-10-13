@@ -644,6 +644,37 @@ namespace Tomulo {
         }
         addBox(vertices, indices, {0.0f, 0.10f, 0.0f}, {0.07f, 0.05f, 0.07f}, white, nullptr, spread, bloom);
     }
+    void Primitives::herbPlant(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 leaves[5] = {glm::vec3(0.36f, 0.62f, 0.22f), glm::vec3(0.26f, 0.52f, 0.30f), glm::vec3(0.46f, 0.56f, 0.20f),
+                                     glm::vec3(0.20f, 0.46f, 0.18f), glm::vec3(0.30f, 0.58f, 0.26f)};
+        const glm::vec3 blooms[5] = {glm::vec3(0.70f, 0.86f, 0.36f), glm::vec3(0.96f, 0.90f, 0.36f), glm::vec3(0.86f, 0.60f, 0.30f),
+                                     glm::vec3(0.92f, 0.20f, 0.18f), glm::vec3(1.00f, 0.46f, 0.78f)};
+        if (kind >= 5) {
+            // Cut back: a few short shoots.
+            for (int i = 0; i < 4; i++) {
+                const float a = 1.5708f * static_cast<float>(i) + 0.4f;
+                addBox(vertices, indices, {std::cos(a) * 0.05f, 0.03f, std::sin(a) * 0.05f}, {0.03f, 0.06f, 0.03f}, white, nullptr, spread, glm::vec3(0.34f, 0.50f, 0.22f));
+            }
+            return;
+        }
+        const glm::vec3 leaf = leaves[kind < 0 ? 0 : kind], bloom = blooms[kind < 0 ? 0 : kind];
+        // A dark clump at the foot, then seven sprigs leaning out round it, each with a leaf pair and a flower head.
+        addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.22f, 0.08f, 0.22f}, white, nullptr, spread, leaf * 0.7f);
+        for (int i = 0; i < 7; i++) {
+            const float a = 0.8976f * static_cast<float>(i);
+            const float r = 0.06f + 0.03f * static_cast<float>(i % 3);
+            const float h = 0.26f + 0.05f * static_cast<float>((i * 5) % 3);
+            const glm::vec3 foot(std::cos(a) * r, 0.0f, std::sin(a) * r);
+            addBox(vertices, indices, foot + glm::vec3(0.0f, h * 0.5f, 0.0f), {0.022f, h, 0.022f}, white, nullptr, spread, glm::vec3(0.52f, 0.64f, 0.32f));
+            addBox(vertices, indices, foot + glm::vec3(0.0f, h * 0.55f, 0.0f), {0.14f, 0.02f, 0.05f}, white, nullptr, spread, leaf * (0.9f + 0.03f * static_cast<float>(i)));
+            addBox(vertices, indices, foot + glm::vec3(0.0f, h * 0.8f, 0.0f), {0.05f, 0.02f, 0.11f}, white, nullptr, spread, leaf);
+            addBox(vertices, indices, foot + glm::vec3(0.0f, h + 0.02f, 0.0f), {0.06f, 0.05f, 0.06f}, white, nullptr, spread, bloom);
+        }
+    }
     void Primitives::vial(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
         vertices.clear();
         indices.clear();
