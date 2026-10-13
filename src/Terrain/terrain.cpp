@@ -3818,6 +3818,9 @@ namespace Tomulo {
             // The second format has no list of felled trees at the end.
             const char V2Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '2'};
             const char OldFileMagic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '1'};
+        // (Formats 06 and 07 came from test builds: the same as the fifth, with 10-byte water entries; read with their water ignored.)
+        const char V6Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '6'};
+        const char V7Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '7'};
             void put32(std::string& out, uint32_t value) {
                 for (int i = 0; i < 4; i++) {
                     out += static_cast<char>((value >> (8 * i)) & 0xFF);
@@ -3905,7 +3908,8 @@ namespace Tomulo {
             // Files of the first format hold a smaller world: handled below like any other size.
             const bool oldFormat = data.size() >= header && data.compare(0, sizeof(OldFileMagic), std::string(OldFileMagic, sizeof(OldFileMagic))) == 0;
             const bool secondFormat = data.size() >= header && data.compare(0, sizeof(V2Magic), std::string(V2Magic, sizeof(V2Magic))) == 0;
-            const bool fifth = data.size() >= header && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) == 0;
+            const bool sixth = data.size() >= header && (data.compare(0, sizeof(V6Magic), std::string(V6Magic, sizeof(V6Magic))) == 0 || data.compare(0, sizeof(V7Magic), std::string(V7Magic, sizeof(V7Magic))) == 0);
+            const bool fifth = sixth || (data.size() >= header && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) == 0);
             const bool fourth = fifth || (data.size() >= header && data.compare(0, sizeof(V4Magic), std::string(V4Magic, sizeof(V4Magic))) == 0);
             const bool third = data.size() >= header && data.compare(0, sizeof(V3Magic), std::string(V3Magic, sizeof(V3Magic))) == 0;
             const bool hasTrees = fourth || third;
@@ -3949,8 +3953,9 @@ namespace Tomulo {
                 waterCount = get32(reinterpret_cast<const unsigned char*>(data.data()) + treesEnd);
             }
             // (A test build wrote the water as 6 bytes each: column u32, depth u16 in units of the bag.)
-            const bool shortWater = fifth && data.size() == treesEnd + 4 + static_cast<size_t>(waterCount) * 6;
-            if (!shortWater && data.size() != treesEnd + (fifth ? 4 + static_cast<size_t>(waterCount) * 8 : 0)) {
+            const bool shortWater = fifth && !sixth && data.size() == treesEnd + 4 + static_cast<size_t>(waterCount) * 6;
+            const size_t waterEntrySize = shortWater ? 6 : sixth ? 10 : 8;
+            if (data.size() != treesEnd + (fifth ? 4 + static_cast<size_t>(waterCount) * waterEntrySize : 0)) {
                 error = path + " is truncated or has extra data";
                 return false;
             }
@@ -3980,7 +3985,7 @@ namespace Tomulo {
             for (const auto& entry : oldWater) {
                 setDepth(entry.first, entry.second, nullptr);
             }
-            if (fifth) {
+            if (fifth && !sixth) {
                 const unsigned char* poured = reinterpret_cast<const unsigned char*>(data.data()) + treesEnd + 4;
                 for (uint32_t n = 0; n < waterCount; n++, poured += shortWater ? 6 : 8) {
                     const uint32_t column = get32(poured);
