@@ -3,6 +3,7 @@
 #include "Game/herblore.hpp"
 #include "Terrain/clutter.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace Tomulo {
@@ -51,6 +52,47 @@ namespace Tomulo {
                     }
                     return Land::Grassland;
                 }
+
+                // The plant on the ground as it is now: on soil at the top of its column (dug down a little, it goes down with
+                // the ground; down to rock, sand, lava or nothing, it is gone), not buried (ground more than a voxel over the
+                // generated surface, a roof, an overhang), no placed object on it, no water on or beside it. Its height is
+                // the ground drawn there. Cheap: one column of voxels and a cached ground height.
+                bool standsNow(const Terrain::Field& field, int32_t x, int32_t z, int generatedY, float& ground) {
+                    const int32_t vx = voxelX(x), vz = voxelZ(z);
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            if (field.waterDepth(vx + dx, vz + dz) > 0) {
+                                return false;
+                            }
+                        }
+                    }
+                    constexpr int Above = 16, Below = 24;
+                    int top = -1;
+                    for (int y = generatedY + Above; y >= generatedY - Below; y--) {
+                        if (!Terrain::Field::inside(vx, y, vz)) {
+                            continue;
+                        }
+                        const Terrain::VoxelIndex index = Terrain::Field::index(vx, y, vz);
+                        if (field.voxelBlocked(index)) {
+                            return false;
+                        }
+                        const Terrain::Voxel voxel = field.at(index);
+                        if (voxel.fill > 0 && voxel.material != Terrain::Water) {
+                            top = y;
+                            break;
+                        }
+                    }
+                    if (top < 0 || top > generatedY + 1) {
+                        return false;
+                    }
+                    if (field.at(Terrain::Field::index(vx, top, vz)).material != Terrain::Soil) {
+                        return false;
+                    }
+                    const float low = Terrain::OriginY + static_cast<float>(top) * Terrain::VoxelSize;
+                    const float drawn = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
+                    ground = std::clamp(drawn, low, low + 2.0f * Terrain::VoxelSize);
+                    return true;
+                }
             }
 
             int32_t cellOf(int32_t mm) { return floorDiv(mm, CellMm); }
@@ -65,12 +107,41 @@ namespace Tomulo {
                 }
                 const int32_t x = cellX * CellMm + 800 + static_cast<int32_t>(Terrain::Clutter::random(state) * static_cast<float>(CellMm - 1600));
                 const int32_t z = cellZ * CellMm + 800 + static_cast<int32_t>(Terrain::Clutter::random(state) * static_cast<float>(CellMm - 1600));
-                float ground = 0.0f;
-                if (!Terrain::Clutter::growsAt(field, x, z, ground, Terrain::Clutter::ItemLakeMm)) {
+                // Where it may grow is the generated world's alone (so it is the same everywhere and for good): soil at the
+                // generated surface, not too steep, out of the lakes, no tree in the way.
+                const int32_t vx = voxelX(x), vz = voxelZ(z);
+                int32_t surface = 0, rock = 0;
+                if (!field.columnAt(vx, vz, surface, rock) || surface < Terrain::Clutter::ItemLakeMm + 150 || surface > 70000 || surface - rock < 600) {
                     return false;
                 }
-                int32_t surface = 0, rock = 0;
-                if (!field.columnAt(voxelX(x), voxelZ(z), surface, rock)) {
+                int32_t sx = 0, sz = 0, r = 0;
+                if (!field.columnAt(vx + 1, vz, sx, r) || !field.columnAt(vx, vz + 1, sz, r) || std::abs(sx - surface) > 450 || std::abs(sz - surface) > 450) {
+                    return false;
+                }
+                const int32_t originY = static_cast<int32_t>(Terrain::OriginY * 1000.0f);
+                const int vy = floorDiv(surface - originY, 500);
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        if (field.isLakeColumn(vx + dx, vz + dz)) {
+                            return false;
+                        }
+                        for (int dy = -1; dy <= 1; dy++) {
+                            if (!Terrain::Field::inside(vx + dx, vy + dy, vz + dz)) {
+                                return false;
+                            }
+                            const Terrain::Voxel voxel = field.base(Terrain::Field::index(vx + dx, vy + dy, vz + dz));
+                            if (voxel.fill > 0 && voxel.material != Terrain::Soil) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                if (field.treeBlocked(x, z)) {
+                    return false;
+                }
+                // Whether it is there now is the ground's as it is (dug, filled, built on): see standsNow.
+                float ground = 0.0f;
+                if (!standsNow(field, x, z, vy, ground)) {
                     return false;
                 }
                 const Land land = landAt(field, x, z, surface);

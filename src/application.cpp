@@ -1100,11 +1100,14 @@ namespace Tomulo {
                     if (object.owner != config.playerName && glfwGetTime() >= buildSoundsAt) {
                         Tomulo::Audio::play(Tomulo::Sfx::Build, object.position, 0.8f);
                     }
+                    // A plant under it is hidden (Game/herbplants.hpp).
+                    herbPlantsDirty = true;
                     std::cout << "Object added: " << object.asset << " (object " << object.id << ") by " << object.owner
                               << ", " << placed.getObjects().size() << " placed" << std::endl;
                     break;
                 }
                 case Tomulo::NetClient::WorldEvent::Type::ObjectRemoved:
+                    herbPlantsDirty = true;
                     if (event.objectId == hoveredId) {
                         setHovered(0);
                     }
@@ -4164,6 +4167,10 @@ namespace Tomulo {
                     const float yaw = static_cast<float>(plant.hash % 360u);
                     const float size = 1.1f + 0.35f * static_cast<float>((plant.hash >> 9) % 100u) / 100.0f;
                     object->transform = Tomulo::Transform(view.position, glm::vec3(0.0f, yaw, 0.0f), glm::vec3(size));
+                    object->snap();
+                } else if (glm::distance(object->transform.position, view.position) > 0.01f) {
+                    // The ground under it was dug or filled: it stands on the ground as it is now.
+                    object->transform.position = view.position;
                     object->snap();
                 }
                 if (object->modelName != model) {
