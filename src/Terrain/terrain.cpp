@@ -1679,7 +1679,8 @@ namespace Tomulo {
                         for (int dx = 0; dx < 4 && !wet; dx++) {
                             const Column& column = tile.columns[static_cast<size_t>(sz * 4 + dz) * ChunkVoxels + static_cast<size_t>(sx * 4 + dx)];
                             // (A frozen lake is ice up to its top: never under the sheet, even when the lake rises.)
-                            wet = column.surface < lakeLevelMm + 300 && column.iceMm == 0;
+                            // (Over ground at most 5 cm above the level: the lake does not reach far up into sand or soil.)
+                            wet = column.surface < lakeLevelMm + 50 && column.iceMm == 0;
                         }
                     }
                     if (wet) {

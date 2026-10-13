@@ -39,6 +39,16 @@ layout(location = 6) out vec3 fragWorld;
 // 1 for the HUD and the menus (they must not pick up torch light).
 layout(location = 7) out float fragOverlay;
 
+// The height of the waves on still water at p (meters, about +-10 cm, more in a storm): the sum whose slope shader.frag's
+// waveSlope is (each term there is the gradient of one here), so the normals there fit the surface moved here.
+float waveHeight(vec2 p, float t) {
+    float h = 0.0;
+    h += sin(dot(p, vec2(0.55, 0.20)) * 1.7 + t * 1.3) * (0.06 / 1.7);
+    h += sin(dot(p, vec2(-0.30, 0.60)) * 2.3 + t * 1.7) * (0.05 / 2.3);
+    h += sin(dot(p, vec2(0.85, -0.45)) * 3.1 + t * 2.1) * (0.035 / 3.1);
+    h += sin(dot(p, vec2(-0.20, -0.95)) * 5.3 + t * 2.9) * (0.02 / 5.3);
+    return h;
+}
 
 void main() {
     if (inColor.b > 2.5) {
@@ -72,6 +82,17 @@ void main() {
         return;
     }
     vec4 worldPosition = push.model * vec4(inPosition, 1.0);
+    // Waves on lakes and ponds: the surface of water (green 2, blue 0: not a waterfall's sheet) moves up and down. The lake's
+    // sheet (red 0) fully, poured water as it is deep (red: 0.3 + meters) and not where it runs (the normal's x and z are
+    // its flow), so its shore and a stream stay on the ground. The 1.5 must match shader.frag (still water).
+    if (inColor.g > 1.5 && inColor.g < 2.5 && inColor.b < 0.5 && inColor.r < 1.42) {
+        float amount = 1.0;
+        if (inColor.r > 0.2) {
+            float speed = inNormal.y > 0.001 ? length(inNormal.xz) / inNormal.y : 0.0;
+            amount = smoothstep(0.08, 0.5, inColor.r - 0.3) * (1.0 - smoothstep(0.03, 0.35, speed));
+        }
+        worldPosition.y += waveHeight(worldPosition.xz, ubo.water.x) * 1.5 * (1.0 + 1.3 * ubo.water.z) * amount;
+    }
     // The HUD and the menus (marked by the corner of the normal matrix, see CommandBuffers::record) are placed relative to the
     // camera: far from the origin a world position is only exact to a millimeter, and the letters are a few millimeters wide.
     bool relative = push.normalMatrix[3][3] > 1.5;

@@ -328,7 +328,8 @@ void main() {
         float foam = smoothstep(0.58, 0.86, streaks) * running;
         // The storm makes the waves choppier, and every drop makes a ring.
         vec3 ripples = rainRipples(fragWorld.xz, ubo.water.x, ubo.water.z);
-        vec2 slope = waveSlope(fragWorld.xz, ubo.water.x) * (1.0 + 1.3 * ubo.water.z) * (1.0 - 0.6 * running) + ripples.xy;
+        // (The waves shader.vert moves the surface by are 1.5 times these: the same here on still water.)
+        vec2 slope = waveSlope(fragWorld.xz, ubo.water.x) * (1.0 + 1.3 * ubo.water.z) * mix(1.5, 0.4, running) + ripples.xy;
         slope += across * (streaks - 0.5) * 0.45 * running;
         vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, toCamera), 0.0), 4.0);

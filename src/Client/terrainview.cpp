@@ -504,14 +504,29 @@ namespace Tomulo {
         const glm::vec3 marker(0.0f, 2.0f, 0.0f);
         const glm::vec3 up(0.0f, 1.0f, 0.0f);
         const float y = field.lakeLevel();
+        // Each square in 4 x 4 cells of 0.5 m: shader.vert moves the sheet up and down in waves, which needs vertices
+        // closer than the shortest wave (about 1.2 m).
+        constexpr int Cells = 4;
         for (const glm::vec2& square : squares) {
             uint32_t base = static_cast<uint32_t>(waterVertices.size());
-            waterVertices.push_back({{square.x - 1.0f, y, square.y + 1.0f}, marker, {0.0f, 1.0f}, up});
-            waterVertices.push_back({{square.x + 1.0f, y, square.y + 1.0f}, marker, {1.0f, 1.0f}, up});
-            waterVertices.push_back({{square.x + 1.0f, y, square.y - 1.0f}, marker, {1.0f, 0.0f}, up});
-            waterVertices.push_back({{square.x - 1.0f, y, square.y - 1.0f}, marker, {0.0f, 0.0f}, up});
-            for (uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u}) {
-                waterIndices.push_back(base + index);
+            for (int b = 0; b <= Cells; b++) {
+                for (int a = 0; a <= Cells; a++) {
+                    const float u = static_cast<float>(a) / Cells;
+                    const float v = static_cast<float>(b) / Cells;
+                    waterVertices.push_back({{square.x - 1.0f + 2.0f * u, y, square.y - 1.0f + 2.0f * v}, marker, {u, v}, up});
+                }
+            }
+            for (int b = 0; b < Cells; b++) {
+                for (int a = 0; a < Cells; a++) {
+                    const uint32_t v00 = base + static_cast<uint32_t>(b * (Cells + 1) + a);
+                    const uint32_t v10 = v00 + 1;
+                    const uint32_t v01 = v00 + Cells + 1;
+                    const uint32_t v11 = v01 + 1;
+                    // (The same winding as the one quad before: seen from above.)
+                    for (uint32_t index : {v01, v11, v10, v01, v10, v00}) {
+                        waterIndices.push_back(index);
+                    }
+                }
             }
         }
         entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
