@@ -238,9 +238,9 @@ namespace Tomulo {
             static const Fighting crocodile{CrocodileSense, CrocodileGiveUp, CrocodileChargeSpeed, CrocodileReach, 1.4f, CrocodilePause, 0.3f, Net::CrocodileBiteDamage, 4.0f, 1.0f};
             static const Fighting chimera{ChimeraSense, 40.0f, ChimeraChargeSpeed, 2.0f, 1.4f, 1.1f, 0.4f, Net::ChimeraBiteDamage, 6.0f, 2.0f};
             static const Fighting manticore{ManticoreSense, 45.0f, ManticoreChargeSpeed, 2.4f, 1.6f, 1.3f, 0.5f, Net::ManticoreStingDamage, 8.0f, 2.5f};
-            static const Fighting scylla{12.0f, 30.0f, 4.95f, 2.6f, 1.6f, 1.2f, 0.4f, Net::ScyllaBiteDamage, 5.0f, 1.5f};
+            static const Fighting scylla{12.0f, 30.0f, 3.51f, 2.6f, 1.6f, 1.2f, 0.4f, Net::ScyllaBiteDamage, 5.0f, 1.5f};
             static const Fighting griffin{GriffinSense, 60.0f, GriffinDiveSpeed, 2.4f, 0.0f, 1.5f, 2.5f, Net::GriffinClawDamage, 5.0f, 3.0f};
-            static const Fighting shark{14.0f, 30.0f, 5.4f, 2.1f, 1.3f, 1.4f, 0.4f, Net::SharkBiteDamage, 4.0f, 1.0f};
+            static const Fighting shark{14.0f, 30.0f, 3.51f, 2.1f, 1.3f, 1.4f, 0.4f, Net::SharkBiteDamage, 4.0f, 1.0f};
             static const Fighting whale{18.0f, 35.0f, 3.15f, 3.8f, 3.0f, 5.0f, 1.2f, Net::WhaleSlapDamage, 9.0f, 4.0f};
             static const Fighting octopus{6.0f, 9.0f, 2.25f, 2.4f, 1.0f, 1.1f, 0.2f, Net::OctopusGripDamage, -6.0f, 0.0f};
             switch (species) {

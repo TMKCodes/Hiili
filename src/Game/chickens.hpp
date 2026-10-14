@@ -285,7 +285,8 @@ namespace Tomulo {
                 // Only one try in this many finds a whale.
                 static constexpr int WhaleOdds = 4;
                 static constexpr float DolphinSwimSpeed = 2.0f;
-                static constexpr float DolphinFleeSpeed = 6.0f;
+                // Sea animals stay at most 90% of a boat's top speed (World::BoatSpeed 2.6 x Sailing 99's 1.5 = 3.9 m/s): 3.51.
+                static constexpr float DolphinFleeSpeed = 3.51f;
                 static constexpr float SharkSwimSpeed = 1.26f;
                 static constexpr float WhaleSwimSpeed = 0.9f;
                 static constexpr float OctopusCrawlSpeed = 0.27f;
