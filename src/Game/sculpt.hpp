@@ -104,9 +104,25 @@ namespace Tomulo {
             // again. Its box swings too, so an open one lets you through.
             SwingOnE = 5,
             // E (or a sculpture next to it passing E on) also wakes the sculptures right next to it, a moment later: chains.
-            PassOn = 6
+            PassOn = 6,
+            // E mirrors the sculpture left to right (the cells themselves, like TurnOnE).
+            MirrorOnE = 7,
+            // E turns it upside down.
+            FlipOnE = 8,
+            // Always lit like a lantern (no E needed).
+            AlwaysLit = 9,
+            // Always bobbing gently up and down (only how it is drawn; not while someone with a chisel is near).
+            AlwaysBob = 10,
+            // Anyone may use its E, also in a parcel that is not theirs (a public door, bell or lamp). Sculpting it still
+            // takes the parcel's owner.
+            PublicE = 11,
+            // E turns it a quarter round the other way.
+            TurnBackOnE = 12
         };
-        constexpr int BehaviorCount = 7;
+        constexpr int BehaviorCount = 13;
+        // How far (metres) and how fast (cycles a second) a bobbing sculpture rises and falls.
+        constexpr float BobHeight = 0.08f;
+        constexpr float BobPerSecond = 0.5f;
         // How long (seconds) a sculpture passing E on takes to wake the ones next to it, and how close (metres, middle to
         // middle) they must be: touching boxes, diagonals too.
         constexpr double PassDelay = 0.25;
@@ -122,7 +138,10 @@ namespace Tomulo {
             bool any() const { return behaviors[0] != NoBehavior || behaviors[1] != NoBehavior || lit || spinning; }
             bool has(uint8_t behavior) const { return behaviors[0] == behavior || behaviors[1] == behavior; }
             // Does E do anything to it?
-            bool usesE() const { return has(TurnOnE) || has(LightOnE) || has(SpinOnE) || has(SwingOnE) || has(PassOn); }
+            bool usesE() const {
+                return has(TurnOnE) || has(LightOnE) || has(SpinOnE) || has(SwingOnE) || has(PassOn) || has(MirrorOnE) || has(FlipOnE) || has(TurnBackOnE);
+            }
+            bool glows() const { return lit || has(AlwaysLit); }
             bool spins() const { return has(AlwaysSpin) || spinning; }
         };
         // A finished sculpture lifted off its table: carried by a player (the server keeps it, not the bag) until it is put

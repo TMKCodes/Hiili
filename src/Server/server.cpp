@@ -3579,7 +3579,7 @@ namespace {
         broadcast(Net::encode(message), Net::ReliableChannel, true);
     }
 
-    const Building::PlacedObject* Server::sculptTableFor(Player& player, uint32_t tableId, bool statueToo) {
+    const Building::PlacedObject* Server::sculptTableFor(Player& player, uint32_t tableId, bool statueToo, bool anyParcel) {
         const Building::PlacedObject* table = world.find(tableId);
         const Building::Asset* asset = table != nullptr ? Building::findAsset(table->asset) : nullptr;
         const Tomulo::GameObject* self = scene.findById(player.id);
@@ -3589,7 +3589,7 @@ namespace {
             reject(player, 0, Building::Result::OutOfReach);
             return nullptr;
         }
-        if (foreignParcel(player, table->position) != nullptr) {
+        if (!anyParcel && foreignParcel(player, table->position) != nullptr) {
             reject(player, 0, Building::Result::ParcelProtected);
             return nullptr;
         }
@@ -3619,7 +3619,10 @@ namespace {
         broadcast(Net::encode(message), Net::ReliableChannel, true);
     }
     void Server::handleSculptUse(Player& player, const Net::SculptUseMessage& request) {
-        const Building::PlacedObject* table = sculptTableFor(player, request.table, true);
+        // "E for anyone" (Sculpt::PublicE) lets anyone use it in a parcel not theirs.
+        const Building::PlacedObject* found = world.find(request.table);
+        const bool open = found != nullptr && world.getSculptState(found->uid).has(Sculpt::PublicE);
+        const Building::PlacedObject* table = sculptTableFor(player, request.table, true, open);
         if (table == nullptr) {
             return;
         }

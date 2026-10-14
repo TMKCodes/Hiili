@@ -435,7 +435,7 @@ namespace Tomulo {
             double chainClock = 0.0;
             // The sculpting table the player asks about, if it is one within reach and not in someone else's parcel (else
             // rejected and null).
-            const Building::PlacedObject* sculptTableFor(Player& player, uint32_t table, bool statueToo = false);
+            const Building::PlacedObject* sculptTableFor(Player& player, uint32_t table, bool statueToo = false, bool anyParcel = false);
             // Lifts a finished sculpture off its table: the player carries it (Building::PlacedObjects::carryStatue).
             void handleStatuePack(Player& player, const Net::StatuePackMessage& request);
             // Tells the player how many sculptures it carries.

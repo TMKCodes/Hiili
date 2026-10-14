@@ -3891,10 +3891,14 @@ namespace Tomulo {
                     corner = hinge + turn * (corner - hinge);
                     rotation.y += size.x >= size.z ? view.swing : -view.swing;
                 }
+                // Bobbing gently (Sculpt::AlwaysBob), held still like the spinning while a chisel is near.
+                if (view.state.has(Tomulo::Sculpt::AlwaysBob) && !chiselNear) {
+                    corner.y += Tomulo::Sculpt::BobHeight * (0.5f + 0.5f * std::sin(static_cast<float>(glfwGetTime()) * Tomulo::Sculpt::BobPerSecond * 6.2831853f));
+                }
                 object->transform = Tomulo::Transform(corner, rotation, glm::vec3(1.0f));
                 object->snap();
                 // Lit: a warm light in the middle of the block, like a lantern.
-                object->lightRadius = view.state.lit ? Tomulo::Sculpt::LightRadius : 0.0f;
+                object->lightRadius = view.state.glows() ? Tomulo::Sculpt::LightRadius : 0.0f;
                 object->lightColor = glm::vec3(1.15f, 0.62f, 0.24f);
                 object->lightOffset = glm::vec3(Tomulo::Sculpt::BlockSize * 0.5f);
             }

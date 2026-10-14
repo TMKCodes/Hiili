@@ -276,6 +276,12 @@ namespace Tomulo {
                 case AlwaysSpin: return "always spin";
                 case SwingOnE: return "swing on E";
                 case PassOn: return "pass E on";
+                case MirrorOnE: return "mirror on E";
+                case FlipOnE: return "flip on E";
+                case AlwaysLit: return "always lit";
+                case AlwaysBob: return "always bob";
+                case PublicE: return "E for anyone";
+                case TurnBackOnE: return "turn back on E";
                 default: return "nothing";
             }
         }
@@ -293,10 +299,37 @@ namespace Tomulo {
             block = std::move(turned);
         }
 
+        // Left to right (x), or upside down (y).
+        void mirror(Block& block, bool upsideDown) {
+            Block turned;
+            for (int y = 0; y < Side; y++) {
+                for (int z = 0; z < Side; z++) {
+                    for (int x = 0; x < Side; x++) {
+                        turned.cells[static_cast<size_t>(index(upsideDown ? x : Side - 1 - x, upsideDown ? Side - 1 - y : y, z))] = block.cells[static_cast<size_t>(index(x, y, z))];
+                    }
+                }
+            }
+            block = std::move(turned);
+        }
+
         bool use(State& state, Block& block) {
             bool changed = false;
             if (state.has(TurnOnE)) {
                 turnQuarter(block);
+                changed = true;
+            }
+            if (state.has(TurnBackOnE)) {
+                turnQuarter(block);
+                turnQuarter(block);
+                turnQuarter(block);
+                changed = true;
+            }
+            if (state.has(MirrorOnE)) {
+                mirror(block, false);
+                changed = true;
+            }
+            if (state.has(FlipOnE)) {
+                mirror(block, true);
                 changed = true;
             }
             if (state.has(LightOnE)) {
