@@ -117,9 +117,19 @@ namespace Tomulo {
             // takes the parcel's owner.
             PublicE = 11,
             // E turns it a quarter round the other way.
-            TurnBackOnE = 12
+            TurnBackOnE = 12,
+            // E sits the player on its top (the sit pose; moving or jumping gets up, like off a bench).
+            SitOnE = 13,
+            // E pushes the statue it touches, or the next one along the way it faces, a metre on that way (when there is
+            // room, ground under it and the parcel allows it). Passing E on chains it.
+            PushOnE = 14,
+            // The same, but pulls that statue a metre back toward this one.
+            PullOnE = 15
         };
-        constexpr int BehaviorCount = 13;
+        constexpr int BehaviorCount = 16;
+        // How far (metres) a push or a pull moves a statue, and how far ahead (middle to middle) it finds the one it moves.
+        constexpr float PushStep = 1.0f;
+        constexpr float PushReach = 3.0f;
         // How far (metres) and how fast (cycles a second) a bobbing sculpture rises and falls.
         constexpr float BobHeight = 0.08f;
         constexpr float BobPerSecond = 0.5f;
@@ -139,7 +149,8 @@ namespace Tomulo {
             bool has(uint8_t behavior) const { return behaviors[0] == behavior || behaviors[1] == behavior; }
             // Does E do anything to it?
             bool usesE() const {
-                return has(TurnOnE) || has(LightOnE) || has(SpinOnE) || has(SwingOnE) || has(PassOn) || has(MirrorOnE) || has(FlipOnE) || has(TurnBackOnE);
+                return has(TurnOnE) || has(LightOnE) || has(SpinOnE) || has(SwingOnE) || has(PassOn) || has(MirrorOnE) || has(FlipOnE) || has(TurnBackOnE)
+                    || has(SitOnE) || has(PushOnE) || has(PullOnE);
             }
             bool glows() const { return lit || has(AlwaysLit); }
             bool spins() const { return has(AlwaysSpin) || spinning; }

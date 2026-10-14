@@ -282,6 +282,9 @@ namespace Tomulo {
                 case AlwaysBob: return "always bob";
                 case PublicE: return "E for anyone";
                 case TurnBackOnE: return "turn back on E";
+                case SitOnE: return "sit on E";
+                case PushOnE: return "push next on E";
+                case PullOnE: return "pull next on E";
                 default: return "nothing";
             }
         }

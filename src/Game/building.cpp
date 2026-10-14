@@ -994,6 +994,29 @@ namespace Tomulo {
             return true;
         }
 
+        Result PlacedObjects::move(Tomulo::Scene& scene, uint32_t id, const glm::vec3& to) {
+            auto it = objects.find(id);
+            const Asset* asset = it != objects.end() ? findAsset(it->second.asset) : nullptr;
+            if (asset == nullptr) {
+                return Result::UnknownAsset;
+            }
+            const Result bounds = check(*asset, to, it->second.rotation, true);
+            if (bounds != Result::Ok && bounds != Result::TooManyObjects) {
+                return bounds;
+            }
+            // Not bumping into itself: out of the grid while its new box is tested.
+            gridRemove(it->second);
+            const bool overlaps = overlapsBox(*asset, to, it->second.rotation);
+            gridAdd(it->second);
+            if (overlaps) {
+                return Result::Occupied;
+            }
+            PlacedObject moved = it->second;
+            moved.position = to;
+            scene.removeObject(moved.sceneId);
+            add(scene, moved);
+            return Result::Ok;
+        }
         bool PlacedObjects::remove(Tomulo::Scene& scene, uint32_t id) {
             auto it = objects.find(id);
             if (it == objects.end()) {

@@ -3629,9 +3629,115 @@ namespace {
         if (!world.getSculptState(table->uid).usesE()) {
             return;
         }
+        const uint32_t used = table->id;
+        const bool sit = world.getSculptState(table->uid).has(Sculpt::SitOnE) && Building::isStatue(table->asset);
         auto visited = std::make_shared<std::set<uint32_t>>();
-        visited->insert(table->id);
-        activateSculpture(table->id, visited);
+        visited->insert(used);
+        activateSculpture(used, visited);
+        // Sitting is for whoever pressed E (not passed on along a chain).
+        if (const Building::PlacedObject* statue = sit ? world.find(used) : nullptr) {
+            sitOnStatue(player, *statue);
+        }
+    }
+    void Server::sitOnStatue(Player& player, const Building::PlacedObject& statue) {
+        Tomulo::GameObject* self = scene.findById(player.id);
+        if (self == nullptr || player.seat != 0 || player.riding || player.passengerOf != 0 || player.boatWood >= 0) {
+            return;
+        }
+        glm::vec3 center, size;
+        if (!Building::statueBox(statue.asset, statue.position, statue.rotation, world.getSculpt(statue.uid), center, size)
+            || glm::distance(self->transform.position, statue.position) > Building::SeatReach + 2.5f) {
+            reject(player, 0, Building::Result::NoSeat);
+            return;
+        }
+        for (const auto& entry : players) {
+            if (entry.first != player.id && entry.second.seat == statue.id) {
+                reject(player, 0, Building::Result::SeatTaken);
+                return;
+            }
+        }
+        // The hips on the middle of the top, facing the way the player already looks (the camera stays).
+        const glm::vec3 hips(center.x, center.y + size.y * 0.5f, center.z);
+        player.seat = statue.id;
+        player.seatPlace = 0;
+        player.seatFacing = 1.0f;
+        player.seatPose = Building::SeatPose::Sit;
+        self->transform.position = hips - glm::vec3(0.0f, Building::HipHeight, 0.0f);
+        self->transform.rotation = glm::vec3(0.0f, self->transform.rotation.y, 0.0f);
+        self->snap();
+        player.verticalSpeed = 0.0f;
+        player.push = glm::vec3(0.0f);
+        player.crouched = false;
+        player.fallSpeed = 0.0f;
+        std::cout << "[server] " << player.name << " sits down on statue " << statue.id << std::endl;
+    }
+    void Server::slideNextStatue(const Building::PlacedObject& pusher, bool pull) {
+        const glm::mat3 axes = Building::pieceAxes(pusher.rotation);
+        glm::vec3 ahead(axes[2].x, 0.0f, axes[2].z);
+        if (glm::length(ahead) < 0.01f) {
+            return;
+        }
+        ahead = glm::normalize(ahead);
+        // The nearest statue ahead (touching, or the next one along the way it faces), not too far to the side.
+        uint32_t target = 0;
+        float nearest = Sculpt::PushReach;
+        for (const auto& entry : world.getObjects()) {
+            const Building::PlacedObject& other = entry.second;
+            if (other.id == pusher.id || !Building::isStatue(other.asset)) {
+                continue;
+            }
+            const glm::vec3 offset = other.position - pusher.position;
+            const float along = glm::dot(offset, ahead);
+            const glm::vec3 side = offset - ahead * along;
+            if (along > 0.1f && along <= nearest && glm::length(glm::vec2(side.x, side.z)) < 0.75f && std::fabs(offset.y) < 1.5f) {
+                nearest = along;
+                target = other.id;
+            }
+        }
+        const Building::PlacedObject* moving = target != 0 ? world.find(target) : nullptr;
+        const Building::Asset* asset = moving != nullptr ? Building::findAsset(moving->asset) : nullptr;
+        if (asset == nullptr) {
+            return;
+        }
+        const glm::vec3 from = moving->position;
+        const glm::vec3 to = from + ahead * (pull ? -Sculpt::PushStep : Sculpt::PushStep);
+        // Not out of (or into) a parcel that is not the pushing sculpture's owner's.
+        if (!parcelMap.empty() && (parcelMap.foreignAt(pusher.owner, from.x, from.z) != nullptr || parcelMap.foreignAt(pusher.owner, to.x, to.z) != nullptr)) {
+            std::cout << "[server] sculpt: statue " << target << " not moved (parcel)" << std::endl;
+            return;
+        }
+        // Ground under the new spot about as high as under the old one (no sliding off a ledge or into a slope).
+        const float bottom = from.y - asset->size.y * 0.5f;
+        const float groundFrom = terrain.groundHeight(from.x, from.z, bottom + 0.5f);
+        const float groundTo = terrain.groundHeight(to.x, to.z, bottom + 0.5f);
+        if (std::fabs(groundTo - groundFrom) > 0.3f) {
+            std::cout << "[server] sculpt: statue " << target << " not moved (ground)" << std::endl;
+            return;
+        }
+        // Whoever sits on it gets off first.
+        for (auto& entry : players) {
+            if (entry.second.seat == target) {
+                if (Tomulo::GameObject* body = scene.findById(entry.first)) {
+                    standUp(entry.second, *body);
+                }
+            }
+        }
+        const Building::Result result = world.move(scene, target, to);
+        if (result != Building::Result::Ok) {
+            std::cout << "[server] sculpt: statue " << target << " not moved (" << static_cast<int>(result) << ")" << std::endl;
+            return;
+        }
+        const Building::PlacedObject* moved = world.find(target);
+        if (moved == nullptr) {
+            return;
+        }
+        world.fitStatue(scene, target, world.getSculpt(moved->uid));
+        Net::ObjectRemoveMessage gone;
+        gone.id = target;
+        broadcast(Net::encode(gone), Net::ReliableChannel, true);
+        broadcast(Net::encode(objectAddMessage(*moved)), Net::ReliableChannel, true);
+        broadcastSculpt(*moved);
+        std::cout << "[server] sculpt: statue " << target << (pull ? " pulled" : " pushed") << " to (" << to.x << ", " << to.y << ", " << to.z << ")" << std::endl;
     }
     void Server::activateSculpture(uint32_t objectId, const std::shared_ptr<std::set<uint32_t>>& visited) {
         const Building::PlacedObject* object = world.find(objectId);
@@ -3662,6 +3768,15 @@ namespace {
             broadcast(Net::encode(door), Net::ReliableChannel, true);
         }
         world.setSculptState(uid, state);
+        if (statue && (state.has(Sculpt::PushOnE) || state.has(Sculpt::PullOnE))) {
+            const Building::PlacedObject pusher = *object;
+            if (state.has(Sculpt::PushOnE)) {
+                slideNextStatue(pusher, false);
+            }
+            if (state.has(Sculpt::PullOnE)) {
+                slideNextStatue(pusher, true);
+            }
+        }
         Net::SculptStateMessage message;
         message.table = objectId;
         message.state = state;

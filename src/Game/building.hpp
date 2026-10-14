@@ -308,6 +308,9 @@ namespace Tomulo {
                 Tomulo::Terrain::Inventory getChest(uint64_t uid) const;
                 // Opens or closes a door (also its scene object's open flag, for collisions). False if id is no door.
                 bool setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open);
+                // Moves an object to another position (same turn): refused out of bounds or into another object's box.
+                // Its uid (and so what is saved for it) stays; the caller refits a statue and tells the clients.
+                Result move(Tomulo::Scene& scene, uint32_t id, const glm::vec3& to);
                 // A statue's scene object takes the box of its sculpture (Building::statueBox) with these cells (null: the
                 // whole block): call when its cells change.
                 void fitStatue(Tomulo::Scene& scene, uint32_t id, const Tomulo::Sculpt::Block* block);

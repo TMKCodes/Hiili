@@ -425,6 +425,10 @@ namespace Tomulo {
             // Does a sculpture's "on E" behaviours (a table's or a statue's, by object id); one that passes E on wakes the
             // ones next to it a moment later (pendingPasses). visited: those this chain has woken, so it never loops.
             void activateSculpture(uint32_t objectId, const std::shared_ptr<std::set<uint32_t>>& visited);
+            // Sculpt::PushOnE / PullOnE: moves the statue ahead of this sculpture a step (checked, saved and sent).
+            void slideNextStatue(const Building::PlacedObject& pusher, bool pull);
+            // Sculpt::SitOnE: the player sits on the top of the statue.
+            void sitOnStatue(Player& player, const Building::PlacedObject& statue);
             struct PendingPass {
                 uint32_t object = 0;
                 double at = 0.0;
