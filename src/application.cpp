@@ -4280,7 +4280,7 @@ namespace Tomulo {
         swingAge = 0.0;
         digEffects->burst(glm::vec3(point.x, ground + 0.05f, point.z), glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Soil, 5, 0.4f);
         Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.4f, 0.9f);
-        // The server answers in the chat: planted (and how much water it wants), or why not.
+        // The server answers in the chat: planted (and when it comes up), or why not.
         showMessage(std::string("Planting ") + Tomulo::Farming::seedName(Tomulo::Farming::seedOfItem(kind)) + "...", 1.5);
     }
 

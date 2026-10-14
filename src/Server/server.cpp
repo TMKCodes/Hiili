@@ -1674,10 +1674,6 @@ namespace {
                 return;
             }
             verb = dump ? "dumped" : "placed";
-            // Water poured near planted seeds waters them (Game/farming.hpp): the water itself runs as it always does.
-            if (material == Terrain::Water && edit.units[Terrain::Water] < 0) {
-                waterSeeds(player, point, Terrain::unitsToLiters(static_cast<uint32_t>(-edit.units[Terrain::Water])) * 0.001f);
-            }
         }
         uint32_t moved = 0;
         double miningXp = 0.0;
@@ -4126,12 +4122,18 @@ namespace {
         planted.zMm = request.zMm;
         planted.groundMm = static_cast<int32_t>(std::lround(ground * 1000.0f));
         planted.owner = player.name;
+        // It grows right away (no watering).
+        planted.readyAt = static_cast<int64_t>(std::time(nullptr)) + Farming::growSeconds(seed);
         world.putSeed(Terrain::Trees::keyOf(request.xMm, request.zMm), planted);
         sendInventory(player);
         grantXp(player, Skills::Farming, Farming::plantXp(seed));
         broadcastFarm(seedEntry(planted, static_cast<int64_t>(std::time(nullptr))));
-        farmChat(player, std::string("Planted ") + Farming::seedName(seed) + ": water it with 0.2 m3 (pour the bucket within 1.5 m of it)");
-        std::cout << "[server] " << player.name << " planted a " << Farming::seedName(seed) << " at (" << spot.x << ", " << spot.z << ")" << std::endl;
+        {
+            const int64_t secondsToGrow = Farming::growSeconds(seed);
+            farmChat(player, std::string("Planted ") + Farming::seedName(seed) + ": it is growing and comes up in " + std::to_string(secondsToGrow / 60) + " min"
+                                 + (secondsToGrow % 60 != 0 ? " " + std::to_string(secondsToGrow % 60) + " s" : std::string()));
+        }
+        std::cout << "[server] farm: " << player.name << " planted a " << Farming::seedName(seed) << " at (" << spot.x << ", " << spot.z << "), up in " << Farming::growSeconds(seed) << " s" << std::endl;
     }
     void Server::sendFarm(_ENetPeer* peer) {
         if (peer == nullptr) {
@@ -4160,25 +4162,7 @@ namespace {
         message.entries.push_back(entry);
         broadcast(Net::encode(message), Net::ReliableChannel, true);
     }
-    void Server::waterSeeds(Player& player, const glm::vec3& at, float cubicMeters) {
-        if (cubicMeters <= 0.0f) {
-            return;
-        }
-        for (const auto& entry : world.farmSeeds()) {
-            Farming::Seed seed = entry.second;
-            const glm::vec3 spot(static_cast<float>(seed.xMm) * 0.001f, static_cast<float>(seed.groundMm) * 0.001f, static_cast<float>(seed.zMm) * 0.001f);
-            if (seed.readyAt != 0 || glm::distance(glm::vec2(at.x, at.z), glm::vec2(spot.x, spot.z)) > Farming::WaterReach || std::abs(at.y - spot.y) > 3.0f) {
-                continue;
-            }
-            seed.water += cubicMeters;
-            world.putSeed(entry.first, seed);
-            std::ostringstream text;
-            text << "Watered " << Farming::seedName(seed.seed) << ": " << std::fixed << std::setprecision(2) << std::min(seed.water, Farming::WaterNeeded) << " / "
-                 << Farming::WaterNeeded << " m3" << (seed.water >= Farming::WaterNeeded ? " (enough: it starts growing)" : "");
-            farmChat(player, text.str());
-        }
-    }
-    // Once a second: a seed with water enough (poured on it, or standing on the ground around it) starts growing, and one
+    // Once a second: a seed saved before seeds grew without water starts growing, and one
     // that has grown turns into its tree or herb plant (the xp to whoever planted it, online or not). Trees grown from seeds
     // that were felled since are forgotten (the field's felled trees go on as they always do).
     void Server::updateFarm() {
@@ -4188,11 +4172,9 @@ namespace {
         for (const auto& entry : world.farmSeeds()) {
             const Farming::Seed& seed = entry.second;
             if (seed.readyAt == 0) {
-                if (seed.water >= Farming::WaterNeeded || Farming::standingWater(terrain, seed.xMm, seed.zMm) >= Farming::WaterNeeded) {
-                    Farming::Seed growing = seed;
-                    growing.readyAt = now + Farming::growSeconds(seed.seed);
-                    watered.push_back({entry.first, growing});
-                }
+                Farming::Seed growing = seed;
+                growing.readyAt = now + Farming::growSeconds(seed.seed);
+                watered.push_back({entry.first, growing});
             } else if (seed.readyAt <= now) {
                 ready.push_back(entry.first);
             }
@@ -4209,8 +4191,10 @@ namespace {
             world.putSeed(entry.first, entry.second);
             broadcastFarm(seedEntry(entry.second, now));
             if (Player* owner = ownerOf(entry.second.owner)) {
-                farmChat(*owner, std::string("Your ") + Farming::seedName(entry.second.seed) + " has had water enough and is growing");
+                farmChat(*owner, std::string("Your ") + Farming::seedName(entry.second.seed) + " is growing");
             }
+            std::cout << "[server] farm: a " << Farming::seedName(entry.second.seed) << " of " << entry.second.owner << " started growing at (" << entry.second.xMm * 0.001f << ", "
+                      << entry.second.zMm * 0.001f << "), up in " << (entry.second.readyAt - now) << " s" << std::endl;
         }
         for (uint64_t key : ready) {
             const Farming::Seed seed = world.farmSeeds().at(key);
@@ -4235,6 +4219,8 @@ namespace {
             }
             Player* owner = ownerOf(seed.owner);
             if (!grew) {
+                std::cout << "[server] farm: a " << Farming::seedName(seed.seed) << " of " << seed.owner << " at (" << seed.xMm * 0.001f << ", " << seed.zMm * 0.001f
+                          << ") could not grow: " << (!soil ? "no soil on top there any more" : Farming::isHerbSeed(seed.seed) ? "a herb grows in its cell" : "a tree stands within 1 m") << std::endl;
                 // Its ground was dug away, or something grows there now.
                 Net::FarmMessage::Entry gone = seedEntry(seed, now);
                 gone.what = Net::FarmMessage::Gone;
@@ -4261,7 +4247,7 @@ namespace {
                 Skills::add(experience, Skills::Farming, Farming::growXp(seed.seed), level);
                 world.setExperience(seed.owner, experience);
             }
-            std::cout << "[server] a " << Farming::seedName(seed.seed) << " of " << seed.owner << " grew at (" << seed.xMm * 0.001f << ", " << seed.zMm * 0.001f << ")" << std::endl;
+            std::cout << "[server] farm: a " << Farming::seedName(seed.seed) << " of " << seed.owner << " grew at (" << seed.xMm * 0.001f << ", " << seed.zMm * 0.001f << ")" << std::endl;
         }
         std::vector<uint64_t> felled;
         for (const auto& entry : world.farmGrown()) {

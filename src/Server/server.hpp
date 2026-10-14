@@ -466,7 +466,6 @@ namespace Tomulo {
             void handleFarmPlant(Player& player, const Net::FarmPlantMessage& request);
             void sendFarm(_ENetPeer* peer);
             void broadcastFarm(const Net::FarmMessage::Entry& entry);
-            void waterSeeds(Player& player, const glm::vec3& at, float cubicMeters);
             void updateFarm();
             void dropSeed(Player& player, int seed);
             void farmChat(Player& player, const std::string& text);
