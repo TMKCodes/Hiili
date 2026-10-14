@@ -340,13 +340,13 @@ namespace Tomulo {
 
     // What the bucket in the hand holds (Primitives::bucket's contents): lava (only an iron bucket holds it), else water,
     // else nothing.
-    static int heldBucketContents(const Tomulo::Terrain::Inventory& carrying) {
-        const bool iron = Tomulo::Terrain::bestBucketTier(carrying) >= Tomulo::Terrain::TierIron;
-        return iron && carrying.units[Tomulo::Terrain::Lava] > 0 ? 2 : carrying.units[Tomulo::Terrain::Water] > 0 ? 1 : 0;
+    // It shows what it would pour (Application::bucketContents), so the plain bucket shows lava only when it would pour it.
+    static int heldBucketContents(uint8_t pours) {
+        return pours == Tomulo::Terrain::Lava ? 2 : pours == Tomulo::Terrain::Water ? 1 : 0;
     }
     // The bucket in the hand: the best one we have (it is the one that works, as the best pickaxe is), holding what we carry.
-    static const char* heldBucketModel(const Tomulo::Terrain::Inventory& carrying) {
-        return bucketModel(Tomulo::Terrain::bestBucketTier(carrying) >= Tomulo::Terrain::TierIron, heldBucketContents(carrying));
+    static const char* heldBucketModel(bool iron, uint8_t pours) {
+        return bucketModel(iron, heldBucketContents(pours));
     }
     // The terrain tool an item works with (shovel for anything else).
     static Tomulo::Terrain::Tool terrainTool(const Tomulo::Items::Item& item) {
@@ -8761,7 +8761,7 @@ namespace Tomulo {
         glm::vec3 itemCenter = hand;
         auto rotation = [](float degrees, const glm::vec3& axis) { return glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axis)); };
         if (tool) {
-            model = bucket ? heldBucketModel(carried())
+            model = bucket ? heldBucketModel(hotbar.selected().id == "iron_bucket", bucketContents())
                   : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
                   : kind == Tomulo::Items::Kind::Shovel ? ShovelModel
                   : kind == Tomulo::Items::Kind::Pickaxe ? pickaxeModel(Tomulo::Terrain::bestPickaxeTier(carried()))
@@ -9902,8 +9902,7 @@ namespace Tomulo {
         const int bowStep = item.kind == Tomulo::Items::Kind::Bow ? static_cast<int>(std::lround(bowDraw() * BowDrawSteps)) : 0;
         int bucketBits = 0;
         if (item.kind == Tomulo::Items::Kind::Bucket) {
-            const Tomulo::Terrain::Inventory bag = carried();
-            bucketBits = (Tomulo::Terrain::bestBucketTier(bag) >= Tomulo::Terrain::TierIron ? 1 : 0) | (heldBucketContents(bag) << 1);
+            bucketBits = (item.id == "iron_bucket" ? 1 : 0) | (heldBucketContents(bucketContents()) << 1);
         }
         const int bowTier = item.kind == Tomulo::Items::Kind::Bow ? std::max(0, Tomulo::Combat::bowTier(heldBow())) : 0;
         const int heldCode = static_cast<int>(item.kind) | (item.kind == Tomulo::Items::Kind::Sword ? (heldSwordMetal() + 1) << 4 : 0) | (bowStep << 4)
@@ -9928,7 +9927,7 @@ namespace Tomulo {
             const bool chisel = item.kind == Tomulo::Items::Kind::Chisel;
             const bool rod = item.kind == Tomulo::Items::Kind::FishingRod;
             const bool bow = item.kind == Tomulo::Items::Kind::Bow;
-            std::string model = bucket ? heldBucketModel(carried())
+            std::string model = bucket ? heldBucketModel(hotbar.selected().id == "iron_bucket", bucketContents())
                               : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? FishingRodModel : bow ? heldBowModel(bowStep)
                               : item.kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel
