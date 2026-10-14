@@ -63,7 +63,7 @@ namespace Tomulo {
         constexpr int boost(int realLevel) { return 3 + realLevel / 10; }
         constexpr float SwimBreathFactor = 3.0f;
         // How long the left button is held to drink one (the server takes at most one about this often).
-        constexpr float DrinkSeconds = 1.0f;
+        constexpr float DrinkSeconds = 0.2f;
         // Name of a potion's effect for the HUD ("ATTACK +5").
         const char* effectName(int potion);
     }

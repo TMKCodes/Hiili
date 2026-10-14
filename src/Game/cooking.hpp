@@ -18,7 +18,7 @@ namespace Tomulo {
         // server allows a little more.
         constexpr float Reach = 4.0f;
         // How long the left button is held to eat one piece. The server takes at most one about this often.
-        constexpr float EatSeconds = 1.2f;
+        constexpr float EatSeconds = 0.4f;
 
         bool isCampfire(const std::string& assetId);
         // The cooked loot (Terrain loot kind) a raw loot turns into on the fire, -1 for what does not cook. Every fish cooks
