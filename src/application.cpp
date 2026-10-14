@@ -4280,7 +4280,8 @@ namespace Tomulo {
         swingAge = 0.0;
         digEffects->burst(glm::vec3(point.x, ground + 0.05f, point.z), glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Soil, 5, 0.4f);
         Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.4f, 0.9f);
-        showMessage(std::string("Planted a ") + Tomulo::Farming::seedName(Tomulo::Farming::seedOfItem(kind)) + ": water it with the bucket", 3.0);
+        // The server answers in the chat: planted (and how much water it wants), or why not.
+        showMessage(std::string("Planting ") + Tomulo::Farming::seedName(Tomulo::Farming::seedOfItem(kind)) + "...", 1.5);
     }
 
     void Application::removeFarmSeed(uint64_t key) {
@@ -4346,7 +4347,7 @@ namespace Tomulo {
                 const double total = static_cast<double>(Tomulo::Farming::growSeconds(view.seed));
                 grown = static_cast<float>(std::clamp(1.0 - (view.readyAt - now) / total, 0.0, 1.0));
             }
-            const float size = view.readyAt < 0.0 ? 0.4f : 0.6f + 0.6f * grown;
+            const float size = view.readyAt < 0.0 ? 0.8f : 0.8f + 0.5f * grown;
             const glm::vec3 position(x, terrain.drawnGround(x, z), z);
             Tomulo::GameObject* object = view.id != 0 ? scene->findById(view.id) : nullptr;
             if (object == nullptr) {

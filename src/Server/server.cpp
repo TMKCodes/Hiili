@@ -1676,7 +1676,7 @@ namespace {
             verb = dump ? "dumped" : "placed";
             // Water poured near planted seeds waters them (Game/farming.hpp): the water itself runs as it always does.
             if (material == Terrain::Water && edit.units[Terrain::Water] < 0) {
-                waterSeeds(point, Terrain::unitsToLiters(static_cast<uint32_t>(-edit.units[Terrain::Water])) * 0.001f);
+                waterSeeds(player, point, Terrain::unitsToLiters(static_cast<uint32_t>(-edit.units[Terrain::Water])) * 0.001f);
             }
         }
         uint32_t moved = 0;
@@ -4048,16 +4048,19 @@ namespace {
     void Server::handleFarmPlant(Player& player, const Net::FarmPlantMessage& request) {
         const int seed = Farming::seedOfItem(request.kind);
         if (seed < 0) {
+            farmChat(player, "That is not a seed");
             reject(player, 0, Building::Result::BadRequest);
             return;
         }
         const int loot = Farming::seedLoot(seed);
         if (player.inventory.loot[static_cast<size_t>(loot)] == 0) {
+            farmChat(player, std::string("You have no ") + Farming::seedName(seed) + " in your bag");
             reject(player, 0, Building::Result::NothingToPlace);
             return;
         }
         const double clock = steadySeconds();
         if (clock - player.lastFarmPlant < 0.4) {
+            farmChat(player, "Wait a moment before planting another seed");
             reject(player, 0, Building::Result::RateLimited);
             return;
         }
@@ -4069,7 +4072,7 @@ namespace {
         }
         float ground = 0.0f;
         if (!Farming::soilAt(terrain, request.xMm, request.zMm, ground)) {
-            farmChat(player, "Seeds only grow in soil");
+            farmChat(player, "Seeds only grow in soil: this spot's top is not soil (or something is built on it)");
             reject(player, 0, Building::Result::NothingToPlace);
             return;
         }
@@ -4077,14 +4080,17 @@ namespace {
         const Tomulo::GameObject* self = scene.findById(player.id);
         if (self == nullptr || player.health <= 0.0f
             || glm::distance(self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f), spot) > Farming::Reach + 1.0f) {
+            farmChat(player, "Too far away to plant there: get within 4 m");
             reject(player, 0, Building::Result::OutOfReach);
             return;
         }
         if (foreignParcel(player, spot) != nullptr) {
+            farmChat(player, "This land belongs to someone else: you cannot plant here");
             reject(player, 0, Building::Result::ParcelProtected);
             return;
         }
         if (world.anyWithin(spot.x, spot.z, 0.6f)) {
+            farmChat(player, "Something placed stands too close: plant at least 0.6 m from it");
             reject(player, 0, Building::Result::Occupied);
             return;
         }
@@ -4124,6 +4130,7 @@ namespace {
         sendInventory(player);
         grantXp(player, Skills::Farming, Farming::plantXp(seed));
         broadcastFarm(seedEntry(planted, static_cast<int64_t>(std::time(nullptr))));
+        farmChat(player, std::string("Planted ") + Farming::seedName(seed) + ": water it with 0.2 m3 (pour the bucket within 1.5 m of it)");
         std::cout << "[server] " << player.name << " planted a " << Farming::seedName(seed) << " at (" << spot.x << ", " << spot.z << ")" << std::endl;
     }
     void Server::sendFarm(_ENetPeer* peer) {
@@ -4153,7 +4160,7 @@ namespace {
         message.entries.push_back(entry);
         broadcast(Net::encode(message), Net::ReliableChannel, true);
     }
-    void Server::waterSeeds(const glm::vec3& at, float cubicMeters) {
+    void Server::waterSeeds(Player& player, const glm::vec3& at, float cubicMeters) {
         if (cubicMeters <= 0.0f) {
             return;
         }
@@ -4165,6 +4172,10 @@ namespace {
             }
             seed.water += cubicMeters;
             world.putSeed(entry.first, seed);
+            std::ostringstream text;
+            text << "Watered " << Farming::seedName(seed.seed) << ": " << std::fixed << std::setprecision(2) << std::min(seed.water, Farming::WaterNeeded) << " / "
+                 << Farming::WaterNeeded << " m3" << (seed.water >= Farming::WaterNeeded ? " (enough: it starts growing)" : "");
+            farmChat(player, text.str());
         }
     }
     // Once a second: a seed with water enough (poured on it, or standing on the ground around it) starts growing, and one
