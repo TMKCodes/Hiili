@@ -160,16 +160,23 @@ namespace Tomulo {
             case Tomulo::Herblore::FirstPotionLoot + 2: return "primitive:vial_3";
             case Tomulo::Herblore::FirstPotionLoot + 3: return "primitive:vial_4";
             case Tomulo::Herblore::FirstPotionLoot + 4: return "primitive:vial_5";
-            // The later herbs (herb_6 to 9) and their potions (vial_6 to 9).
-            case Tomulo::Terrain::FirstLaterHerbLoot + 0: return "primitive:herb_6";
-            case Tomulo::Terrain::FirstLaterHerbLoot + 1: return "primitive:herb_7";
-            case Tomulo::Terrain::FirstLaterHerbLoot + 2: return "primitive:herb_8";
-            case Tomulo::Terrain::FirstLaterHerbLoot + 3: return "primitive:herb_9";
-            case Tomulo::Terrain::FirstLaterPotionLoot + 0: return "primitive:vial_6";
-            case Tomulo::Terrain::FirstLaterPotionLoot + 1: return "primitive:vial_7";
-            case Tomulo::Terrain::FirstLaterPotionLoot + 2: return "primitive:vial_8";
-            case Tomulo::Terrain::FirstLaterPotionLoot + 3: return "primitive:vial_9";
             default: break;
+        }
+        {
+            // The later herbs (herb_6 on: the herb's number + 1, 5 being the poultice) and potions (vial_6 on).
+            const int loot = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind));
+            static std::vector<std::string> herbNames, vialNames;
+            if (herbNames.empty()) {
+                for (int i = 0; i <= Tomulo::Herblore::HerbKinds; i++) herbNames.push_back(std::string(HerbModelPrefix) + std::to_string(i));
+                for (int i = 0; i <= Tomulo::Herblore::PotionKinds; i++) vialNames.push_back(std::string(VialModelPrefix) + std::to_string(i));
+            }
+            const int herb = Tomulo::Herblore::herbOfLoot(loot), potion = Tomulo::Herblore::potionOf(loot);
+            if (herb >= Tomulo::Herblore::FirstHerbKinds) {
+                return herbNames[static_cast<size_t>(herb + 1)].c_str();
+            }
+            if (potion >= Tomulo::Herblore::FirstPotionKinds) {
+                return vialNames[static_cast<size_t>(potion + 1)].c_str();
+            }
         }
         const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
         if (caught >= 0 && caught < Tomulo::Terrain::FishKinds) {
@@ -1268,8 +1275,9 @@ namespace Tomulo {
                         showMessage("Drank healing potion: health +" + std::to_string(event.potion.boost) + "%", 3.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
                     } else if (event.potion.seconds > 0.0f) {
+                        const int whole = static_cast<int>(std::lround(event.potion.seconds));
                         showMessage("Drank " + std::string(Tomulo::Terrain::lootName(Tomulo::Herblore::potionLoot(potion))) + ": " + effect + " for "
-                                        + std::to_string(static_cast<int>(event.potion.seconds / 60.0f)) + " min",
+                                        + (whole >= 60 ? std::to_string(whole / 60) + " min" : std::to_string(whole) + " s"),
                                     3.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
                     } else {
@@ -2331,7 +2339,10 @@ namespace Tomulo {
             std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
             const std::vector<glm::vec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
+            // Swiftness and leaping potions, as the server steps us.
+            Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::SwiftFactor : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::LeapSpeedFactor : 1.0f);
             Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals, &predictedCrouched);
+            Tomulo::World::setWalkBoost(1.0f, 1.0f);
         }
         endConfirmedTerrain();
         correctionOffset *= std::exp(-deltaTime / CorrectionSeconds);
@@ -2419,7 +2430,9 @@ namespace Tomulo {
             } else if (mount != Tomulo::World::Mount::None) {
                 Tomulo::World::ride(replayed, replayedVerticalSpeed, pending.input, stepSeconds, mount, &terrain, &colliders, &others, &replayedPush, &animals);
             } else {
+                Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::SwiftFactor : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::LeapSpeedFactor : 1.0f);
                 Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
+                Tomulo::World::setWalkBoost(1.0f, 1.0f);
             }
         }
         endConfirmedTerrain();

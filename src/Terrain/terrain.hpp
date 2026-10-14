@@ -247,7 +247,15 @@ namespace Tomulo {
         constexpr int FirstLaterHerbLoot = FirstSeedLoot + SeedKinds;
         constexpr int FirstLaterPotionLoot = FirstLaterHerbLoot + LaterHerbKinds;
         constexpr int FirstLaterSeedLoot = FirstLaterPotionLoot + LaterHerbKinds;
-        constexpr int LootKinds = FirstLaterSeedLoot + LaterHerbKinds;
+        // Then six more herbs (hushbloom, springfern, windthistle, granitecap, mirewort, barkmoss; 160 to 165), ten more potions
+        // (166 to 175: sanctuary, leaping, swiftness, stoneskin, water breathing, lumberjack's brew, greater healing, battle
+        // brew, hunter's draught, deepwater draught) and the six herbs' seeds (176 to 181).
+        constexpr int ThirdHerbKinds = 6;
+        constexpr int ThirdPotionKinds = 10;
+        constexpr int FirstThirdHerbLoot = FirstLaterSeedLoot + LaterHerbKinds;
+        constexpr int FirstThirdPotionLoot = FirstThirdHerbLoot + ThirdHerbKinds;
+        constexpr int FirstThirdSeedLoot = FirstThirdPotionLoot + ThirdPotionKinds;
+        constexpr int LootKinds = FirstThirdSeedLoot + ThirdHerbKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

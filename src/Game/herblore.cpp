@@ -17,6 +17,16 @@ namespace Tomulo {
                 case RegenerationPotion: return "REGENERATION";
                 case ArcheryPotion: return "ARCHERY";
                 case FeatherfallPotion: return "FEATHERFALL";
+                case SanctuaryPotion: return "SANCTUARY";
+                case LeapingPotion: return "LEAPING";
+                case SwiftnessPotion: return "SWIFTNESS";
+                case StoneskinPotion: return "STONESKIN";
+                case WaterBreathingPotion: return "WATER BREATHING";
+                case LumberjackPotion: return "LUMBERJACK";
+                case GreaterHealingPotion: return "GREATER HEALING";
+                case BattleBrew: return "BATTLE BREW";
+                case HuntersDraught: return "HUNTER";
+                case DeepwaterDraught: return "DEEPWATER";
                 default: return "?";
             }
         }

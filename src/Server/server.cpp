@@ -1354,7 +1354,11 @@ namespace {
                     }
                     if (player.seat == 0) {
                         const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
+                        // Swiftness and leaping potions (the client predicts the same from what it was told).
+                        Tomulo::World::setWalkBoost(player.potionOn(Herblore::SwiftnessPotion) ? Herblore::SwiftFactor : 1.0f,
+                                                    player.potionOn(Herblore::LeapingPotion) ? Herblore::LeapSpeedFactor : 1.0f);
                         Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
+                        Tomulo::World::setWalkBoost(1.0f, 1.0f);
                     }
                 }
                 player.lastAppliedSequence = player.inputQueue.front().first;
@@ -1452,7 +1456,8 @@ namespace {
                         const bool grounded = entry.second.remote()
                                               || (entry.second.remoteState.flags & Net::EntityState::Seated) != 0
                                               || std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
-                        Tomulo::Chickens::Target target{entry.first, at, entry.second.yaw, grounded, parcelMap.safe(at.x, at.z)};
+                        // A sanctuary potion keeps the animals and monsters off, as a safe parcel does (and their blows below).
+                        Tomulo::Chickens::Target target{entry.first, at, entry.second.yaw, grounded, parcelMap.safe(at.x, at.z) || entry.second.potionOn(Herblore::SanctuaryPotion)};
                         target.remote = entry.second.remote();
                         targets.push_back(target);
                     }
@@ -1475,7 +1480,7 @@ namespace {
                 auto victim = players.find(ram.player);
                 const Tomulo::Chickens::Chicken* animal = flock.find(ram.animal);
                 Tomulo::GameObject* body = victim != players.end() ? scene.findById(ram.player) : nullptr;
-                if (animal == nullptr || body == nullptr) {
+                if (animal == nullptr || body == nullptr || victim->second.potionOn(Herblore::SanctuaryPotion)) {
                     continue;
                 }
                 const bool boss = animal->species == Net::Species::Krikkenkakkelkookel;
@@ -1888,7 +1893,10 @@ namespace {
         if (underwater) {
             // A swimming potion makes the breath last longer.
             const float breathFactor = player.potionOn(Herblore::SwimmingPotion) ? Herblore::SwimBreathFactor : 1.0f;
-            player.breath = std::max(0.0f, player.breath - deltaTime / (BreathSeconds * breathFactor));
+            // A water breathing potion: the breath does not run out.
+            if (!player.potionOn(Herblore::WaterBreathingPotion)) {
+                player.breath = std::max(0.0f, player.breath - deltaTime / (BreathSeconds * breathFactor));
+            }
         } else {
             player.breath = std::min(1.0f, player.breath + deltaTime * 0.5f);
         }
@@ -1910,6 +1918,11 @@ namespace {
             player.fallSpeed = 0.0f;
         }
         bool struck = false;
+        // A stoneskin potion takes a quarter off every blow and crush.
+        if (player.potionOn(Herblore::StoneskinPotion)) {
+            player.hitDamage *= Herblore::StoneskinFactor;
+            player.crushDamage *= Herblore::StoneskinFactor;
+        }
         if (player.hitDamage > 0.0f) {
             player.health = std::max(0.0f, player.health - player.hitDamage);
             player.hitDamage = 0.0f;
@@ -2055,6 +2068,8 @@ namespace {
     }
 
     void Server::handleChickenStrike(Player& player, const Net::AttackRequestMessage& request) {
+        // Attacking anything ends a sanctuary potion.
+        endPotion(player, Herblore::SanctuaryPotion);
         Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
         Tomulo::GameObject* self = scene.findById(player.id);
         if (const Net::ChickenEntry* remote = chicken == nullptr && self != nullptr ? remoteAnimal(request.target) : nullptr) {
@@ -2122,6 +2137,8 @@ namespace {
     }
 
     void Server::handleAttack(Player& player, const Net::AttackRequestMessage& request) {
+        // Attacking anything ends a sanctuary potion.
+        endPotion(player, Herblore::SanctuaryPotion);
         if (player.blocking) {
             // Behind the shield nobody strikes.
             return;
@@ -2291,6 +2308,8 @@ namespace {
         return message;
     }
     void Server::handleShoot(Player& player, const Net::ShootRequestMessage& request) {
+        // Attacking anything ends a sanctuary potion.
+        endPotion(player, Herblore::SanctuaryPotion);
         Tomulo::GameObject* self = scene.findById(player.id);
         const double now = steadySeconds();
         const int bow = Combat::bowTier(request.bow);
@@ -2516,6 +2535,8 @@ namespace {
         }
     }
     void Server::handleSkill(Player& player, const Net::SkillRequestMessage& request) {
+        // Attacking anything ends a sanctuary potion.
+        endPotion(player, Herblore::SanctuaryPotion);
         Tomulo::GameObject* self = scene.findById(player.id);
         const uint8_t weapon = wieldedWeapon(player, request.weapon);
         if (self == nullptr || weapon < Net::FirstSword || weapon >= Net::WeaponCount || player.boatWood >= 0 || player.passengerOf != 0 || player.seat != 0
@@ -3930,39 +3951,61 @@ namespace {
         if (player.inventory.roomFor(vial) > 0) {
             player.inventory.loot[static_cast<size_t>(Herblore::VialLoot)] += 1;
         }
-        const Skills::Skill boosted = potion == Herblore::AttackPotion ? Skills::Attack
-                                    : potion == Herblore::StrengthPotion ? Skills::Strength
-                                    : potion == Herblore::DefencePotion ? Skills::Defence
-                                    : potion == Herblore::ArcheryPotion ? Skills::Ranged : Skills::Herblore;
-        int boost = boosted != Skills::Herblore ? Herblore::boost(player.experience.level(boosted)) : 0;
-        if (Herblore::seconds(potion) > 0.0f) {
-            player.potionUntil[static_cast<size_t>(potion)] = now + Herblore::seconds(potion);
-            player.potionLevels[static_cast<size_t>(potion)] = boost;
-        }
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
-        if (potion == Herblore::HealingPotion) {
-            // At once: the health back (the boost byte tells the client how much, in percent).
-            const float before = player.health;
-            player.health = std::min(1.0f, player.health + Herblore::HealingAmount);
-            boost = static_cast<int>(std::lround((player.health - before) * 100.0f));
-            sendVitals(player, 9);
-            player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+        // Its effects (a combination's are those of the potions it combines): each on from now for its time, a boost worked
+        // out from the real level now, healing at once.
+        std::cout << "[server] " << player.name << " drank " << Crafting::kindName(kind) << " (";
+        const Herblore::Effects effects = Herblore::effectsOf(potion);
+        for (int effect : effects.list) {
+            if (effect < 0) {
+                continue;
+            }
+            const Skills::Skill boosted = effect == Herblore::AttackPotion ? Skills::Attack
+                                        : effect == Herblore::StrengthPotion ? Skills::Strength
+                                        : effect == Herblore::DefencePotion ? Skills::Defence
+                                        : effect == Herblore::ArcheryPotion ? Skills::Ranged : Skills::Herblore;
+            int boost = boosted != Skills::Herblore ? Herblore::boost(player.experience.level(boosted)) : 0;
+            if (Herblore::seconds(effect) > 0.0f) {
+                player.potionUntil[static_cast<size_t>(effect)] = now + Herblore::seconds(effect);
+                player.potionLevels[static_cast<size_t>(effect)] = boost;
+            }
+            if (effect == Herblore::HealingPotion) {
+                // At once: the health back (the boost byte tells the client how much, in percent).
+                const float before = player.health;
+                player.health = std::min(1.0f, player.health + Herblore::HealingAmount);
+                boost = static_cast<int>(std::lround((player.health - before) * 100.0f));
+                sendVitals(player, 9);
+                player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+            }
+            if (player.peer != nullptr) {
+                Net::PotionMessage message;
+                message.potion = static_cast<uint8_t>(effect);
+                message.boost = static_cast<uint8_t>(std::clamp(boost, 0, 255));
+                message.seconds = Herblore::seconds(effect);
+                send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+            }
+            std::cout << " " << Herblore::effectName(effect);
+            if (boost > 0) {
+                std::cout << " +" << boost;
+            }
+            std::cout << " " << Herblore::seconds(effect) << " s";
         }
+        std::cout << " )" << std::endl;
+    }
+    void Server::endPotion(Player& player, int potion) {
+        double& until = player.potionUntil[static_cast<size_t>(potion)];
+        if (until <= 0.0) {
+            return;
+        }
+        until = 0.0;
+        player.potionLevels[static_cast<size_t>(potion)] = 0;
         if (player.peer != nullptr) {
             Net::PotionMessage message;
             message.potion = static_cast<uint8_t>(potion);
-            message.boost = static_cast<uint8_t>(boost);
-            message.seconds = Herblore::seconds(potion);
             send(player.peer, Net::encode(message), Net::ReliableChannel, true);
         }
-        std::cout << "[server] " << player.name << " drank " << Crafting::kindName(kind) << " (" << Herblore::effectName(potion);
-        if (boost > 0) {
-            std::cout << " +" << boost;
-        }
-        std::cout << " for " << Herblore::seconds(potion) << " s)" << std::endl;
-    }
-    // Picking a wild herb plant (Game/herbplants.hpp): the cell must have a plant now (the server's own field decides, as
+    }    // Picking a wild herb plant (Game/herbplants.hpp): the cell must have a plant now (the server's own field decides, as
     // the client's did), not picked already, within reach, not in someone else's parcel, and the herb must fit in the bag.
     void Server::handleHerbPick(Player& player, const Net::HerbPickMessage& request) {
         Herblore::Plants::Plant plant;
@@ -4953,7 +4996,9 @@ namespace {
         }
         const uint64_t key = Terrain::Trees::keyOf(tree.xMm, tree.zMm);
         int& hits = chopHits[key];
-        hits++;
+        // A lumberjack's brew: each stroke counts twice (with the wood of both).
+        const int before = hits;
+        hits += player.potionOn(Herblore::LumberjackPotion) ? 2 : 1;
         // The wood of the tree in shares, the last hit gets what is left.
         const int needed = Terrain::Trees::hitsFor(tree);
         const uint32_t total = Terrain::Trees::woodFor(tree);
@@ -4962,7 +5007,7 @@ namespace {
         // (Wood that does not fit in the inventory is lost.)
         // Each species gives its own wood.
         const Terrain::ItemKind woodKind = Terrain::woodItem(tree.kind);
-        const uint32_t gained = last ? total - share * static_cast<uint32_t>(needed - 1) : share;
+        const uint32_t gained = last ? total - std::min(total, share * static_cast<uint32_t>(std::min(before, needed - 1))) : share * static_cast<uint32_t>(hits - before);
         player.inventory.woods[tree.kind] += std::min(gained, player.inventory.roomFor(woodKind));
         world.setInventory(player.name, player.inventory);
         sendInventory(player);

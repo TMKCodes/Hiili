@@ -329,6 +329,15 @@ namespace Tomulo {
         }
 
         namespace {
+            float walkSpeedBoost = 1.0f;
+            float walkJumpBoost = 1.0f;
+        }
+        void setWalkBoost(float speed, float jump) {
+            walkSpeedBoost = speed;
+            walkJumpBoost = jump;
+        }
+
+        namespace {
             // How a body moves: walking (no gait) or on horseback (World::ride).
             struct Gait {
                 float speed = PlayerSpeed;
@@ -497,7 +506,7 @@ namespace Tomulo {
             player.rotation.y = -input.yaw;
             const bool riding = gait != nullptr;
             const float baseSpeed = riding ? gait->speed : PlayerSpeed;
-            const float jumpSpeed = riding ? gait->jump : JumpSpeed;
+            const float jumpSpeed = riding ? gait->jump : JumpSpeed * walkJumpBoost;
             glm::vec3& position = player.position;
             glm::vec3 start = position;
             glm::vec3 target = start;
@@ -507,7 +516,7 @@ namespace Tomulo {
             const float waterDepth = waterLevel - start.y;
             const bool swimming = waterDepth > SwimDepth;
             // Crouch/sprint decided after the obstacle set is built (need bodyFree). Speed filled in then.
-            float speed = baseSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f);
+            float speed = baseSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f) * (riding ? 1.0f : walkSpeedBoost);
             bool crouched = false;
             float bodyHeight = PlayerHeight;
             // Out of the water: swimming (or wading) up onto a bank takes a higher step than walking, as high as the

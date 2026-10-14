@@ -454,6 +454,8 @@ namespace Tomulo {
             // Cooking on a campfire and eating (Game/cooking.hpp).
             void handleCook(Player& player, const Net::CookMessage& request);
             void handleEat(Player& player, const Net::EatMessage& request);
+            // Ends a potion's effect now (and tells the client).
+            void endPotion(Player& player, int potion);
             void drinkPotion(Player& player, Tomulo::Terrain::ItemKind kind);
             void handleHerbPick(Player& player, const Net::HerbPickMessage& request);
             // Every picked herb plant to one client (peer), or one change to everyone (peer null).

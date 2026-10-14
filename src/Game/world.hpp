@@ -119,6 +119,9 @@ namespace Tomulo {
         // if they overlap). push: a shove (a hit throws the player away): a horizontal velocity in m/s that carries the player
         // along and fades; part of the player's state like verticalSpeed.
         // crouched, if given, is set to whether the body is crouched this step (key or ceiling too low to stand).
+        // Potions (Game/herblore.hpp) on the body walked next (not riding): speed and jump take-off speed factors, 1 for
+        // none. Set by the one stepping it (the server per player, the client for its own prediction) and put back after.
+        void setWalkBoost(float speed, float jump);
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
                         const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
                         bool* crouched = nullptr);

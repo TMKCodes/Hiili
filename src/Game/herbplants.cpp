@@ -154,7 +154,12 @@ namespace Tomulo {
                 }
                 // Which herb (guam, marrentill, tarromin, ranarr, snapdragon, sunpetal, heartroot, skyreed, emberleaf), in percent:
                 // sunpetal in open grassland, heartroot by lakes and in forests, skyreed on the mountains, emberleaf on hot ground.
-                static const int weights[4][HerbKinds] = {{45, 33, 7, 0, 0, 15, 0, 0, 0}, {18, 18, 28, 20, 0, 0, 16, 0, 0}, {22, 13, 17, 8, 25, 0, 0, 15, 0}, {17, 8, 17, 8, 32, 0, 0, 0, 18}};
+                // Then hushbloom and windthistle in grassland, mirewort and barkmoss by lakes and in forests, springfern and granitecap
+                // on the mountains.
+                static const int weights[4][HerbKinds] = {{35, 25, 5, 0, 0, 13, 0, 0, 0, 11, 0, 11, 0, 0, 0},
+                                                          {14, 14, 22, 16, 0, 0, 13, 0, 0, 0, 0, 0, 0, 11, 10},
+                                                          {16, 10, 13, 6, 20, 0, 0, 12, 0, 0, 12, 0, 11, 0, 0},
+                                                          {17, 8, 17, 8, 32, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0}};
                 int pick = static_cast<int>(Terrain::Clutter::random(state) * 99.999f);
                 int herb = 0;
                 for (int h = 0; h < HerbKinds; h++) {
@@ -207,7 +212,7 @@ namespace Tomulo {
             }
 
             float pickXp(int herb) {
-                constexpr float xp[HerbKinds] = {3.0f, 4.0f, 5.0f, 8.0f, 12.0f, 6.0f, 9.0f, 13.0f, 7.0f};
+                constexpr float xp[HerbKinds] = {3.0f, 4.0f, 5.0f, 8.0f, 12.0f, 6.0f, 9.0f, 13.0f, 7.0f, 5.0f, 7.0f, 6.0f, 10.0f, 8.0f, 6.0f};
                 return herb >= 0 && herb < HerbKinds ? xp[herb] : 0.0f;
             }
 
