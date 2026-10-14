@@ -249,24 +249,24 @@ namespace Tomulo {
                 // The chimera: how many near a player who is in the dark (under a roof), how fast it walks and charges, and how
                 // far off it notices prey.
                 static constexpr size_t WantedChimeras = 2;
-                static constexpr float ChimeraWalkSpeed = 1.2f;
-                static constexpr float ChimeraChargeSpeed = 6.5f;
+                static constexpr float ChimeraWalkSpeed = 1.08f;
+                static constexpr float ChimeraChargeSpeed = 5.85f;
                 static constexpr float ChimeraSense = 16.0f;
                 // The manticore: one near a player who is deep down (25 m of ground over him), slow to walk and fast to charge.
                 static constexpr size_t WantedManticores = 1;
-                static constexpr float ManticoreWalkSpeed = 1.0f;
-                static constexpr float ManticoreChargeSpeed = 7.5f;
+                static constexpr float ManticoreWalkSpeed = 0.9f;
+                static constexpr float ManticoreChargeSpeed = 6.1f;
                 static constexpr float ManticoreSense = 18.0f;
                 // Scylla: one near a player at deep water, only one try in ScyllaOdds finds a place for it.
                 static constexpr size_t WantedScyllas = 1;
                 static constexpr int ScyllaOdds = 5;
-                static constexpr float ScyllaSwimSpeed = 1.8f;
+                static constexpr float ScyllaSwimSpeed = 1.62f;
                 // The griffin: one near a player on high ground (from GriffinMinGround meters up), by day and by night.
                 static constexpr size_t WantedGriffins = 1;
                 static constexpr float GriffinMinGround = 25.0f;
-                static constexpr float GriffinCruiseSpeed = 8.0f;
-                static constexpr float GriffinRetreatSpeed = 9.0f;
-                static constexpr float GriffinDiveSpeed = 11.0f;
+                static constexpr float GriffinCruiseSpeed = 7.2f;
+                static constexpr float GriffinRetreatSpeed = 8.1f;
+                static constexpr float GriffinDiveSpeed = 6.1f;
                 static constexpr float GriffinSense = 35.0f;
                 static constexpr float CrocodileWalkSpeed = 0.5f;
                 static constexpr float CrocodileChargeSpeed = 5.0f;
@@ -286,9 +286,9 @@ namespace Tomulo {
                 static constexpr int WhaleOdds = 4;
                 static constexpr float DolphinSwimSpeed = 2.0f;
                 static constexpr float DolphinFleeSpeed = 6.0f;
-                static constexpr float SharkSwimSpeed = 1.4f;
-                static constexpr float WhaleSwimSpeed = 1.0f;
-                static constexpr float OctopusCrawlSpeed = 0.3f;
+                static constexpr float SharkSwimSpeed = 1.26f;
+                static constexpr float WhaleSwimSpeed = 0.9f;
+                static constexpr float OctopusCrawlSpeed = 0.27f;
                 static constexpr float DuckSwimSpeed = 0.45f;
                 static constexpr float DuckFleeSpeed = 2.6f;
                 static constexpr float FrogHopSpeed = 1.1f;
@@ -304,8 +304,8 @@ namespace Tomulo {
                 static constexpr int UnicornOdds = 6;
                 static constexpr float SheepWalkSpeed = 0.6f;
                 static constexpr float SheepFleeSpeed = 3.6f;
-                static constexpr float WolfWalkSpeed = 1.1f;
-                static constexpr float WolfChargeSpeed = 7.5f;
+                static constexpr float WolfWalkSpeed = 0.99f;
+                static constexpr float WolfChargeSpeed = 6.1f;
                 static constexpr float HorseWalkSpeed = 1.0f;
                 static constexpr float HorseFleeSpeed = 7.0f;
                 static constexpr float UnicornFleeSpeed = 9.0f;
@@ -324,9 +324,11 @@ namespace Tomulo {
                 static constexpr float DespawnRadius = 170.0f;
                 static constexpr float CorpseSeconds = 90.0f;
                 static constexpr float WalkSpeed = 0.9f;
+                // Hunters' charge speeds are kept under a sprinting player's (World::PlayerSpeed * SprintSpeed = 6.4 m/s,
+                // about 5% margin) so one can run from them; at sea, where nobody sprints, they were slowed by 10%.
                 static constexpr float RunSpeed = 4.2f;
                 static constexpr float CowWalkSpeed = 0.7f;
-                static constexpr float CowChargeSpeed = 6.5f;
+                static constexpr float CowChargeSpeed = 5.85f;
                 // A cow rams a player this close, then waits this long before the next ram; it gives up after RageSeconds, or
                 // when the player is more than GiveUpDistance away.
                 static constexpr float RamReach = 1.9f;
