@@ -520,7 +520,13 @@ namespace Tomulo {
         // The aim on a side within this far below the top (meters, or 30% of the box's height when more) means the top.
         constexpr float TopZone = 0.5f;
         // The aim passing this close (meters) above a box's top edge means the top as well.
-        constexpr float TopAirReach = 0.5f;
+        constexpr float TopAirReach = 0.85f;
+        // How far (meters) past a join the aim still catches it. The next wall is a wide target, not a 16 cm edge.
+        constexpr float SnapAimPad = 0.6f;
+        // Where the aim hits, a join this close (meters) beats dropping the piece on the world grid.
+        constexpr float HouseMagnet = 1.35f;
+        // The join already shown stays until another is this much closer (meters), so the preview does not flicker.
+        constexpr float SnapStick = 0.2f;
         // Only boxes whose top is above the eye less this (meters) offer their top that way; a lower top is easy to aim at.
         constexpr float TopBelowEye = 0.4f;
         // A box at most this thick (meters, a wall) offers its top from the upper part of a side wherever the eye is.
@@ -529,12 +535,16 @@ namespace Tomulo {
         constexpr float TopKeep = 0.25f;
         // Placement with snapping to placed pieces, like blocks in Minecraft (used for the preview and the click):
         // - Aiming at a placed box (crate, plank, wall, ...) puts the new piece flush against the face that was hit,
-        //   lined up with that piece's edges, whether that piece stands on the ground or hangs in the air. The new
-        //   piece takes the neighbour's turn plus the player's own turn (rotation; 0 = the same as the neighbour).
-        //   Along the face it steps by 0.25 m from the neighbour's edge; a piece as big as the neighbour sits exactly on it.
+        //   lined up with that piece's edges, whether that piece stands on the ground or hangs in the air. The player's
+        //   turn is the facing the piece takes on open ground. Against a placed piece it is rounded to the nearest right
+        //   angle with that piece, so a turn a few degrees off still meets flush and square (the wall continues, or turns
+        //   a corner) instead of sitting askew and leaving a gap. Along the face it steps by 0.25 m from the neighbour's
+        //   edge; a piece as big as the neighbour sits exactly on it. A wall, door, window or fence also offers the corner
+        //   joins (its edge flush with the neighbour's edge), and the one nearest the aim wins.
         // - When the ray hits no placed box (the ground, or nothing within reach) but passes through the free spot beside
         //   a placed piece (same level, flush, lined up) on the way, it goes there: look past the edge of the last plank
-        //   to lay the next one, even out over a drop.
+        //   to lay the next one, even out over a drop. The slot is padded (SnapAimPad), and a join within HouseMagnet of
+        //   where the aim hits still wins over the world grid, so the next wall or floor snaps in without a careful aim.
         // - A flat piece (a plank) aimed at the upper part of a side (TopZone, at least the top 30%; for a box at most
         //   ThinTop thick, like a wall, wherever the eye is) of a placed box whose top is about at eye level or higher (a
         //   wall, a stack of crates) goes against that side with its top level with the box's top: a ceiling between
@@ -547,8 +557,8 @@ namespace Tomulo {
         // - Stairs make flights: aiming at a stair's steps or back, or the ray passing through the spot one rise up and one
         //   run on from a placed stair before it hits anything (the air over its top front, even with a wall behind), puts
         //   the next stair there with the same turn; aiming at a stair's low front puts one below it. Against the side
-        //   of a wall a stair stands on the wall's foot and climbs along the wall, away from the player (plus the player's
-        //   turn), so four of them end flush with the wall's top.
+        //   of a wall a stair stands on the wall's foot and climbs along the wall, away from the player, square with the
+        //   wall, so four of them end flush with the wall's top.
         // - Furniture (isFurniture) is no neighbour for the build assist of other pieces, and the assist's free spots may
         //   reach into furniture: a floor goes on under and beside it. Aiming at it still puts a piece against it.
         // - Otherwise as placementFor (the ground, on the grid). hit may be null (the ray hit nothing within reach).

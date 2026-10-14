@@ -2534,9 +2534,62 @@ namespace Tomulo {
             return true;
         }
 
-        // The turn a new piece takes next to a neighbour: the neighbour's, plus the player's own turn.
+        // playerTurn is the facing the piece takes on open ground. Joining a neighbour, round that to the nearest
+        // right angle with the neighbour, so a dial a few degrees off still continues the wall or turns a corner.
+        static float nearestQuarter(float degrees) {
+            float wrapped = std::fmod(degrees, 360.0f);
+            if (wrapped < 0.0f) {
+                wrapped += 360.0f;
+            }
+            if (wrapped > 180.0f) {
+                wrapped -= 360.0f;
+            }
+            return std::round(wrapped / 90.0f) * 90.0f;
+        }
         static glm::vec3 turnBeside(const PlacedObject& neighbour, const glm::vec3& playerTurn) {
-            return snapRotation(neighbour.rotation + playerTurn);
+            glm::vec3 relative = playerTurn - neighbour.rotation;
+            for (int i = 0; i < 3; i++) {
+                relative[i] = nearestQuarter(relative[i]);
+            }
+            return snapRotation(neighbour.rotation + relative);
+        }
+        // A wall, door, window, fence, plank or beam: the joins of a house. Other pieces stay on the grid until a ray hits them.
+        static bool joinsHouse(const Asset& asset) {
+            switch (asset.woodPiece) {
+                case Tomulo::Terrain::PiecePlank:
+                case Tomulo::Terrain::PieceBeam:
+                case Tomulo::Terrain::PieceWall:
+                case Tomulo::Terrain::PieceFence:
+                case Tomulo::Terrain::PieceDoor:
+                case Tomulo::Terrain::PieceWindow:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        // The shell of a house: corners (an edge flush with the neighbour's edge) are offered as well as the centered join.
+        static bool joinsShell(const Asset& asset) {
+            switch (asset.woodPiece) {
+                case Tomulo::Terrain::PieceWall:
+                case Tomulo::Terrain::PieceFence:
+                case Tomulo::Terrain::PieceDoor:
+                case Tomulo::Terrain::PieceWindow:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        // How far a point is outside an oriented box (0 when it is inside). half is along axes' columns.
+        static float outsideBox(const glm::vec3& point, const glm::vec3& center, const glm::mat3& axes, const glm::vec3& half) {
+            const glm::vec3 local = glm::transpose(axes) * (point - center);
+            float outside = 0.0f;
+            for (int i = 0; i < 3; i++) {
+                const float over = std::fabs(local[i]) - half[i];
+                if (over > 0.0f) {
+                    outside += over * over;
+                }
+            }
+            return std::sqrt(outside);
         }
         // Flush against the face of a placed box the ray hit, lined up with its edges (see placementSnapped).
         static bool snapToFace(const PlacedObject& neighbour, const Asset& other, const Asset& asset, const RayHit& hit, glm::vec3& rotation, glm::vec3& position, const glm::vec3* previous) {
@@ -2852,6 +2905,44 @@ namespace Tomulo {
                 glm::vec3 rotation;
             };
             std::vector<Spot> spots;
+            // Joins close to where the aim hits, nearest first. Checked only if the ray itself misses every slot
+            // (a click on the ground beside a wall). A handful is enough: the rest are farther.
+            struct Join {
+                float score = 1.0e9f;
+                glm::vec3 position = glm::vec3(0.0f);
+                glm::vec3 rotation = glm::vec3(0.0f);
+            };
+            constexpr int MagnetKeep = 6;
+            Join magnet[MagnetKeep];
+            int magnetCount = 0;
+            auto noteJoin = [&](const glm::vec3& center, const glm::vec3& turned, const glm::mat3& axes, const glm::vec3& half) {
+                if (hit == nullptr || !joinsHouse(asset)) {
+                    return;
+                }
+                const float gap = outsideBox(hit->point, center, axes, half);
+                const bool same = previous != nullptr && glm::distance(center, *previous) < 0.02f;
+                if (gap > HouseMagnet + (same ? SnapStick : 0.0f)) {
+                    return;
+                }
+                const float score = gap - (same ? SnapStick : 0.0f);
+                int place = magnetCount;
+                for (int i = 0; i < magnetCount; i++) {
+                    if (score < magnet[i].score) {
+                        place = i;
+                        break;
+                    }
+                }
+                if (place >= MagnetKeep) {
+                    return;
+                }
+                if (magnetCount < MagnetKeep) {
+                    magnetCount++;
+                }
+                for (int i = magnetCount - 1; i > place; i--) {
+                    magnet[i] = magnet[i - 1];
+                }
+                magnet[place] = Join{score, center, turned};
+            };
             const float limit = std::min(hit != nullptr ? hit->distance : AssistReach, AssistReach);
             // Aiming straight at a placed box always goes against that box (step 2), as in Minecraft.
             const Asset* aimedAsset = aimed != nullptr ? findAsset(aimed->asset) : nullptr;
@@ -2869,9 +2960,9 @@ namespace Tomulo {
                         !nextStair(entry.second, *other, asset, true, stairTurn, stairPosition)) {
                         continue;
                     }
-                    glm::vec3 half = asset.size * 0.5f + glm::vec3(0.04f);
+                    glm::vec3 half = asset.size * 0.5f + glm::vec3(0.35f);
                     if (previous != nullptr && glm::distance(stairPosition, *previous) < 1e-3f) {
-                        half += glm::vec3(0.1f);
+                        half += glm::vec3(SnapStick);
                     }
                     float t = 0.0f;
                     if (rayEntersBox(origin, direction, stairPosition, cleanAxes(stairTurn), half, t) && t < best &&
@@ -2930,47 +3021,99 @@ namespace Tomulo {
                         }
                     }
                 }
-                const glm::vec3 turned = turnBeside(neighbour, rotation);
                 const glm::mat3 axes = cleanAxes(neighbour.rotation);
-                const glm::mat3 mine = cleanAxes(turned);
-                if (!parallelBoxes(axes, mine)) {
-                    continue;
-                }
-                int up = -1;
-                for (int i = 0; i < 3; i++) {
-                    if (std::fabs(axes[i].y) == 1.0f) {
-                        up = i;
+                // The dial, squared to this piece. A wall, door, window or fence also tries every right angle, so a corner
+                // is where the aim is, not a dozen taps of R away. The dial still wins a tie (which way a door swings).
+                glm::vec3 facings[5];
+                int facingCount = 0;
+                auto addFacing = [&](glm::vec3 facing) {
+                    facing = snapRotation(facing);
+                    for (int i = 0; i < facingCount; i++) {
+                        if (glm::distance(facings[i], facing) < 0.5f) {
+                            return;
+                        }
+                    }
+                    if (facingCount < 5) {
+                        facings[facingCount++] = facing;
+                    }
+                };
+                addFacing(turnBeside(neighbour, rotation));
+                const bool shell = joinsShell(asset) && joinsShell(*other);
+                if (shell) {
+                    for (int quarter = 0; quarter < 4; quarter++) {
+                        addFacing(neighbour.rotation + glm::vec3(0.0f, 90.0f * static_cast<float>(quarter), 0.0f));
                     }
                 }
-                if (up < 0) {
-                    continue;
-                }
-                glm::vec3 hn, ha;
-                for (int i = 0; i < 3; i++) {
-                    hn[i] = halfAlong(*other, axes, axes[i]);
-                    ha[i] = halfAlong(asset, mine, axes[i]);
-                }
-                for (int face = 0; face < 3; face++) {
-                    if (face == up) {
+                for (int facing = 0; facing < facingCount; facing++) {
+                    const glm::vec3 turned = facings[facing];
+                    const glm::mat3 mine = cleanAxes(turned);
+                    if (!parallelBoxes(axes, mine)) {
                         continue;
                     }
-                    for (float side = -1.0f; side <= 1.0f; side += 2.0f) {
-                        glm::vec3 local(0.0f);
-                        // Bottoms level when the piece's up points up (a row on the same floor), tops level when it hangs down.
-                        local[up] = axes[up].y > 0.0f ? -hn[up] + ha[up] : hn[up] - ha[up];
-                        local[face] = side * (hn[face] + ha[face]);
-                        const int across = 3 - up - face;
-                        local[across] = spotAlong(0.0f, hn[across], ha[across], false, nullptr);
-                        const glm::vec3 center = neighbour.position + axes[0] * local[0] + axes[1] * local[1] + axes[2] * local[2];
-                        // A thin piece (a plank) is easier to aim at as a thicker target; a bit wider too.
-                        glm::vec3 half = glm::max(ha, glm::vec3(0.15f)) + glm::vec3(0.04f);
-                        half[up] = std::max(ha[up], 0.15f);
-                        if (previous != nullptr && glm::distance(center, *previous) < 1e-3f) {
-                            half += glm::vec3(0.1f);
+                    int up = -1;
+                    for (int i = 0; i < 3; i++) {
+                        if (std::fabs(axes[i].y) == 1.0f) {
+                            up = i;
                         }
-                        float t = 0.0f;
-                        if (rayEntersBox(origin, direction, center, axes, half, t) && t < limit) {
-                            spots.push_back({t, center, turned});
+                    }
+                    if (up < 0) {
+                        continue;
+                    }
+                    glm::vec3 hn, ha;
+                    for (int i = 0; i < 3; i++) {
+                        hn[i] = halfAlong(*other, axes, axes[i]);
+                        ha[i] = halfAlong(asset, mine, axes[i]);
+                    }
+                    // The ray catches the facing the dial asked for. The other corners are magnet-only, so a straight
+                    // wall you are looking through is not stolen by a corner slot beside it.
+                    const bool rayFacing = facing == 0;
+                    for (int face = 0; face < 3; face++) {
+                        if (face == up) {
+                            continue;
+                        }
+                        for (float side = -1.0f; side <= 1.0f; side += 2.0f) {
+                            glm::vec3 local(0.0f);
+                            // Bottoms level when the piece's up points up (a row on the same floor), tops level when it hangs down.
+                            local[up] = axes[up].y > 0.0f ? -hn[up] + ha[up] : hn[up] - ha[up];
+                            local[face] = side * (hn[face] + ha[face]);
+                            const int across = 3 - up - face;
+                            float alongs[3];
+                            int alongCount = 0;
+                            alongs[alongCount++] = spotAlong(0.0f, hn[across], ha[across], false, nullptr);
+                            if (shell) {
+                                // Low edges together and high edges together: an L corner, not a wall stuck across the middle.
+                                const float low = -hn[across] + ha[across];
+                                const float high = hn[across] - ha[across];
+                                auto addAlong = [&](float value) {
+                                    for (int i = 0; i < alongCount; i++) {
+                                        if (std::fabs(alongs[i] - value) < 0.02f) {
+                                            return;
+                                        }
+                                    }
+                                    if (alongCount < 3) {
+                                        alongs[alongCount++] = value;
+                                    }
+                                };
+                                addAlong(low);
+                                addAlong(high);
+                            }
+                            for (int along = 0; along < alongCount; along++) {
+                                local[across] = alongs[along];
+                                const glm::vec3 center = neighbour.position + axes[0] * local[0] + axes[1] * local[1] + axes[2] * local[2];
+                                noteJoin(center, turned, axes, ha);
+                                if (!rayFacing) {
+                                    continue;
+                                }
+                                // Padded well past the piece, so the next wall is easy to look at.
+                                glm::vec3 half = ha + glm::vec3(SnapAimPad);
+                                if (previous != nullptr && glm::distance(center, *previous) < 1e-3f) {
+                                    half += glm::vec3(SnapStick + 0.15f);
+                                }
+                                float t = 0.0f;
+                                if (rayEntersBox(origin, direction, center, axes, half, t) && t < limit) {
+                                    spots.push_back({t, center, turned});
+                                }
+                            }
                         }
                     }
                 }
@@ -3050,11 +3193,21 @@ namespace Tomulo {
                         if (glm::dot(along, direction) < 0.0f) {
                             along = -along;
                         }
-                        turned.y += glm::degrees(std::atan2(along.x, along.z)) - aimed->rotation.y;
+                        // Climb along the wall, square to it. The dial no longer spins the flight off the wall.
+                        turned = glm::vec3(0.0f, glm::degrees(std::atan2(along.x, along.z)), 0.0f);
                     }
                 }
                 if (other != nullptr && occupiesBox(other->model) && snapToFace(*aimed, *other, asset, *hit, turned, position, previous)) {
                     rotation = turned;
+                    return true;
+                }
+            }
+            // The aim hit the ground (or missed the padded slot) but a join of the house is right there.
+            for (int i = 0; i < magnetCount; i++) {
+                if (world.canPlace(asset.id, magnet[i].position, magnet[i].rotation) == Result::Ok
+                    && !world.overlapsBox(asset, magnet[i].position, snapRotation(magnet[i].rotation), true)) {
+                    position = magnet[i].position;
+                    rotation = magnet[i].rotation;
                     return true;
                 }
             }

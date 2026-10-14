@@ -194,7 +194,10 @@ at the same time.
 | Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead; with the shovel or pickaxe, holding it still puts material down again and again |
 
 Pieces go on the ground or on top of other objects, or next to a side you point at, on a 0.25 m
-grid, rotated in 15 degree steps (as in `docs/HIILI_DESIGN.md`). A wall is one storey, 3.25 m tall
+grid, rotated in 15 degree steps (as in `docs/HIILI_DESIGN.md`). Against something already placed, that
+turn rounds to the nearest right angle with it, and the piece snaps to the join you are aimed nearest
+(the next wall, a corner, a door in the row, a plank on the floor) from about a meter away, so a house
+goes up flush without lining the crosshair up on a 16 cm edge. A wall is one storey, 3.25 m tall
 (1 x 3.25 x 0.16 m; a jump does not reach the ceiling), and a door has the very same outer size: a frame
 with posts and a header around a 0.76 x 2.5 m opening and a hinged leaf in it. So a row of walls and
 doors has a flat top and a plank ceiling between the walls is flush with it; a wall of the next storey
