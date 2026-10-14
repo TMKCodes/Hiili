@@ -4113,8 +4113,18 @@ namespace {
             reject(player, 0, Building::Result::Occupied);
             return;
         }
+        // Planting takes a bucket (plain or iron) and Farming::WaterNeeded of the water in the bag, in the bag's units as
+        // the bucket pours (Terrain::unitsToLiters).
+        const uint32_t waterUnits = static_cast<uint32_t>(
+            std::ceil(Farming::WaterNeeded * 1000.0f * static_cast<float>(Terrain::FullFill * Terrain::ItemsPerFill) / Terrain::LitersPerVoxel));
+        if (!Terrain::hasBucket(player.inventory) || player.inventory.units[Terrain::Water] < waterUnits) {
+            farmChat(player, "You need a bucket and 0.2 m3 of water to plant");
+            reject(player, 0, Building::Result::NothingToPlace);
+            return;
+        }
         player.lastFarmPlant = clock;
         player.inventory.loot[static_cast<size_t>(loot)] -= 1;
+        player.inventory.units[Terrain::Water] -= waterUnits;
         world.setInventory(player.name, player.inventory);
         Farming::Seed planted;
         planted.seed = seed;
@@ -4130,7 +4140,7 @@ namespace {
         broadcastFarm(seedEntry(planted, static_cast<int64_t>(std::time(nullptr))));
         {
             const int64_t secondsToGrow = Farming::growSeconds(seed);
-            farmChat(player, std::string("Planted ") + Farming::seedName(seed) + ": it is growing and comes up in " + std::to_string(secondsToGrow / 60) + " min"
+            farmChat(player, std::string("Planted ") + Farming::seedName(seed) + " and watered it with 0.2 m3 from your bucket: it is growing and comes up in " + std::to_string(secondsToGrow / 60) + " min"
                                  + (secondsToGrow % 60 != 0 ? " " + std::to_string(secondsToGrow % 60) + " s" : std::string()));
         }
         std::cout << "[server] farm: " << player.name << " planted a " << Farming::seedName(seed) << " at (" << spot.x << ", " << spot.z << "), up in " << Farming::growSeconds(seed) << " s" << std::endl;
