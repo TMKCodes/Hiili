@@ -1901,7 +1901,8 @@ namespace {
         } else if (player.verticalSpeed < -0.05f) {
             player.fallSpeed = std::max(player.fallSpeed, -player.verticalSpeed);
         } else {
-            if (player.fallSpeed > FallSafeSpeed) {
+            // A featherfall potion takes the fall damage away.
+            if (player.fallSpeed > FallSafeSpeed && !player.potionOn(Herblore::FeatherfallPotion)) {
                 player.health = std::max(0.0f, player.health - (player.fallSpeed - FallSafeSpeed) / (FallDeadlySpeed - FallSafeSpeed));
                 hurt = true;
                 fell = player.health <= 0.0f;
@@ -1922,7 +1923,11 @@ namespace {
             hurt = true;
             crushed = true;
         }
-        // Health does not come back by itself: eating cooked food gives it back (handleEat).
+        // Health does not come back by itself: eating cooked food gives it back (handleEat), and a regeneration potion while
+        // it lasts.
+        if (player.potionOn(Herblore::RegenerationPotion) && player.health > 0.0f) {
+            player.health = std::min(1.0f, player.health + Herblore::RegenerationPerSecond * deltaTime);
+        }
         if (underwater && player.breath <= 0.0f) {
             player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
         }
@@ -3927,12 +3932,23 @@ namespace {
         }
         const Skills::Skill boosted = potion == Herblore::AttackPotion ? Skills::Attack
                                     : potion == Herblore::StrengthPotion ? Skills::Strength
-                                    : potion == Herblore::DefencePotion ? Skills::Defence : Skills::Herblore;
-        const int boost = boosted != Skills::Herblore ? Herblore::boost(player.experience.level(boosted)) : 0;
-        player.potionUntil[static_cast<size_t>(potion)] = now + Herblore::seconds(potion);
-        player.potionLevels[static_cast<size_t>(potion)] = boost;
+                                    : potion == Herblore::DefencePotion ? Skills::Defence
+                                    : potion == Herblore::ArcheryPotion ? Skills::Ranged : Skills::Herblore;
+        int boost = boosted != Skills::Herblore ? Herblore::boost(player.experience.level(boosted)) : 0;
+        if (Herblore::seconds(potion) > 0.0f) {
+            player.potionUntil[static_cast<size_t>(potion)] = now + Herblore::seconds(potion);
+            player.potionLevels[static_cast<size_t>(potion)] = boost;
+        }
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
+        if (potion == Herblore::HealingPotion) {
+            // At once: the health back (the boost byte tells the client how much, in percent).
+            const float before = player.health;
+            player.health = std::min(1.0f, player.health + Herblore::HealingAmount);
+            boost = static_cast<int>(std::lround((player.health - before) * 100.0f));
+            sendVitals(player, 9);
+            player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+        }
         if (player.peer != nullptr) {
             Net::PotionMessage message;
             message.potion = static_cast<uint8_t>(potion);

@@ -241,7 +241,13 @@ namespace Tomulo {
         // the later wood pieces, where the item kinds ended before), since there is no room left after the gems'.
         constexpr int FirstSeedLoot = 133;
         constexpr int SeedKinds = 15;
-        constexpr int LootKinds = FirstSeedLoot + SeedKinds;
+        // Then the later herbs (Game/herblore.hpp: sunpetal, heartroot, skyreed, emberleaf; 148 to 151), their potions (healing,
+        // regeneration, archery, featherfall; 152 to 155) and their seeds (156 to 159), item kinds on from the seeds'.
+        constexpr int LaterHerbKinds = 4;
+        constexpr int FirstLaterHerbLoot = FirstSeedLoot + SeedKinds;
+        constexpr int FirstLaterPotionLoot = FirstLaterHerbLoot + LaterHerbKinds;
+        constexpr int FirstLaterSeedLoot = FirstLaterPotionLoot + LaterHerbKinds;
+        constexpr int LootKinds = FirstLaterSeedLoot + LaterHerbKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -295,7 +301,7 @@ namespace Tomulo {
         }
         inline bool isLoot(ItemKind kind) {
             return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + FirstGemLoot - FirstLaterLoot)
-                   || (kind >= GemItemBase && kind < GemItemBase + FirstSeedLoot - FirstGemLoot) || (kind >= SeedItemBase && kind < SeedItemBase + SeedKinds);
+                   || (kind >= GemItemBase && kind < GemItemBase + FirstSeedLoot - FirstGemLoot) || (kind >= SeedItemBase && kind < SeedItemBase + (LootKinds - FirstSeedLoot));
         }
         // The loot number of an item kind (isLoot).
         inline int lootOf(ItemKind kind) {
@@ -455,7 +461,7 @@ namespace Tomulo {
         static_assert(OreItemBase + OreKinds <= LaterWoodItemBase && LaterWoodItemBase + LaterWoodKinds <= LaterWoodPieceBase, "item kinds overlap");
         // One past the highest item kind there is (for reading kinds from saves and messages).
         static_assert(SeedItemBase == LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds, "the seeds follow the later wood pieces");
-        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(SeedItemBase + SeedKinds);
+        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(SeedItemBase + (LootKinds - FirstSeedLoot));
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
             return (kind >= 1 && kind < MaterialItemEnd) || isWoodItem(kind) || isMaterialItem(kind) || isTool(kind) || isStatueItem(kind);

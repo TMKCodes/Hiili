@@ -236,7 +236,8 @@ namespace Tomulo {
                 int potionBoost(Tomulo::Skills::Skill skill) const {
                     const int potion = skill == Tomulo::Skills::Attack ? Tomulo::Herblore::AttackPotion
                                      : skill == Tomulo::Skills::Strength ? Tomulo::Herblore::StrengthPotion
-                                     : skill == Tomulo::Skills::Defence ? Tomulo::Herblore::DefencePotion : -1;
+                                     : skill == Tomulo::Skills::Defence ? Tomulo::Herblore::DefencePotion
+                                     : skill == Tomulo::Skills::Ranged ? Tomulo::Herblore::ArcheryPotion : -1;
                     return potion >= 0 && potionOn(potion) ? potionLevels[static_cast<size_t>(potion)] : 0;
                 }
                 // Steady clock seconds before the next "you need level" notice about a sword.

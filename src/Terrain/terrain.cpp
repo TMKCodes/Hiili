@@ -896,7 +896,10 @@ namespace Tomulo {
                                                     "guam leaf", "marrentill", "tarromin", "ranarr weed", "snapdragon", "vial",
                                                     "melee potion", "swimming potion", "might potion", "toughness potion", "fire resistance potion", "herbal poultice",
                                                     "oak seed", "pine seed", "birch seed", "maple seed", "cherry seed", "willow seed", "mahogany seed", "yew seed", "magic seed", "redwood seed",
-                                                    "guam seed", "marrentill seed", "tarromin seed", "ranarr seed", "snapdragon seed"};
+                                                    "guam seed", "marrentill seed", "tarromin seed", "ranarr seed", "snapdragon seed",
+                                                    "sunpetal", "heartroot", "skyreed", "emberleaf",
+                                                    "healing potion", "regeneration potion", "archery potion", "featherfall potion",
+                                                    "sunpetal seed", "heartroot seed", "skyreed seed", "emberleaf seed"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

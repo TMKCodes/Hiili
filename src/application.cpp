@@ -92,13 +92,13 @@ namespace Tomulo {
     // and 1 to 5 the potions.
     static const char* HerbModelPrefix = "primitive:herb_";
     static const char* VialModelPrefix = "primitive:vial_";
-    // Wild herb plants (Game/herbplants.hpp): "primitive:herbplant_0" to 4 by herb, 5 a picked one growing back.
+    // Wild herb plants (Game/herbplants.hpp): "primitive:herbplant_0" to 8 by herb, 99 a picked one growing back.
     static const char* HerbPlantModelPrefix = "primitive:herbplant_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
         // Farming's seeds (Game/farming.hpp): a sprout, as a planted one looks.
         if (Tomulo::Farming::seedOfItem(static_cast<Tomulo::Terrain::ItemKind>(kind)) >= 0) {
-            return "primitive:herbplant_5";
+            return "primitive:herbplant_99";
         }
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
             case 1: return FeatherModel;
@@ -160,6 +160,15 @@ namespace Tomulo {
             case Tomulo::Herblore::FirstPotionLoot + 2: return "primitive:vial_3";
             case Tomulo::Herblore::FirstPotionLoot + 3: return "primitive:vial_4";
             case Tomulo::Herblore::FirstPotionLoot + 4: return "primitive:vial_5";
+            // The later herbs (herb_6 to 9) and their potions (vial_6 to 9).
+            case Tomulo::Terrain::FirstLaterHerbLoot + 0: return "primitive:herb_6";
+            case Tomulo::Terrain::FirstLaterHerbLoot + 1: return "primitive:herb_7";
+            case Tomulo::Terrain::FirstLaterHerbLoot + 2: return "primitive:herb_8";
+            case Tomulo::Terrain::FirstLaterHerbLoot + 3: return "primitive:herb_9";
+            case Tomulo::Terrain::FirstLaterPotionLoot + 0: return "primitive:vial_6";
+            case Tomulo::Terrain::FirstLaterPotionLoot + 1: return "primitive:vial_7";
+            case Tomulo::Terrain::FirstLaterPotionLoot + 2: return "primitive:vial_8";
+            case Tomulo::Terrain::FirstLaterPotionLoot + 3: return "primitive:vial_9";
             default: break;
         }
         const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
@@ -1174,7 +1183,8 @@ namespace Tomulo {
                                 const bool made = (kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot)
                                                   || (kind >= Tomulo::Terrain::FirstBarLoot && kind < Tomulo::Terrain::FirstUncutGemLoot)
                                                   || (kind >= Tomulo::Terrain::FirstWoodBowLoot && kind < Tomulo::Herblore::FirstHerbLoot)
-                                                  || kind >= Tomulo::Herblore::VialLoot;
+                                                  || (kind >= Tomulo::Herblore::VialLoot && kind <= Tomulo::Herblore::PoulticeLoot)
+                                                  || Tomulo::Herblore::potionOf(kind) >= 0;
                                 if (made && !craftAwaiting) {
                                     continue;
                                 }
@@ -1254,7 +1264,10 @@ namespace Tomulo {
                     if (event.potion.boost > 0) {
                         effect += " +" + std::to_string(event.potion.boost);
                     }
-                    if (event.potion.seconds > 0.0f) {
+                    if (potion == Tomulo::Herblore::HealingPotion) {
+                        showMessage("Drank healing potion: health +" + std::to_string(event.potion.boost) + "%", 3.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
+                    } else if (event.potion.seconds > 0.0f) {
                         showMessage("Drank " + std::string(Tomulo::Terrain::lootName(Tomulo::Herblore::potionLoot(potion))) + ": " + effect + " for "
                                         + std::to_string(static_cast<int>(event.potion.seconds / 60.0f)) + " min",
                                     3.0);
@@ -4176,7 +4189,7 @@ namespace Tomulo {
                 }
                 const uint64_t key = Tomulo::Herblore::Plants::keyOf(cx, cz);
                 const bool picked = herbPickedUntil.count(key) > 0;
-                const std::string model = HerbPlantModelPrefix + std::to_string(picked ? 5 : plant.herb);
+                const std::string model = HerbPlantModelPrefix + std::to_string(picked ? 99 : plant.herb);
                 auto old = herbPlants.find(key);
                 HerbPlantView view;
                 view.position = glm::vec3(static_cast<float>(plant.xMm) * 0.001f, plant.ground, static_cast<float>(plant.zMm) * 0.001f);
@@ -4340,7 +4353,7 @@ namespace Tomulo {
             return;
         }
         farmScanAt = now + 0.25;
-        const std::string model = std::string(HerbPlantModelPrefix) + "5";
+        const std::string model = std::string(HerbPlantModelPrefix) + "99";
         for (auto& entry : farmSeeds) {
             FarmSeedView& view = entry.second;
             const float x = static_cast<float>(view.xMm) * 0.001f, z = static_cast<float>(view.zMm) * 0.001f;

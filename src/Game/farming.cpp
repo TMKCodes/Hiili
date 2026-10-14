@@ -18,7 +18,10 @@ namespace Tomulo {
                 return -1;
             }
             const int loot = Terrain::lootOf(kind);
-            return loot >= Terrain::FirstSeedLoot && loot < Terrain::FirstSeedLoot + SeedKinds ? loot - Terrain::FirstSeedLoot : -1;
+            if (loot >= Terrain::FirstSeedLoot && loot < Terrain::FirstSeedLoot + Terrain::SeedKinds) {
+                return loot - Terrain::FirstSeedLoot;
+            }
+            return loot >= Terrain::FirstLaterSeedLoot && loot < Terrain::FirstLaterSeedLoot + Terrain::LaterHerbKinds ? Terrain::SeedKinds + loot - Terrain::FirstLaterSeedLoot : -1;
         }
 
         const char* seedName(int seed) {
@@ -38,7 +41,7 @@ namespace Tomulo {
                 return Terrain::Trees::levelNeeded(static_cast<uint8_t>(seed));
             }
             // OSRS's herb seeds: guam 9, marrentill 14, tarromin 19, ranarr 32, snapdragon 62; here the first is free.
-            constexpr int levels[HerbSeeds] = {1, 5, 12, 30, 45};
+            constexpr int levels[HerbSeeds] = {1, 5, 12, 30, 45, 15, 30, 40, 22};
             return isHerbSeed(seed) ? levels[seed - TreeSeeds] : 1;
         }
 
@@ -46,11 +49,11 @@ namespace Tomulo {
         // fifteenth of that or so, the trees and herbs here growing in minutes instead of hours. By Trees::Kind: oak, pine,
         // birch, maple, cherry, willow, mahogany, yew, magic, redwood; then guam, marrentill, tarromin, ranarr, snapdragon.
         float plantXp(int seed) {
-            constexpr float xp[SeedKinds] = {14.0f, 8.0f, 8.0f, 25.0f, 20.0f, 18.0f, 30.0f, 40.0f, 60.0f, 80.0f, 8.0f, 10.0f, 12.0f, 18.0f, 25.0f};
+            constexpr float xp[SeedKinds] = {14.0f, 8.0f, 8.0f, 25.0f, 20.0f, 18.0f, 30.0f, 40.0f, 60.0f, 80.0f, 8.0f, 10.0f, 12.0f, 18.0f, 25.0f, 14.0f, 18.0f, 22.0f, 16.0f};
             return seed >= 0 && seed < SeedKinds ? xp[seed] : 0.0f;
         }
         float growXp(int seed) {
-            constexpr float xp[SeedKinds] = {45.0f, 15.0f, 15.0f, 140.0f, 90.0f, 70.0f, 160.0f, 280.0f, 550.0f, 900.0f, 12.0f, 15.0f, 20.0f, 35.0f, 55.0f};
+            constexpr float xp[SeedKinds] = {45.0f, 15.0f, 15.0f, 140.0f, 90.0f, 70.0f, 160.0f, 280.0f, 550.0f, 900.0f, 12.0f, 15.0f, 20.0f, 35.0f, 55.0f, 30.0f, 40.0f, 50.0f, 35.0f};
             return seed >= 0 && seed < SeedKinds ? xp[seed] : 0.0f;
         }
 

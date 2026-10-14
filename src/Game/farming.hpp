@@ -26,7 +26,7 @@ namespace Tomulo {
         constexpr int TreeSeeds = Terrain::Trees::KindCount;
         constexpr int HerbSeeds = Herblore::HerbKinds;
         constexpr int SeedKinds = TreeSeeds + HerbSeeds;
-        static_assert(SeedKinds == Terrain::SeedKinds, "Terrain's loot list keeps a place for every seed");
+        static_assert(SeedKinds == Terrain::SeedKinds + Terrain::LaterHerbKinds, "Terrain's loot list keeps a place for every seed");
         static_assert(Terrain::FirstSeedLoot == Herblore::PoulticeLoot + 1, "the seeds follow Herblore's loot");
         constexpr int treeSeed(int kind) { return kind; }
         constexpr int herbSeed(int herb) { return TreeSeeds + herb; }
@@ -35,7 +35,8 @@ namespace Tomulo {
         // The tree kind or the herb a seed grows into.
         constexpr int grows(int seed) { return isTreeSeed(seed) ? seed : seed - TreeSeeds; }
         // Loot numbers (Terrain::lootItem gives the item kind).
-        constexpr int seedLoot(int seed) { return Terrain::FirstSeedLoot + seed; }
+        // The first seeds from Terrain::FirstSeedLoot, the later herbs' after their potions (Terrain::FirstLaterSeedLoot).
+        constexpr int seedLoot(int seed) { return seed < Terrain::SeedKinds ? Terrain::FirstSeedLoot + seed : Terrain::FirstLaterSeedLoot + seed - Terrain::SeedKinds; }
         // The seed an item kind is, -1 for anything else.
         int seedOfItem(Terrain::ItemKind kind);
         // "oak seed", "guam seed" ...
