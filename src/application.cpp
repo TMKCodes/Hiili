@@ -4257,11 +4257,13 @@ namespace Tomulo {
         return 0;
     }
 
+    // The ray starts at the camera (in third person meters behind the player), so it is cast far like the dig and place
+    // targeting; the reach is measured from the player's eyes (reachOrigin).
     void Application::plantHeld(const glm::vec3& origin, const glm::vec3& direction) {
         const Tomulo::Terrain::ItemKind kind = heldSeed();
         glm::vec3 point, normal;
         float distance = 0.0f;
-        if (kind == 0 || !terrain.raycast(origin, direction, Tomulo::Farming::Reach + 4.0f, point, normal, distance)
+        if (kind == 0 || !terrain.raycast(origin, direction, 300.0f, point, normal, distance)
             || glm::distance(reachOrigin(), point) > Tomulo::Farming::Reach) {
             showMessage("Aim at the ground nearby to plant the seed", 2.0);
             return;
