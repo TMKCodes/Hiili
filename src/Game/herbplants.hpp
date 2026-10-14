@@ -34,7 +34,8 @@ namespace Tomulo {
                 // The cell's hash: what TerrainView-like drawing takes its random numbers from (size, turn).
                 uint32_t hash = 0;
             };
-            // The plant of a cell, if it has one now.
+            // The plant of a cell, if it has one now: the wild one, or else one grown there from a seed (Game/farming.hpp,
+            // Terrain::Field::plantHerb).
             bool plantInCell(const Terrain::Field& field, int32_t cellX, int32_t cellZ, Plant& plant);
             // The cell a position (millimeters) is in.
             int32_t cellOf(int32_t mm);

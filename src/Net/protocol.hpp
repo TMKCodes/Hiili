@@ -139,6 +139,13 @@ namespace Tomulo {
     //   HerbPlants     server -> client  reliable    count u16, count x (cellX i32, cellZ i32, seconds u32): plants picked, and the real
     //                                                seconds until each grows back (0: it has grown back). All of them after Welcome, then
     //                                                each change
+    //   FarmPlant      client -> server  reliable    kind u16 (a seed's item kind), x mm i32, z mm i32: plant one seed from the bag on the soil
+    //                                                there (Game/farming.hpp; within reach, not in someone else's parcel, the Farming level
+    //                                                it takes); answered with Inventory and Experience and a Farm to everyone, or Rejected
+    //   Farm           server -> client  reliable    count u16, count x (what u8, seed u8, x mm i32, z mm i32, ground mm i32, water liters u16,
+    //                                                seconds u32): planted seeds (what Seed: seconds until it grows, 0 while it waits for
+    //                                                water), what they grew into (Tree, its age in seconds; Herb) and seeds gone without
+    //                                                growing (Gone). All of them after Welcome, then each change
     //   Experience     server -> client  reliable    skill u8 (Skills::Skill), xp u32: that skill's total xp, sent for every skill right
     //                                                after Welcome and again whenever one changes (Game/skills.hpp)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
@@ -159,7 +166,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 101;
+        constexpr uint16_t ProtocolVersion = 102;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -268,7 +275,9 @@ namespace Tomulo {
             CutGem = 66,
             Potion = 67,
             HerbPick = 68,
-            HerbPlants = 69
+            HerbPlants = 69,
+            FarmPlant = 70,
+            Farm = 71
         };
 
         // Sent as ENet disconnect data.
@@ -951,6 +960,26 @@ namespace Tomulo {
             };
             std::vector<Entry> plants;
         };
+        struct FarmPlantMessage {
+            uint16_t kind = 0;
+            int32_t xMm = 0;
+            int32_t zMm = 0;
+        };
+        constexpr uint16_t MaxFarmEntries = 2000;
+        struct FarmMessage {
+            enum What : uint8_t { Seed = 0, Tree = 1, Herb = 2, Gone = 3 };
+            struct Entry {
+                uint8_t what = Seed;
+                // Farming's seed number (Game/farming.hpp).
+                uint8_t seed = 0;
+                int32_t xMm = 0;
+                int32_t zMm = 0;
+                int32_t groundMm = 0;
+                uint16_t waterLiters = 0;
+                uint32_t seconds = 0;
+            };
+            std::vector<Entry> entries;
+        };
         struct ExperienceMessage {
             uint8_t skill = 0;
             uint32_t xp = 0;
@@ -1084,6 +1113,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const PotionMessage& message);
         std::vector<uint8_t> encode(const HerbPickMessage& message);
         std::vector<uint8_t> encode(const HerbPlantsMessage& message);
+        std::vector<uint8_t> encode(const FarmPlantMessage& message);
+        std::vector<uint8_t> encode(const FarmMessage& message);
         std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const NoticeRequestMessage& message);
         std::vector<uint8_t> encode(const NoticesMessage& message);
@@ -1146,6 +1177,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, PotionMessage& message);
         bool decode(const uint8_t* data, size_t size, HerbPickMessage& message);
         bool decode(const uint8_t* data, size_t size, HerbPlantsMessage& message);
+        bool decode(const uint8_t* data, size_t size, FarmPlantMessage& message);
+        bool decode(const uint8_t* data, size_t size, FarmMessage& message);
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);

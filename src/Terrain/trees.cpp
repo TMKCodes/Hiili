@@ -221,6 +221,35 @@ namespace Tomulo {
                         }
                     }
                 }
+                // The trees players grew from seeds (Game/farming.hpp): where they were planted, on the ground they grew on,
+                // growing from a sapling like a tree that came up after a fall (as if its parent fell GoneSeconds before it
+                // came up).
+                for (int32_t iz = floorDiv(minZMm, CellMm); iz <= floorDiv(maxZMm - 1, CellMm); iz++) {
+                    for (int32_t ix = floorDiv(minXMm, CellMm); ix <= floorDiv(maxXMm - 1, CellMm); ix++) {
+                        const std::vector<uint64_t>* planted = field.plantedTreesInCell(ix, iz);
+                        if (planted == nullptr) {
+                            continue;
+                        }
+                        for (uint64_t key : *planted) {
+                            const int32_t x = keyX(key), z = keyZ(key);
+                            auto found = field.getPlantedTrees().find(key);
+                            if (found == field.getPlantedTrees().end() || field.isTreeFelled(key) || x < minXMm || x >= maxXMm || z < minZMm || z >= maxZMm) {
+                                continue;
+                            }
+                            const float scale = scaleForAge(field.plantedTreeAge(key) + GoneSeconds);
+                            const uint32_t h = cellHash(x, z, field.getSeed() ^ 0x5EEDu);
+                            Tree tree;
+                            tree.kind = found->second.kind < KindCount ? found->second.kind : static_cast<uint8_t>(Oak);
+                            tree.scale = scale;
+                            tree.trunkMm = std::max(600, static_cast<int32_t>(static_cast<float>(trunkFor(tree.kind, static_cast<int32_t>((h >> 8) % 1000u))) * scale));
+                            tree.xMm = x;
+                            tree.zMm = z;
+                            tree.baseMm = found->second.groundMm - 250;
+                            tree.variant = h * 2654435761u;
+                            trees.push_back(tree);
+                        }
+                    }
+                }
                 return trees;
             }
 

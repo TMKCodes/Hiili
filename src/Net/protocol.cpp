@@ -1262,6 +1262,55 @@ namespace Tomulo {
             }
             return finish(r);
         }
+        std::vector<uint8_t> encode(const FarmPlantMessage& message) {
+            Writer w = begin(MessageType::FarmPlant);
+            w.u16(message.kind);
+            w.u32(static_cast<uint32_t>(message.xMm));
+            w.u32(static_cast<uint32_t>(message.zMm));
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, FarmPlantMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::FarmPlant)) return false;
+            message.kind = r.u16();
+            message.xMm = static_cast<int32_t>(r.u32());
+            message.zMm = static_cast<int32_t>(r.u32());
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const FarmMessage& message) {
+            Writer w = begin(MessageType::Farm);
+            const size_t count = std::min<size_t>(message.entries.size(), MaxFarmEntries);
+            w.u16(static_cast<uint16_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                const FarmMessage::Entry& entry = message.entries[i];
+                w.u8(entry.what);
+                w.u8(entry.seed);
+                w.u32(static_cast<uint32_t>(entry.xMm));
+                w.u32(static_cast<uint32_t>(entry.zMm));
+                w.u32(static_cast<uint32_t>(entry.groundMm));
+                w.u16(entry.waterLiters);
+                w.u32(entry.seconds);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, FarmMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Farm)) return false;
+            const uint16_t count = r.u16();
+            if (count > MaxFarmEntries) return false;
+            message.entries.resize(count);
+            for (auto& entry : message.entries) {
+                entry.what = r.u8();
+                entry.seed = r.u8();
+                entry.xMm = static_cast<int32_t>(r.u32());
+                entry.zMm = static_cast<int32_t>(r.u32());
+                entry.groundMm = static_cast<int32_t>(r.u32());
+                entry.waterLiters = r.u16();
+                entry.seconds = r.u32();
+                if (entry.what > FarmMessage::Gone) return false;
+            }
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const ExperienceMessage& message) {
             Writer w = begin(MessageType::Experience);
             w.u8(message.skill);

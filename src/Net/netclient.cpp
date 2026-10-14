@@ -464,6 +464,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Farm: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.farm)) {
+                    event.type = WorldEvent::Type::Farm;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::HerbPlants: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.herbPlants)) {
@@ -768,6 +776,13 @@ namespace Tomulo {
         Net::DestroyMessage message;
         message.kind = kind;
         message.items = items;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendFarmPlant(uint16_t kind, int32_t xMm, int32_t zMm) {
+        Net::FarmPlantMessage message;
+        message.kind = kind;
+        message.xMm = xMm;
+        message.zMm = zMm;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendHerbPick(int32_t cellX, int32_t cellZ) {

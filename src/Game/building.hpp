@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include "Game/appearance.hpp"
+#include "Game/farming.hpp"
 #include "Game/notices.hpp"
 #include "Game/sculpt.hpp"
 #include "Game/skills.hpp"
@@ -343,6 +344,16 @@ namespace Tomulo {
                 const std::map<uint64_t, int64_t>& herbsPicked() const { return herbPicked; }
                 void pickHerb(uint64_t cell, int64_t regrowsAt) { herbPicked[cell] = regrowsAt; dirty = true; }
                 void regrowHerb(uint64_t cell) { dirty = herbPicked.erase(cell) > 0 || dirty; }
+                // Farming (Game/farming.hpp): the seeds planted and not yet grown, and what they grew into, by Trees::keyOf their
+                // spot (saved as "farm-seed <seed> <x mm> <z mm> <ground mm> <water m3> <unix seconds it grows, 0: not watered>
+                // <owner>" and "farm-grown <seed> <x mm> <z mm> <ground mm> <unix seconds it grew>" lines; a world file from
+                // before has none).
+                const std::map<uint64_t, Tomulo::Farming::Seed>& farmSeeds() const { return farmSeedMap; }
+                void putSeed(uint64_t key, const Tomulo::Farming::Seed& seed) { farmSeedMap[key] = seed; dirty = true; }
+                void removeSeed(uint64_t key) { dirty = farmSeedMap.erase(key) > 0 || dirty; }
+                const std::map<uint64_t, Tomulo::Farming::Grown>& farmGrown() const { return farmGrownMap; }
+                void putGrown(uint64_t key, const Tomulo::Farming::Grown& grown) { farmGrownMap[key] = grown; dirty = true; }
+                void removeGrown(uint64_t key) { dirty = farmGrownMap.erase(key) > 0 || dirty; }
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
@@ -473,6 +484,8 @@ namespace Tomulo {
                 std::map<std::string, glm::vec3> positions;
                 std::map<std::string, Tomulo::Skills::Experience> experience;
                 std::map<uint64_t, int64_t> herbPicked;
+                std::map<uint64_t, Tomulo::Farming::Seed> farmSeedMap;
+                std::map<uint64_t, Tomulo::Farming::Grown> farmGrownMap;
         };
 
         struct RayHit {

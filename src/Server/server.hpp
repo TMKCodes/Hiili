@@ -198,6 +198,7 @@ namespace Tomulo {
                 // Steady clock seconds of the last piece eaten (one per Cooking::EatSeconds of holding the button).
                 double lastEat = -1.0e9;
                 double lastHerbPick = -1.0e9;
+                double lastFarmPlant = -1.0e9;
                 // Steady clock seconds of the last gem cut with the chisel (handleCutGem).
                 double lastCut = -1.0e9;
                 // Mining xp earned but not yet granted: a pickaxe hit is worth a fraction of an xp to a few, and xp is
@@ -459,6 +460,17 @@ namespace Tomulo {
             void broadcastHerbPlant(int32_t cellX, int32_t cellZ, uint32_t seconds);
             // Plants whose time is up grow back (a few times a minute).
             void regrowHerbs();
+            // Farming (Game/farming.hpp): planting a seed from the bag, the planted seeds and what they grew into for a
+            // client (after Welcome) or everyone (a change), the bucket's water reaching seeds, the seeds growing (once a
+            // second), and a seed a tree or a herb dropped going into the bag.
+            void handleFarmPlant(Player& player, const Net::FarmPlantMessage& request);
+            void sendFarm(_ENetPeer* peer);
+            void broadcastFarm(const Net::FarmMessage::Entry& entry);
+            void waterSeeds(const glm::vec3& at, float cubicMeters);
+            void updateFarm();
+            void dropSeed(Player& player, int seed);
+            void farmChat(Player& player, const std::string& text);
+            double farmCheck = 0.0;
             double herbRegrowCheck = 0.0;
             // Cuts one uncut gem from the bag with the chisel (Game/gems.hpp).
             void handleCutGem(Player& player, const Net::CutGemMessage& request);

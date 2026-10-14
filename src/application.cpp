@@ -6,6 +6,7 @@
 #include "Game/cooking.hpp"
 #include "Game/gems.hpp"
 #include "Game/herblore.hpp"
+#include "Game/farming.hpp"
 #include "Game/herbplants.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
@@ -95,6 +96,10 @@ namespace Tomulo {
     static const char* HerbPlantModelPrefix = "primitive:herbplant_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
     static const char* lootModel(int kind) {
+        // Farming's seeds (Game/farming.hpp): a sprout, as a planted one looks.
+        if (Tomulo::Farming::seedOfItem(static_cast<Tomulo::Terrain::ItemKind>(kind)) >= 0) {
+            return "primitive:herbplant_5";
+        }
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
             case 1: return FeatherModel;
             case 2: return SteakModel;
@@ -971,6 +976,7 @@ namespace Tomulo {
             updateHands(frameSeconds);
             updateFishing();
             updateHerbPlants();
+            updateFarmSeeds();
             updateInventory();
             updateTrade();
             updateCraft();
@@ -1220,6 +1226,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Cook:
                     applyCook(event.cook);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Farm:
+                    applyFarm(event.farm);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::HerbPlants: {
                     // Wild herb plants picked (and when they grow back), or grown back (0).
@@ -2942,6 +2951,14 @@ namespace Tomulo {
                 }
             }
         }
+        // A seed in hand (Game/farming.hpp): a left click on soil within reach plants it there (and strikes nothing).
+        if (leftPressed && heldSeed() != 0 && net != nullptr && net->ownPose() == 0) {
+            glm::vec3 plantOrigin, plantDirection;
+            if (aimRay(plantOrigin, plantDirection)) {
+                plantHeld(plantOrigin, plantDirection);
+            }
+            leftPressed = false;
+        }
         // Raw meat or fish in hand: a left click on a campfire within reach puts one on the fire (and strikes nothing).
         if (leftPressed && heldRaw() != 0 && net != nullptr && net->ownPose() == 0) {
             uint32_t fire = 0;
@@ -4224,6 +4241,122 @@ namespace Tomulo {
         eatenName = Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food));
         net->sendEat(food);
         swingAge = 0.0;
+    }
+
+    Tomulo::Terrain::ItemKind Application::heldSeed() const {
+        const size_t at = hotbar.getSelectedIndex();
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Farming::seedOfItem(barCells[at].material) >= 0) {
+            return barCells[at].material;
+        }
+        return 0;
+    }
+
+    void Application::plantHeld(const glm::vec3& origin, const glm::vec3& direction) {
+        const Tomulo::Terrain::ItemKind kind = heldSeed();
+        glm::vec3 point, normal;
+        float distance = 0.0f;
+        if (kind == 0 || !terrain.raycast(origin, direction, Tomulo::Farming::Reach + 4.0f, point, normal, distance)
+            || glm::distance(reachOrigin(), point) > Tomulo::Farming::Reach) {
+            showMessage("Aim at the ground nearby to plant the seed", 2.0);
+            return;
+        }
+        if (parcelRefuses(point)) {
+            return;
+        }
+        const int32_t xMm = static_cast<int32_t>(std::lround(point.x * 1000.0f));
+        const int32_t zMm = static_cast<int32_t>(std::lround(point.z * 1000.0f));
+        float ground = 0.0f;
+        if (!Tomulo::Farming::soilAt(terrain, xMm, zMm, ground)) {
+            showMessage("Seeds only grow in soil", 2.0);
+            return;
+        }
+        net->sendFarmPlant(kind, xMm, zMm);
+        swingAge = 0.0;
+        digEffects->burst(glm::vec3(point.x, ground + 0.05f, point.z), glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Soil, 5, 0.4f);
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.4f, 0.9f);
+        showMessage(std::string("Planted a ") + Tomulo::Farming::seedName(Tomulo::Farming::seedOfItem(kind)) + ": water it with the bucket", 3.0);
+    }
+
+    void Application::removeFarmSeed(uint64_t key) {
+        auto found = farmSeeds.find(key);
+        if (found == farmSeeds.end()) {
+            return;
+        }
+        if (found->second.id != 0) {
+            scene->removeObject(found->second.id);
+        }
+        farmSeeds.erase(found);
+    }
+
+    void Application::applyFarm(const Tomulo::Net::FarmMessage& message) {
+        const double now = glfwGetTime();
+        for (const Tomulo::Net::FarmMessage::Entry& entry : message.entries) {
+            if (entry.seed >= Tomulo::Farming::SeedKinds) {
+                continue;
+            }
+            const uint64_t key = Tomulo::Terrain::Trees::keyOf(entry.xMm, entry.zMm);
+            switch (entry.what) {
+                case Tomulo::Net::FarmMessage::Seed: {
+                    FarmSeedView& view = farmSeeds[key];
+                    view.seed = entry.seed;
+                    view.xMm = entry.xMm;
+                    view.zMm = entry.zMm;
+                    view.water = static_cast<float>(entry.waterLiters) * 0.001f;
+                    view.readyAt = entry.seconds > 0 ? now + static_cast<double>(entry.seconds) : -1.0;
+                    break;
+                }
+                case Tomulo::Net::FarmMessage::Tree:
+                    removeFarmSeed(key);
+                    terrain.plantTree(key, static_cast<uint8_t>(Tomulo::Farming::grows(entry.seed)), entry.groundMm, static_cast<double>(entry.seconds));
+                    terrainView->refreshTrees(entry.xMm, entry.zMm);
+                    break;
+                case Tomulo::Net::FarmMessage::Herb:
+                    removeFarmSeed(key);
+                    terrain.plantHerb(Tomulo::Herblore::Plants::keyOf(Tomulo::Herblore::Plants::cellOf(entry.xMm), Tomulo::Herblore::Plants::cellOf(entry.zMm)),
+                                      Tomulo::Farming::grows(entry.seed), entry.xMm, entry.zMm, entry.groundMm);
+                    herbPlantsDirty = true;
+                    break;
+                default:
+                    removeFarmSeed(key);
+                    break;
+            }
+        }
+    }
+
+    // The planted seeds as small sprouts (the picked herb plant's model) on the ground as it is: a small one while it waits
+    // for water, growing to about a wild herb plant's size by the time it comes up.
+    void Application::updateFarmSeeds() {
+        const double now = glfwGetTime();
+        if (now < farmScanAt) {
+            return;
+        }
+        farmScanAt = now + 0.25;
+        const std::string model = std::string(HerbPlantModelPrefix) + "5";
+        for (auto& entry : farmSeeds) {
+            FarmSeedView& view = entry.second;
+            const float x = static_cast<float>(view.xMm) * 0.001f, z = static_cast<float>(view.zMm) * 0.001f;
+            float grown = 0.0f;
+            if (view.readyAt >= 0.0) {
+                const double total = static_cast<double>(Tomulo::Farming::growSeconds(view.seed));
+                grown = static_cast<float>(std::clamp(1.0 - (view.readyAt - now) / total, 0.0, 1.0));
+            }
+            const float size = view.readyAt < 0.0 ? 0.4f : 0.6f + 0.6f * grown;
+            const glm::vec3 position(x, terrain.drawnGround(x, z), z);
+            Tomulo::GameObject* object = view.id != 0 ? scene->findById(view.id) : nullptr;
+            if (object == nullptr) {
+                object = &scene->addObject("planted seed", nullptr, renderer->getAssets()->loadMaterial(PlayerMaterial));
+                object->materialName = PlayerMaterial;
+                object->solid = false;
+                object->modelName = model;
+                object->model = resolveModel(model);
+                view.id = object->id;
+            } else if (glm::distance(object->transform.position, position) < 0.01f && std::abs(object->transform.scale.x - size) < 0.01f) {
+                continue;
+            }
+            const float yaw = static_cast<float>(Tomulo::Terrain::cellHash(view.xMm, view.zMm, 0x5EEDu) % 360u);
+            object->transform = Tomulo::Transform(position, glm::vec3(0.0f, yaw, 0.0f), glm::vec3(size));
+            object->snap();
+        }
     }
 
     Tomulo::Terrain::ItemKind Application::heldRaw() const {
@@ -8449,6 +8582,18 @@ namespace Tomulo {
             return;
         }
         treeGrowthTimer = 0.0f;
+        // The trees grown from seeds (Game/farming.hpp) grow up the same way, from where they stand.
+        for (const auto& entry : terrain.getPlantedTrees()) {
+            const int stage = Tomulo::Terrain::Trees::stageOf(terrain.plantedTreeAge(entry.first) + Tomulo::Terrain::Trees::GoneSeconds);
+            auto found = plantedTreeStages.find(entry.first);
+            if (found == plantedTreeStages.end() || found->second != stage) {
+                const bool known = found != plantedTreeStages.end();
+                plantedTreeStages[entry.first] = stage;
+                if (known) {
+                    terrainView->refreshTrees(Tomulo::Terrain::Trees::keyX(entry.first), Tomulo::Terrain::Trees::keyZ(entry.first));
+                }
+            }
+        }
         for (const auto& entry : terrain.getFelledTrees()) {
             double age = terrain.treeAge(entry.first);
             if (age > Tomulo::Terrain::Trees::FullGrownSeconds + 60.0) {
@@ -9079,7 +9224,7 @@ namespace Tomulo {
 
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
         constexpr size_t Columns = 56;
-        constexpr size_t Rows = 23;
+        constexpr size_t Rows = 24;
         if (skillsPanelId == 0) {
             Tomulo::GameObject& panel = scene->addObject("hud:skills panel", nullptr, nullptr);
             panel.modelName = HudQuadModel;
@@ -9102,7 +9247,7 @@ namespace Tomulo {
         if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
             // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
             static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
-                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Crafting,
+                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Farming, Tomulo::Skills::Crafting,
                                                            Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
 
             // How to close it at the right end of the title row (the rows below are all taken).

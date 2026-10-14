@@ -22,6 +22,7 @@ namespace Tomulo {
                 case Smithing: return "Smithing";
                 case Fletching: return "Fletching";
                 case Herblore: return "Herblore";
+                case Farming: return "Farming";
             }
             return "?";
         }

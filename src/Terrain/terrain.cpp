@@ -894,7 +894,9 @@ namespace Tomulo {
                                                     "uncut opal", "uncut jade", "uncut red topaz", "uncut sapphire", "uncut emerald", "uncut ruby", "uncut diamond", "uncut dragonstone", "uncut onyx", "uncut zenyte",
                                                     "oak bow", "willow bow", "cherry bow", "maple bow", "mahogany bow", "yew bow", "magic bow", "redwood bow",
                                                     "guam leaf", "marrentill", "tarromin", "ranarr weed", "snapdragon", "vial",
-                                                    "attack potion", "swimming potion", "strength potion", "defence potion", "fire resistance potion", "herbal poultice"};
+                                                    "attack potion", "swimming potion", "strength potion", "defence potion", "fire resistance potion", "herbal poultice",
+                                                    "oak seed", "pine seed", "birch seed", "maple seed", "cherry seed", "willow seed", "mahogany seed", "yew seed", "magic seed", "redwood seed",
+                                                    "guam seed", "marrentill seed", "tarromin seed", "ranarr seed", "snapdragon seed"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {
@@ -1233,6 +1235,9 @@ namespace Tomulo {
             }
             felledTrees.clear();
             felledCells.clear();
+            plantedTrees.clear();
+            plantedTreeCells.clear();
+            plantedHerbs.clear();
             dungeons.clear();
         }
         void Field::setTreeClock(double seconds) {
@@ -1272,6 +1277,51 @@ namespace Tomulo {
         const std::vector<uint64_t>* Field::felledInCell(int32_t cellX, int32_t cellZ) const {
             auto found = felledCells.find((static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ));
             return found == felledCells.end() ? nullptr : &found->second;
+        }
+        void Field::plantTree(uint64_t key, uint8_t kind, int32_t groundMm, double secondsAgo) {
+            if (plantedTrees.count(key) == 0) {
+                plantedTreeCells[cellOfKey(key)].push_back(key);
+            }
+            PlantedTree& tree = plantedTrees[key];
+            tree.kind = kind;
+            tree.groundMm = groundMm;
+            tree.at = treeClock - secondsAgo;
+        }
+        void Field::unplantTree(uint64_t key) {
+            if (plantedTrees.erase(key) == 0) {
+                return;
+            }
+            auto cell = plantedTreeCells.find(cellOfKey(key));
+            if (cell != plantedTreeCells.end()) {
+                cell->second.erase(std::remove(cell->second.begin(), cell->second.end(), key), cell->second.end());
+                if (cell->second.empty()) {
+                    plantedTreeCells.erase(cell);
+                }
+            }
+        }
+        double Field::plantedTreeAge(uint64_t key) const {
+            auto found = plantedTrees.find(key);
+            return found == plantedTrees.end() ? -1.0 : std::max(0.0, treeClock - found->second.at);
+        }
+        const std::unordered_map<uint64_t, Field::PlantedTree>& Field::getPlantedTrees() const {
+            return plantedTrees;
+        }
+        const std::vector<uint64_t>* Field::plantedTreesInCell(int32_t cellX, int32_t cellZ) const {
+            auto found = plantedTreeCells.find((static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ));
+            return found == plantedTreeCells.end() ? nullptr : &found->second;
+        }
+        void Field::plantHerb(uint64_t cellKey, int herb, int32_t xMm, int32_t zMm, int32_t groundMm) {
+            plantedHerbs[cellKey] = PlantedHerb{herb, xMm, zMm, groundMm};
+        }
+        void Field::unplantHerb(uint64_t cellKey) {
+            plantedHerbs.erase(cellKey);
+        }
+        const Field::PlantedHerb* Field::plantedHerb(uint64_t cellKey) const {
+            auto found = plantedHerbs.find(cellKey);
+            return found == plantedHerbs.end() ? nullptr : &found->second;
+        }
+        const std::unordered_map<uint64_t, Field::PlantedHerb>& Field::getPlantedHerbs() const {
+            return plantedHerbs;
         }
         void Field::setTreeBlocker(std::function<bool(int32_t, int32_t)> blocker) {
             treeBlocker = std::move(blocker);

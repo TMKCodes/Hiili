@@ -417,6 +417,27 @@ namespace Tomulo {
             glm::vec3 herbScanCenter = glm::vec3(1.0e9f);
             bool herbPlantsDirty = true;
             double herbScanAt = 0.0;
+            // Farming (Game/farming.hpp): the seeds planted about (as the server tells, Net::FarmMessage), by Trees::keyOf
+            // their spot, drawn as small sprouts that get bigger as they grow; and the growth stage of each tree grown from a
+            // seed (its meshes are built again when it changes, like the trees that come up after a fall).
+            struct FarmSeedView {
+                int seed = 0;
+                int32_t xMm = 0;
+                int32_t zMm = 0;
+                float water = 0.0f;
+                // glfwGetTime when it grows, -1 while it waits for water.
+                double readyAt = -1.0;
+                uint32_t id = 0;
+            };
+            std::map<uint64_t, FarmSeedView> farmSeeds;
+            std::map<uint64_t, int> plantedTreeStages;
+            double farmScanAt = 0.0;
+            void applyFarm(const Tomulo::Net::FarmMessage& message);
+            void updateFarmSeeds();
+            void removeFarmSeed(uint64_t key);
+            // The seed selected on the hotbar (its item kind), 0 for none. A left click on soil within reach plants it.
+            Tomulo::Terrain::ItemKind heldSeed() const;
+            void plantHeld(const glm::vec3& origin, const glm::vec3& direction);
             void applyFish(const Tomulo::Net::FishMessage& message);
             // The small box where a tool aims (green within reach and where it works, red otherwise).
             Tomulo::GameObject* aimMarker();

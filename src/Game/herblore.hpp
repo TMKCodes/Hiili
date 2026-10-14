@@ -33,7 +33,7 @@ namespace Tomulo {
         constexpr int VialLoot = FirstHerbLoot + HerbKinds;
         constexpr int FirstPotionLoot = VialLoot + 1;
         constexpr int PoulticeLoot = FirstPotionLoot + PotionKinds;
-        static_assert(PoulticeLoot + 1 == Terrain::LootKinds, "herblore loot must end the loot list");
+        static_assert(PoulticeLoot + 1 == Terrain::FirstSeedLoot, "Farming's seeds come right after herblore's loot");
 
         constexpr int herbLoot(int herb) { return FirstHerbLoot + herb; }
         constexpr int potionLoot(int potion) { return FirstPotionLoot + potion; }

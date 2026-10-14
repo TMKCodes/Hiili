@@ -44,9 +44,12 @@ namespace Tomulo {
             // wooden shield (Crafting::training).
             Fletching = 13,
             // Mixing potions and salves at a crafting table from the herbs a shovel turns up (Game/herblore.hpp).
-            Herblore = 14
+            Herblore = 14,
+            // Planting the seeds felled trees and picked herbs drop, and their growing up into trees and herb plants
+            // (Game/farming.hpp).
+            Farming = 15
         };
-        constexpr size_t Count = 15;
+        constexpr size_t Count = 16;
         // The skills the world file's "xp" line holds (a world saved before Strength and Defence has just these; the two
         // newer ones are saved in an "xp2" line of their own, up to SecondCount, and every skill after them in an "xpn"
         // line that says how many it holds, so a new skill only makes it longer).

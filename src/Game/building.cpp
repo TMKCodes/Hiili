@@ -1541,6 +1541,26 @@ namespace Tomulo {
                 if (!in.fail()) {
                     herbPicked[(static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ)] = regrowsAt;
                 }
+            } else if (keyword == "farm-seed") {
+                // farm-seed <seed> <x mm> <z mm> <ground mm> <water m3> <unix seconds it grows, 0: not watered> <owner>: a
+                // planted seed (Game/farming.hpp).
+                Tomulo::Farming::Seed seed;
+                in >> seed.seed >> seed.xMm >> seed.zMm >> seed.groundMm >> seed.water >> seed.readyAt;
+                const bool read = !in.fail();
+                std::string owner;
+                std::getline(in, owner);
+                const size_t start = owner.find_first_not_of(" \t");
+                seed.owner = start == std::string::npos ? std::string() : owner.substr(start);
+                if (read && seed.seed >= 0 && seed.seed < Tomulo::Farming::SeedKinds) {
+                    farmSeedMap[Tomulo::Terrain::Trees::keyOf(seed.xMm, seed.zMm)] = seed;
+                }
+            } else if (keyword == "farm-grown") {
+                // farm-grown <seed> <x mm> <z mm> <ground mm> <unix seconds it grew>: what a seed grew into.
+                Tomulo::Farming::Grown grown;
+                in >> grown.seed >> grown.xMm >> grown.zMm >> grown.groundMm >> grown.grownAt;
+                if (!in.fail() && grown.seed >= 0 && grown.seed < Tomulo::Farming::SeedKinds) {
+                    farmGrownMap[Tomulo::Terrain::Trees::keyOf(grown.xMm, grown.zMm)] = grown;
+                }
             } else if (keyword == "loot") {
                 // What animals dropped: loot <kind> <pieces> <name>.
                 int kind = 0;
@@ -1994,6 +2014,15 @@ namespace Tomulo {
                 for (const auto& entry : herbPicked) {
                     file << "herb-picked " << static_cast<int32_t>(static_cast<uint32_t>(entry.first >> 32)) << " "
                          << static_cast<int32_t>(static_cast<uint32_t>(entry.first & 0xFFFFFFFFu)) << " " << entry.second << "\n";
+                }
+                for (const auto& entry : farmSeedMap) {
+                    const Tomulo::Farming::Seed& seed = entry.second;
+                    file << "farm-seed " << seed.seed << " " << seed.xMm << " " << seed.zMm << " " << seed.groundMm << " " << seed.water << " " << seed.readyAt << " "
+                         << seed.owner << "\n";
+                }
+                for (const auto& entry : farmGrownMap) {
+                    const Tomulo::Farming::Grown& grown = entry.second;
+                    file << "farm-grown " << grown.seed << " " << grown.xMm << " " << grown.zMm << " " << grown.groundMm << " " << grown.grownAt << "\n";
                 }
                 file.flush();
                 if (!file) {

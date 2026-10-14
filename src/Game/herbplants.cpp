@@ -97,7 +97,9 @@ namespace Tomulo {
 
             int32_t cellOf(int32_t mm) { return floorDiv(mm, CellMm); }
 
-            bool plantInCell(const Terrain::Field& field, int32_t cellX, int32_t cellZ, Plant& plant) {
+            namespace {
+            // The wild plant of a cell (from the generated world), if it stands now.
+            bool wildInCell(const Terrain::Field& field, int32_t cellX, int32_t cellZ, Plant& plant) {
                 uint32_t state = Terrain::cellHash(cellX, cellZ, field.getSeed() ^ Salt);
                 const uint32_t hash = state;
                 // At most 40% of cells have a plant; the land decides how many below.
@@ -169,6 +171,37 @@ namespace Tomulo {
                 plant.zMm = z;
                 plant.ground = ground;
                 plant.hash = hash;
+                return true;
+            }
+            }
+
+            bool plantInCell(const Terrain::Field& field, int32_t cellX, int32_t cellZ, Plant& plant) {
+                if (wildInCell(field, cellX, cellZ, plant)) {
+                    return true;
+                }
+                // Else a plant grown from a seed (Game/farming.hpp), standing on the ground as a wild one would.
+                const Terrain::Field::PlantedHerb* planted = field.plantedHerb(keyOf(cellX, cellZ));
+                if (planted == nullptr || planted->herb < 0 || planted->herb >= HerbKinds) {
+                    return false;
+                }
+                const int32_t vx = voxelX(planted->xMm), vz = voxelZ(planted->zMm);
+                int32_t surface = 0, rock = 0;
+                if (!field.columnAt(vx, vz, surface, rock)) {
+                    return false;
+                }
+                const int32_t originY = static_cast<int32_t>(Terrain::OriginY * 1000.0f);
+                float ground = 0.0f;
+                if (!standsNow(field, planted->xMm, planted->zMm, floorDiv(planted->groundMm - originY, 500), ground)) {
+                    return false;
+                }
+                plant.herb = planted->herb;
+                plant.land = landAt(field, planted->xMm, planted->zMm, surface);
+                plant.cellX = cellX;
+                plant.cellZ = cellZ;
+                plant.xMm = planted->xMm;
+                plant.zMm = planted->zMm;
+                plant.ground = ground;
+                plant.hash = Terrain::cellHash(planted->xMm, planted->zMm, field.getSeed() ^ Salt);
                 return true;
             }
 

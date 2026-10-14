@@ -236,8 +236,12 @@ namespace Tomulo {
         // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
         // Then Herblore's (Game/herblore.hpp): five herbs (121 to 125: guam, marrentill, tarromin, ranarr, snapdragon), the
         // vial (126), five potions (127 to 131: attack, swimming, strength, defence, fire resistance) and the herbal
-        // poultice (132).
-        constexpr int LootKinds = 133;
+        // poultice (132). Then Farming's seeds (Game/farming.hpp): a tree seed for each kind of tree (133 to 142, by
+        // Trees::Kind) and a herb seed for each herb (143 to 147). Their item kinds are the ones from SeedItemBase (after
+        // the later wood pieces, where the item kinds ended before), since there is no room left after the gems'.
+        constexpr int FirstSeedLoot = 133;
+        constexpr int SeedKinds = 15;
+        constexpr int LootKinds = FirstSeedLoot + SeedKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -285,16 +289,17 @@ namespace Tomulo {
         constexpr int FirstFishLoot = 13;
         constexpr int FishKinds = 12;
         constexpr ItemKind GemItemBase = 320;
+        constexpr ItemKind SeedItemBase = 576;
         constexpr ItemKind lootItem(int loot) {
-            return loot >= FirstGemLoot ? static_cast<ItemKind>(GemItemBase + loot - FirstGemLoot) : loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
+            return loot >= FirstSeedLoot ? static_cast<ItemKind>(SeedItemBase + loot - FirstSeedLoot) : loot >= FirstGemLoot ? static_cast<ItemKind>(GemItemBase + loot - FirstGemLoot) : loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
         }
         inline bool isLoot(ItemKind kind) {
             return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + FirstGemLoot - FirstLaterLoot)
-                   || (kind >= GemItemBase && kind < GemItemBase + LootKinds - FirstGemLoot);
+                   || (kind >= GemItemBase && kind < GemItemBase + FirstSeedLoot - FirstGemLoot) || (kind >= SeedItemBase && kind < SeedItemBase + SeedKinds);
         }
         // The loot number of an item kind (isLoot).
         inline int lootOf(ItemKind kind) {
-            return kind >= GemItemBase ? FirstGemLoot + (kind - GemItemBase) : kind >= LaterLootBase ? FirstLaterLoot + (kind - LaterLootBase) : kind - lootItem(0);
+            return kind >= SeedItemBase ? FirstSeedLoot + (kind - SeedItemBase) : kind >= GemItemBase ? FirstGemLoot + (kind - GemItemBase) : kind >= LaterLootBase ? FirstLaterLoot + (kind - LaterLootBase) : kind - lootItem(0);
         }
         const char* lootName(int loot);
         // Building pieces made at a crafting table from one kind of wood. The number is also the mesh (Primitives::woodForm).
@@ -446,10 +451,11 @@ namespace Tomulo {
                  : kind < MaterialItemEnd ? static_cast<uint8_t>(kind) : static_cast<uint8_t>(Air);
         }
         constexpr bool isMaterialItem(ItemKind kind) { return itemMaterial(kind) != Air; }
-        static_assert(LavaItem < GemItemBase && GemItemBase + LootKinds - FirstGemLoot <= OreItemBase, "item kinds overlap");
+        static_assert(LavaItem < GemItemBase && GemItemBase + FirstSeedLoot - FirstGemLoot <= OreItemBase, "item kinds overlap");
         static_assert(OreItemBase + OreKinds <= LaterWoodItemBase && LaterWoodItemBase + LaterWoodKinds <= LaterWoodPieceBase, "item kinds overlap");
         // One past the highest item kind there is (for reading kinds from saves and messages).
-        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds);
+        static_assert(SeedItemBase == LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds, "the seeds follow the later wood pieces");
+        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(SeedItemBase + SeedKinds);
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
             return (kind >= 1 && kind < MaterialItemEnd) || isWoodItem(kind) || isMaterialItem(kind) || isTool(kind) || isStatueItem(kind);
@@ -743,6 +749,36 @@ namespace Tomulo {
                 const std::unordered_map<uint64_t, double>& getFelledTrees() const;
                 // The felled trees whose position is in an 8 x 8 m cell (null if none).
                 const std::vector<uint64_t>* felledInCell(int32_t cellX, int32_t cellZ) const;
+                // Trees and herb plants grown from seeds players planted (Game/farming.hpp). Not part of the terrain file:
+                // the server keeps them in its world file and puts them here at start and as they grow, the clients get
+                // them from it (Net::FarmMessage). A planted tree stands at its spot (Trees::keyOf) with the ground it
+                // grew on, and grows from a sapling like the trees that come up after a fall (Trees::scaleForAge, on the
+                // tree clock); felled (fellTree) it is gone like any tree. A planted herb is the plant of its
+                // Herblore::Plants cell (cellKey: Plants::keyOf) when the cell has no wild one.
+                struct PlantedTree {
+                    uint8_t kind = 0;
+                    int32_t groundMm = 0;
+                    // On the tree clock: when it came up.
+                    double at = 0.0;
+                };
+                struct PlantedHerb {
+                    int herb = 0;
+                    int32_t xMm = 0;
+                    int32_t zMm = 0;
+                    int32_t groundMm = 0;
+                };
+                void plantTree(uint64_t key, uint8_t kind, int32_t groundMm, double secondsAgo = 0.0);
+                void unplantTree(uint64_t key);
+                // Seconds since it came up, -1 if there is no planted tree there.
+                double plantedTreeAge(uint64_t key) const;
+                const std::unordered_map<uint64_t, PlantedTree>& getPlantedTrees() const;
+                // The planted trees whose position is in an 8 x 8 m cell (null if none).
+                const std::vector<uint64_t>* plantedTreesInCell(int32_t cellX, int32_t cellZ) const;
+                void plantHerb(uint64_t cellKey, int herb, int32_t xMm, int32_t zMm, int32_t groundMm);
+                void unplantHerb(uint64_t cellKey);
+                // Null if the cell has no planted herb.
+                const PlantedHerb* plantedHerb(uint64_t cellKey) const;
+                const std::unordered_map<uint64_t, PlantedHerb>& getPlantedHerbs() const;
                 // A new tree does not grow where this says no (the placed objects: build without trees
                 // coming up). Set by whoever knows them; none by default.
                 void setTreeBlocker(std::function<bool(int32_t xMm, int32_t zMm)> blocker);
@@ -914,6 +950,9 @@ namespace Tomulo {
                 std::unordered_set<uint32_t> markedSet;
                 std::unordered_map<uint64_t, double> felledTrees;
                 std::unordered_map<uint64_t, std::vector<uint64_t>> felledCells;
+                std::unordered_map<uint64_t, PlantedTree> plantedTrees;
+                std::unordered_map<uint64_t, std::vector<uint64_t>> plantedTreeCells;
+                std::unordered_map<uint64_t, PlantedHerb> plantedHerbs;
                 double treeClock = 0.0;
                 std::function<bool(int32_t, int32_t)> treeBlocker;
                 std::function<uint32_t(int, int)> parcelOfColumn;
