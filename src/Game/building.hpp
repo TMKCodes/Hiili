@@ -368,6 +368,9 @@ namespace Tomulo {
                 // Not marked dirty by default, so moving around does not rewrite the file; it is saved
                 // with the next save anyway.
                 bool getPlayerPosition(const std::string& name, glm::vec3& position) const;
+                // The bed (its uid) each player respawns by, by player name (saved in the world file); 0 for none.
+                uint64_t getSpawnBed(const std::string& name) const;
+                void setSpawnBed(const std::string& name, uint64_t uid);
                 void setPlayerPosition(const std::string& name, const glm::vec3& position, bool markDirty = false);
                 // What each player has earned in every skill (Game/skills.hpp, by name, saved in the world file). A
                 // player not seen before has none of it (Skills::Experience's default: 0 xp everywhere).
@@ -485,6 +488,7 @@ namespace Tomulo {
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;
+                std::map<std::string, uint64_t> spawnBeds;
                 std::map<std::string, Tomulo::Skills::Experience> experience;
                 std::map<uint64_t, int64_t> herbPicked;
                 std::map<uint64_t, Tomulo::Farming::Seed> farmSeedMap;

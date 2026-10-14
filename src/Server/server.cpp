@@ -1961,7 +1961,10 @@ namespace {
             leavePassenger(player, object);
             leaveBoat(player, object);
             dismount(player, object);
-            const glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
+            glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
+            if (!player.remote() && !player.bot) {
+                bedSpawn(player, start);
+            }
             object.transform.position = start;
             object.snap();
             player.seat = 0;
@@ -4733,6 +4736,45 @@ namespace {
         player.crouched = false;
         player.fallSpeed = 0.0f;
         std::cout << "[server] " << player.name << (player.seatPose == Building::SeatPose::Lie ? " lies down in " : " sits down on ") << piece->asset << std::endl;
+        // Lying down in a bed of one's own, or one in one's own parcel (or on no one's land), sets the spawn point.
+        if (asset->woodPiece == Terrain::PieceBed && (piece->owner == player.name || foreignParcel(player, piece->position) == nullptr)) {
+            if (world.getSpawnBed(player.name) != piece->uid) {
+                world.setSpawnBed(player.name, piece->uid);
+                std::cout << "[server] " << player.name << " set the spawn point to bed " << piece->uid << std::endl;
+            }
+            tellPlayer(player, "Spawn point set to your bed");
+        }
+    }
+    bool Server::bedSpawn(Player& player, glm::vec3& feet) {
+        const uint64_t uid = world.getSpawnBed(player.name);
+        if (uid == 0) {
+            return false;
+        }
+        const Building::PlacedObject* bed = world.findByUid(uid);
+        const Building::Asset* asset = bed != nullptr ? Building::findAsset(bed->asset) : nullptr;
+        if (asset != nullptr && asset->woodPiece == Terrain::PieceBed) {
+            const glm::mat3 axes = Building::pieceAxes(bed->rotation);
+            const float floor = bed->position.y - asset->size.y * 0.5f;
+            const glm::vec3 middle(bed->position.x, floor, bed->position.z);
+            const float outX = asset->size.x * 0.5f + Tomulo::World::PlayerRadius + 0.05f;
+            const float outZ = asset->size.z * 0.5f + Tomulo::World::PlayerRadius + 0.05f;
+            // Beside the bed, then off either end; a little higher too, for a slope.
+            const glm::vec3 candidates[4] = {middle + axes[0] * outX, middle - axes[0] * outX, middle + axes[2] * outZ, middle - axes[2] * outZ};
+            const std::vector<Tomulo::World::Box> colliders = currentColliders();
+            for (const glm::vec3& spot : candidates) {
+                for (float up : {0.0f, 0.3f}) {
+                    const glm::vec3 at = spot + glm::vec3(0.0f, up, 0.0f);
+                    if (Tomulo::World::bodyFits(terrain, colliders, at)) {
+                        feet = at;
+                        return true;
+                    }
+                }
+            }
+        }
+        world.setSpawnBed(player.name, 0);
+        tellPlayer(player, "Your bed is missing or blocked");
+        std::cout << "[server] " << player.name << "'s spawn bed " << uid << " is missing or blocked: default spawn" << std::endl;
+        return false;
     }
     void Server::boardBoat(Player& player, Tomulo::GameObject& body, const Building::PlacedObject& boat) {
         const Building::Asset* asset = Building::findAsset(boat.asset);

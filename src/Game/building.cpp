@@ -1107,6 +1107,19 @@ namespace Tomulo {
             position = found->second;
             return true;
         }
+        uint64_t PlacedObjects::getSpawnBed(const std::string& name) const {
+            auto found = spawnBeds.find(name);
+            return found != spawnBeds.end() ? found->second : 0;
+        }
+        void PlacedObjects::setSpawnBed(const std::string& name, uint64_t uid) {
+            if (uid == 0) {
+                spawnBeds.erase(name);
+            } else {
+                spawnBeds[name] = uid;
+            }
+            dirty = true;
+            touchPlayer(name);
+        }
         void PlacedObjects::setPlayerPosition(const std::string& name, const glm::vec3& position, bool markDirty) {
             positions[name] = position;
             dirty = dirty || markDirty;
@@ -1899,6 +1912,17 @@ namespace Tomulo {
                     return;
                 }
                 positions[name] = position;
+            } else if (keyword == "spawnbed") {
+                // spawnbed <bed uid> <player name>: where the player respawns (older versions skip the line).
+                uint64_t uid = 0;
+                in >> uid;
+                std::string name;
+                std::getline(in, name);
+                size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (!in.fail() && uid != 0 && !name.empty()) {
+                    spawnBeds[name] = uid;
+                }
             } else if (keyword == "xp") {
                 // xp <attack> <mining> <woodcutting> <fishing> <cooking> <construction> <sailing> <player name>
                 // (Game/skills.hpp; a skill from a later version than this file's reads as 0 and stays there).
@@ -2030,6 +2054,9 @@ namespace Tomulo {
                 }
                 for (const auto& entry : positions) {
                     writePositionLine(file, entry.first, entry.second);
+                }
+                for (const auto& entry : spawnBeds) {
+                    file << "spawnbed " << entry.second << " " << entry.first << "\n";
                 }
                 for (const auto& entry : experience) {
                     writeExperienceLines(file, entry.first, entry.second);
@@ -2286,6 +2313,9 @@ namespace Tomulo {
             if (auto position = positions.find(name); position != positions.end()) {
                 writePositionLine(out, name, position->second);
             }
+            if (auto bed = spawnBeds.find(name); bed != spawnBeds.end()) {
+                out << "spawnbed " << bed->second << " " << name << "\n";
+            }
             if (auto xp = experience.find(name); xp != experience.end()) {
                 writeExperienceLines(out, name, xp->second);
             }
@@ -2358,6 +2388,7 @@ namespace Tomulo {
             looks.erase(name);
             carried.erase(name);
             positions.erase(name);
+            spawnBeds.erase(name);
             experience.erase(name);
             Reading reading;
             reading.record = true;

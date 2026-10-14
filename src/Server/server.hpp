@@ -491,6 +491,8 @@ namespace Tomulo {
             void broadcastSculpt(const Building::PlacedObject& object);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.
             void standUp(Player& player, Tomulo::GameObject& body);
+            // Free standing space next to the player's spawn bed (false, and the bed forgotten, when it is gone or blocked).
+            bool bedSpawn(Player& player, glm::vec3& feet);
             // Boats: getting in takes the placed boat out of the world (everyone is told) and sits the player in it; getting out
             // puts it back where it floats now and the player on the shore near it (or in the water beside it when there is
             // none). A boat that cannot be put back goes into the player's bag.
