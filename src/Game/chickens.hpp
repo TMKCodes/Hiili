@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <random>
+#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -365,6 +366,9 @@ namespace Tomulo {
                 // dead), and puts one back at a place, facing yaw, when the rider gets off.
                 bool takeMount(uint32_t id, Chicken& taken);
                 void releaseMount(Chicken animal, const glm::vec3& at, float yaw);
+                // The solid boxes of the placed objects (the ones players bump into, World::collectColliders): the animals
+                // walk round them and fly over them. Looked up by grid square; rebuilt only when revision changes.
+                void setObstacles(const std::vector<Tomulo::World::Box>& boxes, uint64_t revision);
             private:
                 bool night = false;
                 uint32_t idBase = 0;
@@ -452,6 +456,16 @@ namespace Tomulo {
                 // The players the animals walk around (set by update).
                 const std::vector<Target>* solidPlayers = nullptr;
                 bool blockedByPlayer(const Chicken& chicken, const glm::vec2& to) const;
+                // Placed objects: the boxes (copied), the indices of those reaching into each ObstacleCell square, and the
+                // revision they are of.
+                static constexpr float ObstacleCell = 4.0f;
+                std::vector<Tomulo::World::Box> obstacles;
+                std::unordered_map<int64_t, std::vector<uint32_t>> obstacleGrid;
+                uint64_t obstacleRevision = ~0ull;
+                // Would a body (radius, height) with its feet there be inside an object's box? A box that low (a step) does
+                // not count for a walker. One it is already in does not hold it (so it can get out).
+                bool inObstacle(const glm::vec3& feet, float radius, float height, float stepUp) const;
+                bool blockedByObject(const Chicken& chicken, const glm::vec3& to) const;
                 void step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
 
                 // The boss (boss.cpp). Seconds on the flock's clock, when each lair (Lair::key) may have its boss again, and

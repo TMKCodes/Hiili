@@ -572,6 +572,63 @@ namespace Tomulo {
             return false;
         }
 
+        void Flock::setObstacles(const std::vector<Tomulo::World::Box>& boxes, uint64_t revision) {
+            if (revision == obstacleRevision) {
+                return;
+            }
+            obstacleRevision = revision;
+            obstacles = boxes;
+            obstacleGrid.clear();
+            // Each box goes in every square its footprint (grown by the widest animal) reaches.
+            constexpr float Grow = 3.0f;
+            for (uint32_t i = 0; i < obstacles.size(); i++) {
+                const Tomulo::World::Box& box = obstacles[i];
+                const glm::vec3 extent = glm::abs(box.axes[0]) * box.half.x + glm::abs(box.axes[1]) * box.half.y + glm::abs(box.axes[2]) * box.half.z;
+                const int x0 = static_cast<int>(std::floor((box.center.x - extent.x - Grow) / ObstacleCell));
+                const int x1 = static_cast<int>(std::floor((box.center.x + extent.x + Grow) / ObstacleCell));
+                const int z0 = static_cast<int>(std::floor((box.center.z - extent.z - Grow) / ObstacleCell));
+                const int z1 = static_cast<int>(std::floor((box.center.z + extent.z + Grow) / ObstacleCell));
+                if (x1 - x0 > 64 || z1 - z0 > 64) {
+                    continue;
+                }
+                for (int x = x0; x <= x1; x++) {
+                    for (int z = z0; z <= z1; z++) {
+                        obstacleGrid[(static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z)].push_back(i);
+                    }
+                }
+            }
+        }
+        bool Flock::inObstacle(const glm::vec3& feet, float radius, float height, float stepUp) const {
+            if (obstacleGrid.empty()) {
+                return false;
+            }
+            const int x = static_cast<int>(std::floor(feet.x / ObstacleCell));
+            const int z = static_cast<int>(std::floor(feet.z / ObstacleCell));
+            auto found = obstacleGrid.find((static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z));
+            if (found == obstacleGrid.end()) {
+                return false;
+            }
+            const glm::vec3 middle = feet + glm::vec3(0.0f, height * 0.5f, 0.0f);
+            for (uint32_t i : found->second) {
+                const Tomulo::World::Box& box = obstacles[i];
+                const float top = box.center.y + std::fabs(box.axes[0].y) * box.half.x + std::fabs(box.axes[1].y) * box.half.y + std::fabs(box.axes[2].y) * box.half.z;
+                if (top <= feet.y + stepUp) {
+                    continue;
+                }
+                const glm::vec3 d = middle - box.center;
+                if (std::fabs(glm::dot(d, box.axes[0])) < box.half.x + radius && std::fabs(glm::dot(d, box.axes[1])) < box.half.y + height * 0.5f
+                    && std::fabs(glm::dot(d, box.axes[2])) < box.half.z + radius) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        bool Flock::blockedByObject(const Chicken& chicken, const glm::vec3& to) const {
+            const float radius = flying(chicken) ? 0.4f : bodyRadius(chicken.species);
+            const float height = flying(chicken) ? 0.5f : bodyHeight(chicken.species);
+            const float stepUp = flying(chicken) ? 0.0f : 0.35f;
+            return inObstacle(to, radius, height, stepUp) && !inObstacle(chicken.position, radius, height, stepUp);
+        }
         bool Flock::move(Chicken& chicken, glm::vec2 direction, float distance) {
             const glm::vec2 here(chicken.position.x, chicken.position.z);
             // Straight on, else a little to either side, else more.
@@ -581,7 +638,7 @@ namespace Tomulo {
                 const glm::vec2 way(direction.x * c - direction.y * s, direction.x * s + direction.y * c);
                 const glm::vec2 to = here + way * distance;
                 float ground = 0.0f;
-                if (canBe(chicken, to.x, to.y, ground) && !blockedByPlayer(chicken, to)) {
+                if (canBe(chicken, to.x, to.y, ground) && !blockedByPlayer(chicken, to) && !blockedByObject(chicken, glm::vec3(to.x, ground, to.y))) {
                     chicken.position = glm::vec3(to.x, ground, to.y);
                     // The beak points where it goes, but only half way round when it turns aside (yaw: forward is (cos, 0, -sin)).
                     const float half = turn * 0.5f;
@@ -1114,6 +1171,11 @@ namespace Tomulo {
                 const glm::vec2 next = here + way * std::min(left, speed * deltaTime);
                 const float sink = std::clamp(above / std::max(left / speed, 0.25f), -kind.climbSpeed, 6.0f);
                 const float y = std::max(bird.position.y - sink * deltaTime, birdFloor(next.x, next.y, bird.position.y + 0.5f));
+                if (blockedByObject(bird, glm::vec3(next.x, y, next.y))) {
+                    // An object in the way: up over it, and down again past it.
+                    bird.position.y += kind.climbSpeed * deltaTime;
+                    return true;
+                }
                 bird.position = glm::vec3(next.x, y, next.y);
                 if (left > 0.3f) {
                     bird.yaw = glm::degrees(std::atan2(-way.y, way.x));
@@ -1140,6 +1202,11 @@ namespace Tomulo {
             const float climb = bird.flight == Flight::Rising ? kind.climbSpeed * 1.6f : kind.climbSpeed;
             float y = bird.position.y + std::clamp(floor + bird.altitude + soar - bird.position.y, -kind.climbSpeed * 0.7f * deltaTime, climb * deltaTime);
             y = std::max(y, birdFloor(next.x, next.y, y) + 0.3f);
+            if (blockedByObject(bird, glm::vec3(next.x, y, next.y))) {
+                // Over an object in the way (it climbs on the spot until it is clear above it).
+                bird.position.y += climb * deltaTime;
+                return true;
+            }
             bird.position = glm::vec3(next.x, y, next.y);
             if (bird.flight == Flight::Rising && (y >= floor + bird.altitude * 0.7f || bird.flightTime <= 0.0f)) {
                 bird.flight = Flight::Wheeling;
@@ -1327,7 +1394,12 @@ namespace Tomulo {
             const float length = glm::length(delta);
             if (length > 0.01f) {
                 const glm::vec3 step = delta / length * std::min(length, speed * deltaTime);
-                griffin.position += step;
+                if (blockedByObject(griffin, griffin.position + step)) {
+                    // An object in the way: straight up until it can fly on over it.
+                    griffin.position.y += glm::length(step);
+                } else {
+                    griffin.position += step;
+                }
                 if (glm::length(glm::vec2(step.x, step.z)) > 0.001f) {
                     griffin.yaw = glm::degrees(std::atan2(-step.z, step.x));
                 }

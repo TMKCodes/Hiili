@@ -1471,6 +1471,7 @@ namespace {
             for (const ClusterLink& link : links) {
                 others.insert(others.end(), link.animalBodies.begin(), link.animalBodies.end());
             }
+            flock.setObstacles(currentColliders(), colliderRevision);
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
             if (worldClock()) {
                 updateLootChests(deltaTime);
