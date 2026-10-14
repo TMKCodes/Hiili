@@ -27,6 +27,16 @@ namespace Tomulo {
                 case BattleBrew: return "BATTLE BREW";
                 case HuntersDraught: return "HUNTER";
                 case DeepwaterDraught: return "DEEPWATER";
+                case SuperHealingPotion: return "SUPER HEALING";
+                case SuperRegenerationPotion: return "SUPER REGENERATION";
+                case SuperStoneskinPotion: return "SUPER STONESKIN";
+                case ExtendedSanctuaryPotion: return "SANCTUARY";
+                case TitansLeapPotion: return "TITAN LEAP";
+                case GaleSwiftnessPotion: return "GALE SWIFTNESS";
+                case SuperBattleBrew: return "SUPER BATTLE BREW";
+                case ElixirOfLife: return "ELIXIR OF LIFE";
+                case WarlordsDraught: return "WARLORD";
+                case WanderersElixir: return "WANDERER";
                 default: return "?";
             }
         }

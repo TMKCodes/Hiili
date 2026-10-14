@@ -255,7 +255,14 @@ namespace Tomulo {
         constexpr int FirstThirdHerbLoot = FirstLaterSeedLoot + LaterHerbKinds;
         constexpr int FirstThirdPotionLoot = FirstThirdHerbLoot + ThirdHerbKinds;
         constexpr int FirstThirdSeedLoot = FirstThirdPotionLoot + ThirdPotionKinds;
-        constexpr int LootKinds = FirstThirdSeedLoot + ThirdHerbKinds;
+        // Then four rare herbs for the high levels (frostlotus, cinderheart, duskvine, glimmercap; 182 to 185), ten high-level
+        // potions (186 to 195) and the four herbs' seeds (196 to 199).
+        constexpr int FourthHerbKinds = 4;
+        constexpr int FourthPotionKinds = 10;
+        constexpr int FirstFourthHerbLoot = FirstThirdSeedLoot + ThirdHerbKinds;
+        constexpr int FirstFourthPotionLoot = FirstFourthHerbLoot + FourthHerbKinds;
+        constexpr int FirstFourthSeedLoot = FirstFourthPotionLoot + FourthPotionKinds;
+        constexpr int LootKinds = FirstFourthSeedLoot + FourthHerbKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

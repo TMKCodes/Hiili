@@ -1268,8 +1268,10 @@ namespace Tomulo {
                     potionEndsAt[static_cast<size_t>(potion)] = event.potion.seconds > 0.0f ? now + event.potion.seconds : 0.0;
                     potionBoosts[static_cast<size_t>(potion)] = event.potion.boost;
                     std::string effect = Tomulo::Herblore::effectName(potion);
-                    if (event.potion.boost > 0) {
+                    if (Tomulo::Herblore::boostsSkill(potion) && event.potion.boost > 0) {
                         effect += " +" + std::to_string(event.potion.boost);
+                    } else if (!Tomulo::Herblore::boostsSkill(potion) && event.potion.boost >= 2) {
+                        effect += " II";
                     }
                     if (potion == Tomulo::Herblore::HealingPotion) {
                         showMessage("Drank healing potion: health +" + std::to_string(event.potion.boost) + "%", 3.0);
@@ -2340,7 +2342,7 @@ namespace Tomulo {
             const std::vector<glm::vec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
             // Swiftness and leaping potions, as the server steps us.
-            Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::SwiftFactor : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::LeapSpeedFactor : 1.0f);
+            Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::swiftFactor(potionBoosts[Tomulo::Herblore::SwiftnessPotion]) : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::leapSpeedFactor(potionBoosts[Tomulo::Herblore::LeapingPotion]) : 1.0f);
             Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals, &predictedCrouched);
             Tomulo::World::setWalkBoost(1.0f, 1.0f);
         }
@@ -2430,7 +2432,7 @@ namespace Tomulo {
             } else if (mount != Tomulo::World::Mount::None) {
                 Tomulo::World::ride(replayed, replayedVerticalSpeed, pending.input, stepSeconds, mount, &terrain, &colliders, &others, &replayedPush, &animals);
             } else {
-                Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::SwiftFactor : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::LeapSpeedFactor : 1.0f);
+                Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::swiftFactor(potionBoosts[Tomulo::Herblore::SwiftnessPotion]) : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::leapSpeedFactor(potionBoosts[Tomulo::Herblore::LeapingPotion]) : 1.0f);
                 Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
                 Tomulo::World::setWalkBoost(1.0f, 1.0f);
             }
@@ -7793,8 +7795,10 @@ namespace Tomulo {
                 }
                 const int whole = static_cast<int>(std::ceil(left));
                 bag << Tomulo::Herblore::effectName(potion);
-                if (potionBoosts[static_cast<size_t>(potion)] > 0) {
+                if (Tomulo::Herblore::boostsSkill(potion) && potionBoosts[static_cast<size_t>(potion)] > 0) {
                     bag << " +" << potionBoosts[static_cast<size_t>(potion)];
+                } else if (!Tomulo::Herblore::boostsSkill(potion) && potionBoosts[static_cast<size_t>(potion)] >= 2) {
+                    bag << " II";
                 }
                 bag << " " << whole / 60 << ":" << (whole % 60 < 10 ? "0" : "") << whole % 60 << "   ";
             }

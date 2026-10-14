@@ -26,7 +26,7 @@ namespace Tomulo {
         constexpr int TreeSeeds = Terrain::Trees::KindCount;
         constexpr int HerbSeeds = Herblore::HerbKinds;
         constexpr int SeedKinds = TreeSeeds + HerbSeeds;
-        static_assert(SeedKinds == Terrain::SeedKinds + Terrain::LaterHerbKinds + Terrain::ThirdHerbKinds, "Terrain's loot list keeps a place for every seed");
+        static_assert(SeedKinds == Terrain::SeedKinds + Terrain::LaterHerbKinds + Terrain::ThirdHerbKinds + Terrain::FourthHerbKinds, "Terrain's loot list keeps a place for every seed");
         static_assert(Terrain::FirstSeedLoot == Herblore::PoulticeLoot + 1, "the seeds follow Herblore's loot");
         constexpr int treeSeed(int kind) { return kind; }
         constexpr int herbSeed(int herb) { return TreeSeeds + herb; }
@@ -39,7 +39,8 @@ namespace Tomulo {
         constexpr int seedLoot(int seed) {
             return seed < Terrain::SeedKinds ? Terrain::FirstSeedLoot + seed
                    : seed < Terrain::SeedKinds + Terrain::LaterHerbKinds ? Terrain::FirstLaterSeedLoot + seed - Terrain::SeedKinds
-                                                                          : Terrain::FirstThirdSeedLoot + seed - Terrain::SeedKinds - Terrain::LaterHerbKinds;
+                   : seed < Terrain::SeedKinds + Terrain::LaterHerbKinds + Terrain::ThirdHerbKinds ? Terrain::FirstThirdSeedLoot + seed - Terrain::SeedKinds - Terrain::LaterHerbKinds
+                                                                          : Terrain::FirstFourthSeedLoot + seed - Terrain::SeedKinds - Terrain::LaterHerbKinds - Terrain::ThirdHerbKinds;
         }
         // The seed an item kind is, -1 for anything else.
         int seedOfItem(Terrain::ItemKind kind);

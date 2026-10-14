@@ -1355,8 +1355,8 @@ namespace {
                     if (player.seat == 0) {
                         const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
                         // Swiftness and leaping potions (the client predicts the same from what it was told).
-                        Tomulo::World::setWalkBoost(player.potionOn(Herblore::SwiftnessPotion) ? Herblore::SwiftFactor : 1.0f,
-                                                    player.potionOn(Herblore::LeapingPotion) ? Herblore::LeapSpeedFactor : 1.0f);
+                        Tomulo::World::setWalkBoost(player.potionOn(Herblore::SwiftnessPotion) ? Herblore::swiftFactor(player.potionLevels[Herblore::SwiftnessPotion]) : 1.0f,
+                                                    player.potionOn(Herblore::LeapingPotion) ? Herblore::leapSpeedFactor(player.potionLevels[Herblore::LeapingPotion]) : 1.0f);
                         Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
                         Tomulo::World::setWalkBoost(1.0f, 1.0f);
                     }
@@ -1920,8 +1920,9 @@ namespace {
         bool struck = false;
         // A stoneskin potion takes a quarter off every blow and crush.
         if (player.potionOn(Herblore::StoneskinPotion)) {
-            player.hitDamage *= Herblore::StoneskinFactor;
-            player.crushDamage *= Herblore::StoneskinFactor;
+            const float factor = Herblore::stoneskinFactor(player.potionLevels[Herblore::StoneskinPotion]);
+            player.hitDamage *= factor;
+            player.crushDamage *= factor;
         }
         if (player.hitDamage > 0.0f) {
             player.health = std::max(0.0f, player.health - player.hitDamage);
@@ -1939,7 +1940,7 @@ namespace {
         // Health does not come back by itself: eating cooked food gives it back (handleEat), and a regeneration potion while
         // it lasts.
         if (player.potionOn(Herblore::RegenerationPotion) && player.health > 0.0f) {
-            player.health = std::min(1.0f, player.health + Herblore::RegenerationPerSecond * deltaTime);
+            player.health = std::min(1.0f, player.health + Herblore::regenerationPerSecond(player.potionLevels[Herblore::RegenerationPotion]) * deltaTime);
         }
         if (underwater && player.breath <= 0.0f) {
             player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
@@ -3957,23 +3958,26 @@ namespace {
         // out from the real level now, healing at once.
         std::cout << "[server] " << player.name << " drank " << Crafting::kindName(kind) << " (";
         const Herblore::Effects effects = Herblore::effectsOf(potion);
-        for (int effect : effects.list) {
+        for (const Herblore::Effect& entry : effects.list) {
+            const int effect = entry.potion;
             if (effect < 0) {
                 continue;
             }
+            const float lasts = entry.seconds > 0.0f ? entry.seconds : Herblore::seconds(effect);
             const Skills::Skill boosted = effect == Herblore::AttackPotion ? Skills::Attack
                                         : effect == Herblore::StrengthPotion ? Skills::Strength
                                         : effect == Herblore::DefencePotion ? Skills::Defence
                                         : effect == Herblore::ArcheryPotion ? Skills::Ranged : Skills::Herblore;
-            int boost = boosted != Skills::Herblore ? Herblore::boost(player.experience.level(boosted)) : 0;
-            if (Herblore::seconds(effect) > 0.0f) {
-                player.potionUntil[static_cast<size_t>(effect)] = now + Herblore::seconds(effect);
+            // A skill boost's number is the levels it adds, any other effect's its tier (1 plain, 2 super).
+            int boost = boosted != Skills::Herblore ? Herblore::boostFor(player.experience.level(boosted), entry.tier) : entry.tier;
+            if (lasts > 0.0f) {
+                player.potionUntil[static_cast<size_t>(effect)] = now + lasts;
                 player.potionLevels[static_cast<size_t>(effect)] = boost;
             }
             if (effect == Herblore::HealingPotion) {
                 // At once: the health back (the boost byte tells the client how much, in percent).
                 const float before = player.health;
-                player.health = std::min(1.0f, player.health + Herblore::HealingAmount);
+                player.health = std::min(1.0f, player.health + Herblore::healingAmount(entry.tier));
                 boost = static_cast<int>(std::lround((player.health - before) * 100.0f));
                 sendVitals(player, 9);
                 player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
@@ -3982,14 +3986,14 @@ namespace {
                 Net::PotionMessage message;
                 message.potion = static_cast<uint8_t>(effect);
                 message.boost = static_cast<uint8_t>(std::clamp(boost, 0, 255));
-                message.seconds = Herblore::seconds(effect);
+                message.seconds = lasts;
                 send(player.peer, Net::encode(message), Net::ReliableChannel, true);
             }
             std::cout << " " << Herblore::effectName(effect);
             if (boost > 0) {
                 std::cout << " +" << boost;
             }
-            std::cout << " " << Herblore::seconds(effect) << " s";
+            std::cout << " " << lasts << " s";
         }
         std::cout << " )" << std::endl;
     }

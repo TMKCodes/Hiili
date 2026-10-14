@@ -903,7 +903,11 @@ namespace Tomulo {
                                                     "hushbloom", "springfern", "windthistle", "granitecap", "mirewort", "barkmoss",
                                                     "sanctuary potion", "leaping potion", "swiftness potion", "stoneskin potion", "water breathing potion", "lumberjack's brew",
                                                     "greater healing potion", "battle brew", "hunter's draught", "deepwater draught",
-                                                    "hushbloom seed", "springfern seed", "windthistle seed", "granitecap seed", "mirewort seed", "barkmoss seed"};
+                                                    "hushbloom seed", "springfern seed", "windthistle seed", "granitecap seed", "mirewort seed", "barkmoss seed",
+                                                    "frostlotus", "cinderheart", "duskvine", "glimmercap",
+                                                    "super healing potion", "super regeneration potion", "super stoneskin potion", "extended sanctuary potion", "titan's leap potion",
+                                                    "gale swiftness potion", "super battle brew", "elixir of life", "warlord's draught", "wanderer's elixir",
+                                                    "frostlotus seed", "cinderheart seed", "duskvine seed", "glimmercap seed"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

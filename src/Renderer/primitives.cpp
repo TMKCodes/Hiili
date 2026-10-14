@@ -630,13 +630,13 @@ namespace Tomulo {
         }
         // Leaf colour and the colour of its flowers or berries: guam, marrentill, tarromin, ranarr, snapdragon, then (6 to 9)
         // sunpetal, heartroot, skyreed, emberleaf.
-        const glm::vec3 leaves[15] = {glm::vec3(0.36f, 0.62f, 0.22f), glm::vec3(0.26f, 0.52f, 0.30f), glm::vec3(0.46f, 0.56f, 0.20f),
+        const glm::vec3 leaves[19] = {glm::vec3(0.36f, 0.62f, 0.22f), glm::vec3(0.26f, 0.52f, 0.30f), glm::vec3(0.46f, 0.56f, 0.20f),
                                      glm::vec3(0.20f, 0.46f, 0.18f), glm::vec3(0.30f, 0.58f, 0.26f), glm::vec3(0.50f, 0.66f, 0.24f),
-                                     glm::vec3(0.30f, 0.40f, 0.20f), glm::vec3(0.52f, 0.66f, 0.62f), glm::vec3(0.44f, 0.30f, 0.16f), glm::vec3(0.40f, 0.60f, 0.46f), glm::vec3(0.34f, 0.64f, 0.28f), glm::vec3(0.46f, 0.58f, 0.40f), glm::vec3(0.46f, 0.50f, 0.42f), glm::vec3(0.22f, 0.42f, 0.30f), glm::vec3(0.40f, 0.36f, 0.20f)};
-        const glm::vec3 blooms[15] = {glm::vec3(0.62f, 0.78f, 0.34f), glm::vec3(0.86f, 0.84f, 0.36f), glm::vec3(0.76f, 0.56f, 0.30f),
+                                     glm::vec3(0.30f, 0.40f, 0.20f), glm::vec3(0.52f, 0.66f, 0.62f), glm::vec3(0.44f, 0.30f, 0.16f), glm::vec3(0.40f, 0.60f, 0.46f), glm::vec3(0.34f, 0.64f, 0.28f), glm::vec3(0.46f, 0.58f, 0.40f), glm::vec3(0.46f, 0.50f, 0.42f), glm::vec3(0.22f, 0.42f, 0.30f), glm::vec3(0.40f, 0.36f, 0.20f), glm::vec3(0.62f, 0.74f, 0.80f), glm::vec3(0.36f, 0.16f, 0.10f), glm::vec3(0.20f, 0.18f, 0.30f), glm::vec3(0.30f, 0.50f, 0.56f)};
+        const glm::vec3 blooms[19] = {glm::vec3(0.62f, 0.78f, 0.34f), glm::vec3(0.86f, 0.84f, 0.36f), glm::vec3(0.76f, 0.56f, 0.30f),
                                      glm::vec3(0.82f, 0.22f, 0.20f), glm::vec3(0.92f, 0.44f, 0.70f), glm::vec3(1.00f, 0.84f, 0.16f),
-                                     glm::vec3(0.70f, 0.08f, 0.16f), glm::vec3(0.72f, 0.86f, 1.00f), glm::vec3(1.00f, 0.40f, 0.08f), glm::vec3(0.80f, 0.70f, 0.96f), glm::vec3(0.60f, 0.90f, 0.40f), glm::vec3(0.86f, 0.92f, 0.98f), glm::vec3(0.62f, 0.60f, 0.58f), glm::vec3(0.30f, 0.62f, 0.66f), glm::vec3(0.72f, 0.54f, 0.30f)};
-        const int k = kind < 0 ? 0 : kind > 5 ? std::min(kind - 1, 14) : std::min(kind, 4);
+                                     glm::vec3(0.70f, 0.08f, 0.16f), glm::vec3(0.72f, 0.86f, 1.00f), glm::vec3(1.00f, 0.40f, 0.08f), glm::vec3(0.80f, 0.70f, 0.96f), glm::vec3(0.60f, 0.90f, 0.40f), glm::vec3(0.86f, 0.92f, 0.98f), glm::vec3(0.62f, 0.60f, 0.58f), glm::vec3(0.30f, 0.62f, 0.66f), glm::vec3(0.72f, 0.54f, 0.30f), glm::vec3(0.86f, 0.96f, 1.00f), glm::vec3(1.00f, 0.24f, 0.04f), glm::vec3(0.46f, 0.20f, 0.66f), glm::vec3(0.70f, 1.00f, 0.90f)};
+        const int k = kind < 0 ? 0 : kind > 5 ? std::min(kind - 1, 18) : std::min(kind, 4);
         const glm::vec3 leaf = leaves[k], bloom = blooms[k];
         // A pale stem, leaves fanning out from it at three heights, and a head of flowers on top.
         addBox(vertices, indices, {0.0f, -0.04f, 0.0f}, {0.025f, 0.24f, 0.025f}, white, nullptr, spread, glm::vec3(0.56f, 0.66f, 0.36f));
@@ -652,13 +652,13 @@ namespace Tomulo {
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
-        const glm::vec3 leaves[15] = {glm::vec3(0.36f, 0.62f, 0.22f), glm::vec3(0.26f, 0.52f, 0.30f), glm::vec3(0.46f, 0.56f, 0.20f),
+        const glm::vec3 leaves[19] = {glm::vec3(0.36f, 0.62f, 0.22f), glm::vec3(0.26f, 0.52f, 0.30f), glm::vec3(0.46f, 0.56f, 0.20f),
                                      glm::vec3(0.20f, 0.46f, 0.18f), glm::vec3(0.30f, 0.58f, 0.26f), glm::vec3(0.50f, 0.66f, 0.24f),
-                                     glm::vec3(0.30f, 0.40f, 0.20f), glm::vec3(0.52f, 0.66f, 0.62f), glm::vec3(0.44f, 0.30f, 0.16f), glm::vec3(0.40f, 0.60f, 0.46f), glm::vec3(0.34f, 0.64f, 0.28f), glm::vec3(0.46f, 0.58f, 0.40f), glm::vec3(0.46f, 0.50f, 0.42f), glm::vec3(0.22f, 0.42f, 0.30f), glm::vec3(0.40f, 0.36f, 0.20f)};
-        const glm::vec3 blooms[15] = {glm::vec3(0.70f, 0.86f, 0.36f), glm::vec3(0.96f, 0.90f, 0.36f), glm::vec3(0.86f, 0.60f, 0.30f),
+                                     glm::vec3(0.30f, 0.40f, 0.20f), glm::vec3(0.52f, 0.66f, 0.62f), glm::vec3(0.44f, 0.30f, 0.16f), glm::vec3(0.40f, 0.60f, 0.46f), glm::vec3(0.34f, 0.64f, 0.28f), glm::vec3(0.46f, 0.58f, 0.40f), glm::vec3(0.46f, 0.50f, 0.42f), glm::vec3(0.22f, 0.42f, 0.30f), glm::vec3(0.40f, 0.36f, 0.20f), glm::vec3(0.62f, 0.74f, 0.80f), glm::vec3(0.36f, 0.16f, 0.10f), glm::vec3(0.20f, 0.18f, 0.30f), glm::vec3(0.30f, 0.50f, 0.56f)};
+        const glm::vec3 blooms[19] = {glm::vec3(0.70f, 0.86f, 0.36f), glm::vec3(0.96f, 0.90f, 0.36f), glm::vec3(0.86f, 0.60f, 0.30f),
                                      glm::vec3(0.92f, 0.20f, 0.18f), glm::vec3(1.00f, 0.46f, 0.78f), glm::vec3(1.00f, 0.86f, 0.16f),
-                                     glm::vec3(0.74f, 0.06f, 0.16f), glm::vec3(0.74f, 0.88f, 1.00f), glm::vec3(1.00f, 0.42f, 0.06f), glm::vec3(0.80f, 0.70f, 0.96f), glm::vec3(0.60f, 0.90f, 0.40f), glm::vec3(0.86f, 0.92f, 0.98f), glm::vec3(0.62f, 0.60f, 0.58f), glm::vec3(0.30f, 0.62f, 0.66f), glm::vec3(0.72f, 0.54f, 0.30f)};
-        if (kind < 0 || kind >= 15) {
+                                     glm::vec3(0.74f, 0.06f, 0.16f), glm::vec3(0.74f, 0.88f, 1.00f), glm::vec3(1.00f, 0.42f, 0.06f), glm::vec3(0.80f, 0.70f, 0.96f), glm::vec3(0.60f, 0.90f, 0.40f), glm::vec3(0.86f, 0.92f, 0.98f), glm::vec3(0.62f, 0.60f, 0.58f), glm::vec3(0.30f, 0.62f, 0.66f), glm::vec3(0.72f, 0.54f, 0.30f), glm::vec3(0.86f, 0.96f, 1.00f), glm::vec3(1.00f, 0.24f, 0.04f), glm::vec3(0.46f, 0.20f, 0.66f), glm::vec3(0.70f, 1.00f, 0.90f)};
+        if (kind < 0 || kind >= 19) {
             // Cut back: a few short shoots.
             for (int i = 0; i < 4; i++) {
                 const float a = 1.5708f * static_cast<float>(i) + 0.4f;
@@ -686,15 +686,15 @@ namespace Tomulo {
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
         // The potion's colour: attack, swimming, strength, defence, fire resistance, healing, regeneration, archery, featherfall.
-        const glm::vec3 liquids[19] = {glm::vec3(0.30f, 0.62f, 0.86f), glm::vec3(0.30f, 0.82f, 0.78f), glm::vec3(0.86f, 0.34f, 0.24f),
+        const glm::vec3 liquids[29] = {glm::vec3(0.30f, 0.62f, 0.86f), glm::vec3(0.30f, 0.82f, 0.78f), glm::vec3(0.86f, 0.34f, 0.24f),
                                       glm::vec3(0.40f, 0.78f, 0.30f), glm::vec3(0.96f, 0.56f, 0.14f), glm::vec3(0.96f, 0.22f, 0.36f),
-                                      glm::vec3(0.98f, 0.62f, 0.78f), glm::vec3(0.62f, 0.46f, 0.20f), glm::vec3(0.90f, 0.94f, 1.00f), glm::vec3(0.86f, 0.80f, 1.00f), glm::vec3(0.50f, 0.96f, 0.40f), glm::vec3(0.96f, 0.96f, 0.60f), glm::vec3(0.56f, 0.54f, 0.52f), glm::vec3(0.10f, 0.36f, 0.70f), glm::vec3(0.52f, 0.36f, 0.16f), glm::vec3(1.00f, 0.10f, 0.30f), glm::vec3(0.60f, 0.10f, 0.10f), glm::vec3(0.80f, 0.70f, 0.20f), glm::vec3(0.06f, 0.20f, 0.50f)};
+                                      glm::vec3(0.98f, 0.62f, 0.78f), glm::vec3(0.62f, 0.46f, 0.20f), glm::vec3(0.90f, 0.94f, 1.00f), glm::vec3(0.86f, 0.80f, 1.00f), glm::vec3(0.50f, 0.96f, 0.40f), glm::vec3(0.96f, 0.96f, 0.60f), glm::vec3(0.56f, 0.54f, 0.52f), glm::vec3(0.10f, 0.36f, 0.70f), glm::vec3(0.52f, 0.36f, 0.16f), glm::vec3(1.00f, 0.10f, 0.30f), glm::vec3(0.60f, 0.10f, 0.10f), glm::vec3(0.80f, 0.70f, 0.20f), glm::vec3(0.06f, 0.20f, 0.50f), glm::vec3(1.00f, 0.30f, 0.50f), glm::vec3(1.00f, 0.50f, 0.86f), glm::vec3(0.40f, 0.40f, 0.44f), glm::vec3(0.92f, 0.86f, 1.00f), glm::vec3(0.40f, 1.00f, 0.30f), glm::vec3(0.86f, 1.00f, 1.00f), glm::vec3(0.80f, 0.06f, 0.06f), glm::vec3(1.00f, 0.86f, 0.30f), glm::vec3(0.30f, 0.04f, 0.20f), glm::vec3(0.20f, 0.70f, 0.80f)};
         const glm::vec3 glassTint(0.74f, 0.88f, 0.92f);
         // A round-bellied vial: the body, a narrow neck, a cork; the liquid in the belly (a little wider so it shows).
         addBox(vertices, indices, {0.0f, -0.07f, 0.0f}, {0.15f, 0.14f, 0.15f}, white, nullptr, spread, glassTint);
         addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.06f, 0.08f, 0.06f}, white, nullptr, spread, glassTint * 1.05f);
         addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.05f, 0.04f, 0.05f}, white, nullptr, spread, glm::vec3(0.62f, 0.46f, 0.30f));
-        if (kind >= 1 && kind <= 19) {
+        if (kind >= 1 && kind <= 29) {
             addBox(vertices, indices, {0.0f, -0.085f, 0.0f}, {0.16f, 0.10f, 0.16f}, white, nullptr, spread, liquids[kind - 1]);
         }
         // A glint.
