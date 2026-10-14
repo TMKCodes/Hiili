@@ -139,10 +139,10 @@ namespace Tomulo {
         // The skill(s) a style trains, for the panel.
         inline const char* styleTrains(int style) {
             switch (style) {
-                case Accurate: return "attack";
-                case Aggressive: return "strength";
-                case Defensive: return "defence";
-                default: return "attack, strength and defence";
+                case Accurate: return "melee";
+                case Aggressive: return "might";
+                case Defensive: return "toughness";
+                default: return "melee, might and toughness";
             }
         }
 

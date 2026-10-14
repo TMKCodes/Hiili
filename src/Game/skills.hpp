@@ -55,7 +55,7 @@ namespace Tomulo {
         // line that says how many it holds, so a new skill only makes it longer).
         constexpr size_t LegacyCount = 10;
         constexpr size_t SecondCount = 12;
-        // "Attack", "Mining", ... ("?" for anything out of range).
+        // "Melee", "Mining", ... ("?" for anything out of range).
         const char* name(Skill skill);
 
         constexpr int MaxLevel = 99;

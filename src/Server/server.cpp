@@ -2246,7 +2246,7 @@ namespace {
             if (player.peer != nullptr) {
                 Net::ChatMessage chat;
                 chat.name = "Armour";
-                chat.text = "You need Defence level " + std::to_string(Combat::armourLevel(metal)) + " to wear " + Crafting::kindName(request.kind);
+                chat.text = "You need Toughness level " + std::to_string(Combat::armourLevel(metal)) + " to wear " + Crafting::kindName(request.kind);
                 send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
             }
             reject(player, 0, Building::Result::NeedIngredients);
@@ -2298,8 +2298,8 @@ namespace {
             if (player.peer != nullptr && now >= player.levelNoticeAt) {
                 player.levelNoticeAt = now + 4.0;
                 Net::ChatMessage chat;
-                chat.name = "Ranged";
-                chat.text = "You need Ranged level " + std::to_string(Combat::bowLevel(bow)) + " to shoot " + Crafting::kindName(request.bow);
+                chat.name = "Archery";
+                chat.text = "You need Archery level " + std::to_string(Combat::bowLevel(bow)) + " to shoot " + Crafting::kindName(request.bow);
                 send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
             }
             return;
@@ -2848,8 +2848,8 @@ namespace {
         if (player.peer != nullptr && now >= player.levelNoticeAt) {
             player.levelNoticeAt = now + 4.0;
             Net::ChatMessage chat;
-            chat.name = "Attack";
-            chat.text = "You need Attack level " + std::to_string(Combat::swordLevel(metal)) + " to wield " + Crafting::kindName(Combat::swordItem(metal));
+            chat.name = "Melee";
+            chat.text = "You need Melee level " + std::to_string(Combat::swordLevel(metal)) + " to wield " + Crafting::kindName(Combat::swordItem(metal));
             send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
         }
         return static_cast<uint8_t>(Net::Weapon::Fist);
@@ -4916,8 +4916,8 @@ namespace {
         if (player.experience.level(Skills::Woodcutting) < levelNeeded) {
             if (player.peer != nullptr) {
                 Net::ChatMessage chat;
-                chat.name = "Woodcutting";
-                chat.text = "You need Woodcutting level " + std::to_string(levelNeeded) + " to chop a " + Terrain::woodName(tree.kind) + " tree";
+                chat.name = "Lumbering";
+                chat.text = "You need Lumbering level " + std::to_string(levelNeeded) + " to chop a " + Terrain::woodName(tree.kind) + " tree";
                 send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
             }
             reject(player, request.requestId, Building::Result::NeedLevel);

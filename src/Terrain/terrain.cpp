@@ -894,7 +894,7 @@ namespace Tomulo {
                                                     "uncut opal", "uncut jade", "uncut red topaz", "uncut sapphire", "uncut emerald", "uncut ruby", "uncut diamond", "uncut dragonstone", "uncut onyx", "uncut zenyte",
                                                     "oak bow", "willow bow", "cherry bow", "maple bow", "mahogany bow", "yew bow", "magic bow", "redwood bow",
                                                     "guam leaf", "marrentill", "tarromin", "ranarr weed", "snapdragon", "vial",
-                                                    "attack potion", "swimming potion", "strength potion", "defence potion", "fire resistance potion", "herbal poultice",
+                                                    "melee potion", "swimming potion", "might potion", "toughness potion", "fire resistance potion", "herbal poultice",
                                                     "oak seed", "pine seed", "birch seed", "maple seed", "cherry seed", "willow seed", "mahogany seed", "yew seed", "magic seed", "redwood seed",
                                                     "guam seed", "marrentill seed", "tarromin seed", "ranarr seed", "snapdragon seed"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";

@@ -4685,7 +4685,7 @@ namespace Tomulo {
             if (const int level = Tomulo::Combat::bowLevel(std::max(0, Tomulo::Combat::bowTier(heldBow())));
                 skills.level(Tomulo::Skills::Ranged) < level) {
                 if (leftPressed) {
-                    showMessage("You need Ranged level " + std::to_string(level) + " to shoot " + Tomulo::Crafting::kindName(heldBow()));
+                    showMessage("You need Archery level " + std::to_string(level) + " to shoot " + Tomulo::Crafting::kindName(heldBow()));
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
                 }
                 return;
@@ -8565,7 +8565,7 @@ namespace Tomulo {
         // Each kind of tree takes its Woodcutting level (the server checks it too).
         const int levelNeeded = Tomulo::Terrain::Trees::levelNeeded(tree.kind);
         if (skills.level(Tomulo::Skills::Woodcutting) < levelNeeded) {
-            showMessage("You need Woodcutting level " + std::to_string(levelNeeded) + " to chop a " + Tomulo::Terrain::woodName(tree.kind) + " tree");
+            showMessage("You need Lumbering level " + std::to_string(levelNeeded) + " to chop a " + Tomulo::Terrain::woodName(tree.kind) + " tree");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return;
         }

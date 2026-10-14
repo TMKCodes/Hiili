@@ -7,21 +7,21 @@ namespace Tomulo {
     namespace Skills {
         const char* name(Skill skill) {
             switch (skill) {
-                case Attack: return "Attack";
+                case Attack: return "Melee";
                 case Mining: return "Mining";
-                case Woodcutting: return "Woodcutting";
+                case Woodcutting: return "Lumbering";
                 case Fishing: return "Fishing";
                 case Cooking: return "Cooking";
-                case Construction: return "Construction";
-                case Sailing: return "Sailing";
-                case Ranged: return "Ranged";
+                case Construction: return "Carpentry";
+                case Sailing: return "Seafaring";
+                case Ranged: return "Archery";
                 case Crafting: return "Crafting";
                 case Sculpting: return "Sculpting";
-                case Strength: return "Strength";
-                case Defence: return "Defence";
-                case Smithing: return "Smithing";
-                case Fletching: return "Fletching";
-                case Herblore: return "Herblore";
+                case Strength: return "Might";
+                case Defence: return "Toughness";
+                case Smithing: return "Forging";
+                case Fletching: return "Bowyery";
+                case Herblore: return "Herbalism";
                 case Farming: return "Farming";
             }
             return "?";
