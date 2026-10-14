@@ -1,4 +1,4 @@
-﻿#include "application.hpp"
+#include "application.hpp"
 #include "Game/storage.hpp"
 #include "Game/sculpt.hpp"
 #include "Game/combat.hpp"
@@ -3680,12 +3680,18 @@ namespace Tomulo {
     }
 
     uint8_t Application::bucketContents() const {
+        // Water and lava are carried in the inventory (units, like any material), not in the bucket: the bucket in hand
+        // pours from those amounts. The iron bucket pours lava first (else water); the plain one water first, and lava
+        // only when there is no water and an iron bucket is carried (the server wants one for lava).
         const Tomulo::Terrain::Inventory bag = carried();
         const bool iron = Tomulo::Terrain::bestBucketTier(bag) >= Tomulo::Terrain::TierIron;
-        if (bag.units[Tomulo::Terrain::Lava] > 0 && (iron || bag.units[Tomulo::Terrain::Water] == 0)) {
+        const bool ironHeld = hotbar.selected().id == "iron_bucket";
+        const bool water = bag.units[Tomulo::Terrain::Water] > 0;
+        const bool lava = bag.units[Tomulo::Terrain::Lava] > 0 && iron;
+        if (lava && (ironHeld || !water)) {
             return Tomulo::Terrain::Lava;
         }
-        return bag.units[Tomulo::Terrain::Water] > 0 ? static_cast<uint8_t>(Tomulo::Terrain::Water) : static_cast<uint8_t>(0);
+        return water ? static_cast<uint8_t>(Tomulo::Terrain::Water) : static_cast<uint8_t>(0);
     }
 
     uint8_t Application::placingMaterial() const {
@@ -5161,12 +5167,13 @@ namespace Tomulo {
                 have -= take;
                 if (barCells[n].count == 0) barCells[n] = BagCell();
             }
-            // More (dug, chopped): fill the part full stacks, then the empty slots.
-            for (int pass = 0; pass < 2 && have < wanted; pass++) {
-                for (BagCell& c : bagCells) {
+            // More (dug, chopped, looted, crafted): fill the part full stacks (hotbar or bag), then the empty hotbar
+            // slots, then the empty bag slots.
+            auto fill = [&](std::vector<BagCell>& cells, bool empty) {
+                for (BagCell& c : cells) {
                     if (have >= wanted) break;
-                    if (pass == 0 ? (!matches(c) || c.count >= limit) : c.type != 0) continue;
-                    if (pass == 1) {
+                    if (!empty ? (!matches(c) || c.count >= limit) : c.type != 0) continue;
+                    if (empty) {
                         c.type = type;
                         c.material = kind;
                         c.count = 0;
@@ -5175,6 +5182,12 @@ namespace Tomulo {
                     c.count += add;
                     have += add;
                 }
+            };
+            if (have < wanted) {
+                fill(barCells, false);
+                fill(bagCells, false);
+                fill(barCells, true);
+                fill(bagCells, true);
             }
         }
     }
