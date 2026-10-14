@@ -9209,7 +9209,7 @@ namespace Tomulo {
             if (panel->visible) {
                 // Behind the text (a little farther from the eye).
                 panel->transform = Tomulo::Transform(center + front * 0.0005f, eulerYXZ(facing),
-                                                     glm::vec3(glyphWidth * (Columns + 3), lineHeight * (Rows + 1.5f), 1.0f));
+                                                     glm::vec3(glyphWidth * (Columns + 4), lineHeight * (Rows + 2.0f), 1.0f));
                 panel->snap();
             }
         }
@@ -9241,6 +9241,8 @@ namespace Tomulo {
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
         constexpr size_t Columns = 56;
         constexpr size_t Rows = 24;
+        // Its text is smaller than the rest of the HUD's (sixteen skills and the combat styles fit with room around them).
+        glyphWidth *= 0.72f;
         if (skillsPanelId == 0) {
             Tomulo::GameObject& panel = scene->addObject("hud:skills panel", nullptr, nullptr);
             panel.modelName = HudQuadModel;
@@ -9306,7 +9308,7 @@ namespace Tomulo {
             panel->visible = !lines.empty();
             if (panel->visible) {
                 panel->transform = Tomulo::Transform(center + front * 0.0005f, eulerYXZ(facing),
-                                                     glm::vec3(glyphWidth * (Columns + 3), lineHeight * (Rows + 1.5f), 1.0f));
+                                                     glm::vec3(glyphWidth * (Columns + 4), lineHeight * (Rows + 2.0f), 1.0f));
                 panel->snap();
             }
         }
