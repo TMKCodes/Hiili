@@ -164,7 +164,11 @@ namespace Tomulo {
         shadowDraws.clear();
 
         const Frustum frustum(viewProj);
-        for (GameObject& object : scene.getObjects()) {
+        for (GameObject* objectPtr : scene.getObjects()) {
+            if (objectPtr == nullptr) {
+                continue;
+            }
+            GameObject& object = *objectPtr;
             if (!object.visible || object.model == nullptr) {
                 continue;
             }

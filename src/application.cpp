@@ -545,8 +545,10 @@ namespace Tomulo {
     }
 
     void Application::bindRenderResources() {
-        for (auto& object : scene->getObjects()) {
-            bindRenderResources(object);
+        for (Tomulo::GameObject* object : scene->getObjects()) {
+            if (object != nullptr) {
+                bindRenderResources(*object);
+            }
         }
     }
     void Application::bindRenderResources(Tomulo::GameObject& object) {
@@ -915,6 +917,9 @@ namespace Tomulo {
             lastTime = currentTime;
 
             net->service();
+            // Movement, the camera and the rigs each ask for the solid boxes. One walk per frame fills them;
+            // doors and villagers move after that walk, and the next frame sees them.
+            Tomulo::World::invalidateColliders(*scene);
             if (!net->isConnected()) {
                 // The game is played on the server: without it there is nothing to do.
                 std::cout << "Lost the connection (" << net->getDisconnectReason() << "), closing." << std::endl;
@@ -1776,7 +1781,7 @@ namespace Tomulo {
             }
         }
         const uint32_t ownId = net ? net->getPlayerId() : 0;
-        const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene);
+        const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
         // Water around our own body. Written once, after the loop, so the wash does not pump.
         float swimWash = 0.0f;
         for (const auto& entry : netObjects) {
@@ -2404,13 +2409,13 @@ namespace Tomulo {
         if (rowing) {
             Tomulo::World::rowBoat(predicted, input, deltaTime, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
         } else if (mount != Tomulo::World::Mount::None) {
-            const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene);
+            const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
             const std::vector<glm::vec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
             Tomulo::World::ride(predicted, predictedVerticalSpeed, input, deltaTime, mount, &terrain, &colliders, &others, &predictedPush, &animals);
             predictedCrouched = false;
         } else {
-            const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene);
+            const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
             const std::vector<glm::vec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
             // Swiftness and leaping potions, as the server steps us.
@@ -2496,7 +2501,7 @@ namespace Tomulo {
         const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
         float stepSeconds = static_cast<float>(simulation->getStepSeconds());
         beginConfirmedTerrain();
-        const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene);
+        const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
         const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         for (const PendingInput& pending : pendingInputs) {
             if (rowing) {
@@ -2605,7 +2610,7 @@ namespace Tomulo {
                 nearest = std::min(nearest, hitDistance - 0.4f);
                 blocked = true;
             }
-            if (Tomulo::World::raycastBoxes(Tomulo::World::collidersFor(*scene), target, direction, wanted + 0.4f, hitDistance)) {
+            if (Tomulo::World::raycastBoxes(Tomulo::World::collidersFor(*scene, true), target, direction, wanted + 0.4f, hitDistance)) {
                 nearest = std::min(nearest, hitDistance - 0.4f);
                 blocked = true;
             }
@@ -6590,38 +6595,61 @@ namespace Tomulo {
     }
 
     void Application::updateDoors(float deltaTime) {
-        std::set<uint32_t> seen;
-        for (const auto& entry : placed.getObjects()) {
-            const Tomulo::Building::PlacedObject& door = entry.second;
-            if (!Tomulo::Building::isDoor(door.asset)) {
-                continue;
+        // Which objects are doors does not change until something is placed, removed or opened. Asking the
+        // catalog for every plank, every frame, was most of the time a village frame spent.
+        if (doorRevision != placed.getRevision()) {
+            doorRevision = placed.getRevision();
+            std::set<uint32_t> seen;
+            for (const auto& entry : placed.getObjects()) {
+                const Tomulo::Building::PlacedObject& door = entry.second;
+                if (!Tomulo::Building::isDoor(door.asset)) {
+                    continue;
+                }
+                Tomulo::GameObject* frame = scene->findById(door.sceneId);
+                if (frame == nullptr) {
+                    continue;
+                }
+                seen.insert(entry.first);
+                // The placed door shows only its frame; the leaf is its own object, so it can turn.
+                static const std::string FrameModel = "primitive:wood_door_frame";
+                if (frame->modelName != FrameModel) {
+                    frame->modelName = FrameModel;
+                    frame->model = resolveModel(FrameModel);
+                }
+                DoorView& view = doorViews[entry.first];
+                Tomulo::GameObject* leaf = view.leafId != 0 ? scene->findById(view.leafId) : nullptr;
+                if (leaf == nullptr) {
+                    Tomulo::GameObject& added = scene->addObject("door:leaf", nullptr, nullptr);
+                    added.modelName = "primitive:door_leaf";
+                    added.materialName = frame->materialName;
+                    // Collisions and aiming use the door itself (World::collectColliders), not this picture of the leaf.
+                    added.solid = false;
+                    bindRenderResources(added);
+                    view.leafId = added.id;
+                    view.angle = door.open ? Tomulo::Building::DoorSwing : 0.0f;
+                }
             }
-            Tomulo::GameObject* frame = scene->findById(door.sceneId);
-            if (frame == nullptr) {
-                continue;
+            for (auto it = doorViews.begin(); it != doorViews.end();) {
+                if (seen.count(it->first) == 0) {
+                    if (it->second.leafId != 0) {
+                        scene->removeObject(it->second.leafId);
+                    }
+                    it = doorViews.erase(it);
+                } else {
+                    ++it;
+                }
             }
-            seen.insert(entry.first);
-            // The placed door shows only its frame; the leaf is its own object, so it can turn.
-            static const std::string FrameModel = "primitive:wood_door_frame";
-            if (frame->modelName != FrameModel) {
-                frame->modelName = FrameModel;
-                frame->model = resolveModel(FrameModel);
-            }
-            DoorView& view = doorViews[entry.first];
+        }
+        const float step = 360.0f * deltaTime;
+        for (auto& entry : doorViews) {
+            const Tomulo::Building::PlacedObject* door = placed.find(entry.first);
+            Tomulo::GameObject* frame = door != nullptr ? scene->findById(door->sceneId) : nullptr;
+            DoorView& view = entry.second;
             Tomulo::GameObject* leaf = view.leafId != 0 ? scene->findById(view.leafId) : nullptr;
-            if (leaf == nullptr) {
-                Tomulo::GameObject& added = scene->addObject("door:leaf", nullptr, nullptr);
-                added.modelName = "primitive:door_leaf";
-                added.materialName = frame->materialName;
-                // Collisions and aiming use the door itself (World::collectColliders), not this picture of the leaf.
-                added.solid = false;
-                bindRenderResources(added);
-                view.leafId = added.id;
-                view.angle = door.open ? Tomulo::Building::DoorSwing : 0.0f;
-                leaf = &added;
+            if (door == nullptr || frame == nullptr || leaf == nullptr) {
+                continue;
             }
-            const float target = door.open ? Tomulo::Building::DoorSwing : 0.0f;
-            const float step = 360.0f * deltaTime;
+            const float target = door->open ? Tomulo::Building::DoorSwing : 0.0f;
             view.angle = std::fabs(target - view.angle) <= step ? target : view.angle + (target > view.angle ? step : -step);
             const glm::vec3 size = glm::abs(frame->transform.scale);
             const glm::vec3 leafSize = Tomulo::Primitives::doorLeafSize(size);
@@ -6631,16 +6659,6 @@ namespace Tomulo {
             leaf->transform = Tomulo::Transform(frame->transform.position + axes * local, eulerYXZ(axes * swing), leafSize);
             leaf->visible = frame->visible;
             leaf->snap();
-        }
-        for (auto it = doorViews.begin(); it != doorViews.end();) {
-            if (seen.count(it->first) == 0) {
-                if (it->second.leafId != 0) {
-                    scene->removeObject(it->second.leafId);
-                }
-                it = doorViews.erase(it);
-            } else {
-                ++it;
-            }
         }
     }
 

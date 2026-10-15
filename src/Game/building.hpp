@@ -471,6 +471,8 @@ namespace Tomulo {
                 // Marks (delta 1) or clears (-1) the voxels under an object's box in the terrain.
                 void blockTerrain(const PlacedObject& object, int delta);
                 std::map<uint32_t, PlacedObject> objects;
+                // scene object id -> network id. Aim asks this every frame; walking the map does not scale.
+                std::unordered_map<uint32_t, uint32_t> sceneIds;
                 // The objects by GridCell square of their position (ids), so a question about one place looks at the
                 // objects near it and not at all of them (a world with many players has many objects).
                 static constexpr float GridCell = 16.0f;

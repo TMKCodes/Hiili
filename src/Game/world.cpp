@@ -108,10 +108,8 @@ namespace Tomulo {
             boxes.push_back({object.transform.position, glm::abs(object.transform.scale) * 0.5f, object.rotationAxes()});
         }
 
-        const std::vector<Box>& collidersFor(Tomulo::Scene& scene) {
-            // One cache per scene, touched only from the thread that owns that scene (the client's frame
-            // and the server's world thread each have their own process).
-            struct Slot {
+        namespace {
+            struct ColliderSlot {
                 uint32_t stamp = 0;
                 glm::vec3 position{0.0f};
                 glm::vec3 rotation{0.0f};
@@ -120,13 +118,30 @@ namespace Tomulo {
                 std::string modelName;
                 std::vector<Box> boxes;
             };
-            struct Cache {
+            struct ColliderCache {
                 uint32_t stamp = 0;
-                std::unordered_map<uint32_t, Slot> slots;
+                bool fresh = false;
+                std::unordered_map<uint32_t, ColliderSlot> slots;
                 std::vector<Box> flat;
             };
-            static std::unordered_map<const Tomulo::Scene*, Cache> caches;
-            Cache& cache = caches[&scene];
+            // One cache per scene, touched only from the thread that owns that scene (the client's frame
+            // and the server's world thread each have their own process).
+            std::unordered_map<const Tomulo::Scene*, ColliderCache>& colliderCaches() {
+                static std::unordered_map<const Tomulo::Scene*, ColliderCache> caches;
+                return caches;
+            }
+        }
+        void invalidateColliders(Tomulo::Scene& scene) {
+            auto found = colliderCaches().find(&scene);
+            if (found != colliderCaches().end()) {
+                found->second.fresh = false;
+            }
+        }
+        const std::vector<Box>& collidersFor(Tomulo::Scene& scene, bool reuse) {
+            ColliderCache& cache = colliderCaches()[&scene];
+            if (reuse && cache.fresh) {
+                return cache.flat;
+            }
             bool changed = false;
             if (cache.stamp == std::numeric_limits<uint32_t>::max()) {
                 cache.slots.clear();
@@ -134,7 +149,11 @@ namespace Tomulo {
                 changed = true;
             }
             const uint32_t stamp = ++cache.stamp;
-            for (const Tomulo::GameObject& object : scene.getObjects()) {
+            for (const Tomulo::GameObject* objectPtr : scene.getObjects()) {
+                if (objectPtr == nullptr) {
+                    continue;
+                }
+                const Tomulo::GameObject& object = *objectPtr;
                 // A cube or the workbench fills its scaled unit cube. A torch is thin and is not a wall.
                 // The name test is the slow part, and a repeat walk (the frame asks several times) already
                 // proved it for anything still in the cache.
@@ -143,7 +162,7 @@ namespace Tomulo {
                 }
                 auto found = cache.slots.find(object.id);
                 if (found != cache.slots.end()) {
-                    Slot& slot = found->second;
+                    ColliderSlot& slot = found->second;
                     if (slot.position == object.transform.position && slot.rotation == object.transform.rotation && slot.scale == object.transform.scale && slot.open == object.open && slot.modelName == object.modelName) {
                         slot.stamp = stamp;
                         continue;
@@ -153,9 +172,9 @@ namespace Tomulo {
                     continue;
                 }
                 if (found == cache.slots.end()) {
-                    found = cache.slots.emplace(object.id, Slot{}).first;
+                    found = cache.slots.emplace(object.id, ColliderSlot{}).first;
                 }
-                Slot& slot = found->second;
+                ColliderSlot& slot = found->second;
                 slot.stamp = stamp;
                 slot.position = object.transform.position;
                 slot.rotation = object.transform.rotation;
@@ -185,6 +204,7 @@ namespace Tomulo {
                     cache.flat.insert(cache.flat.end(), entry.second.boxes.begin(), entry.second.boxes.end());
                 }
             }
+            cache.fresh = true;
             return cache.flat;
         }
 

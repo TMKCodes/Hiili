@@ -13,7 +13,11 @@ namespace Tomulo {
                 glm::vec4 color;
             };
             std::vector<Candidate> found;
-            for (const Tomulo::GameObject& object : scene.getObjects()) {
+            for (const Tomulo::GameObject* objectPtr : scene.getObjects()) {
+                if (objectPtr == nullptr) {
+                    continue;
+                }
+                const Tomulo::GameObject& object = *objectPtr;
                 if (object.overlay || object.lightRadius <= 0.0f) {
                     continue;
                 }

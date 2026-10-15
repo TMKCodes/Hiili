@@ -146,15 +146,23 @@ namespace Tomulo {
             return asset != nullptr ? asset->lootCost : 0;
         }
         const Asset* findAsset(const std::string& id) {
-            if (id.rfind(std::string(StatueAsset) + ":", 0) == 0) {
+            // "statue:<n>" is the statue asset. Checked before the table so the table is not built twice.
+            static constexpr char statuePrefix[] = "statue:";
+            if (id.size() >= sizeof(statuePrefix) - 1 && id.compare(0, sizeof(statuePrefix) - 1, statuePrefix) == 0) {
                 return findAsset(StatueAsset);
             }
-            for (const Asset& asset : palette()) {
-                if (asset.id == id) {
-                    return &asset;
+            // The palette never changes after the first call. A linear scan of it, once per plank per frame, was the stall.
+            static const std::unordered_map<std::string, const Asset*> index = [] {
+                std::unordered_map<std::string, const Asset*> built;
+                const std::vector<Asset>& assets = palette();
+                built.reserve(assets.size() * 2);
+                for (const Asset& asset : assets) {
+                    built.emplace(asset.id, &asset);
                 }
-            }
-            return nullptr;
+                return built;
+            }();
+            const auto found = index.find(id);
+            return found != index.end() ? found->second : nullptr;
         }
         uint32_t woodCostOf(const std::string& id) {
             const Asset* asset = findAsset(id);
@@ -973,12 +981,14 @@ namespace Tomulo {
             dirty = true;
             auto existing = objects.find(object.id);
             if (existing != objects.end()) {
+                sceneIds.erase(existing->second.sceneId);
                 blockTerrain(existing->second, -1);
                 gridRemove(existing->second);
                 uidIndex.erase(existing->second.uid);
             }
             PlacedObject& stored = objects[object.id];
             stored = object;
+            sceneIds[stored.sceneId] = stored.id;
             uidIndex[stored.uid] = stored.id;
             touchObject(stored.uid);
             blockTerrain(stored, 1);
@@ -1056,6 +1066,7 @@ namespace Tomulo {
             gridRemove(it->second);
             touchObject(it->second.uid);
             uidIndex.erase(it->second.uid);
+            sceneIds.erase(it->second.sceneId);
             objects.erase(it);
             revision++;
             dirty = true;
@@ -1069,6 +1080,7 @@ namespace Tomulo {
             }
             objects.clear();
             uidIndex.clear();
+            sceneIds.clear();
             grid.clear();
             revision++;
             dirty = true;
@@ -1078,12 +1090,12 @@ namespace Tomulo {
             return it != objects.end() ? &it->second : nullptr;
         }
         const PlacedObject* PlacedObjects::findBySceneId(uint32_t sceneId) const {
-            for (const auto& entry : objects) {
-                if (entry.second.sceneId == sceneId) {
-                    return &entry.second;
-                }
+            const auto found = sceneIds.find(sceneId);
+            if (found == sceneIds.end()) {
+                return nullptr;
             }
-            return nullptr;
+            const auto object = objects.find(found->second);
+            return object != objects.end() ? &object->second : nullptr;
         }
         const std::map<uint32_t, PlacedObject>& PlacedObjects::getObjects() const {
             return objects;
@@ -2547,9 +2559,13 @@ namespace Tomulo {
                 }
             }
             // The unit cube of each solid piece, in its own axes. A piece whose center cannot meet the
-            // ray is skipped before its rotation is built, so another village does not get tested.
-            for (const Tomulo::GameObject& object : scene.getObjects()) {
-                if (!object.visible || !object.solid || object.id == ignoreSceneId || !isBox(object)) {
+            // ray is skipped before its name or its rotation is tested, so another village does not get tested.
+            for (const Tomulo::GameObject* objectPtr : scene.getObjects()) {
+                if (objectPtr == nullptr) {
+                    continue;
+                }
+                const Tomulo::GameObject& object = *objectPtr;
+                if (!object.visible || !object.solid || object.id == ignoreSceneId) {
                     continue;
                 }
                 const glm::vec3 scale = object.transform.scale;
@@ -2559,6 +2575,9 @@ namespace Tomulo {
                 const glm::vec3 high = glm::max(origin, farPoint) + glm::vec3(extent);
                 const glm::vec3& center = object.transform.position;
                 if (center.x < low.x || center.x > high.x || center.y < low.y || center.y > high.y || center.z < low.z || center.z > high.z) {
+                    continue;
+                }
+                if (!isBox(object)) {
                     continue;
                 }
                 const glm::mat3& axes = object.rotationAxes();

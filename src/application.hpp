@@ -650,6 +650,8 @@ namespace Tomulo {
                 float angle = 0.0f;
             };
             std::map<uint32_t, DoorView> doorViews;
+            // placed.getRevision() last time the door list was collected. The swing still runs every frame.
+            uint64_t doorRevision = ~uint64_t{0};
             void updateDoors(float deltaTime);
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
