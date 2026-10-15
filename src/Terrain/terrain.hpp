@@ -451,7 +451,9 @@ namespace Tomulo {
         inline int chiselTierOf(ItemKind kind) { return isChisel(kind) ? static_cast<int>(kind - ChiselItemBase) : -1; }
         inline bool isNewTool(ItemKind kind) { return kind >= ToolTierBase && kind < ToolTierEnd; }
 
-        inline bool isTool(ItemKind kind) { return (kind >= toolItem(0) && kind < toolItem(ToolKinds)) || isNewTool(kind); }
+        // The leveller counts as a tool too (a bag cell of type 5, named and drawn as one); every place that counts tools checks it
+        // before indexing Inventory::tools.
+        inline bool isTool(ItemKind kind) { return (kind >= toolItem(0) && kind < toolItem(ToolKinds)) || isNewTool(kind) || kind == ToolTierEnd + 1; }
         // Sculptures carried as items (Game/sculpt.hpp): each player has StatueSlots places for them, and a sculpture in
         // place n is the item kind StatueItemBase + n (0 or 1 of it, one bag slot). The server keeps what each one is.
         // A chest has as many places of its own; a sculpture moved into a chest or traded takes a free place there.
