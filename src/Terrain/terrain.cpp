@@ -1637,6 +1637,34 @@ namespace Tomulo {
                 }
             }
         }
+        void Field::capVoxel(VoxelIndex index, uint8_t cap, int delta) {
+            if (delta > 0) {
+                cappedVoxels[index][cap] += static_cast<uint32_t>(delta);
+                return;
+            }
+            auto it = cappedVoxels.find(index);
+            if (delta == 0 || it == cappedVoxels.end()) {
+                return;
+            }
+            auto count = it->second.find(cap);
+            if (count != it->second.end()) {
+                if (count->second <= static_cast<uint32_t>(-delta)) {
+                    it->second.erase(count);
+                } else {
+                    count->second -= static_cast<uint32_t>(-delta);
+                }
+            }
+            if (it->second.empty()) {
+                cappedVoxels.erase(it);
+            }
+        }
+        int Field::fillCap(VoxelIndex index) const {
+            if (cappedVoxels.empty()) {
+                return FullFill;
+            }
+            auto it = cappedVoxels.find(index);
+            return it == cappedVoxels.end() || it->second.empty() ? FullFill : static_cast<int>(it->second.begin()->first);
+        }
         void Field::setColumnParcel(std::function<uint32_t(int x, int z)> parcelOf) {
             parcelOfColumn = std::move(parcelOf);
         }
@@ -3587,8 +3615,9 @@ namespace Tomulo {
             available /= ItemsPerFill;
             uint32_t placed = 0;
             for (const Candidate& candidate : sphereVoxels(center, radius)) {
-                // Not into a placed object: only the voxels outside it are filled (and paid for).
-                if (voxelBlocked(candidate.index)) {
+                // Not into a placed object: only the part of a voxel outside it is filled (and paid for).
+                const int cap = fillCap(candidate.index);
+                if (cap <= 0) {
                     continue;
                 }
                 // Not into someone else's parcel either.
@@ -3611,7 +3640,7 @@ namespace Tomulo {
                 // (otherwise a little gold on a full voxel of soil would make the whole voxel gold for free).
                 const int converted = (voxel.fill > 0 && voxel.material != material) ? present : 0;
                 const int left = static_cast<int>(available - placed) - converted;
-                int add = std::min<int>({FullFill - present, candidate.want, left});
+                int add = std::min<int>({cap - present, candidate.want, left});
                 if (add <= 0) {
                     continue;
                 }
@@ -3640,7 +3669,7 @@ namespace Tomulo {
                     const VoxelIndex target = intoLava ? index(x, y, z) : index(x, y + 1, z);
                     const Voxel there = readIndex(target);
                     if (!voxelBlocked(target) && (intoLava || there.fill == 0)) {
-                        const int add = std::min<int>(static_cast<int>(available), FullFill - there.fill);
+                        const int add = std::min<int>(static_cast<int>(available), fillCap(target) - there.fill);
                         if (add > 0) {
                             edit.units[material] -= add * static_cast<int32_t>(ItemsPerFill);
                             change(target, Voxel{static_cast<uint8_t>(there.fill + add), material}, edit);
@@ -3908,7 +3937,8 @@ namespace Tomulo {
                     // sliver sinks through it, else the two would keep swapping back).
                     const bool belowOther = below.fill > 0 && below.material != voxel.material;
                     const bool isRubble = !rubble.empty() && rubble.count(i) != 0;
-                    if (below.fill >= FullFill || voxelBlocked(b)
+                    const int belowCap = fillCap(b);
+                    if (below.fill >= belowCap || voxelBlocked(b) || (belowOther && voxel.fill > belowCap)
                         || (belowOther && (below.fill >= FullFill / 2 || below.fill >= voxel.fill || below.material == Water || voxel.material == Water))) {
                         if (isRubble) {
                             // It has come to rest: from now on it is held like any stone.
@@ -3942,7 +3972,7 @@ namespace Tomulo {
                         moved = true;
                         continue;
                     }
-                    int move = std::min<int>(voxel.fill, FullFill - below.fill);
+                    int move = std::min<int>(voxel.fill, belowCap - below.fill);
                     change(b, Voxel{static_cast<uint8_t>(below.fill + move), voxel.material}, edit);
                     change(i, Voxel{static_cast<uint8_t>(voxel.fill - move), voxel.material}, edit);
                     edit.units[voxel.material] += move;
@@ -4052,8 +4082,9 @@ namespace Tomulo {
                             if (bestTop >= 0) {
                                 VoxelIndex ni = index(bestX, bestTop, bestZ);
                                 Voxel target = readIndex(ni);
-                                if (target.material == voxel.material && target.fill < FullFill && !voxelBlocked(ni)) {
-                                    int add = std::min(remaining, FullFill - target.fill);
+                                const int cap = fillCap(ni);
+                                if (target.material == voxel.material && target.fill < cap && !voxelBlocked(ni)) {
+                                    int add = std::min(remaining, cap - target.fill);
                                     change(ni, Voxel{static_cast<uint8_t>(target.fill + add), voxel.material}, edit);
                                     remaining -= add;
                                 }
@@ -4061,8 +4092,11 @@ namespace Tomulo {
                             if (remaining > 0 && bestTop + 1 < SizeY && !voxelBlocked(index(bestX, bestTop + 1, bestZ))) {
                                 VoxelIndex ni = index(bestX, bestTop + 1, bestZ);
                                 Voxel target = readIndex(ni);
-                                change(ni, Voxel{static_cast<uint8_t>(target.fill + remaining), voxel.material}, edit);
-                                remaining = 0;
+                                const int add = std::min(remaining, fillCap(ni) - target.fill);
+                                if (add > 0) {
+                                    change(ni, Voxel{static_cast<uint8_t>(target.fill + add), voxel.material}, edit);
+                                    remaining -= add;
+                                }
                             }
                             int moveAmount = amount - remaining;
                             if (moveAmount > 0) {

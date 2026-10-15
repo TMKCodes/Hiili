@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -863,6 +864,11 @@ namespace Tomulo {
                 void blockVoxel(VoxelIndex index, int delta);
                 bool voxelBlocked(VoxelIndex index) const;
                 size_t blockedVoxelCount() const;
+                // The most fill a voxel may hold of placed ground: FullFill less the part of it the placed objects
+                // take up (the lowest cap of those that reach into it), so ground comes right up to an object but
+                // not into it. Counted like blockVoxel, per cap.
+                void capVoxel(VoxelIndex index, uint8_t cap, int delta);
+                int fillCap(VoxelIndex index) const;
                 // Bought land (Game/parcels.hpp): the parcel a column lies in (0: nobody's), told by whoever knows the parcels;
                 // none by default. dig() and place() change only the columns outside every parcel and those in the parcels
                 // setEditableParcels names (the digger's own): an edit that reaches into someone else's parcel is clipped there
@@ -1007,6 +1013,7 @@ namespace Tomulo {
                 // bothWays not out of one either.
                 bool mayMoveInto(int fromX, int fromZ, int toX, int toZ, bool bothWays = false) const;
                 std::unordered_map<VoxelIndex, uint32_t> blockedVoxels;
+                std::unordered_map<VoxelIndex, std::map<uint8_t, uint32_t>> cappedVoxels;
                 void addFelled(uint64_t key, double at);
                 std::deque<uint32_t> markedColumns;
                 const Tile& tileAt(int tileX, int tileZ) const;

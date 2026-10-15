@@ -929,8 +929,11 @@ namespace Tomulo {
             using Tomulo::Terrain::Field;
             using Tomulo::Terrain::VoxelSize;
             const glm::mat3 axes = cleanAxes(snapRotation(object.rotation));
-            const glm::vec3 half = asset->size * 0.5f + glm::vec3(TerrainMargin);
-            const glm::vec3 extent = glm::abs(axes[0]) * half.x + glm::abs(axes[1]) * half.y + glm::abs(axes[2]) * half.z;
+            // The part of each voxel inside the piece (4 x 4 x 4 samples): placed ground may fill the rest of it, so it
+            // comes right up to the piece but not into it. A voxel at least half inside is blocked (it holds up what rests on it).
+            const glm::vec3 half = asset->size * 0.5f;
+            const glm::vec3 reach = half + glm::vec3(VoxelSize * 0.5f);
+            const glm::vec3 extent = glm::abs(axes[0]) * reach.x + glm::abs(axes[1]) * reach.y + glm::abs(axes[2]) * reach.z;
             const glm::vec3 low = object.position - extent;
             const glm::vec3 high = object.position + extent;
             const int x0 = static_cast<int>(std::floor((low.x - Tomulo::Terrain::OriginX) / VoxelSize));
@@ -945,10 +948,24 @@ namespace Tomulo {
                         if (!Field::inside(x, y, z)) {
                             continue;
                         }
-                        const glm::vec3 d = Field::voxelCenter(x, y, z) - object.position;
-                        if (std::fabs(glm::dot(d, axes[0])) <= half.x && std::fabs(glm::dot(d, axes[1])) <= half.y && std::fabs(glm::dot(d, axes[2])) <= half.z) {
-                            terrain->blockVoxel(Field::index(x, y, z), delta);
+                        const glm::vec3 center = Field::voxelCenter(x, y, z);
+                        int insideCount = 0;
+                        for (int s = 0; s < 64; s++) {
+                            const glm::vec3 offset((static_cast<float>(s & 3) - 1.5f) * 0.25f, (static_cast<float>((s >> 2) & 3) - 1.5f) * 0.25f,
+                                                   (static_cast<float>(s >> 4) - 1.5f) * 0.25f);
+                            const glm::vec3 d = center + offset * VoxelSize - object.position;
+                            if (std::fabs(glm::dot(d, axes[0])) <= half.x && std::fabs(glm::dot(d, axes[1])) <= half.y && std::fabs(glm::dot(d, axes[2])) <= half.z) {
+                                insideCount++;
+                            }
                         }
+                        if (insideCount == 0) {
+                            continue;
+                        }
+                        const Tomulo::Terrain::VoxelIndex index = Field::index(x, y, z);
+                        if (insideCount >= 32) {
+                            terrain->blockVoxel(index, delta);
+                        }
+                        terrain->capVoxel(index, static_cast<uint8_t>(Tomulo::Terrain::FullFill * (64 - insideCount) / 64), delta);
                     }
                 }
             }
