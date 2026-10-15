@@ -8474,6 +8474,12 @@ namespace Tomulo {
                     showMessage("Lava would melt this bucket: scoop it with an iron one");
                 } else if (tool == Tomulo::Terrain::Tool::Bucket) {
                     showMessage("No water here to scoop: aim at a lake, a pool or (with an iron bucket) lava");
+                } else if (const uint8_t aimed = terrain.materialAt(hit.point, hit.normal);
+                           aimed != Tomulo::Terrain::Air && aimed < Tomulo::Terrain::MaterialCount
+                           && carrying.roomFor(Tomulo::Terrain::materialItem(aimed)) / Tomulo::Terrain::ItemsPerFill == 0) {
+                    // The bag has room, but not for this material (its stack is full and no slot is free).
+                    counterBlinkUntil = glfwGetTime() + 1.5;
+                    showMessage(std::string("No room in the bag for ") + Tomulo::Terrain::materialName(aimed) + ": free a slot first");
                 } else {
                     showMessage("Nothing to dig here");
                 }
