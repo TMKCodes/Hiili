@@ -325,6 +325,16 @@ namespace Tomulo {
             addBox(vertices, indices, {0.057f * side, -0.165f, -0.004f}, {0.012f, 0.08f, 0.02f}, MetalUV);
         }
     }
+    void Primitives::leveller(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.028f, 0.30f, 0.028f}, WoodUV);
+        addBox(vertices, indices, {0.0f, -0.13f, 0.0f}, {0.30f, 0.035f, 0.05f}, WoodUV);
+        addBox(vertices, indices, {0.0f, -0.16f, 0.0f}, {0.32f, 0.03f, 0.014f}, MetalUV);
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {0.07f * side, -0.08f, 0.0f}, {0.012f, 0.09f, 0.012f}, WoodUV);
+        }
+    }
     void Primitives::bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int contents, bool iron) {
         vertices.clear();
         indices.clear();

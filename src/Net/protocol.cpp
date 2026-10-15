@@ -561,6 +561,7 @@ namespace Tomulo {
             w.vec3(message.point);
             w.vec3(message.normal);
             w.u8(message.dumpTenths);
+            w.f32(message.level);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, TerrainRequestMessage& message) {
@@ -573,6 +574,7 @@ namespace Tomulo {
             message.point = r.vec3();
             message.normal = r.vec3();
             message.dumpTenths = r.u8();
+            message.level = r.f32();
             return finish(r) && message.action <= TerrainRequestMessage::Dump && message.material < Tomulo::Terrain::MaterialCount
                 && message.dumpTenths >= Tomulo::Terrain::MinDumpTenths && message.dumpTenths <= Tomulo::Terrain::MaxDumpTenths;
         }
@@ -701,6 +703,7 @@ namespace Tomulo {
             for (uint32_t count : inventory.buckets) {
                 w.u32(count);
             }
+            w.u32(inventory.levellers);
             w.u32(inventory.table > 0 ? 1u : 0u);
             for (uint32_t pieces : inventory.built) {
                 w.u32(pieces);
@@ -749,6 +752,7 @@ namespace Tomulo {
             for (uint32_t& count : inventory.buckets) {
                 count = r.u32();
             }
+            inventory.levellers = r.u32();
             inventory.table = r.u32() > 0 ? 1u : 0u;
             for (uint32_t& pieces : inventory.built) {
                 pieces = r.u32();

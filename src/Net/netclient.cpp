@@ -902,8 +902,9 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
         return message.requestId;
     }
-    uint32_t NetClient::sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths) {
+    uint32_t NetClient::sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths, float level) {
         Net::TerrainRequestMessage message;
+        message.level = level;
         message.requestId = ++requestSequence;
         message.action = action;
         message.tool = static_cast<uint8_t>(tool);

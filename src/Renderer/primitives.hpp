@@ -48,6 +48,8 @@ namespace Tomulo {
             static void hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void hammer(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void shovel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // The leveller: a long handle and a wide, flat board with a metal edge across its foot.
+            static void leveller(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // tier is a Terrain::ToolTier: the head is wood (same texture as the handle) at TierWood, plain stone-grey
             // at TierStone, and tinted like the matching ingot (Primitives::sword's metal tint) above that.
             static void pickaxe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

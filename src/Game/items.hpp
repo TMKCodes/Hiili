@@ -45,6 +45,9 @@ namespace Tomulo {
             // A bow of any wood (a stack of a Combat::bowItem on the hotbar): holding the left button draws it, letting go shoots an
             // arrow from the bag (Game/combat.hpp's archery).
             Bow,
+            // Leveller: hold the left button on the ground to flatten it toward the height first aimed at: what is above
+            // goes into the bag, what is below is filled from it (Terrain::Field::level). Made at a crafting table.
+            Leveller,
             // Later: scripted tools.
         };
 

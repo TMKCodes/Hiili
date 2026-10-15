@@ -1591,13 +1591,14 @@ namespace {
             return;
         }
         player.digTokens -= digCost;
-        bool validTool = tool == Terrain::Tool::Shovel || tool == Terrain::Tool::Pickaxe || tool == Terrain::Tool::Bucket;
+        bool validTool = tool == Terrain::Tool::Shovel || tool == Terrain::Tool::Pickaxe || tool == Terrain::Tool::Bucket || tool == Terrain::Tool::Leveller;
         // The shovel, the pickaxe and the bucket are all items. Putting material down still names a tool, but it
         // does not spend one.
         if (validTool && request.action == Net::TerrainRequestMessage::Dig) {
             const bool missing = (tool == Terrain::Tool::Shovel && player.inventory.tools[Terrain::ToolShovel] < 1)
                 || (tool == Terrain::Tool::Pickaxe && pickaxeTier < 0)
-                || (tool == Terrain::Tool::Bucket && !Terrain::hasBucket(player.inventory));
+                || (tool == Terrain::Tool::Bucket && !Terrain::hasBucket(player.inventory))
+                || (tool == Terrain::Tool::Leveller && player.inventory.levellers < 1);
             if (missing) {
                 reject(player, request.requestId, Building::Result::NeedTool);
                 return;
@@ -1647,7 +1648,10 @@ namespace {
                 return;
             }
             const int miningLevel = player.experience.level(Skills::Mining);
-            if (!terrain.dig(tool, point, normal, player.inventory, edit, miningLevel)) {
+            // The leveller flattens toward the height the client locked when the button went down (Field::level clamps it).
+            const bool worked = tool == Terrain::Tool::Leveller ? terrain.level(point, request.level, player.inventory, edit)
+                                                                : terrain.dig(tool, point, normal, player.inventory, edit, miningLevel);
+            if (!worked) {
                 // A pickaxe that could work the ground but is not skilled enough says what it takes.
                 const uint8_t aimed = terrain.materialAt(point, normal);
                 if (tool == Terrain::Tool::Pickaxe && Terrain::toolWorks(tool, Terrain::bestPickaxeTier(player.inventory), aimed)
@@ -2822,11 +2826,12 @@ namespace {
     // Takes `items` of a kind out of an inventory; false if it holds less. A part used item goes first (what is left of
     // a stack never grows from this), so what moves is exactly the units that are there.
     static bool takeItems(Terrain::Inventory& inventory, Terrain::ItemKind kind, uint32_t items, uint32_t& unitsTaken) {
-        if (Terrain::isChisel(kind) || Terrain::isTieredPickaxe(kind) || Terrain::isTieredAxe(kind) || Terrain::isBucket(kind) || Terrain::isTool(kind)) {
+        if (Terrain::isChisel(kind) || Terrain::isTieredPickaxe(kind) || Terrain::isTieredAxe(kind) || Terrain::isBucket(kind) || Terrain::isLeveller(kind) || Terrain::isTool(kind)) {
             uint32_t& count = Terrain::isChisel(kind) ? inventory.chisels[static_cast<size_t>(Terrain::chiselTierOf(kind))]
                 : Terrain::isTieredPickaxe(kind) ? inventory.pickaxeTiers[static_cast<size_t>(kind - Terrain::PickaxeTierBase)]
                 : Terrain::isTieredAxe(kind) ? inventory.axeTiers[static_cast<size_t>(kind - Terrain::AxeTierBase)]
                 : Terrain::isBucket(kind) ? inventory.buckets[static_cast<size_t>(kind - Terrain::BucketItemBase)]
+                : Terrain::isLeveller(kind) ? inventory.levellers
                 : inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))];
             if (count < items) return false;
             count -= items;
@@ -2857,6 +2862,8 @@ namespace {
             inventory.axeTiers[static_cast<size_t>(kind - Terrain::AxeTierBase)] += units;
         } else if (Terrain::isBucket(kind)) {
             inventory.buckets[static_cast<size_t>(kind - Terrain::BucketItemBase)] += units;
+        } else if (Terrain::isLeveller(kind)) {
+            inventory.levellers += units;
         } else if (Terrain::isTool(kind)) {
             inventory.tools[static_cast<size_t>(kind - Terrain::toolItem(0))] += units;
         } else if (Terrain::isWoodItem(kind)) {

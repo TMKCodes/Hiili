@@ -1105,6 +1105,9 @@ namespace Tomulo {
             if (isBucket(material)) {
                 return buckets[static_cast<size_t>(material - BucketItemBase)];
             }
+            if (isLeveller(material)) {
+                return levellers;
+            }
             if (isTool(material)) {
                 return tools[static_cast<size_t>(material - toolItem(0))];
             }
@@ -1246,6 +1249,7 @@ namespace Tomulo {
             for (uint32_t count : chisels) {
                 slots += stacksOf(count);
             }
+            slots += stacksOf(levellers);
             for (uint32_t count : buckets) {
                 slots += stacksOf(count);
             }
@@ -1333,6 +1337,7 @@ namespace Tomulo {
         bool toolWorks(Tool tool, int tier, uint8_t material, int miningLevel) {
             switch (tool) {
                 case Tool::Shovel: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow;
+                case Tool::Leveller: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow;
                 // Any bucket takes water; lava only an iron one (or better). tier < 0 means no bucket at all.
                 case Tool::Bucket: return tier >= 0 && (material == Water || (material == Lava && tier >= TierIron));
                 // The pickaxe breaks most things in any tier, only in smaller bites than the shovel; the ores need a
@@ -3594,6 +3599,103 @@ namespace Tomulo {
                 markColumns(center, radius + VoxelSize);
             }
             return !edit.changes.empty() || !edit.water.empty() || scooped;
+        }
+
+        bool Field::level(const glm::vec3& point, float targetY, const Inventory& carrying, Edit& edit) {
+            edit.clear();
+            edit.kind = EditKind::Dig;
+            if (!validVector(point) || !std::isfinite(targetY)) {
+                return false;
+            }
+            targetY = std::clamp(targetY, point.y - LevelReach, point.y + LevelReach);
+            edit.center = glm::vec3(point.x, targetY, point.z);
+            const int32_t perFill = static_cast<int32_t>(ItemsPerFill);
+            int room[MaterialCount];
+            int have[MaterialCount];
+            for (uint8_t m = 0; m < MaterialCount; m++) {
+                room[m] = m == Air ? 0 : static_cast<int>(carrying.roomFor(materialItem(m)) / ItemsPerFill);
+                have[m] = static_cast<int>(carrying.units[m] / ItemsPerFill);
+            }
+            auto loose = [](uint8_t material) { return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow; };
+            int budget = LevelBudget;
+            // The height to level to, in fill units from the bottom of the field, and the voxel layer it lies in.
+            const int surface = static_cast<int>(std::lround((targetY - OriginY) / VoxelSize * static_cast<float>(FullFill)));
+            const int middle = surface / FullFill;
+            const int x0 = static_cast<int>(std::floor((point.x - LevelRadius - OriginX) / VoxelSize));
+            const int x1 = static_cast<int>(std::floor((point.x + LevelRadius - OriginX) / VoxelSize));
+            const int z0 = static_cast<int>(std::floor((point.z - LevelRadius - OriginZ) / VoxelSize));
+            const int z1 = static_cast<int>(std::floor((point.z + LevelRadius - OriginZ) / VoxelSize));
+            const int yLow = std::max(1, middle - 4);
+            const int yHigh = std::min(SizeY - 1, middle + 4);
+            if (yLow > yHigh) {
+                return false;
+            }
+            for (int z = z0; z <= z1 && budget > 0; z++) {
+                for (int x = x0; x <= x1 && budget > 0; x++) {
+                    if (!inside(x, yLow, z) || !columnEditable(x, z)) {
+                        continue;
+                    }
+                    const glm::vec3 c = voxelCenter(x, yLow, z);
+                    if ((c.x - point.x) * (c.x - point.x) + (c.z - point.z) * (c.z - point.z) > LevelRadius * LevelRadius) {
+                        continue;
+                    }
+                    // Above the height: taken, from the top down.
+                    for (int y = yHigh; y >= yLow && budget > 0; y--) {
+                        const Voxel v = read(x, y, z);
+                        const int want = std::clamp(surface - y * FullFill, 0, FullFill);
+                        if (v.fill <= want || !loose(v.material)) {
+                            continue;
+                        }
+                        const int take = std::min({v.fill - want, room[v.material], budget});
+                        if (take <= 0) {
+                            continue;
+                        }
+                        change(index(x, y, z), Voxel{static_cast<uint8_t>(v.fill - take), v.material}, edit);
+                        edit.units[v.material] += take * perFill;
+                        room[v.material] -= take;
+                        budget -= take;
+                    }
+                    // Below it: filled from the bag, from the bottom up, each voxel only on a full one (or a placed object).
+                    for (int y = yLow; y <= yHigh && budget > 0; y++) {
+                        const VoxelIndex i = index(x, y, z);
+                        const Voxel v = read(x, y, z);
+                        const int want = std::min(std::clamp(surface - y * FullFill, 0, FullFill), fillCap(i));
+                        if (v.fill >= want || (v.fill > 0 && !loose(v.material))) {
+                            continue;
+                        }
+                        const VoxelIndex bi = index(x, y - 1, z);
+                        const Voxel below = read(x, y - 1, z);
+                        if (below.fill < FullFill && !voxelBlocked(bi) && below.fill < fillCap(bi)) {
+                            break;
+                        }
+                        uint8_t m = v.fill > 0 ? v.material : static_cast<uint8_t>(Air);
+                        if (m == Air && loose(below.material) && have[below.material] > 0) {
+                            m = below.material;
+                        }
+                        for (uint8_t candidate : {static_cast<uint8_t>(Soil), static_cast<uint8_t>(Sand), static_cast<uint8_t>(Gravel), static_cast<uint8_t>(Clay)}) {
+                            if (m == Air && have[candidate] > 0) {
+                                m = candidate;
+                            }
+                        }
+                        if (m == Air || have[m] <= 0) {
+                            break;
+                        }
+                        const int add = std::min({want - static_cast<int>(v.fill), have[m], budget});
+                        change(i, Voxel{static_cast<uint8_t>(v.fill + add), m}, edit);
+                        edit.units[m] -= add * perFill;
+                        have[m] -= add;
+                        budget -= add;
+                        if (v.fill + add < want) {
+                            break;
+                        }
+                    }
+                }
+            }
+            edit.material = mostMoved(edit.units);
+            if (!edit.changes.empty()) {
+                markColumns(edit.center, LevelRadius + VoxelSize);
+            }
+            return !edit.changes.empty();
         }
 
         bool Field::place(uint8_t material, float radius, const glm::vec3& point, const glm::vec3& surfaceNormal, uint32_t available, Edit& edit) {

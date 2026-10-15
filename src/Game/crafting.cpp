@@ -36,6 +36,8 @@ namespace Tomulo {
                     inventory.axeTiers[static_cast<size_t>(kind - Tomulo::Terrain::AxeTierBase)] -= items;
                 } else if (Tomulo::Terrain::isBucket(kind)) {
                     inventory.buckets[static_cast<size_t>(kind - Tomulo::Terrain::BucketItemBase)] -= items;
+                } else if (Tomulo::Terrain::isLeveller(kind)) {
+                    inventory.levellers -= items;
                 } else if (Tomulo::Terrain::isTool(kind)) {
                     inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))] -= items;
                 } else if (kind == Tomulo::Terrain::TableItem) {
@@ -62,6 +64,8 @@ namespace Tomulo {
                     inventory.axeTiers[static_cast<size_t>(stack.kind - Tomulo::Terrain::AxeTierBase)] += stack.items;
                 } else if (Tomulo::Terrain::isBucket(stack.kind)) {
                     inventory.buckets[static_cast<size_t>(stack.kind - Tomulo::Terrain::BucketItemBase)] += stack.items;
+                } else if (Tomulo::Terrain::isLeveller(stack.kind)) {
+                    inventory.levellers += stack.items;
                 } else if (Tomulo::Terrain::isTool(stack.kind)) {
                     inventory.tools[static_cast<size_t>(stack.kind - Tomulo::Terrain::toolItem(0))] += stack.items;
                 } else if (stack.kind == Tomulo::Terrain::TableItem) {
@@ -292,6 +296,8 @@ namespace Tomulo {
                 {"copper_pickaxe", "Copper pickaxe", {"MMM", " W ", " W "}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierCopper), 1}},
                 {"iron_pickaxe", "Iron pickaxe", {"MMM", " W ", " W "}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierIron), 1}},
                 {"gold_pickaxe", "Gold pickaxe", {"MMM", " W ", " W "}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::pickaxeItem(Tomulo::Terrain::TierGold), 1}},
+                // The leveller: a wide stone-weighted board across a wooden handle (Field::level).
+                {"leveller", "Leveller", {"WWW", "WMW", " W "}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::LevellerItem, 1}},
                 // Axes: a narrower head beside the handle, the same tiers as the pickaxe.
                 {"axe", "Axe", {"WW ", " W ", " W "}, {{'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierWood), 1}},
                 {"stone_axe", "Stone axe", {"MM ", " W ", " W "}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierStone), 1}},
@@ -533,6 +539,9 @@ namespace Tomulo {
             }
             if (Tomulo::Terrain::isBucket(kind)) {
                 return Tomulo::Terrain::bucketIsIron(kind) ? "iron bucket" : "bucket";
+            }
+            if (Tomulo::Terrain::isLeveller(kind)) {
+                return "leveller";
             }
             if (Tomulo::Terrain::isTool(kind)) {
                 return Tomulo::Terrain::toolName(static_cast<int>(kind - Tomulo::Terrain::toolItem(0)));

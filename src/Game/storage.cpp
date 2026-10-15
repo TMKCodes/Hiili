@@ -28,6 +28,9 @@ namespace Tomulo {
                 if (Tomulo::Terrain::isBucket(kind)) {
                     return &inventory.buckets[static_cast<size_t>(kind - Tomulo::Terrain::BucketItemBase)];
                 }
+                if (Tomulo::Terrain::isLeveller(kind)) {
+                    return &inventory.levellers;
+                }
                 if (Tomulo::Terrain::isTool(kind)) {
                     return &inventory.tools[static_cast<size_t>(kind - Tomulo::Terrain::toolItem(0))];
                 }

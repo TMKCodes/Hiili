@@ -171,7 +171,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 111;
+        constexpr uint16_t ProtocolVersion = 112;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -415,6 +415,8 @@ namespace Tomulo {
             glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
             // Radius of a Dump pile in tenths of a meter (MinDumpTenths to MaxDumpTenths).
             uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
+            // The leveller: the height (meters) to level toward, locked when the button went down.
+            float level = 0.0f;
         };
         // Trees that fell: the server sends them right when they do (animate = 1) and a late joiner gets
         // all of them at once (animate = 0), already lying gone.

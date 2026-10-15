@@ -1742,6 +1742,17 @@ namespace Tomulo {
                 target.axeTiers = inventory.axeTiers;
                 target.chisels = inventory.chisels;
                 target.buckets = inventory.buckets;
+            } else if (keyword == "leveller") {
+                // Levellers a player carries: leveller <count> <name>.
+                uint32_t count = 0;
+                in >> count;
+                std::string name;
+                std::getline(in, name);
+                const size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (!in.fail() && !name.empty()) {
+                    inventories[name].levellers = count;
+                }
             } else if (keyword == "stash") {
                 // Another material a player carries (sand, gravel, ores, lava): stash <material id> <units> <name>.
                 int material = 0;
@@ -1961,6 +1972,8 @@ namespace Tomulo {
                     one.axeTiers[static_cast<size_t>(k - Tomulo::Terrain::AxeTierBase)] = count;
                 } else if (known && Tomulo::Terrain::isBucket(k)) {
                     one.buckets[static_cast<size_t>(k - Tomulo::Terrain::BucketItemBase)] = count;
+                } else if (known && Tomulo::Terrain::isLeveller(k)) {
+                    one.levellers = count;
                 } else if (known && Tomulo::Terrain::isTool(k)) {
                     one.tools[static_cast<size_t>(k - Tomulo::Terrain::toolItem(0))] = count;
                 } else if (known && Tomulo::Terrain::isWoodPiece(k)) {
@@ -2268,6 +2281,9 @@ namespace Tomulo {
             for (uint32_t count : inventory.chisels) file << " " << count;
             for (uint32_t count : inventory.buckets) file << " " << count;
             file << " " << name << "\n";
+            if (inventory.levellers > 0) {
+                file << "leveller " << inventory.levellers << " " << name << "\n";
+            }
         }
         void PlacedObjects::writeLookLine(std::ostream& file, const std::string& name, const Tomulo::Appearance::Look& look) {
             file << "look2 " << static_cast<int>(look.body) << " " << static_cast<int>(look.skin) << " " << static_cast<int>(look.hairStyle) << " " << static_cast<int>(look.hair)

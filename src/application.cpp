@@ -29,6 +29,7 @@ namespace Tomulo {
     static const char* HudQuadModel = "primitive:hud_quad";
     static const char* HandModel = "primitive:hand";
     static const char* ShovelModel = "primitive:shovel";
+    static const char* LevellerModel = "primitive:leveller";
     // Pickaxe, axe and chisel models: "primitive:<tool>_<tier>" (Terrain::ToolTier), the same tint-by-number scheme
     // as a sword's metal ("primitive:sword_<metal>"). The bare names are the wood tier, for when the tier isn't
     // known (another player's held tool, which isn't worth a network message of its own).
@@ -237,6 +238,11 @@ namespace Tomulo {
             material = ItemsMaterial;
             return;
         }
+        if (Tomulo::Terrain::isLeveller(kind)) {
+            model = LevellerModel;
+            material = ItemsMaterial;
+            return;
+        }
         if (Tomulo::Terrain::isBucket(kind)) {
             model = bucketModel(Tomulo::Terrain::bucketIsIron(kind), 0);
             material = ItemsMaterial;
@@ -369,7 +375,8 @@ namespace Tomulo {
     // The terrain tool an item works with (shovel for anything else).
     static Tomulo::Terrain::Tool terrainTool(const Tomulo::Items::Item& item) {
         return item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::Tool::Pickaxe
-             : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::Tool::Shovel;
+             : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::Tool::Bucket
+             : item.kind == Tomulo::Items::Kind::Leveller ? Tomulo::Terrain::Tool::Leveller : Tomulo::Terrain::Tool::Shovel;
     }
     static Tomulo::Sfx digSound(uint8_t material) {
         if (material == Tomulo::Terrain::Clay) return Tomulo::Sfx::DigClay;
@@ -646,6 +653,8 @@ namespace Tomulo {
                 indices = {0, 1, 2};
             } else if (name == ShovelModel) {
                 Tomulo::Primitives::shovel(vertices, indices);
+            } else if (name == LevellerModel) {
+                Tomulo::Primitives::leveller(vertices, indices);
             } else if (name == DrumstickModel) {
                 Tomulo::Primitives::drumstick(vertices, indices);
             } else if (name == FeatherModel) {
@@ -2296,7 +2305,7 @@ namespace Tomulo {
                 const Tomulo::Items::Kind kind = held != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(held->second & 15) : Tomulo::Items::Kind::Hand;
                 const int swordMetal = held != heldKinds.end() ? std::max(0, ((held->second >> 4) & 15) - 1) : 0;
                 const bool bucket = kind == Tomulo::Items::Kind::Bucket;
-                const bool shovel = kind == Tomulo::Items::Kind::Shovel;
+                const bool shovel = kind == Tomulo::Items::Kind::Shovel || kind == Tomulo::Items::Kind::Leveller;
                 const bool chisel = kind == Tomulo::Items::Kind::Chisel;
                 const bool rod = kind == Tomulo::Items::Kind::FishingRod;
                 const bool bow = kind == Tomulo::Items::Kind::Bow;
@@ -2310,7 +2319,7 @@ namespace Tomulo {
                     const int bucketBits = held != heldKinds.end() ? (held->second >> 4) & 15 : 0;
                     const std::string model = bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? FishingRodModel
                                               : bow ? BowModelPrefix + std::to_string(bowStep) + (bowTier > 0 ? "_" + std::to_string(bowTier) : std::string())
-                                              : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(swordMetal) : shovel ? ShovelModel : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
+                                              : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(swordMetal) : shovel ? (kind == Tomulo::Items::Kind::Leveller ? LevellerModel : ShovelModel) : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
                         tool->modelName = model;
                         tool->model = resolveModel(model);
@@ -3254,6 +3263,9 @@ namespace Tomulo {
         // too, so they don't repeat every frame.
         double now = glfwGetTime();
         bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
+        if (leftPressed && item.kind == Tomulo::Items::Kind::Leveller && hasHit && hit.terrain) {
+            levelLock = hit.point.y;
+        }
         if (strikeTarget != 0 && (leftPressed || leftHeld)) {
             if (now >= attackReadyTime && strikeTarget < Net::ChickenIdBase && parcelPeace(strikeTarget)) {
                 attackReadyTime = now + Net::MeleeSeconds;
@@ -3645,6 +3657,7 @@ namespace Tomulo {
         // The hand, shovel, pickaxe and axe models are about 0.36 units tall.
         switch (item.kind) {
             case Tomulo::Items::Kind::Shovel: model = ShovelModel; break;
+            case Tomulo::Items::Kind::Leveller: model = LevellerModel; break;
             case Tomulo::Items::Kind::Pickaxe: model = PickaxeModel; break;
             case Tomulo::Items::Kind::Axe: model = AxeModel; break;
             case Tomulo::Items::Kind::Bucket: model = bucketModel(item.id == "iron_bucket", 0); break;
@@ -4982,6 +4995,8 @@ namespace Tomulo {
                 id = "crafting_table";
             } else if (barCells[at].type == 5 && Tomulo::Terrain::isChisel(barCells[at].material)) {
                 id = "chisel";
+            } else if (barCells[at].type == 5 && Tomulo::Terrain::isLeveller(barCells[at].material)) {
+                id = "leveller";
             } else if (barCells[at].type == 5 && Tomulo::Terrain::isBucket(barCells[at].material)) {
                 id = Tomulo::Terrain::bucketIsIron(barCells[at].material) ? "iron_bucket" : "bucket";
             } else if (barCells[at].type == 5 && Tomulo::Terrain::pickaxeTier(barCells[at].material) >= 0) {
@@ -5254,6 +5269,7 @@ namespace Tomulo {
             kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::PickaxeTierBase + tier));
             kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::AxeTierBase + tier));
         }
+        kinds.push_back(Tomulo::Terrain::LevellerItem);
         for (int bucket = 0; bucket < Tomulo::Terrain::BucketKinds; bucket++) {
             kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::BucketItemBase + bucket));
         }
@@ -5459,6 +5475,7 @@ namespace Tomulo {
             kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::PickaxeTierBase + tier));
             kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::AxeTierBase + tier));
         }
+        kinds.push_back(Tomulo::Terrain::LevellerItem);
         for (int bucket = 0; bucket < Tomulo::Terrain::BucketKinds; bucket++) kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::BucketItemBase + bucket));
         for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
             for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) kinds.push_back(Tomulo::Terrain::woodPieceItem(piece, wood));
@@ -6998,7 +7015,8 @@ namespace Tomulo {
                 kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::PickaxeTierBase + tier));
                 kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::AxeTierBase + tier));
             }
-            for (int bucket = 0; bucket < Tomulo::Terrain::BucketKinds; bucket++) {
+            kinds.push_back(Tomulo::Terrain::LevellerItem);
+        for (int bucket = 0; bucket < Tomulo::Terrain::BucketKinds; bucket++) {
                 kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::BucketItemBase + bucket));
             }
             kinds.push_back(Tomulo::Terrain::TableItem);
@@ -8458,7 +8476,9 @@ namespace Tomulo {
         if (action == Net::TerrainRequestMessage::Dig) {
             uint32_t capacityLeft = tool == Tomulo::Terrain::Tool::Bucket
                 ? std::max(carrying.roomFor(Tomulo::Terrain::Water), carrying.roomFor(Tomulo::Terrain::LavaItem)) : carrying.roomAny();
-            if (capacityLeft == 0 || !terrain.dig(tool, hit.point, hit.normal, carrying, edit, skills.level(Tomulo::Skills::Mining))) {
+            const bool levelled = tool == Tomulo::Terrain::Tool::Leveller;
+            if (capacityLeft == 0 || !(levelled ? terrain.level(hit.point, levelLock, carrying, edit)
+                                                : terrain.dig(tool, hit.point, hit.normal, carrying, edit, skills.level(Tomulo::Skills::Mining)))) {
                 // A dull knock: the bag is full or the tool can't work this material.
                 shakeAge = 0.0;
                 shakeStrength = 0.35f;
@@ -8474,6 +8494,8 @@ namespace Tomulo {
                     showMessage("Lava would melt this bucket: scoop it with an iron one");
                 } else if (tool == Tomulo::Terrain::Tool::Bucket) {
                     showMessage("No water here to scoop: aim at a lake, a pool or (with an iron bucket) lava");
+                } else if (levelled) {
+                    showMessage("Level here already, or no soil, sand, gravel or clay in the bag to fill with");
                 } else if (const uint8_t aimed = terrain.materialAt(hit.point, hit.normal);
                            aimed != Tomulo::Terrain::Air && aimed < Tomulo::Terrain::MaterialCount
                            && carrying.roomFor(Tomulo::Terrain::materialItem(aimed)) / Tomulo::Terrain::ItemsPerFill == 0) {
@@ -8505,7 +8527,7 @@ namespace Tomulo {
         terrainView->markWater(terrain, edit.water);
         // Shown right away; the server's answer replaces it (applyTerrainEdit) or takes it back.
         PendingTerrainEdit pending;
-        pending.requestId = net->sendTerrain(action, tool, material, target.point, target.normal, dumpTenths);
+        pending.requestId = net->sendTerrain(action, tool, material, target.point, target.normal, dumpTenths, levelLock);
         pending.action = action;
         pending.tool = tool;
         pending.material = material;
@@ -8830,9 +8852,9 @@ namespace Tomulo {
         const Tomulo::Items::Item& held = heldItem();
         const Tomulo::Items::Kind kind = held.kind;
         const bool bucket = kind == Tomulo::Items::Kind::Bucket;
-        const bool tool = kind == Tomulo::Items::Kind::Shovel || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe || bucket
+        const bool tool = kind == Tomulo::Items::Kind::Shovel || kind == Tomulo::Items::Kind::Leveller || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe || bucket
                           || kind == Tomulo::Items::Kind::Sword;
-        const bool pickaxe = tool && kind != Tomulo::Items::Kind::Shovel && !bucket;
+        const bool pickaxe = tool && kind != Tomulo::Items::Kind::Shovel && kind != Tomulo::Items::Kind::Leveller && !bucket;
         // The swing when digging, chopping or putting something down: the third-person tool angle (updateFeel), milder.
         float swing = 0.0f;
         float push = 0.0f;
@@ -8923,6 +8945,7 @@ namespace Tomulo {
         if (tool) {
             model = bucket ? heldBucketModel(hotbar.selected().id == "iron_bucket", bucketContents())
                   : kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
+                  : kind == Tomulo::Items::Kind::Leveller ? LevellerModel
                   : kind == Tomulo::Items::Kind::Shovel ? ShovelModel
                   : kind == Tomulo::Items::Kind::Pickaxe ? pickaxeModel(Tomulo::Terrain::bestPickaxeTier(carried()))
                   : axeModel(Tomulo::Terrain::bestAxeTier(carried()));
@@ -10632,7 +10655,7 @@ namespace Tomulo {
             net->sendHeld(static_cast<uint16_t>(heldCode));
         }
         Tomulo::GameObject* player = ownPlayerObject();
-        bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Axe
+        bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Leveller || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Axe
                      || item.kind == Tomulo::Items::Kind::Bucket || item.kind == Tomulo::Items::Kind::Chisel || item.kind == Tomulo::Items::Kind::FishingRod
                      || item.kind == Tomulo::Items::Kind::Sword || item.kind == Tomulo::Items::Kind::Bow;
         Tomulo::GameObject* held = heldToolId != 0 ? scene->findById(heldToolId) : nullptr;
@@ -10650,6 +10673,7 @@ namespace Tomulo {
             std::string model = bucket ? heldBucketModel(hotbar.selected().id == "iron_bucket", bucketContents())
                               : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? FishingRodModel : bow ? heldBowModel(bowStep)
                               : item.kind == Tomulo::Items::Kind::Sword ? "primitive:sword_" + std::to_string(std::max(0, heldSwordMetal()))
+                              : item.kind == Tomulo::Items::Kind::Leveller ? LevellerModel
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel
                               : item.kind == Tomulo::Items::Kind::Pickaxe ? pickaxeModel(Tomulo::Terrain::bestPickaxeTier(carried()))
                               : axeModel(Tomulo::Terrain::bestAxeTier(carried()));

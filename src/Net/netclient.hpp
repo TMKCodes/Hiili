@@ -221,7 +221,7 @@ namespace Tomulo {
             void sendLook(const Tomulo::Appearance::Look& look);
             // Did the server say we have no character yet (from Welcome)?
             bool needsLook() const;
-            uint32_t sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths);
+            uint32_t sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths, float level = 0.0f);
             std::vector<WorldEvent> takeWorldEvents();
             // Our player's state in the newest snapshot, once per snapshot: the sequence of the last
             // input the server applied and the resulting transform. False if nothing new arrived.

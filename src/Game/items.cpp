@@ -15,6 +15,7 @@ namespace Tomulo {
                 {"fishing_rod", "Fishing rod", Kind::FishingRod, ""},
                 {"sword", "Sword", Kind::Sword, ""},
                 {"bow", "Bow", Kind::Bow, ""},
+                {"leveller", "Leveller", Kind::Leveller, ""},
             };
             return items;
         }
@@ -37,7 +38,7 @@ namespace Tomulo {
         }
 
         bool digs(const Item& item) {
-            return item.kind == Kind::Shovel || item.kind == Kind::Pickaxe || item.kind == Kind::Bucket;
+            return item.kind == Kind::Shovel || item.kind == Kind::Pickaxe || item.kind == Kind::Bucket || item.kind == Kind::Leveller;
         }
 
         bool chops(const Item& item) {

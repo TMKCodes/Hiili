@@ -228,6 +228,8 @@ namespace Tomulo {
             // glfwGetTime() when a held shovel or pickaxe digs again; a click during the wait is
             // kept and done then.
             double toolReadyTime = 0.0;
+            // The leveller: the height it flattens toward, locked when the left button went down on the ground.
+            float levelLock = 0.0f;
             bool toolQueued = false;
             bool toolQueuedPut = false;
             // A short message above the hotbar (and in the window title), e.g. why a tool did

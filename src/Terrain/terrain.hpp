@@ -463,6 +463,15 @@ namespace Tomulo {
         // Lava carried in the bag (in units, like every material): the material Lava as an item kind. It comes after the
         // tools because the numbers under MaterialItemEnd + EarlyWoodKinds are all taken.
         constexpr ItemKind LavaItem = ToolTierEnd;
+        // The leveller (Tool::Leveller), a tool like the shovel that flattens the ground (Field::level). After lava, before the gems.
+        constexpr ItemKind LevellerItem = static_cast<ItemKind>(LavaItem + 1);
+        static_assert(LevellerItem < GemItemBase, "item kinds overlap");
+        inline bool isLeveller(ItemKind kind) { return kind == LevellerItem; }
+        // Field::level: the ground within LevelRadius (meters) of the point aimed at, toward a height no more than LevelReach
+        // from it, at most LevelBudget of fill moved per swing.
+        constexpr float LevelRadius = 1.0f;
+        constexpr float LevelReach = 2.0f;
+        constexpr int LevelBudget = 2 * FullFill;
         // A material's item kind, and the material an item kind is (Air for anything that is not a material).
         // The ores that came after lava: item kinds from OreItemBase, after the gems and bars.
         constexpr ItemKind OreItemBase = 400;
@@ -483,14 +492,16 @@ namespace Tomulo {
         constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(SeedItemBase + (LootKinds - FirstSeedLoot));
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
-            return (kind >= 1 && kind < MaterialItemEnd) || isWoodItem(kind) || isMaterialItem(kind) || isTool(kind) || isStatueItem(kind);
+            return (kind >= 1 && kind < MaterialItemEnd) || isWoodItem(kind) || isMaterialItem(kind) || isTool(kind) || isLeveller(kind) || isStatueItem(kind);
         }
         const char* toolName(int tool);
         enum class Tool : uint8_t {
             Shovel = 1,
             Pickaxe = 2,
             // Scoops water (from a lake or poured water) and pours it; it doesn't dig.
-            Bucket = 3
+            Bucket = 3,
+            // Flattens the ground toward the height first aimed at (Field::level).
+            Leveller = 4
         };
         enum class EditKind : uint8_t {
             Dig = 0,
@@ -551,6 +562,8 @@ namespace Tomulo {
             std::array<uint32_t, NewToolTiers> axeTiers{};
             std::array<uint32_t, ToolTierCount> chisels{};
             std::array<uint32_t, BucketKinds> buckets{};
+            // Levellers (LevellerItem).
+            uint32_t levellers = 0;
             // The one crafting table (0 or 1). Made at a table, or (the very first one) without needing one nearby.
             uint32_t table = 0;
             // Crafted pieces, woodPieceItem(piece, wood) in order: piece * WoodKinds + wood.
@@ -869,6 +882,10 @@ namespace Tomulo {
                 // not into it. Counted like blockVoxel, per cap.
                 void capVoxel(VoxelIndex index, uint8_t cap, int delta);
                 int fillCap(VoxelIndex index) const;
+                // The leveller: the loose ground (soil, clay, sand, gravel, snow) of the columns within LevelRadius of point
+                // above targetY is taken into the bag (as far as it has room), and below it filled from the bag (the material
+                // under it first, else soil, sand, gravel or clay), never past fillCap. False when nothing changed.
+                bool level(const glm::vec3& point, float targetY, const Inventory& carrying, Edit& edit);
                 // Bought land (Game/parcels.hpp): the parcel a column lies in (0: nobody's), told by whoever knows the parcels;
                 // none by default. dig() and place() change only the columns outside every parcel and those in the parcels
                 // setEditableParcels names (the digger's own): an edit that reaches into someone else's parcel is clipped there
