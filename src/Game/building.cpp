@@ -878,9 +878,15 @@ namespace Tomulo {
             return false;
         }
 
-        void PlacedObjects::looseTorches(std::vector<uint32_t>& ids) const {
+        void PlacedObjects::looseTorches(std::vector<uint32_t>& ids, const glm::vec3* around, float radius) const {
             ids.clear();
             for (const auto& entry : objects) {
+                if (around != nullptr) {
+                    const glm::vec3 d = glm::abs(entry.second.position - *around);
+                    if (d.x > radius || d.y > radius || d.z > radius) {
+                        continue;
+                    }
+                }
                 const Asset* asset = findAsset(entry.second.asset);
                 if (asset == nullptr || !isTorch(*asset)) {
                     continue;

@@ -1732,7 +1732,9 @@ namespace {
         }
         size_t bytes = broadcastTerrainEdit(edit, request.requestId, player.id);
         fellTrees(edit);
-        reclaimLooseTorches();
+        // Only the torches round this edit: walking every torch in the world on each swing stalled the server
+        // once the towns brought hundreds of them. (Slumping stays within a few meters of the edit.)
+        reclaimLooseTorches(&edit.center, 12.0f);
         sendInventory(player);
         std::cout << std::fixed << std::setprecision(0) << "[server] " << player.name << " " << verb << " " << Terrain::unitsToLiters(moved) << " L "
                   << Terrain::carriedName(edit.material) << ": " << edit.changes.size() << " voxels, edit " << bytes << " bytes to each of "
@@ -5440,9 +5442,9 @@ namespace {
         // A torch standing on the block that just came down has nothing under it.
         reclaimLooseTorches();
     }
-    void Server::reclaimLooseTorches() {
+    void Server::reclaimLooseTorches(const glm::vec3* around, float radius) {
         std::vector<uint32_t> ids;
-        world.looseTorches(ids);
+        world.looseTorches(ids, around, radius);
         for (uint32_t id : ids) {
             const Building::PlacedObject* object = world.find(id);
             if (object == nullptr) {

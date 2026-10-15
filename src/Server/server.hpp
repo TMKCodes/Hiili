@@ -540,7 +540,7 @@ namespace Tomulo {
             // Trees that lost their ground in an edit fall (sent to everyone, saved with the terrain).
             void fellTrees(const Terrain::Edit& edit);
             // Torches whose floor or wall is gone come down, and the torch goes back to whoever placed it.
-            void reclaimLooseTorches();
+            void reclaimLooseTorches(const glm::vec3* around = nullptr, float radius = 0.0f);
             // Loot chests (owner LootChestOwner) turn up near players, hold random loot, and are cleared away once empty and left behind.
             void updateLootChests(float deltaTime);
             // The generated sites (Terrain::lootChestSite, by cell) already given their chest this run.

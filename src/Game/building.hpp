@@ -273,7 +273,8 @@ namespace Tomulo {
                 // ignoreFurniture: only the structure counts (walls, planks, beams, ...), not a table, chest, shelf or stool.
                 bool overlapsBox(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, bool ignoreFurniture = false) const;
                 // Placed torches whose floor or wall is gone. Ids are network ids.
-                void looseTorches(std::vector<uint32_t>& ids) const;
+                // With around, only torches within radius meters of it (the ground a dig changed cannot hold up one farther off).
+                void looseTorches(std::vector<uint32_t>& ids, const glm::vec3* around = nullptr, float radius = 0.0f) const;
                 // Validates, then adds the object to the scene. id 0 = use the new scene object's id.
                 Result place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, const glm::vec3& rotation, const std::string& owner, PlacedObject* placed = nullptr);
                 // Adds an object as is (already validated elsewhere, e.g. by the server).
