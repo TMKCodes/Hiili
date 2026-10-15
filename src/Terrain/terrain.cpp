@@ -4052,7 +4052,7 @@ namespace Tomulo {
                             if (bestTop >= 0) {
                                 VoxelIndex ni = index(bestX, bestTop, bestZ);
                                 Voxel target = readIndex(ni);
-                                if (target.material == voxel.material && target.fill < FullFill) {
+                                if (target.material == voxel.material && target.fill < FullFill && !voxelBlocked(ni)) {
                                     int add = std::min(remaining, FullFill - target.fill);
                                     change(ni, Voxel{static_cast<uint8_t>(target.fill + add), voxel.material}, edit);
                                     remaining -= add;
