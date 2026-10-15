@@ -413,6 +413,8 @@ namespace Tomulo {
             // Notice boards (Game/notices.hpp): the requests, and the notices of a board to everyone who has it open.
             void handleNotice(Player& player, const Net::NoticeRequestMessage& request);
             void sendNotices(uint32_t boardId);
+            // Aino, the trader by the spawn (Game/npc.hpp): open, a repeatable trade, or handing in a job.
+            void handleNpc(Player& player, const Net::NpcRequestMessage& request);
             // Opens or closes a door for a player (within reach; it does not close onto anyone) and tells everyone.
             void handleDoor(Player& player, const Net::DoorMessage& request);
             // Sits down on (or lies down in) the piece asked for, or gets up (object 0).
@@ -543,6 +545,9 @@ namespace Tomulo {
             void updateLootChests(float deltaTime);
             // The generated sites (Terrain::lootChestSite, by cell) already given their chest this run.
             std::unordered_set<uint64_t> lootChestsMade;
+            // Villages (Game/town.hpp) turn up near players, on the plots Terrain::townSite picked. One hamlet per plot.
+            void updateTowns(float deltaTime);
+            std::unordered_set<uint64_t> townsMade;
             void sendTreesSync(_ENetPeer* peer);
             // Stores where a player stands in the world (saved with it), so they continue there.
             void rememberPosition(const Player& player, bool markDirty);

@@ -60,7 +60,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -79,6 +79,8 @@ namespace Tomulo {
                 Net::FishMessage fish;
                 // The notices on the board we have open (board 0: it closed).
                 Net::NoticesMessage notices;
+                // Aino: a trade, a finished job, or why it was refused (Game/npc.hpp).
+                Net::NpcMessage npc;
                 // Someone used a sword skill.
                 Net::SkillMessage skill;
                 // An arrow shot, stuck, striking or gone.
@@ -173,6 +175,8 @@ namespace Tomulo {
             void sendFish(uint8_t action, const glm::vec3& point);
             // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.
             void sendNotice(const Net::NoticeRequestMessage& message);
+            // Talks to Aino (Net::NpcRequestMessage); answered with an Npc event, and an Inventory event when goods move.
+            void sendNpc(const Net::NpcRequestMessage& message);
             // Uses a sword skill (Net::SkillRequestMessage); answered with a Skill event when it was used.
             void sendSkill(const Net::SkillRequestMessage& message);
             // Looses an arrow (Net::ShootRequestMessage); every client near gets an Arrow event when it flies.

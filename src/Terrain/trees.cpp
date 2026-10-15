@@ -169,6 +169,10 @@ namespace Tomulo {
                     if (static_cast<int64_t>(x) * x + static_cast<int64_t>(z) * z < 75000LL * 75000LL) {
                         return false;
                     }
+                    // A natural tree stays off a village plot (the flat and the blend). One planted by a player does not come through here.
+                    if (townPlot(static_cast<float>(x) / 1000.0f, static_cast<float>(z) / 1000.0f, seed)) {
+                        return false;
+                    }
                     int32_t surface = 0, rock = 0;
                     if (!ground(field, x, z, surface, rock)) {
                         return false;

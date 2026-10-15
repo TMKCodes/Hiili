@@ -1311,6 +1311,34 @@ namespace Tomulo {
             }
             return finish(r);
         }
+        std::vector<uint8_t> encode(const NpcRequestMessage& message) {
+            Writer w = begin(MessageType::NpcRequest);
+            w.u8(message.action);
+            w.u8(message.offer);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, NpcRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::NpcRequest)) return false;
+            message.action = r.u8();
+            message.offer = r.u8();
+            return finish(r) && message.action <= NpcRequestMessage::Quest;
+        }
+        std::vector<uint8_t> encode(const NpcMessage& message) {
+            Writer w = begin(MessageType::Npc);
+            w.u8(message.event);
+            w.u8(message.offer);
+            w.u8(message.quests);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, NpcMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Npc)) return false;
+            message.event = r.u8();
+            message.offer = r.u8();
+            message.quests = r.u8();
+            return finish(r) && message.event <= NpcMessage::TooFar;
+        }
         std::vector<uint8_t> encode(const ExperienceMessage& message) {
             Writer w = begin(MessageType::Experience);
             w.u8(message.skill);

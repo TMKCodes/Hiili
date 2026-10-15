@@ -1393,6 +1393,195 @@ namespace Tomulo {
         addWoodBox(vertices, indices, {0.0f, 0.0f, 0.55f}, {0.04f, 0.04f, 1.1f});
         addWoodBox(vertices, indices, {0.0f, 0.0f, 1.25f}, {0.16f, 0.025f, 0.4f});
     }
+    // a, b, c, d go round the face. The first triangle is counter-clockwise from the outside.
+    // uv is four coordinates, one per corner, or null to span the two edges.
+    static void addWoodQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, const glm::vec3& tint, const glm::vec2* uv = nullptr) {
+        const glm::vec3 edge = glm::cross(b - a, c - a);
+        const float length = glm::length(edge);
+        if (length < 1.0e-6f) {
+            return;
+        }
+        const glm::vec3 n = edge / length;
+        glm::vec2 corner[4];
+        if (uv == nullptr) {
+            const float u = std::max(0.35f, glm::length(b - a));
+            const float v = std::max(0.35f, glm::length(d - a));
+            corner[0] = {0.0f, v};
+            corner[1] = {u, v};
+            corner[2] = {u, 0.0f};
+            corner[3] = {0.0f, 0.0f};
+        } else {
+            corner[0] = uv[0];
+            corner[1] = uv[1];
+            corner[2] = uv[2];
+            corner[3] = uv[3];
+        }
+        const uint32_t base = static_cast<uint32_t>(vertices.size());
+        const glm::vec3 point[4] = {a, b, c, d};
+        for (int i = 0; i < 4; i++) {
+            vertices.push_back({point[i], tint, corner[i], n});
+        }
+        for (uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u}) {
+            indices.push_back(base + index);
+        }
+    }
+    // A wedge in the unit cube. The sharp edge is the eave (local -Z, the bottom of the box) and the thick end is the
+    // ridge (local +Z). shift pushes a copy out along the slope so the boards sit proud of the one under them.
+    static void addRoofWedge(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, float x0, float x1, const glm::vec3& shift, const glm::vec3& tint) {
+        auto p = [&](float x, float y, float z) { return glm::vec3(x, y, z) + shift; };
+        const glm::vec3 e0 = p(x0, -0.5f, -0.5f);
+        const glm::vec3 e1 = p(x1, -0.5f, -0.5f);
+        const glm::vec3 r0 = p(x0, 0.52f, 0.52f);
+        const glm::vec3 r1 = p(x1, 0.52f, 0.52f);
+        const glm::vec3 b0 = p(x0, -0.5f, 0.52f);
+        const glm::vec3 b1 = p(x1, -0.5f, 0.52f);
+        addWoodQuad(vertices, indices, e0, r0, r1, e1, tint);
+        addWoodQuad(vertices, indices, e0, e1, b1, b0, tint);
+        addWoodQuad(vertices, indices, b0, b1, r1, r0, tint);
+        addWoodQuad(vertices, indices, e0, b0, r0, e0, tint);
+        addWoodQuad(vertices, indices, e1, r1, b1, e1, tint);
+    }
+    void Primitives::roof(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec3 shadow(0.72f, 0.72f, 0.72f);
+        addRoofWedge(vertices, indices, -0.5f, 0.5f, glm::vec3(0.0f), shadow);
+        // Out along the slope (up, and back toward the eave). About two centimetres once the box is scaled.
+        const glm::vec3 proud = glm::normalize(glm::vec3(0.0f, 1.0f, -1.0f)) * 0.03f;
+        for (int i = 0; i < 4; i++) {
+            const float x0 = -0.5f + static_cast<float>(i) * 0.25f + 0.012f;
+            const float x1 = x0 + 0.25f - 0.024f;
+            addRoofWedge(vertices, indices, x0, x1, proud, glm::vec3(1.0f));
+        }
+    }
+    void Primitives::gable(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // The box is StairRise + 0.12 tall. The slope uses the rise; the extra 0.12 reaches down to the wall top.
+        const float rise = Tomulo::Building::StairRise;
+        const float extra = 0.12f;
+        const float lowTop = -0.5f + extra / (rise + extra);
+        auto topAt = [&](float z) {
+            const float t = z + 0.5f;
+            return lowTop + (0.5f - lowTop) * t;
+        };
+        constexpr int boards = 4;
+        for (int i = 0; i < boards; i++) {
+            const float z0 = -0.5f + static_cast<float>(i) / static_cast<float>(boards);
+            const float z1 = -0.5f + static_cast<float>(i + 1) / static_cast<float>(boards);
+            const float y0 = topAt(z0);
+            const float y1 = topAt(z1);
+            const glm::vec3 tint = (i % 2) == 0 ? glm::vec3(1.0f) : glm::vec3(0.86f, 0.86f, 0.86f);
+            const glm::vec3 a(-0.5f, -0.5f, z0);
+            const glm::vec3 b(0.5f, -0.5f, z0);
+            const glm::vec3 c(0.5f, -0.5f, z1);
+            const glm::vec3 d(-0.5f, -0.5f, z1);
+            const glm::vec3 e(-0.5f, y0, z0);
+            const glm::vec3 f(0.5f, y0, z0);
+            const glm::vec3 g(0.5f, y1, z1);
+            const glm::vec3 h(-0.5f, y1, z1);
+            addWoodQuad(vertices, indices, a, d, c, b, tint);
+            addWoodQuad(vertices, indices, e, h, g, f, tint);
+            if (i == 0) {
+                addWoodQuad(vertices, indices, a, e, f, b, tint);
+            }
+            if (i + 1 == boards) {
+                addWoodQuad(vertices, indices, d, c, g, h, tint);
+            }
+            addWoodQuad(vertices, indices, a, d, h, e, tint);
+            addWoodQuad(vertices, indices, b, f, g, c, tint);
+        }
+    }
+    void Primitives::gableEnd(int width, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // One closed board. The box runs from the wall top to the peak. The roof line goes from each eave to the
+        // peak; under the wall the board reaches the top of the logs, and under the overhang it stops at the eave.
+        const int courses = (width + 1) / 2;
+        const float span = static_cast<float>(courses * 2);
+        const float height = static_cast<float>(courses) * Tomulo::Building::StairRise + 0.12f;
+        const float eave = -0.5f + 0.12f / height;
+        const float wall = (static_cast<float>(width) * 0.5f) / span;
+        auto halfAt = [&](float y) {
+            return 0.5f * (0.5f - y) / (0.5f - eave);
+        };
+        auto band = [&](float xL0, float xR0, float y0, float xL1, float xR1, float y1, const glm::vec3& tint, bool capBottom) {
+            const glm::vec3 af(xL0, y0, 0.5f);
+            const glm::vec3 bf(xR0, y0, 0.5f);
+            const glm::vec3 cf(xR1, y1, 0.5f);
+            const glm::vec3 df(xL1, y1, 0.5f);
+            const glm::vec3 ab(xL0, y0, -0.5f);
+            const glm::vec3 bb(xR0, y0, -0.5f);
+            const glm::vec3 cb(xR1, y1, -0.5f);
+            const glm::vec3 db(xL1, y1, -0.5f);
+            addWoodQuad(vertices, indices, af, bf, cf, df, tint);
+            addWoodQuad(vertices, indices, ab, db, cb, bb, tint);
+            addWoodQuad(vertices, indices, af, df, db, ab, tint);
+            addWoodQuad(vertices, indices, bf, bb, cb, cf, tint);
+            if (capBottom) {
+                addWoodQuad(vertices, indices, af, ab, bb, bf, tint);
+            }
+        };
+        band(-wall, wall, -0.5f, -wall, wall, eave, glm::vec3(0.92f, 0.90f, 0.84f), true);
+        constexpr int bands = 8;
+        for (int i = 0; i < bands; i++) {
+            const float y0 = eave + (0.5f - eave) * (static_cast<float>(i) / static_cast<float>(bands));
+            const float y1 = eave + (0.5f - eave) * (static_cast<float>(i + 1) / static_cast<float>(bands));
+            const glm::vec3 tint = (i % 2) == 0 ? glm::vec3(1.0f) : glm::vec3(0.86f, 0.82f, 0.74f);
+            band(-halfAt(y0), halfAt(y0), y0, -halfAt(y1), halfAt(y1), y1, tint, false);
+        }
+        // The underside of the overhang, from the wall out to the eave. The slope above it is already closed.
+        const glm::vec3 lip(0.90f, 0.88f, 0.80f);
+        addWoodQuad(vertices, indices, glm::vec3(-0.5f, eave, 0.5f), glm::vec3(-0.5f, eave, -0.5f), glm::vec3(-wall, eave, -0.5f), glm::vec3(-wall, eave, 0.5f), lip);
+        addWoodQuad(vertices, indices, glm::vec3(wall, eave, 0.5f), glm::vec3(wall, eave, -0.5f), glm::vec3(0.5f, eave, -0.5f), glm::vec3(0.5f, eave, 0.5f), lip);
+    }
+    // A solid roof board in the unit cube. The eave is the sharp edge at local -Z, on the bottom of the box, and
+    // the board thickens toward local +Z, where it meets the next course. Bands lie flush, so the slope has no
+    // gaps and the ends of a stack of courses close the gable. A copy pitched 180 degrees is the other half of
+    // the square under an upper course.
+    static void addSolidRoof(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        constexpr int bands = 4;
+        const float x0 = -0.5f;
+        const float x1 = 0.5f;
+        for (int i = 0; i < bands; i++) {
+            const float z0 = -0.5f + static_cast<float>(i) / static_cast<float>(bands);
+            const float z1 = -0.5f + static_cast<float>(i + 1) / static_cast<float>(bands);
+            const float y0 = z0;
+            const float y1 = z1;
+            const glm::vec3 tint = (i % 2) == 0 ? glm::vec3(1.0f) : glm::vec3(0.88f, 0.84f, 0.76f);
+            const glm::vec3 s0(x0, y0, z0);
+            const glm::vec3 s1(x1, y0, z0);
+            const glm::vec3 s2(x1, y1, z1);
+            const glm::vec3 s3(x0, y1, z1);
+            const glm::vec3 u0(x0, -0.5f, z0);
+            const glm::vec3 u1(x1, -0.5f, z0);
+            const glm::vec3 u2(x1, -0.5f, z1);
+            const glm::vec3 u3(x0, -0.5f, z1);
+            addWoodQuad(vertices, indices, s0, s3, s2, s1, tint);
+            addWoodQuad(vertices, indices, u0, u1, u2, u3, tint);
+            addWoodQuad(vertices, indices, u0, s0, s1, u1, tint);
+            addWoodQuad(vertices, indices, u3, u2, s2, s3, tint);
+            // The ends are the gable. Grain matches a wall: across with the run of the slope, up the same way on
+            // both ends. The +X end is seen from the other side, so its across-axis is flipped or the two slopes
+            // of one gable would show the picture turned. The first band is a triangle (the eave is sharp).
+            const float rise = Tomulo::Building::StairRise * 0.5f;
+            auto cap = [&](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, float alongZ) {
+                const glm::vec2 uv[4] = {
+                    {alongZ * p0.z + 0.5f, (0.5f - p0.y) * rise},
+                    {alongZ * p1.z + 0.5f, (0.5f - p1.y) * rise},
+                    {alongZ * p2.z + 0.5f, (0.5f - p2.y) * rise},
+                    {alongZ * p3.z + 0.5f, (0.5f - p3.y) * rise},
+                };
+                addWoodQuad(vertices, indices, p0, p1, p2, p3, tint, uv);
+            };
+            cap(u0, u3, s3, s0, 1.0f);
+            if (i == 0) {
+                cap(u2, u1, s2, u1, -1.0f);
+            } else {
+                cap(u1, s1, s2, u2, -1.0f);
+            }
+        }
+    }
     void Primitives::woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -1584,6 +1773,9 @@ namespace Tomulo {
                     box({-0.05f, -0.08f, side * 0.22f}, {0.8f, 0.06f, 0.07f});
                     box({0.38f, -0.08f, side * 0.22f}, {0.14f, 0.05f, 0.2f});
                 }
+                break;
+            case Tomulo::Terrain::PieceRoof:
+                addSolidRoof(vertices, indices);
                 break;
             case Tomulo::Terrain::PieceLantern:
                 // A wooden base and roof on four corner posts, an iron cap with a ring, and a flame inside (the glass is clear).

@@ -8,6 +8,8 @@
 #include "Game/herblore.hpp"
 #include "Game/farming.hpp"
 #include "Game/herbplants.hpp"
+#include "Game/npc.hpp"
+#include "Game/town.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
@@ -726,6 +728,16 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name == "primitive:roof" || name == "primitive:gable" || name == "primitive:gable3" || name == "primitive:gable11") {
+            if (name == "primitive:gable3" || name == "primitive:gable11") {
+                Tomulo::Primitives::gableEnd(name == "primitive:gable3" ? 3 : 11, vertices, indices);
+            } else if (name == "primitive:gable") {
+                Tomulo::Primitives::gable(vertices, indices);
+            } else {
+                Tomulo::Primitives::roof(vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         static const std::string WoodModelPrefix = "primitive:wood_";
         if (name.rfind(WoodModelPrefix, 0) == 0) {
             const std::string piece = name.substr(WoodModelPrefix.size());
@@ -911,7 +923,10 @@ namespace Tomulo {
             // Before the simulation steps, so they continue from the corrected prediction.
             processWorldEvents();
             reconcile();
-            // An open notice board takes Enter and Esc before the chat and the menu do.
+            // An open notice board, or Aino's panel, takes Enter and Esc before the chat and the menu do.
+            if (npcOpen && !chatOpen && !menuOpen) {
+                handleNpcKeys();
+            }
             if (noticeOpen && !chatOpen && !menuOpen) {
                 handleNoticeKeys();
             }
@@ -931,7 +946,9 @@ namespace Tomulo {
             }
             if (!chatOpen && !menuOpen) {
                 handleHotbarKeys();
-                useSkills();
+                if (!npcOpen) {
+                    useSkills();
+                }
             }
 
             // The camera is local view state, not part of the shared world, so it updates every frame
@@ -982,6 +999,8 @@ namespace Tomulo {
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateChickens(frameSeconds);
+            updateNpc(frameSeconds);
+            updateTowns();
             if (waterLife != nullptr) {
                 const float day = dayFraction();
                 waterLife->update(terrain, camera->getPosition(), day < 0.24f || day > 0.76f, static_cast<float>(frameSeconds));
@@ -1335,6 +1354,59 @@ namespace Tomulo {
                         noticeSelected = std::clamp(noticeSelected, 0, std::max(0, static_cast<int>(boardNotices.size()) - 1));
                     }
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Npc: {
+                    npcQuests = event.npc.quests;
+                    const uint8_t offer = event.npc.offer;
+                    std::string text;
+                    bool well = false;
+                    const bool village = npcTalker >= 0;
+                    const std::string person = village ? Tomulo::Town::resident(npcTalker).name : "Aino";
+                    switch (event.npc.event) {
+                        case Net::NpcMessage::Opened:
+                            break;
+                        case Net::NpcMessage::Traded: {
+                            int who = 0;
+                            int slot = 0;
+                            if (village && Tomulo::Town::tradeSlot(offer, who, slot)) {
+                                text = Tomulo::Town::residentTrade(terrain.getSeed(), npcCellX, npcCellZ, who, slot).thanks;
+                                well = true;
+                            } else if (offer < Tomulo::Npc::TradeCount) {
+                                text = Tomulo::Npc::trade(offer).thanks;
+                                well = true;
+                            }
+                            break;
+                        }
+                        case Net::NpcMessage::QuestDone:
+                            if (offer < Tomulo::Npc::QuestCount) {
+                                text = Tomulo::Npc::quest(offer).deal.thanks;
+                                well = true;
+                            }
+                            break;
+                        case Net::NpcMessage::NeedItems:
+                            text = village ? "You don't have what " + person + " asks for" : "You don't have what Aino asks for";
+                            break;
+                        case Net::NpcMessage::BagFull:
+                            text = village ? "Your bag has no room for what " + person + " would give you" : "Your bag has no room for what Aino would give you";
+                            break;
+                        case Net::NpcMessage::Already:
+                            text = "You have done that for her already";
+                            break;
+                        case Net::NpcMessage::TooFar:
+                            text = village ? person + " is too far away" : "Aino is too far away";
+                            if (npcOpen) {
+                                npcOpen = false;
+                                npcTalker = -1;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                    if (!text.empty()) {
+                        showMessage(text, well ? 4.0 : 3.0);
+                        Tomulo::Audio::playUi(well ? Tomulo::Sfx::Chime : Tomulo::Sfx::Deny, well ? 0.7f : 0.35f);
+                    }
+                    break;
+                }
                 case Tomulo::NetClient::WorldEvent::Type::Sculpt:
                     applySculpt(event.sculpt);
                     break;
@@ -2644,8 +2716,12 @@ namespace Tomulo {
         // I opens and closes the inventory.
         handleTradeKeys();
         if (cameraController->keyPressed(GLFW_KEY_I) && !tradeOpen) {
-            inventoryOpen = !inventoryOpen;
-            craftOpen = false;
+            if (npcOpen) {
+                closeNpc();
+            } else {
+                inventoryOpen = !inventoryOpen;
+                craftOpen = false;
+            }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
         // H changes the melee combat style (Shift: the other way): what a landed melee hit trains, as in Old School RuneScape.
@@ -2657,11 +2733,16 @@ namespace Tomulo {
         }
         // U opens and closes the skills panel (our level and xp in every skill).
         if (cameraController->keyPressed(GLFW_KEY_U) && !tradeOpen) {
-            skillsOpen = !skillsOpen;
+            if (npcOpen) {
+                closeNpc();
+            } else {
+                skillsOpen = !skillsOpen;
+            }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
         // E works on the nearest chest, crafting table or door under the crosshair (an open door's leaf too); aiming at none of
-        // them, the nearest chest or the crafting table within reach. E again closes the window.
+        // them, the nearest chest or the crafting table within reach, or Aino when she is the one within reach. E again closes
+        // the window.
         if (cameraController->keyPressed(GLFW_KEY_E) && !tradeOpen && net != nullptr) {
             uint32_t aimedId = 0;
             const Aimed aimed = !craftOpen && !storageOpen && net->ownPose() == 0 ? interactAimed(aimedId) : Aimed::Nothing;
@@ -2734,7 +2815,9 @@ namespace Tomulo {
                     }
                 }
             }
-            if (noticeOpen) {
+            if (npcOpen) {
+                closeNpc();
+            } else if (noticeOpen) {
                 closeBoard();
             } else if (net->ownPose() != 0 && !craftOpen && !storageOpen) {
                 // On a bench or in a bed: E gets up.
@@ -2777,17 +2860,32 @@ namespace Tomulo {
             } else if (const uint32_t rower = rowedBoatNear(); rower != 0) {
                 // Someone's boat by us, with the seat in front free: in as the passenger.
                 net->sendSeat(Net::SeatMessage::RowerBit | rower);
+            } else if (npcInReach() && tableNear() == 0 && chestNear() == 0) {
+                // Standing by Aino, with no chest or table taking E: talk to her.
+                openNpc();
+            } else if (tableNear() == 0 && chestNear() == 0) {
+                // Standing by someone in a village, with no chest or table taking E: their trades.
+                Tomulo::Terrain::TownSite plot;
+                int who = 0;
+                glm::vec3 feet;
+                const Tomulo::GameObject* self = ownPlayerObject();
+                if (self != nullptr
+                    && Tomulo::Town::nearestResident(terrain.getSeed(), self->transform.position.x, self->transform.position.y, self->transform.position.z, unixSeconds(), terrain,
+                                                     Tomulo::Npc::Reach, 3.0f, who, plot, feet)) {
+                    openResident(plot, who);
+                } else if (carried().table == 0) {
+                    craftOpen = true;
+                    inventoryOpen = false;
+                } else {
+                    showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, gets on a horse, or trades with someone next to you");
+                }
             } else if (tableNear() == 0 && chestNear() != 0) {
                 openChest(chestNear());
             } else if (tableNear() != 0) {
                 craftOpen = true;
                 inventoryOpen = false;
-            } else if (carried().table == 0) {
-                // No table yet, and none nearby: craft one from wood by hand, from anywhere.
-                craftOpen = true;
-                inventoryOpen = false;
             } else {
-                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, or gets on a horse");
+                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, gets on a horse, or trades with someone next to you");
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -2867,7 +2965,7 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping) {
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen) {
             // The mouse works the inventory (updateInventory).
             if (bowDrawStart >= 0.0) {
                 bowDrawStart = -1.0;
@@ -7931,6 +8029,7 @@ namespace Tomulo {
                 layoutHudBar(drawBarIds, pieces, front * distance - up * (halfHeight * 0.09f), right, up, front, "hud:draw bar");
             }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
+            updateNpcPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
@@ -9272,6 +9371,564 @@ namespace Tomulo {
         }
     }
 
+    bool Application::npcInReach() {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (self == nullptr) {
+            return false;
+        }
+        const glm::vec3 spot = Tomulo::Npc::feet(terrain);
+        const glm::vec3 at = self->transform.position;
+        const float across = glm::length(glm::vec2(at.x - spot.x, at.z - spot.z));
+        return across <= Tomulo::Npc::Reach && std::fabs(at.y - spot.y) <= 3.0f;
+    }
+
+    void Application::openNpc() {
+        if (net == nullptr) {
+            return;
+        }
+        if (noticeOpen) {
+            closeBoard();
+        }
+        inventoryOpen = false;
+        craftOpen = false;
+        skillsOpen = false;
+        npcOpen = true;
+        npcTalker = -1;
+        npcSelected = 0;
+        Net::NpcRequestMessage request;
+        request.action = Net::NpcRequestMessage::Open;
+        net->sendNpc(request);
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+    }
+
+    void Application::openResident(const Tomulo::Terrain::TownSite& site, int index) {
+        if (net == nullptr) {
+            return;
+        }
+        if (noticeOpen) {
+            closeBoard();
+        }
+        inventoryOpen = false;
+        craftOpen = false;
+        skillsOpen = false;
+        npcOpen = true;
+        npcTalker = index;
+        npcCellX = site.cellX;
+        npcCellZ = site.cellZ;
+        npcSelected = 0;
+        Net::NpcRequestMessage request;
+        request.action = Net::NpcRequestMessage::Open;
+        request.offer = Tomulo::Town::tradeOpenOffer(index);
+        net->sendNpc(request);
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+    }
+
+    void Application::closeNpc() {
+        if (!npcOpen) {
+            return;
+        }
+        npcOpen = false;
+        npcTalker = -1;
+        if (net != nullptr) {
+            Net::NpcRequestMessage request;
+            request.action = Net::NpcRequestMessage::Close;
+            net->sendNpc(request);
+        }
+    }
+
+    void Application::handleNpcKeys() {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        const bool village = npcTalker >= 0;
+        bool gone = self == nullptr;
+        if (!gone && !village) {
+            const glm::vec3 spot = Tomulo::Npc::feet(terrain);
+            // A little past where she will talk: the same slack the server allows, so a step does not slam the panel shut.
+            gone = glm::length(glm::vec2(self->transform.position.x - spot.x, self->transform.position.z - spot.z)) > Tomulo::Npc::Reach + 1.5f
+                   || std::fabs(self->transform.position.y - spot.y) > 4.0f;
+        } else if (!gone) {
+            Tomulo::Terrain::TownSite plot;
+            glm::vec3 feet;
+            gone = !Tomulo::Town::residentWithin(terrain.getSeed(), npcTalker, self->transform.position.x, self->transform.position.y, self->transform.position.z, unixSeconds(),
+                                                 terrain, Tomulo::Npc::Reach + 1.5f, 4.0f, plot, feet);
+        }
+        if (gone) {
+            closeNpc();
+            return;
+        }
+        if (cameraController->keyPressed(GLFW_KEY_ESCAPE)) {
+            closeNpc();
+            return;
+        }
+        const int count = village ? Tomulo::Town::TradeSlots : static_cast<int>(Tomulo::Npc::TradeCount + Tomulo::Npc::QuestCount);
+        if (cameraController->keyPressed(GLFW_KEY_DOWN)) {
+            npcSelected = (npcSelected + 1) % count;
+        }
+        if (cameraController->keyPressed(GLFW_KEY_UP)) {
+            npcSelected = (npcSelected + count - 1) % count;
+        }
+        npcSelected = std::clamp(npcSelected, 0, count - 1);
+        // Enter is eaten here, so it does not also open the chat.
+        const bool enter = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
+        if (!enter || net == nullptr) {
+            return;
+        }
+        if (village) {
+            const Tomulo::Npc::Deal deal = Tomulo::Town::residentTrade(terrain.getSeed(), npcCellX, npcCellZ, npcTalker, npcSelected);
+            const std::string name = Tomulo::Town::resident(npcTalker).name;
+            if (carried().items(deal.pay) < deal.payCount) {
+                showMessage("You don't have what " + name + " asks for");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+                return;
+            }
+            Net::NpcRequestMessage request;
+            request.action = Net::NpcRequestMessage::Trade;
+            request.offer = Tomulo::Town::tradeSlotOffer(npcTalker, npcSelected);
+            net->sendNpc(request);
+            return;
+        }
+        const bool job = npcSelected >= static_cast<int>(Tomulo::Npc::TradeCount);
+        const size_t index = static_cast<size_t>(job ? npcSelected - static_cast<int>(Tomulo::Npc::TradeCount) : npcSelected);
+        const Tomulo::Npc::Deal& deal = job ? Tomulo::Npc::quest(index).deal : Tomulo::Npc::trade(index);
+        if (job && (npcQuests & (1u << static_cast<unsigned>(index))) != 0) {
+            showMessage("You have done that for her already");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+            return;
+        }
+        if (carried().items(deal.pay) < deal.payCount) {
+            showMessage("You don't have what Aino asks for");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+            return;
+        }
+        Net::NpcRequestMessage request;
+        request.action = job ? Net::NpcRequestMessage::Quest : Net::NpcRequestMessage::Trade;
+        request.offer = static_cast<uint8_t>(index);
+        net->sendNpc(request);
+    }
+
+    void Application::updateNpc(double frameSeconds) {
+        npcTime += static_cast<float>(std::clamp(frameSeconds, 0.0, 0.1));
+        const glm::vec3 feet = Tomulo::Npc::feet(terrain);
+        const bool near = npcInReach();
+        if (near && !npcWasNear && !npcOpen) {
+            showMessage("Aino the trader. Press E to talk.", 3.5);
+        }
+        npcWasNear = near;
+
+        // Drawn on every client from the same spot. Not solid: a box only the client had would disagree with the server,
+        // which keeps its colliders until a placed object changes.
+        const std::string look = Tomulo::Appearance::code(Tomulo::Npc::look());
+        if (npcPartIds[0] == 0 || scene->findById(npcPartIds[0]) == nullptr) {
+            for (int i = 0; i < 6; i++) {
+                Tomulo::GameObject& part = scene->addObject("npc:aino", nullptr, nullptr);
+                part.modelName = std::string(PlayerPartModels[i]) + "#" + look;
+                part.materialName = PlayerMaterial;
+                part.solid = false;
+                bindRenderResources(part);
+                npcPartIds[static_cast<size_t>(i)] = part.id;
+            }
+        }
+        if (npcNameGlyphs.empty()) {
+            const std::string name = "AINO";
+            for (char c : name) {
+                const size_t cell = HudFontChars.find(c);
+                Tomulo::GameObject& glyph = scene->addObject("npc:aino name", nullptr, nullptr);
+                glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                glyph.materialName = NameFontMaterial;
+                glyph.solid = false;
+                bindRenderResources(glyph);
+                npcNameGlyphs.push_back(glyph.id);
+            }
+        }
+
+        float yaw = Tomulo::Npc::FacingYaw;
+        if (const Tomulo::GameObject* self = ownPlayerObject()) {
+            const glm::vec3 to = self->transform.position - feet;
+            const float across = glm::length(glm::vec2(to.x, to.z));
+            if (across <= 12.0f && across > 0.4f) {
+                yaw = -glm::degrees(std::atan2(to.z, to.x));
+            }
+        }
+        const bool show = glm::distance(camera->getPosition(), feet) < 150.0f;
+        const float breath = std::sin(npcTime * 2.2f);
+        const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+        auto place = [&](int index, glm::vec3 local, float swing, glm::vec3 scale) {
+            Tomulo::GameObject* part = scene->findById(npcPartIds[static_cast<size_t>(index)]);
+            if (part == nullptr) {
+                return;
+            }
+            part->transform = Tomulo::Transform(feet + glm::vec3(turn * glm::vec4(local, 0.0f)), glm::vec3(0.0f, yaw, swing), scale);
+            part->visible = show;
+            part->snap();
+        };
+        const glm::vec3 one(1.0f);
+        place(0, glm::vec3(0.0f, 1.40f + 0.012f * breath, 0.0f), 0.0f, one);
+        place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f + 0.012f * breath, 1.0f));
+        place(2, glm::vec3(0.0f, 1.30f, -0.30f), 3.0f * std::sin(npcTime * 1.3f), one);
+        place(3, glm::vec3(0.0f, 1.30f, 0.30f), 3.0f * std::sin(npcTime * 1.3f + 1.7f), one);
+        place(4, glm::vec3(0.0f, 0.76f, -0.115f), 0.0f, one);
+        place(5, glm::vec3(0.0f, 0.76f, 0.115f), 0.0f, one);
+
+        const glm::vec3 front = camera->getFront();
+        const glm::vec3 right = camera->getRight();
+        const glm::vec3 up = glm::normalize(glm::cross(right, front));
+        const glm::mat3 facing(right, up, -front);
+        const glm::vec3 anchor = feet + glm::vec3(0.0f, 2.3f, 0.0f);
+        const float nameDistance = glm::distance(camera->getPosition(), anchor);
+        const float size = 0.2f;
+        const float width = size * 0.75f;
+        const float glyphs = static_cast<float>(npcNameGlyphs.size());
+        for (size_t g = 0; g < npcNameGlyphs.size(); g++) {
+            Tomulo::GameObject* glyph = scene->findById(npcNameGlyphs[g]);
+            if (glyph == nullptr) {
+                continue;
+            }
+            glyph->transform = Tomulo::Transform(anchor + right * ((static_cast<float>(g) + 0.5f - glyphs * 0.5f) * width), eulerYXZ(facing), glm::vec3(width, size, 1.0f));
+            glyph->visible = show && nameDistance < 120.0f;
+            glyph->snap();
+        }
+    }
+
+    void Application::updateTowns() {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (self == nullptr || scene == nullptr || camera == nullptr) {
+            return;
+        }
+        const glm::vec3 at = self->transform.position;
+        if (!townHinted) {
+            townHinted = true;
+            Tomulo::Terrain::TownSite hint;
+            if (Tomulo::Town::nearestSite(terrain.getSeed(), at.x, at.z, 2000.0f, hint)) {
+                const float dx = hint.x - at.x;
+                const float dz = hint.z - at.z;
+                const float distance = std::sqrt(dx * dx + dz * dz);
+                if (distance > 80.0f) {
+                    float deg = glm::degrees(std::atan2(dx, -dz));
+                    if (deg < 0.0f) {
+                        deg += 360.0f;
+                    }
+                    static const char* compass[8] = {"north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"};
+                    const int bucket = static_cast<int>(std::floor((deg + 22.5f) / 45.0f)) & 7;
+                    const int meters = std::max(100, static_cast<int>(std::lround(distance / 50.0f)) * 50);
+                    showMessage(std::string("A village lies to the ") + compass[bucket] + ", about " + std::to_string(meters) + " m off.", 6.0);
+                }
+            }
+        }
+
+        struct Need {
+            Tomulo::Terrain::TownSite site;
+            int index = 0;
+        };
+        std::vector<Need> needs;
+        float nearest = 1.0e9f;
+        const int cx = static_cast<int>(std::floor(at.x / Tomulo::Terrain::TownCellSize));
+        const int cz = static_cast<int>(std::floor(at.z / Tomulo::Terrain::TownCellSize));
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                Tomulo::Terrain::TownSite site;
+                if (!Tomulo::Terrain::townSite(cx + dx, cz + dz, terrain.getSeed(), site)) {
+                    continue;
+                }
+                const float ddx = site.x - at.x;
+                const float ddz = site.z - at.z;
+                const float distance = std::sqrt(ddx * ddx + ddz * ddz);
+                nearest = std::min(nearest, distance);
+                if (distance > 200.0f) {
+                    continue;
+                }
+                for (int i = 0; i < Tomulo::Town::ResidentCount; i++) {
+                    needs.push_back(Need{site, i});
+                }
+            }
+        }
+        const bool close = nearest <= 40.0f;
+        const bool around = nearest <= 60.0f;
+        if (close && !townWasNear) {
+            showMessage("Saimi's village. Press E to trade with someone.", 3.5);
+        }
+        if (!around) {
+            townWasNear = false;
+        } else if (close) {
+            townWasNear = true;
+        }
+
+        for (TownWalker& walker : townWalkers) {
+            walker.live = false;
+        }
+        for (const Need& need : needs) {
+            for (TownWalker& walker : townWalkers) {
+                if (walker.cellX == need.site.cellX && walker.cellZ == need.site.cellZ && walker.index == need.index) {
+                    walker.live = true;
+                    break;
+                }
+            }
+        }
+        for (const Need& need : needs) {
+            bool claimed = false;
+            for (const TownWalker& walker : townWalkers) {
+                if (walker.live && walker.cellX == need.site.cellX && walker.cellZ == need.site.cellZ && walker.index == need.index) {
+                    claimed = true;
+                    break;
+                }
+            }
+            if (claimed) {
+                continue;
+            }
+            TownWalker* spare = nullptr;
+            for (TownWalker& walker : townWalkers) {
+                if (!walker.live) {
+                    spare = &walker;
+                    break;
+                }
+            }
+            if (spare == nullptr) {
+                // Two villages in range, eight people each.
+                if (townWalkers.size() >= 16) {
+                    continue;
+                }
+                townWalkers.emplace_back();
+                spare = &townWalkers.back();
+            }
+            spare->live = true;
+            spare->cellX = need.site.cellX;
+            spare->cellZ = need.site.cellZ;
+            spare->index = need.index;
+        }
+
+        const glm::vec3 front = camera->getFront();
+        const glm::vec3 right = camera->getRight();
+        const glm::vec3 up = glm::normalize(glm::cross(right, front));
+        const glm::mat3 facing(right, up, -front);
+        for (TownWalker& walker : townWalkers) {
+            if (!walker.live) {
+                for (uint32_t id : walker.parts) {
+                    if (Tomulo::GameObject* part = id != 0 ? scene->findById(id) : nullptr) {
+                        part->visible = false;
+                    }
+                }
+                for (uint32_t id : walker.glyphs) {
+                    if (Tomulo::GameObject* glyph = id != 0 ? scene->findById(id) : nullptr) {
+                        glyph->visible = false;
+                    }
+                }
+                continue;
+            }
+            Tomulo::Terrain::TownSite site;
+            if (!Tomulo::Terrain::townSite(walker.cellX, walker.cellZ, terrain.getSeed(), site)) {
+                walker.live = false;
+                continue;
+            }
+            const Tomulo::Town::Resident& person = Tomulo::Town::resident(walker.index);
+            const std::string look = Tomulo::Appearance::code(person.look);
+            const std::string headModel = std::string(PlayerPartModels[0]) + "#" + look;
+            Tomulo::GameObject* head = walker.parts[0] != 0 ? scene->findById(walker.parts[0]) : nullptr;
+            if (head == nullptr) {
+                for (int part = 0; part < 6; part++) {
+                    Tomulo::GameObject& body = scene->addObject(std::string("town:") + person.name, nullptr, nullptr);
+                    body.modelName = std::string(PlayerPartModels[part]) + "#" + look;
+                    body.materialName = PlayerMaterial;
+                    body.solid = false;
+                    bindRenderResources(body);
+                    walker.parts[static_cast<size_t>(part)] = body.id;
+                }
+            } else if (head->modelName != headModel) {
+                for (int part = 0; part < 6; part++) {
+                    if (Tomulo::GameObject* body = scene->findById(walker.parts[static_cast<size_t>(part)])) {
+                        body->modelName = std::string(PlayerPartModels[part]) + "#" + look;
+                        body->model = resolveModel(body->modelName);
+                    }
+                }
+            }
+            std::string name = person.name;
+            for (char& letter : name) {
+                letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+            }
+            while (walker.glyphs.size() < name.size()) {
+                const size_t cell = HudFontChars.find(name[walker.glyphs.size()]);
+                Tomulo::GameObject& glyph = scene->addObject(std::string("town:") + person.name + " name", nullptr, nullptr);
+                glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                glyph.materialName = NameFontMaterial;
+                glyph.solid = false;
+                bindRenderResources(glyph);
+                walker.glyphs.push_back(glyph.id);
+            }
+
+            glm::vec3 feet;
+            float yaw = 0.0f;
+            bool walking = false;
+            Tomulo::Town::placeResident(site, walker.index, unixSeconds(), terrain, feet, yaw, walking);
+            // A float of the unix time does not change from one frame to the next, so the legs never swung.
+            float stride = 0.0f;
+            if (walking) {
+                const double strideAngle = std::fmod(unixSeconds() * 7.0 + static_cast<double>(walker.index) * 1.7, 6.283185307179586);
+                stride = static_cast<float>(std::sin(strideAngle < 0.0 ? strideAngle + 6.283185307179586 : strideAngle));
+            }
+            const float legL = 42.0f * stride;
+            const float legR = -legL;
+            const float armL = -34.0f * stride;
+            const float armR = 34.0f * stride;
+            const float bob = std::fabs(stride) * 0.03f;
+            const float lean = walking ? -7.0f : 0.0f;
+            const bool show = glm::distance(camera->getPosition(), feet) < 150.0f;
+            const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::vec3 hips(0.0f, 0.76f + bob, 0.0f);
+            const float leanRadians = glm::radians(lean);
+            const float cosLean = std::cos(leanRadians);
+            const float sinLean = std::sin(leanRadians);
+            auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper) {
+                Tomulo::GameObject* part = scene->findById(walker.parts[static_cast<size_t>(index)]);
+                if (part == nullptr) {
+                    return;
+                }
+                if (upper) {
+                    const glm::vec3 relative = pivot - glm::vec3(0.0f, 0.76f, 0.0f);
+                    pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
+                    swing += lean;
+                }
+                part->transform = Tomulo::Transform(feet + glm::vec3(turn * glm::vec4(pivot, 0.0f)), glm::vec3(0.0f, yaw, swing), scale);
+                part->visible = show;
+                part->snap();
+            };
+            const glm::vec3 one(1.0f);
+            place(0, glm::vec3(0.0f, 1.40f, 0.0f), 0.0f, one, true);
+            place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, one, true);
+            place(2, glm::vec3(0.0f, 1.30f, -0.30f), armL, one, true);
+            place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
+            place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL, one, false);
+            place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR, one, false);
+
+            const glm::vec3 anchor = feet + glm::vec3(0.0f, 2.3f, 0.0f);
+            const float nameDistance = glm::distance(camera->getPosition(), anchor);
+            const float size = 0.2f;
+            const float width = size * 0.75f;
+            const float count = static_cast<float>(name.size());
+            for (size_t g = 0; g < walker.glyphs.size(); g++) {
+                Tomulo::GameObject* glyph = scene->findById(walker.glyphs[g]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                const bool used = g < name.size();
+                glyph->visible = show && used && nameDistance < 120.0f;
+                if (!glyph->visible) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(name[g]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(anchor + right * ((static_cast<float>(g) + 0.5f - count * 0.5f) * width), eulerYXZ(facing), glm::vec3(width, size, 1.0f));
+                glyph->snap();
+            }
+        }
+    }
+
+    void Application::updateNpcPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+        constexpr size_t Columns = 72;
+        constexpr size_t Rows = 16;
+        if (npcPanelId == 0) {
+            Tomulo::GameObject& panel = scene->addObject("hud:npc panel", nullptr, nullptr);
+            panel.modelName = HudQuadModel;
+            panel.materialName = "textures/ui_panel.png";
+            panel.solid = false;
+            panel.visible = false;
+            bindRenderResources(panel);
+            npcPanelId = panel.id;
+            for (size_t i = 0; i < Columns * Rows; i++) {
+                Tomulo::GameObject& glyph = scene->addObject("hud:npc glyph", nullptr, nullptr);
+                glyph.modelName = "primitive:glyph_0";
+                glyph.materialName = FontMaterial;
+                glyph.solid = false;
+                glyph.visible = false;
+                bindRenderResources(glyph);
+                npcGlyphIds.push_back(glyph.id);
+            }
+        }
+        auto shout = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            return text;
+        };
+        std::vector<std::string> lines;
+        if (npcOpen && !menuOpen) {
+            const Tomulo::Terrain::Inventory bag = carried();
+            auto offer = [&](int row, const Tomulo::Npc::Deal& deal, const std::string& lead) {
+                std::string text = (npcSelected == row ? "> " : "  ") + lead;
+                if (bag.items(deal.pay) < deal.payCount) {
+                    text += "  (HAVE " + std::to_string(bag.items(deal.pay)) + ")";
+                }
+                lines.push_back(text);
+            };
+            if (npcTalker >= 0) {
+                const Tomulo::Town::Resident& person = Tomulo::Town::resident(npcTalker);
+                lines.push_back(shout(person.name));
+                lines.push_back(shout(person.line));
+                lines.push_back("THE GOODS CHANGE WITH THE VILLAGE.");
+                lines.push_back("");
+                lines.push_back("TRADES");
+                for (int slot = 0; slot < Tomulo::Town::TradeSlots; slot++) {
+                    const Tomulo::Npc::Deal deal = Tomulo::Town::residentTrade(terrain.getSeed(), npcCellX, npcCellZ, npcTalker, slot);
+                    offer(slot, deal, shout(Tomulo::Npc::describe(deal)));
+                }
+            } else {
+                lines.push_back("AINO, THE TRADER");
+                lines.push_back("SHE TAKES GOODS, OR A JOB DONE.");
+                lines.push_back("");
+                lines.push_back("TRADES");
+                for (size_t i = 0; i < Tomulo::Npc::TradeCount; i++) {
+                    const Tomulo::Npc::Deal& deal = Tomulo::Npc::trade(i);
+                    offer(static_cast<int>(i), deal, shout(Tomulo::Npc::describe(deal)));
+                }
+                lines.push_back("");
+                lines.push_back("JOBS");
+                for (size_t i = 0; i < Tomulo::Npc::QuestCount; i++) {
+                    const Tomulo::Npc::Quest& quest = Tomulo::Npc::quest(i);
+                    const int row = static_cast<int>(Tomulo::Npc::TradeCount + i);
+                    if ((npcQuests & (1u << static_cast<unsigned>(i))) != 0) {
+                        lines.push_back((npcSelected == row ? "> " : "  ") + std::string(quest.title) + " - DONE");
+                    } else {
+                        offer(row, quest.deal, std::string(quest.title) + ": " + shout(Tomulo::Npc::describe(quest.deal)));
+                    }
+                }
+            }
+            lines.push_back("");
+            lines.push_back("UP DOWN: CHOOSE    ENTER: TRADE    E OR ESC: CLOSE");
+        }
+        const float glyphHeight = glyphWidth * (32.0f / 24.0f);
+        const float lineHeight = glyphHeight * 1.3f;
+        const glm::mat3 facing(right, up, -front);
+        if (Tomulo::GameObject* panel = scene->findById(npcPanelId)) {
+            panel->visible = !lines.empty();
+            if (panel->visible) {
+                panel->transform = Tomulo::Transform(center + front * 0.0005f, eulerYXZ(facing),
+                                                     glm::vec3(glyphWidth * (Columns + 4), lineHeight * (Rows + 2.0f), 1.0f));
+                panel->snap();
+            }
+        }
+        const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
+        for (size_t row = 0; row < Rows; row++) {
+            const std::string text = row < lines.size() ? lines[row].substr(0, Columns) : std::string();
+            for (size_t column = 0; column < Columns; column++) {
+                Tomulo::GameObject* glyph = scene->findById(npcGlyphIds[row * Columns + column]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = column < text.size() && text[column] != ' ';
+                if (!glyph->visible) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(text[column]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(topLeft + right * ((static_cast<float>(column) + 0.5f) * glyphWidth) - up * (static_cast<float>(row) * lineHeight)
+                                                     - front * 0.0005f, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
+            }
+        }
+    }
+
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
         constexpr size_t Columns = 56;
         constexpr size_t Rows = 24;
@@ -9296,7 +9953,7 @@ namespace Tomulo {
             }
         }
         std::vector<std::string> lines;
-        if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !menuOpen) {
+        if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !npcOpen && !menuOpen) {
             // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
             static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
                                                            Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Farming, Tomulo::Skills::Crafting,

@@ -354,9 +354,12 @@ namespace Tomulo {
             PieceBoat = 18,
             // Pieces from here on are item kinds from LaterPieceBase (256) on.
             // A notice board: posts and a board where players post requests (Game/notices.hpp).
-            PieceNoticeBoard = 19
+            PieceNoticeBoard = 19,
+            // A roof board: a solid wedge, the eave at local -Z and the thick end at local +Z. Courses of it
+            // climb to a ridge. The ends of the boards are the gable, so that side is not one sheet.
+            PieceRoof = 20
         };
-        constexpr int WoodPieceCount = 20;
+        constexpr int WoodPieceCount = 21;
         constexpr int FirstLaterPiece = 19;
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
@@ -403,9 +406,9 @@ namespace Tomulo {
         inline int woodOfPiece(ItemKind kind) { return pieceSlot(kind) % WoodKinds; }
         // The numbers saves hold: they must never move.
         static_assert(TableItem == 34 && WoodPieceBase == 35, "item kinds moved: saved bags and chests would change");
-        // The notice board was a later piece when there were EarlyWoodKinds woods: it is still the only one, so its item kinds
-        // stay where they were with WoodKinds woods to a piece.
-        static_assert(WoodPieceCount - FirstLaterPiece == 1 && woodPieceItem(FirstLaterPiece, EarlyWoodKinds - 1) == 261, "item kinds moved");
+        // The notice board is the first later piece. Its item kinds stay where they were (the last early wood is still
+        // 261). The roof board is the next one, kinds 266 to 275.
+        static_assert(WoodPieceCount - FirstLaterPiece == 2 && woodPieceItem(FirstLaterPiece, EarlyWoodKinds - 1) == 261, "item kinds moved");
 
         // Tools added later: the chisel and the bucket became real (tradeable, craftable) items instead of always
         // sitting on the hotbar, and the pickaxe and axe gained tiers above the one they always had. That one keeps
@@ -590,6 +593,28 @@ namespace Tomulo {
         // player comes near (the ground may not take it: water, lava, a parcel).
         constexpr float LootChestCellSize = 48.0f;
         bool lootChestSite(int cellX, int cellZ, uint32_t seed, float& x, float& z, float& yaw);
+        // Villages stand on plots the seed picks, well away from the spawn pads. Each TownCellSize square of the
+        // world may hold one (townSite is false when this cell has none: too close to the pads, wet, a cliff, a peak,
+        // a dungeon under it, or a cave mouth on the plot). The ground is not flattened: each building takes its own
+        // level when it is placed. TownHalfX by TownHalfZ is the rectangle trees stay off, and TownBlend is the skirt
+        // of that rectangle. An older client builds the ground itself from the seed, so it must not join.
+        constexpr float TownCellSize = 720.0f;
+        constexpr float TownHalfX = 26.0f;
+        constexpr float TownHalfZ = 20.0f;
+        constexpr float TownBlend = 12.0f;
+        struct TownSite {
+            float x = 0.0f;
+            float z = 0.0f;
+            // 0, 90, 180 or 270. The street runs along local +X; local +Z is to the side.
+            float yaw = 0.0f;
+            // Meters. The natural ground at the middle of the plot, before anyone digs it.
+            float ground = 0.0f;
+            int cellX = 0;
+            int cellZ = 0;
+        };
+        bool townSite(int cellX, int cellZ, uint32_t seed, TownSite& site);
+        // True when (x, z) in meters lies on a village plot, blend included, so a natural tree does not stand in a house.
+        bool townPlot(float x, float z, uint32_t seed);
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed);
         // 0..1024: how far inside a forest hotspot of the generator the place is (trees grow thick there).
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed);

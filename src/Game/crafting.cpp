@@ -180,6 +180,8 @@ namespace Tomulo {
                 {"beams", "Beam", {"W", "W"}, {{'W', AnyWood}}, {0, 4}, Tomulo::Terrain::PieceBeam},
                 {"walls", "Wall", {"WWW", "WWW", "WWW"}, {{'W', AnyWood}}, {0, 3}, Tomulo::Terrain::PieceWall},
                 {"stairs", "Stairs", {"  W", " WW", "WWW"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceStairs},
+                // A roof board. The slope is in the piece, so it does not need to be tilted. Five of one wood make two.
+                {"roof", "Roof", {"WWW", " WW"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceRoof},
                 {"fence", "Fence", {"W W", "W W"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceFence},
                 {"door", "Door", {"WW", "WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceDoor},
                 {"shelf", "Shelf", {"WWW", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceShelf},

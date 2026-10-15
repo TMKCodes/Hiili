@@ -139,6 +139,32 @@ namespace Tomulo {
                 int16_t iceMm = 0;
             };
 
+            // Village plots (townSite). While this is above zero, makeColumn leaves the ground natural: the plot measures
+            // that ground, and a dungeon does too, so a flat must not move a dungeon's rooms. windows.h is included above,
+            // so this file does not use the names far or near.
+            thread_local int townDepth = 0;
+            struct TownDepthGuard {
+                TownDepthGuard() { ++townDepth; }
+                ~TownDepthGuard() { --townDepth; }
+            };
+            constexpr int32_t TownCellMm = static_cast<int32_t>(TownCellSize * 1000.0f);
+            constexpr int32_t TownHalfXMm = static_cast<int32_t>(TownHalfX * 1000.0f);
+            constexpr int32_t TownHalfZMm = static_cast<int32_t>(TownHalfZ * 1000.0f);
+            constexpr int32_t TownBlendMm = static_cast<int32_t>(TownBlend * 1000.0f);
+            struct TownPad {
+                bool ok = false;
+                int32_t xMm = 0;
+                int32_t zMm = 0;
+                int32_t groundMm = 0;
+                int yaw = 0;
+            };
+            thread_local uint32_t townCacheSeed = 0xFFFFFFFFu;
+            thread_local std::unordered_map<uint64_t, TownPad> townCache;
+            TownPad townPadOf(int32_t cellX, int32_t cellZ, uint32_t fullSeed);
+            // Distance in millimeters outside the flat rectangle. 0 when the point is on it.
+            int32_t townOutside(const TownPad& pad, int32_t xMm, int32_t zMm);
+            void applyTownPad(int32_t xMm, int32_t zMm, uint32_t fullSeed, Column& column);
+
             uint32_t mixBits(uint32_t h) {
                 h ^= h >> 16;
                 h *= 0x7feb352dU;
@@ -410,6 +436,7 @@ namespace Tomulo {
                     column.sandTop = static_cast<int32_t>(surface - 900);
                     column.sandBottom = static_cast<int32_t>(surface - 900 - 400 - (sand - 560) * 2);
                 }
+                applyTownPad(xMm, zMm, fullSeed, column);
                 return column;
             }
 
@@ -539,6 +566,8 @@ namespace Tomulo {
         };
         namespace {
             std::unique_ptr<Dungeon> buildDungeon(int32_t cellX, int32_t cellZ, uint32_t seed) {
+                // The columns measured here stay the natural ground. A village plot must not shift the rooms.
+                TownDepthGuard naturalGround;
                 auto rnd = [&](int32_t a, int32_t b) { return hash(cellX * 97 + a, cellZ * 89 + b, seed ^ 0xD0D0D0D0u); };
                 if (rnd(0, 0) % 100 >= 35) {
                     return nullptr;
@@ -736,6 +765,238 @@ namespace Tomulo {
                 }
                 return air ? 1 : 0;
             }
+
+            int32_t townOutside(const TownPad& pad, int32_t xMm, int32_t zMm) {
+                const int32_t dx = xMm - pad.xMm;
+                const int32_t dz = zMm - pad.zMm;
+                int32_t lx = dx;
+                int32_t lz = dz;
+                switch (pad.yaw & 3) {
+                    case 0: lx = dx; lz = dz; break;
+                    case 1: lx = -dz; lz = dx; break;
+                    case 2: lx = -dx; lz = -dz; break;
+                    default: lx = dz; lz = -dx; break;
+                }
+                const int64_t ax = static_cast<int64_t>(lx);
+                const int64_t az = static_cast<int64_t>(lz);
+                const int64_t ox = std::max<int64_t>(0, (ax < 0 ? -ax : ax) - TownHalfXMm);
+                const int64_t oz = std::max<int64_t>(0, (az < 0 ? -az : az) - TownHalfZMm);
+                return static_cast<int32_t>(isqrt(ox * ox + oz * oz));
+            }
+
+            // A natural cave mouth, the same test as Field::CaveColumn where a tunnel breaks the surface: within
+            // CaveRoofMm of the ground, the mouth noise at least 880, and not a beach or ice. A cavern sits too deep
+            // to open here.
+            bool columnOpensCave(int32_t xMm, int32_t zMm, uint32_t fullSeed) {
+                const Column column = makeColumn(xMm, zMm, fullSeed);
+                if (column.beach || column.iceMm > 0) {
+                    return false;
+                }
+                if (valueNoise(xMm, zMm, 36000, fullSeed + 0xCA7E) < 880) {
+                    return false;
+                }
+                NoiseColumn tunnelA(xMm, zMm, 22000, 14000, fullSeed + 0xC001);
+                NoiseColumn tunnelB(xMm, zMm, 22000, 14000, fullSeed + 0xC002);
+                const int32_t width = 56 + valueNoise(xMm, zMm, 15000, fullSeed + 0xC003) / 14;
+                const int yNear = floorDiv(column.surface - OriginYMm, VoxelMm);
+                for (int y = yNear + 1; y >= yNear - 6; y--) {
+                    if (y < 4) {
+                        continue;
+                    }
+                    const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
+                    const int32_t depth = column.surface - yMm;
+                    if (depth < 0 || depth >= CaveRoofMm) {
+                        continue;
+                    }
+                    const int32_t along = tunnelA.at(yMm) - 500;
+                    if (along * along >= width * width) {
+                        continue;
+                    }
+                    const int32_t side = tunnelB.at(yMm) - 500;
+                    if (along * along + side * side < width * width) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // True when a cave mouth opens on the flat or in the first 4 m of the blend. Mouth noise varies slowly, so a
+            // coarse pass skips the column test where the noise cannot reach 880.
+            bool plotOpensCave(int32_t xMm, int32_t zMm, int yaw, uint32_t fullSeed) {
+                const int32_t reachX = TownHalfXMm + 4000;
+                const int32_t reachZ = TownHalfZMm + 4000;
+                auto toWorld = [&](int32_t lx, int32_t lz, int32_t& wx, int32_t& wz) {
+                    switch (yaw & 3) {
+                        case 0: wx = xMm + lx; wz = zMm + lz; break;
+                        case 1: wx = xMm + lz; wz = zMm - lx; break;
+                        case 2: wx = xMm - lx; wz = zMm - lz; break;
+                        default: wx = xMm - lz; wz = zMm + lx; break;
+                    }
+                };
+                bool maybe = false;
+                for (int32_t lz = -reachZ; lz <= reachZ && !maybe; lz += 4000) {
+                    for (int32_t lx = -reachX; lx <= reachX; lx += 4000) {
+                        int32_t wx = 0;
+                        int32_t wz = 0;
+                        toWorld(lx, lz, wx, wz);
+                        if (valueNoise(wx, wz, 36000, fullSeed + 0xCA7E) >= 700) {
+                            maybe = true;
+                            break;
+                        }
+                    }
+                }
+                if (!maybe) {
+                    return false;
+                }
+                const int32_t spanX = (yaw & 1) ? reachZ : reachX;
+                const int32_t spanZ = (yaw & 1) ? reachX : reachZ;
+                const int vx0 = floorDiv((xMm - spanX) - OriginXMm, VoxelMm);
+                const int vx1 = floorDiv((xMm + spanX) - OriginXMm, VoxelMm);
+                const int vz0 = floorDiv((zMm - spanZ) - OriginZMm, VoxelMm);
+                const int vz1 = floorDiv((zMm + spanZ) - OriginZMm, VoxelMm);
+                for (int vz = vz0; vz <= vz1; vz++) {
+                    for (int vx = vx0; vx <= vx1; vx++) {
+                        const int32_t wx = OriginXMm + VoxelMm * vx + VoxelMm / 2;
+                        const int32_t wz = OriginZMm + VoxelMm * vz + VoxelMm / 2;
+                        const int32_t dx = wx - xMm;
+                        const int32_t dz = wz - zMm;
+                        int32_t localX = dx;
+                        int32_t localZ = dz;
+                        switch (yaw & 3) {
+                            case 0: break;
+                            case 1: localX = -dz; localZ = dx; break;
+                            case 2: localX = -dx; localZ = -dz; break;
+                            default: localX = dz; localZ = -dx; break;
+                        }
+                        if (localX < -reachX || localX > reachX || localZ < -reachZ || localZ > reachZ) {
+                            continue;
+                        }
+                        if (valueNoise(wx, wz, 36000, fullSeed + 0xCA7E) < 880) {
+                            continue;
+                        }
+                        if (columnOpensCave(wx, wz, fullSeed)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            TownPad townPadOf(int32_t cellX, int32_t cellZ, uint32_t fullSeed) {
+                if (townCacheSeed != fullSeed) {
+                    townCache.clear();
+                    townCacheSeed = fullSeed;
+                }
+                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ);
+                const auto found = townCache.find(key);
+                if (found != townCache.end()) {
+                    return found->second;
+                }
+                TownPad pad;
+                const uint32_t h = hash(cellX, cellZ, (fullSeed & ~HotspotSeedBit) + 0x70E017u);
+                // About one cell in six is a spot a village may stand on. Most of those still fail the ground tests.
+                if (h % 6u != 0u) {
+                    townCache.emplace(key, pad);
+                    return pad;
+                }
+                // Kept inside the cell, with room for the flat and the blend, and snapped to the building grid (0.25 m).
+                constexpr int32_t margin = 48000;
+                constexpr int span = 560;
+                auto snap250 = [](int32_t value) {
+                    if (value >= 0) {
+                        return (value + 125) / 250 * 250;
+                    }
+                    return -((-value + 125) / 250 * 250);
+                };
+                const int32_t xMm = snap250(cellX * TownCellMm + margin + static_cast<int32_t>(h % static_cast<uint32_t>(span)) * 1000);
+                const int32_t zMm = snap250(cellZ * TownCellMm + margin + static_cast<int32_t>((h >> 10) % static_cast<uint32_t>(span)) * 1000);
+                const int yaw = static_cast<int>((h >> 20) & 3u);
+                const int64_t clear = 280000;
+                if (std::abs(xMm) > 7600000 || std::abs(zMm) > 7600000
+                    || static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm < clear * clear) {
+                    townCache.emplace(key, pad);
+                    return pad;
+                }
+                // The natural ground, not the flat: this guard makes the samples and the dungeons below skip applyTownPad.
+                TownDepthGuard measuring;
+                const int32_t hx = TownHalfXMm + TownBlendMm;
+                const int32_t hz = TownHalfZMm + TownBlendMm;
+                const int32_t local[9][2] = {
+                    {0, 0}, {hx, 0}, {-hx, 0}, {0, hz}, {0, -hz}, {hx, hz}, {hx, -hz}, {-hx, hz}, {-hx, -hz}
+                };
+                int32_t lo = 0;
+                int32_t hi = 0;
+                int32_t center = 0;
+                bool fits = true;
+                for (int i = 0; i < 9; i++) {
+                    int32_t wx = local[i][0];
+                    int32_t wz = local[i][1];
+                    switch (yaw) {
+                        case 0: break;
+                        case 1: wx = local[i][1]; wz = -local[i][0]; break;
+                        case 2: wx = -local[i][0]; wz = -local[i][1]; break;
+                        default: wx = -local[i][1]; wz = local[i][0]; break;
+                    }
+                    const Column sample = makeColumn(xMm + wx, zMm + wz, fullSeed);
+                    if (i == 0) {
+                        lo = hi = center = sample.surface;
+                    } else {
+                        lo = std::min(lo, sample.surface);
+                        hi = std::max(hi, sample.surface);
+                    }
+                    // Dry, and not a frozen lake or a glacier. Snow on firm ground is fine.
+                    if (sample.surface <= WaterLevelMm + 2000 || sample.iceMm > 0) {
+                        fits = false;
+                    }
+                }
+                // Each house takes its own level, so the plot may slope. A cliff, or a peak, cannot.
+                if (center >= 42000 || hi - lo > 16000) {
+                    fits = false;
+                }
+                if (fits) {
+                    const int32_t reachX = ((yaw & 1) ? TownHalfZMm : TownHalfXMm) + TownBlendMm + 6000;
+                    const int32_t reachZ = ((yaw & 1) ? TownHalfXMm : TownHalfZMm) + TownBlendMm + 6000;
+                    const int32_t x0 = floorDiv(xMm - 400000, DungeonCellMm);
+                    const int32_t x1 = floorDiv(xMm + 400000, DungeonCellMm);
+                    const int32_t z0 = floorDiv(zMm - 400000, DungeonCellMm);
+                    const int32_t z1 = floorDiv(zMm + 400000, DungeonCellMm);
+                    for (int32_t cz = z0; cz <= z1 && fits; cz++) {
+                        for (int32_t cx = x0; cx <= x1 && fits; cx++) {
+                            const std::unique_ptr<Dungeon> dungeon = buildDungeon(cx, cz, fullSeed);
+                            if (!dungeon) {
+                                continue;
+                            }
+                            for (const Shape& shape : dungeon->shapes) {
+                                if (shape.x1 <= xMm - reachX || shape.x0 >= xMm + reachX || shape.z1 <= zMm - reachZ || shape.z0 >= zMm + reachZ) {
+                                    continue;
+                                }
+                                fits = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (fits && plotOpensCave(xMm, zMm, yaw, fullSeed)) {
+                    fits = false;
+                }
+                if (fits) {
+                    pad.ok = true;
+                    pad.xMm = xMm;
+                    pad.zMm = zMm;
+                    pad.groundMm = center;
+                    pad.yaw = yaw;
+                }
+                townCache.emplace(key, pad);
+                return pad;
+            }
+
+            void applyTownPad(int32_t xMm, int32_t zMm, uint32_t fullSeed, Column& column) {
+                // The plot stays the land the seed made. A building cuts a footing under itself when it is placed.
+                (void)xMm;
+                (void)zMm;
+                (void)fullSeed;
+                (void)column;
+            }
         }
 
         struct Field::Chunk {
@@ -767,6 +1028,25 @@ namespace Tomulo {
             z = (static_cast<float>(cellZ) + 0.1f + 0.8f * static_cast<float>((h >> 16) & 0xFFu) / 255.0f) * LootChestCellSize;
             yaw = static_cast<float>((h >> 24) & 0xFFu) * 360.0f / 256.0f;
             return true;
+        }
+        bool townSite(int cellX, int cellZ, uint32_t seed, TownSite& site) {
+            const TownPad pad = townPadOf(cellX, cellZ, seed);
+            if (!pad.ok) {
+                return false;
+            }
+            site.x = static_cast<float>(pad.xMm) / 1000.0f;
+            site.z = static_cast<float>(pad.zMm) / 1000.0f;
+            site.yaw = static_cast<float>(pad.yaw * 90);
+            site.ground = static_cast<float>(pad.groundMm) / 1000.0f;
+            site.cellX = cellX;
+            site.cellZ = cellZ;
+            return true;
+        }
+        bool townPlot(float x, float z, uint32_t seed) {
+            const int32_t xMm = static_cast<int32_t>(std::lround(static_cast<double>(x) * 1000.0));
+            const int32_t zMm = static_cast<int32_t>(std::lround(static_cast<double>(z) * 1000.0));
+            const TownPad pad = townPadOf(floorDiv(xMm, TownCellMm), floorDiv(zMm, TownCellMm), seed);
+            return pad.ok && townOutside(pad, xMm, zMm) < TownBlendMm;
         }
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
             return valueNoise(xMm, zMm, cellMm, seed);
@@ -873,7 +1153,7 @@ namespace Tomulo {
         const char* woodPieceName(int piece) {
             static const char* names[WoodPieceCount] = {
                 "plank", "beam", "wall", "stairs", "fence", "door", "shelf", "stool", "crate", "pillar", "chest",
-                "table", "bench", "bed", "window", "barrel", "lantern", "plinth", "boat", "noticeboard"
+                "table", "bench", "bed", "window", "barrel", "lantern", "plinth", "boat", "noticeboard", "roof"
             };
             return piece >= 0 && piece < WoodPieceCount ? names[piece] : "piece";
         }
@@ -4320,8 +4600,10 @@ namespace Tomulo {
                         }
                         color *= 1.0f - 0.07f * static_cast<float>(occluders);
                         // shader.frag maps the ground from where the point is in the world. This uv only marks it as ground
-                        // (v), and u marks lava (-1; 0 is any other ground) so the shader makes it glow.
-                        glm::vec2 uv(material == Lava ? -1.0f : 0.0f, position.z * 0.3f + 4096.0f);
+                        // (v above 2048), and u marks lava (-1; 0 is any other ground) so the shader makes it glow.
+                        // v stays a constant. It used to follow position.z, and north of about z = -6827 that fell back
+                        // through 2048: the snow there sampled one column of the texture and drew it in long streaks.
+                        glm::vec2 uv(material == Lava ? -1.0f : 0.0f, 4096.0f);
                         cellVertex[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x] = static_cast<int32_t>(vertices.size());
                         grassy.push_back(static_cast<uint8_t>(canGrass ? 1 : 0));
                         vertices.push_back({position, color, uv, glm::vec3(0.0f, 1.0f, 0.0f)});

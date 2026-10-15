@@ -142,6 +142,10 @@ namespace Tomulo {
     //   FarmPlant      client -> server  reliable    kind u16 (a seed's item kind), x mm i32, z mm i32: plant one seed from the bag on the soil
     //                                                there (Game/farming.hpp; within reach, not in someone else's parcel, the Farming level
     //                                                it takes); answered with Inventory and Experience and a Farm to everyone, or Rejected
+    //   NpcRequest     client -> server  reliable    action u8 (NpcRequestMessage::Open ...), offer u8. Offer under 16 talks to Aino, the
+    //                                                trader by the spawn (Game/npc.hpp): which trade or which job. From 16 it is someone in a
+    //                                                village (Game/town.hpp): Open is 16 + resident, Trade is 16 + resident * 3 + slot
+    //   Npc            server -> client  reliable    event u8 (NpcMessage::Opened ...), offer u8, quests u8 (bit i set: Aino's job i is done)
     //   Farm           server -> client  reliable    count u16, count x (what u8, seed u8, x mm i32, z mm i32, ground mm i32, water liters u16,
     //                                                seconds u32): planted seeds (what Seed: seconds until it grows, 0 while it waits for
     //                                                water), what they grew into (Tree, its age in seconds; Herb) and seeds gone without
@@ -161,12 +165,13 @@ namespace Tomulo {
     // reconcile its predicted position. Placed objects (ObjectAdd/Remove) are reliable and sent to
     // newcomers right after Welcome, so every client sees the same world.
     //
-    // Terrain: every client generates the same terrain from the seed in Welcome, then gets the
-    // voxels that differ from it as TerrainEdit (kind Sync). Digging, placing and slumping send the
+    // Terrain: every client generates the same terrain from the seed in Welcome (the hills, and the flat
+    // plots villages stand on), then gets the voxels that differ from it as TerrainEdit (kind Sync).
+    // Digging, placing and slumping send the
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 107;
+        constexpr uint16_t ProtocolVersion = 111;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -277,7 +282,9 @@ namespace Tomulo {
             HerbPick = 68,
             HerbPlants = 69,
             FarmPlant = 70,
-            Farm = 71
+            Farm = 71,
+            NpcRequest = 72,
+            Npc = 73
         };
 
         // Sent as ENet disconnect data.
@@ -980,6 +987,31 @@ namespace Tomulo {
             };
             std::vector<Entry> entries;
         };
+        // Aino, the trader by the spawn (Game/npc.hpp), and the people of a village (Game/town.hpp). Offer under
+        // Town::TradeOfferBase is hers. From there, Open is that base plus the resident, and Trade is the base plus
+        // resident * Town::TradeSlots plus the slot.
+        struct NpcRequestMessage {
+            static constexpr uint8_t Open = 0;
+            static constexpr uint8_t Close = 1;
+            static constexpr uint8_t Trade = 2;
+            static constexpr uint8_t Quest = 3;
+            uint8_t action = Open;
+            // Which trade (Trade) or which job (Quest).
+            uint8_t offer = 0;
+        };
+        struct NpcMessage {
+            static constexpr uint8_t Opened = 0;
+            static constexpr uint8_t Traded = 1;
+            static constexpr uint8_t QuestDone = 2;
+            static constexpr uint8_t NeedItems = 3;
+            static constexpr uint8_t BagFull = 4;
+            static constexpr uint8_t Already = 5;
+            static constexpr uint8_t TooFar = 6;
+            uint8_t event = Opened;
+            uint8_t offer = 0;
+            // Bit i set: that job is done for this player.
+            uint8_t quests = 0;
+        };
         struct ExperienceMessage {
             uint8_t skill = 0;
             uint32_t xp = 0;
@@ -1115,6 +1147,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const HerbPlantsMessage& message);
         std::vector<uint8_t> encode(const FarmPlantMessage& message);
         std::vector<uint8_t> encode(const FarmMessage& message);
+        std::vector<uint8_t> encode(const NpcRequestMessage& message);
+        std::vector<uint8_t> encode(const NpcMessage& message);
         std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const NoticeRequestMessage& message);
         std::vector<uint8_t> encode(const NoticesMessage& message);
@@ -1179,6 +1213,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, HerbPlantsMessage& message);
         bool decode(const uint8_t* data, size_t size, FarmPlantMessage& message);
         bool decode(const uint8_t* data, size_t size, FarmMessage& message);
+        bool decode(const uint8_t* data, size_t size, NpcRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, NpcMessage& message);
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);

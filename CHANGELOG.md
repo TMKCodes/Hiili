@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.33.0 (14.10.2026)
+
+Network protocol 111: clients and servers of 0.32.0 do not talk to this one (a village plot is no longer flattened, and that plot is larger, and every client builds that ground from the seed, and a roof board is a new crafted piece). Worlds saved by 0.32.0 load as they are. Aino's trades and jobs are unchanged.
+
+### Villages
+- Houses are wider, with another room and a door into it. The stairs still climb.
+- The roof is crafted roof boards from the eaves up to the ridge. The gable is the ends of those boards, closed, rather than one sheet. Five of one wood make two boards. A hamlet already saved is rebuilt the next time someone comes near.
+- The ground between the houses stays as the land was. Each building is set onto the slope under it. The snow, or the soil, meets the bottom of the walls and runs a little past them, so a house does not hang in the air or sit in a hole. A second floor that was generated under the house is taken away. Regenerating that ground puts the pad back. A hamlet already saved is rebuilt the next time someone comes near. What a chest holds, and the notices on a board, are put back.
+
+## 0.32.0 (14.10.2026)
+
+Network protocol 109: clients and servers of 0.31.0 do not talk to this one (a village plot is no longer flattened where a cave opens, and every client builds that ground from the seed). Worlds saved by 0.31.0 load as they are. Aino's trades and jobs are unchanged.
+
+### Villages
+- Each village is its own. The seed picks the plan, the woods, the sizes and which buildings are two or three storeys. Houses stand around a green, some turned toward it, with a well or a shrine, a gate, a fenced garden and a woodpile. A hamlet already saved is rebuilt the next time someone comes near. What a chest holds, and the notices on a board, are put back in the new village.
+- A plot with a cave mouth on it is left alone. The ground there is not flattened.
+- A house of two or three storeys has stairs inside, and the ceiling over them is open so they can be climbed. The people walk the open ground around the buildings, not only the middle of the green.
+- Houses are larger, and a wide one is divided into rooms with a door between them.
+
+## 0.31.0 (14.10.2026)
+
+Network protocol 108: clients and servers of 0.30.0 do not talk to this one (the ground now has flat plots where villages stand, and every client builds that ground from the seed). Worlds saved by 0.30.0 load as they are. Aino's trades and jobs are unchanged.
+
+### A village
+- The seed picks spots for a village, well away from the spawn pads: dry ground, not a cliff or a peak, and not on top of a dungeon. The plot is flattened into the hills. On each spot that fits, the same hamlet: two pine cottages and a hall along a short street, a campfire, a notice board and benches. The server puts the buildings down when a player comes within about 180 m, and they save with the world.
+- Four people walk the street: Saimi, Onni, Helmi and Taavi. Press E next to one to hear what they say. A door, a chest, a bench, a bed, a horse or a boat you are aiming at still takes E, and so does a chest or a crafting table standing next to you. They do not trade. Coming within about 40 m says whose village it is. Once a session, if the nearest village is within about 2 km, the game points toward it.
+- The hall has a crafting table anyone can use. Trees do not grow on the plot. One you plant still can.
+- An admin's `/town` teleports to the village nearest the spawn. The buildings appear once you are in range, the same as walking there.
+- The village is larger on the same plot. The cottages and the hall have plank roofs. Two more cottages, a workshop and a market stall stand with them, and fences, crates, barrels and lanterns fill the yard. Aune, Eero, Lilja and Toivo walk there with the others. A village already saved gains the new pieces the next time someone comes near; what was already built stays.
+- The villagers walk. Where they are comes from the clock, and that clock is too large for a short number, which had been holding them still.
+
+## 0.30.0 (14.10.2026)
+
+Network protocol 106: clients and servers of 0.29.0 do not talk to this one (talking to Aino is a new message). Worlds saved by 0.29.0 load as they are, with none of her jobs done.
+
+### Aino
+- The first NPC. She stands a few steps east of the spawn pads (golden skin, chestnut hair in a bun, a red shirt and brown trousers) and turns to face you when you come near. Her name, AINO, floats over her head. Walk up to her and the game says to press E.
+- Press E within reach to talk. A door, a chest, a bench, a bed, a horse or a boat you are aiming at still takes E, and so does a chest or a crafting table standing next to you. She offers three trades, as often as you like, each a little worse than making the thing yourself: 8 feathers for 4 arrows, 2 raw chicken for 1 cooked chicken, 4 copper ore for 1 copper ingot.
+- Three jobs, once each: A PILLOW OF FEATHERS (20 feathers for a pine bed), SUPPER FROM THE LAKE (5 roach for a copper sword), FOR THE SMITH (8 iron ore for an iron pickaxe). The world file keeps which you have done, one "quest" line per player, and a server cluster sends that with the rest of the player. An older world has no such lines, so every job is still open.
+
 ## 0.29.0 (12.10.2026)
 
 Network protocol 91: clients and servers of 0.28.0 do not talk to this one (snapshots are smaller and hold only the players near you, a shot names its bow, and what a hand holds is two bytes). Worlds saved by 0.28.0 load as they are.

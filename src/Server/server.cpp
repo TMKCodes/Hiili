@@ -21,6 +21,8 @@
 #include "Game/gems.hpp"
 #include "Game/farming.hpp"
 #include "Game/herbplants.hpp"
+#include "Game/npc.hpp"
+#include "Game/town.hpp"
 #include "Game/skills.hpp"
 #include "Wallet/hash.hpp"
 
@@ -857,6 +859,15 @@ namespace {
                 handleNotice(it->second, message);
                 break;
             }
+            case Net::MessageType::NpcRequest: {
+                Net::NpcRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleNpc(it->second, message);
+                break;
+            }
             case Net::MessageType::Fish: {
                 Net::FishMessage message;
                 auto it = players.find(id);
@@ -1475,6 +1486,7 @@ namespace {
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
             if (worldClock()) {
                 updateLootChests(deltaTime);
+                updateTowns(deltaTime);
             }
             // A cow that reached the one who hit it rams it, the boss strikes: hurt, and thrown away from the animal.
             for (const Tomulo::Chickens::Ram& ram : rams) {
@@ -3270,6 +3282,100 @@ namespace {
                 send(viewer.peer, bytes, Net::ReliableChannel, true);
             }
         }
+    }
+    void Server::handleNpc(Player& player, const Net::NpcRequestMessage& request) {
+        if (player.peer == nullptr || request.action == Net::NpcRequestMessage::Close) {
+            return;
+        }
+        // Offer from Town::TradeOfferBase up is someone in a village. Under it is Aino, unchanged below.
+        if (request.offer >= Tomulo::Town::TradeOfferBase) {
+            Net::NpcMessage reply;
+            reply.offer = request.offer;
+            reply.quests = static_cast<uint8_t>(world.getQuests(player.name) & 0xFFu);
+            int resident = -1;
+            int slot = 0;
+            const bool opening = request.action == Net::NpcRequestMessage::Open;
+            const bool trading = request.action == Net::NpcRequestMessage::Trade && Tomulo::Town::tradeSlot(request.offer, resident, slot);
+            if (opening) {
+                if (!Tomulo::Town::tradeOpenIndex(request.offer, resident)) {
+                    reply.event = Net::NpcMessage::NeedItems;
+                    send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+                    return;
+                }
+            } else if (!trading) {
+                reply.event = Net::NpcMessage::NeedItems;
+                send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+                return;
+            }
+            const Tomulo::GameObject* body = scene.findById(player.id);
+            Tomulo::Terrain::TownSite plot;
+            glm::vec3 feet;
+            const bool standing = body != nullptr
+                                  && Tomulo::Town::residentWithin(terrain.getSeed(), resident, body->transform.position.x, body->transform.position.y, body->transform.position.z,
+                                                                  unixSeconds(), terrain, Tomulo::Npc::Reach + 1.5f, 4.0f, plot, feet);
+            if (!standing) {
+                reply.event = Net::NpcMessage::TooFar;
+                send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+                return;
+            }
+            if (opening) {
+                reply.event = Net::NpcMessage::Opened;
+                send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+                return;
+            }
+            const Tomulo::Npc::Deal deal = Tomulo::Town::residentTrade(terrain.getSeed(), plot.cellX, plot.cellZ, resident, slot);
+            const Tomulo::Npc::Result result = Tomulo::Npc::exchange(player.inventory, deal);
+            if (result == Tomulo::Npc::Result::Ok) {
+                world.setInventory(player.name, player.inventory);
+                sendInventory(player);
+                reply.event = Net::NpcMessage::Traded;
+                std::cout << "[server] " << player.name << " trades with " << Tomulo::Town::resident(resident).name << std::endl;
+            } else if (result == Tomulo::Npc::Result::BagFull) {
+                reply.event = Net::NpcMessage::BagFull;
+            } else {
+                reply.event = Net::NpcMessage::NeedItems;
+            }
+            send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+            return;
+        }
+        Net::NpcMessage reply;
+        reply.offer = request.offer;
+        reply.quests = static_cast<uint8_t>(world.getQuests(player.name) & 0xFFu);
+        const Tomulo::GameObject* body = scene.findById(player.id);
+        const glm::vec3 spot = Tomulo::Npc::feet(terrain);
+        const bool tooFar = body == nullptr
+                            || glm::distance(glm::vec2(body->transform.position.x, body->transform.position.z), glm::vec2(spot.x, spot.z)) > Tomulo::Npc::Reach + 1.5f
+                            || std::fabs(body->transform.position.y - spot.y) > 4.0f;
+        if (tooFar) {
+            reply.event = Net::NpcMessage::TooFar;
+            send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+            return;
+        }
+        if (request.action == Net::NpcRequestMessage::Open) {
+            reply.event = Net::NpcMessage::Opened;
+            send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
+            return;
+        }
+        uint32_t bits = world.getQuests(player.name);
+        const bool job = request.action == Net::NpcRequestMessage::Quest;
+        const Tomulo::Npc::Result result = job ? Tomulo::Npc::turnIn(player.inventory, request.offer, bits) : Tomulo::Npc::tradeFor(player.inventory, request.offer);
+        if (result == Tomulo::Npc::Result::Ok) {
+            world.setInventory(player.name, player.inventory);
+            if (job) {
+                world.setQuests(player.name, bits);
+            }
+            sendInventory(player);
+            reply.event = job ? Net::NpcMessage::QuestDone : Net::NpcMessage::Traded;
+            reply.quests = static_cast<uint8_t>(bits & 0xFFu);
+            std::cout << "[server] " << player.name << (job ? " finishes a job for Aino" : " trades with Aino") << std::endl;
+        } else if (result == Tomulo::Npc::Result::BagFull) {
+            reply.event = Net::NpcMessage::BagFull;
+        } else if (result == Tomulo::Npc::Result::Already) {
+            reply.event = Net::NpcMessage::Already;
+        } else {
+            reply.event = Net::NpcMessage::NeedItems;
+        }
+        send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
     }
     void Server::handleNotice(Player& player, const Net::NoticeRequestMessage& request) {
         using Request = Net::NoticeRequestMessage;
@@ -5483,6 +5589,547 @@ namespace {
             }
         }
     }
+    void Server::updateTowns(float deltaTime) {
+        // One hamlet per village plot (Terrain::townSite), placed when a player comes near and saved with the world.
+        // The same check as a loot chest: the world's clock server only, and not again after a restart if it is already there.
+        (void)deltaTime;
+        static const std::string TownOwner = "town";
+        constexpr float SpawnRange = 180.0f;
+        constexpr uint32_t Turns = 60;
+        const uint32_t turn = static_cast<uint32_t>(simulation.getTick() % Turns);
+        for (const auto& entry : players) {
+            const Tomulo::GameObject* body = entry.second.bot || entry.first % Turns != turn ? nullptr : scene.findById(entry.first);
+            if (body == nullptr) {
+                continue;
+            }
+            const glm::vec3 spot = body->transform.position;
+            const int cx0 = static_cast<int>(std::floor((spot.x - SpawnRange) / Tomulo::Terrain::TownCellSize));
+            const int cx1 = static_cast<int>(std::floor((spot.x + SpawnRange) / Tomulo::Terrain::TownCellSize));
+            const int cz0 = static_cast<int>(std::floor((spot.z - SpawnRange) / Tomulo::Terrain::TownCellSize));
+            const int cz1 = static_cast<int>(std::floor((spot.z + SpawnRange) / Tomulo::Terrain::TownCellSize));
+            for (int cz = cz0; cz <= cz1; cz++) {
+                for (int cx = cx0; cx <= cx1; cx++) {
+                    Tomulo::Terrain::TownSite site;
+                    if (!Tomulo::Terrain::townSite(cx, cz, terrain.getSeed(), site)
+                        || glm::distance(glm::vec2(site.x, site.z), glm::vec2(spot.x, spot.z)) > SpawnRange) {
+                        continue;
+                    }
+                    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+                    if (!townsMade.insert(key).second) {
+                        continue;
+                    }
+                    if (std::fabs(site.x) > Tomulo::World::PlayerAreaHalfSize - 40.0f || std::fabs(site.z) > Tomulo::World::PlayerAreaHalfSize - 40.0f
+                        || parcelMap.safe(site.x, site.z)) {
+                        continue;
+                    }
+                    const float ground = terrain.groundHeight(site.x, site.z, site.ground + 8.0f);
+                    if (std::fabs(ground - site.ground) > 2.0f) {
+                        std::cout << "[server] village plot at " << site.x << ", " << site.z << " was dug (ground " << ground << ", plot " << site.ground << ")" << std::endl;
+                        continue;
+                    }
+                    // This plot's own village. One that already has the yew beam keeps its pieces and the ground
+                    // under each house is set to the bottom of those walls. An older hamlet is taken down first.
+                    // A chest that holds anything, a notice board with notices, and a sculpted block are carried
+                    // onto the new pieces.
+                    float markerX = 0.0f;
+                    float markerZ = 0.0f;
+                    Tomulo::Town::localToWorld(site.yaw, Tomulo::Town::LayoutMarkerX, Tomulo::Town::LayoutMarkerZ, markerX, markerZ);
+                    markerX += site.x;
+                    markerZ += site.z;
+                    const float markerGround = terrain.groundHeight(markerX, markerZ, site.ground + 12.0f);
+                    const float markerY = markerGround + Tomulo::Town::LayoutMarkerLift;
+                    const std::vector<Tomulo::Town::Piece> plan = Tomulo::Town::pieces(terrain.getSeed(), site.cellX, site.cellZ);
+                    bool marked = false;
+                    std::vector<uint32_t> townIds;
+                    for (const auto& object : world.getObjects()) {
+                        const float dx = object.second.position.x - site.x;
+                        const float dz = object.second.position.z - site.z;
+                        if (object.second.owner != TownOwner || dx * dx + dz * dz >= 42.0f * 42.0f) {
+                            continue;
+                        }
+                        townIds.push_back(object.first);
+                        if (object.second.asset == Tomulo::Town::LayoutMarkerAsset
+                            && std::fabs(object.second.position.x - markerX) < 0.2f
+                            && std::fabs(object.second.position.z - markerZ) < 0.2f
+                            && std::fabs(object.second.position.y - markerY) < 0.4f) {
+                            marked = true;
+                        }
+                    }
+                    struct HeldStatue {
+                        int place = 0;
+                        Tomulo::Sculpt::Carried statue;
+                    };
+                    struct HeldChest {
+                        Tomulo::Terrain::Inventory items;
+                        std::vector<HeldStatue> statues;
+                    };
+                    std::vector<HeldChest> heldChests;
+                    std::vector<Tomulo::Notices::Notice> heldNotices;
+                    Tomulo::Sculpt::Block heldBlock;
+                    Tomulo::Sculpt::State heldState;
+                    bool heldSculpt = false;
+                    int removed = 0;
+                    if (!marked) {
+                        for (uint32_t id : townIds) {
+                            const Building::PlacedObject* object = world.find(id);
+                            if (object == nullptr) {
+                                continue;
+                            }
+                            const uint64_t uid = object->uid;
+                            const std::string asset = object->asset;
+                            if (Storage::isChest(asset) && !Storage::empty(world.getChest(uid))) {
+                                HeldChest held;
+                                held.items = world.getChest(uid);
+                                if (const std::map<int, Tomulo::Sculpt::Carried>* inside = world.chestStatuesOf(uid)) {
+                                    for (const auto& entry : *inside) {
+                                        HeldStatue one;
+                                        one.place = entry.first;
+                                        one.statue = entry.second;
+                                        held.statues.push_back(one);
+                                    }
+                                }
+                                for (const HeldStatue& one : held.statues) {
+                                    Tomulo::Sculpt::Carried taken;
+                                    world.takeChestStatue(uid, one.place, taken);
+                                }
+                                world.setChest(uid, Tomulo::Terrain::Inventory());
+                                heldChests.push_back(std::move(held));
+                            }
+                            if (heldNotices.empty() && asset.rfind("noticeboard_", 0) == 0) {
+                                const std::vector<Tomulo::Notices::Notice>& notes = world.getNotices(uid);
+                                if (!notes.empty()) {
+                                    heldNotices = notes;
+                                    world.setNotices(uid, {});
+                                }
+                            }
+                            if (!heldSculpt && asset.rfind("plinth_", 0) == 0) {
+                                if (const Tomulo::Sculpt::Block* block = world.getSculpt(uid)) {
+                                    if (!block->empty()) {
+                                        heldBlock = *block;
+                                        heldState = world.getSculptState(uid);
+                                        heldSculpt = true;
+                                        world.setSculpt(uid, Tomulo::Sculpt::Block());
+                                    }
+                                }
+                            }
+                            world.remove(scene, id);
+                            Net::ObjectRemoveMessage gone;
+                            gone.id = id;
+                            broadcast(Net::encode(gone), Net::ReliableChannel, true);
+                            removed++;
+                        }
+                    }
+                    struct Seat {
+                        float base = 0.0f;
+                        float x0 = 0.0f;
+                        float z0 = 0.0f;
+                        float x1 = 0.0f;
+                        float z1 = 0.0f;
+                        bool wide = false;
+                    };
+                    auto worldOf = [&](float localX, float localZ, float& wx, float& wz) {
+                        float ox = 0.0f;
+                        float oz = 0.0f;
+                        Tomulo::Town::localToWorld(site.yaw, localX, localZ, ox, oz);
+                        wx = site.x + ox;
+                        wz = site.z + oz;
+                    };
+                    std::map<int, Seat> seats;
+                    std::map<int, std::vector<size_t>> members;
+                    for (size_t i = 0; i < plan.size(); i++) {
+                        if (plan[i].seat > 0) {
+                            members[plan[i].seat].push_back(i);
+                        }
+                    }
+                    // Pieces already on the plot. A second copy of a house can sit lower, on the same spots.
+                    struct Standing {
+                        uint32_t id = 0;
+                        float x = 0.0f;
+                        float y = 0.0f;
+                        float z = 0.0f;
+                        const std::string* asset = nullptr;
+                    };
+                    std::vector<Standing> standing;
+                    if (marked) {
+                        standing.reserve(townIds.size());
+                        for (uint32_t id : townIds) {
+                            const Building::PlacedObject* object = world.find(id);
+                            if (object == nullptr) {
+                                continue;
+                            }
+                            standing.push_back(Standing{id, object->position.x, object->position.y, object->position.z, &object->asset});
+                        }
+                    }
+                    for (const auto& group : members) {
+                        float lo = 1.0e9f;
+                        float hi = -1.0e9f;
+                        float top = -1.0e9f;
+                        float x0 = 1.0e9f;
+                        float z0 = 1.0e9f;
+                        float x1 = -1.0e9f;
+                        float z1 = -1.0e9f;
+                        for (size_t index : group.second) {
+                            float wx = 0.0f;
+                            float wz = 0.0f;
+                            worldOf(plan[index].x, plan[index].z, wx, wz);
+                            const float height = terrain.groundHeight(wx, wz, site.ground + 12.0f);
+                            lo = std::min(lo, height);
+                            hi = std::max(hi, height);
+                            top = std::max(top, height);
+                            x0 = std::min(x0, wx);
+                            x1 = std::max(x1, wx);
+                            z0 = std::min(z0, wz);
+                            z1 = std::max(z1, wz);
+                        }
+                        Seat pad;
+                        // Past the walls, so the ground drawn against them is still the sill. A pad that
+                        // stops on the wall is pulled down toward the slope and the house looks raised.
+                        pad.x0 = x0 - 1.2f;
+                        pad.z0 = z0 - 1.2f;
+                        pad.x1 = x1 + 1.2f;
+                        pad.z1 = z1 + 1.2f;
+                        pad.wide = std::max(pad.x1 - pad.x0, pad.z1 - pad.z0) >= 4.0f;
+                        // A house already standing keeps the foundation it was built on: the top of each stack
+                        // minus that stack's tallest piece. A lower copy on the same spot must not pull the pad down.
+                        // A new house uses the high ground under it, and never more than 2.5 m above the low side.
+                        std::vector<float> foundation;
+                        if (marked) {
+                            struct Stack {
+                                float maxLift = -1.0e9f;
+                                float maxY = -1.0e9f;
+                                bool scanned = false;
+                            };
+                            std::map<std::string, std::map<int64_t, Stack>> stacks;
+                            for (size_t index : group.second) {
+                                float wx = 0.0f;
+                                float wz = 0.0f;
+                                worldOf(plan[index].x, plan[index].z, wx, wz);
+                                const int64_t key = (static_cast<int64_t>(std::llround(wx * 4.0f)) << 32)
+                                    | static_cast<uint32_t>(std::llround(wz * 4.0f));
+                                Stack& stack = stacks[plan[index].asset][key];
+                                stack.maxLift = std::max(stack.maxLift, plan[index].lift);
+                                if (stack.scanned) {
+                                    continue;
+                                }
+                                stack.scanned = true;
+                                for (const Standing& one : standing) {
+                                    if (*one.asset != plan[index].asset) {
+                                        continue;
+                                    }
+                                    if (std::fabs(one.x - wx) >= 0.2f || std::fabs(one.z - wz) >= 0.2f) {
+                                        continue;
+                                    }
+                                    stack.maxY = std::max(stack.maxY, one.y);
+                                }
+                            }
+                            for (const auto& asset : stacks) {
+                                for (const auto& stack : asset.second) {
+                                    if (stack.second.maxY > -1.0e8f) {
+                                        foundation.push_back(stack.second.maxY - stack.second.maxLift);
+                                    }
+                                }
+                            }
+                        }
+                        if (!foundation.empty()) {
+                            std::sort(foundation.begin(), foundation.end());
+                            pad.base = foundation[foundation.size() / 2];
+                        } else {
+                            pad.base = marked ? top + 0.05f : std::min(hi, lo + 2.5f);
+                        }
+                        seats.emplace(group.first, pad);
+                    }
+                    // The lower copy of a house is a floor under the real one. Take those pieces away.
+                    if (marked) {
+                        std::vector<uint32_t> drop;
+                        for (const Standing& one : standing) {
+                            bool onPlan = false;
+                            bool fits = false;
+                            for (size_t index = 0; index < plan.size(); index++) {
+                                if (plan[index].seat <= 0 || plan[index].asset != *one.asset) {
+                                    continue;
+                                }
+                                float wx = 0.0f;
+                                float wz = 0.0f;
+                                worldOf(plan[index].x, plan[index].z, wx, wz);
+                                if (std::fabs(one.x - wx) >= 0.2f || std::fabs(one.z - wz) >= 0.2f) {
+                                    continue;
+                                }
+                                onPlan = true;
+                                const auto found = seats.find(plan[index].seat);
+                                if (found != seats.end() && std::fabs(one.y - (found->second.base + plan[index].lift)) < 0.45f) {
+                                    fits = true;
+                                    break;
+                                }
+                            }
+                            if (onPlan && !fits) {
+                                drop.push_back(one.id);
+                            }
+                        }
+                        for (uint32_t id : drop) {
+                            world.remove(scene, id);
+                            Net::ObjectRemoveMessage gone;
+                            gone.id = id;
+                            broadcast(Net::encode(gone), Net::ReliableChannel, true);
+                            removed++;
+                        }
+                    }
+                    if (!seats.empty()) {
+                        float minX = 1.0e9f;
+                        float minZ = 1.0e9f;
+                        float maxX = -1.0e9f;
+                        float maxZ = -1.0e9f;
+                        for (const auto& entry : seats) {
+                            const float blend = entry.second.wide ? 4.0f : 1.5f;
+                            minX = std::min(minX, entry.second.x0 - blend);
+                            minZ = std::min(minZ, entry.second.z0 - blend);
+                            maxX = std::max(maxX, entry.second.x1 + blend);
+                            maxZ = std::max(maxZ, entry.second.z1 + blend);
+                        }
+                        const float voxel = Tomulo::Terrain::VoxelSize;
+                        int vx0 = static_cast<int>(std::floor((minX - Tomulo::Terrain::OriginX) / voxel));
+                        int vz0 = static_cast<int>(std::floor((minZ - Tomulo::Terrain::OriginZ) / voxel));
+                        int vx1 = static_cast<int>(std::floor((maxX - Tomulo::Terrain::OriginX) / voxel));
+                        int vz1 = static_cast<int>(std::floor((maxZ - Tomulo::Terrain::OriginZ) / voxel));
+                        vx0 = std::max(0, vx0);
+                        vz0 = std::max(0, vz0);
+                        vx1 = std::min(Tomulo::Terrain::SizeX - 1, vx1);
+                        vz1 = std::min(Tomulo::Terrain::SizeZ - 1, vz1);
+                        struct Job {
+                            int x;
+                            int z;
+                            float target;
+                            bool soil;
+                        };
+                        std::vector<Job> jobs;
+                        auto outside = [](const Seat& pad, float x, float z) {
+                            const float dx = x < pad.x0 ? pad.x0 - x : (x > pad.x1 ? x - pad.x1 : 0.0f);
+                            const float dz = z < pad.z0 ? pad.z0 - z : (z > pad.z1 ? z - pad.z1 : 0.0f);
+                            return std::sqrt(dx * dx + dz * dz);
+                        };
+                        for (int vz = vz0; vz <= vz1 && jobs.size() < 20000; vz++) {
+                            for (int vx = vx0; vx <= vx1 && jobs.size() < 20000; vx++) {
+                                if (!terrain.columnEditable(vx, vz)) {
+                                    continue;
+                                }
+                                const float cx = Tomulo::Terrain::OriginX + (static_cast<float>(vx) + 0.5f) * voxel;
+                                const float cz = Tomulo::Terrain::OriginZ + (static_cast<float>(vz) + 0.5f) * voxel;
+                                const float cdx = cx - site.x;
+                                const float cdz = cz - site.z;
+                                if (cdx * cdx + cdz * cdz < 9.0f) {
+                                    continue;
+                                }
+                                const float mdx = cx - markerX;
+                                const float mdz = cz - markerZ;
+                                if (mdx * mdx + mdz * mdz < 2.25f) {
+                                    continue;
+                                }
+                                bool hard = false;
+                                bool soil = false;
+                                float hardY = 0.0f;
+                                float accW = 0.0f;
+                                float accH = 0.0f;
+                                float maxW = 0.0f;
+                                bool influenced = false;
+                                for (const auto& entry : seats) {
+                                    const Seat& pad = entry.second;
+                                    const float blend = pad.wide ? 4.0f : 1.5f;
+                                    const float dist = outside(pad, cx, cz);
+                                    if (dist >= blend) {
+                                        continue;
+                                    }
+                                    influenced = true;
+                                    // The walls stand on this. The floor planks bottom here and top out 0.12 m higher,
+                                    // so the ground meets the sill and does not come up into the room.
+                                    const float level = pad.base;
+                                    if (dist <= 0.0f) {
+                                        hard = true;
+                                        hardY = level;
+                                        soil = cx > pad.x0 + 0.6f && cx < pad.x1 - 0.6f && cz > pad.z0 + 0.6f && cz < pad.z1 - 0.6f;
+                                        break;
+                                    }
+                                    const float t = dist / blend;
+                                    const float weight = 1.0f - t * t * (3.0f - 2.0f * t);
+                                    accW += weight;
+                                    accH += weight * level;
+                                    maxW = std::max(maxW, weight);
+                                }
+                                if (!influenced) {
+                                    continue;
+                                }
+                                const float natural = terrain.groundHeight(cx, cz, site.ground + 20.0f);
+                                const float target = hard ? hardY : (accW > 0.0f ? (accH / accW) * maxW + natural * (1.0f - maxW) : natural);
+                                if (std::fabs(target - natural) < 0.04f || (!hard && natural < target - 5.0f) || natural < target - 12.0f) {
+                                    continue;
+                                }
+                                jobs.push_back(Job{vx, vz, target, soil && hard});
+                            }
+                        }
+                        if (!jobs.empty()) {
+                            Tomulo::Terrain::Edit edit;
+                            edit.kind = Tomulo::Terrain::EditKind::Place;
+                            edit.material = Tomulo::Terrain::Soil;
+                            edit.center = glm::vec3(site.x, site.ground, site.z);
+                            auto put = [&](int x, int y, int z, uint8_t fill, uint8_t material) {
+                                if (y < 0 || y >= Tomulo::Terrain::SizeY || !terrain.columnEditable(x, z)) {
+                                    return;
+                                }
+                                const Tomulo::Terrain::VoxelIndex id = Tomulo::Terrain::Field::index(x, y, z);
+                                if (terrain.voxelBlocked(id)) {
+                                    return;
+                                }
+                                const Tomulo::Terrain::Voxel raw = terrain.at(id);
+                                if (raw.material == Tomulo::Terrain::Water || raw.material == Tomulo::Terrain::Lava || (raw.fill == fill && raw.material == material)) {
+                                    return;
+                                }
+                                edit.previous.push_back(Tomulo::Terrain::VoxelChange{id, raw.fill, raw.material});
+                                edit.changes.push_back(Tomulo::Terrain::VoxelChange{id, fill, material});
+                                terrain.set(id, Tomulo::Terrain::Voxel{fill, material});
+                            };
+                            for (const Job& job : jobs) {
+                                int y = static_cast<int>(std::floor((job.target + 6.0f - Tomulo::Terrain::OriginY) / voxel));
+                                y = std::clamp(y, 0, Tomulo::Terrain::SizeY - 1);
+                                for (int step = 0; step < 40 && y + 1 < Tomulo::Terrain::SizeY; step++) {
+                                    const Tomulo::Terrain::Voxel above = terrain.at(Tomulo::Terrain::Field::index(job.x, y + 1, job.z));
+                                    if (above.fill == 0 || above.material == Tomulo::Terrain::Water || above.material == Tomulo::Terrain::Lava) {
+                                        break;
+                                    }
+                                    y++;
+                                }
+                                for (int step = 0; step < 40 && y > 0; step++) {
+                                    const Tomulo::Terrain::Voxel here = terrain.at(Tomulo::Terrain::Field::index(job.x, y, job.z));
+                                    if (here.fill > 0 && here.material != Tomulo::Terrain::Water && here.material != Tomulo::Terrain::Lava) {
+                                        break;
+                                    }
+                                    y--;
+                                }
+                                const Tomulo::Terrain::Voxel topVoxel = terrain.at(Tomulo::Terrain::Field::index(job.x, y, job.z));
+                                if (topVoxel.fill == 0 || topVoxel.material == Tomulo::Terrain::Water || topVoxel.material == Tomulo::Terrain::Lava) {
+                                    continue;
+                                }
+                                int ySurface = static_cast<int>(std::floor((job.target - Tomulo::Terrain::OriginY) / voxel));
+                                const float frac = (job.target - Tomulo::Terrain::OriginY) / voxel - static_cast<float>(ySurface);
+                                int fill = static_cast<int>(std::lround(frac * static_cast<float>(Tomulo::Terrain::FullFill)));
+                                if (fill <= 0) {
+                                    ySurface -= 1;
+                                    fill = Tomulo::Terrain::FullFill;
+                                }
+                                if (fill > Tomulo::Terrain::FullFill) {
+                                    fill = Tomulo::Terrain::FullFill;
+                                }
+                                if (ySurface < 1 || ySurface >= Tomulo::Terrain::SizeY - 1) {
+                                    continue;
+                                }
+                                // Snow stays snow. Soil is the cap everywhere else. The skirt is rock, which does not slump
+                                // off the edge and pull the sill back down the slope.
+                                const uint8_t loose = topVoxel.material == Tomulo::Terrain::Snow
+                                    ? static_cast<uint8_t>(Tomulo::Terrain::Snow)
+                                    : static_cast<uint8_t>(Tomulo::Terrain::Soil);
+                                const uint8_t cap = job.soil ? loose : static_cast<uint8_t>(Tomulo::Terrain::Rock);
+                                if (y > ySurface) {
+                                    for (int cut = y; cut > ySurface; cut--) {
+                                        put(job.x, cut, job.z, 0, static_cast<uint8_t>(Tomulo::Terrain::Air));
+                                    }
+                                } else if (y < ySurface) {
+                                    // The old top is often only partly full. Fill it, or the new ground is a sheet over a gap.
+                                    put(job.x, y, job.z, static_cast<uint8_t>(Tomulo::Terrain::FullFill), static_cast<uint8_t>(Tomulo::Terrain::Rock));
+                                    for (int raised = y + 1; raised < ySurface; raised++) {
+                                        put(job.x, raised, job.z, static_cast<uint8_t>(Tomulo::Terrain::FullFill), static_cast<uint8_t>(Tomulo::Terrain::Rock));
+                                    }
+                                }
+                                put(job.x, ySurface, job.z, static_cast<uint8_t>(fill), cap);
+                            }
+                            if (!edit.changes.empty()) {
+                                broadcastTerrainEdit(edit, 0, 0);
+                                terrainDirty = true;
+                            }
+                        }
+                    }
+                    int placed = 0;
+                    uint64_t chestUid = 0;
+                    uint64_t boardUid = 0;
+                    uint64_t plinthUid = 0;
+                    auto placePiece = [&](const std::string& asset, float localX, float localZ, float yaw, float lift, int seat, Tomulo::Building::PlacedObject& added, float pitch = 0.0f) {
+                        float wx = 0.0f;
+                        float wz = 0.0f;
+                        worldOf(localX, localZ, wx, wz);
+                        float y = lift;
+                        const auto found = seats.find(seat);
+                        if (seat > 0 && found != seats.end()) {
+                            y += found->second.base;
+                        } else {
+                            y += terrain.groundHeight(wx, wz, site.ground + 12.0f);
+                        }
+                        return world.place(scene, asset, glm::vec3(wx, y, wz), glm::vec3(pitch, yaw + site.yaw, 0.0f), TownOwner, &added);
+                    };
+                    for (const Tomulo::Town::Piece& piece : plan) {
+                        Tomulo::Building::PlacedObject added;
+                        if (placePiece(piece.asset, piece.x, piece.z, piece.yaw, piece.lift, piece.seat, added, piece.pitch) != Tomulo::Building::Result::Ok) {
+                            continue;
+                        }
+                        placed++;
+                        if (chestUid == 0 && Storage::isChest(piece.asset)) {
+                            chestUid = added.uid;
+                        }
+                        if (boardUid == 0 && piece.asset.rfind("noticeboard_", 0) == 0) {
+                            boardUid = added.uid;
+                        }
+                        if (plinthUid == 0 && piece.asset.rfind("plinth_", 0) == 0) {
+                            plinthUid = added.uid;
+                        }
+                        broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+                    }
+                    auto giveChest = [&](uint64_t uid, const HeldChest& held) {
+                        world.setChest(uid, held.items);
+                        for (const HeldStatue& one : held.statues) {
+                            world.putChestStatue(uid, one.place, one.statue);
+                        }
+                    };
+                    int pending = 0;
+                    if (!heldChests.empty() && chestUid != 0) {
+                        giveChest(chestUid, heldChests[0]);
+                        pending = 1;
+                    }
+                    const float spareX[3] = {2.5f, -2.5f, 0.0f};
+                    const float spareZ[3] = {4.25f, 4.25f, 4.75f};
+                    for (int spare = 0; pending < static_cast<int>(heldChests.size()) && spare < 3; spare++) {
+                        Tomulo::Building::PlacedObject added;
+                        if (placePiece("chest_pine", spareX[spare], spareZ[spare], 0.0f, 0.52f, 0, added) != Tomulo::Building::Result::Ok) {
+                            continue;
+                        }
+                        placed++;
+                        broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+                        giveChest(added.uid, heldChests[static_cast<size_t>(pending)]);
+                        pending++;
+                    }
+                    if (!heldNotices.empty() && boardUid != 0) {
+                        world.setNotices(boardUid, heldNotices);
+                    }
+                    if (heldSculpt) {
+                        if (plinthUid == 0) {
+                            Tomulo::Building::PlacedObject added;
+                            if (placePiece("plinth_pine", 0.0f, 4.75f, 0.0f, 0.45f, 0, added) == Tomulo::Building::Result::Ok) {
+                                plinthUid = added.uid;
+                                placed++;
+                                broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+                            }
+                        }
+                        if (plinthUid != 0) {
+                            world.setSculpt(plinthUid, heldBlock);
+                            world.setSculptState(plinthUid, heldState);
+                        }
+                    }
+                    if (placed > 0 || removed > 0) {
+                        terrainDirty = true;
+                        std::cout << "[server] village at " << site.x << ", " << ground << ", " << site.z << " (" << placed << " pieces";
+                        if (removed > 0) {
+                            std::cout << ", " << removed << " old";
+                        }
+                        std::cout << ")" << std::endl;
+                    }
+                }
+            }
+        }
+    }
     Net::ObjectAddMessage Server::objectAddMessage(const Building::PlacedObject& object) {
         Net::ObjectAddMessage message;
         message.id = object.id;
@@ -6095,6 +6742,7 @@ namespace {
             tellPlayer(player, "/tp <x> <z>, /tp <x> <y> <z>, /tp <player>, /where");
             tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too");
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
+            tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
             tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
             tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
@@ -6234,6 +6882,27 @@ namespace {
             }
             std::cout << "[server] admin " << player.name << ": regenerated " << changed << " voxels within " << radius << " m" << std::endl;
             tellPlayer(player, "Regenerated " + std::to_string(changed) + " voxels within " + std::to_string(static_cast<int>(radius)) + " m");
+            // The pad under a house is an edit. Regenerating it drops the house back into the air, so the
+            // next town pass seats that ground again.
+            const glm::vec3 at = body->transform.position;
+            const float reach = radius + std::max(Tomulo::Terrain::TownHalfX, Tomulo::Terrain::TownHalfZ) + 4.0f;
+            const int cellX0 = static_cast<int>(std::floor((at.x - reach) / Tomulo::Terrain::TownCellSize));
+            const int cellX1 = static_cast<int>(std::floor((at.x + reach) / Tomulo::Terrain::TownCellSize));
+            const int cellZ0 = static_cast<int>(std::floor((at.z - reach) / Tomulo::Terrain::TownCellSize));
+            const int cellZ1 = static_cast<int>(std::floor((at.z + reach) / Tomulo::Terrain::TownCellSize));
+            for (int cz = cellZ0; cz <= cellZ1; cz++) {
+                for (int cx = cellX0; cx <= cellX1; cx++) {
+                    Tomulo::Terrain::TownSite site;
+                    if (!Tomulo::Terrain::townSite(cx, cz, terrain.getSeed(), site)) {
+                        continue;
+                    }
+                    if (glm::distance(glm::vec2(site.x, site.z), glm::vec2(at.x, at.z)) > reach) {
+                        continue;
+                    }
+                    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+                    townsMade.erase(key);
+                }
+            }
             return;
         }
         if (command == "unicorn") {
@@ -6259,6 +6928,66 @@ namespace {
             teleport(player, *body, to);
             std::ostringstream out;
             out << std::fixed << std::setprecision(1) << "Teleported to the nearest unicorn glade at x " << to.x << ", y " << to.y << ", z " << to.z;
+            std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
+            tellPlayer(player, out.str());
+            return;
+        }
+        if (command == "town") {
+            // The first village: the plot closest to the spawn pads. Where the admin stands does not pick a different one.
+            if (body == nullptr) {
+                return;
+            }
+            float maxRadius = 8000.0f;
+            if (!args.empty() && (!number(args[0], maxRadius) || maxRadius <= 0.0f)) {
+                tellPlayer(player, "Usage: /town [max radius]");
+                return;
+            }
+            const float cell = Tomulo::Terrain::TownCellSize;
+            const int span = static_cast<int>(std::ceil(maxRadius / cell)) + 1;
+            Tomulo::Terrain::TownSite site;
+            bool found = false;
+            float best2 = maxRadius * maxRadius;
+            const uint32_t seed = terrain.getSeed();
+            for (int ring = 0; ring <= span; ring++) {
+                // A cell this many steps from the origin cell is at least (ring - 1) cells away.
+                if (ring > 1) {
+                    const float gap = static_cast<float>(ring - 1) * cell;
+                    if (gap * gap > best2) {
+                        break;
+                    }
+                }
+                for (int dz = -ring; dz <= ring; dz++) {
+                    for (int dx = -ring; dx <= ring; dx++) {
+                        const int ax = dx < 0 ? -dx : dx;
+                        const int az = dz < 0 ? -dz : dz;
+                        if (ring > 0 && ax != ring && az != ring) {
+                            continue;
+                        }
+                        Tomulo::Terrain::TownSite candidate;
+                        if (!Tomulo::Terrain::townSite(dx, dz, seed, candidate)) {
+                            continue;
+                        }
+                        const float distance2 = candidate.x * candidate.x + candidate.z * candidate.z;
+                        if (distance2 <= best2) {
+                            best2 = distance2;
+                            site = candidate;
+                            found = true;
+                        }
+                    }
+                }
+            }
+            if (!found) {
+                tellPlayer(player, "No village within " + std::to_string(static_cast<int>(maxRadius)) + " m of the spawn");
+                return;
+            }
+            const float edge = Tomulo::World::PlayerAreaHalfSize;
+            const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
+            const float x = std::clamp(site.x, -edge, edge);
+            const float z = std::clamp(site.z, -edge, edge);
+            const glm::vec3 to(x, terrain.groundHeight(x, z, top), z);
+            teleport(player, *body, to);
+            std::ostringstream out;
+            out << std::fixed << std::setprecision(1) << "Teleported to the first village at x " << to.x << ", y " << to.y << ", z " << to.z;
             std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
             tellPlayer(player, out.str());
             return;

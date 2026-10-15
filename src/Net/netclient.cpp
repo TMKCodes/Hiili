@@ -504,6 +504,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Npc: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.npc)) {
+                    event.type = WorldEvent::Type::Npc;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Fish: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.fish)) {
@@ -764,6 +772,9 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNotice(const Net::NoticeRequestMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendNpc(const Net::NpcRequestMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendFish(uint8_t action, const glm::vec3& point) {

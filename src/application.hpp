@@ -682,6 +682,42 @@ namespace Tomulo {
             // The kind of the selected hotbar stack when it can pay for a notice, 0 otherwise.
             Tomulo::Terrain::ItemKind noticePayKind() const;
             void updateNoticeBoard(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // Aino, the trader by the spawn (Game/npc.hpp). E within reach opens her panel (trades, then jobs). The figure is
+            // drawn locally: everyone knows where she stands. npcQuests is which jobs are done (from her last answer).
+            // npcTalker is -1 for her, or a village resident (Game/town.hpp). The cell is the plot their deals come from.
+            bool npcOpen = false;
+            int npcSelected = 0;
+            int npcTalker = -1;
+            int npcCellX = 0;
+            int npcCellZ = 0;
+            uint8_t npcQuests = 0;
+            bool npcWasNear = false;
+            float npcTime = 0.0f;
+            std::array<uint32_t, 6> npcPartIds{};
+            std::vector<uint32_t> npcNameGlyphs;
+            uint32_t npcPanelId = 0;
+            std::vector<uint32_t> npcGlyphIds;
+            bool npcInReach();
+            void openNpc();
+            void openResident(const Tomulo::Terrain::TownSite& site, int index);
+            void closeNpc();
+            void handleNpcKeys();
+            void updateNpc(double frameSeconds);
+            void updateNpcPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // The people of a village (Game/town.hpp). Drawn locally from the terrain seed, the same walk on every client.
+            // E next to one opens their trades. The deals come from the seed, so every client shows the same ones.
+            struct TownWalker {
+                int cellX = 0;
+                int cellZ = 0;
+                int index = -1;
+                bool live = false;
+                std::array<uint32_t, 6> parts{};
+                std::vector<uint32_t> glyphs;
+            };
+            std::vector<TownWalker> townWalkers;
+            bool townWasNear = false;
+            bool townHinted = false;
+            void updateTowns();
             // U opens and closes the skills panel: our level and xp in every skill (Game/skills.hpp), drawn as a panel
             // of text over the middle of the view, like a notice board's (updateSkillsPanel).
             bool skillsOpen = false;

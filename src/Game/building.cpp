@@ -84,6 +84,8 @@ namespace Tomulo {
                 glm::vec3(2.2f, 0.5f, 0.9f),
                 // The notice board: two posts with a wide board between them, a little roof on top.
                 glm::vec3(1.4f, 2.0f, 0.3f),
+                // The roof board: one metre along the ridge, rising StairRise over the metre toward local +Z.
+                glm::vec3(1.0f, StairRise, 1.0f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -103,6 +105,30 @@ namespace Tomulo {
                         asset.lightOffset = glm::vec3(0.0f, -0.04f, 0.0f);
                     }
                     assets.push_back(asset);
+                }
+            }
+            // Gable boards from older villages. They are not placed any more. A hamlet saved with them still draws
+            // until it is built again. The roof itself is the crafted roof board, with the other wood pieces above.
+            for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
+                const std::string material = std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
+                Asset gable;
+                gable.id = std::string("gable_") + Tomulo::Terrain::woodName(wood);
+                gable.displayName = std::string(Tomulo::Terrain::woodName(wood)) + " gable";
+                gable.model = "primitive:gable";
+                gable.material = material;
+                gable.size = glm::vec3(0.16f, StairRise + 0.12f, 1.0f);
+                gable.wood = wood;
+                assets.push_back(gable);
+                for (int width : {3, 11}) {
+                    const int courses = (width + 1) / 2;
+                    Asset end;
+                    end.id = "gable" + std::to_string(width) + "_" + Tomulo::Terrain::woodName(wood);
+                    end.displayName = std::string(Tomulo::Terrain::woodName(wood)) + " gable";
+                    end.model = "primitive:gable" + std::to_string(width);
+                    end.material = material;
+                    end.size = glm::vec3(static_cast<float>(courses * 2), static_cast<float>(courses) * StairRise + 0.12f, 0.16f);
+                    end.wood = wood;
+                    assets.push_back(end);
                 }
             }
             return assets;
@@ -164,7 +190,7 @@ namespace Tomulo {
             return Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood);
         }
         bool occupiesBox(const std::string& model) {
-            return model == CubeModel || model == TableModel || model == StatueModel || model == CampfireModel || model.rfind("primitive:wood_", 0) == 0;
+            return model == CubeModel || model == TableModel || model == StatueModel || model == CampfireModel || model == "primitive:roof" || model.rfind("primitive:gable", 0) == 0 || model.rfind("primitive:wood_", 0) == 0;
         }
         bool isDoor(const std::string& assetId) {
             const Asset* asset = findAsset(assetId);
@@ -197,6 +223,9 @@ namespace Tomulo {
         }
         bool cutsWithAxe(const std::string& id) {
             if (id == "crate" || id == "pillar" || id == "crafting_table") {
+                return true;
+            }
+            if (id.rfind("roof_", 0) == 0 || id.rfind("gable", 0) == 0) {
                 return true;
             }
             const Asset* asset = findAsset(id);
@@ -1134,6 +1163,24 @@ namespace Tomulo {
             dirty = true;
             touchPlayer(name);
         }
+        uint32_t PlacedObjects::getQuests(const std::string& name) const {
+            auto found = quests.find(name);
+            return found != quests.end() ? found->second : 0;
+        }
+        void PlacedObjects::setQuests(const std::string& name, uint32_t bits) {
+            const auto found = quests.find(name);
+            const uint32_t old = found != quests.end() ? found->second : 0;
+            if (old == bits) {
+                return;
+            }
+            if (bits == 0) {
+                quests.erase(name);
+            } else {
+                quests[name] = bits;
+            }
+            dirty = true;
+            touchPlayer(name);
+        }
         Tomulo::Terrain::Inventory PlacedObjects::getChest(uint64_t uid) const {
             auto found = chests.find(uid);
             Tomulo::Terrain::Inventory contents = found != chests.end() ? found->second : Tomulo::Terrain::Inventory();
@@ -1293,7 +1340,7 @@ namespace Tomulo {
         //   inventory <soil> <clay> <stone> <oak wood> <player name, rest of the line>  (no wood before version 5)
         //   wood <kind 1 to 9> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow, mahogany,
         //                                               yew, magic, redwood)
-        //   built <piece 0 to 19> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
+        //   built <piece 0 to 20> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
         //   message <board uid> <id><TAB><writer><TAB><text>  (a written note pinned to a notice board)
@@ -1973,6 +2020,21 @@ namespace Tomulo {
                 for (size_t i = first; i < end; i++) {
                     experience[name].xp[i] = values[i - first];
                 }
+            } else if (keyword == "quest") {
+                // quest <bits> <player name>: which of Aino's jobs are done (Game/npc.hpp). A world from before has none.
+                uint32_t bits = 0;
+                in >> bits;
+                std::string name;
+                std::getline(in, name);
+                size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (in.fail() || name.empty()) {
+                    if (reading.warnings != nullptr) {
+                        reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: bad quest line");
+                    }
+                    return;
+                }
+                quests[name] = bits;
             } else if (reading.warnings != nullptr) {
                 reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: unknown keyword " + keyword);
             }
@@ -2060,6 +2122,11 @@ namespace Tomulo {
                 }
                 for (const auto& entry : experience) {
                     writeExperienceLines(file, entry.first, entry.second);
+                }
+                for (const auto& entry : quests) {
+                    if (entry.second != 0) {
+                        file << "quest " << entry.second << " " << entry.first << "\n";
+                    }
                 }
                 for (const auto& entry : herbPicked) {
                     file << "herb-picked " << static_cast<int32_t>(static_cast<uint32_t>(entry.first >> 32)) << " "
@@ -2319,6 +2386,9 @@ namespace Tomulo {
             if (auto xp = experience.find(name); xp != experience.end()) {
                 writeExperienceLines(out, name, xp->second);
             }
+            if (auto jobs = quests.find(name); jobs != quests.end() && jobs->second != 0) {
+                out << "quest " << jobs->second << " " << name << "\n";
+            }
             return out.str();
         }
         PlacedObjects::RecordChange PlacedObjects::applyObjectRecord(Tomulo::Scene& scene, uint64_t uid, const std::string& text) {
@@ -2390,6 +2460,7 @@ namespace Tomulo {
             positions.erase(name);
             spawnBeds.erase(name);
             experience.erase(name);
+            quests.erase(name);
             Reading reading;
             reading.record = true;
             std::istringstream lines(text);
@@ -2433,6 +2504,7 @@ namespace Tomulo {
             for (const auto& entry : looks) names.insert(entry.first);
             for (const auto& entry : positions) names.insert(entry.first);
             for (const auto& entry : experience) names.insert(entry.first);
+            for (const auto& entry : quests) names.insert(entry.first);
             for (const auto& entry : carried) names.insert(entry.first);
             return std::vector<std::string>(names.begin(), names.end());
         }
