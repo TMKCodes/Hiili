@@ -639,7 +639,7 @@ namespace Tomulo {
             Tomulo::Primitives::skyDome(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        if (name == HudQuadModel || name == HandModel || name == ShovelModel
+        if (name == HudQuadModel || name == HandModel || name == ShovelModel || name == LevellerModel
             || name.rfind(BucketModel, 0) == 0 || name.rfind(IronBucketModel, 0) == 0 || name == DrumstickModel || name == FeatherModel || name == SteakModel || name == LeatherModel
             || name == StatueBaseModel) {
             // Generated meshes are cached by name, so this builds each one once.
