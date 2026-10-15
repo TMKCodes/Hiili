@@ -23,6 +23,11 @@ namespace Tomulo {
             // Makes the renderer jump straight to the current transform instead of interpolating
             // from the previous step. Use after teleporting an object.
             void snap();
+            // Model matrix of transform, kept until transform changes. Filled on use: not saved, not networked.
+            const glm::mat4& poseModelMatrix() const;
+            const glm::mat4& poseNormalMatrix() const;
+            // Rotation only. The columns are the object's own axes in world space.
+            const glm::mat3& rotationAxes() const;
             // Unique within its scene, assigned by Scene::addObject. Also the entity id on the network.
             uint32_t id = 0;
             std::string name;
@@ -56,5 +61,15 @@ namespace Tomulo {
             float lightRadius = 0.0f;
             glm::vec3 lightColor = glm::vec3(1.0f, 0.58f, 0.22f);
             glm::vec3 lightOffset = glm::vec3(0.0f);
+        private:
+            void refreshPose() const;
+            // Filled by refreshPose from transform. Not saved and not sent on the network.
+            mutable glm::vec3 posePosition{0.0f};
+            mutable glm::vec3 poseRotation{0.0f};
+            mutable glm::vec3 poseScale{0.0f};
+            mutable glm::mat4 poseModel{1.0f};
+            mutable glm::mat4 poseNormal{1.0f};
+            mutable glm::mat3 poseAxes{1.0f};
+            mutable bool poseReady = false;
     };
 }

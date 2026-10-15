@@ -2546,30 +2546,48 @@ namespace Tomulo {
                     found = true;
                 }
             }
-            // Boxes: intersect the unit cube in the object's local space (slab test), which
-            // handles any position, rotation and scale.
-            for (auto& object : scene.getObjects()) {
+            // The unit cube of each solid piece, in its own axes. A piece whose center cannot meet the
+            // ray is skipped before its rotation is built, so another village does not get tested.
+            for (const Tomulo::GameObject& object : scene.getObjects()) {
                 if (!object.visible || !object.solid || object.id == ignoreSceneId || !isBox(object)) {
                     continue;
                 }
-                glm::mat4 inverse = glm::inverse(object.transform.matrix());
-                glm::vec3 localOrigin = glm::vec3(inverse * glm::vec4(origin, 1.0f));
-                glm::vec3 localDirection = glm::vec3(inverse * glm::vec4(direction, 0.0f));
+                const glm::vec3 scale = object.transform.scale;
+                const float extent = 0.5f * (std::fabs(scale.x) + std::fabs(scale.y) + std::fabs(scale.z));
+                const glm::vec3 farPoint = origin + direction * best;
+                const glm::vec3 low = glm::min(origin, farPoint) - glm::vec3(extent);
+                const glm::vec3 high = glm::max(origin, farPoint) + glm::vec3(extent);
+                const glm::vec3& center = object.transform.position;
+                if (center.x < low.x || center.x > high.x || center.y < low.y || center.y > high.y || center.z < low.z || center.z > high.z) {
+                    continue;
+                }
+                const glm::mat3& axes = object.rotationAxes();
+                const glm::vec3 half = glm::abs(scale) * 0.5f;
+                const glm::vec3 relative = origin - center;
                 float tMin = -std::numeric_limits<float>::infinity();
                 float tMax = std::numeric_limits<float>::infinity();
                 int entryAxis = -1;
+                float faceSign = 1.0f;
                 bool miss = false;
                 for (int axis = 0; axis < 3 && !miss; axis++) {
-                    if (std::fabs(localDirection[axis]) < 1e-8f) {
-                        miss = localOrigin[axis] < -0.5f || localOrigin[axis] > 0.5f;
+                    const float along = glm::dot(axes[axis], relative);
+                    const float speed = glm::dot(axes[axis], direction);
+                    if (std::fabs(speed) < 1e-8f) {
+                        miss = along < -half[axis] || along > half[axis];
                         continue;
                     }
-                    float t1 = (-0.5f - localOrigin[axis]) / localDirection[axis];
-                    float t2 = (0.5f - localOrigin[axis]) / localDirection[axis];
-                    if (t1 > t2) std::swap(t1, t2);
+                    float t1 = (-half[axis] - along) / speed;
+                    float t2 = (half[axis] - along) / speed;
+                    // t1 is the entry. Unswapped, that is the face on the negative side of the axis.
+                    float sign = -1.0f;
+                    if (t1 > t2) {
+                        std::swap(t1, t2);
+                        sign = 1.0f;
+                    }
                     if (t1 > tMin) {
                         tMin = t1;
                         entryAxis = axis;
+                        faceSign = sign;
                     }
                     tMax = std::min(tMax, t2);
                     miss = tMin > tMax;
@@ -2578,9 +2596,7 @@ namespace Tomulo {
                 if (miss || entryAxis < 0 || tMin <= 0.0f || tMin >= best) {
                     continue;
                 }
-                glm::vec3 localNormal(0.0f);
-                localNormal[entryAxis] = localDirection[entryAxis] > 0.0f ? -1.0f : 1.0f;
-                glm::vec3 normal = glm::normalize(glm::mat3(object.transform.normalMatrix()) * localNormal);
+                const glm::vec3 normal = glm::normalize(axes[entryAxis] * faceSign);
                 best = tMin;
                 hit = RayHit{object.id, false, origin + direction * tMin, normal, tMin};
                 found = true;

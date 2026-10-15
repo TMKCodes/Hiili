@@ -1,6 +1,301 @@
 #include "commandbuffer.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <stdexcept>
+#include <unordered_map>
+#include <utility>
+
+#include "buffer.hpp"
+
 namespace Tomulo {
+    struct DrawInstance {
+        glm::mat4 model;
+        glm::mat4 normal;
+    };
+    static_assert(sizeof(DrawInstance) == 128, "color instance stride");
+    static_assert(offsetof(DrawInstance, normal) == 64, "normal matrix follows the model");
+
+    struct ColorDraw {
+        Model* model = nullptr;
+        Material* material = nullptr;
+        int pass = 0;
+        uint32_t first = 0;
+        uint32_t count = 0;
+    };
+
+    namespace {
+        struct MeshKey {
+            Model* model = nullptr;
+            Material* material = nullptr;
+            bool operator==(const MeshKey& other) const {
+                return model == other.model && material == other.material;
+            }
+        };
+        struct MeshKeyHash {
+            size_t operator()(const MeshKey& key) const {
+                const size_t modelHash = std::hash<std::uintptr_t>{}(reinterpret_cast<std::uintptr_t>(key.model));
+                const size_t materialHash = std::hash<std::uintptr_t>{}(reinterpret_cast<std::uintptr_t>(key.material));
+                return modelHash ^ (materialHash + 0x9e3779b97f4a7c15ull + (modelHash << 6) + (modelHash >> 2));
+            }
+        };
+        struct Single {
+            Model* model = nullptr;
+            Material* material = nullptr;
+            int pass = 0;
+            DrawInstance instance{};
+        };
+
+        // Planes of the camera frustum, pointing inward. A sphere is inside when it is in front of all six.
+        struct Frustum {
+            glm::vec4 planes[6];
+            explicit Frustum(const glm::mat4& viewProj) {
+                const auto row = [&viewProj](int r) {
+                    return glm::vec4(viewProj[0][r], viewProj[1][r], viewProj[2][r], viewProj[3][r]);
+                };
+                const glm::vec4 r0 = row(0);
+                const glm::vec4 r1 = row(1);
+                const glm::vec4 r2 = row(2);
+                const glm::vec4 r3 = row(3);
+                planes[0] = r3 + r0;
+                planes[1] = r3 - r0;
+                planes[2] = r3 + r1;
+                planes[3] = r3 - r1;
+                planes[4] = r3 + r2;
+                planes[5] = r3 - r2;
+                for (glm::vec4& plane : planes) {
+                    const float length = glm::length(glm::vec3(plane));
+                    if (length > 1.0e-8f) {
+                        plane /= length;
+                    }
+                }
+            }
+            bool contains(const glm::vec3& center, float radius) const {
+                for (const glm::vec4& plane : planes) {
+                    if (glm::dot(glm::vec3(plane), center) + plane.w < -radius) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        };
+
+        // Host-visible instance data for one frame in flight. Rewritten only after that frame's fence
+        // has been waited (Renderer::drawFrame does that before record).
+        struct InstanceStream {
+            Device* device = nullptr;
+            Buffer* buffer = nullptr;
+            void* mapped = nullptr;
+            VkDeviceSize capacity = 0;
+            InstanceStream() = default;
+            ~InstanceStream() { destroy(); }
+            InstanceStream(const InstanceStream&) = delete;
+            InstanceStream& operator=(const InstanceStream&) = delete;
+            void destroy() {
+                if (mapped != nullptr && buffer != nullptr && device != nullptr) {
+                    vkUnmapMemory(device->logical(), buffer->getMemory());
+                    mapped = nullptr;
+                }
+                delete buffer;
+                buffer = nullptr;
+                capacity = 0;
+            }
+            VkBuffer upload(const void* data, VkDeviceSize bytes) {
+                if (bytes == 0 || data == nullptr) {
+                    return VK_NULL_HANDLE;
+                }
+                if (buffer == nullptr || bytes > capacity) {
+                    const VkDeviceSize grown = std::max(bytes, capacity * 2);
+                    destroy();
+                    buffer = new Buffer(device, grown, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                    void* mappedTry = nullptr;
+                    if (vkMapMemory(device->logical(), buffer->getMemory(), 0, VK_WHOLE_SIZE, 0, &mappedTry) != VK_SUCCESS) {
+                        destroy();
+                        throw std::runtime_error("Failed to map the instance buffer!");
+                    }
+                    mapped = mappedTry;
+                    capacity = grown;
+                }
+                std::memcpy(mapped, data, static_cast<size_t>(bytes));
+                return buffer->getBuffer();
+            }
+        };
+    }
+
+    struct DrawGather {
+        explicit DrawGather(Device* device) {
+            for (InstanceStream& stream : colorStream) {
+                stream.device = device;
+            }
+            for (InstanceStream& stream : shadowStream) {
+                stream.device = device;
+            }
+        }
+        void build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, float shadowRadius, bool shadowsEnabled, uint32_t frame);
+        VkBuffer colorBuffer = VK_NULL_HANDLE;
+        VkBuffer shadowBuffer = VK_NULL_HANDLE;
+        std::vector<ColorDraw> opaqueDraws;
+        std::vector<ColorDraw> otherDraws;
+        std::vector<Shadows::ShadowDraw> shadowDraws;
+        std::unordered_map<MeshKey, std::vector<DrawInstance>, MeshKeyHash> batches;
+        std::unordered_map<Model*, std::vector<glm::mat4>> shadowItems;
+        std::vector<Single> singles;
+        std::vector<DrawInstance> color;
+        std::vector<glm::mat4> shadowMatrices;
+        InstanceStream colorStream[MAX_FRAMES_IN_FLIGHT];
+        InstanceStream shadowStream[MAX_FRAMES_IN_FLIGHT];
+    };
+
+    void DrawGather::build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, float shadowRadius, bool shadowsEnabled, uint32_t frame) {
+        for (auto& entry : batches) {
+            entry.second.clear();
+        }
+        for (auto& entry : shadowItems) {
+            entry.second.clear();
+        }
+        singles.clear();
+        color.clear();
+        opaqueDraws.clear();
+        otherDraws.clear();
+        shadowMatrices.clear();
+        shadowDraws.clear();
+
+        const Frustum frustum(viewProj);
+        for (GameObject& object : scene.getObjects()) {
+            if (!object.visible || object.model == nullptr) {
+                continue;
+            }
+            const bool still = object.previous.position == object.transform.position && object.previous.rotation == object.transform.rotation && object.previous.scale == object.transform.scale;
+            // Column lengths of a translate-rotate-scale are the absolute scales. Enough to reject a hamlet
+            // before building its matrix: the sphere is the bounds, moved out by the bounds' centre.
+            const auto columnOf = [](const glm::vec3& scale) {
+                return std::max(std::fabs(scale.x), std::max(std::fabs(scale.y), std::fabs(scale.z)));
+            };
+            float columnScale = columnOf(object.transform.scale);
+            if (!still) {
+                columnScale = std::max(columnScale, columnOf(object.previous.scale));
+            }
+            const glm::vec3 boundsCenter = object.model->boundsCenter();
+            const float reach = columnScale * (object.model->boundsRadius() + std::fabs(boundsCenter.x) + std::fabs(boundsCenter.y) + std::fabs(boundsCenter.z));
+            glm::vec3 delta = object.previous.position - object.transform.position;
+            const float cover = reach + std::fabs(delta.x) + std::fabs(delta.y) + std::fabs(delta.z);
+            const bool keepColor = object.material != nullptr && (object.overlay || frustum.contains(object.transform.position, cover + 0.5f) || object.modelName == "primitive:rain");
+            if (!keepColor) {
+                bool keepShadow = shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.model->isLit();
+                if (keepShadow) {
+                    const glm::vec4 clip = lightViewProj * glm::vec4(object.transform.position, 1.0f);
+                    const float limit = 1.0f + cover / shadowRadius;
+                    keepShadow = std::fabs(clip.x) <= limit && std::fabs(clip.y) <= limit;
+                }
+                if (!keepShadow) {
+                    continue;
+                }
+            }
+            DrawInstance instance{};
+            if (still || alpha >= 1.0f) {
+                instance.model = object.poseModelMatrix();
+                instance.normal = object.poseNormalMatrix();
+            } else if (alpha <= 0.0f) {
+                object.previous.store(instance.model, instance.normal, nullptr);
+            } else {
+                Transform::storeLerp(object.previous, object.transform, alpha, instance.model, instance.normal);
+            }
+            const glm::vec3 center = glm::vec3(instance.model * glm::vec4(boundsCenter, 1.0f));
+            const float colorRadius = object.model->boundsRadius() * columnScale + 0.5f;
+            const bool inColor = keepColor && (object.overlay || frustum.contains(center, colorRadius) || object.modelName == "primitive:rain");
+            bool inShadow = false;
+            if (shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.model->isLit()) {
+                const glm::vec4 clip = lightViewProj * glm::vec4(center, 1.0f);
+                const float limit = 1.0f + object.model->boundsRadius() * columnScale / shadowRadius;
+                inShadow = std::fabs(clip.x) <= limit && std::fabs(clip.y) <= limit;
+            }
+            if (!inColor && !inShadow) {
+                continue;
+            }
+            if (inColor) {
+                if (object.overlay) {
+                    instance.normal[3][3] = 2.0f;
+                }
+                const int pass = object.overlay ? 3 : object.veil ? 2 : object.transparent ? 1 : 0;
+                // Lit meshes share a draw. The font, the login form and nameplates have no normals and blend:
+                // sorting them draws the letters before the panel, and the sky clear shows through the edges.
+                // They stay one draw each, in scene order.
+                if (pass == 0 && object.model->isLit()) {
+                    batches[MeshKey{object.model, object.material}].push_back(instance);
+                } else {
+                    singles.push_back(Single{object.model, object.material, pass, instance});
+                }
+            }
+            if (inShadow) {
+                shadowItems[object.model].push_back(instance.model);
+            }
+        }
+
+        for (auto it = batches.begin(); it != batches.end();) {
+            if (it->second.empty()) {
+                it = batches.erase(it);
+                continue;
+            }
+            ColorDraw draw;
+            draw.model = it->first.model;
+            draw.material = it->first.material;
+            draw.pass = 0;
+            draw.first = static_cast<uint32_t>(color.size());
+            draw.count = static_cast<uint32_t>(it->second.size());
+            color.insert(color.end(), it->second.begin(), it->second.end());
+            opaqueDraws.push_back(draw);
+            ++it;
+        }
+        std::sort(opaqueDraws.begin(), opaqueDraws.end(), [](const ColorDraw& a, const ColorDraw& b) {
+            if (a.material != b.material) {
+                return a.material < b.material;
+            }
+            return a.model < b.model;
+        });
+        for (const Single& single : singles) {
+            ColorDraw draw;
+            draw.model = single.model;
+            draw.material = single.material;
+            draw.pass = single.pass;
+            draw.first = static_cast<uint32_t>(color.size());
+            draw.count = 1;
+            color.push_back(single.instance);
+            // Unlit pass 0 (the form, the font) was not sorted above, so it is drawn after the lit
+            // batches and in the order the scene listed it.
+            if (single.pass == 0) {
+                opaqueDraws.push_back(draw);
+            } else {
+                otherDraws.push_back(draw);
+            }
+        }
+
+        for (auto it = shadowItems.begin(); it != shadowItems.end();) {
+            if (it->second.empty()) {
+                it = shadowItems.erase(it);
+                continue;
+            }
+            Shadows::ShadowDraw draw;
+            draw.model = it->first;
+            draw.first = static_cast<uint32_t>(shadowMatrices.size());
+            draw.count = static_cast<uint32_t>(it->second.size());
+            shadowMatrices.insert(shadowMatrices.end(), it->second.begin(), it->second.end());
+            shadowDraws.push_back(draw);
+            ++it;
+        }
+        std::sort(shadowDraws.begin(), shadowDraws.end(), [](const Shadows::ShadowDraw& a, const Shadows::ShadowDraw& b) {
+            return a.model < b.model;
+        });
+
+        if (frame >= MAX_FRAMES_IN_FLIGHT) {
+            throw std::runtime_error("Instance buffer frame is out of range");
+        }
+        colorBuffer = colorStream[frame].upload(color.empty() ? nullptr : color.data(), static_cast<VkDeviceSize>(color.size() * sizeof(DrawInstance)));
+        shadowBuffer = shadowStream[frame].upload(shadowMatrices.empty() ? nullptr : shadowMatrices.data(), static_cast<VkDeviceSize>(shadowMatrices.size() * sizeof(glm::mat4)));
+    }
+
     CommandBuffers::CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Renderpass* overlayRenderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool) : device{device}, renderpass{renderpass}, overlayRenderpass{overlayRenderpass}, pipeline{pipeline}, commandpool{commandpool} {
         commandBuffers.resize(MAX_FRAMES_IN_FLIGHT);
         VkCommandBufferAllocateInfo allocInfo{};
@@ -11,9 +306,10 @@ namespace Tomulo {
         if(vkAllocateCommandBuffers(device->logical(), &allocInfo, commandBuffers.data()) != VK_SUCCESS) {
             throw std::runtime_error("Failed to allocate command buffer!");
         }
+        gather = new DrawGather(device);
     }
     CommandBuffers::~CommandBuffers() {
-
+        delete gather;
     }
     VkCommandBuffer CommandBuffers::get(uint32_t currentFrame) {
         return commandBuffers[currentFrame];
@@ -21,7 +317,10 @@ namespace Tomulo {
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
-    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool shadowsEnabled, VkBuffer captureBuffer, bool captureOverlays) {
+    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, const glm::mat4& viewProj, bool shadowsEnabled, VkBuffer captureBuffer, bool captureOverlays) {
+        const bool drawShadows = shadowsEnabled && shadows != nullptr;
+        gather->build(scene, alpha, viewProj, lightViewProj, drawShadows ? shadows->getRadius() : 0.0f, drawShadows, currentFrame);
+
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 
@@ -30,8 +329,9 @@ namespace Tomulo {
         }
         // First the shadow map from the light, then the picture that looks it up. Off: the shader
         // (shaders/shader.frag, gated on ubo.pointCount.y) never samples it, so building it would be wasted work.
-        if (shadowsEnabled) {
-            shadows->record(commandBuffers[currentFrame], scene, alpha, lightViewProj);
+        // An empty list still runs, so the map is cleared.
+        if (drawShadows) {
+            shadows->record(commandBuffers[currentFrame], gather->shadowBuffer, gather->shadowDraws.data(), static_cast<uint32_t>(gather->shadowDraws.size()), lightViewProj);
         }
 
         VkRenderPassBeginInfo renderPassInfo{};
@@ -71,15 +371,43 @@ namespace Tomulo {
             VkDescriptorSet frameSet = descriptorSets->get(currentFrame);
             vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 0, 1, &frameSet, 0, nullptr);
 
-            // Per object: material (set 1) and mesh only when they change, matrices as push constants.
+            // Material (set 1) and mesh only when they change. Opaque objects that share a mesh are one draw;
+            // their matrices are in the instance buffer. Water, veils and the HUD stay in scene order.
             Tomulo::Material* boundMaterial = nullptr;
             Tomulo::Model* boundModel = nullptr;
+            const VkBuffer instances = gather->colorBuffer;
+            VkDeviceSize instanceOffset = 0;
+            auto bindInstances = [&]() {
+                if (instances != VK_NULL_HANDLE) {
+                    vkCmdBindVertexBuffers(commandBuffers[currentFrame], 1, 1, &instances, &instanceOffset);
+                }
+            };
+            auto drawPass = [&](int pass) {
+                const std::vector<ColorDraw>& draws = pass == 0 ? gather->opaqueDraws : gather->otherDraws;
+                for (const ColorDraw& draw : draws) {
+                    if (draw.pass != pass || draw.model == nullptr || draw.material == nullptr || draw.count == 0) {
+                        continue;
+                    }
+                    if (draw.material != boundMaterial) {
+                        VkDescriptorSet materialSet = draw.material->getDescriptorSet();
+                        vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 1, 1, &materialSet, 0, nullptr);
+                        boundMaterial = draw.material;
+                    }
+                    if (draw.model != boundModel) {
+                        draw.model->bind(commandBuffers[currentFrame]);
+                        boundModel = draw.model;
+                    }
+                    draw.model->draw(commandBuffers[currentFrame], draw.count, draw.first);
+                }
+            };
+            bindInstances();
             // Transparent things (water) last, so they blend over everything behind them. Pass 2 is the veils (parcel walls,
             // GameObject::veil) with their own pipeline. Pass 3 is the HUD and the menus: over a cleared depth buffer, so terrain
             // close to the camera can't cut into them.
             for (int pass = 0; pass < 4; pass++) {
             if (pass == 2) {
                 vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getVeil());
+                bindInstances();
             }
             if (pass == 3 && captureBuffer != VK_NULL_HANDLE && !captureOverlays) {
                 // A video frame without the HUD: the world is drawn, so the picture is copied now, and the HUD drawn over it
@@ -111,11 +439,13 @@ namespace Tomulo {
                 vkCmdSetScissor(commandBuffers[currentFrame], 0, 1, &scissor);
                 vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->get());
                 vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 0, 1, &frameSet, 0, nullptr);
+                bindInstances();
                 boundMaterial = nullptr;
                 boundModel = nullptr;
             }
             if (pass == 3) {
                 vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->get());
+                bindInstances();
                 VkClearAttachment clearDepth{};
                 clearDepth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
                 clearDepth.clearValue.depthStencil = {1.0f, 0};
@@ -124,33 +454,7 @@ namespace Tomulo {
                 clearRect.layerCount = 1;
                 vkCmdClearAttachments(commandBuffers[currentFrame], 1, &clearDepth, 1, &clearRect);
             }
-            for (auto& object : scene.getObjects()) {
-                if (!object.visible || object.model == nullptr || object.material == nullptr || object.overlay != (pass == 3)) {
-                    continue;
-                }
-                if (pass < 3 && (object.veil != (pass == 2) || (pass < 2 && object.transparent != (pass == 1)))) {
-                    continue;
-                }
-                if (object.material != boundMaterial) {
-                    VkDescriptorSet materialSet = object.material->getDescriptorSet();
-                    vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 1, 1, &materialSet, 0, nullptr);
-                    boundMaterial = object.material;
-                }
-                if (object.model != boundModel) {
-                    object.model->bind(commandBuffers[currentFrame]);
-                    boundModel = object.model;
-                }
-                // Draw between the last two simulation steps so motion is smooth at any frame rate.
-                Tomulo::Pipeline::PushConstants push{};
-                push.model = Tomulo::Transform::interpolate(object.previous, object.transform, alpha);
-                push.normalMatrix = glm::transpose(glm::inverse(push.model));
-                // The HUD is positioned relative to the camera (shaders/shader.vert).
-                if (object.overlay) {
-                    push.normalMatrix[3][3] = 2.0f;
-                }
-                vkCmdPushConstants(commandBuffers[currentFrame], pipeline->getLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
-                object.model->draw(commandBuffers[currentFrame]);
-            }
+            drawPass(pass);
             }
         vkCmdEndRenderPass(commandBuffers[currentFrame]);
 

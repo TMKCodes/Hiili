@@ -13,6 +13,12 @@ namespace Tomulo {
             // Transforms normals correctly also with non-uniform scale.
             glm::mat4 normalMatrix() const;
             glm::quat orientation() const;
+            // Model matrix, the matching normal matrix, and (when axes is set) the rotation alone.
+            // One orientation builds all of them: the normal matrix is the rotation with each column
+            // divided by that axis's scale, which is the inverse-transpose of a translate-rotate-scale.
+            void store(glm::mat4& model, glm::mat4& normal, glm::mat3* axes) const;
+            // Model and normal matrix between two transforms. alpha 0 is from, 1 is to.
+            static void storeLerp(const Transform& from, const Transform& to, float alpha, glm::mat4& model, glm::mat4& normal);
             // Model matrix between two transforms, alpha 0 = from, 1 = to. Rotation uses the shortest
             // path (slerp), so wrapping angles like 359 -> 1 degrees interpolate correctly.
             static glm::mat4 interpolate(const Transform& from, const Transform& to, float alpha);

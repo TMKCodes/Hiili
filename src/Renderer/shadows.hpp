@@ -7,9 +7,9 @@
 
 #include "device.hpp"
 #include "image.hpp"
-#include "Scene/scene.hpp"
 
 namespace Tomulo {
+    class Model;
     // The shadow map of the sun (or the moon): the lit things of the scene seen from the light, as depth. The main
     // pass looks up in it (shaders/shader.frag). One map follows the camera and covers Radius meters around the
     // point in front of it.
@@ -35,8 +35,15 @@ namespace Tomulo {
             // The matrix (world to the light clip space) for light coming from lightDirection (unit, towards the
             // light), covering the area around center. Moves in whole texels, so shadows don't shimmer.
             glm::mat4 fit(const glm::vec3& lightDirection, const glm::vec3& center) const;
-            // Records the depth pass: every visible lit object that reaches into the area.
-            void record(VkCommandBuffer commandBuffer, Tomulo::Scene& scene, float alpha, const glm::mat4& lightViewProj);
+            // One instanced draw of a mesh into the shadow map. first is an index in the instance buffer.
+            struct ShadowDraw {
+                Model* model = nullptr;
+                uint32_t first = 0;
+                uint32_t count = 0;
+            };
+            // Records the depth pass. The map is cleared even when nothing is drawn. instanceBuffer holds one
+            // model matrix per instance; lightViewProj is pushed once for the whole pass.
+            void record(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj);
         private:
             Tomulo::Device* device;
             uint32_t size;

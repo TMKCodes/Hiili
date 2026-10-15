@@ -29,6 +29,8 @@ namespace Tomulo {
             ~Model();
             void bind(VkCommandBuffer commandBuffer);
             void draw(VkCommandBuffer commandBuffer);
+            // instanceCount copies of the mesh, starting at firstInstance in the instance buffer on binding 1.
+            void draw(VkCommandBuffer commandBuffer, uint32_t instanceCount, uint32_t firstInstance);
             uint32_t vertexCount();
             uint32_t indexCount();
             // Does it have normals (lit by the sun and casting shadows)? The sky, the HUD and names have none.

@@ -21,4 +21,26 @@ namespace Tomulo {
             transform.rotation.z = std::fmod(transform.rotation.z, 360.0f);
         }
     }
+    void GameObject::refreshPose() const {
+        if (poseReady && posePosition == transform.position && poseRotation == transform.rotation && poseScale == transform.scale) {
+            return;
+        }
+        transform.store(poseModel, poseNormal, &poseAxes);
+        posePosition = transform.position;
+        poseRotation = transform.rotation;
+        poseScale = transform.scale;
+        poseReady = true;
+    }
+    const glm::mat4& GameObject::poseModelMatrix() const {
+        refreshPose();
+        return poseModel;
+    }
+    const glm::mat4& GameObject::poseNormalMatrix() const {
+        refreshPose();
+        return poseNormal;
+    }
+    const glm::mat3& GameObject::rotationAxes() const {
+        refreshPose();
+        return poseAxes;
+    }
 }

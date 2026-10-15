@@ -83,6 +83,10 @@ namespace Tomulo {
         // A door (Building::isDoorModel) is not one box: its two posts and the header above the opening always, and the
         // leaf only while it is closed. Stairs are a box per step (stairBoxes).
         std::vector<Box> collectColliders(Tomulo::Scene& scene);
+        // The same boxes, kept with the scene. A piece that has not moved, opened or changed model keeps its
+        // boxes, and the vector is rebuilt only when one of them did. The next call may replace it, so the
+        // reference lasts only until then. collectColliders returns a copy of this.
+        const std::vector<Box>& collidersFor(Tomulo::Scene& scene);
         // The parts of a door (a scene object scaled to its size) players collide with, open or closed as given.
         void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes);
         // The steps of a stair piece (Building::isStairsModel) players collide with: one box per step, so they walk up.

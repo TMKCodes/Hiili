@@ -24,10 +24,6 @@ namespace Tomulo {
             // The same, for veils (GameObject::veil): both faces drawn, depth tested but not written.
             VkPipeline getVeil();
             VkPipelineLayout getLayout();
-            struct PushConstants {
-                glm::mat4 model;
-                glm::mat4 normalMatrix;
-            };
         private:
             Tomulo::Device* device;
             Tomulo::Renderpass* renderpass;

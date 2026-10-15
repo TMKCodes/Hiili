@@ -454,7 +454,8 @@ namespace Tomulo {
             captureRequest = 0;
             captureBuffer = slot.buffer->getBuffer();
         }
-        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, shadowsEnabled, captureBuffer, captureOverlays);
+        const glm::mat4 viewProj = ubo.proj * ubo.view;
+        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, viewProj, shadowsEnabled, captureBuffer, captureOverlays);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

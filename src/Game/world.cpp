@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <unordered_map>
 #include <glm/glm.hpp>
 
 #include "Game/building.hpp"
@@ -40,32 +42,7 @@ namespace Tomulo {
         }
 
         std::vector<Box> collectColliders(Tomulo::Scene& scene) {
-            std::vector<Box> boxes;
-            for (const Tomulo::GameObject& object : scene.getObjects()) {
-                // A cube or the workbench fills its scaled unit cube. A torch is thin and is not a wall.
-                if (!object.solid || object.spin != glm::vec3(0.0f) || !Tomulo::Building::occupiesBox(object.modelName)) {
-                    continue;
-                }
-                if (Tomulo::Building::isDoorModel(object.modelName)) {
-                    doorBoxes(object.transform, object.open, boxes);
-                    continue;
-                }
-                if (Tomulo::Building::isStairsModel(object.modelName)) {
-                    stairBoxes(object.transform, boxes);
-                    continue;
-                }
-                if (Tomulo::Building::isStatueModel(object.modelName) && object.open) {
-                    // Swung open like a door (Sculpt::SwingOnE): the box turned round its hinge.
-                    glm::vec3 center;
-                    glm::mat3 axes;
-                    Tomulo::Building::swingStatue(object.transform.position, glm::mat3_cast(object.transform.orientation()), glm::abs(object.transform.scale),
-                                                  Tomulo::Building::StatueSwing, center, axes);
-                    boxes.push_back({center, glm::abs(object.transform.scale) * 0.5f, axes});
-                    continue;
-                }
-                boxes.push_back({object.transform.position, glm::abs(object.transform.scale) * 0.5f, glm::mat3_cast(object.transform.orientation())});
-            }
-            return boxes;
+            return collidersFor(scene);
         }
 
         // A door's parts in its own axes (meters from its center), from its size: posts at the sides, the header above the
@@ -110,10 +87,119 @@ namespace Tomulo {
             return {door.position + axes * centers[3], halves[3], axes};
         }
 
+        static void appendCollider(const Tomulo::GameObject& object, std::vector<Box>& boxes) {
+            if (Tomulo::Building::isDoorModel(object.modelName)) {
+                doorBoxes(object.transform, object.open, boxes);
+                return;
+            }
+            if (Tomulo::Building::isStairsModel(object.modelName)) {
+                stairBoxes(object.transform, boxes);
+                return;
+            }
+            if (Tomulo::Building::isStatueModel(object.modelName) && object.open) {
+                // Swung open like a door (Sculpt::SwingOnE): the box turned round its hinge.
+                glm::vec3 center;
+                glm::mat3 axes;
+                Tomulo::Building::swingStatue(object.transform.position, object.rotationAxes(), glm::abs(object.transform.scale),
+                                              Tomulo::Building::StatueSwing, center, axes);
+                boxes.push_back({center, glm::abs(object.transform.scale) * 0.5f, axes});
+                return;
+            }
+            boxes.push_back({object.transform.position, glm::abs(object.transform.scale) * 0.5f, object.rotationAxes()});
+        }
+
+        const std::vector<Box>& collidersFor(Tomulo::Scene& scene) {
+            // One cache per scene, touched only from the thread that owns that scene (the client's frame
+            // and the server's world thread each have their own process).
+            struct Slot {
+                uint32_t stamp = 0;
+                glm::vec3 position{0.0f};
+                glm::vec3 rotation{0.0f};
+                glm::vec3 scale{0.0f};
+                bool open = false;
+                std::string modelName;
+                std::vector<Box> boxes;
+            };
+            struct Cache {
+                uint32_t stamp = 0;
+                std::unordered_map<uint32_t, Slot> slots;
+                std::vector<Box> flat;
+            };
+            static std::unordered_map<const Tomulo::Scene*, Cache> caches;
+            Cache& cache = caches[&scene];
+            bool changed = false;
+            if (cache.stamp == std::numeric_limits<uint32_t>::max()) {
+                cache.slots.clear();
+                cache.stamp = 0;
+                changed = true;
+            }
+            const uint32_t stamp = ++cache.stamp;
+            for (const Tomulo::GameObject& object : scene.getObjects()) {
+                // A cube or the workbench fills its scaled unit cube. A torch is thin and is not a wall.
+                // The name test is the slow part, and a repeat walk (the frame asks several times) already
+                // proved it for anything still in the cache.
+                if (!object.solid || object.spin != glm::vec3(0.0f)) {
+                    continue;
+                }
+                auto found = cache.slots.find(object.id);
+                if (found != cache.slots.end()) {
+                    Slot& slot = found->second;
+                    if (slot.position == object.transform.position && slot.rotation == object.transform.rotation && slot.scale == object.transform.scale && slot.open == object.open && slot.modelName == object.modelName) {
+                        slot.stamp = stamp;
+                        continue;
+                    }
+                }
+                if (!Tomulo::Building::occupiesBox(object.modelName)) {
+                    continue;
+                }
+                if (found == cache.slots.end()) {
+                    found = cache.slots.emplace(object.id, Slot{}).first;
+                }
+                Slot& slot = found->second;
+                slot.stamp = stamp;
+                slot.position = object.transform.position;
+                slot.rotation = object.transform.rotation;
+                slot.scale = object.transform.scale;
+                slot.open = object.open;
+                slot.modelName = object.modelName;
+                slot.boxes.clear();
+                appendCollider(object, slot.boxes);
+                changed = true;
+            }
+            for (auto it = cache.slots.begin(); it != cache.slots.end();) {
+                if (it->second.stamp != stamp) {
+                    it = cache.slots.erase(it);
+                    changed = true;
+                } else {
+                    ++it;
+                }
+            }
+            if (changed) {
+                size_t count = 0;
+                for (const auto& entry : cache.slots) {
+                    count += entry.second.boxes.size();
+                }
+                cache.flat.clear();
+                cache.flat.reserve(count);
+                for (const auto& entry : cache.slots) {
+                    cache.flat.insert(cache.flat.end(), entry.second.boxes.begin(), entry.second.boxes.end());
+                }
+            }
+            return cache.flat;
+        }
+
         bool raycastBoxes(const std::vector<Box>& boxes, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, float& distance) {
             bool hit = false;
             float best = maxDistance;
             for (const Box& box : boxes) {
+                // The ray is unit length, so the segment out to the nearest hit so far sits inside this cube.
+                // A box whose center is outside it cannot be reached.
+                const float extent = glm::length(box.half);
+                const float reach = best + extent;
+                const glm::vec3 delta = box.center - origin;
+                if (std::fabs(delta.x) > reach || std::fabs(delta.y) > reach || std::fabs(delta.z) > reach) {
+                    continue;
+                }
                 // Slab test in the box's own axes.
                 const glm::vec3 offset = box.center - origin;
                 float near = 0.0f, far = best;

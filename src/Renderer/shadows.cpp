@@ -15,11 +15,6 @@
 
 namespace Tomulo {
     namespace {
-        // View and projection of the light, and the model matrix of one object.
-        struct ShadowPush {
-            glm::mat4 model;
-            glm::mat4 lightViewProj;
-        };
         // How far from the middle (in meters) the light camera sits and how deep it sees.
         constexpr float LightDistance = 250.0f;
         constexpr float LightDepth = 500.0f;
@@ -115,15 +110,25 @@ namespace Tomulo {
         stage.module = module;
         stage.pName = "main";
 
-        auto binding = Vertex::getBindingDescription();
-        auto attributes = Vertex::getAttributeDescriptions();
+        std::array<VkVertexInputBindingDescription, 2> bindings{};
+        bindings[0] = Vertex::getBindingDescription();
+        bindings[1].binding = 1;
+        bindings[1].stride = sizeof(glm::mat4);
+        bindings[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+        std::array<VkVertexInputAttributeDescription, 5> attributes{};
+        // The shadow shader reads only the position (location 0) and the instance model (locations 4-7).
+        attributes[0] = Vertex::getAttributeDescriptions()[0];
+        for (uint32_t column = 0; column < 4; column++) {
+            attributes[1 + column].binding = 1;
+            attributes[1 + column].location = 4 + column;
+            attributes[1 + column].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+            attributes[1 + column].offset = static_cast<uint32_t>(sizeof(glm::vec4) * column);
+        }
         VkPipelineVertexInputStateCreateInfo vertexInput{};
         vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-        vertexInput.vertexBindingDescriptionCount = 1;
-        vertexInput.pVertexBindingDescriptions = &binding;
-        // The shadow shader reads only the position (location 0); declaring the other attributes makes the
-        // validation layer warn that they are not consumed.
-        vertexInput.vertexAttributeDescriptionCount = 1;
+        vertexInput.vertexBindingDescriptionCount = static_cast<uint32_t>(bindings.size());
+        vertexInput.pVertexBindingDescriptions = bindings.data();
+        vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributes.size());
         vertexInput.pVertexAttributeDescriptions = attributes.data();
         VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
         inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -160,7 +165,7 @@ namespace Tomulo {
 
         VkPushConstantRange pushRange{};
         pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-        pushRange.size = sizeof(ShadowPush);
+        pushRange.size = sizeof(glm::mat4);
         VkPipelineLayoutCreateInfo layoutInfo{};
         layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         layoutInfo.pushConstantRangeCount = 1;
@@ -250,7 +255,7 @@ namespace Tomulo {
         return projection * view;
     }
 
-    void Shadows::record(VkCommandBuffer commandBuffer, Tomulo::Scene& scene, float alpha, const glm::mat4& lightViewProj) {
+    void Shadows::record(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj) {
         VkClearValue clear{};
         clear.depthStencil = {1.0f, 0};
         VkRenderPassBeginInfo beginInfo{};
@@ -271,29 +276,22 @@ namespace Tomulo {
         scissor.extent = {size, size};
         vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-        const float reach = 1.0f;
-        Tomulo::Model* bound = nullptr;
-        for (auto& object : scene.getObjects()) {
-            // The sky, the HUD and names have no normals: they are not lit, so they cast nothing.
-            if (!object.visible || object.transparent || object.overlay || object.model == nullptr || !object.model->isLit()) {
-                continue;
+        if (drawCount > 0 && instanceBuffer != VK_NULL_HANDLE && draws != nullptr) {
+            VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(commandBuffer, 1, 1, &instanceBuffer, &offset);
+            vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lightViewProj), &lightViewProj);
+            Tomulo::Model* bound = nullptr;
+            for (uint32_t i = 0; i < drawCount; i++) {
+                Tomulo::Model* model = draws[i].model;
+                if (model == nullptr || draws[i].count == 0) {
+                    continue;
+                }
+                if (model != bound) {
+                    model->bind(commandBuffer);
+                    bound = model;
+                }
+                model->draw(commandBuffer, draws[i].count, draws[i].first);
             }
-            ShadowPush push{};
-            push.model = Tomulo::Transform::interpolate(object.previous, object.transform, alpha);
-            // Does the sphere around the mesh reach into the area?
-            const float scale = std::max(glm::length(glm::vec3(push.model[0])), std::max(glm::length(glm::vec3(push.model[1])), glm::length(glm::vec3(push.model[2]))));
-            const glm::vec4 clip = lightViewProj * (push.model * glm::vec4(object.model->boundsCenter(), 1.0f));
-            const float limit = reach + object.model->boundsRadius() * scale / radius;
-            if (std::fabs(clip.x) > limit || std::fabs(clip.y) > limit) {
-                continue;
-            }
-            push.lightViewProj = lightViewProj;
-            if (object.model != bound) {
-                object.model->bind(commandBuffer);
-                bound = object.model;
-            }
-            vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
-            object.model->draw(commandBuffer);
         }
         vkCmdEndRenderPass(commandBuffer);
     }

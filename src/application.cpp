@@ -1776,7 +1776,7 @@ namespace Tomulo {
             }
         }
         const uint32_t ownId = net ? net->getPlayerId() : 0;
-        const std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+        const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene);
         // Water around our own body. Written once, after the loop, so the wash does not pump.
         float swimWash = 0.0f;
         for (const auto& entry : netObjects) {
@@ -2404,13 +2404,13 @@ namespace Tomulo {
         if (rowing) {
             Tomulo::World::rowBoat(predicted, input, deltaTime, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
         } else if (mount != Tomulo::World::Mount::None) {
-            std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+            const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene);
             const std::vector<glm::vec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
             Tomulo::World::ride(predicted, predictedVerticalSpeed, input, deltaTime, mount, &terrain, &colliders, &others, &predictedPush, &animals);
             predictedCrouched = false;
         } else {
-            std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+            const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene);
             const std::vector<glm::vec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
             // Swiftness and leaping potions, as the server steps us.
@@ -2496,7 +2496,7 @@ namespace Tomulo {
         const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
         float stepSeconds = static_cast<float>(simulation->getStepSeconds());
         beginConfirmedTerrain();
-        std::vector<Tomulo::World::Box> colliders = Tomulo::World::collectColliders(*scene);
+        const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene);
         const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         for (const PendingInput& pending : pendingInputs) {
             if (rowing) {
@@ -2605,7 +2605,7 @@ namespace Tomulo {
                 nearest = std::min(nearest, hitDistance - 0.4f);
                 blocked = true;
             }
-            if (Tomulo::World::raycastBoxes(Tomulo::World::collectColliders(*scene), target, direction, wanted + 0.4f, hitDistance)) {
+            if (Tomulo::World::raycastBoxes(Tomulo::World::collidersFor(*scene), target, direction, wanted + 0.4f, hitDistance)) {
                 nearest = std::min(nearest, hitDistance - 0.4f);
                 blocked = true;
             }

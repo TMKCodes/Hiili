@@ -81,7 +81,10 @@ namespace Tomulo {
         vkCmdBindIndexBuffer(commandBuffer, buffer->getBuffer(), indexOffset, VK_INDEX_TYPE_UINT32);
     }
     void Model::draw(VkCommandBuffer commandBuffer) {
-        vkCmdDrawIndexed(commandBuffer, indices, 1, 0, 0, 0);
+        draw(commandBuffer, 1, 0);
+    }
+    void Model::draw(VkCommandBuffer commandBuffer, uint32_t instanceCount, uint32_t firstInstance) {
+        vkCmdDrawIndexed(commandBuffer, indices, instanceCount, 0, 0, firstInstance);
     }
     uint32_t Model::vertexCount() {
         return vertices;

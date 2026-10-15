@@ -23,12 +23,27 @@ namespace Tomulo {
 
         VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
         vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-        auto bindingDescription = Vertex::getBindingDescription();
-        auto attributeDescriptions = Vertex::getAttributeDescriptions();
-        vertexInputInfo.vertexBindingDescriptionCount = 1;
-        vertexInputInfo.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributeDescriptions.size());
-        vertexInputInfo.pVertexBindingDescriptions = &bindingDescription;
-        vertexInputInfo.pVertexAttributeDescriptions = attributeDescriptions.data();
+        // Binding 0 is the mesh. Binding 1 is one instance: model matrix, then normal matrix (128 bytes).
+        std::array<VkVertexInputBindingDescription, 2> bindings{};
+        bindings[0] = Vertex::getBindingDescription();
+        bindings[1].binding = 1;
+        bindings[1].stride = sizeof(glm::mat4) * 2;
+        bindings[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+        auto meshAttributes = Vertex::getAttributeDescriptions();
+        std::array<VkVertexInputAttributeDescription, 12> attributes{};
+        for (uint32_t i = 0; i < meshAttributes.size(); i++) {
+            attributes[i] = meshAttributes[i];
+        }
+        for (uint32_t column = 0; column < 8; column++) {
+            attributes[4 + column].binding = 1;
+            attributes[4 + column].location = 4 + column;
+            attributes[4 + column].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+            attributes[4 + column].offset = static_cast<uint32_t>(sizeof(glm::vec4) * column);
+        }
+        vertexInputInfo.vertexBindingDescriptionCount = static_cast<uint32_t>(bindings.size());
+        vertexInputInfo.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributes.size());
+        vertexInputInfo.pVertexBindingDescriptions = bindings.data();
+        vertexInputInfo.pVertexAttributeDescriptions = attributes.data();
 
         // Topology to TRIANGLE_STRIP and primitiveRestartEnabled to true to reuse triangle vertices
         VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
@@ -115,13 +130,7 @@ namespace Tomulo {
         std::array<VkDescriptorSetLayout, 2> setLayouts = {descriptors->getFrameLayout(), descriptors->getMaterialLayout()};
         pipelineLayoutInfo.setLayoutCount = static_cast<uint32_t>(setLayouts.size());
         pipelineLayoutInfo.pSetLayouts = setLayouts.data();
-        // Per-object matrices. 128 bytes is the minimum push constant size every device supports.
-        VkPushConstantRange pushConstantRange{};
-        pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-        pushConstantRange.offset = 0;
-        pushConstantRange.size = sizeof(PushConstants);
-        pipelineLayoutInfo.pushConstantRangeCount = 1;
-        pipelineLayoutInfo.pPushConstantRanges = &pushConstantRange;
+        // Per-object matrices are instance attributes (binding 1), so a shared mesh is one draw.
 
         if(vkCreatePipelineLayout(device->logical(), &pipelineLayoutInfo, nullptr, &pipelineLayout) != VK_SUCCESS) {
             throw std::runtime_error("Failed to create pipeline layout!");

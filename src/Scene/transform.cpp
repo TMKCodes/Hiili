@@ -3,6 +3,22 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 
+namespace {
+    // Rotation times inverse scale: the inverse-transpose of a translate-rotate-scale, without inverting the matrix.
+    void writePose(const glm::vec3& position, const glm::quat& orientation, const glm::vec3& scale, glm::mat4& model, glm::mat4& normal, glm::mat3* axes) {
+        const glm::mat3 rotation = glm::mat3_cast(orientation);
+        model = glm::scale(glm::translate(glm::mat4(1.0f), position) * glm::mat4(rotation), scale);
+        glm::mat3 inverseScale(1.0f);
+        for (int axis = 0; axis < 3; axis++) {
+            inverseScale[axis] = scale[axis] != 0.0f ? rotation[axis] / scale[axis] : glm::vec3(0.0f);
+        }
+        normal = glm::mat4(inverseScale);
+        if (axes != nullptr) {
+            *axes = rotation;
+        }
+    }
+}
+
 namespace Tomulo {
     Transform::Transform(glm::vec3 position, glm::vec3 rotation, glm::vec3 scale) : position{position}, rotation{rotation}, scale{scale} {
     }
@@ -17,10 +33,31 @@ namespace Tomulo {
         return glm::scale(m, scale);
     }
     glm::mat4 Transform::matrix() const {
-        return compose(position, orientation(), scale);
+        glm::mat4 model;
+        glm::mat4 normal;
+        store(model, normal, nullptr);
+        return model;
     }
     glm::mat4 Transform::normalMatrix() const {
-        return glm::transpose(glm::inverse(matrix()));
+        glm::mat4 model;
+        glm::mat4 normal;
+        store(model, normal, nullptr);
+        return normal;
+    }
+    void Transform::store(glm::mat4& model, glm::mat4& normal, glm::mat3* axes) const {
+        writePose(position, orientation(), scale, model, normal, axes);
+    }
+    void Transform::storeLerp(const Transform& from, const Transform& to, float alpha, glm::mat4& model, glm::mat4& normal) {
+        if (alpha <= 0.0f) {
+            from.store(model, normal, nullptr);
+            return;
+        }
+        if (alpha >= 1.0f || (from.position == to.position && from.rotation == to.rotation && from.scale == to.scale)) {
+            to.store(model, normal, nullptr);
+            return;
+        }
+        writePose(glm::mix(from.position, to.position, alpha), glm::slerp(from.orientation(), to.orientation(), alpha),
+                  glm::mix(from.scale, to.scale, alpha), model, normal, nullptr);
     }
     glm::mat4 Transform::interpolate(const Transform& from, const Transform& to, float alpha) {
         return compose(glm::mix(from.position, to.position, alpha),

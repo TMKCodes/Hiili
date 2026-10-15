@@ -18,11 +18,10 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 pointColor[16];
 } ubo;
 
-// Per-object matrices.
-layout(push_constant) uniform PushConstants {
-    mat4 model;
-    mat4 normalMatrix;
-} push;
+// Per-object matrices. One draw covers every object that shares a mesh: these come from the
+// instance buffer (binding 1), not from push constants.
+layout(location = 4) in mat4 inModel;
+layout(location = 8) in mat4 inNormalMatrix;
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
@@ -81,7 +80,7 @@ void main() {
         fragOverlay = 0.0;
         return;
     }
-    vec4 worldPosition = push.model * vec4(inPosition, 1.0);
+    vec4 worldPosition = inModel * vec4(inPosition, 1.0);
     // Waves on lakes and ponds: the surface of water (green 2, blue 0: not a waterfall's sheet) moves up and down. The lake's
     // sheet (red 0) fully, poured water as it is deep (red: 0.3 + meters) and not where it runs (the normal's x and z are
     // its flow), so its shore and a stream stay on the ground. The 1.5 must match shader.frag (still water).
@@ -95,7 +94,7 @@ void main() {
     }
     // The HUD and the menus (marked by the corner of the normal matrix, see CommandBuffers::record) are placed relative to the
     // camera: far from the origin a world position is only exact to a millimeter, and the letters are a few millimeters wide.
-    bool relative = push.normalMatrix[3][3] > 1.5;
+    bool relative = inNormalMatrix[3][3] > 1.5;
     fragOverlay = relative ? 1.0 : 0.0;
     vec4 viewPosition = relative ? vec4(mat3(ubo.view) * worldPosition.xyz, 1.0) : ubo.view * worldPosition;
     if (relative) {
@@ -109,7 +108,7 @@ void main() {
     fragColor = inColor;
     fragTexCoord = inTexCoord;
     // World space normal, correct also for non-uniformly scaled objects.
-    fragNormal = mat3(push.normalMatrix) * inNormal;
+    fragNormal = mat3(inNormalMatrix) * inNormal;
     // Where the point is in the shadow map, moved a little out along its normal against self shadowing.
     vec3 offset = dot(fragNormal, fragNormal) > 0.0001 ? normalize(fragNormal) * 0.12 : vec3(0.0);
     fragShadow = ubo.lightViewProj * vec4(worldPosition.xyz + offset, 1.0);
