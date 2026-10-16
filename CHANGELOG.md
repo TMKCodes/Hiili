@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.30.0 (unreleased)
+## 0.30.0 (16.10.2026)
 
 Network protocol 114: clients and servers of 0.29.0 do not talk to this one (herbs, potions, seeds, the leveller, roof boards and talking to people are new, the weather carries the lakes that have drained, and every client builds the village ground from the seed). Worlds saved by 0.29.0 load as they are, with none of Aino's jobs done.
 
