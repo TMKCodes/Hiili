@@ -1076,6 +1076,18 @@ namespace Tomulo {
         indices.clear();
         addBox(vertices, indices, {0.0f, 0.5f, 0.0f}, {1.0f, 1.0f, 1.0f}, glm::vec2(0.375f, 0.125f), nullptr, 0.0f, glm::vec3(0.9f, 0.9f, 0.86f));
     }
+    void Primitives::waterStrand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        // Green 2 and blue 2: water that falls (shader.frag), the same as a waterfall's sheet; v stays 0, so no foam.
+        const glm::vec3 falling(0.3f, 2.0f, 2.0f);
+        const glm::vec3 facing(0.0f, 0.0f, 1.0f);
+        vertices = {
+            {{-0.5f, 0.0f, 0.0f}, falling, {0.0f, 0.0f}, facing},
+            {{ 0.5f, 0.0f, 0.0f}, falling, {1.0f, 0.0f}, facing},
+            {{ 0.5f, 1.0f, 0.0f}, falling, {1.0f, 0.0f}, facing},
+            {{-0.5f, 1.0f, 0.0f}, falling, {0.0f, 0.0f}, facing}
+        };
+        indices = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2};
+    }
     void Primitives::fish(int kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

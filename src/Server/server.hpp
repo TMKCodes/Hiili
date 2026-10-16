@@ -307,8 +307,12 @@ namespace Tomulo {
             float seededLake = -2.0f;
             int sentRain = 0;
             float sentLake = -2.0f;
+            // Drained lakes to tell the players of (their levels; regions: their extent too), and the time since last.
+            bool lakesToSend = false;
+            bool lakeRegionsToSend = false;
+            float lakeSendClock = 0.0f;
             void updateWeather(float deltaTime);
-            void sendWeather(_ENetPeer* peer);
+            void sendWeather(_ENetPeer* peer, bool regions = false);
             // Terrain traffic: edits and bytes broadcast (per player sent to), for --stats.
             uint32_t terrainEdits = 0;
             uint32_t slumpEdits = 0;

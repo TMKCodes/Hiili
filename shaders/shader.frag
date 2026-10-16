@@ -282,18 +282,22 @@ void main() {
     if (fragColor.g > 1.5) {
         float day = dayFactor(sunDirection.y);
         vec3 deep = mix(vec3(0.004, 0.015, 0.03), vec3(0.03, 0.17, 0.23), day);
-        // A fall (blue above 1.5): a soft strand with the light on its real face, not a mirror and not a hard square.
-        // A lone strand (blue near 2) fades out at the edges. A tall bank (blue near 1.7) stays opaque enough
-        // that the cells of one sheet still meet.
+        // Falling water (blue above 1.5): a waterfall's sheet (Terrain::buildWaterMesh) or the stream from a bucket. A soft
+        // strand with the light on its real face, not a mirror and not a hard square: it fades out at its sides (u at 0
+        // and 1; sheets side by side meet at u 0.5), streaks run down it, and it foams at its foot (v near 1).
         if (fragColor.b > 1.5 && fragColor.b < 2.5) {
             float across = smoothstep(0.0, 0.28, fragTexCoord.x) * smoothstep(0.0, 0.28, 1.0 - fragTexCoord.x);
-            float alpha = mix(fragColor.b > 1.85 ? 0.0 : 0.5, 0.75, across);
-            float streak = 0.84 + 0.16 * sin(fragWorld.y * 20.0 - ubo.water.x * 7.0);
+            float alpha = 0.78 * across;
+            float streak = noise2(vec2(fragTexCoord.x * 6.0 + (fragWorld.x + fragWorld.z) * 2.0, fragWorld.y * 1.6 + ubo.water.x * 3.2));
+            float foam = smoothstep(0.72, 1.0, fragTexCoord.y);
             vec3 n = dot(fragNormal, fragNormal) > 0.0001 ? normalize(fragNormal) : vec3(0.0, 0.0, 1.0);
             vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
             float light = 0.55 + 0.45 * abs(dot(n, lightDirection));
-            vec3 body = deep * light * 1.9 * streak;
+            vec3 body = deep * light * 1.9 * (0.85 + 0.3 * streak);
+            body = mix(body, vec3(0.86, 0.91, 0.93) * mix(0.12, 1.0, day), clamp(smoothstep(0.62, 0.9, streak) * 0.45 + foam * 0.7, 0.0, 1.0));
+            body += pointLight(fragWorld, n) * 0.5;
             body = mix(body, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
+            alpha = max(alpha, 0.9 * foam * across);
             if (alpha < 0.03) {
                 discard;
             }
@@ -347,7 +351,8 @@ void main() {
         water = mix(water, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
         float alpha = mix(0.62, 0.96, clamp(fresnel * 1.3, 0.0, 1.0));
         // Shallow water shows the ground through it and has no hard edge: it fades out where it thins to nothing.
-        float shallow = smoothstep(0.0, 0.07, depth);
+        // (Only the last 2.5 cm: a pond a few centimetres deep is still plainly water.)
+        float shallow = smoothstep(0.0, 0.025, depth);
         alpha = mix(alpha * shallow, max(alpha * shallow, 0.85), foam * smoothstep(-0.01, 0.015, depth));
         if (alpha < 0.01) {
             discard;
@@ -408,8 +413,11 @@ void main() {
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
         color = mix(albedo.rgb * lighting + emission, fogColor, smoothstep(fogStart, fogEnd, fragDistance));
-        // Under water everything fades into the murk quickly.
-        color = mix(color, underwaterColor(sunHeight), ubo.water.y * (1.0 - exp(-fragDistance * 0.10)));
+        // Under water everything is tinted green blue even close by and fades into the murk quickly (in a cave, a dark
+        // murk: no daylight comes down to it).
+        vec3 murk = underwaterColor(sunHeight) * mix(1.0, 0.15, roofed);
+        color *= mix(vec3(1.0), vec3(0.45, 0.8, 0.9), ubo.water.y);
+        color = mix(color, murk, ubo.water.y * (0.2 + 0.8 * (1.0 - exp(-fragDistance * 0.22))));
     } else {
         color = albedo.rgb;
     }

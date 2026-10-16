@@ -163,6 +163,10 @@ namespace Tomulo {
             if (terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f || !Tomulo::Terrain::Trees::around(terrain, x, z, big ? 1.5f : 0.8f).empty()) {
                 return false;
             }
+            // A wolf keeps out of the light of a camp.
+            if (hunter(species) && inLight(glm::vec3(x, ground + 1.0f, z))) {
+                return false;
+            }
             Chicken animal;
             animal.id = newId();
             animal.species = species;
@@ -334,6 +338,35 @@ namespace Tomulo {
             return terrain.sample(at + glm::vec3(0.0f, 15.0f, 0.0f)) >= 0.5f && terrain.sample(at + glm::vec3(0.0f, 25.0f, 0.0f)) >= 0.5f && inDark(at);
         }
 
+        void Flock::setLights(const Tomulo::Scene& scene, uint64_t revision) {
+            if (revision == lightRevision) {
+                return;
+            }
+            lightRevision = revision;
+            lights.clear();
+            for (const Tomulo::GameObject* object : scene.getObjects()) {
+                if (object != nullptr && object->lightRadius > 0.0f) {
+                    // Where the renderer puts the light (Renderer: position + orientation * lightOffset).
+                    lights.push_back({object->transform.position + glm::mat3_cast(object->transform.orientation()) * object->lightOffset, object->lightRadius});
+                }
+            }
+        }
+
+        bool Flock::inLight(const glm::vec3& at) const {
+            for (const Light& light : lights) {
+                const glm::vec3 apart = at - light.at;
+                if (glm::dot(apart, apart) < light.radius * light.radius) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool Flock::hunter(uint8_t species) {
+            const Fighting* fighting = fightingOf(species);
+            return fighting != nullptr && fighting->sense > 0.0f;
+        }
+
         bool Flock::spawnNear(const glm::vec3& player, uint8_t species) {
             const bool cow = species == Net::Species::Cow;
             if (species == Net::Species::Griffin) {
@@ -347,7 +380,7 @@ namespace Tomulo {
                         continue;
                     }
                     const float ground = terrain.groundHeight(x, z, player.y + 80.0f);
-                    if (ground < GriffinMinGround || std::fabs(ground - player.y) > 60.0f) {
+                    if (ground < GriffinMinGround || std::fabs(ground - player.y) > 60.0f || inLight(glm::vec3(x, ground + 1.0f, z))) {
                         continue;
                     }
                     Chicken animal;
@@ -364,7 +397,8 @@ namespace Tomulo {
                 return false;
             }
             if (species == Net::Species::Chimera || species == Net::Species::Manticore) {
-                // On a floor in the dark close to the player (out of arm's reach), under a roof and on dry ground.
+                // On a floor in the dark close to the player (out of arm's reach), under a roof, on dry ground and away from
+                // any torch.
                 for (int attempt = 0; attempt < 16; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);
                     const float distance = uniform(9.0f, 28.0f);
@@ -376,6 +410,7 @@ namespace Tomulo {
                     const float ground = terrain.groundHeight(x, z, player.y + 3.0f);
                     if (ground < -1000.0f || std::fabs(ground - player.y) > 6.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f
                         || terrain.lavaAt(glm::vec3(x, ground, z)) || !(species == Net::Species::Manticore ? inDeep(glm::vec3(x, ground + 1.0f, z)) : inDark(glm::vec3(x, ground + 1.0f, z)))
+                        || inLight(glm::vec3(x, ground + 1.0f, z))
                         || std::fabs(terrain.groundHeight(x + 1.5f, z, ground + 1.0f) - ground) > 0.7f || std::fabs(terrain.groundHeight(x - 1.5f, z, ground + 1.0f) - ground) > 0.7f) {
                         continue;
                     }
@@ -446,7 +481,7 @@ namespace Tomulo {
                         const float apart = member == 0 ? 0.0f : uniform(2.0f, 5.0f);
                         const float ax = x + std::cos(around) * apart, az = z + std::sin(around) * apart;
                         float height = 0.0f;
-                        if (!seaSpot(species, ax, az, height)) {
+                        if (!seaSpot(species, ax, az, height) || (hunter(species) && inLight(glm::vec3(ax, height, az)))) {
                             continue;
                         }
                         Chicken animal;
@@ -492,7 +527,7 @@ namespace Tomulo {
                         }
                         // A crocodile comes out of sight of the player, and needs room to lie.
                         if (crocodile && (glm::distance(glm::vec2(x, z), glm::vec2(player.x, player.z)) < 25.0f
-                                          || !Tomulo::Terrain::Trees::around(terrain, x, z, 1.5f).empty())) {
+                                          || !Tomulo::Terrain::Trees::around(terrain, x, z, 1.5f).empty() || inLight(glm::vec3(x, height + 1.0f, z)))) {
                             continue;
                         }
                         // Water within a couple of metres.

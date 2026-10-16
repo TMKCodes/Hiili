@@ -4,6 +4,7 @@
 #include <unordered_set>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include "Renderer/primitives.hpp"
 #include <cmath>
@@ -491,10 +492,11 @@ namespace Tomulo {
         }
     }
 
-    // The water of one column: a flat sheet at the water level over the 2 m squares that have lake under them. The
+    // The water of one column: a flat sheet at the water level over the 2 m squares that have lake under them, cell by
+    // cell where Field::lakeSheetOver says (not over a bank dug down under the level: its own water is drawn there). The
     // ground hides it where it is higher. Its vertex colour (green above 1) tells shader.frag to draw water.
     void TerrainView::buildWaterColumn(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry) {
-        std::vector<glm::vec2> squares;
+        std::vector<glm::vec3> squares;
         field.waterSquares(column % Tomulo::Terrain::ChunksX, column / Tomulo::Terrain::ChunksX, squares);
         if (squares.empty()) {
             return;
@@ -503,21 +505,50 @@ namespace Tomulo {
         std::vector<uint32_t> waterIndices;
         const glm::vec3 marker(0.0f, 2.0f, 0.0f);
         const glm::vec3 up(0.0f, 1.0f, 0.0f);
-        const float y = field.lakeLevel();
         // Each square in 4 x 4 cells of 0.5 m: shader.vert moves the sheet up and down in waves, which needs vertices
         // closer than the shortest wave (about 1.2 m).
         constexpr int Cells = 4;
-        for (const glm::vec2& square : squares) {
+        // The generated ground of the tile's columns and one round it (each asked for by the four corners on it).
+        constexpr int Span = Tomulo::Terrain::ChunkVoxels + 2;
+        const int spanX = (column % Tomulo::Terrain::ChunksX) * Tomulo::Terrain::ChunkVoxels - 1;
+        const int spanZ = (column / Tomulo::Terrain::ChunksX) * Tomulo::Terrain::ChunkVoxels - 1;
+        std::array<float, Span * Span> grounds;
+        for (int z = 0; z < Span; z++) {
+            for (int x = 0; x < Span; x++) {
+                int32_t surfaceMm = 0, rockMm = 0;
+                grounds[static_cast<size_t>(z * Span + x)] = field.columnAt(spanX + x, spanZ + z, surfaceMm, rockMm) ? static_cast<float>(surfaceMm) * 0.001f : -1.0e9f;
+            }
+        }
+        for (const glm::vec3& square : squares) {
             uint32_t base = static_cast<uint32_t>(waterVertices.size());
+            // (At the level of its lake: a drained one stands lower.)
+            const float y = square.y;
+            // The column under the square's first cell.
+            const int cellX = static_cast<int>(std::lround((square.x - 1.0f - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int cellZ = static_cast<int>(std::lround((square.z - 1.0f - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
             for (int b = 0; b <= Cells; b++) {
                 for (int a = 0; a <= Cells; a++) {
                     const float u = static_cast<float>(a) / Cells;
                     const float v = static_cast<float>(b) / Cells;
-                    waterVertices.push_back({{square.x - 1.0f + 2.0f * u, y, square.y - 1.0f + 2.0f * v}, marker, {u, v}, up});
+                    // How much it waves (shader.vert): by how deep the lake is there (under the highest ground of the four
+                    // cells at the corner), all of it from 0.5 m: over the shallows of a lake gone down the waves would
+                    // stand out of the ground in stripes. Red 0 waves fully, 0.2 not at all.
+                    float ground = -1.0e9f;
+                    for (int dz = -1; dz <= 0; dz++) {
+                        for (int dx = -1; dx <= 0; dx++) {
+                            ground = std::max(ground, grounds[static_cast<size_t>((cellZ + b + dz - spanZ) * Span + (cellX + a + dx - spanX))]);
+                        }
+                    }
+                    const float waves = std::clamp((y - ground) / 0.5f, 0.0f, 1.0f);
+                    const glm::vec3 colour(0.2f * (1.0f - waves), marker.y, marker.z);
+                    waterVertices.push_back({{square.x - 1.0f + 2.0f * u, y, square.z - 1.0f + 2.0f * v}, colour, {u, v}, up});
                 }
             }
             for (int b = 0; b < Cells; b++) {
                 for (int a = 0; a < Cells; a++) {
+                    if (!field.lakeSheetOver(cellX + a, cellZ + b)) {
+                        continue;
+                    }
                     const uint32_t v00 = base + static_cast<uint32_t>(b * (Cells + 1) + a);
                     const uint32_t v10 = v00 + 1;
                     const uint32_t v01 = v00 + Cells + 1;
@@ -528,6 +559,9 @@ namespace Tomulo {
                     }
                 }
             }
+        }
+        if (waterIndices.empty()) {
+            return;
         }
         entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
         Tomulo::GameObject& object = scene->addObject("water:" + std::to_string(column), entry.waterModel, material);
@@ -635,6 +669,11 @@ namespace Tomulo {
         finished.clear();
         treeQueue.clear();
         columnChunks.clear();
+        lakeDirty.clear();
+        waterPending.clear();
+        waterColumns.clear();
+        waterColumnsDone = 0;
+        drawnDrops.clear();
         centerChunk = -1;
         rescan = true;
     }
@@ -681,18 +720,104 @@ namespace Tomulo {
     }
 
     void TerrainView::refreshLakes(const Tomulo::Terrain::Field& field) {
+        (void)field;
+        // (Built again a few a frame, nearest first: rebuild.)
         for (auto& entry : treeColumns) {
-            TreeColumn& column = entry.second;
-            if (column.waterModel != nullptr) {
-                assets->retireModel(column.waterModel);
-                column.waterModel = nullptr;
-            }
-            if (column.waterObjectId != 0) {
-                scene->removeObject(column.waterObjectId);
-                column.waterObjectId = 0;
-            }
-            buildWaterColumn(field, entry.first, column);
+            lakeDirty.insert(entry.first);
         }
+    }
+
+    void TerrainView::lakesChanged(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::LakeRegion>& before,
+                                   const std::vector<Tomulo::Terrain::LakeRegion>& after) {
+        using namespace Tomulo::Terrain;
+        // The boxes (in columns) of the lakes that came, went, or changed level or extent.
+        std::vector<glm::ivec4> boxes;
+        auto box = [&](const LakeRegion& lake) {
+            // (A column of shore round it: its sheet and the falls into channels reach there.)
+            boxes.push_back(glm::ivec4(lake.squareX * 4 - 1, lake.squareZ * 4 - 1, (lake.squareX + lake.width) * 4, (lake.squareZ + lake.height) * 4));
+        };
+        for (const LakeRegion& lake : after) {
+            const LakeRegion* old = nullptr;
+            for (const LakeRegion& known : before) {
+                if (known.id == lake.id) {
+                    old = &known;
+                }
+            }
+            if (old == nullptr || old->squareX != lake.squareX || old->squareZ != lake.squareZ || old->width != lake.width || old->height != lake.height ||
+                old->bits != lake.bits) {
+                box(lake);
+                if (old != nullptr) {
+                    box(*old);
+                }
+                drawnDrops[lake.id] = lake.dropMm;
+                continue;
+            }
+            // Only its level changed: a draining lake goes down a fraction of a millimetre each time it is sent (once a
+            // second), and building every sheet over it again for that was a hitch each second. It is drawn anew once
+            // it is LakeRedrawMm off the level its sheets were built at.
+            auto drawn = drawnDrops.find(lake.id);
+            const int32_t built = drawn != drawnDrops.end() ? drawn->second : old->dropMm;
+            if (std::abs(lake.dropMm - built) >= LakeRedrawMm) {
+                box(lake);
+                drawnDrops[lake.id] = lake.dropMm;
+            }
+        }
+        for (const LakeRegion& lake : before) {
+            bool kept = false;
+            for (const LakeRegion& now : after) {
+                kept = kept || now.id == lake.id;
+            }
+            if (!kept) {
+                box(lake);
+                drawnDrops.erase(lake.id);
+            }
+        }
+        if (boxes.empty()) {
+            return;
+        }
+        auto touches = [&](int x0, int z0, int x1, int z1) {
+            for (const glm::ivec4& b : boxes) {
+                if (x1 >= b.x && x0 <= b.z && z1 >= b.y && z0 <= b.w) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        // Its sheet, tile by tile (a few a frame: rebuild), and the poured water drawn beside it (falls from it into channels).
+        for (auto& entry : treeColumns) {
+            const int tileX = entry.first % ChunksX;
+            const int tileZ = entry.first / ChunksX;
+            if (touches(tileX * ChunkVoxels, tileZ * ChunkVoxels, tileX * ChunkVoxels + ChunkVoxels - 1, tileZ * ChunkVoxels + ChunkVoxels - 1)) {
+                lakeDirty.insert(entry.first);
+            }
+        }
+        for (auto& entry : loaded) {
+            const int tileX = entry.first % ChunksX;
+            const int tileZ = (entry.first / ChunksX) % ChunksZ;
+            if (field.tileHasWater(tileX, tileZ) && touches(tileX * ChunkVoxels, tileZ * ChunkVoxels, tileX * ChunkVoxels + ChunkVoxels - 1, tileZ * ChunkVoxels + ChunkVoxels - 1)) {
+                markWaterDirty(entry.first, entry.second);
+            }
+        }
+    }
+
+    void TerrainView::markWaterDirty(int chunk, Loaded& entry) {
+        if (!entry.waterDirty) {
+            entry.waterDirty = true;
+            entry.waterSince = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+        waterPending.insert(chunk);
+    }
+
+    void TerrainView::rebuildLake(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry) {
+        if (entry.waterModel != nullptr) {
+            assets->retireModel(entry.waterModel);
+            entry.waterModel = nullptr;
+        }
+        if (entry.waterObjectId != 0) {
+            scene->removeObject(entry.waterObjectId);
+            entry.waterObjectId = 0;
+        }
+        buildWaterColumn(field, column, entry);
     }
 
     void TerrainView::dropTreeColumn(int column) {
@@ -738,6 +863,7 @@ namespace Tomulo {
         for (int column : columns) {
             if (treeColumns.count(column) != 0) {
                 treeQueue.push_back(column);
+                lakeDirty.insert(column);
             }
         }
         for (const Tomulo::Terrain::VoxelChange& change : changes) {
@@ -963,28 +1089,73 @@ namespace Tomulo {
     }
 
     void TerrainView::markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes) {
+        (void)field;
+        // (Which chunks draw them is looked for in rebuild, a few thousand columns a frame: a flow step changes up to
+        // FlowBudget columns, and looking for them all at once was a hitch each step.)
+        for (const Tomulo::Terrain::WaterChange& change : changes) {
+            waterColumns.push_back(change.column);
+        }
+    }
+
+    void TerrainView::findWaterChunks(const Tomulo::Terrain::Field& field, size_t begin, size_t end) {
         using namespace Tomulo::Terrain;
-        // A column is drawn by the chunk its ground is in; its corners are shared with the columns around it.
+        // A column is drawn by the chunk its ground is in (waterFloor, as buildWaterMesh picks it: the drawn ground can lie
+        // in the chunk above or below, which then would not be built again); its corners are shared with the columns around it,
+        // and those with water are drawn anew too (a dry one draws nothing).
+        // (Each column once, ticked off on a bitmap of its tile: a flow step changes thousands of columns side by side,
+        // whose neighbours are mostly the same, and a set of them all took milliseconds.)
+        struct TileBits {
+            std::array<uint64_t, ChunkVoxels * ChunkVoxels / 64> bits{};
+        };
+        std::unordered_map<int, TileBits> seen;
+        int lastTile = -1;
+        TileBits* lastBits = nullptr;
+        auto firstTime = [&](int x, int z) {
+            const int tile = (z / ChunkVoxels) * ChunksX + x / ChunkVoxels;
+            if (tile != lastTile) {
+                lastBits = &seen[tile];
+                lastTile = tile;
+            }
+            const int bit = (z % ChunkVoxels) * ChunkVoxels + x % ChunkVoxels;
+            uint64_t& word = lastBits->bits[static_cast<size_t>(bit / 64)];
+            const uint64_t mask = uint64_t(1) << (bit % 64);
+            if ((word & mask) != 0) {
+                return false;
+            }
+            word |= mask;
+            return true;
+        };
         std::unordered_set<int> around;
-        for (const WaterChange& change : changes) {
-            const int x = static_cast<int>(change.column % SizeX);
-            const int z = static_cast<int>(change.column / SizeX);
+        int lastChunk = -1;
+        auto drawnIn = [&](int x, int z) {
+            const float ground = field.waterFloor(x, z);
+            const int y = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
+            const int chunk = Field::chunkOf(x, y, z);
+            if (chunk != lastChunk) {
+                around.insert(chunk);
+                lastChunk = chunk;
+            }
+        };
+        for (size_t i = begin; i < end; i++) {
+            firstTime(static_cast<int>(waterColumns[i] % SizeX), static_cast<int>(waterColumns[i] / SizeX));
+        }
+        for (size_t i = begin; i < end; i++) {
+            const int x = static_cast<int>(waterColumns[i] % SizeX);
+            const int z = static_cast<int>(waterColumns[i] / SizeX);
+            drawnIn(x, z);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
                     const int nx = x + dx, nz = z + dz;
-                    if (nx < 0 || nz < 0 || nx >= SizeX || nz >= SizeZ) {
-                        continue;
+                    if (nx >= 0 && nz >= 0 && nx < SizeX && nz < SizeZ && firstTime(nx, nz) && field.waterSurfaceUnits(nx, nz) > 0) {
+                        drawnIn(nx, nz);
                     }
-                    const float ground = field.columnGround(nx, nz);
-                    const int y = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
-                    around.insert(Field::chunkOf(nx, y, nz));
                 }
             }
         }
         for (int chunk : around) {
             auto found = loaded.find(chunk);
             if (found != loaded.end()) {
-                found->second.waterDirty = true;
+                markWaterDirty(chunk, found->second);
             }
         }
     }
@@ -1023,14 +1194,84 @@ namespace Tomulo {
                 submit(field, entry.first, true);
             }
         }
-        // Running water: rebuild the water of changed chunks (cheap: only blocks of water), a few per frame.
-        {
-            int waterBuilt = 0;
-            for (auto& entry : loaded) {
-                if (entry.second.waterDirty && !entry.second.dirty && waterBuilt < 16) {
-                    buildWater(field, entry.first, entry.second);
-                    waterBuilt++;
+        // The lake's sheet over ground that was edited, and over lakes that rose, fell or drained: nearest first, for no
+        // more than LakeBudgetMs a frame (at least one). The old sheet stays until then. (A lake over hundreds of columns
+        // built in one frame was a hitch each time.)
+        if (!lakeDirty.empty()) {
+            constexpr double LakeBudgetMs = 1.0;
+            std::vector<std::pair<int, int>> lakeQueue;
+            for (int column : lakeDirty) {
+                const int x = column % Tomulo::Terrain::ChunksX;
+                const int z = column / Tomulo::Terrain::ChunksX;
+                lakeQueue.push_back({(x - cx) * (x - cx) + (z - cz) * (z - cz), column});
+            }
+            std::sort(lakeQueue.begin(), lakeQueue.end());
+            const auto lakeBegin = Clock::now();
+            for (const auto& queued : lakeQueue) {
+                if (queued.second != lakeQueue.front().second && std::chrono::duration<double, std::milli>(Clock::now() - lakeBegin).count() >= LakeBudgetMs) {
+                    break;
                 }
+                auto found = treeColumns.find(queued.second);
+                if (found != treeColumns.end()) {
+                    rebuildLake(field, queued.second, found->second);
+                }
+                lakeDirty.erase(queued.second);
+            }
+        }
+        // The chunks that draw the water columns that changed (markWater): for no more than WaterFindMs a frame, and at
+        // least an eighth of what waits (at a low frame rate a running flood sends more than the time takes).
+        if (waterColumnsDone < waterColumns.size()) {
+            constexpr double WaterFindMs = 0.5;
+            constexpr size_t Slice = 512;
+            const size_t least = (waterColumns.size() - waterColumnsDone) / 8;
+            const auto findBegin = Clock::now();
+            const size_t first = waterColumnsDone;
+            while (waterColumnsDone < waterColumns.size()
+                   && (waterColumnsDone - first < least || std::chrono::duration<double, std::milli>(Clock::now() - findBegin).count() < WaterFindMs)) {
+                const size_t end = std::min(waterColumns.size(), waterColumnsDone + Slice);
+                findWaterChunks(field, waterColumnsDone, end);
+                waterColumnsDone = end;
+            }
+            if (waterColumnsDone == waterColumns.size()) {
+                waterColumns.clear();
+                waterColumnsDone = 0;
+            }
+        }
+        // Running water: rebuild the water of changed chunks for no more than WaterBudgetMs a frame (at least one): a flow
+        // step marks every chunk around the columns it changed, and building them all in one frame made the frame rate
+        // drop each step. The rest stay marked for the next frames. Nearest first, but a chunk gains on the nearer ones the
+        // longer it waits (WaterAgeing, chunks squared a second): with water running near the camera every step, the far
+        // ones would otherwise wait for ever.
+        if (!waterPending.empty()) {
+            constexpr double WaterBudgetMs = 1.0;
+            constexpr double WaterAgeing = 100.0;
+            const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+            std::vector<std::pair<double, int>> waterQueue;
+            for (auto it = waterPending.begin(); it != waterPending.end();) {
+                auto found = loaded.find(*it);
+                if (found == loaded.end() || !found->second.waterDirty) {
+                    it = waterPending.erase(it);
+                    continue;
+                }
+                // (A chunk being meshed again builds its water when the mesh comes: apply.)
+                if (!found->second.dirty) {
+                    const int chunk = found->first;
+                    const int x = chunk % Tomulo::Terrain::ChunksX;
+                    const int z = (chunk / Tomulo::Terrain::ChunksX) % Tomulo::Terrain::ChunksZ;
+                    const int y = chunk / (Tomulo::Terrain::ChunksX * Tomulo::Terrain::ChunksZ);
+                    const double distance = static_cast<double>((x - cx) * (x - cx) + (y - cy) * (y - cy) + (z - cz) * (z - cz));
+                    waterQueue.push_back({distance - (now - found->second.waterSince) * WaterAgeing, chunk});
+                }
+                ++it;
+            }
+            std::sort(waterQueue.begin(), waterQueue.end());
+            const auto waterBegin = Clock::now();
+            for (const auto& queued : waterQueue) {
+                if (queued.second != waterQueue.front().second && std::chrono::duration<double, std::milli>(Clock::now() - waterBegin).count() >= WaterBudgetMs) {
+                    break;
+                }
+                buildWater(field, queued.second, loaded.at(queued.second));
+                waterPending.erase(queued.second);
             }
         }
         // New chunks, nearest first, only a few ahead of the workers: the nearest are then the ones meshed next even as

@@ -53,8 +53,10 @@ namespace Tomulo {
     //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
     //                                                material u8, center vec3, count u16,
     //                                                count x (voxel index u64, fill u8, material u8),
-    //                                                water count u16, water count x (column u32, depth u32)
-    //   Weather        server -> client  reliable    rain u8, lake level f32 (meters)
+    //                                                water count u16, water count x (column u32, surface u32)
+    //   Weather        server -> client  reliable    rain u8, lake level f32 (meters), drained lakes: count u16, each id u32,
+    //                                                drop mm u32, has region u8 [x u32, z u32, width u32, height u32,
+    //                                                runs u32, run lengths u16 (bits off, on, off, ...)]
     //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by an animal, 9 = ate, 10 = burned by lava, 11 = burned to death in lava)
     //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; per kind of wood (Terrain::WoodKinds) u32 (pieces);
     //                                                per loot kind u32; per tool u32; per pickaxe tier above wood u32; per axe tier above wood u32;
@@ -171,7 +173,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 112;
+        constexpr uint16_t ProtocolVersion = 114;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -204,6 +206,8 @@ namespace Tomulo {
         constexpr uint16_t MaxTerrainChanges = 5000;
         // Water columns in one TerrainEdit message (8 bytes each).
         constexpr uint16_t MaxWaterChanges = 8000;
+        // Drained lakes in one weather message.
+        constexpr uint16_t MaxDrainedLakes = 256;
         // Trees in one TreeFelled message (16 bytes each).
         constexpr uint16_t MaxFelledTrees = 3000;
         // Chat is heard this far (meters) from the speaker, and a message is at most this long.
@@ -439,7 +443,7 @@ namespace Tomulo {
             uint8_t material = 0;
             glm::vec3 center = glm::vec3(0.0f);
             std::vector<Tomulo::Terrain::VoxelChange> changes;
-            // Poured water: new depths of columns (running water sends only these).
+            // Poured water: the new surfaces of columns (WaterChange; running water sends only these).
             std::vector<Tomulo::Terrain::WaterChange> water;
         };
         // Chop at the tree that stands at this position (what the client aimed at).
@@ -453,10 +457,12 @@ namespace Tomulo {
         };
         // How the player is doing: breath and health (0 to 255 = empty to full), sent when they change. event is 1
         // the moment the player drowned and 2 when it fell to death (the server has put it at a new place), 3 a hard landing.
-        // The weather: how hard it rains (0 to 255) and the level of the lakes in meters.
+        // The weather: how hard it rains (0 to 255) and the level of the lakes in meters, and the lakes that have drained
+        // (Terrain::LakeRegion; one without bits keeps the extent the client has for it).
         struct WeatherMessage {
             uint8_t rain = 0;
             float lakeLevel = Tomulo::Terrain::LakeRestMm * 0.001f;
+            std::vector<Tomulo::Terrain::LakeRegion> lakes;
         };
         struct LookRequestMessage {
             Tomulo::Appearance::Look look;

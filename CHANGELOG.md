@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.30.0 (unreleased)
 
-A new network protocol: clients and servers of 0.29.0 do not talk to this one (herbs, potions, seeds, the leveller, roof boards and talking to people are new, and every client builds the village ground from the seed). Worlds saved by 0.29.0 load as they are, with none of Aino's jobs done.
+Network protocol 114: clients and servers of 0.29.0 do not talk to this one (herbs, potions, seeds, the leveller, roof boards and talking to people are new, the weather carries the lakes that have drained, and every client builds the village ground from the seed). Worlds saved by 0.29.0 load as they are, with none of Aino's jobs done.
 
 ### Aino
 - The first NPC. She stands a few steps east of the spawn pads (golden skin, chestnut hair in a bun, a red shirt and brown trousers) and turns to face you when you come near. Her name, AINO, floats over her head. Walk up to her and the game says to press E.
@@ -35,11 +35,17 @@ A new network protocol: clients and servers of 0.29.0 do not talk to this one (h
 - Placing objects is snappier.
 - Placed ground fills a voxel only up to what a placed piece leaves free, so soil reaches an object but never goes through it. A sideways slide does not top up a voxel inside one.
 - Digging with a full bag says the bag has no room instead of "Nothing to dig here".
+
+### Water
+- Hold the right button still with a bucket to pour water as a steady stream. You and the players near you see it fall from the bucket's rim to the ground.
+- Poured water runs. It runs downhill, finds its level in a pool, raises a pond it runs into and falls over an edge as a waterfall, which can be swum in and climbed. A thin trickle runs as one rivulet rather than spreading over a slope, and a film too thin to run soaks into the ground.
+- A lake can be drained. Dig a channel out of it and the water runs away, and the lake sinks, the shallows going dry first. Water poured or running into it raises it back up to the level of the lakes, never over. Rain fills a drained lake back up, and `/regen` does at once. A lake bigger than 4 km² is too big to drain.
 - Waves on lakes and ponds. The lake surface reaches at most 5 cm up into sand and soil.
 
 ### Animals
 - Animals collide with placed objects: walkers go round, flyers go over.
 - A sprinting player can outrun the hunters (wolf, cow, chimera, manticore and a griffin's dive all at most 6.1 m/s, against a sprint of 6.4). Dolphins, sharks and Scylla are capped at 90 % of a boat's top speed.
+- Nothing that hunts players spawns within reach of a placed light (a torch or lantern 12 m, a campfire 14 m). This covers wolves, crocodiles, chimeras, manticores, griffins, sharks, whales, octopuses and Scylla. A torch-lit cave stays free of new chimeras, and a lit camp gets no new wolf pack. Ones already about can still walk in.
 
 ### Skills and items
 - Skill names shown to players are now Melee, Might, Toughness, Archery, Lumbering, Herbalism, Bowyery, Forging, Carpentry and Seafaring (they were Attack, Strength, Defence, Ranged, Woodcutting, Herblore, Fletching, Smithing, Construction and Sailing). Saves are unchanged.

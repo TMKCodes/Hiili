@@ -95,6 +95,10 @@ namespace Tomulo {
             static void armourIcon(int metal, int piece, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void fishingLine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // One strand of a stream of water poured from a bucket: a quad one unit wide (x, -0.5 to 0.5) and one long (y, 0
+            // to 1) facing +z, seen from both sides, marked as falling water for shader.frag (u runs across it). Laid in a
+            // chain from the bucket to the ground, each turned to the camera (Application::updatePourStreams).
+            static void waterStrand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void lilyPad(bool flower, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void reeds(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wooden bucket with metal bands and a handle (hung from the top of the handle at y = 0.17), with what is in

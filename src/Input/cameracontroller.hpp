@@ -41,6 +41,9 @@ namespace Tomulo {
             // True while the look button is held longer than a click without turning the view
             // (holding it still). x, y = cursor position when it went down.
             bool lookHeldStill(double& x, double& y) const;
+            // True while the look button is held at all, turning the view or not (pouring from a bucket follows the view).
+            // x, y = cursor position when it went down.
+            bool lookHeld(double& x, double& y) const;
             // While forced the mouse is captured and turns the view as if the look button were held (drawing a bow), without
             // counting as a press or a click of that button.
             void setLookForced(bool forced);

@@ -75,6 +75,7 @@ namespace Tomulo {
             Tomulo::Material* material = nullptr;
             std::map<int64_t, Cell> cells;
             float padLevel = -1.0e9f;
+            uint32_t padStamp = 0;
             std::vector<Fish> fish;
             uint32_t random = 1;
             float spawnIn = 0.0f;

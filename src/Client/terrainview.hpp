@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "Client/terrainworkers.hpp"
@@ -48,7 +49,7 @@ namespace Tomulo {
             void markVoxels(const std::vector<Tomulo::Terrain::VoxelChange>& changes);
             // Water voxels changed (poured water running): only the water of the chunks around them is built again.
             // Water columns changed: the water of the chunks that draw them (and their neighbours, whose corners meet
-            // them) is built again.
+            // them) is built again (those chunks are looked for in rebuild, a few thousand columns a frame).
             void markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes);
             // Streams chunks around center: has changed ones meshed again, missing ones meshed nearest
             // first, and unloads the far ones. The meshes finished since the last call are put on the
@@ -71,8 +72,12 @@ namespace Tomulo {
             Stats takeSecondStats();
             // Forgets all statistics (after the first full build, so they show the edits only).
             void resetStats();
-            // The lakes rose or fell: their sheets are built again at the new level.
+            // The lakes rose or fell: their sheets are built again at the new level (a few a frame, nearest first).
             void refreshLakes(const Tomulo::Terrain::Field& field);
+            // Drained lakes (Field::setLakeRegions) changed from before to after: the sheets and water over those lakes again
+            // (a lake that only went down a little keeps its sheets: LakeRedrawMm).
+            void lakesChanged(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::LakeRegion>& before,
+                              const std::vector<Tomulo::Terrain::LakeRegion>& after);
             const Stats& getTotalStats() const;
             // The graphics options' render distance (the options menu's presets), in chunks around the camera.
             int getViewChunks() const;
@@ -84,11 +89,21 @@ namespace Tomulo {
                 uint32_t objectId = 0;
                 Tomulo::Model* model = nullptr;
                 bool dirty = true;
-                // The poured water of the chunk (a separate, transparent object), and whether it must be built again.
+                // The poured water of the chunk (a separate, transparent object), and whether it must be built again (since
+                // when, steady clock seconds: markWaterDirty).
                 uint32_t waterObjectId = 0;
                 Tomulo::Model* waterModel = nullptr;
                 bool waterDirty = true;
+                double waterSince = 0.0;
             };
+            // Chunks whose water is to be built again (rebuild works through them, a few a frame).
+            std::unordered_set<int> waterPending;
+            void markWaterDirty(int chunk, Loaded& entry);
+            // Water columns that changed (markWater), up to waterColumnsDone already looked at: the chunks that draw columns
+            // begin to end of them, and of the wet columns around them, have their water built again.
+            std::vector<uint32_t> waterColumns;
+            size_t waterColumnsDone = 0;
+            void findWaterChunks(const Tomulo::Terrain::Field& field, size_t begin, size_t end);
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
             Tomulo::Material* material = nullptr;
@@ -109,6 +124,15 @@ namespace Tomulo {
             std::vector<int> treeQueue;
             void plantTrees(const Tomulo::Terrain::Field& field, int column, bool urgent);
             void buildWaterColumn(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry);
+            // The lake's sheet of a column built again (the old one dropped).
+            void rebuildLake(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry);
+            // Columns whose lake's sheet is to be built again (rebuild works through them, nearest first, a few a frame): the
+            // ground was edited (a bank dug down under the level is left out of it), or the lake rose, fell or drained.
+            std::unordered_set<int> lakeDirty;
+            // The level (Terrain::LakeRegion::dropMm) each drained lake's sheets were last built at: they are built again
+            // once it has gone LakeRedrawMm from there.
+            static constexpr int32_t LakeRedrawMm = 5;
+            std::unordered_map<uint32_t, int32_t> drawnDrops;
             void dropTreeColumn(int column);
             struct FallingTree {
                 uint32_t objectId = 0;

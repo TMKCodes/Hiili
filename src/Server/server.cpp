@@ -131,22 +131,10 @@ namespace {
             }
             std::cout << "[server] terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
             terrain.setWaterFlow(true);
-            // All poured water, and the holes dug before (the ground water near a lake fills them).
+            // All poured water, and the holes dug before (a lake may run into them): it goes on running from where it was,
+            // at its own pace. (Not run ahead to rest before anyone joins: a fall out of a lake, which never runs dry, would
+            // pour hours of water in a moment and fill whatever it falls into.)
             terrain.wakeAllWater();
-            // Let all the water come to rest before anyone joins (it may have been left half way, or by older rules).
-            {
-                auto settleStart = std::chrono::steady_clock::now();
-                size_t steps = 0;
-                while (terrain.activeWater() > 0 && steps < 50000
-                       && std::chrono::steady_clock::now() - settleStart < std::chrono::seconds(20)) {
-                    Terrain::Edit settle;
-                    if (terrain.flow(Terrain::FlowBudget, settle)) {
-                        terrainDirty = true;
-                    }
-                    steps++;
-                }
-                std::cout << "[server] water settled in " << steps << " steps (" << terrain.activeWater() << " still moving)" << std::endl;
-            }
             // Trees whose ground was dug away before they could fall are gone.
             size_t fallen = Terrain::Trees::fellInEditedGround(terrain);
             if (fallen > 0) {
@@ -1483,6 +1471,7 @@ namespace {
                 others.insert(others.end(), link.animalBodies.begin(), link.animalBodies.end());
             }
             flock.setObstacles(currentColliders(), colliderRevision);
+            flock.setLights(scene, world.getRevision());
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
             if (worldClock()) {
                 updateLootChests(deltaTime);
@@ -1549,6 +1538,21 @@ namespace {
                 reclaimLooseTorches();
                 terrainDirty = true;
             }
+        }
+        // Lakes that lose water go down (Field::updateLakes: finding a lake's extent takes a few ms a tick). The players
+        // hear of it at most once a second, at once when a lake's extent changed.
+        bool reshaped = false;
+        if (terrain.updateLakes(2.0, reshaped)) {
+            lakesToSend = true;
+            lakeRegionsToSend = lakeRegionsToSend || reshaped;
+            terrainDirty = true;
+        }
+        lakeSendClock += deltaTime;
+        if (lakesToSend && (lakeRegionsToSend || lakeSendClock >= 1.0f)) {
+            sendWeather(nullptr, lakeRegionsToSend);
+            lakesToSend = false;
+            lakeRegionsToSend = false;
+            lakeSendClock = 0.0f;
         }
     }
 
@@ -1766,7 +1770,7 @@ namespace {
         }
         std::map<uint32_t, uint32_t> water;
         for (const Terrain::WaterChange& change : edit.water) {
-            water[change.column] = change.depth;
+            water[change.column] = change.surface;
         }
         std::vector<Terrain::WaterChange> waterChanges;
         for (const auto& entry : water) {
@@ -1845,6 +1849,8 @@ namespace {
         float level = terrain.lakeLevel();
         if (rain > 0.3f) {
             level += 0.0025f * rain * deltaTime;
+            // (The rain fills drained lakes back up too.)
+            terrain.refillLakes(0.0025f * rain * deltaTime);
         } else if (sunUp) {
             level -= 0.0004f * deltaTime;
         }
@@ -1861,10 +1867,17 @@ namespace {
         }
     }
     // To one player, or (no peer) to everyone.
-    void Server::sendWeather(_ENetPeer* peer) {
+    void Server::sendWeather(_ENetPeer* peer, bool regions) {
         Net::WeatherMessage message;
         message.rain = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(rain * 255.0f)), 0, 255));
         message.lakeLevel = terrain.lakeLevel();
+        // The drained lakes: their extent to a player who just came, or to all when it changed; else their levels.
+        message.lakes = terrain.lakeRegions();
+        if (peer == nullptr && !regions) {
+            for (Terrain::LakeRegion& lake : message.lakes) {
+                lake.bits.clear();
+            }
+        }
         std::vector<uint8_t> bytes = Net::encode(message);
         if (peer != nullptr) {
             send(peer, bytes, Net::ReliableChannel, true);
@@ -6749,7 +6762,7 @@ namespace {
         }
         if (command == "help") {
             tellPlayer(player, "/tp <x> <z>, /tp <x> <y> <z>, /tp <player>, /where");
-            tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too");
+            tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too, and drains poured water");
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
             tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
@@ -6876,7 +6889,8 @@ namespace {
             return;
         }
         if (command == "regen") {
-            // /regen [radius in meters]: the ground around you goes back to what the generator makes (also over edits).
+            // /regen [radius in meters]: the ground around you goes back to what the generator makes (also over edits), and
+            // the poured water there is taken away.
             float radius = 16.0f;
             if (body == nullptr || (!args.empty() && (!number(args[0], radius) || radius < 1.0f || radius > 64.0f))) {
                 tellPlayer(player, "Usage: /regen [radius 1 to 64 m]");
@@ -6884,13 +6898,16 @@ namespace {
             }
             Terrain::Edit edit;
             const size_t changed = terrain.regenerate(body->transform.position, radius, edit);
-            if (changed > 0) {
+            const size_t drained = edit.water.size();
+            if (changed > 0 || drained > 0) {
                 terrainDirty = true;
                 broadcastTerrainEdit(edit, 0, player.id);
                 fellTrees(edit);
             }
-            std::cout << "[server] admin " << player.name << ": regenerated " << changed << " voxels within " << radius << " m" << std::endl;
-            tellPlayer(player, "Regenerated " + std::to_string(changed) + " voxels within " + std::to_string(static_cast<int>(radius)) + " m");
+            std::cout << "[server] admin " << player.name << ": regenerated " << changed << " voxels and drained " << drained << " columns of water within " << radius
+                      << " m" << std::endl;
+            tellPlayer(player, "Regenerated " + std::to_string(changed) + " voxels and drained " + std::to_string(drained) + " columns of water within "
+                                   + std::to_string(static_cast<int>(radius)) + " m");
             // The pad under a house is an edit. Regenerating it drops the house back into the air, so the
             // next town pass seats that ground again.
             const glm::vec3 at = body->transform.position;

@@ -596,7 +596,7 @@ namespace Tomulo {
             w.u16(waterCount);
             for (uint16_t i = 0; i < waterCount; i++) {
                 w.u32(message.water[i].column);
-                w.u32(message.water[i].depth);
+                w.u32(message.water[i].surface);
             }
             return w.data();
         }
@@ -622,7 +622,7 @@ namespace Tomulo {
             message.water.resize(waterCount);
             for (auto& change : message.water) {
                 change.column = r.u32();
-                change.depth = r.u32();
+                change.surface = r.u32();
                 if (change.column >= static_cast<uint32_t>(Tomulo::Terrain::SizeX) * static_cast<uint32_t>(Tomulo::Terrain::SizeZ)) return false;
             }
             return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow);
@@ -1549,6 +1549,48 @@ namespace Tomulo {
             Writer w = begin(MessageType::Weather);
             w.u8(message.rain);
             w.f32(message.lakeLevel);
+            const size_t count = std::min<size_t>(message.lakes.size(), MaxDrainedLakes);
+            w.u16(static_cast<uint16_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                const Tomulo::Terrain::LakeRegion& lake = message.lakes[i];
+                w.u32(lake.id);
+                w.u32(static_cast<uint32_t>(lake.dropMm));
+                w.u8(lake.bits.empty() ? 0 : 1);
+                if (lake.bits.empty()) {
+                    continue;
+                }
+                w.u32(static_cast<uint32_t>(lake.squareX));
+                w.u32(static_cast<uint32_t>(lake.squareZ));
+                w.u32(static_cast<uint32_t>(lake.width));
+                w.u32(static_cast<uint32_t>(lake.height));
+                // Runs of the bits, off first (a run longer than a u16 goes on after a run of none of the other).
+                std::vector<uint16_t> runs;
+                const size_t total = static_cast<size_t>(lake.width) * static_cast<size_t>(lake.height);
+                bool value = false;
+                size_t run = 0;
+                auto put = [&](size_t length) {
+                    while (length > 0xFFFF) {
+                        runs.push_back(0xFFFF);
+                        runs.push_back(0);
+                        length -= 0xFFFF;
+                    }
+                    runs.push_back(static_cast<uint16_t>(length));
+                };
+                for (size_t bit = 0; bit < total; bit++) {
+                    const bool on = (lake.bits[bit / 8] >> (bit % 8) & 1) != 0;
+                    if (on != value) {
+                        put(run);
+                        run = 0;
+                        value = on;
+                    }
+                    run++;
+                }
+                put(run);
+                w.u32(static_cast<uint32_t>(runs.size()));
+                for (uint16_t length : runs) {
+                    w.u16(length);
+                }
+            }
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, WeatherMessage& message) {
@@ -1556,6 +1598,38 @@ namespace Tomulo {
             if (!expect(r, MessageType::Weather)) return false;
             message.rain = r.u8();
             message.lakeLevel = r.f32();
+            const uint16_t count = r.u16();
+            if (!r.ok() || count > MaxDrainedLakes) return false;
+            message.lakes.resize(count);
+            for (Tomulo::Terrain::LakeRegion& lake : message.lakes) {
+                lake.id = r.u32();
+                lake.dropMm = static_cast<int32_t>(r.u32());
+                if (r.u8() == 0) {
+                    continue;
+                }
+                lake.squareX = static_cast<int32_t>(r.u32());
+                lake.squareZ = static_cast<int32_t>(r.u32());
+                lake.width = static_cast<int32_t>(r.u32());
+                lake.height = static_cast<int32_t>(r.u32());
+                const uint32_t runCount = r.u32();
+                if (!r.ok() || lake.width <= 0 || lake.height <= 0 || lake.width > 65536 || lake.height > 65536 || runCount > size) return false;
+                const size_t total = static_cast<size_t>(lake.width) * static_cast<size_t>(lake.height);
+                if (total > static_cast<size_t>(Tomulo::Terrain::LakeMaxSquares) * 16) return false;
+                lake.bits.assign((total + 7) / 8, 0);
+                size_t bit = 0;
+                bool value = false;
+                for (uint32_t n = 0; n < runCount; n++, value = !value) {
+                    const size_t length = r.u16();
+                    if (bit + length > total) return false;
+                    if (value) {
+                        for (size_t b = bit; b < bit + length; b++) {
+                            lake.bits[b / 8] = static_cast<uint8_t>(lake.bits[b / 8] | (1u << (b % 8)));
+                        }
+                    }
+                    bit += length;
+                }
+                if (!r.ok() || bit != total) return false;
+            }
             return finish(r) && message.lakeLevel > -100.0f && message.lakeLevel < 100.0f;
         }
 

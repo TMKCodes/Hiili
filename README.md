@@ -180,7 +180,7 @@ at the same time.
 | 6 | Shovel | Dig soil and clay (hold to keep digging) | Put soil back where you aim (clay when you carry no soil); hold the right button still to keep putting |
 | 7 | Pickaxe | Break rock, or anything else in smaller bites (hold to keep breaking) | Set stone where you aim; hold the right button still to keep setting |
 | 8 | Axe | Chop the tree you aim at (four hits; the rare trees take more). Each kind of tree takes a Woodcutting level, as in Old School RuneScape: pine and birch 1, oak 15, willow 30, cherry 35, maple 45, and the rare mahogany 50 (warm lowlands), yew 60, magic 75 (anywhere in the woods) and redwood 90 (among the cold pines). Aimed at a crate, a pillar or a crafting table, chop that too: one hit if you placed it, four if someone else did, then you get the item back | |
-| 9 | Bucket | Scoop water (hold to keep scooping); an iron bucket also scoops lava | Pour what it holds where you aim: lava first (iron bucket), else water; hold the right button still to keep pouring |
+| 9 | Bucket | Scoop water (hold to keep scooping); an iron bucket also scoops lava | Pour what it holds where you aim: lava first (iron bucket), else water. Hold the right button still to pour water as a steady stream; it runs downhill, pools into ponds, raises a pond it runs into and falls over edges as a waterfall |
 
 | Input | Action |
 | --- | --- |

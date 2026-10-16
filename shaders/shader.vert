@@ -85,7 +85,8 @@ void main() {
     // sheet (red 0) fully, poured water as it is deep (red: 0.3 + meters) and not where it runs (the normal's x and z are
     // its flow), so its shore and a stream stay on the ground. The 1.5 must match shader.frag (still water).
     if (inColor.g > 1.5 && inColor.g < 2.5 && inColor.b < 0.5 && inColor.r < 1.42) {
-        float amount = 1.0;
+        // (The lake's sheet: red 0 to 0.2, from waving fully to not at all, as the lake is deep there.)
+        float amount = 1.0 - clamp(inColor.r / 0.2, 0.0, 1.0);
         if (inColor.r > 0.2) {
             float speed = inNormal.y > 0.001 ? length(inNormal.xz) / inNormal.y : 0.0;
             amount = smoothstep(0.08, 0.5, inColor.r - 0.3) * (1.0 - smoothstep(0.03, 0.35, speed));

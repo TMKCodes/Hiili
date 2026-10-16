@@ -149,6 +149,14 @@ namespace Tomulo {
         y = lookPressY;
         return true;
     }
+    bool CameraController::lookHeld(double& x, double& y) const {
+        if (!lookWasHeld || waitForLookRelease) {
+            return false;
+        }
+        x = lookPressX;
+        y = lookPressY;
+        return true;
+    }
     bool CameraController::takeLookClick(double& x, double& y) {
         if (!lookClicked) {
             return false;

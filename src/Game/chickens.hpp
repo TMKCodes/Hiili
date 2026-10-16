@@ -369,6 +369,9 @@ namespace Tomulo {
                 // The solid boxes of the placed objects (the ones players bump into, World::collectColliders): the animals
                 // walk round them and fly over them. Looked up by grid square; rebuilt only when revision changes.
                 void setObstacles(const std::vector<Tomulo::World::Box>& boxes, uint64_t revision);
+                // The lights of the placed objects (torches, lanterns, campfires: GameObject::lightRadius): no animal that
+                // hunts comes into the world within one's reach. Gathered again only when revision changes.
+                void setLights(const Tomulo::Scene& scene, uint64_t revision);
             private:
                 bool night = false;
                 uint32_t idBase = 0;
@@ -439,6 +442,18 @@ namespace Tomulo {
                 bool inDark(const glm::vec3& at) const;
                 // Whether there is ground over a point from 15 m up to 25 m: deep under the surface.
                 bool inDeep(const glm::vec3& at) const;
+                // The placed lights (setLights): where each shines from and how far it reaches.
+                struct Light {
+                    glm::vec3 at;
+                    float radius;
+                };
+                std::vector<Light> lights;
+                uint64_t lightRevision = ~0ull;
+                // Whether a point is within the reach of a placed light.
+                bool inLight(const glm::vec3& at) const;
+                // An animal that goes for players unprovoked (a wolf, a crocodile, the monsters of the dark and the water):
+                // it does not come into the world in the light.
+                static bool hunter(uint8_t species);
                 // A griffin flies: it circles high, dives on a player or a small animal near it, strikes and climbs away.
                 void stepGriffin(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
                 // Whether a predator goes after this animal.

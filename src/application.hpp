@@ -316,6 +316,13 @@ namespace Tomulo {
                 float ride = 0.0f;
                 // On fire (standing in lava): 1 while in it, dying down for a second after stepping out.
                 float burn = 0.0f;
+                // Pouring water from a bucket (the server's edits say so): until when, where the stream lands, how far the
+                // bucket is tipped (0 to 1), and the low point of its rim this frame, where the water leaves it.
+                double pourUntil = 0.0;
+                glm::vec3 pourTo = glm::vec3(0.0f);
+                float pourTip = 0.0f;
+                glm::vec3 bucketLip = glm::vec3(0.0f);
+                bool bucketLipValid = false;
             };
             std::unordered_map<uint32_t, PlayerRig> rigs;
             // When steam last hissed (water boiling on lava keeps sending edits: one hiss a moment is enough).
@@ -400,6 +407,16 @@ namespace Tomulo {
             // The tip of the rod in our hand (world), where the line starts.
             glm::vec3 rodTip = glm::vec3(0.0f);
             bool rodTipValid = false;
+            // Our bucket's stream: until when it runs (each pour keeps it going), where it lands, how far the bucket is
+            // tipped (0 to 1), and the low point of its rim this frame (updateHeldTool, or updateHands in first person).
+            double pourUntil = 0.0;
+            glm::vec3 pourTo = glm::vec3(0.0f);
+            float pourTip = 0.0f;
+            glm::vec3 bucketLip = glm::vec3(0.0f);
+            bool bucketLipValid = false;
+            // The streams pouring from buckets, ours and other players': chains of strands from the rim to the ground.
+            std::vector<uint32_t> pourStreamIds;
+            void updatePourStreams();
             void castOrReel(const glm::vec3& origin, const glm::vec3& direction);
             void reelIn(bool tellServer);
             void updateFishing();

@@ -77,6 +77,8 @@ namespace Tomulo {
     static const char* BobberModel = "primitive:bobber";
     static const char* FishingLineModel = "primitive:fishing_line";
     static const char* FishModelPrefix = "primitive:fish_";
+    // One strand of the stream a bucket pours (Primitives::waterStrand, drawn with the terrain's water).
+    static const char* WaterStrandModel = "primitive:water_strand";
     // Archery: "primitive:bow_0" (at rest) to "primitive:bow_4" (fully drawn, an arrow on the string), an arrow in flight (in
     // meters) and its picture. On the item atlas.
     static const char* BowModelPrefix = "primitive:bow_";
@@ -409,6 +411,20 @@ namespace Tomulo {
         float yaw = std::atan2(m[2][0], m[2][2]);
         float roll = std::atan2(m[0][1], m[1][1]);
         return glm::degrees(glm::vec3(pitch, yaw, roll));
+    }
+
+    // The lowest point of a bucket's rim (Primitives::bucket: radius 0.1 at y = 0) placed by a model matrix: where the water
+    // leaves it when it is tipped.
+    static glm::vec3 bucketRimLow(const glm::mat4& model) {
+        glm::vec3 lowest(0.0f, 1.0e9f, 0.0f);
+        for (int i = 0; i < 12; i++) {
+            const float angle = 6.2831853f * static_cast<float>(i) / 12.0f;
+            const glm::vec3 rim = glm::vec3(model * glm::vec4(0.1f * std::cos(angle), 0.0f, 0.1f * std::sin(angle), 1.0f));
+            if (rim.y < lowest.y) {
+                lowest = rim;
+            }
+        }
+        return lowest;
     }
 
     Application::Application(const ApplicationConfig& config) : config{config} {
@@ -821,6 +837,10 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name == WaterStrandModel) {
+            Tomulo::Primitives::waterStrand(vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == FishingRodModel || name == BobberModel || name == FishingLineModel || name.rfind(FishModelPrefix, 0) == 0) {
             if (name == FishingRodModel) {
                 Tomulo::Primitives::fishingRod(vertices, indices);
@@ -1023,6 +1043,7 @@ namespace Tomulo {
             parcelTick();
             updateHud(frameSeconds);
             updateHands(frameSeconds);
+            updatePourStreams();
             updateFishing();
             updateHerbPlants();
             updateFarmSeeds();
@@ -1049,8 +1070,9 @@ namespace Tomulo {
                 renderer->setUnderground(undergroundAmount);
             }
             {
-                // The waves move with the clock; under water (the camera below the surface of a lake) everything is murky.
-                const bool underwater = eye.y < terrain.waterLevelAt(eye.x, eye.z);
+                // The waves move with the clock; under water (the camera in a lake, a pool or a fall, with open water up to
+                // its surface: not in a cave under a lake's bed) everything is murky.
+                const bool underwater = terrain.waterTopAt(eye.x, eye.y, eye.z) > eye.y;
                 rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
                 // Rain is heard everywhere (even muffled through a roof), but only seen falling where it's actually visible.
                 Tomulo::Audio::setAmbient(rain, underwater);
@@ -1482,6 +1504,14 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Weather:
                     rainTarget = static_cast<float>(event.weather.rain) / 255.0f;
                     terrain.setLakeLevel(event.weather.lakeLevel);
+                    {
+                        // Drained lakes: their levels (and extents) as the server has them.
+                        const std::vector<Tomulo::Terrain::LakeRegion> before = terrain.lakeRegions();
+                        terrain.setLakeRegions(event.weather.lakes);
+                        if (terrainView != nullptr) {
+                            terrainView->lakesChanged(terrain, before, terrain.lakeRegions());
+                        }
+                    }
                     if (std::abs(event.weather.lakeLevel - builtLakeLevel) >= 0.08f && terrainView != nullptr) {
                         builtLakeLevel = event.weather.lakeLevel;
                         terrainView->refreshLakes(terrain);
@@ -2175,6 +2205,14 @@ namespace Tomulo {
                 float t = armSwingAge / 0.35f;
                 armR = 115.0f * std::sin(pi * t);
             }
+            // Pouring from a bucket: the arm held out in front while the stream runs (the bucket tips, below).
+            if (!own) {
+                rig.pourTip += ((glfwGetTime() < rig.pourUntil ? 1.0f : 0.0f) - rig.pourTip) * std::min(1.0f, dt * 12.0f);
+            }
+            const float pouring = own ? pourTip : rig.pourTip;
+            if (pouring > 0.0f && swimming01 < 0.5f) {
+                armR = glm::mix(armR, 55.0f, pouring);
+            }
             // A bow is held out in front, raised level to aim while it is drawn.
             {
                 auto held = heldKinds.find(entry.first);
@@ -2300,6 +2338,7 @@ namespace Tomulo {
                     rig.heldToolId = tool->id;
                 }
                 tool->visible = false;
+                rig.bucketLipValid = false;
                 auto held = heldKinds.find(entry.first);
                 // Items::Kind in the low four bits; a sword's metal + 1 above them (Net::HeldMessage).
                 const Tomulo::Items::Kind kind = held != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(held->second & 15) : Tomulo::Items::Kind::Hand;
@@ -2337,6 +2376,9 @@ namespace Tomulo {
                             angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                         }
                     }
+                    if (bucket) {
+                        angle = glm::mix(angle, 70.0f, rig.pourTip);
+                    }
                     const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
                     const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow ? 0.0f : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -2344,6 +2386,10 @@ namespace Tomulo {
                     tool->transform = Tomulo::Transform(otherHand + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
                     tool->snap();
                     tool->visible = true;
+                    if (bucket) {
+                        rig.bucketLip = bucketRimLow(tool->transform.matrix());
+                        rig.bucketLipValid = true;
+                    }
                 }
             }
 
@@ -3309,7 +3355,9 @@ namespace Tomulo {
         }
         // With a stack selected the left button puts a small mound down, the right button dumps a pile.
         double stillX = 0.0, stillY = 0.0;
-        bool dumpHeld = (placing || pourMat != 0) && cameraController->lookHeldStill(stillX, stillY);
+        // Water pours as long as the button is held, the view turning or not: the stream follows the view like a hose.
+        bool dumpHeld = pourMat == Tomulo::Terrain::Water ? cameraController->lookHeld(stillX, stillY)
+                                                          : (placing || pourMat != 0) && cameraController->lookHeldStill(stillX, stillY);
         if (!digging && !placing) {
             toolQueued = false;
             toolQueuedPut = false;
@@ -3348,7 +3396,8 @@ namespace Tomulo {
                 useHit.normal = glm::vec3(0.0f, 1.0f, 0.0f);
                 useHasHit = ground > -1000.0f;
             }
-            // The bucket pours (a bucketful, as a stack's left click puts a small mound) where a stack would dump a pile.
+            // The bucket pours where a stack would dump a pile: water as a stream while the button is held (a bucketful each
+            // PourSeconds, Field::pourWater), lava a bucketful a click.
             const bool pour = pourMat != 0 && action == Net::TerrainRequestMessage::Dump;
             if (pour) {
                 action = Net::TerrainRequestMessage::Place;
@@ -3362,6 +3411,7 @@ namespace Tomulo {
                 toolReadyTime = now + (action == Net::TerrainRequestMessage::Dig
                         ? (item.kind == Tomulo::Items::Kind::Pickaxe ? Tomulo::Terrain::PickaxeSeconds / Tomulo::Terrain::toolTierSpeed(Tomulo::Terrain::bestPickaxeTier(carried()))
                            : item.kind == Tomulo::Items::Kind::Bucket ? Tomulo::Terrain::BucketSeconds : Tomulo::Terrain::ShovelSeconds)
+                        : pour && pourMat == Tomulo::Terrain::Water ? Tomulo::Terrain::PourSeconds
                         : action == Net::TerrainRequestMessage::Place ? Tomulo::Terrain::PlaceSeconds : Tomulo::Terrain::DumpSeconds);
             }
         } else if (!digging && (leftPressed || (leftHeld && item.kind == Tomulo::Items::Kind::Sword)) && aiming) {
@@ -8433,7 +8483,8 @@ namespace Tomulo {
         // and lava).
         const bool liquid = placingMat == Tomulo::Terrain::Water || placingMat == Tomulo::Terrain::Lava;
         Tomulo::Terrain::Tool tool = digRequest ? terrainTool(item) : liquid ? Tomulo::Terrain::Tool::Bucket : Tomulo::Terrain::Tool::Shovel;
-        if (tool == Tomulo::Terrain::Tool::Bucket && !Tomulo::Terrain::hasBucket(carried())) {
+        // (A water stack is put down without one: the stack itself is the water.)
+        if (tool == Tomulo::Terrain::Tool::Bucket && !Tomulo::Terrain::hasBucket(carried()) && (digRequest || placingMat != Tomulo::Terrain::Water)) {
             showMessage("You have no bucket");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return false;
@@ -8538,6 +8589,16 @@ namespace Tomulo {
         pending.sentAt = glfwGetTime();
         pendingTerrain.push_back(pending);
         terrainSecond.localEdits++;
+        if (!digRequest && material == Tomulo::Terrain::Water && pour != 0) {
+            // The bucket's stream: it runs on while pours keep coming (the bucket stays tipped, updatePourStreams draws it), with a
+            // soft splash where it lands. No swing and no jolt: it is one long pour, not a pour a click.
+            pourUntil = glfwGetTime() + Tomulo::Terrain::PourSeconds * 2.0;
+            pourTo = edit.center;
+            digEffects->burst(edit.center, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 3, 0.4f);
+            Tomulo::Audio::play(Tomulo::Sfx::DigWater, edit.center, 0.4f, 1.15f);
+            updateTitle();
+            return true;
+        }
         // Feel: debris flies, the camera dips, the tool swings.
         bool dig = action == Net::TerrainRequestMessage::Dig;
         digEffects->burst(hit.point, hit.normal, edit.material, dig ? 12 : 7, dig ? 1.0f : 0.6f);
@@ -8633,7 +8694,10 @@ namespace Tomulo {
                 const Tomulo::Terrain::WaterChange& change = message.water[i];
                 const int x = static_cast<int>(change.column % Tomulo::Terrain::SizeX);
                 const int z = static_cast<int>(change.column / Tomulo::Terrain::SizeX);
-                if (change.depth >= terrain.waterDepth(x, z) || !terrain.lavaTouches(x, z)) {
+                // (Near us first: the lava is looked for only there, not under every column a flow step lowered.)
+                const glm::vec2 across(Tomulo::Terrain::OriginX + (static_cast<float>(x) + 0.5f) * Tomulo::Terrain::VoxelSize - eye.x,
+                                       Tomulo::Terrain::OriginZ + (static_cast<float>(z) + 0.5f) * Tomulo::Terrain::VoxelSize - eye.z);
+                if (glm::length(across) >= 40.0f || change.surface >= terrain.waterSurfaceUnits(x, z) || !terrain.lavaTouches(x, z)) {
                     continue;
                 }
                 const glm::vec3 spot(Tomulo::Terrain::OriginX + (static_cast<float>(x) + 0.5f) * Tomulo::Terrain::VoxelSize,
@@ -8662,12 +8726,14 @@ namespace Tomulo {
                 const Tomulo::Terrain::WaterChange& change = message.water[i];
                 const int x = static_cast<int>(change.column % Tomulo::Terrain::SizeX);
                 const int z = static_cast<int>(change.column / Tomulo::Terrain::SizeX);
-                const int arrived = static_cast<int>(change.depth) - static_cast<int>(terrain.waterDepth(x, z));
-                if (arrived < Tomulo::Terrain::FlowMinSpread / 2) {
+                // (Onto a dry column: as much as makes a splash.)
+                const uint32_t before = terrain.waterSurfaceUnits(x, z);
+                const int arrived = before > 0 ? static_cast<int>(change.surface) - static_cast<int>(before) : Tomulo::Terrain::FlowWetMin;
+                if (arrived < Tomulo::Terrain::FlowWetMin / 2) {
                     continue;
                 }
                 const glm::vec3 spot(Tomulo::Terrain::OriginX + (static_cast<float>(x) + 0.5f) * Tomulo::Terrain::VoxelSize,
-                                     terrain.columnGround(x, z) + static_cast<float>(change.depth) / (Tomulo::Terrain::FullFill * Tomulo::Terrain::WaterFine) * Tomulo::Terrain::VoxelSize,
+                                     Tomulo::Terrain::Field::surfaceMeters(change.surface),
                                      Tomulo::Terrain::OriginZ + (static_cast<float>(z) + 0.5f) * Tomulo::Terrain::VoxelSize);
                 if (glm::distance(spot, eye) < 30.0f) {
                     digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 3, 0.35f);
@@ -8702,6 +8768,17 @@ namespace Tomulo {
                 lastSlumpCrumb = now;
                 digEffects->burst(message.center, glm::vec3(0.0f, 1.0f, 0.0f), message.material, 1, 0.15f);
             }
+        } else if (!ours && kind == Tomulo::Terrain::EditKind::Place && message.material == Tomulo::Terrain::Water && message.playerId != 0
+                   && message.playerId != net->getPlayerId() && heldKinds.count(message.playerId) != 0
+                   && static_cast<Tomulo::Items::Kind>(heldKinds[message.playerId] & 15) == Tomulo::Items::Kind::Bucket) {
+            // Someone else pours water from a bucket: it tips and the stream runs from it to here while the pours keep coming.
+            auto rig = rigs.find(message.playerId);
+            if (rig != rigs.end()) {
+                rig->second.pourUntil = glfwGetTime() + Tomulo::Terrain::PourSeconds * 2.5;
+                rig->second.pourTo = message.center;
+            }
+            digEffects->burst(message.center, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 3, 0.4f);
+            Tomulo::Audio::play(Tomulo::Sfx::DigWater, message.center, 0.35f, 1.15f);
         } else if (!ours && (kind == Tomulo::Terrain::EditKind::Dig || kind == Tomulo::Terrain::EditKind::Place) && message.playerId != net->getPlayerId()) {
             // Someone else dug: the same debris, without the camera shake.
             digEffects->burst(message.center, glm::vec3(0.0f, 1.0f, 0.0f), message.material, kind == Tomulo::Terrain::EditKind::Dig ? 10 : 6, 0.8f);
@@ -8876,6 +8953,11 @@ namespace Tomulo {
             swing = -28.0f * s;
             push = 0.05f * s;
         }
+        if (bucket && pourTip > 0.0f) {
+            // Pouring: the bucket tipped (and the arm with it) while the stream runs.
+            angle = glm::mix(angle, 70.0f, pourTip);
+            swing = (angle - rest) * -0.35f;
+        }
         // The arm (Primitives::firstPersonArm, in the body's shirt and skin colours), from the shoulder below and right of
         // the eye toward the hand, low on the right.
         const float armScale = 0.34f;
@@ -8984,6 +9066,12 @@ namespace Tomulo {
             // The bucket's grip goes in the middle of the fist (the arm's hand ends at hand), the tools' at its end.
             const glm::vec3 gripPoint = bucket ? hand - along * (0.065f * armScale) : hand;
             itemCenter = gripPoint + itemTurn * (-grip * scale);
+            if (bucket) {
+                // The hand is drawn over the scene from the eye: the stream starts where the rim shows.
+                bucketLip = bucketRimLow(glm::translate(glm::mat4(1.0f), camera->getPosition() + view * itemCenter) * glm::mat4(view * itemTurn)
+                                         * glm::scale(glm::mat4(1.0f), glm::vec3(scale)));
+                bucketLipValid = true;
+            }
         } else if (bow) {
             // Upright in the fist, tipped a little toward the middle of the view, the string toward the eye; drawn, the string
             // and the arrow come back toward the eye, the arrow pointing at the crosshair.
@@ -10633,11 +10721,84 @@ namespace Tomulo {
         }
     }
 
+    void Application::updatePourStreams() {
+        // Water pouring from a bucket, ours and that of every other player the server's edits say is pouring: from the low
+        // point of the tipped bucket's rim in an arc to where it lands, a chain of strands (like the fishing line's) each
+        // turned to face the camera, drawn by shader.frag as falling water. Where it lands, flow() takes the water on.
+        struct Stream {
+            glm::vec3 from;
+            glm::vec3 to;
+        };
+        std::vector<Stream> streams;
+        const double now = glfwGetTime();
+        if (now < pourUntil && bucketLipValid) {
+            streams.push_back({bucketLip, pourTo});
+        }
+        for (const auto& entry : rigs) {
+            if (entry.first != (net != nullptr ? net->getPlayerId() : 0) && now < entry.second.pourUntil && entry.second.bucketLipValid) {
+                streams.push_back({entry.second.bucketLip, entry.second.pourTo});
+            }
+        }
+        constexpr int Pieces = 8;
+        // (Pieces the scene no longer has, after it was emptied, are made again.)
+        pourStreamIds.erase(std::remove_if(pourStreamIds.begin(), pourStreamIds.end(), [&](uint32_t id) { return scene->findById(id) == nullptr; }), pourStreamIds.end());
+        while (pourStreamIds.size() < streams.size() * Pieces) {
+            Tomulo::GameObject& added = scene->addObject("pour stream", resolveModel(WaterStrandModel), renderer->getAssets()->loadMaterial(Tomulo::TerrainView::Material));
+            added.modelName = WaterStrandModel;
+            added.materialName = Tomulo::TerrainView::Material;
+            added.solid = false;
+            added.transparent = true;
+            pourStreamIds.push_back(added.id);
+        }
+        const glm::vec3 eye = camera->getPosition();
+        size_t used = 0;
+        for (const Stream& stream : streams) {
+            // It leaves the rim about level and falls ever steeper (a thrown arc); up onto something higher it bows over.
+            auto pointAt = [&](float t) {
+                glm::vec3 point = glm::mix(stream.from, stream.to, t);
+                point.y = stream.to.y <= stream.from.y ? stream.from.y + (stream.to.y - stream.from.y) * t * t
+                                                       : point.y + 0.3f * std::sin(t * 3.14159265f);
+                return point;
+            };
+            for (int i = 0; i < Pieces; i++) {
+                Tomulo::GameObject* piece = scene->findById(pourStreamIds[used++]);
+                if (piece == nullptr) {
+                    continue;
+                }
+                const float t0 = static_cast<float>(i) / Pieces;
+                const glm::vec3 a = pointAt(t0);
+                const glm::vec3 b = pointAt(static_cast<float>(i + 1) / Pieces);
+                const float length = glm::distance(a, b);
+                if (length < 1e-4f) {
+                    piece->visible = false;
+                    continue;
+                }
+                const glm::vec3 y = (b - a) / length;
+                glm::vec3 toEye = eye - (a + b) * 0.5f;
+                toEye -= y * glm::dot(toEye, y);
+                const glm::vec3 z = glm::length(toEye) > 1e-4f ? glm::normalize(toEye) : (std::fabs(y.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f));
+                const glm::vec3 x = glm::normalize(glm::cross(y, z));
+                // Thick at the rim, thinner as it speeds up; a little longer than the step so the pieces overlap at the bends.
+                const float width = glm::mix(0.11f, 0.07f, t0);
+                piece->transform = Tomulo::Transform(a, eulerYXZ(glm::mat3(x, y, glm::cross(x, y))), glm::vec3(width, length * 1.05f, 1.0f));
+                piece->snap();
+                piece->visible = true;
+            }
+        }
+        for (size_t i = used; i < pourStreamIds.size(); i++) {
+            if (Tomulo::GameObject* piece = scene->findById(pourStreamIds[i])) {
+                piece->visible = false;
+            }
+        }
+    }
+
     void Application::updateHeldTool() {
         // After updateRigs: the hand is where this frame's body has it (placed before the body, the tool trailed a frame
         // behind the hand, which showed walking sideways).
         // The tool in our player's right hand (third person), swinging when used.
         const Tomulo::Items::Item& item = heldItem();
+        // (Set again below, or by updateHands in first person, while a bucket is in the hand.)
+        bucketLipValid = false;
         // Others see what we hold.
         // (A sword says its metal in the high bits: Items::Kind in the low four, metal + 1 above.)
         // (A bow says how far it is drawn there, in steps, and its tier in bits 8 to 11.)
@@ -10705,6 +10866,10 @@ namespace Tomulo {
                     angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                 }
             }
+            if (bucket) {
+                // Tipped while the stream runs.
+                angle = glm::mix(angle, 70.0f, pourTip);
+            }
             float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
             glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : rod ? -0.07f : bow ? 0.0f : 0.1f, 0.0f);
@@ -10715,6 +10880,10 @@ namespace Tomulo {
             held->transform = Tomulo::Transform(ownHandWorld + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
             held->snap();
             held->visible = true;
+            if (bucket) {
+                bucketLip = bucketRimLow(held->transform.matrix());
+                bucketLipValid = true;
+            }
             if (rod) {
                 // Where the line starts (first person moves it to the rod in view: updateHands).
                 rodTip = glm::vec3(held->transform.matrix() * glm::vec4(0.0f, 0.42f, 0.0f, 1.0f));
@@ -10731,6 +10900,8 @@ namespace Tomulo {
             net->sendSwing();
         }
         lastSwingAge = swingAge;
+        // The bucket tips over while our stream runs and comes back up when it stops.
+        pourTip += ((glfwGetTime() < pourUntil ? 1.0f : 0.0f) - pourTip) * std::min(1.0f, deltaTime * 12.0f);
         digEffects->update(terrain, deltaTime);
 
         // Camera: a quick dip and a little sideways jolt after each dig.

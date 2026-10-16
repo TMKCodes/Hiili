@@ -1,6 +1,7 @@
 #include "terrain.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -1511,6 +1512,7 @@ namespace Tomulo {
             // A new field as far as the threads' Locals are concerned.
             id = nextFieldId++;
             chunks.clear();
+            topEditedChunk.clear();
             chunkEpoch++;
             tiles.clear();
             tileEpoch++;
@@ -1521,11 +1523,13 @@ namespace Tomulo {
             markedColumns.clear();
             waterQueue.clear();
             waterQueued.clear();
+            waterFlux.clear();
             water.clear();
             waterTiles.clear();
             dugColumns.clear();
+            lakes.clear();
+            std::atomic_store(&regions, std::shared_ptr<const std::vector<LakeRegion>>());
             groundCache.clear();
-            lakeNearCache.clear();
             for (GrowthShard& shard : growthShards) {
                 shard.columns.clear();
             }
@@ -2029,7 +2033,12 @@ namespace Tomulo {
             if (!columnAt(vx, vz, surfaceMm, rockMm) || surfaceMm >= lakeLevelMm) {
                 return -1.0e9f;
             }
-            return static_cast<float>(lakeLevelMm) * 0.001f;
+            // (Its own lake's level: under the lakes' level where that lake has drained.)
+            const int32_t level = lakeLevelMm - lakeDropMm(vx, vz);
+            if (surfaceMm >= level) {
+                return -1.0e9f;
+            }
+            return static_cast<float>(level) * 0.001f;
         }
         void Field::setLakeLevel(float meters) {
             lakeLevelMm = static_cast<int32_t>(std::lround(std::clamp(meters, -6.0f, 4.0f) * 1000.0f));
@@ -2037,7 +2046,7 @@ namespace Tomulo {
         float Field::lakeLevel() const {
             return static_cast<float>(lakeLevelMm) * 0.001f;
         }
-        void Field::waterSquares(int tileX, int tileZ, std::vector<glm::vec2>& squares) const {
+        void Field::waterSquares(int tileX, int tileZ, std::vector<glm::vec3>& squares) const {
             squares.clear();
             const Tile& tile = tileAt(tileX, tileZ);
             // Quick out: a tile whose lowest ground is well above the water has none.
@@ -2046,21 +2055,22 @@ namespace Tomulo {
             }
             for (int sz = 0; sz < ChunkVoxels / 4; sz++) {
                 for (int sx = 0; sx < ChunkVoxels / 4; sx++) {
-                    // 4 x 4 voxels (2 m) per square: water if any column of it is under the level (the ground
-                    // hides the part over land).
+                    // 4 x 4 voxels (2 m) per square: water if any column of it is under the level of its lake (the
+                    // ground hides the part over land). A square is all in one lake or none (LakeRegion).
+                    const int32_t levelMm = lakeLevelMm - lakeDropMm(tileX * ChunkVoxels + sx * 4, tileZ * ChunkVoxels + sz * 4);
                     bool wet = false;
                     for (int dz = 0; dz < 4 && !wet; dz++) {
                         for (int dx = 0; dx < 4 && !wet; dx++) {
                             const Column& column = tile.columns[static_cast<size_t>(sz * 4 + dz) * ChunkVoxels + static_cast<size_t>(sx * 4 + dx)];
                             // (A frozen lake is ice up to its top: never under the sheet, even when the lake rises.)
-                            // (Over ground at most 5 cm above the level: the lake does not reach far up into sand or soil.)
-                            wet = column.surface < lakeLevelMm + 50 && column.iceMm == 0;
+                            // (Over ground at most LakeSheetReachMm above the level.)
+                            wet = column.surface < levelMm + LakeSheetReachMm && column.iceMm == 0;
                         }
                     }
                     if (wet) {
                         float x = OriginX + (static_cast<float>(tileX * ChunkVoxels + sx * 4) + 2.0f) * VoxelSize;
                         float z = OriginZ + (static_cast<float>(tileZ * ChunkVoxels + sz * 4) + 2.0f) * VoxelSize;
-                        squares.emplace_back(x, z);
+                        squares.emplace_back(x, static_cast<float>(levelMm) * 0.001f, z);
                     }
                 }
             }
@@ -2281,6 +2291,7 @@ namespace Tomulo {
             if (!slot) {
                 chunkEpoch++;
                 slot = std::make_unique<Chunk>();
+                chunkAdded(chunk);
                 int cx, cy, cz;
                 chunkCoords(chunk, cx, cy, cz);
                 // Up each column, which shares its caves (CaveColumn).
@@ -2438,6 +2449,7 @@ namespace Tomulo {
             std::unique_ptr<Chunk>& slot = chunks[chunk];
             if (!slot) {
                 slot = std::make_unique<Chunk>();
+                chunkAdded(chunk);
             }
             std::copy_n(voxels.begin(), std::min(voxels.size(), slot->voxels.size()), slot->voxels.begin());
             chunkEpoch++;
@@ -2445,8 +2457,15 @@ namespace Tomulo {
         }
         void Field::clearEdits() {
             chunks.clear();
+            topEditedChunk.clear();
             chunkEpoch++;
             forgetEditCaches();
+        }
+        void Field::chunkAdded(int chunk) {
+            int cx, cy, cz;
+            chunkCoords(chunk, cx, cy, cz);
+            int& top = topEditedChunk.try_emplace(cz * ChunksX + cx, cy).first->second;
+            top = std::max(top, cy);
         }
         void Field::forgetEditCaches() {
             // (write() forgets only what is around the voxel it changes.)
@@ -2788,8 +2807,27 @@ namespace Tomulo {
             if (voxel.material == Lava && underLake(voxelIndex)) {
                 voxel.material = Rock;
             }
+            // Water keeps its surface where it is (WaterChange): ground coming into it (a landslide, or ground put down in a
+            // pond) takes the place of the water there, which is that much shallower (what it pushed out soaks away), and
+            // is not carried up on top of the ground. Ground dug away from under it lets it sink: as deep as it was, lower.
+            int x, y, z;
+            coords(voxelIndex, x, y, z);
+            const uint32_t column = static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
+            const int surface = static_cast<int>(waterSurfaceUnits(x, z));
+            const int floorBefore = surface > 0 ? floorUnits(x, z, surface) : 0;
             write(voxelIndex, voxel);
             edit.changes.push_back({voxelIndex, voxel.fill, voxel.material});
+            if (surface > 0) {
+                const int floorAfter = floorUnits(x, z, surface);
+                if (floorAfter > floorBefore) {
+                    waterSoaked += static_cast<uint64_t>(std::min(floorAfter, surface) - floorBefore);
+                    if (floorAfter >= surface) {
+                        setSurface(column, 0, &edit);
+                    }
+                } else if (floorAfter < floorBefore) {
+                    setSurface(column, floorAfter + (surface - floorBefore), &edit);
+                }
+            }
         }
 
         // ---- Water ----
@@ -2819,6 +2857,7 @@ namespace Tomulo {
             if (!on) {
                 waterQueue.clear();
                 waterQueued.clear();
+                waterFlux.clear();
             }
         }
         void Field::wakeColumn(int x, int z) {
@@ -2880,12 +2919,481 @@ namespace Tomulo {
             }
             shard.columns[column] = Growth{xMm, zMm, ground};
         }
-        uint32_t Field::waterDepth(int x, int z) const {
+        // ---- Drained lakes ----
+        namespace {
+            // Fine water units in a column 1 cm deep, and the 2 m squares across the grid.
+            constexpr double FinePerCm = static_cast<double>(FullFill * WaterFine) / (static_cast<double>(VoxelSize) * 100.0);
+            constexpr int SquaresX = SizeX / 4;
+            constexpr int SquaresZ = SizeZ / 4;
+            // How far (mm) a lake stands under the lakes' level when it has lost `drained` fine units: the columns of its
+            // bed by how deep they lie (depthCm[c] columns c + 1 cm deep), the shallow ones running dry first. All of it
+            // gone: under its deepest column.
+            int32_t dropFor(uint64_t drained, const std::vector<uint32_t>& depthCm) {
+                if (drained == 0 || depthCm.empty()) {
+                    return 0;
+                }
+                auto held = [&](int drop) {
+                    double sum = 0.0;
+                    for (size_t c = 0; c < depthCm.size(); c++) {
+                        sum += static_cast<double>(depthCm[c]) * static_cast<double>(std::min<int>(static_cast<int>(c) + 1, drop));
+                    }
+                    return sum * FinePerCm;
+                };
+                const int deepest = static_cast<int>(depthCm.size());
+                if (static_cast<double>(drained) >= held(deepest)) {
+                    return (deepest + 1) * 10;
+                }
+                int low = 0;
+                int high = deepest;
+                while (low < high) {
+                    const int middle = (low + high) / 2;
+                    if (held(middle) >= static_cast<double>(drained)) {
+                        high = middle;
+                    } else {
+                        low = middle + 1;
+                    }
+                }
+                // (In mm: how far into that centimetre.)
+                const double above = held(low - 1);
+                const double within = (static_cast<double>(drained) - above) / std::max(1.0, held(low) - above);
+                return static_cast<int32_t>(std::lround((static_cast<double>(low - 1) + std::clamp(within, 0.0, 1.0)) * 10.0));
+            }
+        }
+        int32_t Field::lakeDropMm(int x, int z) const {
+            const std::shared_ptr<const std::vector<LakeRegion>> set = std::atomic_load(&regions);
+            if (!set || x < 0 || z < 0) {
+                return 0;
+            }
+            for (const LakeRegion& region : *set) {
+                if (region.has(x / 4, z / 4)) {
+                    return region.dropMm;
+                }
+            }
+            return 0;
+        }
+        float Field::lakeLevelAt(int x, int z) const {
+            return static_cast<float>(lakeLevelMm - lakeDropMm(x, z)) * 0.001f;
+        }
+        Field::Lake* Field::lakeOf(int x, int z) {
+            const uint32_t square = static_cast<uint32_t>(z / 4) * static_cast<uint32_t>(SquaresX) + static_cast<uint32_t>(x / 4);
+            for (Lake& lake : lakes) {
+                if (lake.region.has(x / 4, z / 4) || (lake.flooding && lake.seen.count(square) != 0)) {
+                    return &lake;
+                }
+            }
+            // (A lake whose extent is not found yet: water lost near where it was first lost is most likely its too. If
+            // not, its extent says so when found, and the next loss makes a record of its own.)
+            for (Lake& lake : lakes) {
+                const int seedX = static_cast<int>(lake.seed % SizeX);
+                const int seedZ = static_cast<int>(lake.seed / SizeX);
+                if (!lake.found && std::abs(seedX - x) <= 64 && std::abs(seedZ - z) <= 64) {
+                    return &lake;
+                }
+            }
+            return nullptr;
+        }
+        void Field::lakeLost(int x, int z, uint64_t fine) {
+            if (!columnInside(x, z)) {
+                return;
+            }
+            Lake* lake = lakeOf(x, z);
+            if (lake == nullptr) {
+                // A lake that has not lost water before: found from here.
+                lakes.push_back(Lake{});
+                lake = &lakes.back();
+                lake->id = nextLakeId++;
+                lake->seed = columnOf(x, z);
+                startFlood(*lake);
+            }
+            if (!lake->tooBig) {
+                lake->drained += fine;
+                lakesMoved = true;
+            }
+        }
+        void Field::lakeGained(int x, int z, uint64_t fine) {
+            if (!columnInside(x, z)) {
+                return;
+            }
+            Lake* lake = lakeOf(x, z);
+            if (lake != nullptr && lake->drained > 0) {
+                // (Up to the lakes' level, no higher: the rest is the lakes'.)
+                lake->drained -= std::min(lake->drained, fine);
+                lakesMoved = true;
+            }
+        }
+        void Field::startFlood(Lake& lake) {
+            lake.flooding = true;
+            lake.floodingMm = lakeLevelMm;
+            lake.queue.clear();
+            lake.head = 0;
+            lake.seen.clear();
+            lake.wet.clear();
+            lake.floodingDepthCm.clear();
+            lake.deepest = lake.seed;
+            lake.deepestMm = std::numeric_limits<int32_t>::max();
+            const int x = static_cast<int>(lake.seed % SizeX);
+            const int z = static_cast<int>(lake.seed / SizeX);
+            const uint32_t square = static_cast<uint32_t>(z / 4) * static_cast<uint32_t>(SquaresX) + static_cast<uint32_t>(x / 4);
+            lake.queue.push_back(square);
+            lake.seen.insert(square);
+        }
+        bool Field::updateLakes(double budgetMs, bool& reshaped) {
+            const auto start = std::chrono::steady_clock::now();
+            auto outOfTime = [&]() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() >= budgetMs; };
+            std::vector<uint32_t> gone;
+            for (Lake& lake : lakes) {
+                if (!lake.flooding) {
+                    // The lakes' level moved since its extent was found (rain, sun): found again.
+                    if (lake.found && !lake.tooBig && std::abs(lakeLevelMm - lake.floodMm) >= 30) {
+                        startFlood(lake);
+                    } else {
+                        continue;
+                    }
+                }
+                if (outOfTime()) {
+                    break;
+                }
+                // A few squares at a time: a square is the lake's if one of its columns' generated ground is under the
+                // level (not ice); from those it goes on to the squares beside them.
+                int sinceCheck = 0;
+                bool paused = false;
+                while (lake.head < lake.queue.size()) {
+                    if (++sinceCheck >= 8) {
+                        sinceCheck = 0;
+                        if (outOfTime()) {
+                            paused = true;
+                            break;
+                        }
+                    }
+                    const uint32_t square = lake.queue[lake.head++];
+                    const int sx = static_cast<int>(square % SquaresX);
+                    const int sz = static_cast<int>(square / SquaresX);
+                    const Tile& tile = tileAt(sx * 4 / ChunkVoxels, sz * 4 / ChunkVoxels);
+                    bool wet = false;
+                    for (int dz = 0; dz < 4; dz++) {
+                        for (int dx = 0; dx < 4; dx++) {
+                            const int x = sx * 4 + dx;
+                            const int z = sz * 4 + dz;
+                            const Column& column = tile.columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + static_cast<size_t>(x % ChunkVoxels)];
+                            if (column.surface >= lake.floodingMm || column.iceMm != 0) {
+                                continue;
+                            }
+                            wet = true;
+                            const size_t cm = static_cast<size_t>((lake.floodingMm - column.surface) / 10);
+                            if (lake.floodingDepthCm.size() <= cm) {
+                                lake.floodingDepthCm.resize(cm + 1, 0);
+                            }
+                            lake.floodingDepthCm[cm]++;
+                            if (column.surface < lake.deepestMm) {
+                                lake.deepestMm = column.surface;
+                                lake.deepest = columnOf(x, z);
+                            }
+                        }
+                    }
+                    if (!wet) {
+                        continue;
+                    }
+                    lake.wet.push_back(square);
+                    if (lake.wet.size() > LakeMaxSquares) {
+                        lake.tooBig = true;
+                        break;
+                    }
+                    static const int sides[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                    for (const auto& side : sides) {
+                        const int nx = sx + side[0];
+                        const int nz = sz + side[1];
+                        if (nx < 0 || nz < 0 || nx >= SquaresX || nz >= SquaresZ) {
+                            continue;
+                        }
+                        const uint32_t next = static_cast<uint32_t>(nz) * static_cast<uint32_t>(SquaresX) + static_cast<uint32_t>(nx);
+                        if (lake.seen.insert(next).second) {
+                            lake.queue.push_back(next);
+                        }
+                    }
+                }
+                if (lake.tooBig) {
+                    // Too big to drain (as good as a sea): it stays at the lakes' level, its record dropped.
+                    gone.push_back(lake.id);
+                    continue;
+                }
+                if (paused) {
+                    // More next tick.
+                    break;
+                }
+                lake.flooding = false;
+                if (lake.wet.empty()) {
+                    // No water left there at this level.
+                    gone.push_back(lake.id);
+                    continue;
+                }
+                int minX = SquaresX, minZ = SquaresZ, maxX = -1, maxZ = -1;
+                for (uint32_t square : lake.wet) {
+                    const int sx = static_cast<int>(square % SquaresX);
+                    const int sz = static_cast<int>(square / SquaresX);
+                    minX = std::min(minX, sx);
+                    maxX = std::max(maxX, sx);
+                    minZ = std::min(minZ, sz);
+                    maxZ = std::max(maxZ, sz);
+                }
+                LakeRegion region;
+                region.id = lake.id;
+                region.dropMm = lake.region.dropMm;
+                region.squareX = minX;
+                region.squareZ = minZ;
+                region.width = maxX - minX + 1;
+                region.height = maxZ - minZ + 1;
+                region.bits.assign((static_cast<size_t>(region.width) * static_cast<size_t>(region.height) + 7) / 8, 0);
+                for (uint32_t square : lake.wet) {
+                    const size_t bit = static_cast<size_t>(static_cast<int>(square / SquaresX) - minZ) * static_cast<size_t>(region.width) +
+                                       static_cast<size_t>(static_cast<int>(square % SquaresX) - minX);
+                    region.bits[bit / 8] = static_cast<uint8_t>(region.bits[bit / 8] | (1u << (bit % 8)));
+                }
+                lake.region = std::move(region);
+                lake.depthCm = std::move(lake.floodingDepthCm);
+                lake.floodingDepthCm = std::vector<uint32_t>();
+                lake.floodMm = lake.floodingMm;
+                lake.seed = lake.deepest;
+                lake.found = true;
+                // Other records that turn out to be of this lake (found from another place it lost water at, before
+                // this was found): one lake, what they lost added up.
+                for (Lake& other : lakes) {
+                    if (&other == &lake || other.drained == 0 && !other.flooding && !other.found) {
+                        continue;
+                    }
+                    const int otherX = static_cast<int>(other.seed % SizeX);
+                    const int otherZ = static_cast<int>(other.seed / SizeX);
+                    if (lake.region.has(otherX / 4, otherZ / 4) && std::find(gone.begin(), gone.end(), other.id) == gone.end()) {
+                        lake.drained += other.drained;
+                        other.drained = 0;
+                        other.flooding = false;
+                        other.found = false;
+                        gone.push_back(other.id);
+                    }
+                }
+                // (The flood's working sets let go.)
+                std::vector<uint32_t>().swap(lake.queue);
+                std::unordered_set<uint32_t>().swap(lake.seen);
+                std::vector<uint32_t>().swap(lake.wet);
+                lakesReshaped = true;
+                lakesMoved = true;
+            }
+            // Its level from what it lost; a lake full again is a lake like any other.
+            for (Lake& lake : lakes) {
+                if (!lake.found) {
+                    continue;
+                }
+                if (lake.drained == 0 && !lake.flooding) {
+                    gone.push_back(lake.id);
+                    continue;
+                }
+                const int32_t drop = dropFor(lake.drained, lake.depthCm);
+                if (drop != lake.region.dropMm) {
+                    lake.region.dropMm = drop;
+                    lakesMoved = true;
+                }
+            }
+            if (!gone.empty()) {
+                lakes.erase(std::remove_if(lakes.begin(), lakes.end(), [&](const Lake& lake) { return std::find(gone.begin(), gone.end(), lake.id) != gone.end(); }),
+                            lakes.end());
+                lakesReshaped = true;
+                lakesMoved = true;
+            }
+            const bool changed = lakesMoved;
+            reshaped = lakesReshaped;
+            if (changed) {
+                publishLakes();
+            }
+            lakesMoved = false;
+            lakesReshaped = false;
+            return changed;
+        }
+        void Field::publishLakes() {
+            auto set = std::make_shared<std::vector<LakeRegion>>();
+            for (const Lake& lake : lakes) {
+                if (lake.found && !lake.tooBig && !lake.region.bits.empty()) {
+                    set->push_back(lake.region);
+                }
+            }
+            std::atomic_store(&regions, set->empty() ? std::shared_ptr<const std::vector<LakeRegion>>() : std::shared_ptr<const std::vector<LakeRegion>>(set));
+            lakeStamp++;
+        }
+        void Field::refillLakes(float meters) {
+            for (Lake& lake : lakes) {
+                if (!lake.found || lake.drained == 0) {
+                    continue;
+                }
+                // Over the water it has now: the columns still under it.
+                const int dropCm = lake.region.dropMm / 10;
+                double columns = 0.0;
+                for (size_t c = 0; c < lake.depthCm.size(); c++) {
+                    if (static_cast<int>(c) + 1 > dropCm) {
+                        columns += static_cast<double>(lake.depthCm[c]);
+                    }
+                }
+                const uint64_t fine = static_cast<uint64_t>(std::max(0.0, columns * static_cast<double>(meters) * 100.0 * FinePerCm));
+                lake.drained -= std::min(lake.drained, fine);
+                lakesMoved = true;
+            }
+        }
+        void Field::refillLakesIn(int x0, int z0, int x1, int z1) {
+            for (Lake& lake : lakes) {
+                bool within = false;
+                const int sx0 = std::max(x0 / 4, lake.region.squareX);
+                const int sx1 = std::min(x1 / 4, lake.region.squareX + lake.region.width - 1);
+                const int sz0 = std::max(z0 / 4, lake.region.squareZ);
+                const int sz1 = std::min(z1 / 4, lake.region.squareZ + lake.region.height - 1);
+                for (int sz = sz0; sz <= sz1 && !within; sz++) {
+                    for (int sx = sx0; sx <= sx1 && !within; sx++) {
+                        within = lake.region.has(sx, sz);
+                    }
+                }
+                const int seedX = static_cast<int>(lake.seed % SizeX);
+                const int seedZ = static_cast<int>(lake.seed / SizeX);
+                within = within || (seedX >= x0 && seedX <= x1 && seedZ >= z0 && seedZ <= z1);
+                if (within && lake.drained > 0) {
+                    lake.drained = 0;
+                    lakesMoved = true;
+                }
+            }
+        }
+        std::vector<LakeRegion> Field::lakeRegions() const {
+            const std::shared_ptr<const std::vector<LakeRegion>> set = std::atomic_load(&regions);
+            return set ? *set : std::vector<LakeRegion>();
+        }
+        void Field::setLakeRegions(const std::vector<LakeRegion>& incoming) {
+            const std::shared_ptr<const std::vector<LakeRegion>> old = std::atomic_load(&regions);
+            auto set = std::make_shared<std::vector<LakeRegion>>();
+            for (const LakeRegion& lake : incoming) {
+                if (!lake.bits.empty()) {
+                    set->push_back(lake);
+                    continue;
+                }
+                // (Its extent as it was: only its level is new.)
+                if (old) {
+                    for (const LakeRegion& known : *old) {
+                        if (known.id == lake.id) {
+                            set->push_back(known);
+                            set->back().dropMm = lake.dropMm;
+                            break;
+                        }
+                    }
+                }
+            }
+            std::atomic_store(&regions, set->empty() ? std::shared_ptr<const std::vector<LakeRegion>>() : std::shared_ptr<const std::vector<LakeRegion>>(set));
+            lakeStamp++;
+        }
+        bool Field::saveLakes(const std::string& path) const {
+            std::ofstream out(path, std::ios::trunc);
+            if (!out) {
+                return false;
+            }
+            for (const Lake& lake : lakes) {
+                if (lake.drained > 0 && !lake.tooBig) {
+                    out << lake.id << ' ' << lake.seed << ' ' << lake.drained << '\n';
+                }
+            }
+            return static_cast<bool>(out);
+        }
+        void Field::loadLakes(const std::string& path) {
+            lakes.clear();
+            std::atomic_store(&regions, std::shared_ptr<const std::vector<LakeRegion>>());
+            std::ifstream in(path);
+            uint32_t id = 0;
+            uint32_t seed = 0;
+            uint64_t drained = 0;
+            while (in >> id >> seed >> drained) {
+                if (seed >= ColumnCount || drained == 0) {
+                    continue;
+                }
+                Lake lake;
+                lake.id = id;
+                lake.seed = seed;
+                lake.drained = drained;
+                startFlood(lake);
+                lakes.push_back(std::move(lake));
+                nextLakeId = std::max(nextLakeId, id + 1);
+            }
+            // Their extents found here and now, before any water runs: until then the flow would take them for full lakes,
+            // and the water standing where they drained would run back into them (a drained lake filling up again on a
+            // restart).
+            for (int round = 0; round < 1000 && std::any_of(lakes.begin(), lakes.end(), [](const Lake& lake) { return lake.flooding; }); round++) {
+                bool reshaped = false;
+                updateLakes(1000.0, reshaped);
+            }
+        }
+        int Field::landingUnits(int x, int z, int fromUnits) const {
+            // The first ground at or under the height (water is not ground), no further down than 64 m: where the ground's
+            // surface is drawn there, the density of the column (columnDensityAt) going over SurfaceIso between two voxel
+            // centres. On ground built up as usual (full voxels, a part-filled one on top) that is the top of the fill;
+            // over sparse voxels (a few hundredths filled over a voxel not half full) it is lower, where the ground is
+            // seen: water lies on that, not over it in the air.
+            constexpr int PerVoxel = FullFill * WaterFine;
+            const int start = std::clamp((std::max(fromUnits, 1) - 1) / PerVoxel, 0, SizeY - 1);
+            // (Most often the first voxel with any fill is full or lies on a full one: then it is drawn at the top of its
+            // fill exactly, and that is all.)
+            for (int y = start; y >= 0 && y > start - 128; y--) {
+                const Voxel voxel = read(x, y, z);
+                if (voxel.fill > 0 && voxel.material != Water) {
+                    if (voxel.fill == FullFill || (y > 0 && read(x, y - 1, z).fill == FullFill)) {
+                        return y * PerVoxel + static_cast<int>(voxel.fill) * WaterFine;
+                    }
+                    break;
+                }
+            }
+            float upper = start + 1 < SizeY ? columnDensityAt(*this, x, start + 1, z) : 0.0f;
+            for (int y = start; y >= 0 && y > start - 128; y--) {
+                const float density = columnDensityAt(*this, x, y, z);
+                if (density > SurfaceIso && read(x, y, z).material != Water) {
+                    if (upper > SurfaceIso) {
+                        // (From inside the ground: the top of that voxel.)
+                        return (y + 1) * PerVoxel;
+                    }
+                    const float t = std::clamp((density - SurfaceIso) / std::max(density - upper, 1.0f), 0.0f, 1.0f);
+                    return y * PerVoxel + PerVoxel / 2 + static_cast<int>(t * static_cast<float>(PerVoxel));
+                }
+                upper = density;
+            }
+            return -1;
+        }
+        int Field::floorUnits(int x, int z, int surface) const {
+            // What the water lies on: the first ground under its surface (a cave's floor under a roof, not the roof).
+            const int landing = landingUnits(x, z, surface);
+            return landing < 0 ? surface : std::min(landing, surface);
+        }
+        uint32_t Field::waterSurfaceUnits(int x, int z) const {
             if (!columnInside(x, z)) {
                 return 0;
             }
             auto found = water.find(columnOf(x, z));
             return found != water.end() ? found->second : 0u;
+        }
+        uint32_t Field::waterDepth(int x, int z) const {
+            const uint32_t surface = waterSurfaceUnits(x, z);
+            if (surface == 0) {
+                return 0;
+            }
+            return static_cast<uint32_t>(std::max(0, static_cast<int>(surface) - floorUnits(x, z, static_cast<int>(surface))));
+        }
+        float Field::waterFloor(int x, int z) const {
+            const uint32_t surface = waterSurfaceUnits(x, z);
+            if (surface == 0) {
+                return columnSupport(x, z);
+            }
+            return OriginY + depthMeters(floorUnits(x, z, static_cast<int>(surface)));
+        }
+        bool Field::waterColumn(int x, int z, uint32_t& surface, uint32_t& depth, float& floor) const {
+            const uint32_t units = waterSurfaceUnits(x, z);
+            if (units == 0) {
+                return false;
+            }
+            const int under = floorUnits(x, z, static_cast<int>(units));
+            surface = units;
+            depth = static_cast<uint32_t>(std::max(0, static_cast<int>(units) - under));
+            floor = OriginY + depthMeters(under);
+            return true;
+        }
+        float Field::surfaceMeters(uint32_t units) {
+            return OriginY + depthMeters(static_cast<int>(units));
         }
         bool Field::tileHasWater(int tileX, int tileZ) const {
             return waterTiles.count(tileZ * ChunksX + tileX) != 0;
@@ -2902,34 +3410,42 @@ namespace Tomulo {
         void Field::applyWater(const std::vector<WaterChange>& changes) {
             for (const WaterChange& change : changes) {
                 if (change.column < ColumnCount) {
-                    setDepth(change.column, static_cast<int>(std::min<uint32_t>(change.depth, MaxDepth)), nullptr);
+                    setSurface(change.column, static_cast<int>(std::min<uint32_t>(change.surface, MaxDepth)), nullptr);
                 }
             }
         }
         void Field::setDepth(uint32_t column, int depth, Edit* edit) {
-            depth = std::clamp(depth, 0, MaxDepth);
+            // As deep as that over what the water of the column lies on (its own floor if it has water, else its ground).
+            const int x = static_cast<int>(column % SizeX);
+            const int z = static_cast<int>(column / SizeX);
+            const int surface = static_cast<int>(waterSurfaceUnits(x, z));
+            const int floor = surface > 0 ? floorUnits(x, z, surface) : heightUnits(columnSupport(x, z));
+            setSurface(column, depth > 0 ? floor + depth : 0, edit);
+        }
+        void Field::setSurface(uint32_t column, int surface, Edit* edit) {
+            surface = std::clamp(surface, 0, MaxDepth);
             auto found = water.find(column);
             const int old = found != water.end() ? static_cast<int>(found->second) : 0;
-            if (depth == old) {
+            if (surface == old) {
                 return;
             }
             const int x = static_cast<int>(column % SizeX);
             const int z = static_cast<int>(column / SizeX);
             const int tile = (z / ChunkVoxels) * ChunksX + x / ChunkVoxels;
-            if (depth == 0) {
+            if (surface == 0) {
                 water.erase(found);
                 if (--waterTiles[tile] <= 0) {
                     waterTiles.erase(tile);
                 }
             } else if (old == 0) {
-                water.emplace(column, static_cast<uint32_t>(depth));
+                water.emplace(column, static_cast<uint32_t>(surface));
                 waterTiles[tile]++;
             } else {
-                found->second = static_cast<uint32_t>(depth);
+                found->second = static_cast<uint32_t>(surface);
             }
             if (edit != nullptr) {
                 edit->waterPrevious.push_back({column, static_cast<uint32_t>(old)});
-                edit->water.push_back({column, static_cast<uint32_t>(depth)});
+                edit->water.push_back({column, static_cast<uint32_t>(surface)});
             }
             if (waterFlow) {
                 wakeColumn(x, z);
@@ -3118,6 +3634,32 @@ namespace Tomulo {
                 voxel = Voxel{};
                 return OriginY;
             }
+            // Water rests on ground that stands up from below. A run of solid voxels thinner than FloatingRun with air under
+            // it (soil falling in a landslide, a ledge, a thin crust) holds no water up: it lies on what is under that.
+            // (Thicker overhangs and cave roofs are ground.)
+            constexpr int FloatingRun = 4;
+            auto solid = [&](int y) {
+                const Voxel v = read(x, y, z);
+                return v.fill > 0 && v.material != Water;
+            };
+            for (int runs = 0; runs < 8 && top > 0; runs++) {
+                int bottom = top;
+                while (bottom > 0 && top - bottom + 1 < FloatingRun && solid(bottom - 1)) {
+                    bottom--;
+                }
+                if (top - bottom + 1 >= FloatingRun || bottom == 0 || solid(bottom - 1)) {
+                    break;
+                }
+                // Floating: the first solid voxel under the air below it (no deeper than 32 m, or it stays as it was).
+                int below = bottom - 1;
+                while (below > 0 && below > bottom - 64 && !solid(below)) {
+                    below--;
+                }
+                if (!solid(below)) {
+                    break;
+                }
+                top = below;
+            }
             voxel = read(x, top, z);
             return OriginY + (static_cast<float>(top) + static_cast<float>(voxel.fill) / static_cast<float>(FullFill)) * VoxelSize;
         }
@@ -3159,15 +3701,14 @@ namespace Tomulo {
             int x, y, z;
             coords(voxelIndex, x, y, z);
             // (Its bottom under the water's surface: lava lying at the waterline is in the water too.)
-            return isLakeColumn(x, z) && voxelCenter(x, y, z).y - VoxelSize * 0.5f < lakeLevel();
+            return isLakeColumn(x, z) && voxelCenter(x, y, z).y - VoxelSize * 0.5f < lakeLevelAt(x, z);
         }
         float Field::columnSurface(int x, int z) const {
-            const uint32_t depth = waterDepth(x, z);
-            if (depth == 0) {
+            const uint32_t surface = waterSurfaceUnits(x, z);
+            if (surface == 0 || waterDepth(x, z) == 0) {
                 return -1.0e9f;
             }
-            // Sit on the voxels, not the drawn mesh: a dig under the water must lower the sheet (the mesh can still bridge).
-            return columnSupport(x, z) + depthMeters(static_cast<int>(depth));
+            return surfaceMeters(surface);
         }
         bool Field::isLakeColumn(int x, int z) const {
             if (!columnInside(x, z)) {
@@ -3175,312 +3716,791 @@ namespace Tomulo {
             }
             const Tile& tile = tileAt(x / ChunkVoxels, z / ChunkVoxels);
             const Column& column = tile.columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
-            return column.surface < lakeLevelMm && column.iceMm == 0;
+            // (Under the lakes' level first: only then is its own lake looked up, which may stand lower.)
+            return column.surface < lakeLevelMm && column.iceMm == 0 && column.surface < lakeLevelMm - lakeDropMm(x, z);
         }
         bool Field::lakeSheetOver(int x, int z) const {
             if (!columnInside(x, z)) {
                 return false;
             }
-            // The same 2 m squares as waterSquares.
-            const Tile& tile = tileAt(x / ChunkVoxels, z / ChunkVoxels);
-            const int sx = (x % ChunkVoxels) / 4 * 4;
-            const int sz = (z % ChunkVoxels) / 4 * 4;
-            for (int dz = 0; dz < 4; dz++) {
-                for (int dx = 0; dx < 4; dx++) {
-                    const Column& near4 = tile.columns[static_cast<size_t>(sz + dz) * ChunkVoxels + static_cast<size_t>(sx + dx)];
-                    if (near4.surface < lakeLevelMm + 300 && near4.iceMm == 0) {
-                        return true;
-                    }
+            // Where the lake holds water: a lake column whose ground is under its level (dug deeper or not, but not one
+            // filled up over it). Nowhere else under the ground: on a beach the sheet would lie under the sand and show
+            // through every dip of it.
+            const float level = lakeLevelAt(x, z);
+            auto holds = [&](int cx, int cz) { return isLakeColumn(cx, cz) && columnSupport(cx, cz) < lakeLevelAt(cx, cz); };
+            if (holds(x, z)) {
+                return true;
+            }
+            // And the one cell of shore beside that, where the ground is just over the level (not a bank dug under it,
+            // which shows its own water): the sheet runs on under the bank to where the ground rises out of it, instead
+            // of ending short of the waterline.
+            const float ground = columnSupport(x, z);
+            if (isLakeColumn(x, z) || ground < level || ground > level + static_cast<float>(LakeSheetReachMm) * 0.001f) {
+                return false;
+            }
+            static const int sides[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (const auto& side : sides) {
+                if (holds(x + side[0], z + side[1])) {
+                    return true;
                 }
             }
             return false;
         }
-        bool Field::nearLake(int x, int z) const {
-            const uint32_t key = columnOf(x, z);
-            int32_t lowest = 0;
-            bool known = false;
-            {
-                std::lock_guard<std::mutex> lock(cacheMutex);
-                auto found = lakeNearCache.find(key);
-                if (found != lakeNearCache.end()) {
-                    lowest = found->second;
-                    known = true;
-                }
-            }
-            if (!known) {
-                // The lowest generated ground along eight directions out to GroundWaterReach.
-                lowest = std::numeric_limits<int32_t>::max();
-                static const float directions[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}};
-                for (const auto& direction : directions) {
-                    for (float distance = 0.5f; distance <= GroundWaterReach; distance += distance < 6.0f ? 0.5f : 1.5f) {
-                        const int nx = x + static_cast<int>(std::lround(direction[0] * distance / VoxelSize));
-                        const int nz = z + static_cast<int>(std::lround(direction[1] * distance / VoxelSize));
-                        int32_t surfaceMm = 0, rockMm = 0;
-                        if (columnAt(nx, nz, surfaceMm, rockMm)) {
-                            lowest = std::min(lowest, surfaceMm);
-                        }
-                    }
-                }
-                std::lock_guard<std::mutex> lock(cacheMutex);
-                if (lakeNearCache.size() > 2000000) {
-                    lakeNearCache.clear();
-                }
-                lakeNearCache.emplace(key, lowest);
-            }
-            return lowest < lakeLevelMm;
-        }
 
-        // One step of running water. Each column in the queue gives water to the neighbours whose surface is lower: to
-        // each a share of the difference (never so much that it ends up lower than them), so a pool comes out level. Onto
-        // dry ground downhill it runs as a lump (at least FlowMinSpread, or all of it); on the level it spreads onto dry
-        // ground only while both keep FlowMinSpread, so a puddle keeps an edge. A thin film that nothing runs into soaks
-        // away. Water that reaches a lake is the lake's; a hole below the lake's level near a lake fills from the ground.
+        // One step of running water: "virtual pipes" (FlowPull, FlowDamping). Every moving column has a flow out toward
+        // each neighbour that keeps its speed from step to step, gets faster by the difference of the two surfaces and
+        // slows a little by friction; a column never gives away more than it holds. A surface only pulls down to the
+        // column's own ground: over an edge water leaves as fast as it stands deep at the edge (a fall pours, it is not
+        // sucked down). Water reaches dry level ground only where it is FlowWetMin deep (a puddle has an edge); downhill
+        // it always runs. A lake is water at its level that never runs out: what reaches it is the lake's, and a channel
+        // dug out of it fills from it (and nothing else makes water: a hole near a lake stays dry). Water lies on its floor
+        // (the first ground under its surface) and passes to a neighbour only where that side is open between its floor
+        // and its surface: into a cave under a roof, onto the cave's floor, not over the roof; never through a wall. Thin
+        // leftovers soak away, and lava under water boils it. Columns whose water has stopped moving sleep until something
+        // next to them changes (setSurface wakes them).
         bool Field::flow(size_t budget, Edit& edit) {
             edit.clear();
             edit.kind = EditKind::Flow;
             edit.material = Water;
-            bool any = false;
-            glm::vec3 sum(0.0f);
-            int count = 0;
-            const int lakeUnits = heightUnits(lakeLevel());
+            if (waterQueue.empty()) {
+                return false;
+            }
+            // The level of the lake a column is in (fine units).
+            auto lakeUnitsOf = [&](uint32_t column) { return heightUnits(lakeLevelAt(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX))); };
             static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            struct Neighbour {
-                uint32_t column;
-                int surface;
-                int ground;
-                int depth;
-                bool lake;
-            };
-            const size_t steps = std::min(budget, waterQueue.size());
-            for (size_t n = 0; n < steps; n++) {
+            // The columns at work this step: the woken ones, and any that water reaches on the way.
+            std::vector<uint32_t> cells;
+            std::unordered_set<uint32_t> inStep;
+            while (!waterQueue.empty() && cells.size() < budget) {
                 const uint32_t column = waterQueue.front();
                 waterQueue.pop_front();
                 waterQueued.erase(column);
+                if (inStep.insert(column).second) {
+                    cells.push_back(column);
+                }
+            }
+            // Depths as they go during the step (written back once at the end), ground under each column, lake columns.
+            std::unordered_map<uint32_t, int> depthNow;
+            std::unordered_map<uint32_t, int> groundNow;
+            std::unordered_map<uint32_t, bool> lakeNow;
+            auto depthOf = [&](uint32_t column) {
+                auto found = depthNow.find(column);
+                if (found != depthNow.end()) {
+                    return found->second;
+                }
+                const int depth = static_cast<int>(waterDepth(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX)));
+                depthNow.emplace(column, depth);
+                return depth;
+            };
+            constexpr int PerVoxel = FullFill * WaterFine;
+            // (Solid as it is drawn: more than half full. A loose sliver under that is no roof.)
+            auto solidAt = [&](int x, int y, int z) {
+                const Voxel voxel = read(x, y, z);
+                return voxel.fill > FullFill / 2 && voxel.material != Water;
+            };
+            // A lake column with a space under its bed (a cave, or a tunnel from a hole in the bed): the space under the
+            // bed is not the lake's, the bed is a roof over it; water reaching it fills it on its own (and water landing
+            // on the bed is the lake's, see aboveRoof). The underside of that roof (fine units), or -1 (the column is the
+            // lake's all the way down to its ground).
+            std::unordered_map<uint32_t, int> roofNow;
+            auto roofOf = [&](uint32_t column) {
+                auto found = roofNow.find(column);
+                if (found != roofNow.end()) {
+                    return found->second;
+                }
                 const int x = static_cast<int>(column % SizeX);
                 const int z = static_cast<int>(column / SizeX);
-                int depth = static_cast<int>(waterDepth(x, z));
+                int roof = -1;
                 if (isLakeColumn(x, z)) {
-                    if (depth > 0) {
-                        waterToLake += static_cast<uint64_t>(depth);
-                        setDepth(column, 0, &edit);
-                        any = true;
+                    int y = std::clamp((heightUnits(lakeLevelAt(x, z)) - 1) / PerVoxel, 0, SizeY - 1);
+                    const int start = y;
+                    // Down through the lake to its bed, through the bed, and an open space within 12 m under the bed's top.
+                    while (y > 0 && start - y < 64 && !solidAt(x, y, z)) {
+                        y--;
                     }
-                    continue;
-                }
-                const bool groundWater = nearLake(x, z);
-                if (depth == 0 && !groundWater) {
-                    continue;
-                }
-                const int ground = heightUnits(columnSupport(x, z));
-                const bool held = groundWater && ground < lakeUnits;
-                if (held) {
-                    // Up to the lake's level from the ground (a little per step), and back down to it slowly when the lake
-                    // has fallen.
-                    const int target = lakeUnits - ground;
-                    int next = depth;
-                    if (depth < target - FlowSlack) {
-                        next = std::min(target, depth + 6 * WaterFine);
-                    } else if (depth > target + FlowSlack) {
-                        next = std::max(target, depth - WaterFine);
+                    const int bedTop = y;
+                    while (y > 0 && bedTop - y < 24 && solidAt(x, y, z)) {
+                        y--;
                     }
-                    if (next != depth) {
-                        setDepth(column, next, &edit);
-                        depth = next;
-                        any = true;
+                    if (y > 0 && solidAt(x, bedTop, z) && !solidAt(x, y, z) && y < bedTop) {
+                        roof = (y + 1) * PerVoxel;
                     }
                 }
-                // Lava under or beside the water: ground water (the lake keeps it up, it never runs dry) cools the lava into
-                // stone; poured water boils away, a little every step, as long as it touches lava.
-                std::vector<VoxelIndex> lava;
-                if ((depth > 0 || held) && lavaTouches(x, z, &lava)) {
-                    if (held) {
-                        for (VoxelIndex v : lava) {
-                            const Voxel hot = readIndex(v);
-                            change(v, Voxel{hot.fill, Rock}, edit);
+                roofNow.emplace(column, roof);
+                return roof;
+            };
+            // What the water of a column lies on: its floor (the first ground under its surface), or for a dry column its
+            // ground (the water running into it sets where it lands; under a lake's bed, the floor under the bed).
+            auto groundOf = [&](uint32_t column) {
+                auto found = groundNow.find(column);
+                if (found != groundNow.end()) {
+                    return found->second;
+                }
+                const int x = static_cast<int>(column % SizeX);
+                const int z = static_cast<int>(column / SizeX);
+                const int surface = static_cast<int>(waterSurfaceUnits(x, z));
+                int ground = surface > 0 ? floorUnits(x, z, surface) : heightUnits(columnSupport(x, z));
+                if (surface == 0 && roofOf(column) >= 0) {
+                    ground = std::max(0, landingUnits(x, z, roofOf(column)));
+                }
+                groundNow.emplace(column, ground);
+                return ground;
+            };
+            // The roof over the water of a column (fine units): the underside of the first solid voxel over its floor,
+            // looked for up to 2 m over its surface (it rises less than that in a step). Water never goes up into it: a
+            // tunnel fills right up to its roof and no further. None: a very large number.
+            std::unordered_map<uint32_t, std::pair<int, int>> ceilingNow;
+            auto ceilingOf = [&](uint32_t column, int ground, int surface) {
+                auto found = ceilingNow.find(column);
+                if (found != ceilingNow.end() && found->second.first == ground) {
+                    return found->second.second;
+                }
+                int ceiling = std::numeric_limits<int>::max() / 2;
+                if (roofOf(column) >= 0 && roofOf(column) > ground) {
+                    ceiling = roofOf(column);
+                } else {
+                    const int x = static_cast<int>(column % SizeX);
+                    const int z = static_cast<int>(column / SizeX);
+                    // (The voxel the floor is in is its ground: from the one over it.)
+                    const int from = ground % PerVoxel == 0 ? ground / PerVoxel : ground / PerVoxel + 1;
+                    const int to = std::min({SizeY - 1, from + 24, std::max(surface, ground) / PerVoxel + 4});
+                    for (int y = std::max(from, 0); y <= to; y++) {
+                        if (solidAt(x, y, z)) {
+                            ceiling = y * PerVoxel;
+                            break;
                         }
-                        markColumns(voxelCenter(x, static_cast<int>((columnSupport(x, z) - OriginY) / VoxelSize), z), VoxelSize * 2.0f);
-                        any = true;
-                    } else if (depth > 0) {
-                        const int boiled = std::min(depth, LavaBoilFine);
-                        waterBoiled += static_cast<uint64_t>(boiled);
-                        depth -= boiled;
-                        setDepth(column, depth, &edit);
-                        // Back next step to boil some more (or for the next poured water).
-                        wakeColumn(x, z);
-                        any = true;
-                        sum += glm::vec3(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginY + depthMeters(ground + depth), OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize);
-                        count++;
                     }
                 }
-                if (depth == 0) {
-                    continue;
+                ceilingNow[column] = {ground, ceiling};
+                return ceiling;
+            };
+            // The side of a column toward a neighbour, for water lying between floor and surface there: is it open anywhere
+            // in that height (over the ground in each voxel, its fill counted up from the bottom, so a slope whose ground
+            // lies within one layer of voxels is open over it), and where does water passing it land in the neighbour (the
+            // first ground under the highest open part)? Worked out once a step for each moving column's sides.
+            struct Side {
+                bool open = false;
+                int landing = 0;
+            };
+            depthNow.reserve(cells.size() * 6);
+            groundNow.reserve(cells.size() * 6);
+            lakeNow.reserve(cells.size() * 6);
+            auto sideOf = [&](int nx, int nz, int floor, int surface) {
+                Side side;
+                side.open = openSide(nx, nz, floor, surface, side.landing);
+                return side;
+            };
+            std::unordered_map<uint32_t, std::array<Side, 4>> sides;
+            auto lakeAt = [&](uint32_t column) {
+                auto found = lakeNow.find(column);
+                if (found != lakeNow.end()) {
+                    return found->second;
                 }
-                const int surface = ground + depth;
-                Neighbour lower[4];
-                int k = 0;
-                // Is it part of more water (a neighbour at its level or higher), or alone?
-                bool joined = false;
-                bool alone = true;
-                // Is there a way down (a neighbour whose ground is lower)? Then the water goes that way and does not spread
-                // over the dry ground to its sides or uphill: running water keeps to its course.
-                bool downhill = false;
-                for (const auto& offset : offsets) {
-                    const int nx = x + offset[0];
-                    const int nz = z + offset[1];
-                    if (!columnInside(nx, nz)) {
-                        continue;
-                    }
-                    // (Water does not run into someone's parcel from outside it.)
-                    if (!mayMoveInto(x, z, nx, nz)) {
-                        continue;
-                    }
-                    Neighbour next{columnOf(nx, nz), lakeUnits, lakeUnits, 0, true};
-                    if (!isLakeColumn(nx, nz)) {
-                        next.lake = false;
-                        next.ground = heightUnits(columnSupport(nx, nz));
-                        next.depth = static_cast<int>(waterDepth(nx, nz));
-                        next.surface = next.ground + next.depth;
-                    }
-                    if ((next.lake || next.depth > 0) && next.surface >= surface - FlowSlack) {
-                        joined = true;
-                    }
-                    if (next.lake || next.depth > 0) {
-                        alone = false;
-                    }
-                    if (next.surface < surface - FlowSlack && (next.lake || next.ground + FlowDownhill <= ground)) {
-                        downhill = true;
-                    }
-                    if (next.surface < surface - FlowSlack) {
-                        lower[k++] = next;
-                    }
+                const bool lake = isLakeColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX)) && roofOf(column) < 0;
+                lakeNow.emplace(column, lake);
+                return lake;
+            };
+            // Water poured onto a lake column (older saves) is the lake's.
+            for (uint32_t column : cells) {
+                if (lakeAt(column) && depthOf(column) > 0) {
+                    waterToLake += static_cast<uint64_t>(depthOf(column));
+                    lakeGained(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX), static_cast<uint64_t>(depthOf(column)));
+                    depthNow[column] = 0;
                 }
-                std::sort(lower, lower + k, [](const Neighbour& a, const Neighbour& b) { return a.surface < b.surface || (a.surface == b.surface && a.column < b.column); });
-                // The lowest neighbour first, each time up to halfway between the two surfaces as they are by then: the water
-                // runs the steepest way down, and only spreads sideways once it has come down to the level there.
-                int left = depth;
-                bool lumped = false;
-                for (int i = 0; i < k && left > 0; i++) {
-                    const Neighbour& next = lower[i];
-                    const int now = ground + left;
-                    if (next.surface >= now - FlowSlack) {
+            }
+            // How much moved through each column this step (it sleeps when nothing did and its flows are slow).
+            std::unordered_map<uint32_t, int> moved;
+            const float dt = FlowInterval / static_cast<float>(FlowSubsteps);
+            struct Out {
+                uint32_t to[4];
+                bool inside[4];
+                bool toLake[4];
+                float flux[4];
+                int landing[4];
+            };
+            // Is the way into a neighbour the way into its lake: a lake column, or water landing on the bed over a space
+            // under a lake (the lake's water is over the bed).
+            auto intoLake = [&](uint32_t next, int landing) { return lakeAt(next) || (roofOf(next) >= 0 && landing >= roofOf(next)); };
+            std::vector<Out> outs;
+            // Water moved: into or out of a column, where it lands there if the column was dry, and where it came from
+            // (a column, or the lake of lake column `lake`): what does not fit under the roof goes back there.
+            struct Delta {
+                uint32_t column;
+                int amount;
+                int landing;
+                uint32_t from;
+                uint32_t lake;
+            };
+            constexpr uint32_t NoColumn = std::numeric_limits<uint32_t>::max();
+            std::vector<Delta> deltas;
+            for (int sub = 0; sub < FlowSubsteps; sub++) {
+                outs.assign(cells.size(), Out{});
+                deltas.clear();
+                for (size_t i = 0; i < cells.size(); i++) {
+                    const uint32_t column = cells[i];
+                    const int x = static_cast<int>(column % SizeX);
+                    const int z = static_cast<int>(column / SizeX);
+                    Out& out = outs[i];
+                    std::array<float, 4>& flux = waterFlux[column];
+                    if (lakeAt(column)) {
+                        flux.fill(0.0f);
                         continue;
                     }
-                    int share = std::max(1, (now - next.surface) / 2);
-                    if (!next.lake && next.depth == 0) {
-                        if (next.ground + FlowDownhill <= ground) {
-                            // Downhill onto dry ground: as a lump, one way only (a stream, not a fan), and the last of it
-                            // goes along unless more is running in.
-                            if (lumped) {
-                                continue;
+                    const int depth = depthOf(column);
+                    const int ground = groundOf(column);
+                    const int surface = ground + depth;
+                    const int ceiling = ceilingOf(column, ground, surface);
+                    // Its sides as they are at the start of the step (to a lake: up to the lake's level, so it can run in;
+                    // never over its own roof: what is open there is beyond it).
+                    auto known = sides.find(column);
+                    if (known == sides.end()) {
+                        std::array<Side, 4> found{};
+                        for (int k = 0; k < 4; k++) {
+                            const int nx = x + offsets[k][0];
+                            const int nz = z + offsets[k][1];
+                            // (Someone else's parcel is closed too: worked out here once a step, not every sub-step.)
+                            if (columnInside(nx, nz) && mayMoveInto(x, z, nx, nz)) {
+                                const bool lakeSide = lakeAt(columnOf(nx, nz));
+                                const int top = lakeSide ? std::max(surface, lakeUnitsOf(columnOf(nx, nz))) : std::max(surface, ground + 1);
+                                // (A lake's water is over its bed only: a cave under the bed beside this is no way to it.)
+                                const int bottom = lakeSide ? std::max(ground, heightUnits(columnSupport(nx, nz))) : ground;
+                                found[static_cast<size_t>(k)] = sideOf(nx, nz, bottom, std::min(top, ceiling));
                             }
-                            lumped = true;
-                            share = std::max(share, std::min(left, FlowMinSpread));
-                            if (left - share < FlowMinSpread && !joined) {
-                                share = left;
-                            }
-                        } else if (downhill || share < FlowMinSpread || left - share < FlowMinSpread) {
+                        }
+                        known = sides.emplace(column, found).first;
+                    }
+                    const std::array<Side, 4> open = known->second;
+                    // The steepest way down onto dry ground (a trickle runs only there), and how many sides are lake.
+                    int steepest = -1;
+                    int steepestGround = ground - FlowDownhill + 1;
+                    int lakeSides = 0;
+                    for (int k = 0; k < 4; k++) {
+                        const int nx = x + offsets[k][0];
+                        const int nz = z + offsets[k][1];
+                        if (!columnInside(nx, nz) || !open[static_cast<size_t>(k)].open) {
                             continue;
                         }
+                        if (intoLake(columnOf(nx, nz), open[static_cast<size_t>(k)].landing)) {
+                            lakeSides++;
+                        } else if (depthOf(columnOf(nx, nz)) == 0 && open[static_cast<size_t>(k)].landing < steepestGround) {
+                            steepest = k;
+                            steepestGround = open[static_cast<size_t>(k)].landing;
+                        }
                     }
-                    share = std::min(share, left);
-                    left -= share;
-                    if (!next.lake) {
-                        setDepth(next.column, next.depth + share, &edit);
-                    } else {
-                        waterToLake += static_cast<uint64_t>(share);
+                    float total = 0.0f;
+                    for (int k = 0; k < 4; k++) {
+                        const int nx = x + offsets[k][0];
+                        const int nz = z + offsets[k][1];
+                        out.inside[k] = columnInside(nx, nz) && open[static_cast<size_t>(k)].open;
+                        if (!out.inside[k]) {
+                            flux[k] = 0.0f;
+                            continue;
+                        }
+                        const uint32_t next = columnOf(nx, nz);
+                        out.to[k] = next;
+                        out.landing[k] = open[static_cast<size_t>(k)].landing;
+                        const bool lake = intoLake(next, out.landing[k]);
+                        out.toLake[k] = lake;
+                        const int nextDepth = lake ? 0 : depthOf(next);
+                        // Into the neighbour's water if what comes through lands in it; dry, onto where it lands. (Water of
+                        // its own somewhere else, over a roof or under one, is not joined to this: no way through.)
+                        if (!lake && nextDepth > 0 && out.landing[k] > groundOf(next) + nextDepth) {
+                            out.inside[k] = false;
+                            flux[k] = 0.0f;
+                            continue;
+                        }
+                        const int lakeUnits = lake ? lakeUnitsOf(next) : 0;
+                        const int nextGround = lake ? lakeUnits : nextDepth > 0 ? groundOf(next) : out.landing[k];
+                        // (The lake fills this column up to its level, or its roof if that is lower.)
+                        const int nextSurface = lake ? (lakeUnits > surface ? std::min(lakeUnits, std::max(ceiling, surface)) : lakeUnits) : nextGround + nextDepth;
+                        // Room under the neighbour's roof: none, nothing goes in.
+                        const int room = lake ? std::numeric_limits<int>::max() : ceilingOf(next, nextGround, nextSurface) - nextSurface;
+                        if (room <= 0) {
+                            flux[k] = 0.0f;
+                            out.inside[k] = false;
+                            continue;
+                        }
+                        // Pulled down only to this column's own ground: over an edge, as fast as the water stands deep there.
+                        float pull = static_cast<float>(surface - std::max(nextSurface, ground));
+                        if (lake && nextSurface > surface) {
+                            // The lake runs into this column (a channel or a hole dug beside it under its level, or a
+                            // cave a hole was dug into from the lake; not the ground as it was made, caves and all).
+                            const bool dug = dugColumns.count(column) != 0 || dugColumns.count(next) != 0;
+                            pull = dug ? static_cast<float>(surface - nextSurface) : 0.0f;
+                        }
+                        if (!lake && nextDepth == 0) {
+                            // Onto dry ground: on the level only from FlowWetMin deep (a puddle has an edge), downhill from
+                            // FlowRunMin, and while thinner than FlowWetMin only down the steepest way (one rivulet).
+                            const bool downhill = nextGround + FlowDownhill <= ground;
+                            const bool wets = depth >= FlowWetMin || (downhill && depth >= FlowRunMin && k == steepest);
+                            if (!wets) {
+                                flux[k] = 0.0f;
+                                continue;
+                            }
+                        }
+                        float speed = flux[k] * FlowDamping + dt * FlowPull * pull;
+                        if (lake) {
+                            // A lake has no swing to it, and it never runs dry: the water beside it is at its level. It
+                            // fills the column right up to the level each sub-step (its lake sides share that), never over.
+                            speed = dt * FlowPull * pull;
+                            if (speed < 0.0f) {
+                                speed = -static_cast<float>(nextSurface - surface) / static_cast<float>(std::max(lakeSides, 1)) / dt;
+                            }
+                        } else {
+                            speed = std::clamp(speed, 0.0f, static_cast<float>(room) / dt);
+                        }
+                        flux[k] = speed;
+                        if (speed > 0.0f) {
+                            total += speed;
+                        }
+                    }
+                    // No more than it holds.
+                    const float most = static_cast<float>(depth);
+                    const float scale = total * dt > most && total > 0.0f ? most / (total * dt) : 1.0f;
+                    for (int k = 0; k < 4; k++) {
+                        if (!out.inside[k]) {
+                            out.flux[k] = 0.0f;
+                            continue;
+                        }
+                        if (flux[k] > 0.0f) {
+                            flux[k] *= scale;
+                        }
+                        out.flux[k] = flux[k];
                     }
                 }
-                if (left == depth && !held && ((!joined && depth < WaterMinFill) || (alone && depth < WaterSoakPuddle))) {
-                    // A thin film on its own, or a small puddle alone in a dip, soaks into the ground.
-                    left = std::max(0, depth - WaterFine);
-                    waterSoaked += static_cast<uint64_t>(depth - left);
+                // Move the water: whole fine units (what rounds to nothing does not move, so still water stops).
+                for (size_t i = 0; i < cells.size(); i++) {
+                    const uint32_t column = cells[i];
+                    if (lakeAt(column)) {
+                        continue;
+                    }
+                    for (int k = 0; k < 4; k++) {
+                        if (!outs[i].inside[k] || outs[i].flux[k] == 0.0f) {
+                            continue;
+                        }
+                        const int amount = static_cast<int>(outs[i].flux[k] * dt);
+                        if (amount == 0) {
+                            continue;
+                        }
+                        const uint32_t next = outs[i].to[k];
+                        if (amount > 0) {
+                            deltas.push_back({column, -amount, -1, NoColumn, NoColumn});
+                            if (outs[i].toLake[k]) {
+                                waterToLake += static_cast<uint64_t>(amount);
+                                lakeGained(static_cast<int>(next % SizeX), static_cast<int>(next / SizeX), static_cast<uint64_t>(amount));
+                            } else {
+                                deltas.push_back({next, amount, outs[i].landing[k], column, NoColumn});
+                            }
+                        } else {
+                            // From the lake (amount is negative): onto this column's own ground.
+                            deltas.push_back({column, -amount, -1, NoColumn, next});
+                            waterFromLake += static_cast<uint64_t>(-amount);
+                            // (The lake loses it: it goes down, see lakeLost.)
+                            lakeLost(static_cast<int>(next % SizeX), static_cast<int>(next / SizeX), static_cast<uint64_t>(-amount));
+                        }
+                    }
                 }
-                if (left != depth) {
-                    setDepth(column, left, &edit);
-                    any = true;
-                    sum += glm::vec3(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginY + depthMeters(surface), OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize);
+                // (What leaves first, then what comes in: so what comes back to where it left from finds it there.)
+                std::stable_partition(deltas.begin(), deltas.end(), [](const Delta& delta) { return delta.amount < 0; });
+                for (Delta delta : deltas) {
+                    if (depthOf(delta.column) == 0 && delta.amount > 0 && delta.landing >= 0) {
+                        // A dry column: the water lies where it lands (a cave's floor, under the roof over it).
+                        groundNow[delta.column] = delta.landing;
+                    }
+                    if (delta.amount > 0) {
+                        // No higher than the roof: what does not fit goes back (sources side by side can overfill it).
+                        const int ground = groundOf(delta.column);
+                        const int surface = ground + depthOf(delta.column);
+                        const int fits = std::max(0, ceilingOf(delta.column, ground, surface) - surface);
+                        if (delta.amount > fits) {
+                            const int back = delta.amount - fits;
+                            delta.amount = fits;
+                            if (delta.from != NoColumn) {
+                                depthNow[delta.from] = depthOf(delta.from) + back;
+                            } else if (delta.lake != NoColumn) {
+                                waterFromLake -= std::min<uint64_t>(waterFromLake, static_cast<uint64_t>(back));
+                                lakeGained(static_cast<int>(delta.lake % SizeX), static_cast<int>(delta.lake / SizeX), static_cast<uint64_t>(back));
+                            }
+                        }
+                    }
+                    depthNow[delta.column] = std::max(0, depthOf(delta.column) + delta.amount);
+                    moved[delta.column] += std::abs(delta.amount);
+                    if (inStep.insert(delta.column).second) {
+                        // Water reached it: it works from the next sub-step on.
+                        cells.push_back(delta.column);
+                    }
+                }
+            }
+            // Once a step: lava, soaking.
+            // Is the still water at a column a small shallow puddle: the water joined to it (wet neighbours, on and on)
+            // fewer than SmallPuddle columns, none of them FlowWetMin deep or a lake? (Not a pond: it stays.) Each puddle
+            // is looked at once a step.
+            constexpr size_t SmallPuddle = 64;
+            std::unordered_map<uint32_t, bool> puddleOf;
+            auto smallPuddle = [&](int px, int pz) {
+                const uint32_t start = columnOf(px, pz);
+                auto known = puddleOf.find(start);
+                if (known != puddleOf.end()) {
+                    return known->second;
+                }
+                std::vector<uint32_t> found{start};
+                std::unordered_set<uint32_t> seen{start};
+                bool small = true;
+                for (size_t n = 0; n < found.size() && small; n++) {
+                    const int cx = static_cast<int>(found[n] % SizeX);
+                    const int cz = static_cast<int>(found[n] / SizeX);
+                    for (const auto& side : offsets) {
+                        const int nx = cx + side[0];
+                        const int nz = cz + side[1];
+                        if (!columnInside(nx, nz)) {
+                            continue;
+                        }
+                        const uint32_t next = columnOf(nx, nz);
+                        if (seen.count(next) != 0) {
+                            continue;
+                        }
+                        if (lakeAt(next)) {
+                            small = false;
+                            break;
+                        }
+                        const int nextDepth = depthOf(next);
+                        if (nextDepth == 0) {
+                            continue;
+                        }
+                        if (nextDepth >= FlowWetMin || found.size() >= SmallPuddle) {
+                            small = false;
+                            break;
+                        }
+                        seen.insert(next);
+                        found.push_back(next);
+                    }
+                }
+                for (uint32_t member : found) {
+                    puddleOf[member] = small;
+                }
+                return small;
+            };
+            // Lava under the water or beside it (as lavaTouches: the ground of the column, or of a neighbour standing
+            // higher, is lava), with the ground of each column found once a step: a column is the neighbour of four others.
+            struct Support {
+                float ground;
+                int top;
+                bool lava;
+            };
+            std::unordered_map<uint32_t, Support> supportNow;
+            supportNow.reserve(cells.size() * 2);
+            auto supportOf = [&](int x, int z) {
+                const uint32_t column = columnOf(x, z);
+                auto found = supportNow.find(column);
+                if (found != supportNow.end()) {
+                    return found->second;
+                }
+                Support support{};
+                Voxel voxel;
+                support.ground = supportAt(x, z, support.top, voxel);
+                support.lava = support.top >= 0 && voxel.fill > 0 && voxel.material == Lava;
+                supportNow.emplace(column, support);
+                return support;
+            };
+            auto touchesLava = [&](int x, int z, std::vector<VoxelIndex>& lava) {
+                const Support here = supportOf(x, z);
+                if (here.lava) {
+                    lava.push_back(index(x, here.top, z));
+                }
+                for (const auto& side : offsets) {
+                    const int nx = x + side[0];
+                    const int nz = z + side[1];
+                    if (!columnInside(nx, nz) || lakeAt(columnOf(nx, nz))) {
+                        continue;
+                    }
+                    const Support next = supportOf(nx, nz);
+                    if (next.lava && next.ground > here.ground) {
+                        lava.push_back(index(nx, next.top, nz));
+                    }
+                }
+                return !lava.empty();
+            };
+            glm::vec3 sum(0.0f);
+            int count = 0;
+            for (uint32_t column : cells) {
+                if (lakeAt(column)) {
+                    waterFlux.erase(column);
+                    if (waterSurfaceUnits(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX)) > 0) {
+                        // (Its water went into the lake above.)
+                        setSurface(column, 0, &edit);
+                    }
+                    continue;
+                }
+                const int x = static_cast<int>(column % SizeX);
+                const int z = static_cast<int>(column / SizeX);
+                int depth = depthOf(column);
+                const int ground = groundOf(column);
+                // Lava under or beside the water boils it away, a little every step, as long as it touches lava. (Water
+                // only comes from somewhere: poured, run in, or out of a lake. A hole dug near a lake stays dry unless
+                // the lake, or other water, runs into it.)
+                std::vector<VoxelIndex> lava;
+                if (depth > 0 && touchesLava(x, z, lava)) {
+                    const int boiled = std::min(depth, LavaBoilFine);
+                    waterBoiled += static_cast<uint64_t>(boiled);
+                    depth -= boiled;
+                    moved[column] += boiled;
+                }
+                bool soaking = false;
+                if (depth > 0 && depth < WaterSoakDepth && moved[column] < WaterSoakDepth) {
+                    // A thin leftover with nothing running into it soaks into the ground.
+                    waterSoaked += static_cast<uint64_t>(depth);
+                    depth = 0;
+                } else if (depth > 0 && depth < FlowRunMin && moved[column] == 0) {
+                    // Standing water too thin to run anywhere soaks away slowly.
+                    const int soaked = std::min(depth, WaterFine);
+                    waterSoaked += static_cast<uint64_t>(soaked);
+                    depth -= soaked;
+                    soaking = depth > 0;
+                } else if (depth > 0 && depth < FlowWetMin && moved[column] == 0 && smallPuddle(x, z)) {
+                    // A small shallow puddle left behind where the water ran on (on the flat bits of a slope) soaks away too.
+                    const int soaked = std::min(depth, 2 * WaterFine);
+                    waterSoaked += static_cast<uint64_t>(soaked);
+                    depth -= soaked;
+                    soaking = depth > 0;
+                }
+                depthNow[column] = depth;
+                const int after = depth > 0 ? ground + depth : 0;
+                if (after != static_cast<int>(waterSurfaceUnits(x, z))) {
+                    setSurface(column, after, &edit);
+                    sum += glm::vec3(OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize, OriginY + depthMeters(ground + depth), OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize);
                     count++;
+                }
+                // Still moving (or more to come: soaking, lava still boiling): back next step. At rest: asleep, its flows
+                // forgotten.
+                auto flux = waterFlux.find(column);
+                float fastest = 0.0f;
+                if (flux != waterFlux.end()) {
+                    for (float speed : flux->second) {
+                        fastest = std::max(fastest, std::fabs(speed));
+                    }
+                }
+                if ((depth > 0 && (moved[column] > 0 || fastest * dt >= 1.0f)) || soaking || !lava.empty()) {
+                    wakeColumn(x, z);
+                } else if (flux != waterFlux.end()) {
+                    // (A dry column keeps no flows either.)
+                    waterFlux.erase(flux);
                 }
             }
             if (count > 0) {
                 edit.center = sum / static_cast<float>(count);
             }
-            return any;
+            return count > 0 || !edit.changes.empty();
+        }
+        bool Field::openSide(int nx, int nz, int floor, int surface, int& landing) const {
+            constexpr int PerVoxel = FullFill * WaterFine;
+            const int top = std::clamp((std::max(surface, 1) - 1) / PerVoxel, 0, SizeY - 1);
+            const int bottom = std::max(std::clamp(floor / PerVoxel, 0, SizeY - 1), top - 32);
+            // From the bottom up: where the side is open at more than one height (a cave under a bed, and the bed's top), the
+            // water goes through the lowest first (into the cave), not over the top of the bed.
+            for (int y = bottom; y <= top; y++) {
+                const Voxel voxel = read(nx, y, nz);
+                const int solidTop = y * PerVoxel + (voxel.fill > 0 && voxel.material != Water ? static_cast<int>(voxel.fill) * WaterFine : 0);
+                // The open part of this voxel (over its ground, up to its top: none if it is full), against the height the
+                // water stands in.
+                if (solidTop < std::min(surface, (y + 1) * PerVoxel) && (y + 1) * PerVoxel > floor) {
+                    landing = landingUnits(nx, nz, std::min(surface, (y + 1) * PerVoxel));
+                    return landing >= 0;
+                }
+            }
+            return false;
+        }
+        bool Field::waterFull(int x, int z) const {
+            const uint32_t surface = waterSurfaceUnits(x, z);
+            if (surface == 0) {
+                return false;
+            }
+            // A solid voxel whose bottom is at the surface (or a hair over it): the roof. (Not the voxel the surface is
+            // in: that is the ground under thin water, solid from its bottom up to under the surface.)
+            constexpr uint32_t PerVoxel = FullFill * WaterFine;
+            const int y = static_cast<int>((surface + PerVoxel - 1) / PerVoxel);
+            if (y >= SizeY || static_cast<uint32_t>(y) * PerVoxel - surface > 2 * WaterFine) {
+                return false;
+            }
+            const Voxel voxel = read(x, y, z);
+            return voxel.fill > FullFill / 2 && voxel.material != Water;
+        }
+        bool Field::spillsInto(int x, int z, int nx, int nz, float& below) const {
+            if (!columnInside(x, z) || !columnInside(nx, nz)) {
+                return false;
+            }
+            int surface = 0;
+            int floor = 0;
+            if (isLakeColumn(x, z)) {
+                surface = heightUnits(lakeLevelAt(x, z));
+                floor = heightUnits(columnSupport(x, z));
+            } else {
+                surface = static_cast<int>(waterSurfaceUnits(x, z));
+                if (surface == 0) {
+                    return false;
+                }
+                floor = floorUnits(x, z, surface);
+            }
+            int landing = 0;
+            if (!openSide(nx, nz, floor, std::max(surface, floor + 1), landing)) {
+                return false;
+            }
+            // Into the neighbour's water if it lands in it (a lake's at its level), else onto the ground where it lands.
+            const uint32_t next = waterSurfaceUnits(nx, nz);
+            if (isLakeColumn(nx, nz)) {
+                below = std::max(lakeLevelAt(nx, nz), OriginY + depthMeters(landing));
+            } else if (next > 0 && landing <= static_cast<int>(next)) {
+                below = surfaceMeters(next);
+            } else {
+                below = OriginY + depthMeters(landing);
+            }
+            return true;
         }
         float Field::waterTopAt(float x, float y, float z) const {
             float top = -1.0e9f;
-            float lake = waterLevelAt(x, z);
-            if (lake > -1.0e8f && y < lake) {
-                top = lake;
-            }
+            const float lake = waterLevelAt(x, z);
             const int vx = static_cast<int>(std::floor((x - OriginX) / VoxelSize));
             const int vz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
+            // Water is there only with open water from the point up to its surface: a cave or tunnel passing under a lake's
+            // bed (or under a pool) is dry, solid ground lies between. A hole dug into the bed is open to the lake and full
+            // of it.
+            auto openUpTo = [&](float surface) {
+                const int from = std::max(0, static_cast<int>(std::floor((y - OriginY) / VoxelSize)) + 1);
+                // (Up to just under the surface: water filling a tunnel right up to its roof is under that roof.)
+                const int to = std::min(SizeY - 1, static_cast<int>(std::floor((surface - OriginY) / VoxelSize - 0.001f)));
+                for (int vy = from; vy <= to; vy++) {
+                    if (inside(vx, vy, vz)) {
+                        const Voxel voxel = at(index(vx, vy, vz));
+                        if (voxel.material != Water && voxel.fill >= FullFill / 2) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            };
+            if (lake > -1.0e8f && y < lake && openUpTo(lake)) {
+                top = lake;
+            }
             const uint32_t depth = waterDepth(vx, vz);
             if (depth > 0) {
-                const float ground = columnSupport(vx, vz);
-                const float surface = ground + depthMeters(static_cast<int>(depth));
-                // (Not in a cave under the outdoor surface: water sits on the local support.)
-                if (y < surface && y > ground - 1.0f) {
+                const float surface = columnSurface(vx, vz);
+                const float ground = surface - depthMeters(static_cast<int>(depth));
+                if (y < surface && y > ground - 1.0f && openUpTo(surface)) {
                     top = std::max(top, surface);
+                }
+            }
+            // A fall pouring over the edge of a neighbouring column down past this one: within FallThick of that edge (and
+            // a little, for a body's width), from the top of what is below up to the surface it pours from, it is water
+            // like any other, so a swimmer can swim up it.
+            const float inX = (x - OriginX) / VoxelSize - static_cast<float>(vx);
+            const float inZ = (z - OriginZ) / VoxelSize - static_cast<float>(vz);
+            const float reach = (FallThick + 0.15f) / VoxelSize;
+            static const int sides[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            float below = 1.0e9f;
+            for (const auto& side : sides) {
+                // How far the point is from the edge shared with that neighbour (in columns).
+                const float fromEdge = side[0] > 0 ? 1.0f - inX : side[0] < 0 ? inX : side[1] > 0 ? 1.0f - inZ : inZ;
+                const int nx = vx + side[0];
+                const int nz = vz + side[1];
+                // (The lake's edge pours too: into water of this column well under its level, a channel dug out of it.)
+                const bool lakeSource = isLakeColumn(nx, nz);
+                if (fromEdge > reach || (lakeSource ? depth == 0 || isLakeColumn(vx, vz) : waterDepth(nx, nz) == 0)) {
+                    continue;
+                }
+                // (Only where the water there can come over into this column: ground in the way is no fall.)
+                if (!spillsInto(nx, nz, vx, vz, below)) {
+                    continue;
+                }
+                const float pouring = lakeSource ? lakeLevelAt(nx, nz) : columnSurface(nx, nz);
+                // The water leaves the lip at the bottom of its stream (the lip's floor, or the lake's bed): open from the
+                // point up to there is enough. Over a cave the fall drops in under the roof, which is in the way higher up.
+                const float lip = lakeSource ? columnSupport(nx, nz) : waterFloor(nx, nz);
+                if (pouring > below + FallDrop && y < pouring && y > below - 0.5f && openUpTo(std::min(pouring, lip + 0.05f))) {
+                    top = std::max(top, pouring);
                 }
             }
             return top;
         }
-        // Water poured at a ray hit: onto the columns within the radius around the point (at least the one under it), as
-        // much as a ball of that radius holds, the same share each. The column is found a little out from the surface, so
-        // water poured at the wall of a pit goes into the pit.
+        // Water put down at a ray hit, like a pile of lava: a blob as big as half a ball of the radius (what a pile of that
+        // radius on the ground holds), laid on the columns within the radius as a dome (deepest in the middle), and flow()
+        // runs it off from there. A small radius (a mound, a bucket's pour) is all on the one column under the point. The
+        // column is found a little out from the surface, so water aimed at the wall of a pit goes into the pit. Into a lake
+        // it is the lake's (the lake is far too big for it to raise).
         bool Field::pourWater(const glm::vec3& point, const glm::vec3& surfaceNormal, float radius, uint32_t available, Edit& edit) {
             const glm::vec3 at = point + surfaceNormal * 0.25f;
             const int cx = static_cast<int>(std::floor((at.x - OriginX) / VoxelSize));
             const int cz = static_cast<int>(std::floor((at.z - OriginZ) / VoxelSize));
-            if (!columnInside(cx, cz) || available == 0) {
-                return false;
-            }
-            if (isLakeColumn(cx, cz)) {
-                // Water poured into a lake is just more lake.
+            const float liters = 2.0f / 3.0f * 3.14159265f * radius * radius * radius * 1000.0f;
+            const int units = std::max(1, static_cast<int>(liters / LitersPerVoxel * FullFill));
+            const int amount = std::min<int>(units, static_cast<int>(std::min<uint32_t>(available / ItemsPerFill, 1u << 20)));
+            if (!columnInside(cx, cz) || amount <= 0) {
                 return false;
             }
             if (!columnEditable(cx, cz)) {
                 // Someone else's parcel.
                 return false;
             }
-            const float ground = columnSupport(cx, cz);
-            if (ground > point.y + 0.6f || ground < point.y - 3.0f) {
-                // Not the ground at the point (an overhang, or a cave under the surface).
+            edit.material = Water;
+            // (Into a lake only with open water up to it: poured in a cave under a lake's bed it is water in the cave.)
+            const float lakeHere = waterLevelAt(point.x, point.z);
+            const bool intoLake = lakeHere > -1.0e8f && point.y < lakeHere + 0.5f && waterTopAt(point.x, std::min(point.y, lakeHere - 0.05f), point.z) >= lakeHere - 0.01f;
+            if (intoLake) {
+                waterToLake += static_cast<uint64_t>(amount * WaterFine);
+                lakeGained(cx, cz, static_cast<uint64_t>(amount * WaterFine));
+                edit.units[Water] -= amount * static_cast<int32_t>(ItemsPerFill);
+                edit.center = glm::vec3(at.x, lakeHere, at.z);
+                return true;
+            }
+            // It lands on the first ground under the point (in a cave, its floor), there and around.
+            const int from = heightUnits(at.y + 0.3f);
+            const int landing = landingUnits(cx, cz, from);
+            const float ground = OriginY + depthMeters(landing);
+            if (landing < 0 || ground > point.y + 0.6f || ground < point.y - 3.0f) {
+                // No ground near the point.
                 return false;
             }
-            const float liters = 4.0f / 3.0f * 3.14159265f * radius * radius * radius * 1000.0f;
-            const int units = std::max(1, static_cast<int>(liters / LitersPerVoxel * FullFill));
-            const int amount = std::min<int>(units, static_cast<int>(std::min<uint32_t>(available / ItemsPerFill, 1u << 20)));
-            std::vector<uint32_t> columns{columnOf(cx, cz)};
-            // It lands about a meter deep where it is aimed (not spread over the whole of a big dump), then runs.
-            const float volume = static_cast<float>(amount) / FullFill * LitersPerVoxel * 0.001f;
-            radius = std::min(radius, std::max(0.5f, std::sqrt(volume / 3.14159265f)));
+            // Where water lands in a column: on its water, or on the first ground under the point.
+            auto landsOn = [&](int x, int z) {
+                const int surface = static_cast<int>(waterSurfaceUnits(x, z));
+                return surface > 0 ? surface : landingUnits(x, z, from);
+            };
+            // The dome: each column within the radius (on about the same ground, not a lake's, not someone's parcel) as deep
+            // as a ball's top over it, sqrt(r^2 - d^2); the column under the point always gets its share.
+            struct Share {
+                uint32_t column;
+                float weight;
+            };
+            std::vector<Share> shares;
+            float total = 0.0f;
             const int reach = static_cast<int>(std::ceil(radius / VoxelSize));
             for (int z = cz - reach; z <= cz + reach; z++) {
                 for (int x = cx - reach; x <= cx + reach; x++) {
-                    if ((x == cx && z == cz) || !columnInside(x, z) || isLakeColumn(x, z) || !columnEditable(x, z)) {
+                    const bool middle = x == cx && z == cz;
+                    if (!middle && (!columnInside(x, z) || isLakeColumn(x, z) || !columnEditable(x, z) || landsOn(x, z) < 0
+                                    || std::fabs(OriginY + depthMeters(landsOn(x, z)) - ground) >= 1.0f)) {
                         continue;
                     }
                     const float dx = OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize - at.x;
                     const float dz = OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize - at.z;
-                    if (dx * dx + dz * dz <= radius * radius && std::fabs(columnSupport(x, z) - ground) < 1.0f) {
-                        columns.push_back(columnOf(x, z));
+                    const float weight = std::sqrt(std::max(0.0f, radius * radius - dx * dx - dz * dz));
+                    if (middle || weight > 0.0f) {
+                        shares.push_back({columnOf(x, z), std::max(weight, 1e-3f)});
+                        total += shares.back().weight;
                     }
                 }
             }
             const int fine = amount * WaterFine;
-            const int share = fine / static_cast<int>(columns.size());
-            int rest = fine - share * static_cast<int>(columns.size());
-            for (uint32_t column : columns) {
-                const int x = static_cast<int>(column % SizeX);
-                const int z = static_cast<int>(column / SizeX);
-                setDepth(column, static_cast<int>(waterDepth(x, z)) + share + rest, &edit);
-                rest = 0;
+            int given = 0;
+            for (const Share& share : shares) {
+                const int part = static_cast<int>(static_cast<float>(fine) * share.weight / total);
+                const int x = static_cast<int>(share.column % SizeX);
+                const int z = static_cast<int>(share.column / SizeX);
+                setSurface(share.column, landsOn(x, z) + part, &edit);
+                given += part;
             }
+            // (What the rounding left goes in the middle.)
+            setSurface(columnOf(cx, cz), landsOn(cx, cz) + fine - given, &edit);
             edit.units[Water] -= amount * static_cast<int32_t>(ItemsPerFill);
-            edit.material = Water;
-            edit.center = glm::vec3(at.x, ground + depthMeters(static_cast<int>(waterDepth(cx, cz))), at.z);
+            edit.center = glm::vec3(at.x, surfaceMeters(waterSurfaceUnits(cx, cz)), at.z);
             return true;
         }
         // The shovel at the surface of poured water: water from the columns around the point, nearest first, at most as
@@ -3552,7 +4572,7 @@ namespace Tomulo {
             // The bucket takes water (at the surface it is aimed at), or else lava if it is an iron one, never the ground.
             const float surfaceTop = waterTopAt(point.x, point.y - 0.05f, point.z);
             const bool bucket = tool == Tool::Bucket;
-            if (bucket && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - lakeLevel()) < 0.35f) {
+            if (bucket && waterLevelAt(point.x, point.z) > -1.0e8f && std::fabs(point.y - waterLevelAt(point.x, point.z)) < 0.35f) {
                 if (room[Water] > 0) {
                     edit.units[Water] += static_cast<int32_t>(room[Water]) * perFill;
                     takenBy[Water] = room[Water];
@@ -3707,10 +4727,6 @@ namespace Tomulo {
             glm::vec3 center = point + surfaceNormal * (radius * 0.5f);
             edit.center = center;
             if (material == Water) {
-                if (waterLevelAt(point.x, point.z) > -1.0e8f && point.y < lakeLevel() + 0.5f) {
-                    // Water poured into a lake is just more lake.
-                    return false;
-                }
                 return pourWater(point, surfaceNormal, radius, available, edit);
             }
             // (What is available is in items, the placing is in units of fill.)
@@ -3792,7 +4808,7 @@ namespace Tomulo {
                 write(old.index, Voxel{old.fill, old.material});
             }
             for (size_t i = edit.waterPrevious.size(); i-- > 0;) {
-                setDepth(edit.waterPrevious[i].column, edit.waterPrevious[i].depth, nullptr);
+                setSurface(edit.waterPrevious[i].column, static_cast<int>(edit.waterPrevious[i].surface), nullptr);
             }
         }
 
@@ -3830,7 +4846,14 @@ namespace Tomulo {
             const Column& column = tile.columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
             // Where the generated ground ends (a voxel or two lower or higher is found by the scan).
             int generatedTop = std::clamp((column.surface - OriginYMm) / VoxelMm, 0, SizeY - 1);
-            for (int cy = ChunksY - 1; cy >= 0; cy--) {
+            // (Over both the highest edited chunk of the column and the generated top, an untouched chunk has nothing in
+            // it: the scan starts under them.)
+            int startCy = ChunksY - 1;
+            if (tile.shapes.empty()) {
+                auto edited = topEditedChunk.find(tileZ * ChunksX + tileX);
+                startCy = std::max(generatedTop / ChunkVoxels, edited != topEditedChunk.end() ? edited->second : -1);
+            }
+            for (int cy = startCy; cy >= 0; cy--) {
                 int low = cy * ChunkVoxels;
                 int high = low + ChunkVoxels - 1;
                 if (chunkPtr(chunkOf(x, low, z)) == nullptr && tile.shapes.empty()) {
@@ -3995,7 +5018,7 @@ namespace Tomulo {
             }
         }
         bool Field::lakeWaterAt(int x, int y, int z) const {
-            return inside(x, y, z) && isLakeColumn(x, z) && voxelCenter(x, y, z).y - VoxelSize * 0.5f < lakeLevel() && read(x, y, z).fill < FullFill / 2;
+            return inside(x, y, z) && isLakeColumn(x, z) && voxelCenter(x, y, z).y - VoxelSize * 0.5f < lakeLevelAt(x, z) && read(x, y, z).fill < FullFill / 2;
         }
         bool Field::coolByLake(int x, int top, int z, Edit& edit) {
             bool cooled = false;
@@ -4245,6 +5268,8 @@ namespace Tomulo {
             const int y1 = std::min(SizeY - 1, static_cast<int>(std::floor((at.y + radius - OriginY) / VoxelSize)));
             const int z0 = std::max(0, static_cast<int>(std::floor((at.z - radius - OriginZ) / VoxelSize)));
             const int z1 = std::min(SizeZ - 1, static_cast<int>(std::floor((at.z + radius - OriginZ) / VoxelSize)));
+            // A lake drained from here is full again.
+            refillLakesIn(x0, z0, x1, z1);
             for (int y = y0; y <= y1; y++) {
                 for (int z = z0; z <= z1; z++) {
                     for (int x = x0; x <= x1; x++) {
@@ -4258,6 +5283,26 @@ namespace Tomulo {
                             change(i, wanted, edit);
                         }
                     }
+                }
+            }
+            // The columns put back are not dug any more.
+            for (const VoxelChange& restored : edit.changes) {
+                int x, y, z;
+                coords(restored.index, x, y, z);
+                dugColumns.erase(columnOf(x, z));
+            }
+            // Poured water goes too (the generated world has none: its lakes are the lake sheet): every column within the
+            // radius whose water's surface is within it.
+            for (int z = z0; z <= z1; z++) {
+                for (int x = x0; x <= x1; x++) {
+                    const float dx = OriginX + (static_cast<float>(x) + 0.5f) * VoxelSize - at.x;
+                    const float dz = OriginZ + (static_cast<float>(z) + 0.5f) * VoxelSize - at.z;
+                    if (waterDepth(x, z) == 0 || dx * dx + dz * dz > radius * radius || std::fabs(columnSurface(x, z) - at.y) > radius) {
+                        continue;
+                    }
+                    const uint32_t column = columnOf(x, z);
+                    waterFlux.erase(column);
+                    setDepth(column, 0, &edit);
                 }
             }
             return edit.changes.size();
@@ -4299,6 +5344,9 @@ namespace Tomulo {
         // (Formats 06 and 07 came from test builds: the same as the fifth, with 10-byte water entries; read with their water ignored.)
         const char V6Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '6'};
         const char V7Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '7'};
+        // The eighth format (written now) is the fifth with the poured water as the height of its surface (WaterChange),
+        // not its depth: water in a cave lies on the cave's floor, not on the roof over it.
+        const char V8Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '8'};
             void put32(std::string& out, uint32_t value) {
                 for (int i = 0; i < 4; i++) {
                     out += static_cast<char>((value >> (8 * i)) & 0xFF);
@@ -4322,7 +5370,7 @@ namespace Tomulo {
         }
         bool Field::save(const std::string& path, std::string& error) const {
             std::vector<VoxelChange> changes = modified();
-            std::string data(FileMagic, sizeof(FileMagic));
+            std::string data(V8Magic, sizeof(V8Magic));
             put32(data, seed);
             put32(data, SizeX);
             put32(data, SizeY);
@@ -4344,7 +5392,7 @@ namespace Tomulo {
             put32(data, static_cast<uint32_t>(poured.size()));
             for (const WaterChange& entry : poured) {
                 put32(data, entry.column);
-                put32(data, entry.depth);
+                put32(data, entry.surface);
             }
             std::string temporary = path + ".tmp";
             {
@@ -4371,6 +5419,8 @@ namespace Tomulo {
                 return false;
             }
 #endif
+            // The drained lakes beside it (the voxels' file stays as it was).
+            saveLakes(path + ".lakes");
             return true;
         }
         bool Field::load(const std::string& path, std::string& error, size_t* loaded) {
@@ -4387,7 +5437,8 @@ namespace Tomulo {
             const bool oldFormat = data.size() >= header && data.compare(0, sizeof(OldFileMagic), std::string(OldFileMagic, sizeof(OldFileMagic))) == 0;
             const bool secondFormat = data.size() >= header && data.compare(0, sizeof(V2Magic), std::string(V2Magic, sizeof(V2Magic))) == 0;
             const bool sixth = data.size() >= header && (data.compare(0, sizeof(V6Magic), std::string(V6Magic, sizeof(V6Magic))) == 0 || data.compare(0, sizeof(V7Magic), std::string(V7Magic, sizeof(V7Magic))) == 0);
-            const bool fifth = sixth || (data.size() >= header && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) == 0);
+            const bool eighth = data.size() >= header && data.compare(0, sizeof(V8Magic), std::string(V8Magic, sizeof(V8Magic))) == 0;
+            const bool fifth = sixth || eighth || (data.size() >= header && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) == 0);
             const bool fourth = fifth || (data.size() >= header && data.compare(0, sizeof(V4Magic), std::string(V4Magic, sizeof(V4Magic))) == 0);
             const bool third = data.size() >= header && data.compare(0, sizeof(V3Magic), std::string(V3Magic, sizeof(V3Magic))) == 0;
             const bool hasTrees = fourth || third;
@@ -4431,7 +5482,7 @@ namespace Tomulo {
                 waterCount = get32(reinterpret_cast<const unsigned char*>(data.data()) + treesEnd);
             }
             // (A test build wrote the water as 6 bytes each: column u32, depth u16 in units of the bag.)
-            const bool shortWater = fifth && !sixth && data.size() == treesEnd + 4 + static_cast<size_t>(waterCount) * 6;
+            const bool shortWater = fifth && !sixth && !eighth && data.size() == treesEnd + 4 + static_cast<size_t>(waterCount) * 6;
             const size_t waterEntrySize = shortWater ? 6 : sixth ? 10 : 8;
             if (data.size() != treesEnd + (fifth ? 4 + static_cast<size_t>(waterCount) * waterEntrySize : 0)) {
                 error = path + " is truncated or has extra data";
@@ -4467,9 +5518,14 @@ namespace Tomulo {
                 const unsigned char* poured = reinterpret_cast<const unsigned char*>(data.data()) + treesEnd + 4;
                 for (uint32_t n = 0; n < waterCount; n++, poured += shortWater ? 6 : 8) {
                     const uint32_t column = get32(poured);
-                    const uint32_t depth = shortWater ? static_cast<uint32_t>(poured[4] | (poured[5] << 8)) * WaterFine : get32(poured + 4);
+                    const uint32_t value = shortWater ? static_cast<uint32_t>(poured[4] | (poured[5] << 8)) * WaterFine : get32(poured + 4);
                     if (column < static_cast<uint32_t>(SizeX) * static_cast<uint32_t>(SizeZ)) {
-                        setDepth(column, static_cast<int>(std::min<uint32_t>(depth, MaxDepth)), nullptr);
+                        // (The fifth format saved a depth: on the ground of the column, as it lay then.)
+                        if (eighth) {
+                            setSurface(column, static_cast<int>(std::min<uint32_t>(value, MaxDepth)), nullptr);
+                        } else {
+                            setDepth(column, static_cast<int>(std::min<uint32_t>(value, MaxDepth)), nullptr);
+                        }
                     }
                 }
             }
@@ -4484,6 +5540,7 @@ namespace Tomulo {
             if (loaded != nullptr) {
                 *loaded = applied;
             }
+            loadLakes(path + ".lakes");
             return true;
         }
 
@@ -4832,25 +5889,128 @@ namespace Tomulo {
                 return;
             }
             const glm::vec3 marker(0.0f, 2.0f, 0.0f);
-            const float lake = field.lakeLevel();
-            // The water surface of the columns of the tile and one around it: the lake's level in a lake column, the
-            // poured water's surface in a wet column, none (-1e9) in a dry one.
+            // The columns of the tile and one around it: the ground under each (the solid voxels, which is where the ground
+            // is drawn through the middle of a column), and the water's surface: the lake's level in a lake column, the
+            // poured water's in a wet column, none (-1e9) in a dry one.
             constexpr int Span = ChunkVoxels + 2;
             std::array<float, Span * Span> levels;
+            std::array<float, Span * Span> grounds;
+            // What else is asked of the field about each column, over and over (a voxel scan or a lookup of the lakes each
+            // time): asked once. hasWater: poured water with depth (Field::waterDepth); full: up to its roof
+            // (Field::waterFull); lake: Field::isLakeColumn, and the level of its lake; under: what anything pouring into it
+            // lands on is never under (Field::spillsInto: a lake's level, the poured water's surface; -1e9 none).
+            struct Info {
+                bool hasWater = false;
+                bool full = false;
+                bool lake = false;
+                float lakeLevel = 0.0f;
+                float under = -1.0e9f;
+            };
+            std::array<Info, Span * Span> infos;
             const int x0 = cx * ChunkVoxels - 1;
             const int z0 = cz * ChunkVoxels - 1;
             for (int z = 0; z < Span; z++) {
                 for (int x = 0; x < Span; x++) {
-                    float level = -1.0e9f;
-                    if (field.isLakeColumn(x0 + x, z0 + z)) {
-                        level = lake;
-                    } else if (field.waterDepth(x0 + x, z0 + z) > 0) {
-                        level = field.columnSurface(x0 + x, z0 + z);
-                    }
-                    levels[static_cast<size_t>(z * Span + x)] = level;
+                    const size_t at = static_cast<size_t>(z * Span + x);
+                    Info& info = infos[at];
+                    uint32_t surface = 0;
+                    uint32_t depth = 0;
+                    float floor = 0.0f;
+                    const bool any = field.waterColumn(x0 + x, z0 + z, surface, depth, floor);
+                    info.hasWater = any && depth > 0;
+                    info.full = any && field.waterFull(x0 + x, z0 + z);
+                    info.lake = field.isLakeColumn(x0 + x, z0 + z);
+                    info.lakeLevel = field.lakeLevelAt(x0 + x, z0 + z);
+                    info.under = info.lake ? info.lakeLevel : any ? Field::surfaceMeters(surface) : -1.0e9f;
+                    // (A wet column's ground is what its water lies on: a cave's floor under a roof, not the roof.)
+                    // (A column full up to its roof has no surface: to the water beside it, it is as if dry.)
+                    const bool wet = info.hasWater && !info.full;
+                    grounds[at] = wet ? floor : field.columnSupport(x0 + x, z0 + z);
+                    // (A lake column with water of its own has it in a tunnel under its bed: that is drawn.)
+                    levels[at] = wet ? Field::surfaceMeters(surface) : info.lake ? info.lakeLevel : -1.0e9f;
                 }
             }
             auto levelAt = [&](int x, int z) { return levels[static_cast<size_t>((z - z0) * Span + (x - x0))]; };
+            auto groundAt = [&](int x, int z) { return grounds[static_cast<size_t>((z - z0) * Span + (x - x0))]; };
+            auto inSpan = [&](int x, int z) { return x >= x0 && z >= z0 && x < x0 + Span && z < z0 + Span; };
+            auto infoAt = [&](int x, int z) {
+                if (inSpan(x, z)) {
+                    return infos[static_cast<size_t>((z - z0) * Span + (x - x0))];
+                }
+                Info info;
+                uint32_t surface = 0;
+                uint32_t depth = 0;
+                float floor = 0.0f;
+                const bool any = field.waterColumn(x, z, surface, depth, floor);
+                info.hasWater = any && depth > 0;
+                info.full = any && field.waterFull(x, z);
+                info.lake = field.isLakeColumn(x, z);
+                info.lakeLevel = field.lakeLevelAt(x, z);
+                info.under = info.lake ? info.lakeLevel : any ? Field::surfaceMeters(surface) : -1.0e9f;
+                return info;
+            };
+            // Field::lakeSheetOver of a column of the span, looked up the first time it is asked (0 not yet, 1 no, 2 yes).
+            std::array<uint8_t, Span * Span> sheets;
+            sheets.fill(0);
+            auto sheetOver = [&](int x, int z) {
+                if (!inSpan(x, z)) {
+                    return field.lakeSheetOver(x, z);
+                }
+                uint8_t& known = sheets[static_cast<size_t>((z - z0) * Span + (x - x0))];
+                if (known == 0) {
+                    known = field.lakeSheetOver(x, z) ? 2 : 1;
+                }
+                return known == 2;
+            };
+            // Does the water of (x, z) come over its side into the column toward (dx, dz) and land at least drop under
+            // `from` (below: where it lands)? Field::spillsInto, each side of a column of the span asked once. Where the
+            // water over there stands that high or higher, what comes over lands no lower (Info::under) and is no fall:
+            // not asked at all (inside a pool or a stream, the most of it).
+            std::array<uint8_t, Span * Span * 4> spills;
+            std::array<float, Span * Span * 4> spillBelow;
+            spills.fill(0);
+            auto spillsUnder = [&](int x, int z, int dx, int dz, float from, float& below) {
+                if (infoAt(x + dx, z + dz).under >= from - FallDrop) {
+                    return false;
+                }
+                if (!inSpan(x, z)) {
+                    return field.spillsInto(x, z, x + dx, z + dz, below) && below < from - FallDrop;
+                }
+                const size_t at = static_cast<size_t>((z - z0) * Span + (x - x0)) * 4 + static_cast<size_t>(dx > 0 ? 0 : dx < 0 ? 1 : dz > 0 ? 2 : 3);
+                if (spills[at] == 0) {
+                    float landed = 0.0f;
+                    spills[at] = field.spillsInto(x, z, x + dx, z + dz, landed) ? 2 : 1;
+                    spillBelow[at] = landed;
+                }
+                below = spillBelow[at];
+                return spills[at] == 2 && below < from - FallDrop;
+            };
+            // The lips: poured water that falls over a side (well over the water or ground beside it). Their water is drawn
+            // higher (FallLipRise), the flow heaping up as it goes over the brink.
+            constexpr float FallLipRise = 0.15f;
+            std::array<bool, Span * Span> lips;
+            lips.fill(false);
+            // (Over the whole span, its rim too: a corner on the chunk's edge is drawn by the chunk beside it as well, and
+            // both must lift it alike.)
+            for (int z = 0; z < Span; z++) {
+                for (int x = 0; x < Span; x++) {
+                    const float own = levels[static_cast<size_t>(z * Span + x)];
+                    if (own < -1.0e8f || infos[static_cast<size_t>(z * Span + x)].lake) {
+                        continue;
+                    }
+                    static const int around[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                    for (const auto& side : around) {
+                        float below = 0.0f;
+                        if (spillsUnder(x0 + x, z0 + z, side[0], side[1], own, below)) {
+                            lips[static_cast<size_t>(z * Span + x)] = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            auto lipAt = [&](int x, int z) {
+                return x >= x0 && z >= z0 && x < x0 + Span && z < z0 + Span && lips[static_cast<size_t>((z - z0) * Span + (x - x0))];
+            };
             // Which way and how fast the water runs (downhill along its surface; towards a dry neighbour only if its
             // ground is lower), for the streaks of shader.frag. Zero on a pool at rest.
             std::array<glm::vec2, Span * Span> flows;
@@ -4858,17 +6018,16 @@ namespace Tomulo {
             for (int z = 1; z < Span - 1; z++) {
                 for (int x = 1; x < Span - 1; x++) {
                     const float own = levels[static_cast<size_t>(z * Span + x)];
-                    if (own < -1.0e8f || field.isLakeColumn(x0 + x, z0 + z)) {
+                    if (own < -1.0e8f || infos[static_cast<size_t>(z * Span + x)].lake) {
                         continue;
                     }
-                    const float ownGround = field.columnSupport(x0 + x, z0 + z);
+                    const float ownGround = grounds[static_cast<size_t>(z * Span + x)];
                     auto towards = [&](int dx, int dz) {
-                        const float level = levels[static_cast<size_t>((z + dz) * Span + x + dx)];
-                        if (level > -1.0e8f) {
-                            return level;
+                        const size_t at = static_cast<size_t>((z + dz) * Span + x + dx);
+                        if (levels[at] > -1.0e8f) {
+                            return levels[at];
                         }
-                        const float ground = field.columnSupport(x0 + x + dx, z0 + z + dz);
-                        return ground < ownGround ? own - (ownGround - ground) : own;
+                        return grounds[at] < ownGround ? own - (ownGround - grounds[at]) : own;
                     };
                     glm::vec2 flow(towards(-1, 0) - towards(1, 0), towards(0, -1) - towards(0, 1));
                     flow /= 2.0f * VoxelSize;
@@ -4894,96 +6053,334 @@ namespace Tomulo {
                 }
                 return count > 0 ? sum / static_cast<float>(count) : sum;
             };
-            // Height of the surface at the corner (i, j) of the grid for the column whose water is at `own`: the average of
-            // the water around the corner that is about at that level (the same for every column of one pool, so the
-            // surface has no cracks). Where a column around it is dry (or its water is at another level) the surface goes
-            // no higher than the ground at the corner: the water is nowhere above dry ground.
-            // How far under the drawn ground the water's edge is kept (the ground hides it, it never stands in the air).
-            constexpr float ShoreDip = 0.005f;
-            auto cornerHeight = [&](int i, int j, float own) {
-                float sum = 0.0f;
-                int count = 0;
-                bool open = false;
-                for (int dz = -1; dz <= 0; dz++) {
-                    for (int dx = -1; dx <= 0; dx++) {
-                        const float level = levelAt(i + dx, j + dz);
-                        if (level > -1.0e8f && std::fabs(level - own) < 0.15f) {
-                            sum += level;
-                            count++;
-                        } else {
-                            open = true;
-                        }
+            // The ground as drawn at a corner of the grid: about the middle of the four columns around it (the surface nets
+            // vertex there is the average of where the ground crosses them).
+            auto cornerGroundOf = [&](int i, int j) {
+                return 0.25f * (groundAt(i - 1, j - 1) + groundAt(i, j - 1) + groundAt(i - 1, j) + groundAt(i, j));
+            };
+            // Height of the water at the corner (i, j) of the grid for the column whose water is at `own` on ground at
+            // `ownGround`: the average of the water around the corner that is within FallDrop of it (the same for every
+            // column of one pool, so a pool is one flat sheet and a stream one sloping one). Where a column around it is dry
+            // the edge comes down to the ground there if that is lower, but never under the column's own ground: the
+            // water ends at its edge (a bigger drop has a fall hanging from there), it does not bend down into the hole.
+            // depth: how deep the water is there for shader.frag, which fades the last 2.5 cm out: over the ground of the
+            // water around the corner, but nothing where the water stands a little over lower dry ground (its spreading edge
+            // is soft; against a bank or a wall the ground hides the edge, and over a drop it is the top of a fall, so it is
+            // not faded there). lakeEdge: the corner touches the lake at its level (it waves with the lake's sheet).
+            auto corner = [&](int i, int j, float own, float ownGround, float& depth, bool& lakeEdge) {
+                (void)ownGround;
+                // The water around the corner that joins this column's: the levels around it, in order of height, split
+                // where two next to each other are FallDrop or more apart; its group is the one it is in. Every column of
+                // a group gets the same corner from this (the same height, the same ground under it), so their quads meet
+                // there without a crack, however steeply the water runs down through them.
+                float level[4];
+                float under[4];
+                int order[4];
+                int wet = 0;
+                for (int k = 0; k < 4; k++) {
+                    level[k] = levelAt(i - 1 + (k & 1), j - 1 + (k >> 1));
+                    under[k] = groundAt(i - 1 + (k & 1), j - 1 + (k >> 1));
+                    if (level[k] > -1.0e8f) {
+                        order[wet++] = k;
                     }
                 }
-                float height = count > 0 ? sum / static_cast<float>(count) : own;
+                std::sort(order, order + wet, [&](int a, int b) { return level[a] < level[b]; });
+                int first = 0;
+                while (first < wet && level[order[first]] < own - 1.0e-4f) {
+                    first++;
+                }
+                // (own is one of them: its place in the order; then out both ways while the next is near.)
+                first = std::min(first, wet - 1);
+                int last = first;
+                while (first > 0 && level[order[first]] - level[order[first - 1]] < FallDrop) {
+                    first--;
+                }
+                while (last + 1 < wet && level[order[last + 1]] - level[order[last]] < FallDrop) {
+                    last++;
+                }
+                bool member[4] = {false, false, false, false};
+                float sum = 0.0f;
+                float wetGround = 0.0f;
+                float lowestGround = 1.0e9f;
+                int count = 0;
+                for (int n = first; n <= last; n++) {
+                    const int k = order[n];
+                    member[k] = true;
+                    sum += level[k];
+                    wetGround += under[k];
+                    lowestGround = std::min(lowestGround, under[k]);
+                    count++;
+                }
+                const float joined = count > 0 ? sum / static_cast<float>(count) : own;
+                bool open = false;
+                bool edge = false;
+                lakeEdge = false;
+                float lake = 0.0f;
+                bool lipped = false;
+                for (int k = 0; k < 4; k++) {
+                    const int cx = i - 1 + (k & 1);
+                    const int cz = j - 1 + (k >> 1);
+                    if (!member[k]) {
+                        open = true;
+                        edge = edge || (level[k] < -1.0e8f && under[k] < joined && under[k] > joined - FallDrop);
+                        continue;
+                    }
+                    // Touching the lake's sheet (a lake column it is drawn over) with water joined to it: the corner is the
+                    // sheet's own, at the lake's level, and waves with it, so the two meet without a crack.
+                    if (infoAt(cx, cz).lake && sheetOver(cx, cz)) {
+                        lakeEdge = true;
+                        lake = level[k];
+                    }
+                    lipped = lipped || lipAt(cx, cz);
+                }
+                float height = joined;
                 if (open) {
-                    height = std::min(height, field.cornerGround(i, j) - ShoreDip);
+                    // Where a column around it is dry (or its water is not joined) the edge comes down to the ground there
+                    // if that is lower, never under the ground of the water of the group: the water ends at its edge (a
+                    // bigger drop has a fall hanging from there), it does not bend down into the hole.
+                    height = std::min(height, std::max(cornerGroundOf(i, j), lowestGround));
+                }
+                // Never less than ShowDepth over the ground under the water around the corner: thin water running down a
+                // slope would otherwise lie under the ground as drawn (smooth, not quite at the voxels) between its corners,
+                // and show holes. (Only the wet columns' ground: against a bank it does not climb up it.)
+                constexpr float ShowDepth = 0.04f;
+                if (count > 0) {
+                    height = std::max(height, wetGround / static_cast<float>(count) + ShowDepth);
+                }
+                depth = edge ? 0.0f : height - wetGround / static_cast<float>(std::max(count, 1));
+                if (lakeEdge) {
+                    height = lake;
+                } else if (lipped) {
+                    height += FallLipRise;
+                    depth += FallLipRise;
                 }
                 return height;
             };
-            // Is the neighbour's water part of the same surface (else that side of the column is a shore)?
-            auto joined = [&](int x, int z, float own) {
-                const float level = levelAt(x, z);
-                return level > -1.0e8f && std::fabs(level - own) < 0.15f;
+            // The water's surface of a column (the lake's level in a lake column), or its ground where it is dry.
+            auto topOf = [&](int x, int z) {
+                if (x >= x0 && z >= z0 && x < x0 + Span && z < z0 + Span) {
+                    const float level = levelAt(x, z);
+                    return level > -1.0e8f ? level : groundAt(x, z);
+                }
+                return field.isLakeColumn(x, z) ? field.lakeLevelAt(x, z) : field.waterDepth(x, z) > 0 ? field.columnSurface(x, z) : field.columnSupport(x, z);
+            };
+            // Does the water of column (x, z) fall over its side toward (dx, dz)? below: where it lands. Poured water falls
+            // onto whatever is well under it; a lake's edge pours only into poured water well under its level (a channel
+            // dug out of it).
+            auto fallsOver = [&](int x, int z, int dx, int dz, float& below) {
+                if (!columnInside(x, z) || !columnInside(x + dx, z + dz)) {
+                    return false;
+                }
+                const Info own = infoAt(x, z);
+                const Info next = infoAt(x + dx, z + dz);
+                if (own.lake && !own.hasWater) {
+                    if (next.lake || !next.hasWater) {
+                        return false;
+                    }
+                } else if (!own.hasWater) {
+                    return false;
+                }
+                // (Nothing falls out of water full up to its roof, or into it: under water, it is all one.)
+                if (own.full || next.full) {
+                    return false;
+                }
+                // (Only where the water can come over that side: ground in the way, a crust over a cave, is no fall.)
+                return spillsUnder(x, z, dx, dz, topOf(x, z), below);
+            };
+            // A fall: a slab of water FallThick thick, from the edge of the column (its top where the surface ends there:
+            // topLow and topHigh at the two ends of the edge) straight down to where the water lands, in front of the cliff
+            // under it. Its back and front faces, and its ends where no fall pours beside it (falls side by side make one
+            // wide slab). Texture v from its top (0) to its foot (1, where shader.frag foams it); u 0.5 (no fading at the
+            // sides: the slab is closed).
+            auto addFall = [&](int x, int z, int dx, int dz, float topLow, float topHigh, float below) {
+                const int tx = dz != 0 ? 1 : 0;
+                const int tz = dx != 0 ? 1 : 0;
+                float unused = 0.0f;
+                const bool joinedLow = fallsOver(x - tx, z - tz, dx, dz, unused);
+                const bool joinedHigh = fallsOver(x + tx, z + tz, dx, dz, unused);
+                const glm::vec3 edge(OriginX + (static_cast<float>(x) + 0.5f + 0.5f * static_cast<float>(dx)) * VoxelSize, 0.0f,
+                                     OriginZ + (static_cast<float>(z) + 0.5f + 0.5f * static_cast<float>(dz)) * VoxelSize);
+                const glm::vec3 out(static_cast<float>(dx), 0.0f, static_cast<float>(dz));
+                const glm::vec3 side = glm::vec3(static_cast<float>(tx), 0.0f, static_cast<float>(tz)) * (VoxelSize * 0.5f);
+                const glm::vec3 colour(0.3f, 2.0f, 2.0f);
+                // The four corners of the slab at the top and at the foot: back (at the edge, just out from the cliff) and
+                // front, at the low and the high end of the edge. Its top leans down toward the front, the water curling
+                // over the edge, closed by a cap.
+                const glm::vec3 back = edge + out * 0.02f;
+                const glm::vec3 front = edge + out * (0.02f + FallThick);
+                const float curl = std::min(0.3f, 0.15f * (std::min(topLow, topHigh) - below));
+                // The foot at a point: where the water lands, or lower where the ground as drawn there is lower (landing on a
+                // slope the slab reaches out over ground going on down), at most FootReach more. The ground as drawn: between
+                // the corners of the grid around the point, each about the middle of the four columns around it (as
+                // cornerGroundOf). (Not Field::latticeGround: tens of microseconds each the first time, which made the
+                // chunk with a new fall along a cliff take tens of milliseconds.)
+                constexpr float FootReach = 1.5f;
+                auto groundOf = [&](int x, int z) { return inSpan(x, z) ? groundAt(x, z) : field.columnSupport(x, z); };
+                auto cornerOf = [&](int i, int j) { return 0.25f * (groundOf(i - 1, j - 1) + groundOf(i, j - 1) + groundOf(i - 1, j) + groundOf(i, j)); };
+                auto footAt = [&](const glm::vec3& p) {
+                    const float gx = (p.x - OriginX) / VoxelSize;
+                    const float gz = (p.z - OriginZ) / VoxelSize;
+                    const int i = static_cast<int>(std::floor(gx));
+                    const int j = static_cast<int>(std::floor(gz));
+                    const float fx = gx - static_cast<float>(i);
+                    const float fz = gz - static_cast<float>(j);
+                    const float drawn = (cornerOf(i, j) * (1.0f - fx) + cornerOf(i + 1, j) * fx) * (1.0f - fz) +
+                                        (cornerOf(i, j + 1) * (1.0f - fx) + cornerOf(i + 1, j + 1) * fx) * fz;
+                    return std::max(below - FootReach, std::min(below, drawn));
+                };
+                auto quad = [&](const glm::vec3& a, const glm::vec3& b, float topA, float topB, const glm::vec3& normal) {
+                    const uint32_t base = static_cast<uint32_t>(vertices.size());
+                    vertices.push_back({glm::vec3(a.x, topA, a.z), colour, {0.5f, 0.0f}, normal});
+                    vertices.push_back({glm::vec3(b.x, topB, b.z), colour, {0.5f, 0.0f}, normal});
+                    vertices.push_back({glm::vec3(a.x, footAt(a), a.z), colour, {0.5f, 1.0f}, normal});
+                    vertices.push_back({glm::vec3(b.x, footAt(b), b.z), colour, {0.5f, 1.0f}, normal});
+                    // Both sides: seen from outside and from inside (swimming up it).
+                    for (uint32_t k : {0u, 2u, 1u, 1u, 2u, 3u, 0u, 1u, 2u, 1u, 3u, 2u}) {
+                        indices.push_back(base + k);
+                    }
+                };
+                quad(back - side, back + side, topLow, topHigh, -out);
+                quad(front - side, front + side, topLow - curl, topHigh - curl, out);
+                const glm::vec3 sideNormal = glm::normalize(side);
+                if (!joinedLow) {
+                    quad(back - side, front - side, topLow, topLow - curl, -sideNormal);
+                }
+                if (!joinedHigh) {
+                    quad(back + side, front + side, topHigh, topHigh - curl, sideNormal);
+                }
+                {
+                    // The cap: from the edge out over the top of the slab.
+                    const uint32_t base = static_cast<uint32_t>(vertices.size());
+                    const glm::vec3 up = glm::normalize(glm::vec3(out.x * curl, FallThick, out.z * curl));
+                    vertices.push_back({glm::vec3((back - side).x, topLow, (back - side).z), colour, {0.5f, 0.0f}, up});
+                    vertices.push_back({glm::vec3((back + side).x, topHigh, (back + side).z), colour, {0.5f, 0.0f}, up});
+                    vertices.push_back({glm::vec3((front - side).x, topLow - curl, (front - side).z), colour, {0.5f, 0.05f}, up});
+                    vertices.push_back({glm::vec3((front + side).x, topHigh - curl, (front + side).z), colour, {0.5f, 0.05f}, up});
+                    for (uint32_t k : {0u, 2u, 1u, 1u, 2u, 3u, 0u, 1u, 2u, 1u, 3u, 2u}) {
+                        indices.push_back(base + k);
+                    }
+                }
             };
             for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
                 for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
-                    if (field.waterDepth(x, z) == 0 || field.isLakeColumn(x, z)) {
+                    const float own = levelAt(x, z);
+                    const Info& info = infos[static_cast<size_t>((z - z0) * Span + (x - x0))];
+                    if (own < -1.0e8f || (info.lake && !info.hasWater) || info.full) {
                         continue;
                     }
-                    // Each column is drawn by the chunk its support is in (voxels, not the bridged mesh).
-                    const float ground = field.columnSupport(x, z);
+                    // Each column is drawn by the chunk its ground is in.
+                    const float ground = groundAt(x, z);
                     const int groundY = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
                     if (groundY / ChunkVoxels != cy) {
                         continue;
                     }
-                    const float own = levelAt(x, z);
-                    if (std::fabs(own - lake) < 0.03f && field.lakeSheetOver(x, z)) {
+                    if (std::fabs(own - info.lakeLevel) < 0.03f && sheetOver(x, z)) {
                         // The lake's sheet is there at the same height already.
                         continue;
                     }
+                    // One quad: low poly, the corners shared with the water around.
                     const float wx0 = OriginX + static_cast<float>(x) * VoxelSize;
                     const float wz0 = OriginZ + static_cast<float>(z) * VoxelSize;
-                    const float h00 = cornerHeight(x, z, own);
-                    const float h10 = cornerHeight(x + 1, z, own);
-                    const float h01 = cornerHeight(x, z + 1, own);
-                    const float h11 = cornerHeight(x + 1, z + 1, own);
-                    const bool openWest = !joined(x - 1, z, own);
-                    const bool openEast = !joined(x + 1, z, own);
-                    const bool openNorth = !joined(x, z - 1, own);
-                    const bool openSouth = !joined(x, z + 1, own);
-                    // In a pool one quad; at a shore 4 x 4 smaller ones, so the edge can follow the ground (on the side
-                    // towards the shore every point is kept under the ground drawn there).
-                    const int parts = (openWest || openEast || openNorth || openSouth) ? 4 : 1;
-                    const glm::vec2 f00 = cornerFlow(x, z), f10 = cornerFlow(x + 1, z), f01 = cornerFlow(x, z + 1), f11 = cornerFlow(x + 1, z + 1);
+                    static const int sides[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                    // The lip of a fall: the water there runs fastest and is plainly water, not a shallow edge fading out.
+                    bool lip = false;
+                    for (const auto& offset : sides) {
+                        float unused = 0.0f;
+                        lip = lip || fallsOver(x, z, offset[0], offset[1], unused);
+                    }
                     const uint32_t base = static_cast<uint32_t>(vertices.size());
-                    for (int b = 0; b <= parts; b++) {
-                        for (int a = 0; a <= parts; a++) {
-                            const float s = static_cast<float>(a) / static_cast<float>(parts);
-                            const float t = static_cast<float>(b) / static_cast<float>(parts);
-                            float height = (h00 * (1.0f - s) + h10 * s) * (1.0f - t) + (h01 * (1.0f - s) + h11 * s) * t;
-                            const bool edge = (a == 0 && openWest) || (a == parts && openEast) || (b == 0 && openNorth) || (b == parts && openSouth);
-                            if (edge && parts > 1) {
-                                height = std::min(height, field.latticeGround(4 * x + a, 4 * z + b) - ShoreDip);
+                    float heights[2][2];
+                    glm::vec3 colours[2][2];
+                    glm::vec3 normals[2][2];
+                    for (int b = 0; b <= 1; b++) {
+                        for (int a = 0; a <= 1; a++) {
+                            float depth = 0.0f;
+                            bool lakeEdge = false;
+                            const float height = corner(x + a, z + b, own, ground, depth, lakeEdge);
+                            heights[b][a] = height;
+                            glm::vec2 flow = cornerFlow(x + a, z + b);
+                            if (lip) {
+                                depth = std::max(depth, 0.06f);
                             }
-                            // Red: how deep the water is over the ground drawn there (shader.frag fades the shallow edge
-                            // out), 0.3 + meters; the lake's sheet has 0. Normal: the flow (x, z).
-                            const float depth = height - field.latticeGround(4 * x + a * 4 / parts, 4 * z + b * 4 / parts);
-                            const glm::vec3 colour(0.3f + std::clamp(depth, -0.05f, 1.0f), marker.y, marker.z);
-                            const glm::vec2 flow = (f00 * (1.0f - s) + f10 * s) * (1.0f - t) + (f01 * (1.0f - s) + f11 * s) * t;
-                            vertices.push_back({{wx0 + s * VoxelSize, height, wz0 + t * VoxelSize}, colour, {s, t}, glm::vec3(flow.x, 1.0f, flow.y)});
+                            if (lakeEdge) {
+                                // Waving as the lake's sheet beside it does (shader.vert: deep and still), so they meet.
+                                depth = std::max(depth, 0.8f);
+                                flow = glm::vec2(0.0f);
+                            }
+                            // Red: how deep the water is there (shader.frag fades it out over the last 2.5 cm: a soft edge),
+                            // 0.3 + meters; the lake sheet has 0. Normal: the flow (x, z).
+                            colours[b][a] = glm::vec3(0.3f + std::clamp(depth, -0.05f, 1.0f), marker.y, marker.z);
+                            normals[b][a] = glm::vec3(flow.x, 1.0f, flow.y);
+                            vertices.push_back({{wx0 + static_cast<float>(a) * VoxelSize, height, wz0 + static_cast<float>(b) * VoxelSize}, colours[b][a],
+                                                {static_cast<float>(a), static_cast<float>(b)}, normals[b][a]});
                         }
                     }
-                    for (int b = 0; b < parts; b++) {
-                        for (int a = 0; a < parts; a++) {
-                            const uint32_t v00 = base + static_cast<uint32_t>(b * (parts + 1) + a);
-                            const uint32_t v10 = v00 + 1;
-                            const uint32_t v01 = v00 + static_cast<uint32_t>(parts + 1);
-                            const uint32_t v11 = v01 + 1;
-                            // Both sides count: water is seen from above and from under the surface.
-                            for (uint32_t k : {v01, v11, v10, v01, v10, v00, v01, v10, v11, v01, v00, v10}) {
-                                indices.push_back(k);
-                            }
+                    const uint32_t v00 = base, v10 = base + 1, v01 = base + 2, v11 = base + 3;
+                    // Both sides count: water is seen from above and from under the surface.
+                    for (uint32_t k : {v01, v11, v10, v01, v10, v00, v01, v10, v11, v01, v00, v10}) {
+                        indices.push_back(k);
+                    }
+                    // Against a bank (a dry neighbour whose ground stands over the water) the surface goes on half a column
+                    // into it at the same height: the ground, drawn smooth, cuts the shore there along its own curve instead
+                    // of the water ending on the square edge of the column.
+                    auto bank = [&](int nx, int nz) {
+                        return levelAt(nx, nz) < -1.0e8f && !infoAt(nx, nz).lake && groundAt(nx, nz) > own;
+                    };
+                    auto skirt = [&](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, const glm::vec3& colour,
+                                     const glm::vec3& normal) {
+                        const uint32_t first = static_cast<uint32_t>(vertices.size());
+                        for (const glm::vec3& position : {p0, p1, p2, p3}) {
+                            vertices.push_back({position, colour, {0.5f, 0.5f}, normal});
+                        }
+                        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u}) {
+                            indices.push_back(first + k);
+                        }
+                    };
+                    constexpr float Reach = VoxelSize * 0.5f;
+                    const float wx1 = wx0 + VoxelSize;
+                    const float wz1 = wz0 + VoxelSize;
+                    const bool bankW = bank(x - 1, z), bankE = bank(x + 1, z), bankN = bank(x, z - 1), bankS = bank(x, z + 1);
+                    if (bankW) {
+                        skirt({wx0, heights[0][0], wz0}, {wx0, heights[1][0], wz1}, {wx0 - Reach, heights[1][0], wz1}, {wx0 - Reach, heights[0][0], wz0}, colours[0][0], normals[0][0]);
+                    }
+                    if (bankE) {
+                        skirt({wx1, heights[0][1], wz0}, {wx1 + Reach, heights[0][1], wz0}, {wx1 + Reach, heights[1][1], wz1}, {wx1, heights[1][1], wz1}, colours[0][1], normals[0][1]);
+                    }
+                    if (bankN) {
+                        skirt({wx0, heights[0][0], wz0}, {wx0, heights[0][0], wz0 - Reach}, {wx1, heights[0][1], wz0 - Reach}, {wx1, heights[0][1], wz0}, colours[0][0], normals[0][0]);
+                    }
+                    if (bankS) {
+                        skirt({wx0, heights[1][0], wz1}, {wx1, heights[1][1], wz1}, {wx1, heights[1][1], wz1 + Reach}, {wx0, heights[1][0], wz1 + Reach}, colours[1][0], normals[1][0]);
+                    }
+                    // (And the square in the corner between two banks.)
+                    if (bankW && bankN && bank(x - 1, z - 1)) {
+                        skirt({wx0, heights[0][0], wz0}, {wx0 - Reach, heights[0][0], wz0}, {wx0 - Reach, heights[0][0], wz0 - Reach}, {wx0, heights[0][0], wz0 - Reach}, colours[0][0], normals[0][0]);
+                    }
+                    if (bankE && bankN && bank(x + 1, z - 1)) {
+                        skirt({wx1, heights[0][1], wz0}, {wx1, heights[0][1], wz0 - Reach}, {wx1 + Reach, heights[0][1], wz0 - Reach}, {wx1 + Reach, heights[0][1], wz0}, colours[0][1], normals[0][1]);
+                    }
+                    if (bankW && bankS && bank(x - 1, z + 1)) {
+                        skirt({wx0, heights[1][0], wz1}, {wx0, heights[1][0], wz1 + Reach}, {wx0 - Reach, heights[1][0], wz1 + Reach}, {wx0 - Reach, heights[1][0], wz1}, colours[1][0], normals[1][0]);
+                    }
+                    if (bankE && bankS && bank(x + 1, z + 1)) {
+                        skirt({wx1, heights[1][1], wz1}, {wx1 + Reach, heights[1][1], wz1}, {wx1 + Reach, heights[1][1], wz1 + Reach}, {wx1, heights[1][1], wz1 + Reach}, colours[1][1], normals[1][1]);
+                    }
+                    // Over the edge where the next column's water (or its ground) is well under this one's: a fall.
+                    for (const auto& offset : sides) {
+                        float below = 0.0f;
+                        if (fallsOver(x, z, offset[0], offset[1], below)) {
+                            // The top of the slab is where the surface ends at that edge (its two corners, low end first).
+                            const float topLow = offset[0] != 0 ? heights[0][offset[0] > 0 ? 1 : 0] : heights[offset[1] > 0 ? 1 : 0][0];
+                            const float topHigh = offset[0] != 0 ? heights[1][offset[0] > 0 ? 1 : 0] : heights[offset[1] > 0 ? 1 : 0][1];
+                            addFall(x, z, offset[0], offset[1], topLow, topHigh, below);
+                        }
+                        // The lake beside it pouring down into this water (a channel dug out of the lake that runs well
+                        // under its level): the lake's edge is a fall too, drawn with this column (whose water changes).
+                        const int lx = x + offset[0];
+                        const int lz = z + offset[1];
+                        const Info source = infoAt(lx, lz);
+                        if (source.lake && fallsOver(lx, lz, -offset[0], -offset[1], below)) {
+                            addFall(lx, lz, -offset[0], -offset[1], source.lakeLevel, source.lakeLevel, below);
                         }
                     }
                 }
