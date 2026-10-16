@@ -71,8 +71,9 @@ namespace Tomulo {
         std::string name = config.playerName == "player" ? std::string() : config.playerName;
         std::string password = config.password;
         loadDefaults(server, name);
-        if (server.empty()) {
-            server = "89.166.118.104";
+        // (A login file from before the server moved still names its old address: that goes to the new one too.)
+        if (server.empty() || server == "89.166.118.104") {
+            server = "87.95.242.9";
         }
         bool registerAccount = config.registerAccount;
         std::string status;
