@@ -1,44 +1,56 @@
 # Changelog
 
-## 0.33.0 (14.10.2026)
+## Unreleased
 
-Network protocol 111: clients and servers of 0.32.0 do not talk to this one (a village plot is no longer flattened, and that plot is larger, and every client builds that ground from the seed, and a roof board is a new crafted piece). Worlds saved by 0.32.0 load as they are. Aino's trades and jobs are unchanged.
-
-### Villages
-- Houses are wider, with another room and a door into it. The stairs still climb.
-- The roof is crafted roof boards from the eaves up to the ridge. The gable is the ends of those boards, closed, rather than one sheet. Five of one wood make two boards. A hamlet already saved is rebuilt the next time someone comes near.
-- The ground between the houses stays as the land was. Each building is set onto the slope under it. The snow, or the soil, meets the bottom of the walls and runs a little past them, so a house does not hang in the air or sit in a hole. A second floor that was generated under the house is taken away. Regenerating that ground puts the pad back. A hamlet already saved is rebuilt the next time someone comes near. What a chest holds, and the notices on a board, are put back.
-
-## 0.32.0 (14.10.2026)
-
-Network protocol 109: clients and servers of 0.31.0 do not talk to this one (a village plot is no longer flattened where a cave opens, and every client builds that ground from the seed). Worlds saved by 0.31.0 load as they are. Aino's trades and jobs are unchanged.
-
-### Villages
-- Each village is its own. The seed picks the plan, the woods, the sizes and which buildings are two or three storeys. Houses stand around a green, some turned toward it, with a well or a shrine, a gate, a fenced garden and a woodpile. A hamlet already saved is rebuilt the next time someone comes near. What a chest holds, and the notices on a board, are put back in the new village.
-- A plot with a cave mouth on it is left alone. The ground there is not flattened.
-- A house of two or three storeys has stairs inside, and the ceiling over them is open so they can be climbed. The people walk the open ground around the buildings, not only the middle of the green.
-- Houses are larger, and a wide one is divided into rooms with a door between them.
-
-## 0.31.0 (14.10.2026)
-
-Network protocol 108: clients and servers of 0.30.0 do not talk to this one (the ground now has flat plots where villages stand, and every client builds that ground from the seed). Worlds saved by 0.30.0 load as they are. Aino's trades and jobs are unchanged.
-
-### A village
-- The seed picks spots for a village, well away from the spawn pads: dry ground, not a cliff or a peak, and not on top of a dungeon. The plot is flattened into the hills. On each spot that fits, the same hamlet: two pine cottages and a hall along a short street, a campfire, a notice board and benches. The server puts the buildings down when a player comes within about 180 m, and they save with the world.
-- Four people walk the street: Saimi, Onni, Helmi and Taavi. Press E next to one to hear what they say. A door, a chest, a bench, a bed, a horse or a boat you are aiming at still takes E, and so does a chest or a crafting table standing next to you. They do not trade. Coming within about 40 m says whose village it is. Once a session, if the nearest village is within about 2 km, the game points toward it.
-- The hall has a crafting table anyone can use. Trees do not grow on the plot. One you plant still can.
-- An admin's `/town` teleports to the village nearest the spawn. The buildings appear once you are in range, the same as walking there.
-- The village is larger on the same plot. The cottages and the hall have plank roofs. Two more cottages, a workshop and a market stall stand with them, and fences, crates, barrels and lanterns fill the yard. Aune, Eero, Lilja and Toivo walk there with the others. A village already saved gains the new pieces the next time someone comes near; what was already built stays.
-- The villagers walk. Where they are comes from the clock, and that clock is too large for a short number, which had been holding them still.
-
-## 0.30.0 (14.10.2026)
-
-Network protocol 106: clients and servers of 0.29.0 do not talk to this one (talking to Aino is a new message). Worlds saved by 0.29.0 load as they are, with none of her jobs done.
+A new network protocol: clients and servers of 0.29.0 do not talk to this one (herbs, potions, seeds, the leveller, roof boards and talking to people are new, and every client builds the village ground from the seed). Worlds saved by 0.29.0 load as they are, with none of Aino's jobs done.
 
 ### Aino
 - The first NPC. She stands a few steps east of the spawn pads (golden skin, chestnut hair in a bun, a red shirt and brown trousers) and turns to face you when you come near. Her name, AINO, floats over her head. Walk up to her and the game says to press E.
 - Press E within reach to talk. A door, a chest, a bench, a bed, a horse or a boat you are aiming at still takes E, and so does a chest or a crafting table standing next to you. She offers three trades, as often as you like, each a little worse than making the thing yourself: 8 feathers for 4 arrows, 2 raw chicken for 1 cooked chicken, 4 copper ore for 1 copper ingot.
 - Three jobs, once each: A PILLOW OF FEATHERS (20 feathers for a pine bed), SUPPER FROM THE LAKE (5 roach for a copper sword), FOR THE SMITH (8 iron ore for an iron pickaxe). The world file keeps which you have done, one "quest" line per player, and a server cluster sends that with the rest of the player. An older world has no such lines, so every job is still open.
+
+### Villages
+- The seed picks spots for villages, well away from the spawn pads: dry ground, not a cliff or a peak, and not on top of a dungeon. The server puts the buildings down when a player comes within about 180 m, and they save with the world.
+- Each village is its own. The seed picks the plan, the woods, the sizes and which buildings are two or three storeys. A hall, a workshop, a market stall and houses stand around a green, some turned toward it, with a well or a shrine, a gate, a fenced garden, a woodpile, a campfire, a notice board, benches, fences, crates, barrels and lanterns. The hall has a crafting table anyone can use.
+- Houses are wide, divided into rooms with doors between them. A house of two or three storeys has stairs inside, and the ceiling over them is open so they can be climbed.
+- The roofs are roof boards, a new crafted piece, from the eaves up to the ridge. The gable is the ends of those boards, closed. Five of one wood make two boards.
+- The ground is not flattened. Each building is set onto the slope under it, and the snow or the soil meets the bottom of the walls and runs a little past them, so a house does not hang in the air or sit in a hole. Trees do not grow on the plot. One you plant still can.
+- Saimi, Onni, Helmi, Taavi, Aune, Eero, Lilja and Toivo walk the open ground around the buildings. Press E next to one to hear what they say. They do not trade. Coming within about 40 m says whose village it is. Once a session, if the nearest village is within about 2 km, the game points toward it.
+- An admin's `/town` teleports to the village nearest the spawn.
+
+### Herbalism
+- A new skill, Herblore as in Old School RuneScape. Herbs grow wild as plants that fit their biome, the same for everyone, and grow back after picking. Picking is checked by the server and respects parcels. A plant follows the ground: dug away, buried, roofed, under water or under a placed object it is gone, and it comes back when the soil does. Digging no longer turns up herbs.
+- Nineteen herbs: guam, marrentill, tarromin, ranarr and snapdragon, then sunpetal, heartroot, skyreed, emberleaf, hushbloom, springfern, windthistle, granitecap, mirewort and barkmoss, and the rare frostlotus, cinderheart, duskvine and glimmercap.
+- Glass makes three vials at the crafting table (`G_G / _G_`). A herb over water over a vial makes a potion. Each potion takes its Herbalism level (3 to 96) and gives its xp. Twenty-nine potions: melee, might, toughness and archery (the level counts 3 + 10 % higher), swimming, fire resistance, healing, regeneration, featherfall, sanctuary (nothing attacks you until you attack), leaping, swiftness, stoneskin, water breathing and lumberjack (each axe stroke counts twice). Some take two herbs and do several things at once: greater healing, battle brew, hunter's draught and deepwater draught. From level 62, stronger ones: super healing, super regeneration, super stoneskin, extended sanctuary, titan's leap, gale swiftness, super battle brew, elixir of life, warlord's draught and wanderer's elixir. There is also a herbal poultice, eaten like food.
+- Hold the left button with a potion on the hotbar to drink it. The empty vial comes back. The server starts, times and ends the effect, and the HUD shows what is on and for how long.
+
+### Farming
+- A new skill. A felled tree or a picked herb drops its seed three times in ten. Select a seed and left click soil to plant it. Planting takes a bucket and 0.2 m³ of the bag's water. The seed comes up as a sprout everyone sees and grows into its tree or herb plant: a herb in 2 minutes, a common tree in 4, a rare one in 6. Planting and the seed growing up both give Farming xp. Each seed takes a Farming level: a tree the Woodcutting level that chops it, a herb the level of OSRS's herb seed.
+- Planting aims from the camera as far as digging and placing do, so it works in third person. Every refusal says why in the chat.
+
+### Building and the ground
+- The leveller, a new tool (`WWW / WMW / _W_`, wood and rock). Hold the left button on the ground to flatten it toward the height first aimed at.
+- Lie down in your bed and you respawn beside it. The spawn point is saved per player.
+- Sculptures have nine more behaviours: mirror, flip and turn back on E, always lit, always bob, E for anyone in a parcel, sit on E, and push next or pull next on E (moves the statue it touches, or the next one along, a metre).
+- Placing objects is snappier.
+- Placed ground fills a voxel only up to what a placed piece leaves free, so soil reaches an object but never goes through it. A sideways slide does not top up a voxel inside one.
+- Digging with a full bag says the bag has no room instead of "Nothing to dig here".
+- Waves on lakes and ponds. The lake surface reaches at most 5 cm up into sand and soil.
+
+### Animals
+- Animals collide with placed objects: walkers go round, flyers go over.
+- A sprinting player can outrun the hunters (wolf, cow, chimera, manticore and a griffin's dive all at most 6.1 m/s, against a sprint of 6.4). Dolphins, sharks and Scylla are capped at 90 % of a boat's top speed.
+
+### Skills and items
+- Skill names shown to players are now Melee, Might, Toughness, Archery, Lumbering, Herbalism, Bowyery, Forging, Carpentry and Seafaring (they were Attack, Strength, Defence, Ranged, Woodcutting, Herblore, Fletching, Smithing, Construction and Sailing). Saves are unchanged.
+- The skills panel text is smaller, and the panel is sized to fit it.
+- Eating takes 0.4 s instead of 1.2 s. Eating and drinking are on the left button.
+- A new item goes to a free hotbar slot before the bag.
+- The bucket you hold shows what it would pour, to you and to other players. An iron bucket pours carried lava first, a plain one water.
+
+### Faster
+- Rendering keeps up when the world has a great many placed objects.
+- After a terrain edit the server checks only the torches near it, not every torch in the world.
 
 ## 0.29.0 (12.10.2026)
 
