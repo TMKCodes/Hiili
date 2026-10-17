@@ -57,7 +57,7 @@ namespace Tomulo {
             job = &work;
             count = items;
             next.store(0, std::memory_order_relaxed);
-            busy = helpers;
+            busy = 0;
             wanted = helpers;
             generation++;
         }
@@ -69,7 +69,11 @@ namespace Tomulo {
             }
         }
         take();
+        // Every item is taken. No more threads join; those that did are waited for. (A thread counts itself in when it
+        // takes the job, not when it is woken: a wake-up that goes astray, or one taken by a thread already on its way to
+        // wait, costs a helper, never the tick. The old count of the helpers woken waited forever for one that missed it.)
         std::unique_lock<std::mutex> lock(mutex);
+        wanted = 0;
         finished.wait(lock, [this] { return busy == 0; });
         job = nullptr;
     }
@@ -84,6 +88,7 @@ namespace Tomulo {
                 }
                 seen = generation;
                 wanted--;
+                busy++;
             }
             take();
             std::lock_guard<std::mutex> lock(mutex);
