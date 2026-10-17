@@ -111,8 +111,10 @@ namespace {
         terrain.setTreeClock(unixSeconds());
         // New trees do not grow within 8 m of anything players placed: build without trees coming up.
         // Players walking into new ground need the generator's tiles there, most of a millisecond each: other threads
-        // make them ahead (prepareTiles in step), and the caches are sized for many players spread out.
-        terrain.startPreparing(std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 8));
+        // make them ahead (prepareTiles in step), and the caches are sized for many players spread out. Half the machine's
+        // threads: a thousand players spread over the world, walking, kept eight of them (the most there were) busy all the
+        // time, and a tile not ready when a player steps on it is made by the tick's own movement.
+        terrain.startPreparing(std::max(1, static_cast<int>(std::thread::hardware_concurrency()) / 2));
         // The players move on every thread the machine has: the tick's own and these.
         const int moverThreads = config.threads >= 0 ? config.threads : std::max(0, static_cast<int>(std::thread::hardware_concurrency()) - 1);
         movers = std::make_unique<Workers>(moverThreads);
@@ -1646,8 +1648,13 @@ namespace {
             for (const ClusterLink& link : links) {
                 others.insert(others.end(), link.animalBodies.begin(), link.animalBodies.end());
             }
-            flock.setObstacles(currentColliders(), colliderRevision);
-            flock.setLights(scene, world.getRevision());
+            // What the animals go around and the lights hunters keep away from, made again at most once a second (the
+            // objects change several times a second with many players about, a loot chest each time, and going through
+            // every box and the whole scene each time was a good part of the tick).
+            if (simulation.getTick() % 20 == 0) {
+                flock.setObstacles(currentColliders(), colliderRevision);
+                flock.setLights(scene, world.getRevision());
+            }
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
             animalTimer.reset();
             if (worldClock()) {
