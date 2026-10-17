@@ -6,6 +6,16 @@
 #include <string>
 
 #include "application.hpp"
+#include "Client/crashlog.hpp"
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 // Options: --stats (print rates once per second),
 //          --connect HOST[:PORT] (join a HiiliServer, default port 7777), --name NAME,
@@ -85,12 +95,19 @@ static void renameOldFiles() {
 }
 
 int main(int argc, char* argv[]) {
+    // A crash or an uncaught exception, on any thread, leaves its stack in hiili-crash.txt.
+    Tomulo::CrashLog::install();
     try {
         renameOldFiles();
         Tomulo::Application app(parseArguments(argc, argv));
         app.run();
     } catch (const std::exception& e) {
         std::cerr << e.what() << std::endl;
+        // Started from Explorer the console goes with the game: the error stays in hiili-crash.txt, and is said once.
+        Tomulo::CrashLog::write(std::string("error: ") + e.what());
+#ifdef _WIN32
+        MessageBoxA(nullptr, (std::string(e.what()) + "\n\n(Also in hiili-crash.txt.)").c_str(), "Hiili stopped", MB_OK | MB_ICONERROR);
+#endif
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

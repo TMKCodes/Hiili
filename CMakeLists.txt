@@ -21,6 +21,11 @@ project(${NAME} VERSION 0.31.0)
 if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
+# Line tables in every build (no effect on the code made): a crash's address in hiili-crash.txt, or a profile, then
+# turns into a file and line (addr2line, perf).
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-g1)
+endif()
 
 # OFF builds only the headless HiiliServer (plus the shared code and ENet), so a server machine
 # needs neither the Vulkan SDK nor GLFW: cmake -S . -B build-server -DHIILI_BUILD_CLIENT=OFF
@@ -190,6 +195,8 @@ if (HIILI_BUILD_CLIENT)
   list(FILTER SOURCES EXCLUDE REGEX "/src/(Scene|Simulation|Game|Terrain|Net|Server)/")
 
   add_executable(${PROJECT_NAME} ${SOURCES})
+  # (Client/crashlog: which build a crash report is from.)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE HIILI_VERSION="${PROJECT_VERSION}")
 
   target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
   target_link_libraries(${PROJECT_NAME} HiiliShared)

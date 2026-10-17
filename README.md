@@ -518,6 +518,11 @@ Start-Process .\Hiili.exe -ArgumentList '--connect','127.0.0.1:7777','--name','b
 ```
 Without `--connect` the client opens the login screen.
 
+Crashes: when the game crashes (Windows), or stops on an error, it adds what happened and where to
+`hiili-crash.txt` next to it (an error also shows in a message box). The stack is offsets in `Hiili.exe`; every
+build keeps line tables (`-g1`), so with the same build `addr2line -f -C -i -e Hiili.exe ADDRESS` (ADDRESS =
+0x140000000 + the offset) gives the function, file and line.
+
 Accounts: a player is a name and a password. The game starts with a login screen: click a box (or Tab
 between them) and type the server (`127.0.0.1` for a server on this computer, `host:port` otherwise), your
 name and your password (shown as stars). Click the "new account" switch to create the account (the button then
