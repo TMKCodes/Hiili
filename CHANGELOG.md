@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.31.0 (17.10.2026)
 
 Network protocol 116: clients and servers of 0.30.0 do not talk to this one (the world comes in areas, terrain edits are packed smaller, and a client says where its own steps took it). Worlds saved by 0.30.0 load as they are.
 
