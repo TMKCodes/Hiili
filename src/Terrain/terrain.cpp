@@ -1513,6 +1513,7 @@ namespace Tomulo {
             id = nextFieldId++;
             chunks.clear();
             forgetAllModified();
+            areaEpoch++;
             topEditedChunk.clear();
             chunkEpoch++;
             tiles.clear();
@@ -2318,6 +2319,7 @@ namespace Tomulo {
             }
             materialize(chunk).voxels[static_cast<size_t>(localIndex(x, y, z))] = voxel;
             forgetModified(chunk);
+            touchArea(x, z);
         }
         void Field::chunkCoords(int chunk, int& cx, int& cy, int& cz) {
             cx = chunk % ChunksX;
@@ -2455,12 +2457,18 @@ namespace Tomulo {
             }
             std::copy_n(voxels.begin(), std::min(voxels.size(), slot->voxels.size()), slot->voxels.begin());
             forgetModified(chunk);
+            {
+                int cx, cy, cz;
+                chunkCoords(chunk, cx, cy, cz);
+                touchArea(cx * ChunkVoxels, cz * ChunkVoxels);
+            }
             chunkEpoch++;
             forgetEditCaches();
         }
         void Field::clearEdits() {
             chunks.clear();
             forgetAllModified();
+            areaEpoch++;
             topEditedChunk.clear();
             chunkEpoch++;
             forgetEditCaches();
@@ -3447,6 +3455,7 @@ namespace Tomulo {
             } else {
                 found->second = static_cast<uint32_t>(surface);
             }
+            touchArea(x, z);
             if (edit != nullptr) {
                 edit->waterPrevious.push_back({column, static_cast<uint32_t>(old)});
                 edit->water.push_back({column, static_cast<uint32_t>(surface)});
@@ -5320,35 +5329,161 @@ namespace Tomulo {
             std::lock_guard<std::mutex> lock(modifiedMutex);
             modifiedChunks.clear();
         }
+        const std::vector<VoxelChange>& Field::chunkModified(int chunk, const Chunk& data) const {
+            auto cached = modifiedChunks.find(chunk);
+            if (cached != modifiedChunks.end()) {
+                return cached->second;
+            }
+            std::vector<VoxelChange> found;
+            int cx, cy, cz;
+            chunkCoords(chunk, cx, cy, cz);
+            // Up each column, which shares its caves (CaveColumn).
+            for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                    CaveColumn caves(x, z, seed);
+                    for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                        const Voxel& voxel = data.voxels[static_cast<size_t>(localIndex(x, y, z))];
+                        if (voxel != generateVoxel(x, y, z, caves)) {
+                            found.push_back({index(x, y, z), voxel.fill, voxel.material});
+                        }
+                    }
+                }
+            }
+            return modifiedChunks.emplace(chunk, std::move(found)).first->second;
+        }
         std::vector<VoxelChange> Field::modified() const {
             std::vector<VoxelChange> result;
             std::lock_guard<std::mutex> lock(modifiedMutex);
             for (const auto& entry : chunks) {
-                const int chunk = entry.first;
-                auto cached = modifiedChunks.find(chunk);
-                if (cached == modifiedChunks.end()) {
-                    std::vector<VoxelChange> found;
-                    const Chunk* data = entry.second.get();
-                    int cx, cy, cz;
-                    chunkCoords(chunk, cx, cy, cz);
-                    // Up each column, which shares its caves (CaveColumn).
-                    for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
-                        for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
-                            CaveColumn caves(x, z, seed);
-                            for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
-                                const Voxel& voxel = data->voxels[static_cast<size_t>(localIndex(x, y, z))];
-                                if (voxel != generateVoxel(x, y, z, caves)) {
-                                    found.push_back({index(x, y, z), voxel.fill, voxel.material});
-                                }
-                            }
-                        }
-                    }
-                    cached = modifiedChunks.emplace(chunk, std::move(found)).first;
-                }
-                result.insert(result.end(), cached->second.begin(), cached->second.end());
+                const std::vector<VoxelChange>& found = chunkModified(entry.first, *entry.second);
+                result.insert(result.end(), found.begin(), found.end());
             }
             std::sort(result.begin(), result.end(), [](const VoxelChange& a, const VoxelChange& b) { return a.index < b.index; });
             return result;
+        }
+        void Field::touchArea(int x, int z) {
+            if (areaStamps.empty()) {
+                areaStamps.assign(static_cast<size_t>(AreasX) * AreasZ, 0);
+            }
+            areaStamps[areaOfColumn(x, z)]++;
+        }
+        uint64_t Field::areaStamp(int areaX, int areaZ) const {
+            const uint32_t own = areaStamps.empty() ? 0 : areaStamps[areaKey(areaX, areaZ)];
+            return (areaEpoch << 32) | own;
+        }
+        std::vector<VoxelChange> Field::modifiedIn(int areaX, int areaZ) const {
+            std::vector<VoxelChange> result;
+            std::lock_guard<std::mutex> lock(modifiedMutex);
+            for (int cy = 0; cy < ChunksY; cy++) {
+                for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
+                    for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
+                        const int chunk = (cy * ChunksZ + cz) * ChunksX + cx;
+                        auto found = chunks.find(chunk);
+                        if (found != chunks.end()) {
+                            const std::vector<VoxelChange>& changes = chunkModified(chunk, *found->second);
+                            result.insert(result.end(), changes.begin(), changes.end());
+                        }
+                    }
+                }
+            }
+            std::sort(result.begin(), result.end(), [](const VoxelChange& a, const VoxelChange& b) { return a.index < b.index; });
+            return result;
+        }
+        std::vector<WaterChange> Field::waterIn(int areaX, int areaZ) const {
+            std::vector<WaterChange> result;
+            // Only the tiles (chunk columns) with any water, and the columns of those.
+            for (int tz = areaZ * AreaChunks; tz < (areaZ + 1) * AreaChunks; tz++) {
+                for (int tx = areaX * AreaChunks; tx < (areaX + 1) * AreaChunks; tx++) {
+                    if (waterTiles.count(tz * ChunksX + tx) == 0) {
+                        continue;
+                    }
+                    for (int z = tz * ChunkVoxels; z < (tz + 1) * ChunkVoxels; z++) {
+                        for (int x = tx * ChunkVoxels; x < (tx + 1) * ChunkVoxels; x++) {
+                            const uint32_t column = static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
+                            auto found = water.find(column);
+                            if (found != water.end()) {
+                                result.push_back({column, found->second});
+                            }
+                        }
+                    }
+                }
+            }
+            std::sort(result.begin(), result.end(), [](const WaterChange& a, const WaterChange& b) { return a.column < b.column; });
+            return result;
+        }
+        void Field::replaceArea(int areaX, int areaZ, const std::vector<VoxelChange>& changes, const std::vector<WaterChange>& newWater,
+                                std::vector<VoxelChange>& marks, std::vector<WaterChange>& wet) {
+            marks.clear();
+            wet.clear();
+            // The chunks of the area that hold edits go back to the generated ground (in place: a mesher may be reading them).
+            std::unordered_set<int> touched;
+            for (int cy = 0; cy < ChunksY; cy++) {
+                for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
+                    for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
+                        const int chunk = (cy * ChunksZ + cz) * ChunksX + cx;
+                        auto found = chunks.find(chunk);
+                        if (found == chunks.end()) {
+                            continue;
+                        }
+                        Chunk& data = *found->second;
+                        for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                            for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                                CaveColumn caves(x, z, seed);
+                                for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                                    data.voxels[static_cast<size_t>(localIndex(x, y, z))] = generateVoxel(x, y, z, caves);
+                                }
+                            }
+                        }
+                        touched.insert(chunk);
+                    }
+                }
+            }
+            // Then the server's changes.
+            for (const VoxelChange& change : changes) {
+                if (change.index >= VoxelCount) {
+                    continue;
+                }
+                int x, y, z;
+                coords(change.index, x, y, z);
+                const int chunk = chunkOf(x, y, z);
+                const Voxel voxel{change.fill, change.fill == 0 ? static_cast<uint8_t>(Air) : change.material};
+                if (chunkPtr(chunk) == nullptr && voxel == generated(x, y, z)) {
+                    continue;
+                }
+                materialize(chunk).voxels[static_cast<size_t>(localIndex(x, y, z))] = voxel;
+                touched.insert(chunk);
+            }
+            for (int chunk : touched) {
+                forgetModified(chunk);
+                int cx, cy, cz;
+                chunkCoords(chunk, cx, cy, cz);
+                // Its corners: what reads them is the chunk and the ones beside it.
+                for (int corner = 0; corner < 8; corner++) {
+                    const int x = cx * ChunkVoxels + ((corner & 1) != 0 ? ChunkVoxels - 1 : 0);
+                    const int y = cy * ChunkVoxels + ((corner & 2) != 0 ? ChunkVoxels - 1 : 0);
+                    const int z = cz * ChunkVoxels + ((corner & 4) != 0 ? ChunkVoxels - 1 : 0);
+                    marks.push_back({index(x, y, z), 0, Air});
+                }
+            }
+            forgetEditCaches();
+            // The water: the columns that are dry now, then the server's.
+            std::unordered_set<uint32_t> wetNow;
+            for (const WaterChange& change : newWater) {
+                wetNow.insert(change.column);
+            }
+            for (const WaterChange& old : waterIn(areaX, areaZ)) {
+                if (wetNow.count(old.column) == 0) {
+                    setSurface(old.column, 0, nullptr);
+                    wet.push_back({old.column, 0});
+                }
+            }
+            for (const WaterChange& change : newWater) {
+                if (change.column < ColumnCount) {
+                    setSurface(change.column, static_cast<int>(std::min<uint32_t>(change.surface, MaxDepth)), nullptr);
+                    wet.push_back(change);
+                }
+            }
+            touchArea(areaX * AreaVoxels, areaZ * AreaVoxels);
         }
 
         namespace {

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,8 @@ namespace Tomulo {
     // with. The passwords travel unencrypted over the network for now (see docs/HIILI_DESIGN.md).
     // An account can be flagged admin (runs the server with commands in the chat) or banned (cannot log in): by
     // writing the flag at the end of its line in the file while the server is stopped, or in the game (/op, /ban).
+    // Safe to use from more than one thread: a login (Server's login thread) hashes the password without holding the
+    // lock, so asking about an account meanwhile does not wait for it.
     class Accounts {
         public:
             enum class Result {
@@ -32,6 +35,8 @@ namespace Tomulo {
 
             // path empty = keep the accounts in memory only.
             explicit Accounts(const std::string& path = std::string());
+            // Where the file is (before load).
+            void setPath(const std::string& newPath);
             // Reads the file (a missing file is fine). False and an error text if it is broken.
             bool load(std::string& error);
             // Checks a login. createIfMissing: a name without an account gets one (Registered). canonical
@@ -74,6 +79,7 @@ namespace Tomulo {
             };
             std::string path;
             std::map<std::string, Account> accounts;
+            mutable std::mutex mutex;
             bool save(std::string& error) const;
             // One line of the file (false: it is not an account; error says why).
             static bool parse(const std::string& line, Account& account, std::string& error);

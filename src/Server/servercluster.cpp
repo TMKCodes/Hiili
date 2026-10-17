@@ -561,7 +561,8 @@ namespace Tomulo {
             part.water.assign(revert.water.begin() + static_cast<std::ptrdiff_t>(waterStart), revert.water.begin() + static_cast<std::ptrdiff_t>(waterEnd));
             voxelStart = voxelEnd;
             waterStart = waterEnd;
-            broadcast(Net::encode(part), Net::ReliableChannel, true);
+            const std::vector<uint8_t> bytes = Net::encode(part);
+            sendTerrainMessage(part, bytes, 0);
         }
         // Objects it does not have are gone.
         std::vector<uint64_t> extra;
@@ -721,12 +722,12 @@ namespace Tomulo {
             return;
         }
         if (change.addedId != 0) {
-            broadcast(Net::encode(objectAddMessage(*object)), Net::ReliableChannel, true);
+            sendAt(object->position, Net::encode(objectAddMessage(*object)));
             if (object->open) {
                 Net::DoorMessage door;
                 door.door = object->id;
                 door.open = true;
-                broadcast(Net::encode(door), Net::ReliableChannel, true);
+                sendAt(object->position, Net::encode(door));
             }
             if (world.getSculpt(uid) != nullptr || world.getSculptState(uid).any()) {
                 broadcastSculpt(*object);
@@ -736,7 +737,7 @@ namespace Tomulo {
                 Net::DoorMessage door;
                 door.door = object->id;
                 door.open = object->open;
-                broadcast(Net::encode(door), Net::ReliableChannel, true);
+                sendAt(object->position, Net::encode(door));
             }
             if (change.sculpt) {
                 broadcastSculpt(*object);
@@ -777,7 +778,7 @@ namespace Tomulo {
         terrainDirty = true;
         message.playerId = localPlayer(link.node, message.playerId);
         const std::vector<uint8_t> local = Net::encode(message);
-        broadcast(local, Net::ReliableChannel, true);
+        terrainBytes += local.size() * sendTerrainMessage(message, local, 0);
         terrainEdits++;
         if (sendsToAll(config.clusterNode) && !link.syncing) {
             clusterBroadcast(Cluster::wrap(Cluster::Type::TerrainEdit, local), true, link.node);

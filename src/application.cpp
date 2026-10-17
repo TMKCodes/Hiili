@@ -1224,6 +1224,11 @@ namespace Tomulo {
                     // The walls stand on the ground as it is drawn.
                     parcelWallsDirty = parcelWallsDirty || !parcelMap.empty();
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::AreaSync:
+                    applyAreaSync(event);
+                    herbPlantsDirty = true;
+                    parcelWallsDirty = parcelWallsDirty || !parcelMap.empty();
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::TreeFelled:
                     applyFelledTrees(event.trees);
                     break;
@@ -8662,6 +8667,48 @@ namespace Tomulo {
             terrainView->markVoxels(pending.edit.changes);
             terrainView->markWater(terrain, pending.edit.water);
         }
+    }
+
+    void Application::applyAreaSync(const Tomulo::NetClient::WorldEvent& event) {
+        const Net::AreaSyncMessage& message = event.area;
+        // The objects: the ones we had in the area go, the server's come (no sounds: nobody built them just now).
+        std::vector<const Tomulo::Building::PlacedObject*> had;
+        placed.objectsIn(Tomulo::Terrain::areaKey(message.areaX, message.areaZ), had);
+        std::vector<uint32_t> gone;
+        for (const Tomulo::Building::PlacedObject* object : had) {
+            gone.push_back(object->id);
+        }
+        for (uint32_t id : gone) {
+            if (id == hoveredId) {
+                setHovered(0);
+            }
+            placed.remove(*scene, id);
+        }
+        for (const Net::AreaObject& entry : message.objects) {
+            Tomulo::Building::PlacedObject object;
+            object.id = entry.id;
+            object.asset = entry.asset;
+            object.position = entry.position;
+            object.rotation = entry.rotation;
+            object.owner = entry.owner;
+            placed.remove(*scene, object.id);
+            Tomulo::Building::PlacedObject& added = placed.add(*scene, object);
+            if (Tomulo::GameObject* sceneObject = scene->findById(added.sceneId)) {
+                bindRenderResources(*sceneObject);
+            }
+            if (entry.open) {
+                placed.setDoorOpen(*scene, entry.id, true);
+            }
+        }
+        // The ground and the water, under our own edits the server has not answered yet.
+        undoPendingTerrain();
+        std::vector<Tomulo::Terrain::VoxelChange> marks;
+        std::vector<Tomulo::Terrain::WaterChange> wet;
+        terrain.replaceArea(message.areaX, message.areaZ, message.changes, message.water, marks, wet);
+        terrainView->markVoxels(marks);
+        terrainView->markWater(terrain, wet);
+        redoPendingTerrain();
+        terrainSecond.bytesReceived += event.bytes;
     }
 
     void Application::applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event) {

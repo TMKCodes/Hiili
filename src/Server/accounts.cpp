@@ -144,11 +144,17 @@ namespace Tomulo {
     Accounts::Accounts(const std::string& path) : path{path} {
     }
 
+    void Accounts::setPath(const std::string& newPath) {
+        std::lock_guard<std::mutex> lock(mutex);
+        path = newPath;
+    }
     size_t Accounts::count() const {
+        std::lock_guard<std::mutex> lock(mutex);
         return accounts.size();
     }
 
     bool Accounts::find(const std::string& name, std::string& canonical) const {
+        std::lock_guard<std::mutex> lock(mutex);
         auto found = accounts.find(key(name));
         if (found == accounts.end()) {
             return false;
@@ -158,14 +164,17 @@ namespace Tomulo {
     }
 
     bool Accounts::isAdmin(const std::string& name) const {
+        std::lock_guard<std::mutex> lock(mutex);
         auto found = accounts.find(key(name));
         return found != accounts.end() && found->second.admin;
     }
     bool Accounts::isBanned(const std::string& name) const {
+        std::lock_guard<std::mutex> lock(mutex);
         auto found = accounts.find(key(name));
         return found != accounts.end() && found->second.banned;
     }
     bool Accounts::setAdmin(const std::string& name, bool admin, std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex);
         auto found = accounts.find(key(name));
         if (found == accounts.end() || found->second.admin == admin) {
             return false;
@@ -175,6 +184,7 @@ namespace Tomulo {
         return true;
     }
     bool Accounts::setBanned(const std::string& name, bool banned, std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex);
         auto found = accounts.find(key(name));
         if (found == accounts.end() || found->second.banned == banned) {
             return false;
@@ -184,6 +194,7 @@ namespace Tomulo {
         return true;
     }
     std::vector<std::string> Accounts::admins() const {
+        std::lock_guard<std::mutex> lock(mutex);
         std::vector<std::string> names;
         for (const auto& entry : accounts) {
             if (entry.second.admin) {
@@ -193,6 +204,7 @@ namespace Tomulo {
         return names;
     }
     std::vector<std::string> Accounts::banned() const {
+        std::lock_guard<std::mutex> lock(mutex);
         std::vector<std::string> names;
         for (const auto& entry : accounts) {
             if (entry.second.banned) {
@@ -217,6 +229,7 @@ namespace Tomulo {
     // File format (text): '#' starts a comment line, then one account per line:
     //   account <name> <salt, 32 hex digits> <hash, 64 hex digits> <created, seconds since 1970> [admin] [banned]
     bool Accounts::load(std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex);
         accounts.clear();
         if (path.empty()) {
             return true;
@@ -269,6 +282,7 @@ namespace Tomulo {
         return true;
     }
     std::string Accounts::line(const std::string& name) const {
+        std::lock_guard<std::mutex> lock(mutex);
         auto found = accounts.find(key(name));
         if (found == accounts.end()) {
             return std::string();
@@ -278,6 +292,7 @@ namespace Tomulo {
                + (account.admin ? " admin" : "") + (account.banned ? " banned" : "");
     }
     bool Accounts::applyLine(const std::string& text, std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex);
         Account account;
         if (!parse(text, account, error)) {
             error = "an account from another server" + error;
@@ -293,6 +308,7 @@ namespace Tomulo {
         return save(error);
     }
     std::vector<std::string> Accounts::names() const {
+        std::lock_guard<std::mutex> lock(mutex);
         std::vector<std::string> list;
         for (const auto& entry : accounts) {
             list.push_back(entry.second.name);
@@ -342,8 +358,21 @@ namespace Tomulo {
         if (!validName(name)) {
             return Result::BadFormat;
         }
-        auto found = accounts.find(key(name));
-        if (found == accounts.end()) {
+        // What the hash is checked against, under the lock; the hashing (20000 rounds) without it.
+        bool known = false;
+        std::string salt;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            auto found = accounts.find(key(name));
+            if (found != accounts.end()) {
+                if (found->second.lockedUntil > steadySeconds()) {
+                    return Result::Locked;
+                }
+                known = true;
+                salt = found->second.salt;
+            }
+        }
+        if (!known) {
             if (!createIfMissing) {
                 return Result::UnknownAccount;
             }
@@ -353,27 +382,32 @@ namespace Tomulo {
             Account account;
             account.name = name;
             std::random_device random;
-            std::string salt;
+            std::string bytes;
             for (int i = 0; i < 16; i++) {
-                salt += static_cast<char>(random() & 0xFF);
+                bytes += static_cast<char>(random() & 0xFF);
             }
-            account.salt = toHex(salt);
+            account.salt = toHex(bytes);
             account.hash = stretch(account.salt, password);
             account.created = static_cast<int64_t>(std::time(nullptr));
-            accounts[key(name)] = account;
-            if (!save(error)) {
-                // Keep it for this run anyway; the caller prints the error.
-                canonical = name;
-                return Result::Registered;
+            std::lock_guard<std::mutex> lock(mutex);
+            if (accounts.count(key(name)) != 0) {
+                // Someone else's server registered the name meanwhile (a cluster): not this one's to take.
+                return Result::BadPassword;
             }
+            accounts[key(name)] = account;
+            // (Kept for this run even if saving fails; the caller prints the error.)
+            save(error);
             canonical = name;
             return Result::Registered;
         }
-        Account& account = found->second;
-        if (account.lockedUntil > steadySeconds()) {
-            return Result::Locked;
+        const std::string attempt = stretch(salt, password);
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end()) {
+            return Result::UnknownAccount;
         }
-        if (!sameText(stretch(account.salt, password), account.hash)) {
+        Account& account = found->second;
+        if (!sameText(attempt, account.hash)) {
             // Three wrong passwords in a row start a wait that doubles, up to a minute.
             account.failures++;
             if (account.failures >= 3) {

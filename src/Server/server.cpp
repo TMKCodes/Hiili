@@ -35,6 +35,7 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <random>
 #include <set>
 #include <sstream>
@@ -96,7 +97,7 @@ namespace {
         world.setTerrain(&terrain);
         terrain.setWaterFlow(true);
         if (this->config.requireAccounts) {
-            accounts = Accounts(this->config.accountsPath);
+            accounts.setPath(this->config.accountsPath);
             std::string accountsError;
             if (!accounts.load(accountsError)) {
                 throw std::runtime_error("Accounts file: " + accountsError);
@@ -130,6 +131,14 @@ namespace {
                 std::cout << "[server] " << terrainPath << " was made with seed " << terrain.getSeed() << ", keeping it (--seed " << config.terrainSeed << " ignored)" << std::endl;
             }
             std::cout << "[server] terrain " << terrainPath << ": seed " << terrain.getSeed() << ", " << loaded << " modified voxels loaded" << std::endl;
+            // What differs from the generated ground, found now for every edited chunk (and kept until it changes): the
+            // first player walking into each area would otherwise wait for it on the tick.
+            {
+                const auto started = std::chrono::steady_clock::now();
+                const size_t found = terrain.modified().size();
+                std::cout << "[server] terrain: " << found << " voxels differ from the generated ground (found in "
+                          << static_cast<int>(std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() * 1000.0) << " ms)" << std::endl;
+            }
             terrain.setWaterFlow(true);
             // All poured water, and the holes dug before (a lake may run into them): it goes on running from where it was,
             // at its own pace. (Not run ahead to rest before anyone joins: a fall out of a lake, which never runs dry, would
@@ -195,6 +204,12 @@ namespace {
         }
         networkRunning = true;
         networkThread = std::thread(&Server::networkLoop, this);
+        if (config.requireAccounts) {
+            const int logins = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 8, 1, 4);
+            for (int i = 0; i < logins; i++) {
+                loginThreads.emplace_back(&Server::loginLoop, this);
+            }
+        }
         std::cout << "[server] listening on " << (config.bindAddress.empty() ? "all interfaces" : config.bindAddress) << " port " << config.port
                   << ", " << config.tickRate << " Hz, snapshot every " << int(this->config.snapshotInterval)
                   << (this->config.snapshotInterval == 1 ? " tick (" : " ticks (") << config.tickRate / this->config.snapshotInterval << "/s)"
@@ -209,6 +224,7 @@ namespace {
         if (networkThread.joinable()) {
             networkThread.join();
         }
+        stopLogins();
         if (host != nullptr) {
             enet_host_destroy(host);
         }
@@ -312,15 +328,18 @@ namespace {
                     }
                 }
             }
+            finishLogins();
 
             auto now = Clock::now();
-            simulation.advance(std::chrono::duration<double>(now - last).count());
+            const double passed = std::chrono::duration<double>(now - last).count();
+            simulation.advance(passed);
             last = now;
             if (simulation.getTick() >= lastSnapshotTick + config.snapshotInterval) {
                 broadcastSnapshot();
                 sendClusterStates();
                 lastSnapshotTick = simulation.getTick();
             }
+            streamAreas(passed);
             updateCluster(steadySeconds());
             {
                 std::lock_guard<std::mutex> lock(enetMutex);
@@ -341,6 +360,9 @@ namespace {
                                                     + " linked)" : std::string())
                               << ", objects " << world.getObjects().size()
                               << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s)"
+                              << ", areas " << areasSent / statsSeconds << "/s (" << areaBytes / 1024.0 / statsSeconds << " kB/s, "
+                              << std::accumulate(players.begin(), players.end(), size_t(0), [](size_t sum, const auto& entry) { return sum + entry.second.areaQueue.size(); })
+                              << " waiting)"
                               << ", snapshots " << snapshotsSent / statsSeconds << "/s"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
                               << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s" << std::endl;
@@ -358,6 +380,8 @@ namespace {
                 terrainEdits = 0;
                 slumpEdits = 0;
                 terrainBytes = 0;
+                areasSent = 0;
+                areaBytes = 0;
             }
             double elapsed = std::chrono::duration<double>(now - start).count();
             if (elapsed - lastPositionTime >= PositionIntervalSeconds) {
@@ -394,6 +418,7 @@ namespace {
         if (networkThread.joinable()) {
             networkThread.join();
         }
+        stopLogins();
         shutdownClients();
         if (world.isDirty() || terrainDirty) {
             saveWorld();
@@ -405,6 +430,177 @@ namespace {
             }
         }
         std::cout << "[server] stopped after " << simulation.getTick() << " ticks" << std::endl;
+    }
+
+    void Server::loginLoop() {
+        std::unique_lock<std::mutex> lock(loginMutex);
+        while (true) {
+            loginWake.wait(lock, [this] { return loginStopping || !loginJobs.empty(); });
+            if (loginStopping) {
+                return;
+            }
+            LoginJob job = std::move(loginJobs.front());
+            loginJobs.pop_front();
+            lock.unlock();
+            job.result = accounts.login(job.name, job.password, job.registerAccount, job.canonical, job.error);
+            lock.lock();
+            loginsDone.push_back(std::move(job));
+        }
+    }
+    void Server::stopLogins() {
+        {
+            std::lock_guard<std::mutex> lock(loginMutex);
+            loginStopping = true;
+        }
+        loginWake.notify_all();
+        for (std::thread& thread : loginThreads) {
+            if (thread.joinable()) {
+                thread.join();
+            }
+        }
+        loginThreads.clear();
+    }
+    void Server::finishLogins() {
+        std::vector<LoginJob> done;
+        {
+            std::lock_guard<std::mutex> lock(loginMutex);
+            done.swap(loginsDone);
+        }
+        for (LoginJob& job : done) {
+            ENetPeer* peer = job.peer;
+            loggingIn.erase(peer);
+            // Still the same connection (it may have gone, and its slot been taken by another, while the hash was made)?
+            bool here;
+            {
+                std::lock_guard<std::mutex> lock(enetMutex);
+                here = peer->state == ENET_PEER_STATE_CONNECTED && peer->connectID == job.connectID;
+            }
+            if (!here || peerPlayer(peer) != 0) {
+                continue;
+            }
+            const Accounts::Result login = job.result;
+            if (login != Accounts::Result::Ok && login != Accounts::Result::Registered) {
+                std::cout << "[server] " << peerAddress(peer) << " could not log in as " << job.name << ": " << Accounts::resultText(login) << std::endl;
+                uint32_t reason = login == Accounts::Result::UnknownAccount ? Net::ReasonUnknownAccount
+                                  : login == Accounts::Result::BadPassword ? Net::ReasonBadPassword
+                                  : login == Accounts::Result::Locked ? Net::ReasonLocked
+                                                                      : Net::ReasonBadAccount;
+                disconnectLater(peer, reason);
+                continue;
+            }
+            if (login == Accounts::Result::Registered) {
+                std::cout << "[server] new account " << job.canonical << " from " << peerAddress(peer) << " (" << accounts.count() << " accounts)" << std::endl;
+                if (!job.error.empty()) {
+                    std::cout << "[server] saving the accounts failed: " << job.error << std::endl;
+                }
+                sendAccount(job.canonical);
+            }
+            // One login per account at a time.
+            bool playing = false;
+            for (const auto& entry : players) {
+                std::string a = entry.second.name, b = job.canonical;
+                std::transform(a.begin(), a.end(), a.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                std::transform(b.begin(), b.end(), b.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                playing = playing || (!entry.second.bot && a == b);
+            }
+            if (playing) {
+                std::cout << "[server] " << job.canonical << " is already playing" << std::endl;
+                disconnectLater(peer, Net::ReasonAlreadyOnline);
+                continue;
+            }
+            joinPlayer(peer, job.canonical);
+        }
+    }
+    void Server::joinPlayer(ENetPeer* peer, const std::string& playerName) {
+        if (config.requireAccounts && accounts.isBanned(playerName)) {
+            std::cout << "[server] " << playerName << " from " << peerAddress(peer) << " is banned" << std::endl;
+            disconnectLater(peer, Net::ReasonBanned);
+            return;
+        }
+        Player& player = addPlayer(playerName, peer, false);
+        setPeerPlayer(peer, player.id);
+        player.admin = config.requireAccounts && accounts.isAdmin(playerName);
+        if (player.admin) {
+            std::cout << "[server] " << playerName << " is an admin" << std::endl;
+        }
+        Net::WelcomeMessage welcome;
+        welcome.playerId = player.id;
+        welcome.tickRate = static_cast<float>(simulation.getTickRate());
+        welcome.snapshotInterval = config.snapshotInterval;
+        welcome.terrainSeed = terrain.getSeed();
+        welcome.hasLook = world.hasLook(playerName);
+        send(peer, Net::encode(welcome), Net::ReliableChannel, true);
+        // The world around the player (what players placed and dug there) comes in areas, nearest first, from the
+        // next tick on (streamAreas). Then the rest of what there is to know.
+        // The sculptures this player carries, and how many.
+        {
+            Net::StatuesMessage statues;
+            if (const std::map<int, Sculpt::Carried>* mine = world.statuesOf(playerName)) {
+                statues.count = static_cast<uint16_t>(mine->size());
+                for (const auto& held : *mine) {
+                    Net::StatueInfoMessage info;
+                    info.place = static_cast<uint8_t>(held.first);
+                    info.present = true;
+                    info.name = held.second.name;
+                    info.behaviors[0] = held.second.state.behaviors[0];
+                    info.behaviors[1] = held.second.state.behaviors[1];
+                    Sculpt::runs(held.second.block, info.runs);
+                    send(peer, Net::encode(info), Net::ReliableChannel, true);
+                }
+            }
+            send(peer, Net::encode(statues), Net::ReliableChannel, true);
+        }
+        sendTreesSync(peer);
+        sendHerbPlants(peer);
+        sendFarm(peer);
+        // The arrows stuck about (the flying ones land before long).
+        for (const FlyingArrow& arrow : arrows) {
+            if (arrow.stuck) {
+                send(peer, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Stuck)), Net::ReliableChannel, true);
+            }
+        }
+        // ... and everyone (the newcomer included); addPlayer already told the others.
+        for (const auto& entry : players) {
+            send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
+        }
+        for (const auto& entry : players) {
+            if (entry.second.kills > 0) {
+                Net::KillsMessage known;
+                known.id = entry.first;
+                known.kills = entry.second.kills;
+                send(peer, Net::encode(known), Net::ReliableChannel, true);
+            }
+        }
+        for (const auto& entry : players) {
+            if (entry.second.cookFire != 0) {
+                send(peer, Net::encode(cookMessage(entry.second, Net::CookMessage::Cooking)), Net::ReliableChannel, true);
+            }
+        }
+        sendInventory(player);
+        sendExperience(player);
+        if (player.health < 1.0f) {
+            sendVitals(player, 0);
+            player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+        }
+        sendWeather(peer);
+        // The land parcels: where they are, what this player owns, and what is on sale.
+        {
+            Net::ParcelsMessage known;
+            known.full = true;
+            known.parcels = parcelMap.all();
+            send(peer, Net::encode(known), Net::ReliableChannel, true);
+        }
+        if (ledger && ledger->setShirt(player.name, player.look.shirt)) {
+            parcelMap.set(ledger->active());
+            broadcastParcels(parcelMap.all(), true);
+        }
+        sendOwnedParcels(player);
+        sendParcelOffer(player);
+        if (ledger) {
+            for (const Net::ParcelStatusMessage& status : ledger->pending(player.name)) {
+                sendParcelStatus(player, status);
+            }
+        }
     }
 
     void Server::handleConnect(ENetPeer* peer) {
@@ -448,158 +644,27 @@ namespace {
                 }
                 std::string playerName = Net::sanitizeName(hello.name);
                 if (config.requireAccounts) {
-                    // Who is this? A known account with its password, or a new one when asked to register.
-                    std::string canonical, accountError;
-                    Accounts::Result login = accounts.login(playerName, hello.password, hello.registerAccount, canonical, accountError);
-                    if (login != Accounts::Result::Ok && login != Accounts::Result::Registered) {
-                        std::cout << "[server] " << peerAddress(peer) << " could not log in as " << playerName << ": " << Accounts::resultText(login) << std::endl;
-                        uint32_t reason = login == Accounts::Result::UnknownAccount ? Net::ReasonUnknownAccount
-                                          : login == Accounts::Result::BadPassword ? Net::ReasonBadPassword
-                                          : login == Accounts::Result::Locked ? Net::ReasonLocked
-                                                                              : Net::ReasonBadAccount;
-                        disconnectLater(peer, reason);
-                        break;
-                    }
-                    if (login == Accounts::Result::Registered) {
-                        std::cout << "[server] new account " << canonical << " from " << peerAddress(peer) << " (" << accounts.count() << " accounts)" << std::endl;
-                        if (!accountError.empty()) {
-                            std::cout << "[server] saving the accounts failed: " << accountError << std::endl;
+                    // Who is this? The password's hash is made on a login thread (it takes a while on purpose), and the join
+                    // goes on in finishLogins once it is checked.
+                    if (loggingIn.insert(peer).second) {
+                        LoginJob job;
+                        job.peer = peer;
+                        {
+                            std::lock_guard<std::mutex> lock(enetMutex);
+                            job.connectID = peer->connectID;
                         }
-                        sendAccount(canonical);
+                        job.name = playerName;
+                        job.password = hello.password;
+                        job.registerAccount = hello.registerAccount;
+                        {
+                            std::lock_guard<std::mutex> lock(loginMutex);
+                            loginJobs.push_back(std::move(job));
+                        }
+                        loginWake.notify_one();
                     }
-                    playerName = canonical;
-                    // One login per account at a time.
-                    bool playing = false;
-                    for (const auto& entry : players) {
-                        std::string a = entry.second.name, b = playerName;
-                        std::transform(a.begin(), a.end(), a.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                        std::transform(b.begin(), b.end(), b.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                        playing = playing || (!entry.second.bot && a == b);
-                    }
-                    if (playing) {
-                        std::cout << "[server] " << playerName << " is already playing" << std::endl;
-                        disconnectLater(peer, Net::ReasonAlreadyOnline);
-                        break;
-                    }
-                }
-                if (config.requireAccounts && accounts.isBanned(playerName)) {
-                    std::cout << "[server] " << playerName << " from " << peerAddress(peer) << " is banned" << std::endl;
-                    disconnectLater(peer, Net::ReasonBanned);
                     break;
                 }
-                Player& player = addPlayer(playerName, peer, false);
-                setPeerPlayer(peer, player.id);
-                player.admin = config.requireAccounts && accounts.isAdmin(playerName);
-                if (player.admin) {
-                    std::cout << "[server] " << playerName << " is an admin" << std::endl;
-                }
-                Net::WelcomeMessage welcome;
-                welcome.playerId = player.id;
-                welcome.tickRate = static_cast<float>(simulation.getTickRate());
-                welcome.snapshotInterval = config.snapshotInterval;
-                welcome.terrainSeed = terrain.getSeed();
-                welcome.hasLook = world.hasLook(playerName);
-                send(peer, Net::encode(welcome), Net::ReliableChannel, true);
-                // Then the world as it is now: everything players placed (the static part every
-                // client builds itself), how the terrain differs from what the seed generates ...
-                for (const auto& entry : world.getObjects()) {
-                    send(peer, Net::encode(objectAddMessage(entry.second)), Net::ReliableChannel, true);
-                }
-                for (const auto& entry : world.getObjects()) {
-                    if (entry.second.open) {
-                        Net::DoorMessage door;
-                        door.door = entry.first;
-                        door.open = true;
-                        send(peer, Net::encode(door), Net::ReliableChannel, true);
-                    }
-                }
-                // The blocks on the sculpting tables, whole, and their behaviours.
-                for (const auto& entry : world.getObjects()) {
-                    if (const Sculpt::Block* block = world.getSculpt(entry.second.uid)) {
-                        Net::SculptMessage sculpt;
-                        sculpt.table = entry.first;
-                        sculpt.whole = true;
-                        Sculpt::runs(*block, sculpt.runs);
-                        send(peer, Net::encode(sculpt), Net::ReliableChannel, true);
-                    }
-                    const Sculpt::State state = world.getSculptState(entry.second.uid);
-                    if (state.any()) {
-                        Net::SculptStateMessage message;
-                        message.table = entry.first;
-                        message.state = state;
-                        send(peer, Net::encode(message), Net::ReliableChannel, true);
-                    }
-                }
-                // The sculptures this player carries, and how many.
-                {
-                    Net::StatuesMessage statues;
-                    if (const std::map<int, Sculpt::Carried>* mine = world.statuesOf(playerName)) {
-                        statues.count = static_cast<uint16_t>(mine->size());
-                        for (const auto& held : *mine) {
-                            Net::StatueInfoMessage info;
-                            info.place = static_cast<uint8_t>(held.first);
-                            info.present = true;
-                            info.name = held.second.name;
-                            info.behaviors[0] = held.second.state.behaviors[0];
-                            info.behaviors[1] = held.second.state.behaviors[1];
-                            Sculpt::runs(held.second.block, info.runs);
-                            send(peer, Net::encode(info), Net::ReliableChannel, true);
-                        }
-                    }
-                    send(peer, Net::encode(statues), Net::ReliableChannel, true);
-                }
-                sendTerrainSync(peer);
-                sendTreesSync(peer);
-                sendHerbPlants(peer);
-                sendFarm(peer);
-                // The arrows stuck about (the flying ones land before long).
-                for (const FlyingArrow& arrow : arrows) {
-                    if (arrow.stuck) {
-                        send(peer, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Stuck)), Net::ReliableChannel, true);
-                    }
-                }
-                // ... and everyone (the newcomer included); addPlayer already told the others.
-                for (const auto& entry : players) {
-                    send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
-                }
-                for (const auto& entry : players) {
-                    if (entry.second.kills > 0) {
-                        Net::KillsMessage known;
-                        known.id = entry.first;
-                        known.kills = entry.second.kills;
-                        send(peer, Net::encode(known), Net::ReliableChannel, true);
-                    }
-                }
-                for (const auto& entry : players) {
-                    if (entry.second.cookFire != 0) {
-                        send(peer, Net::encode(cookMessage(entry.second, Net::CookMessage::Cooking)), Net::ReliableChannel, true);
-                    }
-                }
-                sendInventory(player);
-                sendExperience(player);
-                if (player.health < 1.0f) {
-                    sendVitals(player, 0);
-                    player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
-                }
-                sendWeather(peer);
-                // The land parcels: where they are, what this player owns, and what is on sale.
-                {
-                    Net::ParcelsMessage known;
-                    known.full = true;
-                    known.parcels = parcelMap.all();
-                    send(peer, Net::encode(known), Net::ReliableChannel, true);
-                }
-                if (ledger && ledger->setShirt(player.name, player.look.shirt)) {
-                    parcelMap.set(ledger->active());
-                    broadcastParcels(parcelMap.all(), true);
-                }
-                sendOwnedParcels(player);
-                sendParcelOffer(player);
-                if (ledger) {
-                    for (const Net::ParcelStatusMessage& status : ledger->pending(player.name)) {
-                        sendParcelStatus(player, status);
-                    }
-                }
+                joinPlayer(peer, playerName);
                 break;
             }
             case Net::MessageType::LookRequest: {
@@ -1091,6 +1156,8 @@ namespace {
             return;
         }
         uint32_t id = peerPlayer(peer);
+        // A login still being checked for it comes to nothing (finishLogins sees the connection gone).
+        loggingIn.erase(peer);
         std::cout << "[server] " << peerAddress(peer) << " disconnected" << std::endl;
         if (id != 0) {
             removePlayer(id);
@@ -1191,8 +1258,11 @@ namespace {
             leftHealth.erase(it->second.name);
         }
         players.erase(it);
-        // Written at once: the server may be closed right after the last player leaves.
-        saveWorld();
+        // The last player out is written at once (the server may be closed right after); with others still on, the next
+        // save takes it (every SaveIntervalSeconds), so a crowd leaving does not write the world once each.
+        if (std::none_of(players.begin(), players.end(), [](const auto& entry) { return entry.second.peer != nullptr; })) {
+            saveWorld();
+        }
         scene.removeObject(id);
         Net::DespawnMessage despawn;
         despawn.id = id;
@@ -1789,7 +1859,7 @@ namespace {
             voxelStart = voxelEnd;
             waterStart = waterEnd;
             std::vector<uint8_t> bytes = Net::encode(part);
-            broadcast(bytes, Net::ReliableChannel, true);
+            terrainBytes += bytes.size() * sendTerrainMessage(part, bytes, playerId);
             total += bytes.size();
             if (clustered()) {
                 if (worldClock()) {
@@ -1800,36 +1870,7 @@ namespace {
             }
         } while (voxelStart < message.changes.size() || waterStart < waterChanges.size());
         terrainEdits++;
-        for (const auto& entry : players) {
-            if (entry.second.peer != nullptr) {
-                terrainBytes += total;
-            }
-        }
         return total;
-    }
-    void Server::sendTerrainSync(ENetPeer* peer) {
-        std::vector<Terrain::VoxelChange> changes = terrain.modified();
-        size_t bytes = 0;
-        for (size_t start = 0; start < changes.size(); start += Net::MaxTerrainChanges) {
-            Net::TerrainEditMessage message;
-            message.kind = static_cast<uint8_t>(Terrain::EditKind::Sync);
-            message.changes.assign(changes.begin() + static_cast<std::ptrdiff_t>(start),
-                                   changes.begin() + static_cast<std::ptrdiff_t>(std::min(changes.size(), start + Net::MaxTerrainChanges)));
-            std::vector<uint8_t> encoded = Net::encode(message);
-            bytes += encoded.size();
-            send(peer, encoded, Net::ReliableChannel, true);
-        }
-        std::vector<Terrain::WaterChange> water = terrain.allWater();
-        for (size_t start = 0; start < water.size(); start += Net::MaxWaterChanges) {
-            Net::TerrainEditMessage message;
-            message.kind = static_cast<uint8_t>(Terrain::EditKind::Sync);
-            message.water.assign(water.begin() + static_cast<std::ptrdiff_t>(start),
-                                 water.begin() + static_cast<std::ptrdiff_t>(std::min(water.size(), start + Net::MaxWaterChanges)));
-            std::vector<uint8_t> encoded = Net::encode(message);
-            bytes += encoded.size();
-            send(peer, encoded, Net::ReliableChannel, true);
-        }
-        std::cout << "[server] terrain sync to " << peerAddress(peer) << ": " << changes.size() << " modified voxels, " << water.size() << " columns of water, " << bytes << " bytes" << std::endl;
     }
     // Rain comes and goes (a few minutes of each); the lakes fall by day (the sun is up for half of the 20 minute day) and
     // rise while it rains. Told to the players when it has changed a little.
@@ -3206,7 +3247,7 @@ namespace {
         }
         std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
                   << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
-        broadcast(Net::encode(objectAddMessage(placed)), Net::ReliableChannel, true);
+        sendAt(placed.position, Net::encode(objectAddMessage(placed)));
         if (statue) {
             // The sculpture leaves the bag and stands on the new base, with its name and behaviours.
             Sculpt::Carried carried;
@@ -3627,7 +3668,7 @@ namespace {
         Net::DoorMessage state;
         state.door = door->id;
         state.open = request.open;
-        broadcast(Net::encode(state), Net::ReliableChannel, true);
+        sendAt(door->position, Net::encode(state));
     }
 
     void Server::handleSculpt(Player& player, const Net::SculptRequestMessage& request) {
@@ -3708,7 +3749,7 @@ namespace {
         for (const Sculpt::Change& change : changes) {
             message.changes.push_back({change.cell, change.material});
         }
-        broadcast(Net::encode(message), Net::ReliableChannel, true);
+        sendAt(table->position, Net::encode(message));
     }
 
     const Building::PlacedObject* Server::sculptTableFor(Player& player, uint32_t tableId, bool statueToo, bool anyParcel) {
@@ -3748,7 +3789,7 @@ namespace {
         Net::SculptStateMessage message;
         message.table = table->id;
         message.state = state;
-        broadcast(Net::encode(message), Net::ReliableChannel, true);
+        sendAt(table->position, Net::encode(message));
     }
     void Server::handleSculptUse(Player& player, const Net::SculptUseMessage& request) {
         // "E for anyone" (Sculpt::PublicE) lets anyone use it in a parcel not theirs.
@@ -3864,10 +3905,11 @@ namespace {
             return;
         }
         world.fitStatue(scene, target, world.getSculpt(moved->uid));
-        Net::ObjectRemoveMessage gone;
-        gone.id = target;
-        broadcast(Net::encode(gone), Net::ReliableChannel, true);
-        broadcast(Net::encode(objectAddMessage(*moved)), Net::ReliableChannel, true);
+        sendObjectRemoved(target, from);
+        if (Terrain::areaAt(from.x, from.z) != Terrain::areaAt(moved->position.x, moved->position.z)) {
+            sendObjectRemoved(target, moved->position);
+        }
+        sendAt(moved->position, Net::encode(objectAddMessage(*moved)));
         broadcastSculpt(*moved);
         std::cout << "[server] sculpt: statue " << target << (pull ? " pulled" : " pushed") << " to (" << to.x << ", " << to.y << ", " << to.z << ")" << std::endl;
     }
@@ -3890,14 +3932,14 @@ namespace {
             whole.table = objectId;
             whole.whole = true;
             Sculpt::runs(block, whole.runs);
-            broadcast(Net::encode(whole), Net::ReliableChannel, true);
+            sendAt(position, Net::encode(whole));
         }
         // A statue swings open or shut like a door (the door state: saved, and its box swings for everyone).
         if (state.has(Sculpt::SwingOnE) && statue && world.setDoorOpen(scene, objectId, !wasOpen)) {
             Net::DoorMessage door;
             door.door = objectId;
             door.open = !wasOpen;
-            broadcast(Net::encode(door), Net::ReliableChannel, true);
+            sendAt(position, Net::encode(door));
         }
         world.setSculptState(uid, state);
         if (statue && (state.has(Sculpt::PushOnE) || state.has(Sculpt::PullOnE))) {
@@ -3912,7 +3954,7 @@ namespace {
         Net::SculptStateMessage message;
         message.table = objectId;
         message.state = state;
-        broadcast(Net::encode(message), Net::ReliableChannel, true);
+        sendAt(position, Net::encode(message));
         // Passing E on: the sculptures right next to it wake a moment later (each once in a chain).
         if (state.has(Sculpt::PassOn)) {
             for (const auto& entry : world.getObjects()) {
@@ -3934,11 +3976,11 @@ namespace {
         whole.table = object.id;
         whole.whole = true;
         Sculpt::runs(stored != nullptr ? *stored : Sculpt::Block(), whole.runs);
-        broadcast(Net::encode(whole), Net::ReliableChannel, true);
+        sendAt(object.position, Net::encode(whole));
         Net::SculptStateMessage state;
         state.table = object.id;
         state.state = world.getSculptState(object.uid);
-        broadcast(Net::encode(state), Net::ReliableChannel, true);
+        sendAt(object.position, Net::encode(state));
     }
     void Server::sendStatues(const Player& player) {
         if (player.peer == nullptr) {
@@ -4924,9 +4966,7 @@ namespace {
         player.boatOwner = boat.owner;
         woodHits.erase(id);
         world.remove(scene, id);
-        Net::ObjectRemoveMessage message;
-        message.id = id;
-        broadcast(Net::encode(message), Net::ReliableChannel, true);
+        sendObjectRemoved(id, at);
         body.transform.position = glm::vec3(at.x, surface + Tomulo::World::BoatBodyOffset, at.z) - Tomulo::World::boatAhead(yaw) * Tomulo::World::BoatSeatBack;
         body.transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
         body.snap();
@@ -4955,7 +4995,7 @@ namespace {
         Building::PlacedObject added;
         if (asset != nullptr && Building::boatSpot(terrain, *asset, here.x, here.z, center)
             && world.place(scene, assetId, center, glm::vec3(0.0f, body.transform.rotation.y, 0.0f), owner, &added) == Building::Result::Ok) {
-            broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+            sendAt(added.position, Net::encode(objectAddMessage(added)));
         } else {
             player.inventory.built[static_cast<size_t>(Terrain::pieceSlot(Terrain::woodPieceItem(Terrain::PieceBoat, wood)))] += 1;
             world.setInventory(player.name, player.inventory);
@@ -5390,6 +5430,7 @@ namespace {
         const uint32_t lootRefund = Building::lootCostOf(object->asset);
         const Terrain::ItemKind pieceItem = Building::pieceItemOf(object->asset);
         const bool table = object->asset == Crafting::TableAsset;
+        const glm::vec3 where = object->position;
         if (lootKind >= 0 && lootRefund > 0 && player.inventory.roomFor(Terrain::lootItem(lootKind)) < lootRefund) {
             reject(player, request.requestId, Building::Result::NoRoom);
             return;
@@ -5456,9 +5497,7 @@ namespace {
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
         }
-        Net::ObjectRemoveMessage message;
-        message.id = request.objectId;
-        broadcast(Net::encode(message), Net::ReliableChannel, true);
+        sendObjectRemoved(request.objectId, where);
         // A torch standing on the block that just came down has nothing under it.
         reclaimLooseTorches();
     }
@@ -5472,6 +5511,7 @@ namespace {
             }
             const std::string owner = object->owner;
             const std::string asset = object->asset;
+            const glm::vec3 where = object->position;
             const int lootKind = Building::lootKindOf(asset);
             const uint32_t lootRefund = Building::lootCostOf(asset);
             const uint32_t wood = Building::woodCostOf(asset);
@@ -5508,9 +5548,7 @@ namespace {
                     world.setInventory(owner, inventory);
                 }
             }
-            Net::ObjectRemoveMessage message;
-            message.id = id;
-            broadcast(Net::encode(message), Net::ReliableChannel, true);
+            sendObjectRemoved(id, where);
         }
     }
     void Server::updateLootChests(float deltaTime) {
@@ -5605,7 +5643,7 @@ namespace {
                     }
                     world.setChest(added.uid, contents);
                     terrainDirty = true;
-                    broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+                    sendAt(added.position, Net::encode(objectAddMessage(added)));
                     std::cout << "[server] loot chest " << added.id << " at " << x << ", " << ground << ", " << z << std::endl;
                 }
             }
@@ -5734,10 +5772,9 @@ namespace {
                                     }
                                 }
                             }
+                            const glm::vec3 where = object->position;
                             world.remove(scene, id);
-                            Net::ObjectRemoveMessage gone;
-                            gone.id = id;
-                            broadcast(Net::encode(gone), Net::ReliableChannel, true);
+                            sendObjectRemoved(id, where);
                             removed++;
                         }
                     }
@@ -5888,10 +5925,13 @@ namespace {
                             }
                         }
                         for (uint32_t id : drop) {
+                            const Building::PlacedObject* one = world.find(id);
+                            if (one == nullptr) {
+                                continue;
+                            }
+                            const glm::vec3 where = one->position;
                             world.remove(scene, id);
-                            Net::ObjectRemoveMessage gone;
-                            gone.id = id;
-                            broadcast(Net::encode(gone), Net::ReliableChannel, true);
+                            sendObjectRemoved(id, where);
                             removed++;
                         }
                     }
@@ -6098,7 +6138,7 @@ namespace {
                         if (plinthUid == 0 && piece.asset.rfind("plinth_", 0) == 0) {
                             plinthUid = added.uid;
                         }
-                        broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+                        sendAt(added.position, Net::encode(objectAddMessage(added)));
                     }
                     auto giveChest = [&](uint64_t uid, const HeldChest& held) {
                         world.setChest(uid, held.items);
@@ -6119,7 +6159,7 @@ namespace {
                             continue;
                         }
                         placed++;
-                        broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+                        sendAt(added.position, Net::encode(objectAddMessage(added)));
                         giveChest(added.uid, heldChests[static_cast<size_t>(pending)]);
                         pending++;
                     }
@@ -6132,7 +6172,7 @@ namespace {
                             if (placePiece("plinth_pine", 0.0f, 4.75f, 0.0f, 0.45f, 0, added) == Tomulo::Building::Result::Ok) {
                                 plinthUid = added.uid;
                                 placed++;
-                                broadcast(Net::encode(objectAddMessage(added)), Net::ReliableChannel, true);
+                                sendAt(added.position, Net::encode(objectAddMessage(added)));
                             }
                         }
                         if (plinthUid != 0) {

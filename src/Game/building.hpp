@@ -292,6 +292,11 @@ namespace Tomulo {
                 // Counts every change to the objects' boxes (added, removed, a door opened or shut, a statue fitted to its
                 // sculpture): World::collectColliders gives the same boxes as long as it stays the same.
                 uint64_t getRevision() const { return revision; }
+                // The objects whose position lies in an area (Terrain::AreaChunks; by id), and a count that changes whenever
+                // one of them comes, goes or a door of them opens or shuts: what a server sends for the area stays good
+                // while it stays the same.
+                void objectsIn(uint32_t area, std::vector<const PlacedObject*>& found) const;
+                uint64_t areaRevision(uint32_t area) const;
                 // 0: no limit.
                 size_t getMaxObjects() const;
 
@@ -479,6 +484,11 @@ namespace Tomulo {
                 static constexpr float GridCell = 16.0f;
                 std::unordered_map<int64_t, std::vector<uint32_t>> grid;
                 uint64_t revision = 0;
+                // The objects by area (Terrain::areaAt of their position), and each area's count (see areaRevision), with
+                // one for all of them (clear).
+                std::unordered_map<uint32_t, std::vector<uint32_t>> areaObjects;
+                std::unordered_map<uint32_t, uint32_t> areaRevisions;
+                uint32_t areaEpoch = 0;
                 void gridAdd(const PlacedObject& object);
                 void gridRemove(const PlacedObject& object);
                 using Entry = std::pair<const uint32_t, PlacedObject>;

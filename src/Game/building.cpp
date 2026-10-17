@@ -439,8 +439,21 @@ namespace Tomulo {
         }
         void PlacedObjects::gridAdd(const PlacedObject& object) {
             grid[gridKey(gridCoord(object.position.x, GridCell), gridCoord(object.position.z, GridCell))].push_back(object.id);
+            const uint32_t area = Tomulo::Terrain::areaAt(object.position.x, object.position.z);
+            areaObjects[area].push_back(object.id);
+            areaRevisions[area]++;
         }
         void PlacedObjects::gridRemove(const PlacedObject& object) {
+            const uint32_t area = Tomulo::Terrain::areaAt(object.position.x, object.position.z);
+            auto inArea = areaObjects.find(area);
+            if (inArea != areaObjects.end()) {
+                auto& ids = inArea->second;
+                ids.erase(std::remove(ids.begin(), ids.end(), object.id), ids.end());
+                if (ids.empty()) {
+                    areaObjects.erase(inArea);
+                }
+                areaRevisions[area]++;
+            }
             auto cell = grid.find(gridKey(gridCoord(object.position.x, GridCell), gridCoord(object.position.z, GridCell)));
             if (cell == grid.end()) {
                 return;
@@ -450,6 +463,24 @@ namespace Tomulo {
             if (ids.empty()) {
                 grid.erase(cell);
             }
+        }
+        void PlacedObjects::objectsIn(uint32_t area, std::vector<const PlacedObject*>& found) const {
+            found.clear();
+            auto inArea = areaObjects.find(area);
+            if (inArea == areaObjects.end()) {
+                return;
+            }
+            for (uint32_t id : inArea->second) {
+                auto it = objects.find(id);
+                if (it != objects.end()) {
+                    found.push_back(&it->second);
+                }
+            }
+            std::sort(found.begin(), found.end(), [](const PlacedObject* a, const PlacedObject* b) { return a->id < b->id; });
+        }
+        uint64_t PlacedObjects::areaRevision(uint32_t area) const {
+            auto found = areaRevisions.find(area);
+            return (static_cast<uint64_t>(areaEpoch) << 32) | (found != areaRevisions.end() ? found->second : 0u);
         }
         void PlacedObjects::nearbyObjects(const glm::vec3& point, float radius, std::vector<const Entry*>& found) const {
             found.clear();
@@ -1046,6 +1077,7 @@ namespace Tomulo {
                 it->second.open = open;
                 dirty = true;
                 touchObject(it->second.uid);
+                areaRevisions[Tomulo::Terrain::areaAt(it->second.position.x, it->second.position.z)]++;
             }
             if (Tomulo::GameObject* sceneObject = scene.findById(it->second.sceneId)) {
                 if (sceneObject->open != open) {
@@ -1105,6 +1137,9 @@ namespace Tomulo {
             uidIndex.clear();
             sceneIds.clear();
             grid.clear();
+            areaObjects.clear();
+            areaRevisions.clear();
+            areaEpoch++;
             revision++;
             dirty = true;
         }

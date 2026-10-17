@@ -966,6 +966,8 @@ namespace Tomulo {
             bool toolRaycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit, bool digging);
             // Server terrain edit: undo our predictions, apply it, redo the ones still pending.
             void applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event);
+            // An area of the world as the server has it (Net::AreaSyncMessage): its ground, water and objects in place of ours.
+            void applyAreaSync(const Tomulo::NetClient::WorldEvent& event);
             void undoPendingTerrain();
             // Player physics (prediction) runs on the terrain as the server has it: our digs the
             // server hasn't confirmed yet are only shown, since the server applies them later and

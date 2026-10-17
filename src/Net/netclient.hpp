@@ -60,10 +60,12 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
+                // An area of the world, whole (its ground, water and objects as the server has them).
+                Net::AreaSyncMessage area;
                 Net::TreeFelledMessage trees;
                 Net::VitalsMessage vitals;
                 Net::WeatherMessage weather;
@@ -109,7 +111,7 @@ namespace Tomulo {
                 Net::ParcelOwnedMessage parcelOwned;
                 Net::ParcelsMessage parcels;
                 Tomulo::Terrain::Inventory inventory;
-                // Size of the TerrainEdit packet.
+                // Size of the TerrainEdit or AreaSync packet.
                 size_t bytes = 0;
                 uint32_t objectId = 0;
                 uint32_t requestId = 0;

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <stdexcept>
 
 namespace Tomulo {
@@ -57,6 +58,16 @@ namespace Tomulo {
                 value >>= 7;
             }
             bytes.push_back(static_cast<uint8_t>(value));
+        }
+        void Writer::var64(uint64_t value) {
+            while (value >= 0x80) {
+                bytes.push_back(static_cast<uint8_t>(value | 0x80));
+                value >>= 7;
+            }
+            bytes.push_back(static_cast<uint8_t>(value));
+        }
+        void Writer::zigzag(int32_t value) {
+            var((static_cast<uint32_t>(value) << 1) ^ static_cast<uint32_t>(value >> 31));
         }
         void Writer::f32(float value) {
             uint32_t bits;
@@ -133,6 +144,25 @@ namespace Tomulo {
             }
             failed = true;
             return 0;
+        }
+        uint64_t Reader::var64() {
+            uint64_t value = 0;
+            for (int shift = 0; shift < 64; shift += 7) {
+                const uint8_t byte = u8();
+                value |= static_cast<uint64_t>(byte & 0x7F) << shift;
+                if ((byte & 0x80) == 0) {
+                    return value;
+                }
+            }
+            failed = true;
+            return 0;
+        }
+        int32_t Reader::zigzag() {
+            const uint32_t value = var();
+            return static_cast<int32_t>(value >> 1) ^ -static_cast<int32_t>(value & 1);
+        }
+        size_t Reader::left() const {
+            return failed ? 0 : size - position;
         }
         float Reader::f32() {
             uint32_t bits = u32();
@@ -578,6 +608,93 @@ namespace Tomulo {
             return finish(r) && message.action <= TerrainRequestMessage::Dump && message.material < Tomulo::Terrain::MaterialCount
                 && message.dumpTenths >= Tomulo::Terrain::MinDumpTenths && message.dumpTenths <= Tomulo::Terrain::MaxDumpTenths;
         }
+        namespace {
+            // The voxels of a TerrainEdit or an AreaSync in order of index, each once (the last of one given twice), and
+            // the water by column: each is sent as its difference from the one before.
+            void writeVoxels(Writer& w, const std::vector<Tomulo::Terrain::VoxelChange>& given) {
+                std::vector<Tomulo::Terrain::VoxelChange> changes = given;
+                std::stable_sort(changes.begin(), changes.end(), [](const Tomulo::Terrain::VoxelChange& a, const Tomulo::Terrain::VoxelChange& b) { return a.index < b.index; });
+                size_t kept = 0;
+                for (size_t i = 0; i < changes.size(); i++) {
+                    if (i + 1 < changes.size() && changes[i + 1].index == changes[i].index) {
+                        continue;
+                    }
+                    changes[kept++] = changes[i];
+                }
+                changes.resize(kept);
+                w.var(static_cast<uint32_t>(changes.size()));
+                uint64_t last = 0;
+                uint8_t fill = 0, material = 0;
+                for (size_t i = 0; i < changes.size(); i++) {
+                    const Tomulo::Terrain::VoxelChange& change = changes[i];
+                    const bool same = i > 0 && change.fill == fill && change.material == material;
+                    w.var64(((change.index - last) << 1) | (same ? 1u : 0u));
+                    if (!same) {
+                        w.u8(change.fill);
+                        w.u8(change.material);
+                    }
+                    last = change.index;
+                    fill = change.fill;
+                    material = change.material;
+                }
+            }
+            bool readVoxels(Reader& r, uint64_t limit, std::vector<Tomulo::Terrain::VoxelChange>& changes) {
+                const uint32_t count = r.var();
+                if (!r.ok() || count > r.left()) return false;
+                changes.resize(count);
+                uint64_t last = 0;
+                uint8_t fill = 0, material = 0;
+                for (uint32_t i = 0; i < count; i++) {
+                    const uint64_t step = r.var64();
+                    last += step >> 1;
+                    if ((step & 1) == 0) {
+                        fill = r.u8();
+                        material = r.u8();
+                    } else if (i == 0) {
+                        return false;
+                    }
+                    changes[i] = {last, fill, material};
+                    if (!r.ok() || last >= limit || material >= Tomulo::Terrain::MaterialCount || (i > 0 && step >> 1 == 0)) return false;
+                }
+                return true;
+            }
+            void writeWater(Writer& w, const std::vector<Tomulo::Terrain::WaterChange>& given) {
+                std::vector<Tomulo::Terrain::WaterChange> water = given;
+                std::stable_sort(water.begin(), water.end(), [](const Tomulo::Terrain::WaterChange& a, const Tomulo::Terrain::WaterChange& b) { return a.column < b.column; });
+                size_t kept = 0;
+                for (size_t i = 0; i < water.size(); i++) {
+                    if (i + 1 < water.size() && water[i + 1].column == water[i].column) {
+                        continue;
+                    }
+                    water[kept++] = water[i];
+                }
+                water.resize(kept);
+                w.var(static_cast<uint32_t>(water.size()));
+                uint32_t column = 0;
+                uint32_t surface = 0;
+                for (const Tomulo::Terrain::WaterChange& change : water) {
+                    w.var(change.column - column);
+                    w.zigzag(static_cast<int32_t>(change.surface - surface));
+                    column = change.column;
+                    surface = change.surface;
+                }
+            }
+            bool readWater(Reader& r, uint64_t limit, std::vector<Tomulo::Terrain::WaterChange>& water) {
+                const uint32_t count = r.var();
+                if (!r.ok() || count > r.left()) return false;
+                water.resize(count);
+                uint32_t column = 0;
+                uint32_t surface = 0;
+                for (uint32_t i = 0; i < count; i++) {
+                    const uint32_t step = r.var();
+                    column += step;
+                    surface += static_cast<uint32_t>(r.zigzag());
+                    water[i] = {column, surface};
+                    if (!r.ok() || column >= limit || (i > 0 && step == 0)) return false;
+                }
+                return true;
+            }
+        }
         std::vector<uint8_t> encode(const TerrainEditMessage& message) {
             Writer w = begin(MessageType::TerrainEdit);
             w.u32(message.requestId);
@@ -585,19 +702,8 @@ namespace Tomulo {
             w.u8(message.kind);
             w.u8(message.material);
             w.vec3(message.center);
-            uint16_t count = static_cast<uint16_t>(std::min<size_t>(message.changes.size(), MaxTerrainChanges));
-            w.u16(count);
-            for (uint16_t i = 0; i < count; i++) {
-                w.u64(message.changes[i].index);
-                w.u8(message.changes[i].fill);
-                w.u8(message.changes[i].material);
-            }
-            uint16_t waterCount = static_cast<uint16_t>(std::min<size_t>(message.water.size(), MaxWaterChanges));
-            w.u16(waterCount);
-            for (uint16_t i = 0; i < waterCount; i++) {
-                w.u32(message.water[i].column);
-                w.u32(message.water[i].surface);
-            }
+            writeVoxels(w, message.changes);
+            writeWater(w, message.water);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, TerrainEditMessage& message) {
@@ -608,24 +714,134 @@ namespace Tomulo {
             message.kind = r.u8();
             message.material = r.u8();
             message.center = r.vec3();
-            uint16_t count = r.u16();
-            if (!r.ok() || count > MaxTerrainChanges) return false;
-            message.changes.resize(count);
-            for (auto& change : message.changes) {
-                change.index = r.u64();
-                change.fill = r.u8();
-                change.material = r.u8();
-                if (change.index >= Tomulo::Terrain::VoxelCount || change.material >= Tomulo::Terrain::MaterialCount) return false;
-            }
-            uint16_t waterCount = r.u16();
-            if (!r.ok() || waterCount > MaxWaterChanges) return false;
-            message.water.resize(waterCount);
-            for (auto& change : message.water) {
-                change.column = r.u32();
-                change.surface = r.u32();
-                if (change.column >= static_cast<uint32_t>(Tomulo::Terrain::SizeX) * static_cast<uint32_t>(Tomulo::Terrain::SizeZ)) return false;
-            }
+            if (!readVoxels(r, Tomulo::Terrain::VoxelCount, message.changes)) return false;
+            if (!readWater(r, static_cast<uint64_t>(Tomulo::Terrain::SizeX) * static_cast<uint64_t>(Tomulo::Terrain::SizeZ), message.water)) return false;
             return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow);
+        }
+        namespace {
+            // An area's voxels by their index in it (x + AreaVoxels (z + AreaVoxels y), x and z from its corner), and back.
+            uint64_t inArea(Tomulo::Terrain::VoxelIndex index, int areaX, int areaZ) {
+                int x, y, z;
+                Tomulo::Terrain::Field::coords(index, x, y, z);
+                const uint64_t side = Tomulo::Terrain::AreaVoxels;
+                return static_cast<uint64_t>(x - areaX * Tomulo::Terrain::AreaVoxels)
+                       + side * (static_cast<uint64_t>(z - areaZ * Tomulo::Terrain::AreaVoxels) + side * static_cast<uint64_t>(y));
+            }
+            Tomulo::Terrain::VoxelIndex fromArea(uint64_t local, int areaX, int areaZ) {
+                const uint64_t side = Tomulo::Terrain::AreaVoxels;
+                const int x = static_cast<int>(local % side) + areaX * Tomulo::Terrain::AreaVoxels;
+                const int z = static_cast<int>((local / side) % side) + areaZ * Tomulo::Terrain::AreaVoxels;
+                const int y = static_cast<int>(local / (side * side));
+                return Tomulo::Terrain::Field::index(x, y, z);
+            }
+            // The rotation code of an AreaObject: a yaw of (k - 4) x 90 degrees alone is k (1 to 7), anything else 0.
+            uint8_t rotationCode(const glm::vec3& rotation) {
+                if (rotation.x != 0.0f || rotation.z != 0.0f) {
+                    return 0;
+                }
+                for (int k = 1; k <= 7; k++) {
+                    if (rotation.y == static_cast<float>((k - 4) * 90)) {
+                        return static_cast<uint8_t>(k);
+                    }
+                }
+                return 0;
+            }
+        }
+        std::vector<uint8_t> encode(const AreaSyncMessage& message) {
+            Writer w = begin(MessageType::AreaSync);
+            w.u16(message.areaX);
+            w.u16(message.areaZ);
+            // The assets and the owners once each, the objects by id.
+            std::vector<const AreaObject*> objects;
+            for (const AreaObject& object : message.objects) {
+                objects.push_back(&object);
+            }
+            std::sort(objects.begin(), objects.end(), [](const AreaObject* a, const AreaObject* b) { return a->id < b->id; });
+            std::map<std::string, uint32_t> assets, owners;
+            std::vector<const std::string*> assetList, ownerList;
+            for (const AreaObject* object : objects) {
+                if (assets.emplace(object->asset, static_cast<uint32_t>(assetList.size())).second) assetList.push_back(&object->asset);
+                if (owners.emplace(object->owner, static_cast<uint32_t>(ownerList.size())).second) ownerList.push_back(&object->owner);
+            }
+            w.var(static_cast<uint32_t>(assetList.size()));
+            for (const std::string* asset : assetList) w.str(*asset);
+            w.var(static_cast<uint32_t>(ownerList.size()));
+            for (const std::string* owner : ownerList) w.str(*owner);
+            w.var(static_cast<uint32_t>(objects.size()));
+            uint32_t lastId = 0;
+            for (const AreaObject* object : objects) {
+                w.var(object->id - lastId);
+                lastId = object->id;
+                w.var(assets[object->asset]);
+                w.var(owners[object->owner]);
+                const uint8_t rotation = rotationCode(object->rotation);
+                w.u8(static_cast<uint8_t>((object->open ? 1 : 0) | (rotation << 1)));
+                w.vec3(object->position);
+                if (rotation == 0) {
+                    w.vec3(object->rotation);
+                }
+            }
+            std::vector<Tomulo::Terrain::VoxelChange> changes = message.changes;
+            for (Tomulo::Terrain::VoxelChange& change : changes) {
+                change.index = inArea(change.index, message.areaX, message.areaZ);
+            }
+            writeVoxels(w, changes);
+            std::vector<Tomulo::Terrain::WaterChange> water = message.water;
+            for (Tomulo::Terrain::WaterChange& change : water) {
+                const uint32_t x = change.column % static_cast<uint32_t>(Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
+                const uint32_t z = change.column / static_cast<uint32_t>(Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
+                change.column = x + static_cast<uint32_t>(Tomulo::Terrain::AreaVoxels) * z;
+            }
+            writeWater(w, water);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, AreaSyncMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::AreaSync)) return false;
+            message.areaX = r.u16();
+            message.areaZ = r.u16();
+            if (!r.ok() || message.areaX >= Tomulo::Terrain::AreasX || message.areaZ >= Tomulo::Terrain::AreasZ) return false;
+            std::vector<std::string> assets, owners;
+            uint32_t count = r.var();
+            if (count > r.left()) return false;
+            for (uint32_t i = 0; i < count; i++) assets.push_back(r.str());
+            count = r.var();
+            if (count > r.left()) return false;
+            for (uint32_t i = 0; i < count; i++) owners.push_back(r.str());
+            count = r.var();
+            if (count > r.left()) return false;
+            message.objects.resize(count);
+            uint32_t lastId = 0;
+            for (AreaObject& object : message.objects) {
+                object.id = lastId + r.var();
+                lastId = object.id;
+                const uint32_t asset = r.var();
+                const uint32_t owner = r.var();
+                const uint8_t flags = r.u8();
+                object.position = r.vec3();
+                const uint8_t rotation = static_cast<uint8_t>(flags >> 1);
+                object.rotation = rotation == 0 ? r.vec3() : glm::vec3(0.0f, static_cast<float>((rotation - 4) * 90), 0.0f);
+                object.open = (flags & 1) != 0;
+                if (!r.ok() || object.id == 0 || asset >= assets.size() || owner >= owners.size() || rotation > 7
+                    || !std::isfinite(object.position.x) || !std::isfinite(object.position.y) || !std::isfinite(object.position.z)
+                    || !std::isfinite(object.rotation.x) || !std::isfinite(object.rotation.y) || !std::isfinite(object.rotation.z)) {
+                    return false;
+                }
+                object.asset = assets[asset];
+                object.owner = owners[owner];
+            }
+            const uint64_t side = Tomulo::Terrain::AreaVoxels;
+            if (!readVoxels(r, side * side * static_cast<uint64_t>(Tomulo::Terrain::SizeY), message.changes)) return false;
+            for (Tomulo::Terrain::VoxelChange& change : message.changes) {
+                change.index = fromArea(change.index, message.areaX, message.areaZ);
+            }
+            if (!readWater(r, side * side, message.water)) return false;
+            for (Tomulo::Terrain::WaterChange& change : message.water) {
+                const uint32_t x = change.column % static_cast<uint32_t>(side) + static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
+                const uint32_t z = change.column / static_cast<uint32_t>(side) + static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
+                change.column = z * static_cast<uint32_t>(Tomulo::Terrain::SizeX) + x;
+            }
+            return finish(r);
         }
         std::vector<uint8_t> encode(const ChopRequestMessage& message) {
             Writer w = begin(MessageType::ChopRequest);

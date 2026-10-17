@@ -342,6 +342,15 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::AreaSync: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.area)) {
+                    event.type = WorldEvent::Type::AreaSync;
+                    event.bytes = size;
+                    worldEvents.push_back(std::move(event));
+                }
+                break;
+            }
             case Net::MessageType::TreeFelled: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.trees)) {

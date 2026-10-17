@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -46,6 +48,32 @@ namespace Tomulo {
         constexpr float OriginX = -8192.0f;
         constexpr float OriginY = -320.5f;
         constexpr float OriginZ = -8192.0f;
+        // Areas: 4 x 4 chunks of columns (64 m square, all the way up). A server sends each player the areas around it
+        // (Server::streamAreas), each whole: its voxels that differ from the generated ground, its poured water and the
+        // objects placed in it; then what changes in the areas the player has.
+        constexpr int AreaChunks = 4;
+        constexpr int AreaVoxels = AreaChunks * ChunkVoxels;
+        constexpr int AreasX = ChunksX / AreaChunks;
+        constexpr int AreasZ = ChunksZ / AreaChunks;
+        constexpr float AreaSize = AreaVoxels * VoxelSize;
+        // An area's key: z * AreasX + x.
+        inline uint32_t areaKey(int areaX, int areaZ) {
+            return static_cast<uint32_t>(areaZ) * static_cast<uint32_t>(AreasX) + static_cast<uint32_t>(areaX);
+        }
+        // The area a world position lies in (one outside the grid: the nearest at its edge).
+        inline int areaAlongX(float x) {
+            return std::clamp(static_cast<int>(std::floor((x - OriginX) / AreaSize)), 0, AreasX - 1);
+        }
+        inline int areaAlongZ(float z) {
+            return std::clamp(static_cast<int>(std::floor((z - OriginZ) / AreaSize)), 0, AreasZ - 1);
+        }
+        inline uint32_t areaAt(float x, float z) {
+            return areaKey(areaAlongX(x), areaAlongZ(z));
+        }
+        // The area of a voxel column (x, z in voxels).
+        inline uint32_t areaOfColumn(int x, int z) {
+            return areaKey(x / AreaVoxels, z / AreaVoxels);
+        }
         constexpr int FullFill = 255;
         // One full voxel is 0.125 m3 = 125 liters = 255 units.
         constexpr float LitersPerVoxel = 125.0f;
@@ -1060,6 +1088,19 @@ namespace Tomulo {
 
                 // Every voxel that differs from the generated terrain.
                 std::vector<VoxelChange> modified() const;
+                // ---- Areas (AreaChunks): what a server streams to each player. ----
+                // Changes whenever a voxel or the water of the area does (or the whole field): a message made for the area
+                // stays good while this stays the same.
+                uint64_t areaStamp(int areaX, int areaZ) const;
+                // The area's voxels that differ from the generated ground (by index), and its poured water (by column).
+                std::vector<VoxelChange> modifiedIn(int areaX, int areaZ) const;
+                std::vector<WaterChange> waterIn(int areaX, int areaZ) const;
+                // A client taking an area as the server has it: every voxel of it as generated but the changes, its water as
+                // in water (dry elsewhere). The edits it had are written over in place, in one go, the caches forgotten once.
+                // marks gets voxels around each chunk that may look different now (for TerrainView::markVoxels), wet the
+                // columns whose water may have changed (markWater).
+                void replaceArea(int areaX, int areaZ, const std::vector<VoxelChange>& changes, const std::vector<WaterChange>& water,
+                                 std::vector<VoxelChange>& marks, std::vector<WaterChange>& wet);
                 // Puts the ground within radius meters of a point back to what the generator makes there (caves and all), over
                 // every edit in it, and takes away the poured water there (edit.water). Returns how many voxels changed.
                 size_t regenerate(const glm::vec3& at, float radius, Edit& edit);
@@ -1085,6 +1126,13 @@ namespace Tomulo {
                 mutable std::mutex modifiedMutex;
                 void forgetModified(int chunk);
                 void forgetAllModified();
+                // What modified() finds in one edited chunk (modifiedMutex held), kept in modifiedChunks.
+                const std::vector<VoxelChange>& chunkModified(int chunk, const Chunk& data) const;
+                // areaStamp: a count per area (made at the first change), and one for the whole field.
+                std::vector<uint32_t> areaStamps;
+                uint64_t areaEpoch = 0;
+                // The voxel or water column at x, z changed.
+                void touchArea(int x, int z);
                 // The highest of those in each column of chunks (tile key tileZ * ChunksX + tileX): topVoxel looks for the
                 // top no higher than that and the generated ground (in one lookup, not one per chunk up the column).
                 std::unordered_map<int, int> topEditedChunk;

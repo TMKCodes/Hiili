@@ -542,15 +542,23 @@ Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it l
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),
 `--snapshot-interval N` (ticks between snapshots, default automatic: tick rate / 30 rounded, at
 least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--max-clients N` (connections at once, default
-and at most 4095), `--threads N` (threads that move the players besides the tick's own, default all the machine's other
+and at most 4095), `--area-rate KB` (kB/s for sending players the world around them, all players together, default
+6000: see below), `--threads N` (threads that move the players besides the tick's own, default all the machine's other
 threads; 0 moves them all on the tick thread), `--bots N` (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`
-(once a second: simulation rate, how busy the tick thread is and its longest tick, players, traffic),
+(once a second: simulation rate, how busy the tick thread is and its longest tick, players, terrain edits and areas sent, traffic),
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
 memory only; the terrain is saved next to it as `world.terrain`), `--max-objects N` (most objects players may place, default 0: no limit), `--fixed-spawn` (new players start at the spawn points in the flat area instead of a random place in the world),
 `--seed N` (terrain seed 1-2147483647 for a new world; an existing terrain file keeps its own. New worlds use the hotspot generator: mountain clusters, lake basins, rock crags, hill domes, forest patches and long rivers in every direction, more trees, and winter in the north (-Z, "N" on the HUD compass) from about 2.5 km out: a snow cover (dig it with the shovel, carried and put down like soil), frozen lakes of ice (walkable; the pickaxe breaks ice), glaciers, snowy massifs and snow-laden pine woods, plus snow caps on peaks over about 95 m anywhere. A `world.terrain` saved before it keeps the first rules so its digs and buildings stay on the ground they were made on; delete or rename `world.terrain` (and restart the server) to get the new terrain), `--parcel-config PATH` (land
 parcel settings, default `parcels.cfg` next to the world file, see Land parcels), `--follow-price 0|1` (parcel prices
 fixed in HTN, or following the HTN/USD price; overrides `follow-price` in `parcels.cfg`). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
+
+What players changed in the world (dug ground, poured water, placed objects) reaches each player in areas of 64 x 64 m,
+the ones within about 384 m of it: nearest first when it joins or walks into new ground, each as fast as its
+connection takes it (the server never sends more of it than `--area-rate` in all), then what changes in the areas it
+has. A player joining takes only the world around it, not the whole world, and an area left more than 512 m behind
+is sent again whole when the player comes back. The passwords are checked on their own threads, so a crowd joining
+does not hold up the game.
 
 Load test: `hiili_loadtest` (built next to the server, no Vulkan needed) connects many headless players to a
 running server. Each is a real network client that logs in, walks about at random and takes the snapshots; once a

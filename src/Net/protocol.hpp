@@ -51,9 +51,22 @@ namespace Tomulo {
     //   TerrainRequest client -> server  reliable    requestId u32, action u8 (0 dig, 1 place), tool u8,
     //                                                material u8, point vec3, normal vec3, dumpTenths u8
     //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
-    //                                                material u8, center vec3, count u16,
-    //                                                count x (voxel index u64, fill u8, material u8),
-    //                                                water count u16, water count x (column u32, surface u32)
+    //                                                material u8, center vec3, voxels, water (the voxels and the columns in order,
+    //                                                each once):
+    //                                                voxels = count var, count x (step var64, [fill u8, material u8]): step = the
+    //                                                index's difference from the one before (the first: from 0) times 2, plus 1
+    //                                                when fill and material are those of the one before (and left out);
+    //                                                water = count var, count x (column step var, surface step zigzag var): the
+    //                                                differences from the one before (the first: from 0)
+    //   AreaSync       server -> client  reliable    area x u16, area z u16 (Terrain::AreaChunks), then all of it as it is now:
+    //                                                assets count var, count x str; owners count var, count x str; objects count
+    //                                                var, count x (id step var, asset var, owner var (indices into those lists),
+    //                                                flags u8 (bit 0: an open door; bits 1-3: 0 = rotation vec3 follows, k = yaw
+    //                                                (k - 4) x 90 degrees, no pitch or roll), position vec3, [rotation]); voxels
+    //                                                as in TerrainEdit but counted in the area (x + 128 (z + 128 y), x and z from
+    //                                                its corner); water as in TerrainEdit, columns x + 128 z in the area.
+    //                                                The client puts the area's ground back to the generated one and takes these
+    //                                                voxels, water and objects in place of what it had of the area.
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters), drained lakes: count u16, each id u32,
     //                                                drop mm u32, has region u8 [x u32, z u32, width u32, height u32,
     //                                                runs u32, run lengths u16 (bits off, on, off, ...)]
@@ -164,16 +177,18 @@ namespace Tomulo {
     // Inputs are numbered. Each Input message repeats the latest few inputs, so a lost packet costs
     // nothing; the server applies each input once, in order, one per tick. Snapshots tell every
     // player the sequence of its last applied input (inputAck), which the client needs to
-    // reconcile its predicted position. Placed objects (ObjectAdd/Remove) are reliable and sent to
-    // newcomers right after Welcome, so every client sees the same world.
+    // reconcile its predicted position.
     //
-    // Terrain: every client generates the same terrain from the seed in Welcome (the hills, and the flat
-    // plots villages stand on), then gets the voxels that differ from it as TerrainEdit (kind Sync).
-    // Digging, placing and slumping send the
+    // The world: every client generates the same terrain from the seed in Welcome (the hills, and the flat
+    // plots villages stand on). Of what players changed it gets only the areas around it (Terrain::AreaChunks,
+    // within Net::AreaKnownRange), each whole as AreaSync, nearest first and as fast as its connection takes
+    // them (Server::streamAreas); then what changes in the areas it has: TerrainEdit, ObjectAdd/Remove, Door,
+    // Sculpt. An area left far behind (Net::AreaForgetRange) is no longer kept up to date, and comes whole
+    // again when the player comes back. Digging, placing and slumping send the
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 114;
+        constexpr uint16_t ProtocolVersion = 115;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -202,10 +217,14 @@ namespace Tomulo {
         constexpr float ShowRange = 200.0f;
         // Inputs repeated in one Input message.
         constexpr uint8_t MaxInputsPerMessage = 8;
-        // Voxel changes in one TerrainEdit message (10 bytes each).
-        constexpr uint16_t MaxTerrainChanges = 5000;
-        // Water columns in one TerrainEdit message (8 bytes each).
+        // Voxel changes in one TerrainEdit message (2 to 7 bytes each), and water columns (2 to 8).
+        constexpr uint16_t MaxTerrainChanges = 8000;
         constexpr uint16_t MaxWaterChanges = 8000;
+        // A player is sent the areas (Terrain::AreaChunks) that come this close (meters, from the player to the nearest
+        // point of the area): past the farthest view (TerrainView, 20 chunks of 16 m) with room to walk. Those beyond
+        // AreaForgetRange are no longer kept up to date.
+        constexpr float AreaKnownRange = 384.0f;
+        constexpr float AreaForgetRange = 512.0f;
         // Drained lakes in one weather message.
         constexpr uint16_t MaxDrainedLakes = 256;
         // Trees in one TreeFelled message (16 bytes each).
@@ -288,7 +307,8 @@ namespace Tomulo {
             FarmPlant = 70,
             Farm = 71,
             NpcRequest = 72,
-            Npc = 73
+            Npc = 73,
+            AreaSync = 74
         };
 
         // Sent as ENet disconnect data.
@@ -447,6 +467,22 @@ namespace Tomulo {
             std::vector<Tomulo::Terrain::WaterChange> water;
         };
         // Chop at the tree that stands at this position (what the client aimed at).
+        // One placed object of an AreaSync.
+        struct AreaObject {
+            uint32_t id = 0;
+            std::string asset;
+            glm::vec3 position = glm::vec3(0.0f);
+            glm::vec3 rotation = glm::vec3(0.0f);
+            std::string owner;
+            bool open = false;
+        };
+        struct AreaSyncMessage {
+            uint16_t areaX = 0;
+            uint16_t areaZ = 0;
+            std::vector<AreaObject> objects;
+            std::vector<Tomulo::Terrain::VoxelChange> changes;
+            std::vector<Tomulo::Terrain::WaterChange> water;
+        };
         struct ChopRequestMessage {
             uint32_t requestId = 0;
             int32_t xMm = 0;
@@ -1069,6 +1105,9 @@ namespace Tomulo {
                 void u64(uint64_t value);
                 // Unsigned, 7 bits a byte (1 byte below 128, 2 below 16384).
                 void var(uint32_t value);
+                void var64(uint64_t value);
+                // Signed as a var: 0, -1, 1, -2, 2 ... take 0, 1, 2, 3, 4 ...
+                void zigzag(int32_t value);
                 void f32(float value);
                 void str(const std::string& value);
                 // Any length (the length a var first).
@@ -1092,6 +1131,10 @@ namespace Tomulo {
                 uint32_t u32();
                 uint64_t u64();
                 uint32_t var();
+                uint64_t var64();
+                int32_t zigzag();
+                // Bytes not read yet (a count bigger than this cannot be: every entry takes at least one).
+                size_t left() const;
                 float f32();
                 std::string str();
                 std::string text();
@@ -1126,6 +1169,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const RejectedMessage& message);
         std::vector<uint8_t> encode(const TerrainRequestMessage& message);
         std::vector<uint8_t> encode(const TerrainEditMessage& message);
+        std::vector<uint8_t> encode(const AreaSyncMessage& message);
         std::vector<uint8_t> encode(const InventoryMessage& message);
         std::vector<uint8_t> encode(const TreeFelledMessage& message);
         std::vector<uint8_t> encode(const ChopRequestMessage& message);
@@ -1192,6 +1236,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, RejectedMessage& message);
         bool decode(const uint8_t* data, size_t size, TerrainRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, TerrainEditMessage& message);
+        bool decode(const uint8_t* data, size_t size, AreaSyncMessage& message);
         bool decode(const uint8_t* data, size_t size, InventoryMessage& message);
         bool decode(const uint8_t* data, size_t size, TreeFelledMessage& message);
         bool decode(const uint8_t* data, size_t size, ChopRequestMessage& message);

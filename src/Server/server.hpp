@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -48,6 +49,9 @@ namespace Tomulo {
         // Stop after this many seconds, 0 = run until Ctrl+C.
         double duration = 0.0;
         bool printStats = false;
+        // Bytes a second (all players together) for sending the world's areas (Server::streamAreas, --area-rate in kB/s):
+        // what players joining or walking into new ground take, besides the snapshots and the edits.
+        size_t areaRate = 6000 * 1024;
         // Threads that move the players besides the tick's own (--threads), -1: all the machine's other threads.
         int threads = -1;
         // World file with the objects players placed: loaded at start, saved after changes (at most
@@ -116,6 +120,31 @@ namespace Tomulo {
             std::mutex enetMutex;
             std::thread networkThread;
             std::atomic<bool> networkRunning{false};
+            // Logins: a password's hash takes a while on purpose (Accounts::stretch), so it is made on these threads, not
+            // the tick's; the tick takes the answers (finishLogins) and lets the players in (joinPlayer).
+            struct LoginJob {
+                _ENetPeer* peer = nullptr;
+                uint32_t connectID = 0;
+                std::string name;
+                std::string password;
+                bool registerAccount = false;
+                Accounts::Result result = Accounts::Result::BadFormat;
+                std::string canonical;
+                std::string error;
+            };
+            std::vector<std::thread> loginThreads;
+            std::mutex loginMutex;
+            std::condition_variable loginWake;
+            std::deque<LoginJob> loginJobs;
+            std::vector<LoginJob> loginsDone;
+            bool loginStopping = false;
+            // Connections whose login is being checked (a second Hello meanwhile is let be).
+            std::set<_ENetPeer*> loggingIn;
+            void loginLoop();
+            void stopLogins();
+            void finishLogins();
+            // Lets a player in (its account, if the server keeps them, checked): Welcome and all that follows it.
+            void joinPlayer(_ENetPeer* peer, const std::string& playerName);
             struct QueuedNetEvent {
                 int type = 0;
                 _ENetPeer* peer = nullptr;
@@ -147,6 +176,12 @@ namespace Tomulo {
                 uint32_t lastAppliedSequence = 0;
                 // The other players in this player's last snapshot (sorted ids): they stay in it out to Net::SnapshotLeaveRange.
                 std::vector<uint32_t> inSnapshot;
+                // The areas of the world (Terrain::AreaChunks) this player was sent whole and is kept up to date on, the ones
+                // near it still to send (the nearest last), and the area it stood in when those were last looked for
+                // (Server::streamAreas).
+                std::unordered_set<uint32_t> knownAreas;
+                std::vector<uint32_t> areaQueue;
+                uint32_t areaHere = ~0u;
                 double buildTokens = BuildBurst;
                 double digTokens = DigBurst;
                 Terrain::Inventory inventory;
@@ -333,9 +368,39 @@ namespace Tomulo {
             void handlePlace(Player& player, const Net::PlaceRequestMessage& request);
             void handleRemove(Player& player, const Net::RemoveRequestMessage& request);
             void handleTerrain(Player& player, const Net::TerrainRequestMessage& request);
-            // Sends a terrain edit to every player; returns the bytes per player.
+            // Sends a terrain edit to the players that have its areas (and to the player who asked for it); returns the bytes
+            // per player.
             size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId);
-            void sendTerrainSync(_ENetPeer* peer);
+            // ---- The world in areas (Terrain::AreaChunks, Server/serverareas.cpp): each player is sent the ones around it
+            // whole (AreaSync), nearest first, as fast as its connection takes them and within config.areaRate for all; then
+            // what changes in the ones it has. ----
+            struct AreaCache {
+                uint64_t terrainStamp = ~0ull;
+                uint64_t objectStamp = ~0ull;
+                std::vector<uint8_t> bytes;
+            };
+            // The AreaSync of each area sent so far, kept until the area changes (made once for every player who needs it).
+            std::unordered_map<uint32_t, AreaCache> areaCache;
+            // What may still be sent this tick (bytes), and the player who goes first next tick (they take turns).
+            double areaBudget = 0.0;
+            size_t areaTurn = 0;
+            // For --stats: areas and bytes sent since the last stats line, and how many areas were waiting then.
+            uint32_t areasSent = 0;
+            uint64_t areaBytes = 0;
+            void streamAreas(double seconds);
+            // Looks again at which areas the player should have: forgets the far ones, queues the near ones it lacks.
+            void refreshAreas(Player& player, const glm::vec3& position);
+            const std::vector<uint8_t>& areaMessage(uint32_t area);
+            // Sends one area whole (and the sculptures in it); the player has it from now on. Returns the bytes.
+            size_t sendArea(Player& player, uint32_t area);
+            // Reliably to this server's players that have the area (of a position).
+            void sendToArea(uint32_t area, const std::vector<uint8_t>& bytes);
+            void sendAt(const glm::vec3& at, const std::vector<uint8_t>& bytes);
+            // A terrain edit message to the players that have any of the areas it touches, and to the player who asked for
+            // it (playerId; 0: none). Returns how many it went to.
+            size_t sendTerrainMessage(const Net::TerrainEditMessage& message, const std::vector<uint8_t>& bytes, uint32_t playerId);
+            // An object that was at this position is gone.
+            void sendObjectRemoved(uint32_t id, const glm::vec3& at);
             void sendInventory(const Player& player);
             // Sends a player's experience in every skill (right after Welcome: the client starts at 0 in each until told).
             void sendExperience(const Player& player);
