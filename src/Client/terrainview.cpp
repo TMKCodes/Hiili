@@ -1,5 +1,6 @@
 #include "terrainview.hpp"
 #include "Terrain/clutter.hpp"
+#include "Simulation/threads.hpp"
 
 #include <unordered_set>
 
@@ -21,8 +22,8 @@ namespace Tomulo {
     }
 
     TerrainView::TerrainView(Tomulo::Assets* assets, Tomulo::Scene* scene) : assets{assets}, scene{scene} {
-        // A few threads: the frame, the driver and the network want the rest of the machine.
-        workers = std::make_unique<Tomulo::TerrainWorkers>(std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 4, 1, 3));
+        // A quarter of the machine: the frame, the driver and the network want the rest of it.
+        workers = std::make_unique<Tomulo::TerrainWorkers>(std::max(1, Tomulo::hardwareThreads() / 4));
     }
 
     TerrainView::Made::~Made() {

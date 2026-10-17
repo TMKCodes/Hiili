@@ -11,11 +11,12 @@
 //          --join-rate N (logins per second, default 20), --duration SECONDS (0 = until Ctrl+C),
 //          --name PREFIX (bot names PREFIX1, PREFIX2..., default lt), --password TEXT (registers the accounts if
 //          the server keeps accounts), --latency MS and --loss PERCENT (simulated on every bot), --threads N (that
-//          many threads play the bots, each a share of them; default about half the machine's, at most 8).
+//          many threads play the bots, each a share of them; default half the threads this process may use).
 // Run it on another machine than the server for real numbers: here the bots and the server share the CPU.
 #include "Net/netclient.hpp"
 #include "Game/appearance.hpp"
 #include "Game/world.hpp"
+#include "Simulation/threads.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -126,7 +127,7 @@ Options parseArguments(int argc, char* argv[]) {
             options.lossPercent = std::stod(argv[++i]);
         } else if (arg == "--threads" && hasValue) {
             options.threads = std::stoi(argv[++i]);
-            if (options.threads < 1 || options.threads > 64) throw std::invalid_argument("--threads must be 1-64");
+            if (options.threads < 1 || options.threads > 4096) throw std::invalid_argument("--threads must be 1-4096");
         } else {
             throw std::invalid_argument("Unknown argument: " + arg + " (options: --host HOST, --port N, --ports N,N,..., --bots N, --join-rate N, --duration SECONDS, --name PREFIX, --password TEXT, --latency MS, --loss PERCENT, --threads N)");
         }
@@ -219,7 +220,7 @@ int main(int argc, char* argv[]) {
     }
 
     // The players: each thread plays every threads-th bot, 20 times a second like a client.
-    const int threads = options.threads > 0 ? options.threads : std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 8);
+    const int threads = options.threads > 0 ? options.threads : std::max(1, Tomulo::hardwareThreads() / 2);
     const double tickSeconds = 1.0 / 20.0;
     std::mutex problemsMutex;
     std::map<std::string, int> problems;

@@ -25,6 +25,7 @@
 #include "Game/town.hpp"
 #include "Game/skills.hpp"
 #include "Wallet/hash.hpp"
+#include "Simulation/threads.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -114,10 +115,15 @@ namespace {
         // make them ahead (prepareTiles in step), and the caches are sized for many players spread out. Half the machine's
         // threads: a thousand players spread over the world, walking, kept eight of them (the most there were) busy all the
         // time, and a tile not ready when a player steps on it is made by the tick's own movement.
-        terrain.startPreparing(std::max(1, static_cast<int>(std::thread::hardware_concurrency()) / 2));
+        const int threads = hardwareThreads();
+        const int preparers = std::max(1, threads / 2);
+        terrain.startPreparing(preparers);
         // The players move on every thread the machine has: the tick's own and these.
-        const int moverThreads = config.threads >= 0 ? config.threads : std::max(0, static_cast<int>(std::thread::hardware_concurrency()) - 1);
+        const int moverThreads = config.threads >= 0 ? config.threads : threads - 1;
         movers = std::make_unique<Workers>(moverThreads);
+        std::cout << "[server] " << threads << " hardware threads: the tick and " << moverThreads << " more move the players and make the snapshots, "
+                  << preparers << " make terrain ahead of them" << (this->config.requireAccounts ? ", " + std::to_string(std::max(1, threads / 8)) + " check logins" : std::string())
+                  << std::endl;
         terrain.setGeneratedCache(size_t(1) << 17);
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
             return world.anyWithin(static_cast<float>(xMm) * 0.001f, static_cast<float>(zMm) * 0.001f, 8.0f);
@@ -208,7 +214,7 @@ namespace {
         networkRunning = true;
         networkThread = std::thread(&Server::networkLoop, this);
         if (config.requireAccounts) {
-            const int logins = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 8, 1, 4);
+            const int logins = std::max(1, hardwareThreads() / 8);
             for (int i = 0; i < logins; i++) {
                 loginThreads.emplace_back(&Server::loginLoop, this);
             }
