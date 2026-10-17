@@ -3,10 +3,15 @@
 #   sudo apt install cmake g++ libglm-dev        (Debian / Ubuntu)
 #   sudo dnf install cmake gcc-c++ glm-devel     (Fedora)
 #
-# Usage: ./hiili-server-linux.sh [--skip-build] [--data DIR] [server options...]
-#   ./hiili-server-linux.sh                      build, then serve on port 7777 (all interfaces)
+# Usage: ./hiili-server-linux.sh [--skip-build] [--no-pull] [--data DIR] [server options...]
+#   ./hiili-server-linux.sh                      git pull, build, then serve on port 7777 (all interfaces)
 #   ./hiili-server-linux.sh --port 7800 --stats  anything else goes to the server (options: README)
-#   ./hiili-server-linux.sh --skip-build         run the last build
+#   ./hiili-server-linux.sh --skip-build         run the last build (no pull either)
+#   ./hiili-server-linux.sh --no-pull            build what is checked out now
+#
+# Before a build the script pulls the latest code (git pull --ff-only; a failed pull is reported and the build goes
+# on). If the socket buffer caps (net.core.rmem_max / wmem_max) are under 16 MB it raises them to 32 MB with sudo
+# and keeps them in /etc/sysctl.d/90-hiili.conf (sudo may ask for your password; without a terminal it only warns).
 #
 # The world (world.txt, world.terrain) and the accounts (accounts.txt) live in the data directory, by default
 # server-data/ next to this script (or $HIILI_DATA), so rebuilding never touches them. What the server prints
@@ -20,22 +25,38 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 build="$root/build-server"
 data="${HIILI_DATA:-$root/server-data}"
 skip_build=0
+pull=1
 server_args=()
+original_args=("$@")
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --skip-build) skip_build=1 ;;
+        --skip-build) skip_build=1; pull=0 ;;
+        --no-pull) pull=0 ;;
         --data)
             [ $# -ge 2 ] || { echo "--data needs a directory" >&2; exit 1; }
             data="$2"
             shift ;;
         -h|--help)
-            sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *) server_args+=("$1") ;;
     esac
     shift
 done
+
+if [ "$pull" -eq 1 ] && command -v git > /dev/null && git -C "$root" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+    echo "== Pulling the latest code"
+    script_before="$(git -C "$root" hash-object "$root/hiili-server-linux.sh")"
+    if git -C "$root" pull --ff-only; then
+        # The pull brought a new version of this script: run that one instead (without pulling again).
+        if [ "$(git -C "$root" hash-object "$root/hiili-server-linux.sh")" != "$script_before" ]; then
+            exec "$root/hiili-server-linux.sh" --no-pull ${original_args[@]+"${original_args[@]}"}
+        fi
+    else
+        echo "== git pull failed (local changes, or no network?): building what is checked out" >&2
+    fi
+fi
 
 if [ "$skip_build" -eq 0 ]; then
     missing=()
@@ -57,16 +78,34 @@ if [ ! -x "$server" ]; then
 fi
 
 # The server asks for 16 MB socket buffers; Linux gives at most net.core.rmem_max / wmem_max (about 208 KB by default),
-# and with hundreds of players the kernel then drops their packets in bursts and they time out.
+# and with hundreds of players the kernel then drops their packets in bursts and they time out. Caps under 16 MB are
+# raised to 32 MB and kept across reboots.
+low=0
 for key in net.core.rmem_max net.core.wmem_max; do
     value="$(sysctl -n "$key" 2> /dev/null || echo 0)"
     if [ "$value" -lt 16777216 ]; then
-        echo "== $key is $value: too small for many players. Raise it with:"
-        echo "     sudo sysctl -w net.core.rmem_max=33554432 net.core.wmem_max=33554432"
-        echo "   and keep it with: printf 'net.core.rmem_max=33554432\nnet.core.wmem_max=33554432\n' | sudo tee /etc/sysctl.d/90-hiili.conf"
-        break
+        low=1
     fi
 done
+if [ "$low" -eq 1 ]; then
+    echo "== Socket buffer caps are under 16 MB: raising net.core.rmem_max and wmem_max to 32 MB"
+    if [ "$(id -u)" -eq 0 ]; then
+        as_root=()
+    elif [ -t 0 ]; then
+        as_root=(sudo)
+    else
+        # No terminal to ask for a password on: only if sudo needs none.
+        as_root=(sudo -n)
+    fi
+    if ${as_root[@]+"${as_root[@]}"} sysctl -w net.core.rmem_max=33554432 net.core.wmem_max=33554432 > /dev/null \
+        && printf 'net.core.rmem_max=33554432\nnet.core.wmem_max=33554432\n' | ${as_root[@]+"${as_root[@]}"} tee /etc/sysctl.d/90-hiili.conf > /dev/null; then
+        echo "   done (kept in /etc/sysctl.d/90-hiili.conf)"
+    else
+        echo "== Could not raise them: with many players some will time out. Raise them with:" >&2
+        echo "     sudo sysctl -w net.core.rmem_max=33554432 net.core.wmem_max=33554432" >&2
+        echo "   and keep it with: printf 'net.core.rmem_max=33554432\nnet.core.wmem_max=33554432\n' | sudo tee /etc/sysctl.d/90-hiili.conf" >&2
+    fi
+fi
 
 mkdir -p "$data"
 cd "$data"
