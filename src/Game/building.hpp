@@ -297,6 +297,11 @@ namespace Tomulo {
                 // while it stays the same.
                 void objectsIn(uint32_t area, std::vector<const PlacedObject*>& found) const;
                 uint64_t areaRevision(uint32_t area) const;
+                // The scene objects whose boxes changed (came, went, opened or shut, fitted to a statue) since the last
+                // take, for keeping colliders up to date one object at a time (off by default: nobody would take them).
+                // all: everything may have (cleared).
+                void setTrackBoxes(bool on) { trackBoxes = on; }
+                void takeChangedBoxes(std::vector<uint32_t>& sceneIds, bool& all);
                 // 0: no limit.
                 size_t getMaxObjects() const;
 
@@ -489,6 +494,12 @@ namespace Tomulo {
                 std::unordered_map<uint32_t, std::vector<uint32_t>> areaObjects;
                 std::unordered_map<uint32_t, uint32_t> areaRevisions;
                 uint32_t areaEpoch = 0;
+                bool trackBoxes = false;
+                bool allBoxesChanged = false;
+                std::vector<uint32_t> changedBoxes;
+                void boxChanged(uint32_t sceneId) {
+                    if (trackBoxes) changedBoxes.push_back(sceneId);
+                }
                 void gridAdd(const PlacedObject& object);
                 void gridRemove(const PlacedObject& object);
                 using Entry = std::pair<const uint32_t, PlacedObject>;

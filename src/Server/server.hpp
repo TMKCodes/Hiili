@@ -113,13 +113,25 @@ namespace Tomulo {
             const std::vector<Tomulo::World::Box>& currentColliders();
             // The same boxes by where a player may stand when one matters to its step (World::stepBody looks at a box only
             // within its reach: the box's size, the body and a margin), in squares of ColliderCell meters: each square
-            // lists, in the order of colliderCache, every box that can matter to a player in it (with ColliderSlack for a
-            // tick's two steps). A player's step then looks through those, not through every box in the world, and finds
-            // the same ones in the same order.
+            // lists every box that can matter to a player in it (with ColliderSlack for a tick's two steps). A player's step
+            // looks through those, not through every box in the world. Kept up to date one object at a time
+            // (updateColliderGrid, from PlacedObjects::takeChangedBoxes): with many players about, objects come and go
+            // several times a second (a loot chest each time), and making every box again each time was a good part of a
+            // busy tick.
             static constexpr float ColliderCell = 8.0f;
             static constexpr float ColliderSlack = 2.0f;
-            std::unordered_map<int64_t, std::vector<uint32_t>> colliderCells;
-            // The boxes that can matter to a player at this position (from the cache as it is now).
+            struct ColliderEntry {
+                uint32_t sceneId = 0;
+                Tomulo::World::Box box;
+            };
+            std::unordered_map<int64_t, std::vector<ColliderEntry>> colliderCells;
+            // The squares each scene object's boxes are in.
+            std::unordered_map<uint32_t, std::vector<int64_t>> colliderCellsOf;
+            bool colliderGridMade = false;
+            void updateColliderGrid();
+            void addColliderObject(const Tomulo::GameObject& object);
+            void removeColliderObject(uint32_t sceneId);
+            // The boxes that can matter to a player at this position.
             void nearColliders(const glm::vec3& at, std::vector<Tomulo::World::Box>& out) const;
             std::atomic<bool> saveRunning{false};
 
@@ -193,6 +205,10 @@ namespace Tomulo {
                 std::unordered_set<uint32_t> knownAreas;
                 std::vector<uint32_t> areaQueue;
                 uint32_t areaHere = ~0u;
+                // The players this one's client was told of (Spawn): itself at once, the others when they first come into
+                // its snapshots (introduce). A join tells nobody else, and the newcomer of nobody else: with thousands on
+                // the server, a join was thousands of messages each way.
+                std::unordered_set<uint32_t> knownPlayers;
                 double buildTokens = BuildBurst;
                 double digTokens = DigBurst;
                 Terrain::Inventory inventory;
@@ -649,6 +665,23 @@ namespace Tomulo {
             // Villages (Game/town.hpp) turn up near players, on the plots Terrain::townSite picked. One hamlet per plot.
             void updateTowns(float deltaTime);
             std::unordered_set<uint64_t> townsMade;
+            // A new village's pieces go up TownPiecesPerTick a tick (two thousand at once held the tick up half a second):
+            // where each goes, worked out when the village was planned.
+            struct TownPiece {
+                std::string asset;
+                glm::vec3 position = glm::vec3(0.0f);
+                glm::vec3 rotation = glm::vec3(0.0f);
+            };
+            struct PendingTown {
+                std::vector<TownPiece> pieces;
+                size_t next = 0;
+                int placed = 0;
+                int removed = 0;
+                glm::vec3 at = glm::vec3(0.0f);
+                std::chrono::steady_clock::time_point started;
+            };
+            static constexpr size_t TownPiecesPerTick = 50;
+            std::deque<PendingTown> pendingTowns;
             void sendTreesSync(_ENetPeer* peer);
             // Stores where a player stands in the world (saved with it), so they continue there.
             void rememberPosition(const Player& player, bool markDirty);
@@ -660,6 +693,8 @@ namespace Tomulo {
             Net::EntityState stateOf(const Player& player, const Tomulo::GameObject& object) const;
             static Net::ChickenEntry animalEntry(const Tomulo::Chickens::Chicken& chicken);
             Net::SpawnMessage spawnMessage(const Player& player);
+            // Tells a client of another player (its Spawn, and its kills and cooking if any), once.
+            void introduce(Player& viewer, const Player& other);
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             // One message to many: one packet that they all share (as enet_host_broadcast does), under one lock. With a
             // thousand players a message to everyone was a thousand packets and a thousand times the lock.

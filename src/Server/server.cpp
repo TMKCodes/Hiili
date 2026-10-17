@@ -97,6 +97,8 @@ namespace {
         }
         Tomulo::World::build(scene);
         world.setTerrain(&terrain);
+        // (Which objects' boxes change, for the players' colliders: updateColliderGrid.)
+        world.setTrackBoxes(true);
         terrain.setWaterFlow(true);
         if (this->config.requireAccounts) {
             accounts.setPath(this->config.accountsPath);
@@ -583,28 +585,8 @@ namespace {
                 send(peer, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Stuck)), Net::ReliableChannel, true);
             }
         }
-        // ... and everyone (the newcomer included); addPlayer already told the others.
-        {
-            std::vector<std::vector<uint8_t>> spawns;
-            spawns.reserve(players.size());
-            for (const auto& entry : players) {
-                spawns.push_back(Net::encode(spawnMessage(entry.second)));
-            }
-            sendBatch(peer, spawns, Net::ReliableChannel, true);
-        }
-        for (const auto& entry : players) {
-            if (entry.second.kills > 0) {
-                Net::KillsMessage known;
-                known.id = entry.first;
-                known.kills = entry.second.kills;
-                send(peer, Net::encode(known), Net::ReliableChannel, true);
-            }
-        }
-        for (const auto& entry : players) {
-            if (entry.second.cookFire != 0) {
-                send(peer, Net::encode(cookMessage(entry.second, Net::CookMessage::Cooking)), Net::ReliableChannel, true);
-            }
-        }
+        // ... and the newcomer itself; the others when they come into its snapshots (introduce).
+        introduce(player, player);
         sendInventory(player);
         sendExperience(player);
         if (player.health < 1.0f) {
@@ -1247,15 +1229,7 @@ namespace {
             world.markGear(name);
         }
         std::cout << "[server] " << name << " joined as player " << player.id << " (color " << color << ")" << std::endl;
-        // Everyone else learns about the new player; the newcomer gets the full list after Welcome.
-        std::vector<ENetPeer*> others;
-        others.reserve(players.size());
-        for (const auto& entry : players) {
-            if (entry.second.peer != nullptr && entry.second.peer != peer) {
-                others.push_back(entry.second.peer);
-            }
-        }
-        sendToPeers(others, Net::encode(spawnMessage(player)), Net::ReliableChannel, true);
+        // (The others learn of the new player when it comes into their snapshots: introduce.)
         if (clustered()) {
             Cluster::JoinMessage join;
             join.id = player.id;
@@ -1298,6 +1272,9 @@ namespace {
         Net::DespawnMessage despawn;
         despawn.id = id;
         broadcast(Net::encode(despawn), Net::ReliableChannel, true);
+        for (auto& entry : players) {
+            entry.second.knownPlayers.erase(id);
+        }
         if (clustered()) {
             Cluster::LeaveMessage leave;
             leave.id = id;
@@ -1305,6 +1282,23 @@ namespace {
             // What it carries goes to the others now: it may join one of them next.
             flushJournal(steadySeconds(), true);
         }
+    }
+    void Server::introduce(Player& viewer, const Player& other) {
+        if (viewer.peer == nullptr || !viewer.knownPlayers.insert(other.id).second) {
+            return;
+        }
+        std::vector<std::vector<uint8_t>> messages;
+        messages.push_back(Net::encode(spawnMessage(other)));
+        if (other.kills > 0) {
+            Net::KillsMessage kills;
+            kills.id = other.id;
+            kills.kills = other.kills;
+            messages.push_back(Net::encode(kills));
+        }
+        if (other.cookFire != 0) {
+            messages.push_back(Net::encode(cookMessage(other, Net::CookMessage::Cooking)));
+        }
+        sendBatch(viewer.peer, messages, Net::ReliableChannel, true);
     }
     Net::SpawnMessage Server::spawnMessage(const Player& player) {
         Net::SpawnMessage message;
@@ -1328,23 +1322,75 @@ namespace {
             PartTimer timer(*this, PartColliders);
             colliderCache = Tomulo::World::collectColliders(scene);
             colliderRevision = world.getRevision();
-            colliderCells.clear();
-            for (uint32_t i = 0; i < colliderCache.size(); i++) {
-                const Tomulo::World::Box& box = colliderCache[i];
-                // As far as World::stepBody looks for a box, and the slack.
-                const float reach = glm::length(glm::vec2(box.half.x, box.half.z)) + Tomulo::World::PlayerRadius * 1.5f + 3.5f + ColliderSlack;
-                const int x0 = static_cast<int>(std::floor((box.center.x - reach) / ColliderCell));
-                const int x1 = static_cast<int>(std::floor((box.center.x + reach) / ColliderCell));
-                const int z0 = static_cast<int>(std::floor((box.center.z - reach) / ColliderCell));
-                const int z1 = static_cast<int>(std::floor((box.center.z + reach) / ColliderCell));
-                for (int cz = z0; cz <= z1; cz++) {
-                    for (int cx = x0; cx <= x1; cx++) {
-                        colliderCells[colliderKey(cx, cz)].push_back(i);
+        }
+        return colliderCache;
+    }
+    void Server::addColliderObject(const Tomulo::GameObject& object) {
+        std::vector<Tomulo::World::Box> boxes;
+        if (!Tomulo::World::objectColliders(object, boxes)) {
+            return;
+        }
+        std::vector<int64_t>& cells = colliderCellsOf[object.id];
+        for (const Tomulo::World::Box& box : boxes) {
+            // As far as World::stepBody looks for a box, and the slack.
+            const float reach = glm::length(glm::vec2(box.half.x, box.half.z)) + Tomulo::World::PlayerRadius * 1.5f + 3.5f + ColliderSlack;
+            const int x0 = static_cast<int>(std::floor((box.center.x - reach) / ColliderCell));
+            const int x1 = static_cast<int>(std::floor((box.center.x + reach) / ColliderCell));
+            const int z0 = static_cast<int>(std::floor((box.center.z - reach) / ColliderCell));
+            const int z1 = static_cast<int>(std::floor((box.center.z + reach) / ColliderCell));
+            for (int cz = z0; cz <= z1; cz++) {
+                for (int cx = x0; cx <= x1; cx++) {
+                    const int64_t key = colliderKey(cx, cz);
+                    colliderCells[key].push_back({object.id, box});
+                    if (std::find(cells.begin(), cells.end(), key) == cells.end()) {
+                        cells.push_back(key);
                     }
                 }
             }
         }
-        return colliderCache;
+    }
+    void Server::removeColliderObject(uint32_t sceneId) {
+        auto found = colliderCellsOf.find(sceneId);
+        if (found == colliderCellsOf.end()) {
+            return;
+        }
+        for (int64_t key : found->second) {
+            auto cell = colliderCells.find(key);
+            if (cell == colliderCells.end()) {
+                continue;
+            }
+            std::vector<ColliderEntry>& entries = cell->second;
+            entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const ColliderEntry& entry) { return entry.sceneId == sceneId; }), entries.end());
+            if (entries.empty()) {
+                colliderCells.erase(cell);
+            }
+        }
+        colliderCellsOf.erase(found);
+    }
+    void Server::updateColliderGrid() {
+        std::vector<uint32_t> changed;
+        bool all = false;
+        world.takeChangedBoxes(changed, all);
+        if (all || !colliderGridMade) {
+            PartTimer timer(*this, PartColliders);
+            colliderCells.clear();
+            colliderCellsOf.clear();
+            for (const Tomulo::GameObject* object : scene.getObjects()) {
+                if (object != nullptr) {
+                    addColliderObject(*object);
+                }
+            }
+            colliderGridMade = true;
+            return;
+        }
+        std::sort(changed.begin(), changed.end());
+        changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
+        for (uint32_t sceneId : changed) {
+            removeColliderObject(sceneId);
+            if (const Tomulo::GameObject* object = scene.findById(sceneId)) {
+                addColliderObject(*object);
+            }
+        }
     }
     void Server::nearColliders(const glm::vec3& at, std::vector<Tomulo::World::Box>& out) const {
         out.clear();
@@ -1353,8 +1399,8 @@ namespace {
             return;
         }
         out.reserve(cell->second.size());
-        for (uint32_t index : cell->second) {
-            out.push_back(colliderCache[index]);
+        for (const ColliderEntry& entry : cell->second) {
+            out.push_back(entry.box);
         }
     }
     void Server::step(float deltaTime) {
@@ -1389,8 +1435,8 @@ namespace {
         terrain.setTreeClock(unixSeconds());
         double time = simulation.getTick() * simulation.getStepSeconds();
         std::optional<PartTimer> moveTimer(std::in_place, *this, PartMove);
-        // (The boxes and their squares, made again if the objects changed: nearColliders reads them.)
-        currentColliders();
+        // (The boxes in their squares, up to date with the objects: nearColliders reads them.)
+        updateColliderGrid();
         // The other players are solid too: where the others are right now (the ones moved earlier this tick included).
         // Only players within a few metres can ever collide (World::PlayerRadius is 0.3 m), so they are bucketed
         // into a coarse grid once per tick: looking up "the others near me" then costs a handful of cell lookups
@@ -1473,7 +1519,7 @@ namespace {
                     // In a boat the movement keys row it; jump gets out.
                     if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
                         leaveBoat(player, *object);
-                        currentColliders();
+                        updateColliderGrid();
                     } else {
                         Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain, Skills::growthFactor(player.experience.level(Skills::Sailing)));
                         // Sailing xp: once a second while actually under way (the oars moving it, not just sitting in it).
@@ -1528,7 +1574,7 @@ namespace {
                 const Building::PlacedObject* seat = world.find(player.seat);
                 if (seat == nullptr || glm::length(player.push) > 1.0f) {
                     standUp(player, *object);
-                    currentColliders();
+                    updateColliderGrid();
                 }
                 oneByOne.emplace_back(&player, object);
             } else if (player.riding || player.passengerOf != 0 || player.boatWood >= 0) {
@@ -5718,9 +5764,16 @@ namespace {
                         continue;
                     }
                     const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
-                    if (!lootChestsMade.insert(key).second) {
+                    if (lootChestsMade.count(key) != 0) {
                         continue;
                     }
+                    // The ground there made on the preparing threads first (it is often far from where anyone has been):
+                    // the chest comes on this player's next look.
+                    if (!terrain.tilesReady(x, z, 2.0f)) {
+                        terrain.prepareTiles(x, z, 2.0f);
+                        continue;
+                    }
+                    lootChestsMade.insert(key);
                     // Already there (made before a restart)? (The objects of the areas within 1.5 m, not all of the world's.)
                     bool there = false;
                     std::vector<const Building::PlacedObject*> standing;
@@ -5793,7 +5846,31 @@ namespace {
         // The same check as a loot chest: the world's clock server only, and not again after a restart if it is already there.
         (void)deltaTime;
         static const std::string TownOwner = "town";
+        // The village being put up goes on.
+        if (!pendingTowns.empty()) {
+            PendingTown& town = pendingTowns.front();
+            const size_t end = std::min(town.pieces.size(), town.next + TownPiecesPerTick);
+            for (; town.next < end; town.next++) {
+                const TownPiece& piece = town.pieces[town.next];
+                Tomulo::Building::PlacedObject added;
+                if (world.place(scene, piece.asset, piece.position, piece.rotation, TownOwner, &added) == Tomulo::Building::Result::Ok) {
+                    town.placed++;
+                    sendAt(added.position, Net::encode(objectAddMessage(added)));
+                }
+            }
+            if (town.next >= town.pieces.size()) {
+                terrainDirty = true;
+                std::cout << "[server] village at " << town.at.x << ", " << town.at.y << ", " << town.at.z << " (" << town.placed << " pieces";
+                if (town.removed > 0) {
+                    std::cout << ", " << town.removed << " old";
+                }
+                std::cout << ", put up over " << static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - town.started).count()) << " ms)" << std::endl;
+                pendingTowns.pop_front();
+            }
+        }
         constexpr float SpawnRange = 180.0f;
+        // A village's pieces stand within 42 m of its middle; the ground they are set on a little farther.
+        constexpr float TownGroundRadius = 56.0f;
         constexpr uint32_t Turns = 60;
         const uint32_t turn = static_cast<uint32_t>(simulation.getTick() % Turns);
         for (const auto& entry : players) {
@@ -5814,9 +5891,17 @@ namespace {
                         continue;
                     }
                     const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
-                    if (!townsMade.insert(key).second) {
+                    if (townsMade.count(key) != 0) {
                         continue;
                     }
+                    // The ground of the whole plot made on the preparing threads first: the village is put up on this
+                    // player's next look (a few seconds), not with the ground made on the tick (most of a second).
+                    if (!terrain.tilesReady(site.x, site.z, TownGroundRadius)) {
+                        terrain.prepareTiles(site.x, site.z, TownGroundRadius);
+                        continue;
+                    }
+                    townsMade.insert(key);
+                    const auto townStarted = std::chrono::steady_clock::now();
                     if (std::fabs(site.x) > Tomulo::World::PlayerAreaHalfSize - 40.0f || std::fabs(site.z) > Tomulo::World::PlayerAreaHalfSize - 40.0f
                         || parcelMap.safe(site.x, site.z)) {
                         continue;
@@ -6249,7 +6334,7 @@ namespace {
                     uint64_t chestUid = 0;
                     uint64_t boardUid = 0;
                     uint64_t plinthUid = 0;
-                    auto placePiece = [&](const std::string& asset, float localX, float localZ, float yaw, float lift, int seat, Tomulo::Building::PlacedObject& added, float pitch = 0.0f) {
+                    auto spotOf = [&](float localX, float localZ, float lift, int seat) {
                         float wx = 0.0f;
                         float wz = 0.0f;
                         worldOf(localX, localZ, wx, wz);
@@ -6260,11 +6345,55 @@ namespace {
                         } else {
                             y += terrain.groundHeight(wx, wz, site.ground + 12.0f);
                         }
-                        return world.place(scene, asset, glm::vec3(wx, y, wz), glm::vec3(pitch, yaw + site.yaw, 0.0f), TownOwner, &added);
+                        return glm::vec3(wx, y, wz);
                     };
+                    auto placePiece = [&](const std::string& asset, float localX, float localZ, float yaw, float lift, int seat, Tomulo::Building::PlacedObject& added, float pitch = 0.0f) {
+                        return world.place(scene, asset, spotOf(localX, localZ, lift, seat), glm::vec3(pitch, yaw + site.yaw, 0.0f), TownOwner, &added);
+                    };
+                    // The pieces of a village that stands already, by where they are (a quarter meter grid): a planned piece
+                    // already there is let be (placing it again only found the spot taken, two thousand times).
+                    std::unordered_map<int64_t, std::vector<const Building::PlacedObject*>> there;
+                    if (marked) {
+                        for (uint32_t id : townIds) {
+                            if (const Building::PlacedObject* object = world.find(id)) {
+                                there[(static_cast<int64_t>(std::llround(object->position.x * 4.0f)) << 32) ^ static_cast<uint32_t>(std::llround(object->position.z * 4.0f))].push_back(object);
+                            }
+                        }
+                    }
+                    auto standsThere = [&](const std::string& asset, const glm::vec3& at) {
+                        const int64_t qx = std::llround(at.x * 4.0f);
+                        const int64_t qz = std::llround(at.z * 4.0f);
+                        for (int64_t dz = -1; dz <= 1; dz++) {
+                            for (int64_t dx = -1; dx <= 1; dx++) {
+                                auto cell = there.find(((qx + dx) << 32) ^ static_cast<uint32_t>(qz + dz));
+                                if (cell == there.end()) {
+                                    continue;
+                                }
+                                for (const Building::PlacedObject* object : cell->second) {
+                                    if (object->asset == asset && std::fabs(object->position.x - at.x) < 0.2f && std::fabs(object->position.z - at.z) < 0.2f
+                                        && std::fabs(object->position.y - at.y) < 0.45f) {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                        return false;
+                    };
+                    // What an old hamlet held (chests, notices, a sculpture) goes onto the new pieces at once; else the
+                    // pieces go up over the next ticks.
+                    const bool carrying = !heldChests.empty() || !heldNotices.empty() || heldSculpt;
+                    PendingTown later;
                     for (const Tomulo::Town::Piece& piece : plan) {
+                        const glm::vec3 spot = spotOf(piece.x, piece.z, piece.lift, piece.seat);
+                        if (marked && standsThere(piece.asset, spot)) {
+                            continue;
+                        }
+                        if (!carrying) {
+                            later.pieces.push_back({piece.asset, spot, glm::vec3(piece.pitch, piece.yaw + site.yaw, 0.0f)});
+                            continue;
+                        }
                         Tomulo::Building::PlacedObject added;
-                        if (placePiece(piece.asset, piece.x, piece.z, piece.yaw, piece.lift, piece.seat, added, piece.pitch) != Tomulo::Building::Result::Ok) {
+                        if (world.place(scene, piece.asset, spot, glm::vec3(piece.pitch, piece.yaw + site.yaw, 0.0f), TownOwner, &added) != Tomulo::Building::Result::Ok) {
                             continue;
                         }
                         placed++;
@@ -6319,13 +6448,18 @@ namespace {
                             world.setSculptState(plinthUid, heldState);
                         }
                     }
-                    if (placed > 0 || removed > 0) {
+                    if (!later.pieces.empty()) {
+                        later.removed = removed;
+                        later.at = glm::vec3(site.x, ground, site.z);
+                        later.started = townStarted;
+                        pendingTowns.push_back(std::move(later));
+                    } else if (placed > 0 || removed > 0) {
                         terrainDirty = true;
                         std::cout << "[server] village at " << site.x << ", " << ground << ", " << site.z << " (" << placed << " pieces";
                         if (removed > 0) {
                             std::cout << ", " << removed << " old";
                         }
-                        std::cout << ")" << std::endl;
+                        std::cout << ", " << static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - townStarted).count()) << " ms)" << std::endl;
                     }
                 }
             }
@@ -6567,6 +6701,8 @@ namespace {
             }
         }
         std::vector<std::vector<uint8_t>> packets(receivers.size());
+        // The players in each client's view it was not told of yet (introduced before its snapshot goes).
+        std::vector<std::vector<uint32_t>> strangers(receivers.size());
         const uint32_t tick = static_cast<uint32_t>(simulation.getTick());
         auto build = [&](size_t k) {
             const Shown& self = bodies[receivers[k]];
@@ -6618,6 +6754,9 @@ namespace {
                     snapshot.entities.push_back(other.state);
                 }
                 seen.push_back(otherId);
+                if (player.knownPlayers.count(otherId) == 0) {
+                    strangers[k].push_back(nearby[rank].second);
+                }
             }
             std::sort(seen.begin(), seen.end());
             snapshot.gone.clear();
@@ -6649,6 +6788,11 @@ namespace {
         } else {
             for (size_t k = 0; k < receivers.size(); k++) {
                 build(k);
+            }
+        }
+        for (size_t k = 0; k < receivers.size(); k++) {
+            for (uint32_t index : strangers[k]) {
+                introduce(*bodies[receivers[k]].player, *bodies[index].player);
             }
         }
         {

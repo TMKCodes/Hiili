@@ -91,6 +91,9 @@ namespace Tomulo {
         // The server does not reuse: nothing there invalidates, and a stale walk would stick.
         const std::vector<Box>& collidersFor(Tomulo::Scene& scene, bool reuse = false);
         void invalidateColliders(Tomulo::Scene& scene);
+        // The boxes of one scene object, as collidersFor takes them (false: it is no obstacle: not solid, spinning, or no
+        // box shape).
+        bool objectColliders(const Tomulo::GameObject& object, std::vector<Box>& boxes);
         // The parts of a door (a scene object scaled to its size) players collide with, open or closed as given.
         void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes);
         // The steps of a stair piece (Building::isStairsModel) players collide with: one box per step, so they walk up.

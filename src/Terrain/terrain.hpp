@@ -979,6 +979,10 @@ namespace Tomulo {
                 void beginParallel();
                 void endParallel();
                 void prepareTiles(float x, float z, float radius);
+                // Are the tiles within radius of a point made (by the preparing threads or a read)? A server about to
+                // build something far from the players asks for them first (prepareTiles), and builds once they are here,
+                // rather than make them on its tick.
+                bool tilesReady(float x, float z, float radius) const;
                 size_t takePreparedTiles();
                 // How many tiles to keep (32 KB each), 4096 by default: a server with players spread out needs a few
                 // for each of them.

@@ -1918,6 +1918,21 @@ namespace Tomulo {
                 preparer->wake.notify_all();
             }
         }
+        bool Field::tilesReady(float x, float z, float radius) const {
+            const int x0 = std::max(0, static_cast<int>(std::floor((x - radius - OriginX) / (VoxelSize * ChunkVoxels))));
+            const int x1 = std::min(ChunksX - 1, static_cast<int>(std::floor((x + radius - OriginX) / (VoxelSize * ChunkVoxels))));
+            const int z0 = std::max(0, static_cast<int>(std::floor((z - radius - OriginZ) / (VoxelSize * ChunkVoxels))));
+            const int z1 = std::min(ChunksZ - 1, static_cast<int>(std::floor((z + radius - OriginZ) / (VoxelSize * ChunkVoxels))));
+            std::shared_lock<std::shared_mutex> lock(tileMutex);
+            for (int tz = z0; tz <= z1; tz++) {
+                for (int tx = x0; tx <= x1; tx++) {
+                    if (tiles.count(tz * ChunksX + tx) == 0) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
         size_t Field::takePreparedTiles() {
             if (!preparer) {
                 return 0;

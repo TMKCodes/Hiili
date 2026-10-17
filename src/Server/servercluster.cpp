@@ -610,12 +610,7 @@ namespace Tomulo {
         proxy.originId = join.id;
         proxy.remoteState.transform = object.transform;
         link.proxies[join.id] = object.id;
-        const std::vector<uint8_t> spawn = Net::encode(spawnMessage(proxy));
-        for (const auto& entry : players) {
-            if (entry.second.peer != nullptr) {
-                send(entry.second.peer, spawn, Net::ReliableChannel, true);
-            }
-        }
+        // (This server's players are told of it when it comes into their snapshots: introduce.)
         if (proxy.kills > 0) {
             Net::KillsMessage kills;
             kills.id = proxy.id;

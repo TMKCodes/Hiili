@@ -437,13 +437,21 @@ namespace Tomulo {
                 return reach;
             }
         }
+        void PlacedObjects::takeChangedBoxes(std::vector<uint32_t>& sceneIds, bool& all) {
+            sceneIds.swap(changedBoxes);
+            changedBoxes.clear();
+            all = allBoxesChanged;
+            allBoxesChanged = false;
+        }
         void PlacedObjects::gridAdd(const PlacedObject& object) {
+            boxChanged(object.sceneId);
             grid[gridKey(gridCoord(object.position.x, GridCell), gridCoord(object.position.z, GridCell))].push_back(object.id);
             const uint32_t area = Tomulo::Terrain::areaAt(object.position.x, object.position.z);
             areaObjects[area].push_back(object.id);
             areaRevisions[area]++;
         }
         void PlacedObjects::gridRemove(const PlacedObject& object) {
+            boxChanged(object.sceneId);
             const uint32_t area = Tomulo::Terrain::areaAt(object.position.x, object.position.z);
             auto inArea = areaObjects.find(area);
             if (inArea != areaObjects.end()) {
@@ -1065,6 +1073,7 @@ namespace Tomulo {
                 sceneObject->transform = Tomulo::Transform(center, object.rotation, size);
                 sceneObject->snap();
                 revision++;
+                boxChanged(object.sceneId);
             }
         }
         bool PlacedObjects::setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open) {
@@ -1083,6 +1092,7 @@ namespace Tomulo {
                 if (sceneObject->open != open) {
                     sceneObject->open = open;
                     revision++;
+                    boxChanged(it->second.sceneId);
                 }
             }
             return true;
@@ -1141,6 +1151,8 @@ namespace Tomulo {
             areaRevisions.clear();
             areaEpoch++;
             revision++;
+            allBoxesChanged = trackBoxes;
+            changedBoxes.clear();
             dirty = true;
         }
         const PlacedObject* PlacedObjects::find(uint32_t id) const {

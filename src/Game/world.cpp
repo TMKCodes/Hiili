@@ -131,6 +131,13 @@ namespace Tomulo {
                 return caches;
             }
         }
+        bool objectColliders(const Tomulo::GameObject& object, std::vector<Box>& boxes) {
+            if (!object.solid || object.spin != glm::vec3(0.0f) || !Tomulo::Building::occupiesBox(object.modelName)) {
+                return false;
+            }
+            appendCollider(object, boxes);
+            return true;
+        }
         void invalidateColliders(Tomulo::Scene& scene) {
             auto found = colliderCaches().find(&scene);
             if (found != colliderCaches().end()) {
