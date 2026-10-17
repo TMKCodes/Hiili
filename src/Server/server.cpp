@@ -36,6 +36,7 @@
 #include <iterator>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <set>
 #include <sstream>
@@ -306,6 +307,7 @@ namespace {
             }
             const auto woke = Clock::now();
             {
+                PartTimer timer(*this, PartReceive);
                 std::vector<QueuedNetEvent> batch;
                 {
                     std::lock_guard<std::mutex> lock(eventQueueMutex);
@@ -328,18 +330,25 @@ namespace {
                     }
                 }
             }
-            finishLogins();
+            {
+                PartTimer timer(*this, PartReceive);
+                finishLogins();
+            }
 
             auto now = Clock::now();
             const double passed = std::chrono::duration<double>(now - last).count();
             simulation.advance(passed);
             last = now;
             if (simulation.getTick() >= lastSnapshotTick + config.snapshotInterval) {
+                PartTimer timer(*this, PartSnapshots);
                 broadcastSnapshot();
                 sendClusterStates();
                 lastSnapshotTick = simulation.getTick();
             }
-            streamAreas(passed);
+            {
+                PartTimer timer(*this, PartAreas);
+                streamAreas(passed);
+            }
             updateCluster(steadySeconds());
             {
                 std::lock_guard<std::mutex> lock(enetMutex);
@@ -365,7 +374,13 @@ namespace {
                               << " waiting)"
                               << ", snapshots " << snapshotsSent / statsSeconds << "/s"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
-                              << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s" << std::endl;
+                              << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s";
+                    static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas"};
+                    std::cout << std::setprecision(0) << "; ms/s:";
+                    for (int part = 0; part < PartCount; part++) {
+                        std::cout << " " << partNames[part] << " " << partSeconds[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
+                    }
+                    std::cout << std::endl;
                     std::cout.unsetf(std::ios::floatfield);
                     std::cout.precision(6);
                 }
@@ -382,6 +397,7 @@ namespace {
                 terrainBytes = 0;
                 areasSent = 0;
                 areaBytes = 0;
+                partSeconds.fill(0.0);
             }
             double elapsed = std::chrono::duration<double>(now - start).count();
             if (elapsed - lastPositionTime >= PositionIntervalSeconds) {
@@ -1287,12 +1303,43 @@ namespace {
         return message;
     }
 
+    namespace {
+        int64_t colliderKey(int cx, int cz) {
+            return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz);
+        }
+    }
     const std::vector<Tomulo::World::Box>& Server::currentColliders() {
         if (world.getRevision() != colliderRevision) {
             colliderCache = Tomulo::World::collectColliders(scene);
             colliderRevision = world.getRevision();
+            colliderCells.clear();
+            for (uint32_t i = 0; i < colliderCache.size(); i++) {
+                const Tomulo::World::Box& box = colliderCache[i];
+                // As far as World::stepBody looks for a box, and the slack.
+                const float reach = glm::length(glm::vec2(box.half.x, box.half.z)) + Tomulo::World::PlayerRadius * 1.5f + 3.5f + ColliderSlack;
+                const int x0 = static_cast<int>(std::floor((box.center.x - reach) / ColliderCell));
+                const int x1 = static_cast<int>(std::floor((box.center.x + reach) / ColliderCell));
+                const int z0 = static_cast<int>(std::floor((box.center.z - reach) / ColliderCell));
+                const int z1 = static_cast<int>(std::floor((box.center.z + reach) / ColliderCell));
+                for (int cz = z0; cz <= z1; cz++) {
+                    for (int cx = x0; cx <= x1; cx++) {
+                        colliderCells[colliderKey(cx, cz)].push_back(i);
+                    }
+                }
+            }
         }
         return colliderCache;
+    }
+    void Server::nearColliders(const glm::vec3& at, std::vector<Tomulo::World::Box>& out) const {
+        out.clear();
+        auto cell = colliderCells.find(colliderKey(static_cast<int>(std::floor(at.x / ColliderCell)), static_cast<int>(std::floor(at.z / ColliderCell))));
+        if (cell == colliderCells.end()) {
+            return;
+        }
+        out.reserve(cell->second.size());
+        for (uint32_t index : cell->second) {
+            out.push_back(colliderCache[index]);
+        }
     }
     void Server::step(float deltaTime) {
         // The tiles the preparing threads made go in; every few ticks the ones around each player are asked for, far
@@ -1325,7 +1372,9 @@ namespace {
         // Trees that fell grow with the real time.
         terrain.setTreeClock(unixSeconds());
         double time = simulation.getTick() * simulation.getStepSeconds();
-        std::vector<Tomulo::World::Box> colliders = currentColliders();
+        std::optional<PartTimer> moveTimer(std::in_place, *this, PartMove);
+        // (The boxes and their squares, made again if the objects changed: nearColliders reads them.)
+        currentColliders();
         // The other players are solid too: where the others are right now (the ones moved earlier this tick included).
         // Only players within a few metres can ever collide (World::PlayerRadius is 0.3 m), so they are bucketed
         // into a coarse grid once per tick: looking up "the others near me" then costs a handful of cell lookups
@@ -1396,7 +1445,9 @@ namespace {
                 if (player.riding) {
                     // On horseback the movement keys ride the animal (Space jumps it, Shift gallops); E gets off (handleSeat).
                     const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
-                    Tomulo::World::ride(object->transform, player.verticalSpeed, input, deltaTime, mountKind(player), &terrain, &colliders, &others, &player.push, &animals);
+                    std::vector<Tomulo::World::Box> boxes;
+                    nearColliders(object->transform.position, boxes);
+                    Tomulo::World::ride(object->transform, player.verticalSpeed, input, deltaTime, mountKind(player), &terrain, &boxes, &others, &player.push, &animals);
                 } else if (player.passengerOf != 0) {
                     // A passenger is carried (carryPassengers); jump gets off.
                     if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
@@ -1406,7 +1457,7 @@ namespace {
                     // In a boat the movement keys row it; jump gets out.
                     if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
                         leaveBoat(player, *object);
-                        colliders = currentColliders();
+                        currentColliders();
                     } else {
                         Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain, Skills::growthFactor(player.experience.level(Skills::Sailing)));
                         // Sailing xp: once a second while actually under way (the oars moving it, not just sitting in it).
@@ -1426,7 +1477,9 @@ namespace {
                         // Swiftness and leaping potions (the client predicts the same from what it was told).
                         Tomulo::World::setWalkBoost(player.potionOn(Herblore::SwiftnessPotion) ? Herblore::swiftFactor(player.potionLevels[Herblore::SwiftnessPotion]) : 1.0f,
                                                     player.potionOn(Herblore::LeapingPotion) ? Herblore::leapSpeedFactor(player.potionLevels[Herblore::LeapingPotion]) : 1.0f);
-                        Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &colliders, &others, &player.push, &animals, &player.crouched);
+                        std::vector<Tomulo::World::Box> boxes;
+                        nearColliders(object->transform.position, boxes);
+                        Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &boxes, &others, &player.push, &animals, &player.crouched);
                         Tomulo::World::setWalkBoost(1.0f, 1.0f);
                     }
                 }
@@ -1448,7 +1501,9 @@ namespace {
             }
             if (player.bot) {
                 const std::vector<glm::vec3> nearby = othersOf(player.id, object->transform.position);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &colliders, &nearby, &player.push, &animals, &player.crouched);
+                std::vector<Tomulo::World::Box> boxes;
+                nearColliders(object->transform.position, boxes);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &boxes, &nearby, &player.push, &animals, &player.crouched);
                 continue;
             }
             // On a seat the body stays where it is held, unless the seat is gone or a strike throws the player off.
@@ -1457,7 +1512,7 @@ namespace {
                 const Building::PlacedObject* seat = world.find(player.seat);
                 if (seat == nullptr || glm::length(player.push) > 1.0f) {
                     standUp(player, *object);
-                    colliders = currentColliders();
+                    currentColliders();
                 }
                 oneByOne.emplace_back(&player, object);
             } else if (player.riding || player.passengerOf != 0 || player.boatWood >= 0) {
@@ -1483,17 +1538,40 @@ namespace {
         for (const auto& entry : oneByOne) {
             applyInputs(*entry.first, *entry.second);
         }
+        moveTimer.reset();
+        std::optional<PartTimer> playersTimer(std::in_place, *this, PartPlayers);
+        // The water and the lava around every player, on the movers' threads (the ground does not change until the
+        // vitals below are done); then each player's vitals in turn, as before.
+        std::vector<std::pair<Player*, Tomulo::GameObject*>> living;
         for (auto& entry : players) {
             Player& player = entry.second;
-            Tomulo::GameObject* object = player.bot || player.remote() ? nullptr : scene.findById(player.id);
-            if (object == nullptr) {
-                continue;
+            if (Tomulo::GameObject* object = player.bot || player.remote() ? nullptr : scene.findById(player.id)) {
+                living.emplace_back(&player, object);
             }
-            // A hard blow (a cow's ram, a heavy strike) throws a rider off.
+        }
+        std::vector<VitalsProbe> probes(living.size());
+        auto probe = [&](size_t i) {
+            probes[i] = probeVitals(*living[i].first, *living[i].second);
+        };
+        if (living.size() >= 16 && movers->threads() > 0) {
+            terrain.beginParallel();
+            movers->run(living.size(), probe);
+            terrain.endParallel();
+        } else {
+            for (size_t i = 0; i < living.size(); i++) {
+                probe(i);
+            }
+        }
+        for (size_t i = 0; i < living.size(); i++) {
+            Player& player = *living[i].first;
+            Tomulo::GameObject* object = living[i].second;
+            // A hard blow (a cow's ram, a heavy strike) throws a rider off (to another place: what is around it is looked
+            // at again).
             if (player.riding && glm::length(player.push) > 9.0f) {
                 dismount(player, *object);
+                probes[i] = probeVitals(player, *object);
             }
-            updateVitals(player, *object, deltaTime);
+            updateVitals(player, *object, deltaTime, probes[i]);
             updateCooking(player, *object);
             // Refill build and dig tokens.
             player.buildTokens = std::min(BuildBurst, player.buildTokens + BuildRate * deltaTime);
@@ -1502,34 +1580,54 @@ namespace {
         // Passengers ride along with the boats their rowers moved this tick.
         carryPassengers();
         stepArrows(deltaTime);
+        playersTimer.reset();
         // Loose soil and clay settle and slide down slopes steeper than their angle of repose (in a cluster, on its first
         // server: it sends the others what slid).
         Terrain::Edit slump;
         if (!worldClock()) {
             terrain.forgetMarkedColumns();
-        } else if (terrain.slump(SlumpBudget, slump)) {
-            broadcastTerrainEdit(slump, 0, 0);
-            fellTrees(slump);
-            reclaimLooseTorches();
-            terrainDirty = true;
-            slumpEdits++;
+        } else {
+            PartTimer timer(*this, PartGround);
+            if (terrain.slump(SlumpBudget, slump)) {
+                broadcastTerrainEdit(slump, 0, 0);
+                fellTrees(slump);
+                reclaimLooseTorches();
+                terrainDirty = true;
+                slumpEdits++;
+            }
         }
         {
+            std::optional<PartTimer> animalTimer(std::in_place, *this, PartAnimals);
             std::vector<Tomulo::Chickens::Target> targets;
             for (const auto& entry : players) {
                 if (!entry.second.bot) {
                     if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
                         const glm::vec3& at = body->transform.position;
-                        // (The boss's quake passes under a player in the air. One of another server's is taken to be on
-                        // the ground: its server knows, and the ground there need not be made here.)
-                        const bool grounded = entry.second.remote()
-                                              || (entry.second.remoteState.flags & Net::EntityState::Seated) != 0
-                                              || std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
                         // A sanctuary potion keeps the animals and monsters off, as a safe parcel does (and their blows below).
-                        Tomulo::Chickens::Target target{entry.first, at, entry.second.yaw, grounded, parcelMap.safe(at.x, at.z) || entry.second.potionOn(Herblore::SanctuaryPotion)};
+                        Tomulo::Chickens::Target target{entry.first, at, entry.second.yaw, true, parcelMap.safe(at.x, at.z) || entry.second.potionOn(Herblore::SanctuaryPotion)};
                         target.remote = entry.second.remote();
+                        // (The boss's quake passes under a player in the air. One of another server's is taken to be on the
+                        // ground: its server knows, and the ground there need not be made here. The others are looked at
+                        // below, on the movers' threads.)
+                        target.grounded = entry.second.remote() || (entry.second.remoteState.flags & Net::EntityState::Seated) != 0;
                         targets.push_back(target);
                     }
+                }
+            }
+            auto ground = [&](size_t i) {
+                Tomulo::Chickens::Target& target = targets[i];
+                if (!target.grounded) {
+                    const glm::vec3& at = target.position;
+                    target.grounded = std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
+                }
+            };
+            if (targets.size() >= 32 && movers->threads() > 0) {
+                terrain.beginParallel();
+                movers->run(targets.size(), ground);
+                terrain.endParallel();
+            } else {
+                for (size_t i = 0; i < targets.size(); i++) {
+                    ground(i);
                 }
             }
             std::vector<Tomulo::Chickens::Ram> rams;
@@ -1543,8 +1641,13 @@ namespace {
             flock.setObstacles(currentColliders(), colliderRevision);
             flock.setLights(scene, world.getRevision());
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
+            animalTimer.reset();
             if (worldClock()) {
-                updateLootChests(deltaTime);
+                {
+                    PartTimer timer(*this, PartLoot);
+                    updateLootChests(deltaTime);
+                }
+                PartTimer timer(*this, PartTowns);
                 updateTowns(deltaTime);
             }
             // A cow that reached the one who hit it rams it, the boss strikes: hurt, and thrown away from the animal.
@@ -1585,6 +1688,7 @@ namespace {
         if (!worldClock()) {
             return;
         }
+        PartTimer groundTimer(*this, PartGround);
         updateWeather(deltaTime);
         // Picked herb plants grow back (Game/herbplants.hpp).
         herbRegrowCheck += deltaTime;
@@ -1946,9 +2050,17 @@ namespace {
     }
     // Breath goes down while the head is under water and comes back in the air; with no breath left the health runs
     // out and the player drowns: it comes up at a new place, with what it carries.
-    void Server::updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime) {
+    Server::VitalsProbe Server::probeVitals(const Player& player, const Tomulo::GameObject& object) const {
+        VitalsProbe probe;
         const glm::vec3 head = object.transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : Tomulo::World::PlayerEyeHeight, 0.0f);
-        const bool underwater = terrain.waterTopAt(head.x, head.y, head.z) > -1.0e8f;
+        probe.headUnder = terrain.waterTopAt(head.x, head.y, head.z) > -1.0e8f;
+        const glm::vec3& feet = object.transform.position;
+        probe.feetWet = terrain.waterTopAt(feet.x, feet.y + 0.4f, feet.z) > -1.0e8f;
+        probe.lava = !player.riding && player.seat == 0 && terrain.lavaAt(feet);
+        return probe;
+    }
+    void Server::updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime, const VitalsProbe& probe) {
+        const bool underwater = probe.headUnder;
         // Potions that ran out end here (Game/herblore.hpp), and the client is told.
         const double potionNow = steadySeconds();
         for (int potion = 0; potion < Herblore::PotionKinds; potion++) {
@@ -1977,7 +2089,7 @@ namespace {
         bool fell = false;
         bool hurt = false;
         const glm::vec3 feet = object.transform.position;
-        if (terrain.waterTopAt(feet.x, feet.y + 0.4f, feet.z) > -1.0e8f) {
+        if (probe.feetWet) {
             player.fallSpeed = 0.0f;
         } else if (player.verticalSpeed < -0.05f) {
             player.fallSpeed = std::max(player.fallSpeed, -player.verticalSpeed);
@@ -2020,7 +2132,7 @@ namespace {
         }
         // Lava burns whoever stands in it (not someone up on a horse or in a boat over it).
         // (A fire resistance potion keeps it off.)
-        const bool burning = !player.riding && player.seat == 0 && !player.potionOn(Herblore::FireResistance) && terrain.lavaAt(feet);
+        const bool burning = probe.lava && !player.potionOn(Herblore::FireResistance);
         const bool startedBurning = burning && !player.burning;
         player.burning = burning;
         if (burning) {
@@ -6419,16 +6531,23 @@ namespace {
             const auto [cx, cz] = cellOf(animals[i].position, Net::ChickenRange);
             chickenGrid[cellKey(cx, cz)].push_back(i);
         }
-        Net::SnapshotMessage snapshot;
-        snapshot.tick = static_cast<uint32_t>(simulation.getTick());
-        std::vector<std::pair<float, uint32_t>> nearby;
-        std::vector<uint32_t> seen;
-        for (const Shown& self : bodies) {
-            Player& player = *self.player;
-            if (player.peer == nullptr) {
-                continue;
+        // Each client's snapshot is made on the movers' threads (it reads the lists above and changes only its own player's
+        // inSnapshot), then they all go to ENet at once.
+        std::vector<uint32_t> receivers;
+        for (uint32_t i = 0; i < bodies.size(); i++) {
+            if (bodies[i].player->peer != nullptr) {
+                receivers.push_back(i);
             }
-            nearby.clear();
+        }
+        std::vector<std::vector<uint8_t>> packets(receivers.size());
+        const uint32_t tick = static_cast<uint32_t>(simulation.getTick());
+        auto build = [&](size_t k) {
+            const Shown& self = bodies[receivers[k]];
+            Player& player = *self.player;
+            Net::SnapshotMessage snapshot;
+            snapshot.tick = tick;
+            std::vector<std::pair<float, uint32_t>> nearby;
+            std::vector<uint32_t> seen;
             const auto [px, pz] = cellOf(self.position, Net::SnapshotLeaveRange);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
@@ -6496,7 +6615,24 @@ namespace {
                     }
                 }
             }
-            send(player.peer, Net::encode(snapshot), Net::UnreliableChannel, false);
+            packets[k] = Net::encode(snapshot);
+        };
+        if (receivers.size() >= 32 && movers->threads() > 0) {
+            movers->run(receivers.size(), build);
+        } else {
+            for (size_t k = 0; k < receivers.size(); k++) {
+                build(k);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(enetMutex);
+            for (size_t k = 0; k < receivers.size(); k++) {
+                const std::vector<uint8_t>& bytes = packets[k];
+                ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
+                if (enet_peer_send(bodies[receivers[k]].player->peer, Net::UnreliableChannel, packet) != 0) {
+                    enet_packet_destroy(packet);
+                }
+            }
         }
         snapshotsSent++;
     }

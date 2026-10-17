@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -110,6 +111,16 @@ namespace Tomulo {
             std::vector<Tomulo::World::Box> colliderCache;
             uint64_t colliderRevision = ~0ull;
             const std::vector<Tomulo::World::Box>& currentColliders();
+            // The same boxes by where a player may stand when one matters to its step (World::stepBody looks at a box only
+            // within its reach: the box's size, the body and a margin), in squares of ColliderCell meters: each square
+            // lists, in the order of colliderCache, every box that can matter to a player in it (with ColliderSlack for a
+            // tick's two steps). A player's step then looks through those, not through every box in the world, and finds
+            // the same ones in the same order.
+            static constexpr float ColliderCell = 8.0f;
+            static constexpr float ColliderSlack = 2.0f;
+            std::unordered_map<int64_t, std::vector<uint32_t>> colliderCells;
+            // The boxes that can matter to a player at this position (from the cache as it is now).
+            void nearColliders(const glm::vec3& at, std::vector<Tomulo::World::Box>& out) const;
             std::atomic<bool> saveRunning{false};
 
             // Networking (ENet) runs on its own thread so a tick of game logic is never held up waiting on
@@ -320,7 +331,15 @@ namespace Tomulo {
             // Landing faster than FallSafeSpeed hurts (11 m/s is a fall of about 3 m), at FallDeadlySpeed (about 14 m) it kills.
             static constexpr float FallSafeSpeed = 11.0f;
             static constexpr float FallDeadlySpeed = 24.0f;
-            void updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime);
+            // What the vitals need to know of the ground around a player: water over its eyes and around its feet, lava
+            // under it. Only reads the terrain, so the players' are found on the movers' threads at once.
+            struct VitalsProbe {
+                bool headUnder = false;
+                bool feetWet = false;
+                bool lava = false;
+            };
+            VitalsProbe probeVitals(const Player& player, const Tomulo::GameObject& object) const;
+            void updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime, const VitalsProbe& probe);
             void sendVitals(const Player& player, uint8_t event);
             ServerConfig config;
             Tomulo::Scene scene;
@@ -357,6 +376,17 @@ namespace Tomulo {
             double lastPositionTime = 0.0;
             uint64_t lastSnapshotTick = 0;
             uint32_t snapshotsSent = 0;
+            // For --stats: the tick thread's time on each part of its work since the last stats line (seconds), shown as
+            // milliseconds a second (1000: a whole core).
+            enum Part { PartReceive, PartMove, PartPlayers, PartAnimals, PartLoot, PartTowns, PartGround, PartSnapshots, PartAreas, PartCount };
+            std::array<double, PartCount> partSeconds{};
+            struct PartTimer {
+                PartTimer(Server& server, Part part) : server(server), part(part), start(std::chrono::steady_clock::now()) {}
+                ~PartTimer() { server.partSeconds[part] += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); }
+                Server& server;
+                Part part;
+                std::chrono::steady_clock::time_point start;
+            };
             void handleConnect(_ENetPeer* peer);
             void handleReceive(_ENetPeer* peer, const uint8_t* data, size_t size);
             void handleDisconnect(_ENetPeer* peer);

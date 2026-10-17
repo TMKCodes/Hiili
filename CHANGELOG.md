@@ -10,6 +10,8 @@ Network protocol 115: clients and servers of 0.30.0 do not talk to this one (the
 - Terrain edits and areas are packed smaller: a voxel takes 2 to 3 bytes instead of 10, a column of running water about 2 instead of 8, an object about 17 instead of 50. A world's changes come to about a quarter of what they were.
 - Passwords are checked on their own threads (the hash takes 20 ms on purpose), so 20 players joining a second no longer hold up the game. In a test with 500 players joining at 20 a second, the server kept its 20 steps a second and the players their snapshots throughout.
 - A player leaving no longer writes the whole world at once (the save every few seconds takes it), unless they were the last one on.
+- More of each tick runs on all the machine's threads: every player's snapshot is made at once on the movement threads, and so are the ground checks for the players' breath, falls and lava and for the animals' targets. A player's step looks only at the boxes near it, not at every placed object in the world.
+- `--stats` shows how the tick spends its time, part by part (receiving, movement, vitals, animals, loot chests, villages, the ground and water, snapshots, areas), in milliseconds a second.
 - A player joining no longer stops the server for half a second (on a world with about 93,000 dug or built voxels). Working out which voxels differ from the generated ground went through every edited chunk on every join, every save and every leave. Now each chunk is worked out again only after it changes, so a join takes about 35 ms and the server keeps up with 20 joins a second.
 - `--max-clients` defaults to 4095, the most ENet allows, instead of 16. A server started without it no longer quietly ignores the 17th player.
 
