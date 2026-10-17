@@ -9,10 +9,11 @@
 #   ./hiili-server-linux.sh --skip-build         run the last build
 #
 # The world (world.txt, world.terrain) and the accounts (accounts.txt) live in the data directory, by default
-# server-data/ next to this script (or $HIILI_DATA), so rebuilding never touches them. Players connect to
+# server-data/ next to this script (or $HIILI_DATA), so rebuilding never touches them. What the server prints
+# is also added to server.log there. Players connect to
 # this machine's address on UDP port 7777 (open it in the firewall, e.g. sudo ufw allow 7777/udp).
 # Stop with Ctrl+C (or kill): the server saves the world on the way out. To keep it running after you log
-# out, start it in tmux or screen, or with: nohup ./hiili-server-linux.sh > server.log 2>&1 &
+# out, start it in tmux or screen, or with: nohup ./hiili-server-linux.sh > /dev/null 2>&1 &
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,7 +30,7 @@ while [ $# -gt 0 ]; do
             data="$2"
             shift ;;
         -h|--help)
-            sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *) server_args+=("$1") ;;
     esac
@@ -57,6 +58,9 @@ fi
 
 mkdir -p "$data"
 cd "$data"
-echo "== Starting HiiliServer in $data (Ctrl+C stops and saves)"
+# Everything the server prints goes to server.log in the data directory too (added to the end). tee -i: Ctrl+C
+# stops the server, not the log, so what it prints while saving on the way out is kept.
+exec > >(tee -ai "$data/server.log") 2>&1
+echo "== Starting HiiliServer in $data (Ctrl+C stops and saves) $(date '+%F %T')"
 # exec: the server gets Ctrl+C and kill directly, and saves before it exits.
 exec "$server" ${server_args[@]+"${server_args[@]}"}
