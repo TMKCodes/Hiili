@@ -206,6 +206,7 @@ namespace {
             Net::shutdown();
             throw std::runtime_error("Failed to listen on port " + std::to_string(config.port) + " (in use?)");
         }
+        peerBacklog = std::make_unique<std::atomic<uint8_t>[]>(host->peerCount);
         // Every client's snapshot goes out in one burst at the end of a tick, over this one socket: with hundreds of
         // players that is megabytes, and what does not fit the socket's buffer ENet drops without a word (snapshots
         // lost, reliable messages sent again and again). ENet's own 256 KB is for a handful of clients.
@@ -254,8 +255,14 @@ namespace {
         while (networkRunning.load()) {
             std::vector<QueuedNetEvent> batch;
             bool more = false;
+            std::vector<Outgoing> toSend;
+            {
+                std::lock_guard<std::mutex> lock(handedMutex);
+                toSend.swap(handed);
+            }
             {
                 std::lock_guard<std::mutex> lock(enetMutex);
+                deliver(toSend);
                 // Polls without blocking: a waiting enet_host_service holds enetMutex for the whole wait,
                 // which would starve the tick thread's send()/flush() of the lock almost completely (they
                 // need it every tick). The wait for the socket below, outside the lock, paces this loop instead.
@@ -269,6 +276,7 @@ namespace {
                         QueuedNetEvent queued;
                         queued.type = event.type;
                         queued.peer = event.peer;
+                        queued.connectID = event.peer != nullptr ? event.peer->connectID : 0;
                         if (event.type == ENET_EVENT_TYPE_RECEIVE) {
                             queued.data.assign(event.packet->data, event.packet->data + event.packet->dataLength);
                             enet_packet_destroy(event.packet);
@@ -280,6 +288,9 @@ namespace {
                     if (!more) {
                         break;
                     }
+                }
+                for (size_t i = 0; i < host->peerCount; i++) {
+                    peerBacklog[i].store(enet_list_empty(&host->peers[i].outgoingSendReliableCommands) ? 0 : 1, std::memory_order_relaxed);
                 }
             }
             if (!batch.empty()) {
@@ -328,6 +339,7 @@ namespace {
                 for (QueuedNetEvent& queued : batch) {
                     switch (queued.type) {
                         case ENET_EVENT_TYPE_CONNECT:
+                            peerConnections[queued.peer] = queued.connectID;
                             handleConnect(queued.peer);
                             break;
                         case ENET_EVENT_TYPE_RECEIVE:
@@ -335,6 +347,7 @@ namespace {
                             break;
                         case ENET_EVENT_TYPE_DISCONNECT:
                             handleDisconnect(queued.peer);
+                            peerConnections.erase(queued.peer);
                             break;
                         default:
                             break;
@@ -361,10 +374,7 @@ namespace {
                 streamAreas(passed);
             }
             updateCluster(steadySeconds());
-            {
-                std::lock_guard<std::mutex> lock(enetMutex);
-                enet_host_flush(host);
-            }
+            handOutbox();
 
             double statsSeconds = std::chrono::duration<double>(now - statsStart).count();
             if (statsSeconds >= 1.0) {
@@ -388,7 +398,7 @@ namespace {
                               << movesStepped.load() / statsSeconds << " stepped (" << claimsRefused.load() << " claims refused, " << claimsWrong.load() << " wrong)"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
                               << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s";
-                    static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "(colliders)"};
+                    static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "(colliders)", "(enet wait)"};
                     std::cout << std::setprecision(0) << "; ms/s:";
                     for (int part = 0; part < PartCount; part++) {
                         std::cout << " " << partNames[part] << " " << partSeconds[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
@@ -442,15 +452,18 @@ namespace {
             rememberPosition(entry.second, true);
         }
         flushJournal(steadySeconds(), true);
-        {
-            std::lock_guard<std::mutex> lock(enetMutex);
-            enet_host_flush(host);
-        }
+        handOutbox();
         // Stop and join the network thread before touching the host directly again (shutdownClients below
         // calls enet_host_service itself, which must not run concurrently with networkLoop).
         networkRunning = false;
         if (networkThread.joinable()) {
             networkThread.join();
+        }
+        {
+            std::lock_guard<std::mutex> handedLock(handedMutex);
+            std::lock_guard<std::mutex> lock(enetMutex);
+            deliver(handed);
+            enet_host_flush(host);
         }
         stopLogins();
         shutdownClients();
@@ -504,11 +517,8 @@ namespace {
             ENetPeer* peer = job.peer;
             loggingIn.erase(peer);
             // Still the same connection (it may have gone, and its slot been taken by another, while the hash was made)?
-            bool here;
-            {
-                std::lock_guard<std::mutex> lock(enetMutex);
-                here = peer->state == ENET_PEER_STATE_CONNECTED && peer->connectID == job.connectID;
-            }
+            auto connection = peerConnections.find(peer);
+            const bool here = connection != peerConnections.end() && connection->second == job.connectID;
             if (!here || peerPlayer(peer) != 0) {
                 continue;
             }
@@ -630,8 +640,61 @@ namespace {
         std::cout << "[server] connection from " << peerAddress(peer) << std::endl;
     }
     void Server::disconnectLater(ENetPeer* peer, uint32_t reason) {
-        std::lock_guard<std::mutex> lock(enetMutex);
-        enet_peer_disconnect_later(peer, reason);
+        Outgoing out;
+        out.peers.push_back(target(peer));
+        out.disconnect = reason;
+        outbox.push_back(std::move(out));
+    }
+    std::pair<ENetPeer*, uint32_t> Server::target(ENetPeer* peer) const {
+        auto found = peerConnections.find(peer);
+        return {peer, found != peerConnections.end() ? found->second : 0u};
+    }
+    bool Server::backlogged(ENetPeer* peer) const {
+        const size_t slot = static_cast<size_t>(peer - host->peers);
+        return slot < host->peerCount && peerBacklog[slot].load(std::memory_order_relaxed) != 0;
+    }
+    void Server::handOutbox() {
+        if (outbox.empty()) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(handedMutex);
+        if (handed.empty()) {
+            handed.swap(outbox);
+        } else {
+            for (Outgoing& out : outbox) {
+                handed.push_back(std::move(out));
+            }
+            outbox.clear();
+        }
+    }
+    void Server::deliver(std::vector<Outgoing>& items) {
+        bool any = false;
+        for (Outgoing& out : items) {
+            if (out.disconnect != ~0u) {
+                for (const auto& [peer, connection] : out.peers) {
+                    if (connection == 0 || peer->connectID == connection) {
+                        enet_peer_disconnect_later(peer, out.disconnect);
+                    }
+                }
+                continue;
+            }
+            // (An unreliable one bigger than a datagram is split into unreliable pieces too: ENet would send them reliably.)
+            ENetPacket* packet = enet_packet_create(out.bytes.data(), out.bytes.size(), out.reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
+            for (const auto& [peer, connection] : out.peers) {
+                // (Not to another connection that took the slot meanwhile.)
+                if (peer->state == ENET_PEER_STATE_CONNECTED && (connection == 0 || peer->connectID == connection)) {
+                    enet_peer_send(peer, out.channel, packet);
+                }
+            }
+            if (packet->referenceCount == 0) {
+                enet_packet_destroy(packet);
+            }
+            any = true;
+        }
+        items.clear();
+        if (any) {
+            enet_host_flush(host);
+        }
     }
     void Server::handleReceive(ENetPeer* peer, const uint8_t* data, size_t size) {
         if (handleClusterReceive(peer, data, size)) {
@@ -668,10 +731,7 @@ namespace {
                     if (loggingIn.insert(peer).second) {
                         LoginJob job;
                         job.peer = peer;
-                        {
-                            std::lock_guard<std::mutex> lock(enetMutex);
-                            job.connectID = peer->connectID;
-                        }
+                        job.connectID = target(peer).second;
                         job.name = playerName;
                         job.password = hello.password;
                         job.registerAccount = hello.registerAccount;
@@ -6909,15 +6969,13 @@ namespace {
                 introduce(*bodies[receivers[k]].player, *bodies[index].player);
             }
         }
-        {
-            std::lock_guard<std::mutex> lock(enetMutex);
-            for (size_t k = 0; k < receivers.size(); k++) {
-                const std::vector<uint8_t>& bytes = packets[k];
-                ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
-                if (enet_peer_send(bodies[receivers[k]].player->peer, Net::UnreliableChannel, packet) != 0) {
-                    enet_packet_destroy(packet);
-                }
-            }
+        for (size_t k = 0; k < receivers.size(); k++) {
+            Outgoing out;
+            out.peers.push_back(target(bodies[receivers[k]].player->peer));
+            out.bytes = std::move(packets[k]);
+            out.channel = Net::UnreliableChannel;
+            out.reliable = false;
+            outbox.push_back(std::move(out));
         }
         snapshotsSent++;
     }
@@ -6959,36 +7017,31 @@ namespace {
         return state;
     }
     void Server::send(ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {
-        // ENet is not thread-safe: this (tick thread) and networkLoop() (its own thread) both touch the host,
-        // so every call that does must hold enetMutex.
-        std::lock_guard<std::mutex> lock(enetMutex);
-        // (An unreliable one bigger than a datagram is split into unreliable pieces too: ENet would send them reliably.)
-        ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
-        if (enet_peer_send(peer, channel, packet) != 0) {
-            enet_packet_destroy(packet);
-        }
+        // Into the outbox: the network thread gives it to ENet at the end of the tick (handOutbox).
+        Outgoing out;
+        out.peers.push_back(target(peer));
+        out.bytes = bytes;
+        out.channel = channel;
+        out.reliable = reliable;
+        outbox.push_back(std::move(out));
     }
     void Server::sendToPeers(const std::vector<ENetPeer*>& peers, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {
         if (peers.empty()) {
             return;
         }
-        std::lock_guard<std::mutex> lock(enetMutex);
-        ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
+        Outgoing out;
+        out.peers.reserve(peers.size());
         for (ENetPeer* peer : peers) {
-            enet_peer_send(peer, channel, packet);
+            out.peers.push_back(target(peer));
         }
-        // (Each peer that took it holds a reference; none took it: it is ours to free.)
-        if (packet->referenceCount == 0) {
-            enet_packet_destroy(packet);
-        }
+        out.bytes = bytes;
+        out.channel = channel;
+        out.reliable = reliable;
+        outbox.push_back(std::move(out));
     }
     void Server::sendBatch(ENetPeer* peer, const std::vector<std::vector<uint8_t>>& messages, uint8_t channel, bool reliable) {
-        std::lock_guard<std::mutex> lock(enetMutex);
         for (const std::vector<uint8_t>& bytes : messages) {
-            ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
-            if (enet_peer_send(peer, channel, packet) != 0) {
-                enet_packet_destroy(packet);
-            }
+            send(peer, bytes, channel, reliable);
         }
     }
     void Server::sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes) {

@@ -171,12 +171,11 @@ namespace Tomulo {
         const size_t first = areaTurn++ % count;
         for (size_t n = 0; n < count && areaBudget > 0.0; n++) {
             Player& player = *waiting[(first + n) % count];
-            {
-                std::lock_guard<std::mutex> lock(enetMutex);
-                if (!enet_list_empty(&player.peer->outgoingSendReliableCommands)) {
-                    continue;
-                }
+            // (What it was given last tick is with the network thread until the tick after: it says then.)
+            if (backlogged(player.peer) || simulation.getTick() < player.areaTurnTick + 2) {
+                continue;
             }
+            player.areaTurnTick = simulation.getTick();
             size_t given = 0;
             while (!player.areaQueue.empty() && given < TurnBytes && areaBudget > 0.0) {
                 const uint32_t area = player.areaQueue.back();

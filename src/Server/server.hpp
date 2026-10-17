@@ -171,8 +171,36 @@ namespace Tomulo {
             struct QueuedNetEvent {
                 int type = 0;
                 _ENetPeer* peer = nullptr;
+                // (Connect: the connection's id, to tell it from a later one in the same peer slot.)
+                uint32_t connectID = 0;
                 std::vector<uint8_t> data;
             };
+            // What the tick sends goes in its outbox, and at the end of the tick to the network thread (handed), which
+            // alone gives it to ENet. The tick used to take enetMutex for every message, thousands a tick, and the network
+            // thread holds it while it services the host (sending everything queued for every peer): with a thousand
+            // players the tick spent a quarter of its time waiting for it.
+            struct Outgoing {
+                // The peers, each with the connection it was meant for (0: whichever is there): one shared packet for all.
+                std::vector<std::pair<_ENetPeer*, uint32_t>> peers;
+                std::vector<uint8_t> bytes;
+                uint8_t channel = 0;
+                bool reliable = true;
+                // Not ~0: enet_peer_disconnect_later with this reason, no packet.
+                uint32_t disconnect = ~0u;
+            };
+            std::vector<Outgoing> outbox;
+            std::mutex handedMutex;
+            std::vector<Outgoing> handed;
+            void handOutbox();
+            // (Network thread, or the tick once it has stopped: enetMutex held.)
+            void deliver(std::vector<Outgoing>& items);
+            // The connection in each peer slot, as the tick knows it (from the connect and disconnect events).
+            std::unordered_map<_ENetPeer*, uint32_t> peerConnections;
+            std::pair<_ENetPeer*, uint32_t> target(_ENetPeer* peer) const;
+            // The network thread's word on which peers still have reliable data waiting to go out (by slot): area streaming
+            // gives a player more only once it has sent what it had.
+            std::unique_ptr<std::atomic<uint8_t>[]> peerBacklog;
+            bool backlogged(_ENetPeer* peer) const;
             std::mutex eventQueueMutex;
             std::deque<QueuedNetEvent> eventQueue;
             void networkLoop();
@@ -222,6 +250,8 @@ namespace Tomulo {
                 std::unordered_set<uint32_t> knownAreas;
                 std::vector<uint32_t> areaQueue;
                 uint32_t areaHere = ~0u;
+                // The tick it was last given areas (the network thread's word on its backlog comes a tick later).
+                uint64_t areaTurnTick = 0;
                 // The players this one's client was told of (Spawn): itself at once, the others when they first come into
                 // its snapshots (introduce). A join tells nobody else, and the newcomer of nobody else: with thousands on
                 // the server, a join was thousands of messages each way.
@@ -424,8 +454,20 @@ namespace Tomulo {
             // For --stats: the tick thread's time on each part of its work since the last stats line (seconds), shown as
             // milliseconds a second (1000: a whole core).
             // (PartColliders: making the collider boxes again after the objects changed; also counted in the part it fell in.)
-            enum Part { PartReceive, PartMove, PartPlayers, PartAnimals, PartLoot, PartTowns, PartGround, PartSnapshots, PartAreas, PartColliders, PartCount };
+            // (PartEnetWait: the tick waiting for enetMutex while the network thread has it; also counted in the part.)
+            enum Part { PartReceive, PartMove, PartPlayers, PartAnimals, PartLoot, PartTowns, PartGround, PartSnapshots, PartAreas, PartColliders, PartEnetWait, PartCount };
             std::array<double, PartCount> partSeconds{};
+            // enetMutex on the tick thread: how long it waited for it is counted (PartEnetWait).
+            struct EnetLock {
+                explicit EnetLock(Server& server) : lock(server.enetMutex, std::defer_lock) {
+                    if (!lock.try_lock()) {
+                        const auto start = std::chrono::steady_clock::now();
+                        lock.lock();
+                        server.partSeconds[PartEnetWait] += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+                    }
+                }
+                std::unique_lock<std::mutex> lock;
+            };
             struct PartTimer {
                 PartTimer(Server& server, Part part) : server(server), part(part), start(std::chrono::steady_clock::now()) {}
                 ~PartTimer() { server.partSeconds[part] += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); }

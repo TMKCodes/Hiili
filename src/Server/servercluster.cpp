@@ -173,7 +173,7 @@ namespace Tomulo {
             if (!parseAddress(config.clusterAddresses[static_cast<size_t>(link.node)], address)) {
                 continue;
             }
-            std::lock_guard<std::mutex> lock(enetMutex);
+            EnetLock lock(*this);
             ENetPeer* peer = enet_host_connect(host, &address, Net::ChannelCount, 0);
             if (peer != nullptr) {
                 // A server that went away is noticed within seconds (ENet's default is up to half a minute).
@@ -368,14 +368,14 @@ namespace Tomulo {
                     clusterLinkDown(link);
                 }
                 clusterPeers.erase(old);
-                std::lock_guard<std::mutex> lock(enetMutex);
+                EnetLock lock(*this);
                 enet_peer_reset(old);
             }
             link.peer = peer;
             link.ready = false;
             clusterPeers[peer] = link.node;
             {
-                std::lock_guard<std::mutex> lock(enetMutex);
+                EnetLock lock(*this);
                 enet_peer_timeout(peer, 0, 4000, 8000);
             }
             Cluster::WelcomeMessage welcome;
