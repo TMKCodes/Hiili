@@ -287,6 +287,8 @@ namespace {
         if (networkThread.joinable()) {
             networkThread.join();
         }
+        // (A joinable thread left over would end the program.)
+        joinSave();
         stopLogins();
         if (host != nullptr) {
             enet_host_destroy(host);
@@ -6820,6 +6822,8 @@ namespace {
         }
     }
     void Server::saveWorld() {
+        // Not while a save started by startSave still writes the same files.
+        joinSave();
         // Everyone online is saved where they stand now.
         for (const auto& entry : players) {
             rememberPosition(entry.second, false);
@@ -6869,24 +6873,43 @@ namespace {
 
         const std::string tPath = terrainPath;
         const std::string wPath = config.worldPath;
+        // What to write is taken here, on the simulation's thread (the next step changes the terrain and the objects); only
+        // the writing goes on the save thread.
+        std::string terrainBytes, lakesText, worldText;
+        if (saveTerrain) {
+            terrainBytes = terrain.encode();
+            lakesText = terrain.encodeLakes();
+        }
+        if (saveWorld_) {
+            worldText = world.encode();
+        }
 
         saveRunning.store(true);
-        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath]() {
+        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath, terrainBytes = std::move(terrainBytes), lakesText = std::move(lakesText),
+                                  worldText = std::move(worldText)]() {
             std::string error;
             if (saveTerrain) {
-                if (terrain.save(tPath, error))
+                if (writeAtomic(tPath, terrainBytes, error)) {
                     std::cout << "[server] saved the terrain to " << tPath << std::endl;
-                else
+                    // The drained lakes beside it (the voxels' file stays as it was).
+                    writeAtomic(tPath + ".lakes", lakesText, error);
+                } else {
                     std::cout << "[server] saving the terrain failed: " << error << std::endl;
+                }
             }
             if (saveWorld_) {
-                if (world.save(wPath, error))
+                if (writeAtomic(wPath, worldText, error))
                     std::cout << "[server] saved the world to " << wPath << std::endl;
                 else
                     std::cout << "[server] saving the world failed: " << error << std::endl;
             }
             saveRunning.store(false);
         });
+    }
+    void Server::joinSave() {
+        if (saveThread.joinable()) {
+            saveThread.join();
+        }
     }
 
     bool Server::writeAtomic(const std::string& path, const std::string& bytes, std::string& error) {
@@ -6898,10 +6921,18 @@ namespace {
             file.flush();
             if (!file) { error = "failed writing " + temporary; return false; }
         }
+#ifdef _WIN32
+        // (std::rename does not replace an existing file on Windows.)
+        if (!MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            error = "cannot replace " + path + " (error " + std::to_string(GetLastError()) + ")";
+            return false;
+        }
+#else
         if (std::rename(temporary.c_str(), path.c_str()) != 0) {
             error = "cannot replace " + path;
             return false;
         }
+#endif
         return true;
     }
     void Server::broadcastSnapshot() {

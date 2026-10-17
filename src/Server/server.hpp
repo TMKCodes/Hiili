@@ -86,7 +86,9 @@ namespace Tomulo {
     // validates world edits and sends snapshots. No Vulkan or window.
     class Server {
         public:
-            static constexpr double SaveIntervalSeconds = 2.0;
+            // (Shutting down and the last player leaving save at once; this is what a crash can lose. A save writes the whole
+            // terrain, every modified voxel and all the water, so not every couple of seconds.)
+            static constexpr double SaveIntervalSeconds = 30.0;
             // How often the positions of players who moved are stored for saving.
             static constexpr double PositionIntervalSeconds = 5.0;
             // Build requests (place or remove) per player: a burst of BuildBurst, then BuildRate per second.

@@ -312,6 +312,8 @@ namespace Tomulo {
                 // Writes to path + ".tmp" first, then replaces the file, so a crash never leaves a
                 // half written world.
                 bool save(const std::string& path, std::string& error) const;
+                // The text save writes (taken on the simulation's thread by a save that writes it on another).
+                std::string encode() const;
                 // Material each player carries, by player name (saved in the world file).
                 Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);

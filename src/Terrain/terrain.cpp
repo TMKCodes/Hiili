@@ -3319,12 +3319,17 @@ namespace Tomulo {
             if (!out) {
                 return false;
             }
+            out << encodeLakes();
+            return static_cast<bool>(out);
+        }
+        std::string Field::encodeLakes() const {
+            std::string text;
             for (const Lake& lake : lakes) {
                 if (lake.drained > 0 && !lake.tooBig) {
-                    out << lake.id << ' ' << lake.seed << ' ' << lake.drained << '\n';
+                    text += std::to_string(lake.id) + ' ' + std::to_string(lake.seed) + ' ' + std::to_string(lake.drained) + '\n';
                 }
             }
-            return static_cast<bool>(out);
+            return text;
         }
         void Field::loadLakes(const std::string& path) {
             lakes.clear();
@@ -5543,31 +5548,7 @@ namespace Tomulo {
             }
         }
         bool Field::save(const std::string& path, std::string& error) const {
-            std::vector<VoxelChange> changes = modified();
-            std::string data(V8Magic, sizeof(V8Magic));
-            put32(data, seed);
-            put32(data, SizeX);
-            put32(data, SizeY);
-            put32(data, SizeZ);
-            put32(data, static_cast<uint32_t>(changes.size()));
-            for (const VoxelChange& change : changes) {
-                put64(data, change.index);
-                data += static_cast<char>(change.fill);
-                data += static_cast<char>(change.material);
-            }
-            std::vector<std::pair<uint64_t, double>> felled(felledTrees.begin(), felledTrees.end());
-            std::sort(felled.begin(), felled.end());
-            put32(data, static_cast<uint32_t>(felled.size()));
-            for (const auto& entry : felled) {
-                put64(data, entry.first);
-                put64(data, static_cast<uint64_t>(std::max(0.0, entry.second)));
-            }
-            const std::vector<WaterChange> poured = allWater();
-            put32(data, static_cast<uint32_t>(poured.size()));
-            for (const WaterChange& entry : poured) {
-                put32(data, entry.column);
-                put32(data, entry.surface);
-            }
+            const std::string data = encode();
             std::string temporary = path + ".tmp";
             {
                 std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
@@ -5596,6 +5577,34 @@ namespace Tomulo {
             // The drained lakes beside it (the voxels' file stays as it was).
             saveLakes(path + ".lakes");
             return true;
+        }
+        std::string Field::encode() const {
+            std::vector<VoxelChange> changes = modified();
+            std::string data(V8Magic, sizeof(V8Magic));
+            put32(data, seed);
+            put32(data, SizeX);
+            put32(data, SizeY);
+            put32(data, SizeZ);
+            put32(data, static_cast<uint32_t>(changes.size()));
+            for (const VoxelChange& change : changes) {
+                put64(data, change.index);
+                data += static_cast<char>(change.fill);
+                data += static_cast<char>(change.material);
+            }
+            std::vector<std::pair<uint64_t, double>> felled(felledTrees.begin(), felledTrees.end());
+            std::sort(felled.begin(), felled.end());
+            put32(data, static_cast<uint32_t>(felled.size()));
+            for (const auto& entry : felled) {
+                put64(data, entry.first);
+                put64(data, static_cast<uint64_t>(std::max(0.0, entry.second)));
+            }
+            const std::vector<WaterChange> poured = allWater();
+            put32(data, static_cast<uint32_t>(poured.size()));
+            for (const WaterChange& entry : poured) {
+                put32(data, entry.column);
+                put32(data, entry.surface);
+            }
+            return data;
         }
         bool Field::load(const std::string& path, std::string& error, size_t* loaded) {
             if (loaded != nullptr) {

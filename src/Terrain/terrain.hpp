@@ -1113,6 +1113,10 @@ namespace Tomulo {
                 // first, then replacing the file. A missing file loads nothing and returns true;
                 // a file made from another seed regenerates the terrain from that seed.
                 bool save(const std::string& path, std::string& error) const;
+                // What save writes, in two parts: the terrain file's bytes, and the drained lakes' (path + ".lakes"). A save
+                // on another thread takes these on the simulation's own, so it never reads the field while a step changes it.
+                std::string encode() const;
+                std::string encodeLakes() const;
                 bool load(const std::string& path, std::string& error, size_t* loaded = nullptr);
             private:
                 uint32_t seed = DefaultSeed;

@@ -2136,6 +2136,7 @@ namespace Tomulo {
         }
 
         bool PlacedObjects::save(const std::string& path, std::string& error) const {
+            const std::string text = encode();
             std::string temporary = path + ".tmp";
             {
                 std::ofstream file(temporary, std::ios::trunc);
@@ -2143,6 +2144,29 @@ namespace Tomulo {
                     error = "cannot write " + temporary;
                     return false;
                 }
+                file << text;
+                file.flush();
+                if (!file) {
+                    error = "failed writing " + temporary;
+                    return false;
+                }
+            }
+#ifdef _WIN32
+            if (!MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                error = "cannot replace " + path + " (error " + std::to_string(GetLastError()) + ")";
+                return false;
+            }
+#else
+            if (std::rename(temporary.c_str(), path.c_str()) != 0) {
+                error = "cannot replace " + path;
+                return false;
+            }
+#endif
+            return true;
+        }
+        std::string PlacedObjects::encode() const {
+            std::ostringstream file;
+            {
                 file.imbue(std::locale::classic());
                 std::vector<const PlacedObject*> sorted;
                 for (const auto& entry : objects) {
@@ -2236,24 +2260,8 @@ namespace Tomulo {
                     const Tomulo::Farming::Grown& grown = entry.second;
                     file << "farm-grown " << grown.seed << " " << grown.xMm << " " << grown.zMm << " " << grown.groundMm << " " << grown.grownAt << "\n";
                 }
-                file.flush();
-                if (!file) {
-                    error = "failed writing " + temporary;
-                    return false;
-                }
             }
-#ifdef _WIN32
-            if (!MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-                error = "cannot replace " + path + " (error " + std::to_string(GetLastError()) + ")";
-                return false;
-            }
-#else
-            if (std::rename(temporary.c_str(), path.c_str()) != 0) {
-                error = "cannot replace " + path;
-                return false;
-            }
-#endif
-            return true;
+            return file.str();
         }
 
         // ---- The lines of the world file, one kind each (save, and the records the servers of a cluster send each other). ----
