@@ -1,4 +1,5 @@
 #include "terrain.hpp"
+#include "Simulation/threads.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -1838,7 +1839,11 @@ namespace Tomulo {
 
             Preparer(uint32_t seed, int count) : seed{seed} {
                 for (int i = 0; i < count; i++) {
-                    threads.emplace_back([this] { run(); });
+                    threads.emplace_back([this] {
+                        // Tiles ahead of the players can wait; the network and the tick cannot.
+                        lowerThreadPriority();
+                        run();
+                    });
                 }
             }
             ~Preparer() {

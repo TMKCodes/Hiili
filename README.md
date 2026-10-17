@@ -118,7 +118,9 @@ Builds with CMake on Linux and on Windows (MinGW).
       (`--data DIR` to choose) and what it prints added to `server-data/server.log`. Other options go to the
       server, e.g. `./hiili-server-linux.sh --port 7800`; `--skip-build` runs the last build. If Linux's socket
       buffer caps (`net.core.rmem_max` / `wmem_max`) are under 16 MB, it raises them to 32 MB with sudo and
-      keeps them in `/etc/sysctl.d/90-hiili.conf` (too small, many players time out). Ctrl+C stops and saves.
+      keeps them in `/etc/sysctl.d/90-hiili.conf` (too small, many players time out), and raises the network
+      card's receive ring to its most (`ethtool -G`; a full ring drops packets before anything sees them).
+      Ctrl+C stops and saves.
     - `package-windows-client.ps1`: builds the Windows client in `build-dist\` (a game running from `build\` is
       left alone) and zips it with its shaders, textures and models to `dist\Hiili-<version>-windows.zip`
       to give to players (it needs only a Vulkan capable graphics driver). `-Server host:port` fills in the

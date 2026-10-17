@@ -16,6 +16,9 @@
 #define _GNU_SOURCE
 #endif
 #include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 #include "threads.hpp"
@@ -41,5 +44,13 @@ namespace Tomulo {
             count = static_cast<int>(std::thread::hardware_concurrency());
         }
         return std::max(1, count);
+    }
+    void lowerThreadPriority() {
+#ifdef _WIN32
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#elif defined(__linux__)
+        // (On Linux a thread has its own nice value: this one only.)
+        setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
+#endif
     }
 }

@@ -11,7 +11,8 @@
 #
 # Before a build the script pulls the latest code (git pull --ff-only; a failed pull is reported and the build goes
 # on). If the socket buffer caps (net.core.rmem_max / wmem_max) are under 16 MB it raises them to 32 MB with sudo
-# and keeps them in /etc/sysctl.d/90-hiili.conf (sudo may ask for your password; without a terminal it only warns).
+# and keeps them in /etc/sysctl.d/90-hiili.conf, and it raises the network card's receive ring to its most (ethtool -G)
+# (sudo may ask for your password; without a terminal it only warns).
 #
 # The world (world.txt, world.terrain) and the accounts (accounts.txt) live in the data directory, by default
 # server-data/ next to this script (or $HIILI_DATA), so rebuilding never touches them. What the server prints
@@ -38,7 +39,7 @@ while [ $# -gt 0 ]; do
             data="$2"
             shift ;;
         -h|--help)
-            sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
         *) server_args+=("$1") ;;
     esac
@@ -80,6 +81,14 @@ fi
 # The server asks for 16 MB socket buffers; Linux gives at most net.core.rmem_max / wmem_max (about 208 KB by default),
 # and with hundreds of players the kernel then drops their packets in bursts and they time out. Caps under 16 MB are
 # raised to 32 MB and kept across reboots.
+if [ "$(id -u)" -eq 0 ]; then
+    as_root=()
+elif [ -t 0 ]; then
+    as_root=(sudo)
+else
+    # No terminal to ask for a password on: only if sudo needs none.
+    as_root=(sudo -n)
+fi
 low=0
 for key in net.core.rmem_max net.core.wmem_max; do
     value="$(sysctl -n "$key" 2> /dev/null || echo 0)"
@@ -89,14 +98,6 @@ for key in net.core.rmem_max net.core.wmem_max; do
 done
 if [ "$low" -eq 1 ]; then
     echo "== Socket buffer caps are under 16 MB: raising net.core.rmem_max and wmem_max to 32 MB"
-    if [ "$(id -u)" -eq 0 ]; then
-        as_root=()
-    elif [ -t 0 ]; then
-        as_root=(sudo)
-    else
-        # No terminal to ask for a password on: only if sudo needs none.
-        as_root=(sudo -n)
-    fi
     if ${as_root[@]+"${as_root[@]}"} sysctl -w net.core.rmem_max=33554432 net.core.wmem_max=33554432 > /dev/null \
         && printf 'net.core.rmem_max=33554432\nnet.core.wmem_max=33554432\n' | ${as_root[@]+"${as_root[@]}"} tee /etc/sysctl.d/90-hiili.conf > /dev/null; then
         echo "   done (kept in /etc/sysctl.d/90-hiili.conf)"
@@ -104,6 +105,22 @@ if [ "$low" -eq 1 ]; then
         echo "== Could not raise them: with many players some will time out. Raise them with:" >&2
         echo "     sudo sysctl -w net.core.rmem_max=33554432 net.core.wmem_max=33554432" >&2
         echo "   and keep it with: printf 'net.core.rmem_max=33554432\nnet.core.wmem_max=33554432\n' | sudo tee /etc/sysctl.d/90-hiili.conf" >&2
+    fi
+fi
+
+# The network card's receive ring: packets wait there until the kernel takes them, and when it is full the card drops
+# them without a word (ip -s link: RX missed). Many cards start at a few hundred (a DL380's Broadcom at 200 of 2047):
+# with a thousand players' packets coming in while every processor is busy, it overflowed and the players timed out.
+# Raised to the card's most at every start (it does not last over a reboot).
+dev="$(ip -o route show default 2> /dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)"
+if [ -n "$dev" ] && command -v ethtool > /dev/null; then
+    read -r ring_max ring_now <<< "$(ethtool -g "$dev" 2> /dev/null | awk '/^Pre-set maximums/ { part = 1 } /^Current hardware/ { part = 2 }
+        /^RX:/ { if (part == 1) most = $2; else if (part == 2) now = $2 } END { print most + 0, now + 0 }')"
+    if [ "${ring_max:-0}" -gt "${ring_now:-0}" ]; then
+        echo "== $dev receive ring is $ring_now of $ring_max: raising it to $ring_max"
+        if ! ${as_root[@]+"${as_root[@]}"} ethtool -G "$dev" rx "$ring_max"; then
+            echo "== Could not: with many players the card may drop their packets. Raise it with: sudo ethtool -G $dev rx $ring_max" >&2
+        fi
     fi
 fi
 
