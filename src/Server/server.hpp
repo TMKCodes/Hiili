@@ -378,7 +378,8 @@ namespace Tomulo {
             uint32_t snapshotsSent = 0;
             // For --stats: the tick thread's time on each part of its work since the last stats line (seconds), shown as
             // milliseconds a second (1000: a whole core).
-            enum Part { PartReceive, PartMove, PartPlayers, PartAnimals, PartLoot, PartTowns, PartGround, PartSnapshots, PartAreas, PartCount };
+            // (PartColliders: making the collider boxes again after the objects changed; also counted in the part it fell in.)
+            enum Part { PartReceive, PartMove, PartPlayers, PartAnimals, PartLoot, PartTowns, PartGround, PartSnapshots, PartAreas, PartColliders, PartCount };
             std::array<double, PartCount> partSeconds{};
             struct PartTimer {
                 PartTimer(Server& server, Part part) : server(server), part(part), start(std::chrono::steady_clock::now()) {}
@@ -660,6 +661,11 @@ namespace Tomulo {
             static Net::ChickenEntry animalEntry(const Tomulo::Chickens::Chicken& chicken);
             Net::SpawnMessage spawnMessage(const Player& player);
             void send(_ENetPeer* peer, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
+            // One message to many: one packet that they all share (as enet_host_broadcast does), under one lock. With a
+            // thousand players a message to everyone was a thousand packets and a thousand times the lock.
+            void sendToPeers(const std::vector<_ENetPeer*>& peers, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
+            // Many messages to one, under one lock.
+            void sendBatch(_ENetPeer* peer, const std::vector<std::vector<uint8_t>>& messages, uint8_t channel, bool reliable);
             void broadcast(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             // Reliably to the players within Net::ShowRange of a place (what only those who can see it need).
             void sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes);

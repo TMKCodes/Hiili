@@ -6,6 +6,9 @@ namespace Tomulo {
     namespace {
         // Items taken at once: few enough to share the work out evenly, enough not to fight over the counter.
         constexpr size_t Batch = 4;
+        // A thread is woken for every this many items (and the caller works too): waking all of a big machine's threads
+        // for a few hundred items cost more than it saved.
+        constexpr size_t ItemsPerThread = 16;
     }
 
     Workers::Workers(int threads) {
@@ -42,15 +45,29 @@ namespace Tomulo {
         if (items == 0) {
             return;
         }
+        const int helpers = static_cast<int>(std::min(pool.size(), items / ItemsPerThread));
+        if (helpers == 0) {
+            for (size_t i = 0; i < items; i++) {
+                work(i);
+            }
+            return;
+        }
         {
             std::lock_guard<std::mutex> lock(mutex);
             job = &work;
             count = items;
             next.store(0, std::memory_order_relaxed);
-            busy = static_cast<int>(pool.size());
+            busy = helpers;
+            wanted = helpers;
             generation++;
         }
-        wake.notify_all();
+        if (helpers == static_cast<int>(pool.size())) {
+            wake.notify_all();
+        } else {
+            for (int i = 0; i < helpers; i++) {
+                wake.notify_one();
+            }
+        }
         take();
         std::unique_lock<std::mutex> lock(mutex);
         finished.wait(lock, [this] { return busy == 0; });
@@ -61,11 +78,12 @@ namespace Tomulo {
         while (true) {
             {
                 std::unique_lock<std::mutex> lock(mutex);
-                wake.wait(lock, [&] { return stopping || generation != seen; });
+                wake.wait(lock, [&] { return stopping || (generation != seen && wanted > 0); });
                 if (stopping) {
                     return;
                 }
                 seen = generation;
+                wanted--;
             }
             take();
             std::lock_guard<std::mutex> lock(mutex);

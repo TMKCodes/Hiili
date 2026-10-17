@@ -34,8 +34,9 @@ namespace Tomulo {
             const std::function<void(size_t)>* job = nullptr;
             size_t count = 0;
             std::atomic<size_t> next{0};
-            // Threads still working on this run().
+            // Threads still working on this run(), and how many more of them may join it (the others sleep on).
             int busy = 0;
+            int wanted = 0;
             void work();
             void take();
     };

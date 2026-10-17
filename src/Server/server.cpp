@@ -375,7 +375,7 @@ namespace {
                               << ", snapshots " << snapshotsSent / statsSeconds << "/s"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
                               << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s";
-                    static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas"};
+                    static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "(colliders)"};
                     std::cout << std::setprecision(0) << "; ms/s:";
                     for (int part = 0; part < PartCount; part++) {
                         std::cout << " " << partNames[part] << " " << partSeconds[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
@@ -576,8 +576,13 @@ namespace {
             }
         }
         // ... and everyone (the newcomer included); addPlayer already told the others.
-        for (const auto& entry : players) {
-            send(peer, Net::encode(spawnMessage(entry.second)), Net::ReliableChannel, true);
+        {
+            std::vector<std::vector<uint8_t>> spawns;
+            spawns.reserve(players.size());
+            for (const auto& entry : players) {
+                spawns.push_back(Net::encode(spawnMessage(entry.second)));
+            }
+            sendBatch(peer, spawns, Net::ReliableChannel, true);
         }
         for (const auto& entry : players) {
             if (entry.second.kills > 0) {
@@ -1235,12 +1240,14 @@ namespace {
         }
         std::cout << "[server] " << name << " joined as player " << player.id << " (color " << color << ")" << std::endl;
         // Everyone else learns about the new player; the newcomer gets the full list after Welcome.
-        std::vector<uint8_t> spawn = Net::encode(spawnMessage(player));
+        std::vector<ENetPeer*> others;
+        others.reserve(players.size());
         for (const auto& entry : players) {
             if (entry.second.peer != nullptr && entry.second.peer != peer) {
-                send(entry.second.peer, spawn, Net::ReliableChannel, true);
+                others.push_back(entry.second.peer);
             }
         }
+        sendToPeers(others, Net::encode(spawnMessage(player)), Net::ReliableChannel, true);
         if (clustered()) {
             Cluster::JoinMessage join;
             join.id = player.id;
@@ -1310,6 +1317,7 @@ namespace {
     }
     const std::vector<Tomulo::World::Box>& Server::currentColliders() {
         if (world.getRevision() != colliderRevision) {
+            PartTimer timer(*this, PartColliders);
             colliderCache = Tomulo::World::collectColliders(scene);
             colliderRevision = world.getRevision();
             colliderCells.clear();
@@ -5700,10 +5708,16 @@ namespace {
                     if (!lootChestsMade.insert(key).second) {
                         continue;
                     }
-                    // Already there (made before a restart)?
+                    // Already there (made before a restart)? (The objects of the areas within 1.5 m, not all of the world's.)
                     bool there = false;
-                    for (const auto& object : world.getObjects()) {
-                        there = there || (object.second.owner == LootChestOwner && glm::distance(glm::vec2(object.second.position.x, object.second.position.z), glm::vec2(x, z)) < 1.5f);
+                    std::vector<const Building::PlacedObject*> standing;
+                    for (int az = Terrain::areaAlongZ(z - 1.5f); az <= Terrain::areaAlongZ(z + 1.5f) && !there; az++) {
+                        for (int ax = Terrain::areaAlongX(x - 1.5f); ax <= Terrain::areaAlongX(x + 1.5f) && !there; ax++) {
+                            world.objectsIn(Terrain::areaKey(ax, az), standing);
+                            for (const Building::PlacedObject* object : standing) {
+                                there = there || (object->owner == LootChestOwner && glm::distance(glm::vec2(object->position.x, object->position.z), glm::vec2(x, z)) < 1.5f);
+                            }
+                        }
                     }
                     if (there || std::fabs(x) > Tomulo::World::PlayerAreaHalfSize - 20.0f || std::fabs(z) > Tomulo::World::PlayerAreaHalfSize - 20.0f || parcelMap.safe(x, z)) {
                         continue;
@@ -6683,16 +6697,41 @@ namespace {
             enet_packet_destroy(packet);
         }
     }
+    void Server::sendToPeers(const std::vector<ENetPeer*>& peers, const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {
+        if (peers.empty()) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(enetMutex);
+        ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
+        for (ENetPeer* peer : peers) {
+            enet_peer_send(peer, channel, packet);
+        }
+        // (Each peer that took it holds a reference; none took it: it is ours to free.)
+        if (packet->referenceCount == 0) {
+            enet_packet_destroy(packet);
+        }
+    }
+    void Server::sendBatch(ENetPeer* peer, const std::vector<std::vector<uint8_t>>& messages, uint8_t channel, bool reliable) {
+        std::lock_guard<std::mutex> lock(enetMutex);
+        for (const std::vector<uint8_t>& bytes : messages) {
+            ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
+            if (enet_peer_send(peer, channel, packet) != 0) {
+                enet_packet_destroy(packet);
+            }
+        }
+    }
     void Server::sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes) {
         showNear(at, Net::ShowRange, bytes);
     }
     void Server::sendWithin(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes) {
+        std::vector<ENetPeer*> peers;
         for (const auto& entry : players) {
             const Tomulo::GameObject* object = entry.second.peer != nullptr ? scene.findById(entry.first) : nullptr;
             if (object != nullptr && glm::distance(object->transform.position, at) <= range) {
-                send(entry.second.peer, bytes, Net::ReliableChannel, true);
+                peers.push_back(entry.second.peer);
             }
         }
+        sendToPeers(peers, bytes, Net::ReliableChannel, true);
     }
     void Server::showNear(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes) {
         sendWithin(at, range, bytes);
@@ -6706,11 +6745,14 @@ namespace {
     }
     void Server::broadcast(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable) {
         // Only to peers that finished the Hello handshake.
+        std::vector<ENetPeer*> peers;
+        peers.reserve(players.size());
         for (const auto& entry : players) {
             if (entry.second.peer != nullptr) {
-                send(entry.second.peer, bytes, channel, reliable);
+                peers.push_back(entry.second.peer);
             }
         }
+        sendToPeers(peers, bytes, channel, reliable);
     }
     void Server::shutdownClients() {
         size_t pending = 0;

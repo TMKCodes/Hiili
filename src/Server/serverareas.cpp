@@ -130,7 +130,7 @@ namespace Tomulo {
         // Which areas each player should have: again when it walks into another area, and once a second anyway (each
         // player on a tick of its own, not all on one).
         const uint64_t tick = simulation.getTick();
-        std::vector<Player*> waiting;
+        std::vector<std::pair<Player*, glm::vec3>> refresh;
         for (auto& entry : players) {
             Player& player = entry.second;
             if (player.peer == nullptr || player.remote() || player.bot) {
@@ -142,10 +142,24 @@ namespace Tomulo {
             }
             const glm::vec3& position = body->transform.position;
             if ((tick + entry.first) % 20 == 0 || Terrain::areaAt(position.x, position.z) != player.areaHere) {
-                refreshAreas(player, position);
+                refresh.emplace_back(&player, position);
             }
-            if (!player.areaQueue.empty()) {
-                waiting.push_back(&player);
+        }
+        // (Each changes only its own player's lists.)
+        auto look = [&](size_t i) {
+            refreshAreas(*refresh[i].first, refresh[i].second);
+        };
+        if (refresh.size() >= 16 && movers->threads() > 0) {
+            movers->run(refresh.size(), look);
+        } else {
+            for (size_t i = 0; i < refresh.size(); i++) {
+                look(i);
+            }
+        }
+        std::vector<Player*> waiting;
+        for (auto& entry : players) {
+            if (!entry.second.areaQueue.empty() && entry.second.peer != nullptr && !entry.second.remote() && !entry.second.bot) {
+                waiting.push_back(&entry.second);
             }
         }
         if (waiting.empty() || areaBudget <= 0.0) {
@@ -178,11 +192,13 @@ namespace Tomulo {
     }
 
     void Server::sendToArea(uint32_t area, const std::vector<uint8_t>& bytes) {
+        std::vector<ENetPeer*> peers;
         for (const auto& entry : players) {
             if (entry.second.peer != nullptr && entry.second.knownAreas.count(area) != 0) {
-                send(entry.second.peer, bytes, Net::ReliableChannel, true);
+                peers.push_back(entry.second.peer);
             }
         }
+        sendToPeers(peers, bytes, Net::ReliableChannel, true);
     }
     void Server::sendAt(const glm::vec3& at, const std::vector<uint8_t>& bytes) {
         sendToArea(Terrain::areaAt(at.x, at.z), bytes);
@@ -209,7 +225,7 @@ namespace Tomulo {
         for (const Terrain::WaterChange& change : message.water) {
             touch(static_cast<int>(change.column % Terrain::SizeX), static_cast<int>(change.column / Terrain::SizeX));
         }
-        size_t sent = 0;
+        std::vector<ENetPeer*> peers;
         for (const auto& entry : players) {
             const Player& player = entry.second;
             if (player.peer == nullptr) {
@@ -220,10 +236,10 @@ namespace Tomulo {
                 wanted = player.knownAreas.count(areas[i]) != 0;
             }
             if (wanted) {
-                send(player.peer, bytes, Net::ReliableChannel, true);
-                sent++;
+                peers.push_back(player.peer);
             }
         }
-        return sent;
+        sendToPeers(peers, bytes, Net::ReliableChannel, true);
+        return peers.size();
     }
 }
