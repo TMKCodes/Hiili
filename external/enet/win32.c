@@ -347,7 +347,8 @@ enet_socket_send (ENetSocket socket,
                    NULL,
                    NULL) == SOCKET_ERROR)
     {
-       if (WSAGetLastError () == WSAEWOULDBLOCK)
+       /* TerraForge: a full send buffer is "not now" too (see unix.c). */
+       if (WSAGetLastError () == WSAEWOULDBLOCK || WSAGetLastError () == WSAENOBUFS)
          return 0;
 
        return -1;

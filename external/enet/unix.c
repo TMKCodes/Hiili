@@ -467,7 +467,10 @@ enet_socket_send (ENetSocket socket,
     
     if (sentLength == -1)
     {
-       if (errno == EWOULDBLOCK)
+       /* TerraForge: a full send buffer (ENOBUFS) is "not now", like EWOULDBLOCK: the datagram is lost (reliable data is
+          sent again), and enet_host_service goes on to read what came in. As an error it returned before reading, so a
+          server sending more than its buffer holds stopped taking its clients' acknowledgements and they timed out. */
+       if (errno == EWOULDBLOCK || errno == EAGAIN || errno == ENOBUFS)
          return 0;
 
        return -1;
