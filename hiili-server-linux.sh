@@ -56,6 +56,18 @@ if [ ! -x "$server" ]; then
     exit 1
 fi
 
+# The server asks for 16 MB socket buffers; Linux gives at most net.core.rmem_max / wmem_max (about 208 KB by default),
+# and with hundreds of players the kernel then drops their packets in bursts and they time out.
+for key in net.core.rmem_max net.core.wmem_max; do
+    value="$(sysctl -n "$key" 2> /dev/null || echo 0)"
+    if [ "$value" -lt 16777216 ]; then
+        echo "== $key is $value: too small for many players. Raise it with:"
+        echo "     sudo sysctl -w net.core.rmem_max=33554432 net.core.wmem_max=33554432"
+        echo "   and keep it with: printf 'net.core.rmem_max=33554432\nnet.core.wmem_max=33554432\n' | sudo tee /etc/sysctl.d/90-hiili.conf"
+        break
+    fi
+done
+
 mkdir -p "$data"
 cd "$data"
 # Everything the server prints goes to server.log in the data directory too (added to the end). tee -i: Ctrl+C

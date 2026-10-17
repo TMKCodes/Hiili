@@ -212,6 +212,27 @@ namespace {
         // lost, reliable messages sent again and again). ENet's own 256 KB is for a handful of clients.
         enet_socket_set_option(host->socket, ENET_SOCKOPT_SNDBUF, 16 * 1024 * 1024);
         enet_socket_set_option(host->socket, ENET_SOCKOPT_RCVBUF, 16 * 1024 * 1024);
+        // What the system gave. Linux caps it at net.core.rmem_max and wmem_max (about 208 KB unless raised, and it reports
+        // double what it keeps): with a thousand players a burst does not fit, the kernel drops their packets (their
+        // acknowledgements too), and their connections time out while the server itself runs fine.
+        {
+            int receiveBuffer = 0;
+            int sendBuffer = 0;
+#ifdef _WIN32
+            int length = sizeof(int);
+#else
+            socklen_t length = sizeof(int);
+#endif
+            getsockopt(host->socket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char*>(&receiveBuffer), &length);
+            length = sizeof(int);
+            getsockopt(host->socket, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<char*>(&sendBuffer), &length);
+            std::cout << "[server] socket buffers: receive " << receiveBuffer / 1024 << " KB, send " << sendBuffer / 1024 << " KB" << std::endl;
+            if (receiveBuffer < 8 * 1024 * 1024 || sendBuffer < 8 * 1024 * 1024) {
+                std::cout << "[server] the socket buffers are small for many players (their packets get dropped in bursts and they time"
+                          << " out). On Linux: sudo sysctl -w net.core.rmem_max=33554432 net.core.wmem_max=33554432 (and in"
+                          << " /etc/sysctl.d/ to keep it), then start the server again" << std::endl;
+            }
+        }
         for (int i = 0; i < config.bots; i++) {
             addPlayer("bot" + std::to_string(i + 1), nullptr, true);
         }
