@@ -8,7 +8,7 @@
 
 // HiiliServer: headless game server.
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
-//          --snapshot-interval N (ticks, default automatic), --max-clients N (default 16), --threads N (movement threads), --bots N, --duration SECONDS, --stats,
+//          --snapshot-interval N (ticks, default automatic), --max-clients N (default 4095, ENet's most), --threads N (movement threads), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
 //          terrain goes next to it, e.g. world.terrain), --max-objects N (0, the default: no limit), --seed N (terrain of a new world),
 //          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file),

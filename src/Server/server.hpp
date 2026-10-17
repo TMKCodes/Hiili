@@ -41,7 +41,8 @@ namespace Tomulo {
         // A snapshot goes out every this many ticks. 0 = automatic: about 30 snapshots per second at
         // most, at least one per tick (every tick at 20 Hz, every second tick at 60 Hz).
         uint8_t snapshotInterval = 0;
-        size_t maxClients = 16;
+        // Connections at once; by default as many as ENet can number (ENET_PROTOCOL_MAXIMUM_PEER_ID).
+        size_t maxClients = 4095;
         // Server controlled players walking in circles, for testing.
         int bots = 0;
         // Stop after this many seconds, 0 = run until Ctrl+C.

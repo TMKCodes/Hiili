@@ -179,8 +179,8 @@ namespace {
             Net::shutdown();
             throw std::runtime_error("Invalid bind address: " + config.bindAddress);
         }
-        // (The other servers of a cluster connect too: room for them besides the clients.)
-        host = enet_host_create(&address, config.maxClients + links.size(), Net::ChannelCount, 0, 0);
+        // (The other servers of a cluster connect too: room for them besides the clients, within ENet's 4095.)
+        host = enet_host_create(&address, std::min<size_t>(config.maxClients + links.size(), ENET_PROTOCOL_MAXIMUM_PEER_ID), Net::ChannelCount, 0, 0);
         if (host == nullptr) {
             Net::shutdown();
             throw std::runtime_error("Failed to listen on port " + std::to_string(config.port) + " (in use?)");

@@ -4,6 +4,7 @@
 
 ### Server
 - A player joining no longer stops the server for half a second (on a world with about 93,000 dug or built voxels). Working out which voxels differ from the generated ground went through every edited chunk on every join, every save and every leave. Now each chunk is worked out again only after it changes, so a join takes about 35 ms and the server keeps up with 20 joins a second.
+- `--max-clients` defaults to 4095, the most ENet allows, instead of 16. A server started without it no longer quietly ignores the 17th player.
 
 ## 0.30.0 (16.10.2026)
 

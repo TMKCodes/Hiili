@@ -541,8 +541,8 @@ in the file (with the server stopped, as it rewrites the file). With `--no-accou
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),
 `--snapshot-interval N` (ticks between snapshots, default automatic: tick rate / 30 rounded, at
-least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--max-clients N` (connections at once, default 16,
-at most 4095), `--threads N` (threads that move the players besides the tick's own, default all the machine's other
+least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--max-clients N` (connections at once, default
+and at most 4095), `--threads N` (threads that move the players besides the tick's own, default all the machine's other
 threads; 0 moves them all on the tick thread), `--bots N` (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`
 (once a second: simulation rate, how busy the tick thread is and its longest tick, players, traffic),
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
