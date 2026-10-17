@@ -1078,6 +1078,13 @@ namespace Tomulo {
                 mutable std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
                 // Voxels of the chunks that were edited; the others are null and read as generated.
                 std::unordered_map<int, std::unique_ptr<Chunk>> chunks;
+                // What modified() found in each of those, kept until the chunk is written again: finding it generates the
+                // whole chunk, and every join's terrain sync and every save ask for all of it. (modifiedMutex: the save
+                // thread asks too.)
+                mutable std::unordered_map<int, std::vector<VoxelChange>> modifiedChunks;
+                mutable std::mutex modifiedMutex;
+                void forgetModified(int chunk);
+                void forgetAllModified();
                 // The highest of those in each column of chunks (tile key tileZ * ChunksX + tileX): topVoxel looks for the
                 // top no higher than that and the generated ground (in one lookup, not one per chunk up the column).
                 std::unordered_map<int, int> topEditedChunk;

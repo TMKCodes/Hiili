@@ -1512,6 +1512,7 @@ namespace Tomulo {
             // A new field as far as the threads' Locals are concerned.
             id = nextFieldId++;
             chunks.clear();
+            forgetAllModified();
             topEditedChunk.clear();
             chunkEpoch++;
             tiles.clear();
@@ -2316,6 +2317,7 @@ namespace Tomulo {
                 return;
             }
             materialize(chunk).voxels[static_cast<size_t>(localIndex(x, y, z))] = voxel;
+            forgetModified(chunk);
         }
         void Field::chunkCoords(int chunk, int& cx, int& cy, int& cz) {
             cx = chunk % ChunksX;
@@ -2452,11 +2454,13 @@ namespace Tomulo {
                 chunkAdded(chunk);
             }
             std::copy_n(voxels.begin(), std::min(voxels.size(), slot->voxels.size()), slot->voxels.begin());
+            forgetModified(chunk);
             chunkEpoch++;
             forgetEditCaches();
         }
         void Field::clearEdits() {
             chunks.clear();
+            forgetAllModified();
             topEditedChunk.clear();
             chunkEpoch++;
             forgetEditCaches();
@@ -5308,25 +5312,40 @@ namespace Tomulo {
             return edit.changes.size();
         }
 
+        void Field::forgetModified(int chunk) {
+            std::lock_guard<std::mutex> lock(modifiedMutex);
+            modifiedChunks.erase(chunk);
+        }
+        void Field::forgetAllModified() {
+            std::lock_guard<std::mutex> lock(modifiedMutex);
+            modifiedChunks.clear();
+        }
         std::vector<VoxelChange> Field::modified() const {
             std::vector<VoxelChange> result;
+            std::lock_guard<std::mutex> lock(modifiedMutex);
             for (const auto& entry : chunks) {
                 const int chunk = entry.first;
-                const Chunk* data = entry.second.get();
-                int cx, cy, cz;
-                chunkCoords(chunk, cx, cy, cz);
-                // Up each column, which shares its caves (CaveColumn).
-                for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
-                    for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
-                        CaveColumn caves(x, z, seed);
-                        for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
-                            const Voxel& voxel = data->voxels[static_cast<size_t>(localIndex(x, y, z))];
-                            if (voxel != generateVoxel(x, y, z, caves)) {
-                                result.push_back({index(x, y, z), voxel.fill, voxel.material});
+                auto cached = modifiedChunks.find(chunk);
+                if (cached == modifiedChunks.end()) {
+                    std::vector<VoxelChange> found;
+                    const Chunk* data = entry.second.get();
+                    int cx, cy, cz;
+                    chunkCoords(chunk, cx, cy, cz);
+                    // Up each column, which shares its caves (CaveColumn).
+                    for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                        for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                            CaveColumn caves(x, z, seed);
+                            for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                                const Voxel& voxel = data->voxels[static_cast<size_t>(localIndex(x, y, z))];
+                                if (voxel != generateVoxel(x, y, z, caves)) {
+                                    found.push_back({index(x, y, z), voxel.fill, voxel.material});
+                                }
                             }
                         }
                     }
+                    cached = modifiedChunks.emplace(chunk, std::move(found)).first;
                 }
+                result.insert(result.end(), cached->second.begin(), cached->second.end());
             }
             std::sort(result.begin(), result.end(), [](const VoxelChange& a, const VoxelChange& b) { return a.index < b.index; });
             return result;
