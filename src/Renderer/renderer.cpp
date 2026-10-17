@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
+#include <vulkan/vk_enum_string_helper.h>
 
 namespace Tomulo {
     namespace {
@@ -409,7 +410,7 @@ namespace Tomulo {
             recreateSwapchain();
             return;
         } else if(result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
-            throw std::runtime_error("Failed to acquire swap chain image!");
+            throw std::runtime_error(std::string("Failed to acquire swap chain image! (") + string_VkResult(result) + ")");
         }
         VkExtent2D extent = swapchain->getSwapchainExtent();
         Tomulo::UniformBuffers::UniformBufferObject ubo{};
@@ -495,8 +496,10 @@ namespace Tomulo {
         submitInfo.signalSemaphoreCount = 1;
         submitInfo.pSignalSemaphores = signalSemaphores;
 
-        if (vkQueueSubmit(device->graphicsQueue, 1, &submitInfo, synobjects->inFlightFences[currentFrame]) != VK_SUCCESS) {
-            throw std::runtime_error("Failed to submit draw command buffer!");
+        // The result says why (VK_ERROR_DEVICE_LOST: the GPU hung or faulted; VK_ERROR_OUT_OF_DEVICE_MEMORY: out of VRAM).
+        result = vkQueueSubmit(device->graphicsQueue, 1, &submitInfo, synobjects->inFlightFences[currentFrame]);
+        if (result != VK_SUCCESS) {
+            throw std::runtime_error(std::string("Failed to submit draw command buffer! (") + string_VkResult(result) + ")");
         }
         submittedFrames++;
 
@@ -517,7 +520,7 @@ namespace Tomulo {
             window->framebufferResized = false;
             recreateSwapchain();
         } else if(result != VK_SUCCESS) {
-            throw std::runtime_error("Failed to present swapchain image!");
+            throw std::runtime_error(std::string("Failed to present swapchain image! (") + string_VkResult(result) + ")");
         }
         currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
     }
