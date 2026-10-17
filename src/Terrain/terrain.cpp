@@ -3803,13 +3803,17 @@ namespace Tomulo {
             if (waterQueue.empty()) {
                 return false;
             }
+            const auto stepStart = std::chrono::steady_clock::now();
             // The level of the lake a column is in (fine units).
             auto lakeUnitsOf = [&](uint32_t column) { return heightUnits(lakeLevelAt(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX))); };
             static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             // The columns at work this step: the woken ones, and any that water reaches on the way.
             std::vector<uint32_t> cells;
             std::unordered_set<uint32_t> inStep;
-            while (!waterQueue.empty() && cells.size() < budget) {
+            // (As many as fit in FlowStepMs; the rest stay queued, in turn.)
+            const size_t affordable = static_cast<size_t>(FlowStepMs / std::max(flowColumnMs, 1e-5));
+            const size_t take = std::min(budget, std::max(FlowMinCells, affordable));
+            while (!waterQueue.empty() && cells.size() < take) {
                 const uint32_t column = waterQueue.front();
                 waterQueue.pop_front();
                 waterQueued.erase(column);
@@ -3817,6 +3821,7 @@ namespace Tomulo {
                     cells.push_back(column);
                 }
             }
+            const size_t taken = cells.size();
             // Depths as they go during the step (written back once at the end), ground under each column, lake columns.
             std::unordered_map<uint32_t, int> depthNow;
             std::unordered_map<uint32_t, int> groundNow;
@@ -4326,6 +4331,10 @@ namespace Tomulo {
             }
             if (count > 0) {
                 edit.center = sum / static_cast<float>(count);
+            }
+            if (taken > 0) {
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - stepStart).count();
+                flowColumnMs = 0.7 * flowColumnMs + 0.3 * ms / static_cast<double>(taken);
             }
             return count > 0 || !edit.changes.empty();
         }

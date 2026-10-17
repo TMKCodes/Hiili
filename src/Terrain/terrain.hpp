@@ -142,6 +142,11 @@ namespace Tomulo {
         // more than it holds. Momentum, waves, pools finding their level, streams and falls all come out of that. ----
         // Most columns one step works on (a column only works while its water moves; still water sleeps).
         constexpr size_t FlowBudget = 20000;
+        // And no more than fit in this many milliseconds (from what a column took in the steps before), and no fewer than
+        // FlowMinCells: the rest wait in the queue for the next steps. A big body of water at work (a lake running into a
+        // deep pit, thousands of columns) fills more slowly, instead of a step taking hundreds of ms on the server's tick.
+        constexpr double FlowStepMs = 8.0;
+        constexpr size_t FlowMinCells = 256;
         // Seconds between steps, and sub-steps per step (each FlowInterval / FlowSubsteps long).
         constexpr float FlowInterval = 0.15f;
         constexpr int FlowSubsteps = 3;
@@ -1267,6 +1272,9 @@ namespace Tomulo {
                 // Columns whose water may move (flow works on them, and drops the ones that came to rest).
                 std::deque<uint32_t> waterQueue;
                 std::unordered_set<uint32_t> waterQueued;
+                // What one column taken off the queue cost a flow step lately (ms; the columns water reached on the way
+                // counted in), for FlowStepMs.
+                double flowColumnMs = 0.02;
                 // How fast water leaves each moving column toward x + 1, x - 1, z + 1 and z - 1 (fine units a second; from a
                 // lake into a column, negative). Dropped when the column comes to rest.
                 std::unordered_map<uint32_t, std::array<float, 4>> waterFlux;
