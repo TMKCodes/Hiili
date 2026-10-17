@@ -65,6 +65,35 @@ namespace Tomulo {
     }
 
 namespace {
+    // Linux: what waits unread in the receive queue of the UDP socket on this port, and the datagrams the kernel dropped
+    // there (from /proc/net/udp); false elsewhere or when not found.
+    bool udpQueue(uint16_t port, uint64_t& queued, uint64_t& drops) {
+#ifdef __linux__
+        std::ifstream table("/proc/net/udp");
+        std::string line;
+        std::getline(table, line);
+        while (std::getline(table, line)) {
+            unsigned localPort = 0;
+            unsigned long rx = 0;
+            if (std::sscanf(line.c_str(), " %*u: %*x:%x %*x:%*x %*x %*x:%lx", &localPort, &rx) != 2 || localPort != port) {
+                continue;
+            }
+            std::istringstream fields(line);
+            std::string field, last;
+            while (fields >> field) {
+                last = field;
+            }
+            queued = rx;
+            drops = std::strtoull(last.c_str(), nullptr, 10);
+            return true;
+        }
+#else
+        (void)port;
+        (void)queued;
+        (void)drops;
+#endif
+        return false;
+    }
     // Seconds on the wall clock (trees grow back while the server is stopped too).
     double unixSeconds() {
         return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -274,6 +303,7 @@ namespace {
     // guards the ENet host/peer calls themselves) and eventQueueMutex.
     void Server::networkLoop() {
         while (networkRunning.load()) {
+            const auto turnStart = std::chrono::steady_clock::now();
             std::vector<QueuedNetEvent> batch;
             bool more = false;
             std::vector<Outgoing> toSend;
@@ -310,9 +340,31 @@ namespace {
                         break;
                     }
                 }
-                for (size_t i = 0; i < host->peerCount; i++) {
-                    peerBacklog[i].store(enet_list_empty(&host->peers[i].outgoingSendReliableCommands) ? 0 : 1, std::memory_order_relaxed);
+                if (more) {
+                    networkBehind++;
                 }
+                uint32_t throttled = 0, silent = 0, unacked = 0;
+                // Milliseconds since an ENet time stamp (as ENET_TIME_DIFFERENCE, 0 for one just after the service time).
+                const auto since = [this](enet_uint32 time) {
+                    const enet_uint32 ahead = time - host->serviceTime;
+                    return ahead < 86400000u ? 0u : host->serviceTime - time;
+                };
+                for (size_t i = 0; i < host->peerCount; i++) {
+                    ENetPeer& peer = host->peers[i];
+                    peerBacklog[i].store(enet_list_empty(&peer.outgoingSendReliableCommands) ? 0 : 1, std::memory_order_relaxed);
+                    if (peer.state != ENET_PEER_STATE_CONNECTED) {
+                        continue;
+                    }
+                    throttled += peer.packetThrottle <= ENET_PEER_PACKET_THROTTLE_SCALE / 8 ? 1 : 0;
+                    silent += since(peer.lastReceiveTime) > 1000 ? 1 : 0;
+                    if (!enet_list_empty(&peer.sentReliableCommands)) {
+                        const auto* oldest = reinterpret_cast<const ENetOutgoingCommand*>(enet_list_front(&peer.sentReliableCommands));
+                        unacked += since(oldest->sentTime) > 1000 ? 1 : 0;
+                    }
+                }
+                peersThrottled.store(throttled, std::memory_order_relaxed);
+                peersSilent.store(silent, std::memory_order_relaxed);
+                peersUnacked.store(unacked, std::memory_order_relaxed);
             }
             if (!batch.empty()) {
                 std::lock_guard<std::mutex> lock(eventQueueMutex);
@@ -320,6 +372,7 @@ namespace {
                     eventQueue.push_back(std::move(queued));
                 }
             }
+            networkBusyMicros += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - turnStart).count());
             if (!more) {
                 // Until something arrives, at most a millisecond (ENet also has resends and timeouts to look after).
                 // Waking on the socket rather than sleeping: a plain 1 ms sleep is some 15 ms on Windows.
@@ -418,7 +471,13 @@ namespace {
                               << ", steps on foot/s " << movesClaimed.load() / statsSeconds << " claimed, " << movesIdle.load() / statsSeconds << " still, "
                               << movesStepped.load() / statsSeconds << " stepped (" << claimsRefused.load() << " claims refused, " << claimsWrong.load() << " wrong)"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
-                              << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s";
+                              << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s"
+                              << "; network: busy " << 100.0 * networkBusyMicros.exchange(0) * 1e-6 / statsSeconds << "%, behind " << networkBehind.exchange(0)
+                              << ", peers throttled " << peersThrottled.load() << " silent " << peersSilent.load() << " unacked " << peersUnacked.load();
+                    uint64_t queued = 0, drops = 0;
+                    if (udpQueue(config.port, queued, drops)) {
+                        std::cout << ", socket queue " << queued / 1024 << " kB (" << drops << " dropped)";
+                    }
                     static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "(colliders)", "(enet wait)"};
                     std::cout << std::setprecision(0) << "; ms/s:";
                     for (int part = 0; part < PartCount; part++) {

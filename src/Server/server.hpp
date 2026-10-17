@@ -201,6 +201,15 @@ namespace Tomulo {
             // gives a player more only once it has sent what it had.
             std::unique_ptr<std::atomic<uint8_t>[]> peerBacklog;
             bool backlogged(_ENetPeer* peer) const;
+            // The network thread's own numbers for --stats ("network:"): time it spent working (not waiting for the socket)
+            // and turns that still had a full load to read after every pass, since the last stats line; and, as of its last
+            // look, the connected peers ENet has throttled to (almost) no unreliable data, not heard from for a second, and
+            // with reliable data unacknowledged for a second.
+            std::atomic<uint64_t> networkBusyMicros{0};
+            std::atomic<uint32_t> networkBehind{0};
+            std::atomic<uint32_t> peersThrottled{0};
+            std::atomic<uint32_t> peersSilent{0};
+            std::atomic<uint32_t> peersUnacked{0};
             std::mutex eventQueueMutex;
             std::deque<QueuedNetEvent> eventQueue;
             void networkLoop();

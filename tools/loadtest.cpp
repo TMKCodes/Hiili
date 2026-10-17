@@ -280,7 +280,9 @@ int main(int argc, char* argv[]) {
                     if (!net.isConnected()) {
                         bot.state = State::Dropped;
                         std::lock_guard<std::mutex> lock(problemsMutex);
-                        problems["dropped: " + net.getDisconnectReason()]++;
+                        // How long the server had been silent to it before: it stopped sending, or the bot stopped hearing it.
+                        const double silent = net.secondsSinceHeard();
+                        problems["dropped: " + net.getDisconnectReason() + (silent < 1.0 ? " (heard the server under 1 s before)" : silent < 5.0 ? " (silent 1-5 s before)" : " (silent 5+ s before)")]++;
                         continue;
                     }
                     net.takeWorldEvents();

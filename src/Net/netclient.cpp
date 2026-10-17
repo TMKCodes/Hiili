@@ -112,6 +112,7 @@ namespace Tomulo {
         ENetEvent event;
         while (host != nullptr && enet_host_service(host, &event, 0) > 0) {
             if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                lastHeard = now();
                 if (simulating()) {
                     bool reliable = (event.packet->flags & ENET_PACKET_FLAG_RELIABLE) != 0;
                     std::uniform_real_distribution<double> percent(0.0, 100.0);
@@ -194,6 +195,7 @@ namespace Tomulo {
                     hasLook = message.hasLook;
                     interpolationDelay = std::max(MinInterpolationDelay, 2.0 * message.snapshotInterval / tickRate);
                     welcomed = true;
+                    lastHeard = now();
                 }
                 break;
             }
@@ -994,6 +996,9 @@ namespace Tomulo {
     }
     const std::map<uint32_t, NetClient::RemoteEntity>& NetClient::getEntities() const {
         return entities;
+    }
+    double NetClient::secondsSinceHeard() const {
+        return now() - lastHeard;
     }
     uint32_t NetClient::getRoundTripMs() const {
         return peer != nullptr ? peer->roundTripTime : 0;

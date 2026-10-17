@@ -250,6 +250,8 @@ namespace Tomulo {
             // Interpolated transform of an entity at the current render time; false if it is unknown or out of range.
             bool sample(uint32_t id, Tomulo::Transform& out) const;
             uint32_t getRoundTripMs() const;
+            // Seconds since the last packet from the server (also after the connection ended).
+            double secondsSinceHeard() const;
             // Snapshots received since the last call.
             uint32_t takeSnapshotCount();
             // Smoothness check: sample() calls for other entities since the last call, and how many of
@@ -263,6 +265,7 @@ namespace Tomulo {
             bool welcomed = false;
             bool hasLook = true;
             std::string disconnectReason;
+            double lastHeard = 0.0;
             uint32_t playerId = 0;
             double tickRate = 20.0;
             double interpolationDelay = MinInterpolationDelay;
