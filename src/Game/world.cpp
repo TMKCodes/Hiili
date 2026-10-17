@@ -442,8 +442,9 @@ namespace Tomulo {
         }
 
         namespace {
-            float walkSpeedBoost = 1.0f;
-            float walkJumpBoost = 1.0f;
+            // (Per thread: the server moves its players on several at once, each with its own potions.)
+            thread_local float walkSpeedBoost = 1.0f;
+            thread_local float walkJumpBoost = 1.0f;
         }
         void setWalkBoost(float speed, float jump) {
             walkSpeedBoost = speed;
@@ -797,6 +798,77 @@ namespace Tomulo {
             position = moved;
         }
 
+        }
+
+        bool plausibleStep(const glm::vec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
+                           const glm::vec3& push, const glm::vec3& claimed, bool claimedCrouched) {
+            if (!std::isfinite(claimed.x) || !std::isfinite(claimed.y) || !std::isfinite(claimed.z)
+                || std::fabs(claimed.x) > PlayerAreaHalfSize || std::fabs(claimed.z) > PlayerAreaHalfSize) {
+                return false;
+            }
+            // A jump leaves the ground (and the step then ends in the air): stepped, not claimed.
+            const bool wantCrouch = (input.buttons & PlayerInput::Crouch) != 0;
+            if ((input.buttons & PlayerInput::Jump) != 0 || (wantCrouch && !claimedCrouched)) {
+                return false;
+            }
+            // In water the step wades or swims, at other speeds and heights.
+            if (terrain.waterTopAt(start.x, start.y + 0.1f, start.z) > start.y || terrain.waterTopAt(claimed.x, claimed.y + 0.1f, claimed.z) > claimed.y) {
+                return false;
+            }
+            // As far as stepBody can go with these buttons, and no farther than the body is wide: with both ends free, no wall
+            // can stand between them.
+            const float yaw = glm::radians(input.yaw);
+            const glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
+            const glm::vec3 right(-std::sin(yaw), 0.0f, std::cos(yaw));
+            glm::vec3 direction(0.0f);
+            if (input.buttons & PlayerInput::Forward) direction += forward;
+            if (input.buttons & PlayerInput::Back) direction -= forward;
+            if (input.buttons & PlayerInput::Right) direction += right;
+            if (input.buttons & PlayerInput::Left) direction -= right;
+            float speed = PlayerSpeed * walkSpeedBoost;
+            if (claimedCrouched) {
+                speed *= CrouchSpeed;
+            } else if ((input.buttons & PlayerInput::Block) != 0) {
+                speed *= BlockSpeed;
+            } else if ((input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) {
+                speed *= SprintSpeed;
+            }
+            const float reach = (glm::dot(direction, direction) >= 1e-6f ? speed * deltaTime : 0.0f) + glm::length(glm::vec2(push.x, push.z)) * deltaTime + 1e-4f;
+            const float across = glm::length(glm::vec2(claimed.x - start.x, claimed.z - start.z));
+            const float rise = claimed.y - start.y;
+            if (across > reach || across > PlayerRadius * 1.9f || rise > MaxStepUp + 1e-4f || rise < -(MaxStepDown + 1e-4f)) {
+                return false;
+            }
+            // What is there, as stepBody gathers it.
+            Obstacles world{terrain, {}};
+            if (boxes != nullptr) {
+                for (const Box& box : *boxes) {
+                    const float within = glm::length(glm::vec2(box.half.x, box.half.z)) + PlayerRadius * 1.5f + 3.5f;
+                    if (std::fabs(box.center.x - start.x) <= within && std::fabs(box.center.z - start.z) <= within) {
+                        world.boxes.push_back(box);
+                    }
+                }
+            }
+            for (const Tomulo::Terrain::Trees::Tree& tree : Tomulo::Terrain::Trees::around(terrain, start.x, start.z, 3.5f)) {
+                const float half = Tomulo::Terrain::Trees::trunkWidth(tree.kind) * 0.5f * std::max(tree.scale, 0.5f);
+                const float height = static_cast<float>(tree.trunkMm) * 0.001f;
+                world.boxes.push_back({glm::vec3(static_cast<float>(tree.xMm) * 0.001f, static_cast<float>(tree.baseMm) * 0.001f + height * 0.5f, static_cast<float>(tree.zMm) * 0.001f),
+                                       glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});
+            }
+            addClutter(terrain, start.x, start.z, 3.5f, world.boxes);
+            const float bodyHeight = claimedCrouched ? CrouchHeight : PlayerHeight;
+            // The body fits where it says it is, standing on something, with room to have stepped up there.
+            if (!bodyFree(world, claimed, 0.0f, bodyHeight) || feetFree(world, claimed - glm::vec3(0.0f, GroundProbe, 0.0f))) {
+                return false;
+            }
+            if (rise > 0.01f && !bodyFree(world, start + glm::vec3(0.0f, rise, 0.0f), 0.0f, bodyHeight)) {
+                return false;
+            }
+            // Crouched without the key only where standing up does not fit.
+            if (claimedCrouched && !wantCrouch && bodyFree(world, start, 0.0f, PlayerHeight)) {
+                return false;
+            }
+            return true;
         }
 
         PlayerInput demoInput(double seconds, uint32_t seed) {

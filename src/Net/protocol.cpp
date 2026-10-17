@@ -285,6 +285,11 @@ namespace Tomulo {
                 w.u8(message.inputs[i].buttons);
                 w.f32(message.inputs[i].yaw);
             }
+            w.u8(static_cast<uint8_t>((message.hasClaim ? 1 : 0) | (message.hasClaim && message.claim.crouched ? 2 : 0)));
+            if (message.hasClaim) {
+                w.vec3(message.claim.position);
+                w.f32(message.claim.verticalSpeed);
+            }
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, HelloMessage& message) {
@@ -333,6 +338,18 @@ namespace Tomulo {
                 input.buttons = r.u8();
                 input.yaw = r.f32();
                 message.inputs.push_back(input);
+            }
+            const uint8_t claim = r.u8();
+            message.hasClaim = (claim & 1) != 0;
+            message.claim = Net::MoveClaim();
+            if (message.hasClaim) {
+                message.claim.position = r.vec3();
+                message.claim.verticalSpeed = r.f32();
+                message.claim.crouched = (claim & 2) != 0;
+                if (!std::isfinite(message.claim.position.x) || !std::isfinite(message.claim.position.y) || !std::isfinite(message.claim.position.z)
+                    || !std::isfinite(message.claim.verticalSpeed)) {
+                    return false;
+                }
             }
             return finish(r) && message.firstSequence > 0;
         }

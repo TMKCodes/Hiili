@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Network protocol 115: clients and servers of 0.30.0 do not talk to this one (the world comes in areas, and terrain edits are packed smaller). Worlds saved by 0.30.0 load as they are.
+Network protocol 116: clients and servers of 0.30.0 do not talk to this one (the world comes in areas, terrain edits are packed smaller, and a client says where its own steps took it). Worlds saved by 0.30.0 load as they are.
 
 ### Server
 - A player joining gets only the world around them, not all of it: what players changed within about 384 m, in areas of 64 x 64 m, nearest first and as fast as their connection takes it. Walking on brings the next areas; an area left far behind is sent whole again on coming back. On a world with 386,000 dug or built voxels and 9,500 objects a join sent 4 to 5 MB at once; now it is the areas around the spawn point, and the server sends at most `--area-rate` kB/s of areas in all (default 6000). Each area is made once and kept until something in it changes.
@@ -15,6 +15,8 @@ Network protocol 115: clients and servers of 0.30.0 do not talk to this one (the
 - A player is told of another (its name and look) when that one first comes into view, not of everyone at once when joining, and nobody is told of a newcomer until they see it. With a thousand on the server, a join was a thousand messages each way.
 - The boxes players bump into are kept up to date one object at a time, not made again for the whole world each time anything is placed or taken (a loot chest turning up near someone did it several times a second).
 - A village is put up over a few seconds, fifty pieces a tick, once the ground under it is made (on the terrain threads), instead of all at once on one tick (half a second). Coming back to a village that stands already only puts up what is missing. Loot chests also wait for their ground.
+- Walking costs the server less. The game tells the server where each step on foot took the player (it works that out anyway, to show it at once); the server takes that when it checks out (on the ground before and after, no farther than the keys go, the body fits there, the feet on something) instead of working the step out again, and every tenth one it works out anyway and compares. A player whose steps do not bear out is worked out by the server for a while. Jumps, falls, water and players close together are always the server's to work out. A player standing still is not worked out at all until something near them changes. With 200 predicting bots, 62% of the steps were taken from the bots and 9% skipped standing still.
+- `hiili_loadtest --predict`: the bots work out their own steps too and tell the server, as the game does.
 - `--stats` shows how the tick spends its time, part by part (receiving, movement, vitals, animals, loot chests, villages, the ground and water, snapshots, areas), in milliseconds a second.
 - A player joining no longer stops the server for half a second (on a world with about 93,000 dug or built voxels). Working out which voxels differ from the generated ground went through every edited chunk on every join, every save and every leave. Now each chunk is worked out again only after it changes, so a join takes about 35 ms and the server keeps up with 20 joins a second.
 - `--max-clients` defaults to 4095, the most ENet allows, instead of 16. A server started without it no longer quietly ignores the 17th player.

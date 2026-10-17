@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
@@ -383,6 +384,8 @@ namespace {
                               << std::accumulate(players.begin(), players.end(), size_t(0), [](size_t sum, const auto& entry) { return sum + entry.second.areaQueue.size(); })
                               << " waiting)"
                               << ", snapshots " << snapshotsSent / statsSeconds << "/s"
+                              << ", steps on foot/s " << movesClaimed.load() / statsSeconds << " claimed, " << movesIdle.load() / statsSeconds << " still, "
+                              << movesStepped.load() / statsSeconds << " stepped (" << claimsRefused.load() << " claims refused, " << claimsWrong.load() << " wrong)"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
                               << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s";
                     static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "(colliders)"};
@@ -407,6 +410,11 @@ namespace {
                 terrainBytes = 0;
                 areasSent = 0;
                 areaBytes = 0;
+                movesClaimed = 0;
+                movesIdle = 0;
+                movesStepped = 0;
+                claimsRefused = 0;
+                claimsWrong = 0;
                 partSeconds.fill(0.0);
             }
             double elapsed = std::chrono::duration<double>(now - start).count();
@@ -743,7 +751,13 @@ namespace {
                 for (size_t i = 0; i < message.inputs.size(); i++) {
                     uint32_t sequence = message.firstSequence + static_cast<uint32_t>(i);
                     if (sequence > player.lastReceivedSequence) {
-                        player.inputQueue.emplace_back(sequence, message.inputs[i]);
+                        Player::QueuedInput queued;
+                        queued.sequence = sequence;
+                        queued.input = message.inputs[i];
+                        // (The claim is the newest input's.)
+                        queued.hasClaim = message.hasClaim && i + 1 == message.inputs.size();
+                        queued.claim = message.claim;
+                        player.inputQueue.push_back(queued);
                         player.lastReceivedSequence = sequence;
                     }
                 }
@@ -1489,6 +1503,107 @@ namespace {
             }
             player.buried = shift > 0.15f;
         };
+        // One step on foot (World::applyInput, on the movers' threads: it changes only this player). The server need not
+        // step it itself when
+        // - the player stands still (no movement keys, no push, not falling), the last step left it where it was and
+        //   nothing near it changed since (the terrain and objects of its areas, the lakes): it stays where it is;
+        // - the client's prediction says where it ended (Net::MoveClaim) and that checks out (World::plausibleStep: on
+        //   the ground before and after, as far as the keys go, the body fits there): it is taken, and one in
+        //   ClaimCheckEvery is stepped anyway and compared (a player whose claims were wrong ClaimStrikes times in a
+        //   minute has them stepped for ClaimDistrustSeconds).
+        // With another player or an animal close enough to bump into, it is always stepped (the client's prediction
+        // sees the others where it draws them, not where they are). Prediction and server run the same code, so a step
+        // taken from the client is where the server would have put it.
+        auto crowded = [&](const glm::vec3& at, const std::vector<glm::vec3>& others) {
+            for (const glm::vec3& other : others) {
+                if (glm::length(glm::vec2(other.x - at.x, other.z - at.z)) < 1.2f && std::fabs(other.y - at.y) < 2.5f) {
+                    return true;
+                }
+            }
+            for (const Tomulo::World::Body& animal : animals) {
+                if (glm::length(glm::vec2(animal.feet.x - at.x, animal.feet.z - at.z)) < animal.radius + Tomulo::World::PlayerRadius + 0.6f
+                    && std::fabs(animal.feet.y - at.y) < animal.height + 2.0f) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        auto restKeyAt = [&](const glm::vec3& at) {
+            const float level = terrain.lakeLevel();
+            uint32_t levelBits = 0;
+            std::memcpy(&levelBits, &level, sizeof(levelBits));
+            uint64_t key = (static_cast<uint64_t>(terrain.lakesStamp()) << 32) ^ levelBits;
+            for (int az = Terrain::areaAlongZ(at.z - 2.0f); az <= Terrain::areaAlongZ(at.z + 2.0f); az++) {
+                for (int ax = Terrain::areaAlongX(at.x - 2.0f); ax <= Terrain::areaAlongX(at.x + 2.0f); ax++) {
+                    key = key * 1000003u + terrain.areaStamp(ax, az);
+                    key = key * 1000003u + world.areaRevision(Terrain::areaKey(ax, az));
+                }
+            }
+            return key;
+        };
+        auto stepOnFoot = [&](Player& player, Tomulo::GameObject& object, const Player::QueuedInput& queued, const std::vector<glm::vec3>& others) {
+            const Tomulo::PlayerInput& input = queued.input;
+            constexpr uint8_t Moves = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right
+                                      | Tomulo::PlayerInput::Jump | Tomulo::PlayerInput::Crouch;
+            const glm::vec3 before = object.transform.position;
+            const bool still = (input.buttons & Moves) == 0 && player.verticalSpeed == 0.0f && player.push == glm::vec3(0.0f);
+            const bool alone = !crowded(before, others);
+            if (still && alone && player.atRest && player.restKey == restKeyAt(before)) {
+                object.transform.rotation.y = -input.yaw;
+                movesIdle++;
+                return;
+            }
+            std::vector<Tomulo::World::Box> boxes;
+            nearColliders(before, boxes);
+            const double now = steadySeconds();
+            if (queued.hasClaim && alone && now >= player.distrustUntil && player.verticalSpeed == 0.0f && queued.claim.verticalSpeed == 0.0f) {
+                if (Tomulo::World::plausibleStep(before, input, deltaTime, terrain, &boxes, player.push, queued.claim.position, queued.claim.crouched)) {
+                    bool wrong = false;
+                    if (++player.claimTurn % ClaimCheckEvery == 0) {
+                        // Stepped anyway now and then, and compared.
+                        Tomulo::Transform stepped = object.transform;
+                        float verticalSpeed = player.verticalSpeed;
+                        glm::vec3 push = player.push;
+                        bool crouched = player.crouched;
+                        Tomulo::World::applyInput(stepped, verticalSpeed, input, deltaTime, &terrain, &boxes, &others, &push, &animals, &crouched);
+                        if (glm::distance(stepped.position, queued.claim.position) > 0.005f || verticalSpeed != 0.0f || crouched != queued.claim.crouched) {
+                            wrong = true;
+                            object.transform = stepped;
+                            player.verticalSpeed = verticalSpeed;
+                            player.push = push;
+                            player.crouched = crouched;
+                            claimsWrong++;
+                            player.claimStrikes = now - player.lastClaimStrike > 60.0 ? 1 : player.claimStrikes + 1;
+                            player.lastClaimStrike = now;
+                            if (player.claimStrikes >= ClaimStrikes) {
+                                player.distrustUntil = now + ClaimDistrustSeconds;
+                                player.claimStrikes = 0;
+                            }
+                        }
+                    }
+                    if (!wrong) {
+                        // Taken: where the client says, as stepBody would leave the rest (facing, standing, the push fading).
+                        object.transform.position = queued.claim.position;
+                        object.transform.rotation.y = -input.yaw;
+                        player.verticalSpeed = 0.0f;
+                        player.crouched = queued.claim.crouched;
+                        player.push *= std::exp(-Tomulo::World::PushDecay * deltaTime);
+                        if (glm::dot(player.push, player.push) < 0.0025f) {
+                            player.push = glm::vec3(0.0f);
+                        }
+                        movesClaimed++;
+                    }
+                    player.atRest = still && object.transform.position == before && player.verticalSpeed == 0.0f && player.push == glm::vec3(0.0f);
+                    player.restKey = player.atRest ? restKeyAt(before) : 0;
+                    return;
+                }
+                claimsRefused++;
+            }
+            Tomulo::World::applyInput(object, player.verticalSpeed, input, deltaTime, &terrain, &boxes, &others, &player.push, &animals, &player.crouched);
+            movesStepped++;
+            player.atRest = still && object.transform.position == before && player.verticalSpeed == 0.0f && player.push == glm::vec3(0.0f);
+            player.restKey = player.atRest ? restKeyAt(before) : 0;
+        };
         // One input per tick, exactly like the client predicted it. With nothing queued the
         // player waits (its client is behind or packets are late); a backlog is worked off
         // two inputs per tick.
@@ -1496,7 +1611,8 @@ namespace {
             Tomulo::GameObject* object = &body;
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
-                const Tomulo::PlayerInput& input = player.inputQueue.front().second;
+                const Player::QueuedInput& queued = player.inputQueue.front();
+                const Tomulo::PlayerInput& input = queued.input;
                 const uint8_t fresh = static_cast<uint8_t>(input.buttons & ~player.lastButtons);
                 player.yaw = input.yaw;
                 player.blocking = (input.buttons & Tomulo::PlayerInput::Block) != 0 && player.inventory.shield != 0 && player.boatWood < 0 && player.passengerOf == 0
@@ -1539,13 +1655,11 @@ namespace {
                         // Swiftness and leaping potions (the client predicts the same from what it was told).
                         Tomulo::World::setWalkBoost(player.potionOn(Herblore::SwiftnessPotion) ? Herblore::swiftFactor(player.potionLevels[Herblore::SwiftnessPotion]) : 1.0f,
                                                     player.potionOn(Herblore::LeapingPotion) ? Herblore::leapSpeedFactor(player.potionLevels[Herblore::LeapingPotion]) : 1.0f);
-                        std::vector<Tomulo::World::Box> boxes;
-                        nearColliders(object->transform.position, boxes);
-                        Tomulo::World::applyInput(*object, player.verticalSpeed, input, deltaTime, &terrain, &boxes, &others, &player.push, &animals, &player.crouched);
+                        stepOnFoot(player, *object, queued, others);
                         Tomulo::World::setWalkBoost(1.0f, 1.0f);
                     }
                 }
-                player.lastAppliedSequence = player.inputQueue.front().first;
+                player.lastAppliedSequence = queued.sequence;
                 player.inputQueue.pop_front();
             }
         };

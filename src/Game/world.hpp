@@ -133,6 +133,14 @@ namespace Tomulo {
         // Potions (Game/herblore.hpp) on the body walked next (not riding): speed and jump take-off speed factors, 1 for
         // none. Set by the one stepping it (the server per player, the client for its own prediction) and put back after.
         void setWalkBoost(float speed, float jump);
+        // A client's word for where one input on foot took it (Server: claims), checked without stepping it: on the ground
+        // before (vertical speed 0, the caller's to know) and after, no jump, no water at either end; no farther than these
+        // buttons go (speed, crouch, shield, sprint, the walk boost of setWalkBoost, the push) nor than the body is wide
+        // (so no wall lies between); the body fits there, crouched as claimed and only so where standing does not fit, the
+        // feet on something, room to have stepped up. True: applyInput can end there (where it does end is checked now
+        // and then by stepping it).
+        bool plausibleStep(const glm::vec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
+                           const glm::vec3& push, const glm::vec3& claimed, bool claimedCrouched);
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
                         const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
                         bool* crouched = nullptr);

@@ -11,17 +11,22 @@
 //          --join-rate N (logins per second, default 20), --duration SECONDS (0 = until Ctrl+C),
 //          --name PREFIX (bot names PREFIX1, PREFIX2..., default lt), --password TEXT (registers the accounts if
 //          the server keeps accounts), --latency MS and --loss PERCENT (simulated on every bot), --threads N (that
-//          many threads play the bots, each a share of them; default half the threads this process may use).
+//          many threads play the bots, each a share of them; default half the threads this process may use), --predict
+//          (each bot predicts its own steps as the game does, on the terrain of the server's seed without the objects,
+//          and tells the server where they took it: Net::MoveClaim; the server takes those that check out).
+//          With --predict the bots make terrain as they go, as a server does: fewer of them on one machine.
 // Run it on another machine than the server for real numbers: here the bots and the server share the CPU.
 #include "Net/netclient.hpp"
 #include "Game/appearance.hpp"
 #include "Game/world.hpp"
 #include "Simulation/threads.hpp"
+#include "Terrain/terrain.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <deque>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
@@ -54,6 +59,7 @@ struct Options {
     double latencyMs = 0.0;
     double lossPercent = 0.0;
     int threads = 0;
+    bool predict = false;
 };
 
 // Logins run on this many threads: each waits for its Welcome (a tick or two), so one alone could not keep up.
@@ -79,6 +85,19 @@ struct Bot {
     std::atomic<uint32_t> inView{0};
     // (Stats only.) Played for the whole of the last stats window.
     bool wholeWindow = false;
+    // --predict: where the bot's own steps have it (from the server's last word on, replayed when the two differ), and
+    // its inputs since that word with where each took it.
+    bool predicting = false;
+    Tomulo::Transform predicted;
+    float verticalSpeed = 0.0f;
+    glm::vec3 push = glm::vec3(0.0f);
+    bool crouched = false;
+    struct Step {
+        uint32_t sequence = 0;
+        Tomulo::PlayerInput input;
+        glm::vec3 position = glm::vec3(0.0f);
+    };
+    std::deque<Step> steps;
 };
 
 std::atomic<bool> stopRequested{false};
@@ -125,11 +144,13 @@ Options parseArguments(int argc, char* argv[]) {
             options.latencyMs = std::stod(argv[++i]);
         } else if (arg == "--loss" && hasValue) {
             options.lossPercent = std::stod(argv[++i]);
+        } else if (arg == "--predict") {
+            options.predict = true;
         } else if (arg == "--threads" && hasValue) {
             options.threads = std::stoi(argv[++i]);
             if (options.threads < 1 || options.threads > 4096) throw std::invalid_argument("--threads must be 1-4096");
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --host HOST, --port N, --ports N,N,..., --bots N, --join-rate N, --duration SECONDS, --name PREFIX, --password TEXT, --latency MS, --loss PERCENT, --threads N)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --host HOST, --port N, --ports N,N,..., --bots N, --join-rate N, --duration SECONDS, --name PREFIX, --password TEXT, --latency MS, --loss PERCENT, --threads N, --predict)");
         }
     }
     return options;
@@ -222,6 +243,9 @@ int main(int argc, char* argv[]) {
     // The players: each thread plays every threads-th bot, 20 times a second like a client.
     const int threads = options.threads > 0 ? options.threads : std::max(1, Tomulo::hardwareThreads() / 2);
     const double tickSeconds = 1.0 / 20.0;
+    // --predict: the terrain the bots step on (the server's seed, made when the first bot hears it).
+    std::unique_ptr<Tomulo::Terrain::Field> field;
+    std::once_flag fieldMade;
     std::mutex problemsMutex;
     std::map<std::string, int> problems;
     // Microseconds each thread spent working (not sleeping) since the last stats line.
@@ -264,7 +288,31 @@ int main(int argc, char* argv[]) {
                     Tomulo::Transform transform;
                     float verticalSpeed;
                     glm::vec3 push;
-                    net.takeOwnState(ack, transform, verticalSpeed, push);
+                    const bool told = net.takeOwnState(ack, transform, verticalSpeed, push);
+                    if (options.predict && told) {
+                        std::call_once(fieldMade, [&] {
+                            field = std::make_unique<Tomulo::Terrain::Field>(net.getTerrainSeed());
+                            // (Read by every bot thread at once, as a server's movers do.)
+                            field->beginParallel();
+                        });
+                        // The inputs the server has stepped go; where it put us after the last one is where we start again
+                        // if our own step had us elsewhere (then the ones since are stepped again from there).
+                        bool same = false;
+                        while (!bot.steps.empty() && bot.steps.front().sequence <= ack) {
+                            same = bot.steps.front().sequence == ack && bot.steps.front().position == transform.position;
+                            bot.steps.pop_front();
+                        }
+                        if (!bot.predicting || !same) {
+                            bot.predicting = true;
+                            bot.predicted = transform;
+                            bot.verticalSpeed = verticalSpeed;
+                            bot.push = push;
+                            for (Bot::Step& step : bot.steps) {
+                                Tomulo::World::applyInput(bot.predicted, bot.verticalSpeed, step.input, static_cast<float>(tickSeconds), field.get(), nullptr, nullptr, &bot.push, nullptr, &bot.crouched);
+                                step.position = bot.predicted.position;
+                            }
+                        }
+                    }
                     bot.snapshots += net.takeSnapshotCount();
                     bot.rtt = net.getRoundTripMs();
                     if (countView) {
@@ -278,7 +326,23 @@ int main(int argc, char* argv[]) {
                     Tomulo::PlayerInput input;
                     input.buttons = bot.buttons;
                     input.yaw = bot.yaw;
-                    net.sendInput(input);
+                    if (options.predict && bot.predicting) {
+                        Tomulo::World::applyInput(bot.predicted, bot.verticalSpeed, input, static_cast<float>(tickSeconds), field.get(), nullptr, nullptr, &bot.push, nullptr, &bot.crouched);
+                        Tomulo::Net::MoveClaim claim;
+                        claim.position = bot.predicted.position;
+                        claim.verticalSpeed = bot.verticalSpeed;
+                        claim.crouched = bot.crouched;
+                        Bot::Step step;
+                        step.sequence = net.sendInput(input, &claim);
+                        step.input = input;
+                        step.position = bot.predicted.position;
+                        bot.steps.push_back(step);
+                        while (bot.steps.size() > 200) {
+                            bot.steps.pop_front();
+                        }
+                    } else {
+                        net.sendInput(input);
+                    }
                 }
                 busy[static_cast<size_t>(t)] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(Clock::now() - woke).count());
             }

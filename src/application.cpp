@@ -2452,17 +2452,22 @@ namespace Tomulo {
         }
         demoTime += deltaTime;
         Tomulo::PlayerInput input = readPlayerInput();
-        uint32_t sequence = net->sendInput(input);
-        pendingInputs.push_back({sequence, input});
-        // Without acknowledgements for a long time (server stalled) forget the oldest.
-        while (pendingInputs.size() > 600) {
-            pendingInputs.pop_front();
-        }
+        // Sent once predicted: on foot, with where the prediction had us (the server takes that if it checks out).
+        auto send = [&](const Net::MoveClaim* claim) {
+            uint32_t sequence = net->sendInput(input, claim);
+            pendingInputs.push_back({sequence, input});
+            // Without acknowledgements for a long time (server stalled) forget the oldest.
+            while (pendingInputs.size() > 600) {
+                pendingInputs.pop_front();
+            }
+        };
         const bool rowing = net->ownBoat() >= 0;
         if (net->ownPose() != 0 && !rowing) {
+            send(nullptr);
             holdOnSeat(*object);
             return;
         }
+        bool walked = false;
         // Same code as the server, so this is where the server will have us after this input.
         beginConfirmedTerrain();
         const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
@@ -2482,8 +2487,18 @@ namespace Tomulo {
             Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::swiftFactor(potionBoosts[Tomulo::Herblore::SwiftnessPotion]) : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::leapSpeedFactor(potionBoosts[Tomulo::Herblore::LeapingPotion]) : 1.0f);
             Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals, &predictedCrouched);
             Tomulo::World::setWalkBoost(1.0f, 1.0f);
+            walked = true;
         }
         endConfirmedTerrain();
+        if (walked) {
+            Net::MoveClaim claim;
+            claim.position = predicted.position;
+            claim.verticalSpeed = predictedVerticalSpeed;
+            claim.crouched = predictedCrouched;
+            send(&claim);
+        } else {
+            send(nullptr);
+        }
         correctionOffset *= std::exp(-deltaTime / CorrectionSeconds);
         if (glm::dot(correctionOffset, correctionOffset) < 1e-8f) {
             correctionOffset = glm::vec3(0.0f);

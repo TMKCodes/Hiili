@@ -29,7 +29,9 @@ namespace Tomulo {
     //   LookRequest    client -> server  reliable    look (the character the player made)
     //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
-    //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32)
+    //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32), claim u8 (bit 0: the
+    //                                                client's state after the newest input follows, bit 1: crouched in it),
+    //                                                [position vec3, verticalSpeed f32] (Server: claims)
     //   Snapshot       server -> client  unreliable  tick u32, count u8 (players), then the receiver's own player, exact: id var, moving u8 (1: verticalSpeed
     //                                                f32 follows, 2: push x f32 and push z f32 follow), inputAck u32, position vec3, [verticalSpeed], [push], body;
     //                                                then count - 1 players near it (Net::SnapshotRange; the far ones not every time): id var, offset from the
@@ -188,7 +190,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 115;
+        constexpr uint16_t ProtocolVersion = 116;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -356,9 +358,19 @@ namespace Tomulo {
             uint32_t id = 0;
         };
         // inputs[i] has sequence firstSequence + i (oldest first, so the newest is last).
+        // Where the client's prediction (World::applyInput) had the player after an input: the server takes it in place of
+        // stepping the input itself when it checks out (World::plausibleStep), and steps it to compare now and then.
+        struct MoveClaim {
+            glm::vec3 position = glm::vec3(0.0f);
+            float verticalSpeed = 0.0f;
+            bool crouched = false;
+        };
         struct InputMessage {
             uint32_t firstSequence = 1;
             std::vector<Tomulo::PlayerInput> inputs;
+            // For the newest input (on foot only; none: the server steps it).
+            bool hasClaim = false;
+            MoveClaim claim;
         };
         struct EntityState {
             static constexpr uint8_t Crouched = 1 << 0;

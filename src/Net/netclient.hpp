@@ -129,7 +129,8 @@ namespace Tomulo {
             void advanceClock(double seconds);
             // Sends the input for one tick and returns its sequence number. Each packet repeats the
             // last Net::MaxInputsPerMessage inputs, so single lost packets don't matter.
-            uint32_t sendInput(const Tomulo::PlayerInput& input);
+            // claim: where the prediction had us after this input, on foot (Net::MoveClaim); null: the server steps it.
+            uint32_t sendInput(const Tomulo::PlayerInput& input, const Net::MoveClaim* claim = nullptr);
             // Build requests, answered with an ObjectAdded/ObjectRemoved event for everyone, or a
             // Rejected event for us. Return the request id.
             uint32_t sendPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation);

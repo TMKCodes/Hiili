@@ -192,8 +192,25 @@ namespace Tomulo {
                 int spawnSlot = 0;
                 _ENetPeer* peer = nullptr;
                 bool bot = false;
-                // Received but not yet applied inputs, oldest first, with their sequence numbers.
-                std::deque<std::pair<uint32_t, Tomulo::PlayerInput>> inputQueue;
+                // Received but not yet applied inputs, oldest first, with their sequence numbers (and, for the newest of a
+                // message, where the client's prediction had it after: Net::MoveClaim).
+                struct QueuedInput {
+                    uint32_t sequence = 0;
+                    Tomulo::PlayerInput input;
+                    bool hasClaim = false;
+                    Net::MoveClaim claim;
+                };
+                std::deque<QueuedInput> inputQueue;
+                // Walking (step): the last step on foot left the player where it was, standing (and what was around then,
+                // restKey): the next ones with no movement keys leave it there too, until something near it changes.
+                bool atRest = false;
+                uint64_t restKey = 0;
+                // Claims (Net::MoveClaim): taken ones counted (every ClaimCheckEvery-th is stepped and compared), claims
+                // that the step did not bear out lately, and until when this player's are not taken (steady seconds).
+                uint32_t claimTurn = 0;
+                int claimStrikes = 0;
+                double lastClaimStrike = -1.0e9;
+                double distrustUntil = -1.0e9;
                 uint32_t lastReceivedSequence = 0;
                 // Sent back in snapshots so the client can reconcile its prediction.
                 uint32_t lastAppliedSequence = 0;
@@ -392,6 +409,18 @@ namespace Tomulo {
             double lastPositionTime = 0.0;
             uint64_t lastSnapshotTick = 0;
             uint32_t snapshotsSent = 0;
+            // Steps on foot since the last stats line: taken from the client's claim, skipped standing still, stepped here,
+            // claims that did not check out (stepped instead), and taken claims a check stepped differently.
+            std::atomic<uint32_t> movesClaimed{0};
+            std::atomic<uint32_t> movesIdle{0};
+            std::atomic<uint32_t> movesStepped{0};
+            std::atomic<uint32_t> claimsRefused{0};
+            std::atomic<uint32_t> claimsWrong{0};
+            // A taken claim is stepped and compared one time in this many; a player whose claims were wrong this many
+            // times in a minute has its claims stepped for ClaimDistrustSeconds.
+            static constexpr uint32_t ClaimCheckEvery = 10;
+            static constexpr int ClaimStrikes = 3;
+            static constexpr double ClaimDistrustSeconds = 30.0;
             // For --stats: the tick thread's time on each part of its work since the last stats line (seconds), shown as
             // milliseconds a second (1000: a whole core).
             // (PartColliders: making the collider boxes again after the objects changed; also counted in the part it fell in.)

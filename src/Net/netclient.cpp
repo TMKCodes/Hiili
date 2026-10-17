@@ -668,7 +668,7 @@ namespace Tomulo {
             enet_packet_destroy(packet);
         }
     }
-    uint32_t NetClient::sendInput(const Tomulo::PlayerInput& input) {
+    uint32_t NetClient::sendInput(const Tomulo::PlayerInput& input, const Net::MoveClaim* claim) {
         uint32_t sequence = ++inputSequence;
         recentInputs.push_back(input);
         while (recentInputs.size() > Net::MaxInputsPerMessage) {
@@ -677,6 +677,10 @@ namespace Tomulo {
         Net::InputMessage message;
         message.firstSequence = sequence - static_cast<uint32_t>(recentInputs.size()) + 1;
         message.inputs.assign(recentInputs.begin(), recentInputs.end());
+        if (claim != nullptr) {
+            message.hasClaim = true;
+            message.claim = *claim;
+        }
         send(Net::encode(message), Net::UnreliableChannel, false);
         flushDelayed();
         if (host != nullptr) {
