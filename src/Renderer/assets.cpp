@@ -116,6 +116,23 @@ namespace Tomulo {
             return;
         }
         dynamicModels.erase(found);
+        // Made and retired between two frames, its copy not recorded yet: it never reached the GPU, so it and its staging
+        // buffer go now and no frame copies into it. (Waiting as below would not do: the copy would go with the next frame,
+        // and the model be freed one frame after its retirement's, while that frame may still run.)
+        const VkBuffer target = model->getBuffer();
+        auto pending = std::find_if(pendingUploads.begin(), pendingUploads.end(), [target](const Tomulo::Model::PendingUpload& upload) {
+            return upload.target == target;
+        });
+        if (pending != pendingUploads.end()) {
+            {
+                std::lock_guard<std::mutex> lock(reapMutex);
+                reapModels.push_back(model);
+                reapBuffers.push_back(pending->staging);
+            }
+            pendingUploads.erase(pending);
+            reapWake.notify_one();
+            return;
+        }
         retiredModels.emplace_back(model, currentFrame);
     }
     void Assets::collectRetired(uint64_t frameNumber) {

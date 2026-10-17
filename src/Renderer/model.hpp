@@ -33,6 +33,8 @@ namespace Tomulo {
             void draw(VkCommandBuffer commandBuffer, uint32_t instanceCount, uint32_t firstInstance);
             uint32_t vertexCount();
             uint32_t indexCount();
+            // The buffer the vertices and indices are in (a PendingUpload's target).
+            VkBuffer getBuffer();
             // Does it have normals (lit by the sun and casting shadows)? The sky, the HUD and names have none.
             bool isLit() const;
             // A sphere around all the vertices (in the model's own space), for culling.

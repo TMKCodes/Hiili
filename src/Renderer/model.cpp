@@ -89,6 +89,9 @@ namespace Tomulo {
     uint32_t Model::vertexCount() {
         return vertices;
     }
+    VkBuffer Model::getBuffer() {
+        return buffer->getBuffer();
+    }
     glm::vec3 Model::boundsCenter() const {
         return center;
     }
