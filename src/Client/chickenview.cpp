@@ -834,14 +834,14 @@ namespace Tomulo {
         }
     }
 
-    uint32_t ChickenView::aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt) const {
+    uint32_t ChickenView::aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt, float meleeReach) const {
         uint32_t best = 0;
         float bestAlong = 1.0e9f;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
             const SpeciesLook& look = lookOf(view.species);
             // (A cow is big: its middle is further from the player when they touch. The boss is bigger still.)
-            const float reach = Net::MeleeReach + bulkOf(view.species);
+            const float reach = meleeReach + bulkOf(view.species);
             if (view.state == Net::ChickenState::Dead || view.state == Net::ChickenState::Flying || glm::distance(view.position, from) > reach) {
                 continue;
             }

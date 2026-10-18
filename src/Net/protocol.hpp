@@ -190,7 +190,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 117;
+        constexpr uint16_t ProtocolVersion = 118;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -572,35 +572,38 @@ namespace Tomulo {
             Fist = 0,
             Shovel = 1,
             Pickaxe = 2,
-            Axe = 3,
-            // Swords (Game/combat.hpp): FirstSword + their metal.
-            CopperSword = 4,
-            IronSword = 5,
-            GoldSword = 6,
-            BronzeSword = 7,
-            SteelSword = 8,
-            SilverSword = 9,
-            MithrilSword = 10,
-            AdamantSword = 11,
-            RuneSword = 12
+            Axe = 3
+            // Then the melee weapons (Game/combat.hpp): FirstSword + type * Combat::WeaponMaterials + material, so the swords
+            // of the metals (copper 4 to rune 12) keep the numbers they always had.
         };
-        constexpr uint8_t WeaponCount = 13;
         constexpr uint8_t FirstSword = 4;
+        constexpr uint8_t WeaponCount = static_cast<uint8_t>(FirstSword + Tomulo::Combat::WeaponTypes * Tomulo::Combat::WeaponMaterials);
+        inline uint8_t meleeWeapon(int type, int material) {
+            return static_cast<uint8_t>(FirstSword + type * Tomulo::Combat::WeaponMaterials + material);
+        }
+        // The kind and the material of a melee weapon (false for a tool or the fist).
+        inline bool meleeOf(uint8_t weapon, int& type, int& material) {
+            if (weapon < FirstSword || weapon >= WeaponCount) {
+                return false;
+            }
+            type = (weapon - FirstSword) / Tomulo::Combat::WeaponMaterials;
+            material = (weapon - FirstSword) % Tomulo::Combat::WeaponMaterials;
+            return true;
+        }
+        // A melee weapon's sword of the same material (a tool or the fist: itself).
+        inline uint8_t swordOf(uint8_t weapon) {
+            int type = 0, material = 0;
+            return meleeOf(weapon, type, material) ? meleeWeapon(Tomulo::Combat::Sword, material) : weapon;
+        }
         inline float weaponDamage(uint8_t weapon) {
+            if (int type = 0, material = 0; meleeOf(weapon, type, material)) {
+                return Tomulo::Combat::weaponDamage(type, material);
+            }
             switch (static_cast<Weapon>(weapon)) {
                 case Weapon::Fist: return 0.04f;
                 case Weapon::Shovel: return 0.14f;
                 case Weapon::Pickaxe: return 0.2f;
                 case Weapon::Axe: return 0.25f;
-                case Weapon::CopperSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Copper);
-                case Weapon::IronSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Iron);
-                case Weapon::GoldSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Gold);
-                case Weapon::BronzeSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Bronze);
-                case Weapon::SteelSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Steel);
-                case Weapon::SilverSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Silver);
-                case Weapon::MithrilSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Mithril);
-                case Weapon::AdamantSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Adamant);
-                case Weapon::RuneSword: return Tomulo::Combat::swordDamage(Tomulo::Combat::Rune);
             }
             return 0.0f;
         }
@@ -639,9 +642,23 @@ namespace Tomulo {
             uint32_t id = 0;
             uint8_t skill = 0;
         };
-        // Reach of a strike in meters (the server allows a little more), and seconds between strikes.
+        // Reach of a strike in meters (the server allows a little more), and seconds between strikes, with a tool or the
+        // fist; a melee weapon has its own (weaponReach, weaponSeconds).
         constexpr float MeleeReach = 3.0f;
         constexpr double MeleeSeconds = 0.5;
+        inline float weaponReach(uint8_t weapon) {
+            int type = 0, material = 0;
+            return meleeOf(weapon, type, material) ? Tomulo::Combat::weaponReach(type) : MeleeReach;
+        }
+        inline double weaponSeconds(uint8_t weapon) {
+            int type = 0, material = 0;
+            return meleeOf(weapon, type, material) ? Tomulo::Combat::weaponSeconds(type) : MeleeSeconds;
+        }
+        // How hard a strike throws (times the usual).
+        inline float weaponThrow(uint8_t weapon) {
+            int type = 0, material = 0;
+            return meleeOf(weapon, type, material) ? Tomulo::Combat::weaponThrow(type) : 1.0f;
+        }
         struct AttackRequestMessage {
             uint32_t target = 0;
             uint8_t weapon = 0;

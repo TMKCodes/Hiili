@@ -5,17 +5,63 @@
 
 namespace Tomulo {
     namespace Combat {
-        int swordMetal(Tomulo::Terrain::ItemKind kind) {
+        bool weaponOf(Tomulo::Terrain::ItemKind kind, int& type, int& material) {
             for (int metal = 0; metal < Tomulo::Terrain::MetalKinds; metal++) {
                 if (kind == swordItem(metal)) {
-                    return metal;
+                    type = Sword;
+                    material = metal;
+                    return true;
                 }
             }
-            return -1;
+            if (!Tomulo::Terrain::isLoot(kind)) {
+                return false;
+            }
+            const int index = Tomulo::Terrain::lootOf(kind) - Tomulo::Terrain::FirstNewWeaponLoot;
+            if (index < 0 || index >= Tomulo::Terrain::NewWeaponKinds) {
+                return false;
+            }
+            if (index == 0) {
+                type = Sword;
+                material = StoneWeapon;
+                return true;
+            }
+            type = 1 + (index - 1) / WeaponMaterials;
+            material = (index - 1) % WeaponMaterials;
+            return true;
+        }
+
+        const char* weaponTypeName(int type) {
+            switch (type) {
+                case Dagger: return "dagger";
+                case Spear: return "spear";
+                case Warhammer: return "warhammer";
+                default: return "sword";
+            }
+        }
+        float weaponDamage(int type, int material) {
+            // A dagger's blow is light, a warhammer's heavy (with the pace: about the same over a fight).
+            static const float share[WeaponTypes] = {1.0f, 0.62f, 0.95f, 1.45f};
+            return swordDamage(material) * share[std::clamp(type, 0, WeaponTypes - 1)];
+        }
+        double weaponSeconds(int type) {
+            static const double seconds[WeaponTypes] = {0.5, 0.3, 0.6, 0.8};
+            return seconds[std::clamp(type, 0, WeaponTypes - 1)];
+        }
+        float weaponReach(int type) {
+            static const float reach[WeaponTypes] = {3.0f, 2.5f, 4.2f, 2.9f};
+            return reach[std::clamp(type, 0, WeaponTypes - 1)];
+        }
+        float weaponThrow(int type) {
+            static const float throws[WeaponTypes] = {1.0f, 0.5f, 1.2f, 2.0f};
+            return throws[std::clamp(type, 0, WeaponTypes - 1)];
+        }
+        int weaponLevel(int material) {
+            return swordLevel(material);
         }
 
         float swordDamage(int metal) {
             switch (metal) {
+                case StoneWeapon: return 0.26f;
                 case Copper: return 0.28f;
                 case Iron: return 0.34f;
                 case Gold: return 0.4f;

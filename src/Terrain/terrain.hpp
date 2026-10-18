@@ -320,7 +320,11 @@ namespace Tomulo {
         constexpr int FirstFourthHerbLoot = FirstThirdSeedLoot + ThirdHerbKinds;
         constexpr int FirstFourthPotionLoot = FirstFourthHerbLoot + FourthHerbKinds;
         constexpr int FirstFourthSeedLoot = FirstFourthPotionLoot + FourthPotionKinds;
-        constexpr int LootKinds = FirstFourthSeedLoot + FourthHerbKinds;
+        // Then the melee weapons that came after the swords (Game/combat.hpp's WeaponType): the stone sword (200), then the
+        // daggers, spears and warhammers (201 to 230), ten of each: the metals in Combat::Metal order, stone last.
+        constexpr int FirstNewWeaponLoot = FirstFourthSeedLoot + FourthHerbKinds;
+        constexpr int NewWeaponKinds = 1 + 3 * 10;
+        constexpr int LootKinds = FirstNewWeaponLoot + NewWeaponKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -355,6 +359,7 @@ namespace Tomulo {
         constexpr int FirstNewMetal = 3;
         constexpr int FirstNewSwordLoot = 73;
         constexpr int FirstNewArmourLoot = 79;
+        static_assert(NewWeaponKinds == 1 + 3 * (MetalKinds + 1), "a dagger, a spear and a warhammer of every metal and of stone");
         // The same gems uncut, as mining turns them up (103 to 112, item kinds after the new armour's): the chisel cuts them
         // into the gems above (Game/gems.hpp).
         constexpr int FirstUncutGemLoot = 103;

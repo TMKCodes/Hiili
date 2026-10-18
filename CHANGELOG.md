@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 118: clients and servers of 0.32.0 do not talk to this one (more kinds of weapon).
+
+### Game
+- A stone sword, and three more kinds of melee weapon besides the sword, each of stone or of any of the nine metals: the dagger (a light blow every 0.3 s, reaches 2.5 m), the spear (reaches 4.2 m, a blow every 0.6 s) and the warhammer (a heavy blow every 0.8 s that throws far). The sword stays the all-rounder (every 0.5 s, 3 m). Made at a crafting table: a stone sword is two stones over wood like the other swords, a dagger one stone, ingot or bar over a piece of wood, a spear one over two pieces of wood, a warhammer five round a piece of wood with another under it. Stone arms are Crafting from level 1 and wielded from Melee 1; metal ones take the Smithing and Melee levels of their metal (dagger 1, spear 5 and warhammer 9 above the metal's bar for Smithing). F1 to F4 work with all of them and strike as a sword of the same material. Loot chests now and then hold one.
+
 ## 0.32.0 (18.10.2026)
 
 Network protocol 117: clients and servers of 0.31.0 do not talk to this one (the world is bigger). Worlds saved by 0.31.0 load as they are: every dig, build and pool of water stays where it was.

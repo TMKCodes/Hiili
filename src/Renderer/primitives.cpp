@@ -268,7 +268,7 @@ namespace Tomulo {
     static const glm::vec2 MetalUV(0.25f, 0.75f);
     static const glm::vec2 SleeveUV(0.75f, 0.75f);
     namespace {
-        // A metal's tint over the plain metal texture (0 copper, 1 iron, 2 gold, 3 bronze, 4 steel, 5 silver, 6 mithril, 7 adamant, 8 rune): Primitives::sword and the armour
+        // A metal's tint over the plain metal texture (0 copper, 1 iron, 2 gold, 3 bronze, 4 steel, 5 silver, 6 mithril, 7 adamant, 8 rune, 9 stone): Primitives::weapon and the armour
         // use it on their own metal boxes, and a tiered tool's head above stone uses it the same way.
         glm::vec3 metalTint(int metal) {
             switch (metal) {
@@ -280,6 +280,8 @@ namespace Tomulo {
                 case 6: return glm::vec3(0.34f, 0.42f, 0.84f);
                 case 7: return glm::vec3(0.30f, 0.68f, 0.38f);
                 case 8: return glm::vec3(0.34f, 0.84f, 0.88f);
+                // Stone (Combat::StoneWeapon: arms only, no armour is made of it).
+                case 9: return glm::vec3(0.6f, 0.6f, 0.62f);
                 default: return glm::vec3(0.74f, 0.76f, 0.8f);
             }
         }
@@ -873,18 +875,47 @@ namespace Tomulo {
             }
         }
     }
-    void Primitives::sword(int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::weapon(int type, int material, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
-        const glm::vec3 tint = metalTint(metal);
-        // A wrapped grip with a pommel, a cross guard, and the blade narrowing to a point.
-        addBox(vertices, indices, {0.0f, -0.08f, 0.0f}, {0.035f, 0.13f, 0.035f}, SleeveUV);
-        addBox(vertices, indices, {0.0f, -0.155f, 0.0f}, {0.05f, 0.035f, 0.05f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-        // The blade's flat in the model's XY plane (the plane the hand swings it in), so it stands on edge and the edge leads
-        // the cut; the guard across it, along Z.
-        addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.04f, 0.03f, 0.16f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-        addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.06f, 0.28f, 0.022f}, MetalUV, nullptr, 0.1f, tint);
-        addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.035f, 0.04f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
+        const glm::vec3 tint = metalTint(material);
+        // Every blade's flat in the model's XY plane (the plane the hand swings it in), so it stands on edge and the edge leads
+        // the cut; a guard across it, along Z.
+        switch (type) {
+            case 1:
+                // A dagger: a short wrapped grip, a small guard and a short blade to a point.
+                addBox(vertices, indices, {0.0f, -0.06f, 0.0f}, {0.03f, 0.1f, 0.03f}, SleeveUV);
+                addBox(vertices, indices, {0.0f, -0.115f, 0.0f}, {0.042f, 0.03f, 0.042f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+                addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.034f, 0.025f, 0.1f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+                addBox(vertices, indices, {0.0f, 0.08f, 0.0f}, {0.05f, 0.15f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
+                addBox(vertices, indices, {0.0f, 0.17f, 0.0f}, {0.028f, 0.035f, 0.014f}, MetalUV, nullptr, 0.1f, tint);
+                break;
+            case 2:
+                // A spear: a long wooden shaft through the hand, a collar and a leaf-shaped head.
+                addBox(vertices, indices, {0.0f, 0.06f, 0.0f}, {0.03f, 0.56f, 0.03f}, WoodUV);
+                addBox(vertices, indices, {0.0f, 0.345f, 0.0f}, {0.04f, 0.03f, 0.04f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+                addBox(vertices, indices, {0.0f, 0.4f, 0.0f}, {0.055f, 0.08f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
+                addBox(vertices, indices, {0.0f, 0.46f, 0.0f}, {0.034f, 0.05f, 0.016f}, MetalUV, nullptr, 0.1f, tint);
+                addBox(vertices, indices, {0.0f, 0.495f, 0.0f}, {0.016f, 0.025f, 0.012f}, MetalUV, nullptr, 0.1f, tint);
+                break;
+            case 3:
+                // A warhammer: a stout wooden handle with a metal butt, and a heavy block of a head across its top, the
+                // striking face toward +X and a spike behind it.
+                addBox(vertices, indices, {0.0f, 0.03f, 0.0f}, {0.036f, 0.4f, 0.036f}, WoodUV);
+                addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.046f, 0.03f, 0.046f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+                addBox(vertices, indices, {0.02f, 0.25f, 0.0f}, {0.16f, 0.1f, 0.1f}, MetalUV, nullptr, 0.1f, tint);
+                addBox(vertices, indices, {0.11f, 0.25f, 0.0f}, {0.03f, 0.12f, 0.12f}, MetalUV, nullptr, 0.1f, tint * 0.85f);
+                addBox(vertices, indices, {-0.1f, 0.25f, 0.0f}, {0.08f, 0.035f, 0.035f}, MetalUV, nullptr, 0.1f, tint * 0.9f);
+                break;
+            default:
+                // A sword: a wrapped grip with a pommel, a cross guard, and the blade narrowing to a point.
+                addBox(vertices, indices, {0.0f, -0.08f, 0.0f}, {0.035f, 0.13f, 0.035f}, SleeveUV);
+                addBox(vertices, indices, {0.0f, -0.155f, 0.0f}, {0.05f, 0.035f, 0.05f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+                addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.04f, 0.03f, 0.16f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
+                addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.06f, 0.28f, 0.022f}, MetalUV, nullptr, 0.1f, tint);
+                addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.035f, 0.04f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
+                break;
+        }
     }
     namespace {
         // A box from a to b (its length along the line, thickness across it), for the bent and slanted parts.

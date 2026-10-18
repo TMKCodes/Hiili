@@ -1193,7 +1193,11 @@ namespace Tomulo {
                                                     "frostlotus", "cinderheart", "duskvine", "glimmercap",
                                                     "super healing potion", "super regeneration potion", "super stoneskin potion", "extended sanctuary potion", "titan's leap potion",
                                                     "gale swiftness potion", "super battle brew", "elixir of life", "warlord's draught", "wanderer's elixir",
-                                                    "frostlotus seed", "cinderheart seed", "duskvine seed", "glimmercap seed"};
+                                                    "frostlotus seed", "cinderheart seed", "duskvine seed", "glimmercap seed",
+                                                    "stone sword",
+                                                    "copper dagger", "iron dagger", "gold dagger", "bronze dagger", "steel dagger", "silver dagger", "mithril dagger", "adamant dagger", "rune dagger", "stone dagger",
+                                                    "copper spear", "iron spear", "gold spear", "bronze spear", "steel spear", "silver spear", "mithril spear", "adamant spear", "rune spear", "stone spear",
+                                                    "copper warhammer", "iron warhammer", "gold warhammer", "bronze warhammer", "steel warhammer", "silver warhammer", "mithril warhammer", "adamant warhammer", "rune warhammer", "stone warhammer"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

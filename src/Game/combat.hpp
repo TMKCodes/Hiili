@@ -12,8 +12,8 @@
 #include "Terrain/trees.hpp"
 
 namespace Tomulo {
-    // Arms made of the metals mined and smelted at a crafting table: swords and armour of copper, iron or gold (metal 0, 1, 2).
-    // A sword is held like a tool and strikes harder than one; with it in hand, F1 to F4 use its skills (Skill). Armour is put
+    // Arms made at a crafting table of the metals mined and smelted (and of stone): melee weapons of four kinds (WeaponType)
+    // and armour. A weapon is held like a tool and strikes harder than one; with it in hand, F1 to F4 use its skills (Skill). Armour is put
     // on in the inventory's four armour slots (helmet, chestplate, leggings, boots): together the pieces worn take a share off
     // every hit (protection), and every hit wears each of them down until it breaks (durability). The server decides every
     // hit with these rules. No rendering or networking code.
@@ -31,10 +31,41 @@ namespace Tomulo {
                 ? Tomulo::Terrain::FirstArmourLoot + metal * Tomulo::Terrain::ArmourPieces + piece
                 : Tomulo::Terrain::FirstNewArmourLoot + (metal - Tomulo::Terrain::FirstNewMetal) * Tomulo::Terrain::ArmourPieces + piece);
         }
-        // The metal of a sword item kind, -1 if it is none.
-        int swordMetal(Tomulo::Terrain::ItemKind kind);
-        // How much of the health (0 to 1) a sword's strike takes.
+        // How much of the health (0 to 1) a sword's strike takes, by its material (a Metal, or StoneWeapon).
         float swordDamage(int metal);
+
+        // ---- Melee weapons: four kinds, each made of stone or of any metal. The sword is the all-rounder; the dagger strikes
+        // often but lightly and close; the spear reaches farthest; the warhammer is slow but hits hard and throws far. Over a
+        // fight the sword and the dagger take about the same health, the warhammer and the spear a little less, paid for by
+        // the size of each blow and by the reach. ----
+        enum WeaponType : int { Sword = 0, Dagger = 1, Spear = 2, Warhammer = 3 };
+        constexpr int WeaponTypes = 4;
+        // A weapon's material: a Metal, or stone (no armour is made of it).
+        constexpr int StoneWeapon = Tomulo::Terrain::MetalKinds;
+        constexpr int WeaponMaterials = Tomulo::Terrain::MetalKinds + 1;
+        // The swords keep their loot numbers (swordItem); the stone sword and the other kinds are the loot from
+        // Terrain::FirstNewWeaponLoot.
+        inline Tomulo::Terrain::ItemKind weaponItem(int type, int material) {
+            if (type == Sword) {
+                return material == StoneWeapon ? Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstNewWeaponLoot) : swordItem(material);
+            }
+            return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstNewWeaponLoot + 1 + (type - 1) * WeaponMaterials + material);
+        }
+        // The kind and the material of a weapon item kind (false if it is none).
+        bool weaponOf(Tomulo::Terrain::ItemKind kind, int& type, int& material);
+        inline bool isWeapon(Tomulo::Terrain::ItemKind kind) {
+            int type = 0, material = 0;
+            return weaponOf(kind, type, material);
+        }
+        const char* weaponTypeName(int type);
+        // How much of the health (0 to 1) one strike takes: the material's (swordDamage) times the kind's.
+        float weaponDamage(int type, int material);
+        // Seconds between strikes, the reach of a strike (meters) and how hard it throws (times a sword's).
+        double weaponSeconds(int type);
+        float weaponReach(int type);
+        float weaponThrow(int type);
+        // The Attack level to wield it: its metal's (swordLevel), 1 for stone.
+        int weaponLevel(int material);
         // What a worn piece takes off a hit (a share, 0 to 1); a full set of copper 0.2, iron 0.35, gold 0.5, up to rune 0.75.
         float pieceProtection(int metal, int piece);
         // What a player wears (Inventory::worn, put on in the inventory's armour slots): the metal of each piece, -1 for none.
@@ -45,7 +76,7 @@ namespace Tomulo {
         // The level a metal's arms take, as in Old School RuneScape: Defence to put its armour on, Attack to wield its sword
         // (the same number): copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.
         int armourLevel(int metal);
-        inline int swordLevel(int metal) { return armourLevel(metal); }
+        inline int swordLevel(int metal) { return metal == StoneWeapon ? 1 : armourLevel(metal); }
         // The metal and the piece of an armour item kind (false if it is none).
         bool armourOf(Tomulo::Terrain::ItemKind kind, int& metal, int& piece);
         // How many hits a piece takes before it breaks: copper 200, gold 300, iron 400, up to rune 1200.
@@ -61,7 +92,7 @@ namespace Tomulo {
         uint16_t packWorn(const Worn& worn);
         Worn unpackWorn(uint16_t packed);
 
-        // The sword's skills: F1 to F4.
+        // A weapon's skills: F1 to F4. They strike as hard with any kind of weapon (as a sword of its material).
         enum Skill : uint8_t {
             // A dash forward, striking the first one ahead hard.
             Lunge = 0,
@@ -76,7 +107,7 @@ namespace Tomulo {
         const char* skillName(int skill);
         // Seconds before a skill can be used again.
         double skillCooldown(int skill);
-        // A strike's damage (times swordDamage), its reach (meters) and how hard it throws (m/s).
+        // A strike's damage (times swordDamage of the weapon's material), its reach (meters) and how hard it throws (m/s).
         float skillDamage(int skill);
         float skillReach(int skill);
         float skillThrow(int skill);

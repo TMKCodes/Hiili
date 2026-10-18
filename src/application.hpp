@@ -600,7 +600,7 @@ namespace Tomulo {
             uint32_t tradePanelId = 0;
             std::vector<uint32_t> tradeGlyphIds;
             // The player under the cursor within reach of a strike (0 if none), not behind something nearer than `blockedAt`.
-            uint32_t playerUnderRay(const glm::vec3& origin, const glm::vec3& direction, float blockedAt);
+            uint32_t playerUnderRay(const glm::vec3& origin, const glm::vec3& direction, float blockedAt, float reach = Net::MeleeReach);
             double attackReadyTime = 0.0;
             // Kills of every player (the server's word): the more, the redder the name above the head.
             std::map<uint32_t, uint16_t> killCounts;
@@ -800,9 +800,10 @@ namespace Tomulo {
             const Tomulo::Building::Asset* placeableAsset(const Tomulo::Items::Item& item) const;
             // The item the selected slot acts as: a tool stack or the crafting table on the hotbar, otherwise the slot's tool.
             const Tomulo::Items::Item& heldItem() const;
-            // Swords (Game/combat.hpp): the metal of the one selected on the hotbar (-1: none), F1 to F4 (useSkills), and what
-            // the server says was used (applySkill): glfwGetTime seconds when each skill is ready again, and the guard.
-            int heldSwordMetal() const;
+            // Melee weapons (Game/combat.hpp): the one selected on the hotbar (Net::meleeWeapon of its kind and material; the
+            // copper sword's when there is none), F1 to F4 (useSkills), and what the server says was used (applySkill):
+            // glfwGetTime seconds when each skill is ready again, and the guard.
+            uint8_t heldWeapon() const;
             // The bow on the hotbar slot in use (its item kind; 0 for none), and the name of its model drawn this far (in
             // BowDrawSteps).
             Tomulo::Terrain::ItemKind heldBow() const;

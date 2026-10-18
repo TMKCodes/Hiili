@@ -255,6 +255,40 @@ namespace Tomulo {
                 {"rune_chestplate", "Rune chestplate", {"M M", "MMM", "MMM"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Rune, Tomulo::Combat::Chestplate), 1}},
                 {"rune_leggings", "Rune leggings", {"MMM", "M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Rune, Tomulo::Combat::Leggings), 1}},
                 {"rune_boots", "Rune boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Rune, Tomulo::Combat::Boots), 1}},
+                // The other melee weapons (Game/combat.hpp's WeaponType), of stone dug from the rock or of any ingot or bar: a
+                // stone sword like the others; a dagger one piece on a grip; a spear a head on a long shaft; a warhammer a
+                // heavy head round the top of its handle.
+                {"stone_sword", "Stone sword", {"M", "M", "W"}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Sword, Tomulo::Combat::StoneWeapon), 1}},
+                {"copper_dagger", "Copper dagger", {"M", "W"}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Copper), 1}},
+                {"iron_dagger", "Iron dagger", {"M", "W"}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Iron), 1}},
+                {"gold_dagger", "Gold dagger", {"M", "W"}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Gold), 1}},
+                {"bronze_dagger", "Bronze dagger", {"M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Bronze), 1}},
+                {"steel_dagger", "Steel dagger", {"M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Steel), 1}},
+                {"silver_dagger", "Silver dagger", {"M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Silver), 1}},
+                {"mithril_dagger", "Mithril dagger", {"M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Mithril), 1}},
+                {"adamant_dagger", "Adamant dagger", {"M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Adamant), 1}},
+                {"rune_dagger", "Rune dagger", {"M", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::Rune), 1}},
+                {"stone_dagger", "Stone dagger", {"M", "W"}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Dagger, Tomulo::Combat::StoneWeapon), 1}},
+                {"copper_spear", "Copper spear", {"M", "W", "W"}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Copper), 1}},
+                {"iron_spear", "Iron spear", {"M", "W", "W"}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Iron), 1}},
+                {"gold_spear", "Gold spear", {"M", "W", "W"}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Gold), 1}},
+                {"bronze_spear", "Bronze spear", {"M", "W", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Bronze), 1}},
+                {"steel_spear", "Steel spear", {"M", "W", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Steel), 1}},
+                {"silver_spear", "Silver spear", {"M", "W", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Silver), 1}},
+                {"mithril_spear", "Mithril spear", {"M", "W", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Mithril), 1}},
+                {"adamant_spear", "Adamant spear", {"M", "W", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Adamant), 1}},
+                {"rune_spear", "Rune spear", {"M", "W", "W"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::Rune), 1}},
+                {"stone_spear", "Stone spear", {"M", "W", "W"}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Spear, Tomulo::Combat::StoneWeapon), 1}},
+                {"copper_warhammer", "Copper warhammer", {"MMM", "MWM", " W "}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Copper), 1}},
+                {"iron_warhammer", "Iron warhammer", {"MMM", "MWM", " W "}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Iron), 1}},
+                {"gold_warhammer", "Gold warhammer", {"MMM", "MWM", " W "}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Gold), 1}},
+                {"bronze_warhammer", "Bronze warhammer", {"MMM", "MWM", " W "}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Bronze), 1}},
+                {"steel_warhammer", "Steel warhammer", {"MMM", "MWM", " W "}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Steel), 1}},
+                {"silver_warhammer", "Silver warhammer", {"MMM", "MWM", " W "}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Silver), 1}},
+                {"mithril_warhammer", "Mithril warhammer", {"MMM", "MWM", " W "}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Mithril), 1}},
+                {"adamant_warhammer", "Adamant warhammer", {"MMM", "MWM", " W "}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Adamant), 1}},
+                {"rune_warhammer", "Rune warhammer", {"MMM", "MWM", " W "}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::Rune), 1}},
+                {"stone_warhammer", "Stone warhammer", {"MMM", "MWM", " W "}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Combat::weaponItem(Tomulo::Combat::Warhammer, Tomulo::Combat::StoneWeapon), 1}},
                 // A bow: a bent stave of wood strung with a strip of leather. Arrows: a stone tip on a shaft, a feather at the
                 // end; four at once.
                 // A bow of one of the better woods (all three of it; before the plain bow, which takes any wood: pine, birch
@@ -371,14 +405,16 @@ namespace Tomulo {
                 static const Metal metals[] = {{"copper", 0, 12.5f}, {"bronze", 0, 12.5f},  {"iron", 15, 25.0f},
                                                {"silver", 20, 30.0f}, {"steel", 30, 37.5f},  {"gold", 40, 45.0f},
                                                {"mithril", 50, 50.0f}, {"adamant", 70, 62.5f}, {"rune", 85, 75.0f}};
-                // The OSRS bronze levels: sword 4, full helm 7, platelegs 16, platebody 18, axe 1, pickaxe 5, kiteshield 12.
+                // The OSRS bronze levels: sword 4, full helm 7, platelegs 16, platebody 18, axe 1, pickaxe 5, kiteshield 12,
+                // dagger 1, warhammer 9 (the spear, which OSRS does not smith, by the pickaxe). Stone arms are Crafting.
                 // Boots, chisels and buckets, which OSRS does not smith, put among them.
                 struct Piece {
                     const char* name;
                     int level;
                 };
                 static const Piece pieces[] = {{"sword", 4}, {"helmet", 7}, {"leggings", 16}, {"chestplate", 18}, {"boots", 10},
-                                               {"axe", 1},   {"pickaxe", 5}, {"chisel", 2},     {"shield", 12},     {"bucket", 1}};
+                                               {"axe", 1},   {"pickaxe", 5}, {"chisel", 2},     {"shield", 12},     {"bucket", 1},
+                                               {"dagger", 1}, {"spear", 5},  {"warhammer", 9}};
                 // Fletching, as in OSRS where it has them: four arrows the shafts, the headless arrows and the tips of four
                 // bronze arrows (level 1), a bow a shortbow of its logs cut and strung (plain 5, oak 20, willow 35, maple 50,
                 // yew 65, magic 80; cherry, mahogany and redwood, which OSRS makes no bow of, between them and above), the

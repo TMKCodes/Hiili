@@ -27,7 +27,7 @@ namespace Tomulo {
             // Follows the latest list from the server, by real frame time (positions are eased towards the told ones).
             void update(const std::vector<Net::ChickenEntry>& told, float deltaTime);
             // The living chicken a ray passes closest to (within Net::MeleeReach of the player at from), 0 if none.
-            uint32_t aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt) const;
+            uint32_t aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt, float reach = Net::MeleeReach) const;
             // The nearest dead chicken within Net::LootReach of the position, 0 if none.
             uint32_t deadNear(const glm::vec3& position) const;
             // Where chickens that were seen alive and are dead now lay down since the last call.

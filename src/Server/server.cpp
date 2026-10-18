@@ -2590,8 +2590,9 @@ namespace {
             const bool flying = !boss && remote->state == Net::ChickenState::Flying;
             const float bulk = boss ? Tomulo::Chickens::bodyRadius(remote->species) : 0.0f;
             const double now = steadySeconds();
-            if (remote->state == Net::ChickenState::Dead || flying || now - player.lastStrike < Net::MeleeSeconds * 0.8
-                || glm::distance(self->transform.position, remote->position) > Net::MeleeReach + 1.0f + bulk) {
+            const uint8_t held = ownedWeapon(player.inventory, request.weapon);
+            if (remote->state == Net::ChickenState::Dead || flying || now - player.lastStrike < Net::weaponSeconds(held) * 0.8
+                || glm::distance(self->transform.position, remote->position) > Net::weaponReach(held) + 1.0f + bulk) {
                 return;
             }
             player.lastStrike = now;
@@ -2608,7 +2609,8 @@ namespace {
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         // (The boss is big: its middle is further away when the blade reaches it.)
         const float bulk = chicken->species == Net::Species::Krikkenkakkelkookel ? Tomulo::Chickens::bodyRadius(chicken->species) : 0.0f;
-        if (now - player.lastStrike < Net::MeleeSeconds * 0.8 || glm::distance(self->transform.position, chicken->position) > Net::MeleeReach + 1.0f + bulk) {
+        const uint8_t held = ownedWeapon(player.inventory, request.weapon);
+        if (now - player.lastStrike < Net::weaponSeconds(held) * 0.8 || glm::distance(self->transform.position, chicken->position) > Net::weaponReach(held) + 1.0f + bulk) {
             return;
         }
         player.lastStrike = now;
@@ -2664,13 +2666,14 @@ namespace {
             return;
         }
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        // A little faster than the client's pace is allowed (the packets arrive in bunches).
-        if (now - player.lastStrike < Net::MeleeSeconds * 0.8) {
+        // A little faster than the client's pace is allowed (the packets arrive in bunches). Each weapon has its own.
+        const uint8_t held = ownedWeapon(player.inventory, request.weapon);
+        if (now - player.lastStrike < Net::weaponSeconds(held) * 0.8) {
             return;
         }
         Tomulo::GameObject* self = scene.findById(player.id);
         Tomulo::GameObject* other = scene.findById(target->first);
-        if (self == nullptr || other == nullptr || glm::distance(self->transform.position, other->transform.position) > Net::MeleeReach + 1.0f) {
+        if (self == nullptr || other == nullptr || glm::distance(self->transform.position, other->transform.position) > Net::weaponReach(held) + 1.0f) {
             return;
         }
         // Nobody fights in a parcel: neither the one inside nor at the one inside.
@@ -2680,9 +2683,12 @@ namespace {
         }
         player.lastStrike = now;
         player.combatStyle = request.style;
-        const float damage = meleeBlow(player, wieldedWeapon(player, request.weapon));
+        const uint8_t weapon = wieldedWeapon(player, request.weapon);
+        const float damage = meleeBlow(player, weapon);
         float took = 0.0f;
-        if (strikePlayer(player, self->transform.position, target->second, *other, damage, 5.0f + 20.0f * damage, player.effectiveLevel(Skills::Attack), false, &took)) {
+        // (Thrown as by a sword of the same material, times the weapon's own: a warhammer far, a dagger hardly.)
+        const float throwSpeed = (5.0f + 20.0f * meleeBlow(player, Net::swordOf(weapon))) * Net::weaponThrow(weapon);
+        if (strikePlayer(player, self->transform.position, target->second, *other, damage, throwSpeed, player.effectiveLevel(Skills::Attack), false, &took)) {
             grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
         }
     }
@@ -3064,7 +3070,9 @@ namespace {
         player.skillReady[skill] = now + Combat::skillCooldown(skill);
         player.lastStrike = now;
         player.combatStyle = request.style;
-        const float damage = meleeBlow(player, weapon) * Combat::skillDamage(skill);
+        // (Any kind of weapon strikes as a sword of its material here: the skills' cooldowns, not the weapon's pace, set
+        // how often they land.)
+        const float damage = meleeBlow(player, Net::swordOf(weapon)) * Combat::skillDamage(skill);
         const int attack = player.effectiveLevel(Skills::Attack);
         float took = 0.0f;
         const float reach = Combat::skillReach(skill);
@@ -3369,7 +3377,7 @@ namespace {
         if (weapon == static_cast<uint8_t>(Net::Weapon::Shovel) && inventory.tools[Terrain::ToolShovel] < 1) return static_cast<uint8_t>(Net::Weapon::Fist);
         if (weapon == static_cast<uint8_t>(Net::Weapon::Pickaxe) && Terrain::bestPickaxeTier(inventory) < 0) return static_cast<uint8_t>(Net::Weapon::Fist);
         if (weapon == static_cast<uint8_t>(Net::Weapon::Axe) && Terrain::bestAxeTier(inventory) < 0) return static_cast<uint8_t>(Net::Weapon::Fist);
-        if (weapon >= Net::FirstSword && weapon < Net::WeaponCount && inventory.items(Combat::swordItem(weapon - Net::FirstSword)) < 1) {
+        if (int type = 0, material = 0; Net::meleeOf(weapon, type, material) && inventory.items(Combat::weaponItem(type, material)) < 1) {
             return static_cast<uint8_t>(Net::Weapon::Fist);
         }
         return weapon < Net::WeaponCount ? weapon : static_cast<uint8_t>(Net::Weapon::Fist);
@@ -3377,11 +3385,8 @@ namespace {
 
     uint8_t Server::wieldedWeapon(Player& player, uint8_t weapon) {
         const uint8_t owned = ownedWeapon(player.inventory, weapon);
-        if (owned < Net::FirstSword || owned >= Net::WeaponCount) {
-            return owned;
-        }
-        const int metal = owned - Net::FirstSword;
-        if (player.experience.level(Skills::Attack) >= Combat::swordLevel(metal)) {
+        int type = 0, material = 0;
+        if (!Net::meleeOf(owned, type, material) || player.experience.level(Skills::Attack) >= Combat::weaponLevel(material)) {
             return owned;
         }
         // (Said at most every few seconds: a swing is asked for twice a second.)
@@ -3390,7 +3395,7 @@ namespace {
             player.levelNoticeAt = now + 4.0;
             Net::ChatMessage chat;
             chat.name = "Melee";
-            chat.text = "You need Melee level " + std::to_string(Combat::swordLevel(metal)) + " to wield " + Crafting::kindName(Combat::swordItem(metal));
+            chat.text = "You need Melee level " + std::to_string(Combat::weaponLevel(material)) + " to wield " + Crafting::kindName(Combat::weaponItem(type, material));
             send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
         }
         return static_cast<uint8_t>(Net::Weapon::Fist);
@@ -6065,6 +6070,7 @@ namespace {
                         {Terrain::CookedMeatLoot, 1, 2, 5, 30.0f}, {Terrain::ArrowLoot, 1, 6, 16, 25.0f},
                         {Terrain::FirstBarLoot, 6, 1, 4, 22.0f}, {Terrain::FirstUncutGemLoot, 10, 1, 2, 10.0f},
                         {Terrain::FirstSwordLoot, 3, 1, 1, 7.0f}, {Terrain::FirstNewSwordLoot, 6, 1, 1, 4.0f},
+                        {Terrain::FirstNewWeaponLoot + 1, Terrain::NewWeaponKinds - 1, 1, 1, 6.0f},
                         {Terrain::FirstArmourLoot, 12, 1, 1, 7.0f}, {Terrain::FirstNewArmourLoot, 24, 1, 1, 3.0f},
                         {Terrain::BowLoot, 1, 1, 1, 7.0f}, {Terrain::FirstWoodBowLoot, Combat::BowTiers - 1, 1, 1, 3.0f},
                         {Terrain::FirstShieldLoot, 2, 1, 1, 7.0f}

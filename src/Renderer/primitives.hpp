@@ -51,7 +51,7 @@ namespace Tomulo {
             // The leveller: a long handle and a wide, flat board with a metal edge across its foot.
             static void leveller(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // tier is a Terrain::ToolTier: the head is wood (same texture as the handle) at TierWood, plain stone-grey
-            // at TierStone, and tinted like the matching ingot (Primitives::sword's metal tint) above that.
+            // at TierStone, and tinted like the matching ingot (Primitives::weapon's metal tint) above that.
             static void pickaxe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Wooden handle, a metal head with the blade pointing to +X.
             static void axe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
@@ -80,7 +80,10 @@ namespace Tomulo {
             // the plates over one body part (part as Primitives::PlayerPart, its origin and size; first and second: the
             // metals of the pieces on it, -1 for none: a leg carries the leggings and the boots), or a piece as an item
             // picture (about 0.36 across).
-            static void sword(int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A melee weapon (Combat::WeaponType) of a material (a Combat::Metal, or Combat::StoneWeapon), the grip at the origin
+            // and the business end up along +Y: a sword about 0.48 tall, a dagger 0.3, a spear 0.66 (its shaft also below the
+            // hand), a warhammer 0.44 with its head across, along X.
+            static void weapon(int type, int material, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Archery (Game/combat.hpp), on the item atlas. A bow drawn this far (0 to 1), about 0.52 tall: the grip at the
             // origin, the limbs up and down along Y, bent back toward -X (the archer), the string behind them pulled back
             // along -X as it is drawn, with an arrow on it (drawn above 0) pointing along +X; the limbs in the colour of its
