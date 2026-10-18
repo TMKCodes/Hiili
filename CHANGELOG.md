@@ -1,9 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.32.0 (18.10.2026)
+
+Network protocol 117: clients and servers of 0.31.0 do not talk to this one (the world is bigger). Worlds saved by 0.31.0 load as they are: every dig, build and pool of water stays where it was.
+
+### World
+- The world is 32 x 32 km instead of 16 x 16 km: four times the land. The ground of the old 16 km is the same as before; the new land around it is generated the same way, the raised rim, villages and dungeons now keep to the new edges, and the snowy north reaches on to the new edge.
+- The top of the world is at 319.5 m instead of 191.5 m: 128 m more room to build up.
+- Ground built up to the top of the world has its top face (it was left open, and a player stood on nothing that showed).
 
 ### Game
+- Clouds: a layer of them between 130 and 172 m that drifts with the wind (the same sky for every player), lit by the time of day, grey in the rain, darker underneath. They cast shadows that drift over the ground and show in lakes. Mountain tops reach into them, and from high up they are under you.
+- High over the ground the ground below is drawn: the terrain around the line from the camera down to the ground is loaded, not only a sphere around the camera, and the fog fades it by its distance from that line. Before, from 190 m up, the screen was all fog.
+- The render distance option moves the fog with it: at 14 and 20 chunks the terrain past 165 m was loaded but hidden in the fog.
+- The sky below the horizon is the colour of the fog, so from high up the edge of the drawn ground fades into it instead of a dark ring. A faint haze over long distances.
 - A crash, or an error the game stops on, is written to `hiili-crash.txt` next to the game: what happened and the call stack (an error also shows in a message box instead of the window just closing). Every build keeps line tables (`-g1`, the code is the same), so the stack turns into files and lines with `addr2line`.
+- The game no longer loses its graphics device (and stops) a minute or so into digging. A chunk or its water meshed twice between two frames freed the first mesh while the GPU could still be copying into it.
+- When drawing a frame fails, the error says why (for example `VK_ERROR_DEVICE_LOST`), in the message and in `hiili-crash.txt`.
+
+### Server
+- The world is saved every 30 seconds instead of every 2 (shutting down and the last player leaving still save at once). What to write is taken between two steps of the game and only the writing goes on in the background, so a save no longer reads the world while it changes (a torn file or a crash), and two saves never write the same files at once.
+- Running water takes at most 8 ms of a step. A lake running into a deep pit kept thousands of columns at work, and an idle server ran at 10-15 steps a second instead of 20 for an hour or more; now it keeps its 20, and the pit still fills, more slowly.
 
 ## 0.31.0 (17.10.2026)
 
