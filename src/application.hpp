@@ -12,6 +12,8 @@
 #include <deque>
 #include <iomanip>
 #include <map>
+#include <unordered_map>
+#include <unordered_set>
 #include "Renderer/renderer.hpp"
 #include "Renderer/camera.hpp"
 #include "Input/cameracontroller.hpp"
@@ -204,6 +206,45 @@ namespace Tomulo {
             Tomulo::DigEffects* digEffects = nullptr;
             // The chickens of the world, and when the hint about looting one was last shown (glfw seconds).
             Tomulo::ChickenView* chickenView = nullptr;
+            // Over every living animal near the camera: its name and level, and its health as a bar with the hit points on it
+            // (a player's whole health is 100). Glyph and bar object ids, by animal id; the text they show now.
+            struct MobLabel {
+                std::vector<uint32_t> name;
+                std::vector<uint32_t> hp;
+                std::vector<uint32_t> bar;
+                std::string nameText;
+                std::string hpText;
+            };
+            std::unordered_map<uint32_t, MobLabel> mobLabels;
+            // Hit numbers (Net::HitSplatMessage): the hit points a blow, an arrow or a spell took fly off the one struck in an
+            // arc, to one side and the next to the other, marked by what struck (a blade's slash, an arrow's chevron, a
+            // spell's motes in its gem's colour; a plain 0 for a hit that took nothing), and are gone after a moment.
+            struct Splat {
+                glm::vec3 position = glm::vec3(0.0f);
+                uint16_t amount = 0;
+                uint8_t kind = 0;
+                float age = 0.0f;
+                // The side it flies off to: -1 or 1.
+                float side = 1.0f;
+                // The mark's pieces: their place (times the number's height, from its middle), size, turn (degrees) and spin
+                // (degrees a second, about the number's middle).
+                struct Piece {
+                    uint32_t id = 0;
+                    glm::vec2 at{0.0f};
+                    glm::vec2 size{1.0f};
+                    float angle = 0.0f;
+                    float orbit = 0.0f;
+                    int layer = 0;
+                };
+                std::vector<Piece> mark;
+                std::vector<uint32_t> digits;
+            };
+            std::vector<Splat> splats;
+            uint32_t splatCount = 0;
+            void addSplat(const Net::HitSplatMessage& message);
+            void updateSplats(float deltaTime);
+            void updateMobLabels();
+            void removeMobLabel(MobLabel& label);
             // Fish, lily pads and reeds in the water around us (only for the eyes).
             Tomulo::WaterLife* waterLife = nullptr;
             double lootHintTime = -100.0;
@@ -243,8 +284,18 @@ namespace Tomulo {
             // Health and breath, drawn as filled GUI bars (not text): health always, breath only while short of full.
             std::vector<uint32_t> healthBarIds;
             std::vector<uint32_t> breathBarIds;
+            std::vector<uint32_t> manaBarIds;
             float breath = 1.0f;
             float health = 1.0f;
+            // For Sorcery's spells (Game/sorcery.hpp), as the server last said.
+            float mana = 1.0f;
+            // The Hitpoints level, as the server last said (health is a share of what it gives: Skills::maxHitpoints).
+            int maxHitpoints = Tomulo::Skills::StartingHitpoints;
+            // The hit points health is, for what the game says (shown ten times OSRS's: Skills::HitpointScale).
+            std::string hitpointsText() const {
+                const int whole = Tomulo::Skills::maxHitpoints(maxHitpoints);
+                return std::to_string(static_cast<int>(std::ceil(health * static_cast<float>(whole) - 0.01f))) + "/" + std::to_string(whole) + " HP";
+            }
             // Chat (Enter opens the line, Enter sends, Esc cancels): what the players near us said, oldest first, with the
             // glfwGetTime() they fade at, the line being typed, and the glyphs of the lines (bottom left corner).
             struct ChatLine {
@@ -458,6 +509,11 @@ namespace Tomulo {
             void removeFarmSeed(uint64_t key);
             // The seed selected on the hotbar (its item kind), 0 for none. A left click on soil within reach plants it.
             Tomulo::Terrain::ItemKind heldSeed() const;
+            // The cut gem held on the hotbar (its spell, Game/sorcery.hpp), -1 for none; a left click casts it toward where the
+            // view aims (castHeld), at most every Sorcery::CastSeconds (castReadyTime).
+            int heldGem() const;
+            void castHeld(const glm::vec3& origin, const glm::vec3& direction);
+            double castReadyTime = 0.0;
             void plantHeld(const glm::vec3& origin, const glm::vec3& direction);
             void applyFish(const Tomulo::Net::FishMessage& message);
             // The small box where a tool aims (green within reach and where it works, red otherwise).
@@ -846,6 +902,8 @@ namespace Tomulo {
             bool shieldUp = false;
             struct ShownArrow {
                 uint32_t shooter = 0;
+                // A spell's bolt: its gem + 1 (0: an arrow). It flies straight and shows as its gem, glowing.
+                uint8_t spell = 0;
                 glm::vec3 position{0.0f};
                 glm::vec3 velocity{1.0f, 0.0f, 0.0f};
                 bool flying = true;

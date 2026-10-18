@@ -1379,6 +1379,39 @@ namespace Tomulo {
             return finish(r) && std::isfinite(message.draw) && std::isfinite(message.direction.x) && std::isfinite(message.direction.y)
                    && std::isfinite(message.direction.z) && glm::length(message.direction) > 0.5f;
         }
+        std::vector<uint8_t> encode(const CastRequestMessage& message) {
+            Writer w = begin(MessageType::CastRequest);
+            w.u16(message.gem);
+            w.vec3(message.direction);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, CastRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::CastRequest)) return false;
+            message.gem = r.u16();
+            message.direction = r.vec3();
+            return finish(r) && std::isfinite(message.direction.x) && std::isfinite(message.direction.y) && std::isfinite(message.direction.z)
+                   && glm::length(message.direction) > 0.5f;
+        }
+        std::vector<uint8_t> encode(const HitSplatMessage& message) {
+            Writer w = begin(MessageType::HitSplat);
+            w.var(message.target);
+            w.vec3(message.position);
+            w.var(message.amount);
+            w.u8(message.kind);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, HitSplatMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::HitSplat)) return false;
+            message.target = r.var();
+            message.position = r.vec3();
+            const uint32_t amount = r.var();
+            message.amount = static_cast<uint16_t>(std::min<uint32_t>(amount, 65535));
+            message.kind = r.u8();
+            return finish(r) && std::isfinite(message.position.x) && std::isfinite(message.position.y) && std::isfinite(message.position.z)
+                   && message.kind < HitSplatMessage::FirstSpell + Tomulo::Terrain::GemKinds;
+        }
         std::vector<uint8_t> encode(const ArrowMessage& message) {
             Writer w = begin(MessageType::Arrow);
             w.u32(message.id);
@@ -1386,6 +1419,7 @@ namespace Tomulo {
             w.u8(message.state);
             w.vec3(message.position);
             w.vec3(message.velocity);
+            w.u8(message.spell);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, ArrowMessage& message) {
@@ -1396,7 +1430,8 @@ namespace Tomulo {
             message.state = r.u8();
             message.position = r.vec3();
             message.velocity = r.vec3();
-            return finish(r) && message.state <= ArrowMessage::Gone;
+            message.spell = r.u8();
+            return finish(r) && message.state <= ArrowMessage::Gone && message.spell <= Tomulo::Terrain::GemKinds;
         }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);
@@ -1450,7 +1485,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const PotionMessage& message) {
             Writer w = begin(MessageType::Potion);
             w.u8(message.potion);
-            w.u8(message.boost);
+            w.var(message.boost);
             w.f32(message.seconds);
             return w.data();
         }
@@ -1458,7 +1493,7 @@ namespace Tomulo {
             Reader r(data, size);
             if (!expect(r, MessageType::Potion)) return false;
             message.potion = r.u8();
-            message.boost = r.u8();
+            message.boost = static_cast<uint16_t>(std::min<uint32_t>(r.var(), 65535));
             message.seconds = r.f32();
             return finish(r) && message.potion < Tomulo::Herblore::PotionKinds && message.seconds >= 0.0f && message.seconds <= 3600.0f;
         }
@@ -1767,6 +1802,8 @@ namespace Tomulo {
             w.u8(message.breath);
             w.u8(message.health);
             w.u8(message.event);
+            w.u8(message.mana);
+            w.u8(message.maxHitpoints);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, VitalsMessage& message) {
@@ -1775,7 +1812,9 @@ namespace Tomulo {
             message.breath = r.u8();
             message.health = r.u8();
             message.event = r.u8();
-            return finish(r) && message.event <= 9;
+            message.mana = r.u8();
+            message.maxHitpoints = r.u8();
+            return finish(r) && message.event <= 11 && message.maxHitpoints >= 1;
         }
 
         std::vector<uint8_t> encode(const WeatherMessage& message) {

@@ -26,8 +26,21 @@ namespace Tomulo {
             ~ChickenView();
             // Follows the latest list from the server, by real frame time (positions are eased towards the told ones).
             void update(const std::vector<Net::ChickenEntry>& told, float deltaTime);
-            // The living chicken a ray passes closest to (within Net::MeleeReach of the player at from), 0 if none.
-            uint32_t aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt, float reach = Net::MeleeReach) const;
+            // The living chicken a ray passes closest to (within Net::MeleeReach of the player at from), 0 if none. A bird in the
+            // air only with flying (a spell reaches it, a blade does not).
+            uint32_t aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt, float reach = Net::MeleeReach,
+                                   bool flying = false) const;
+            // The middle of a living animal's body, where a ray aims at it (false if there is none by that id).
+            bool aimPoint(uint32_t id, glm::vec3& point) const;
+            // The living animals as they are drawn this frame (the feet; a sea animal's the bottom of its body), with what is
+            // left of their health (0 to 255): for the names and health bars over them.
+            struct Living {
+                uint32_t id = 0;
+                uint8_t species = Net::Species::Chicken;
+                glm::vec3 position = glm::vec3(0.0f);
+                uint8_t health = 255;
+            };
+            std::vector<Living> living() const;
             // The nearest dead chicken within Net::LootReach of the position, 0 if none.
             uint32_t deadNear(const glm::vec3& position) const;
             // Where chickens that were seen alive and are dead now lay down since the last call.

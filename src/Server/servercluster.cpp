@@ -1174,7 +1174,9 @@ namespace Tomulo {
         hit.damage = damage;
         hit.arrow = arrow ? 1 : 0;
         clusterSend(node, Cluster::encode(hit));
-        return std::min(damage, Net::maxHealth(entry->species) * static_cast<float>(entry->health) / 255.0f);
+        // (Priced for xp as strikeAnimal's is.)
+        return std::min(damage, Net::maxHealth(entry->species) * static_cast<float>(entry->health) / 255.0f)
+               / Skills::combatScale(Skills::effectiveLevel(Net::combatLevel(entry->species), 1));
     }
 
     void Server::sendAccount(const std::string& name) {

@@ -467,6 +467,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::HitSplat: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.splat)) {
+                    event.type = WorldEvent::Type::HitSplat;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Cook: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.cook)) {
@@ -784,6 +792,12 @@ namespace Tomulo {
         message.draw = draw;
         message.direction = direction;
         message.bow = bow;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendCast(Tomulo::Terrain::ItemKind gem, const glm::vec3& direction) {
+        Net::CastRequestMessage message;
+        message.gem = gem;
+        message.direction = direction;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNotice(const Net::NoticeRequestMessage& message) {

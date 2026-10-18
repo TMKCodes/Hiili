@@ -310,7 +310,9 @@ namespace Tomulo {
             Farm = 71,
             NpcRequest = 72,
             Npc = 73,
-            AreaSync = 74
+            AreaSync = 74,
+            CastRequest = 75,
+            HitSplat = 76
         };
 
         // Sent as ENet disconnect data.
@@ -627,8 +629,14 @@ namespace Tomulo {
             // The bow held (Combat::bowItem of its tier).
             Tomulo::Terrain::ItemKind bow = 0;
         };
+        // Casts the spell of the cut gem held (Game/sorcery.hpp; the gem in the bag) toward direction (from the eye).
+        struct CastRequestMessage {
+            Tomulo::Terrain::ItemKind gem = 0;
+            glm::vec3 direction{1.0f, 0.0f, 0.0f};
+        };
         // An arrow: shot (flying from position with velocity), stuck at position (velocity: how it flew in), struck someone
-        // there, or gone (picked up, or its time ran out).
+        // there, or gone (picked up, or its time ran out). A spell's bolt is one too (spell: its gem + 1; 0 for an arrow): it
+        // flies straight, never sticks, and is gone where it meets the ground.
         struct ArrowMessage {
             enum State : uint8_t { Flying = 0, Stuck = 1, Struck = 2, Gone = 3 };
             uint32_t id = 0;
@@ -636,6 +644,17 @@ namespace Tomulo {
             uint8_t state = Flying;
             glm::vec3 position{0.0f};
             glm::vec3 velocity{0.0f};
+            uint8_t spell = 0;
+        };
+        // A blow, an arrow or a spell landed (Server::strikePlayer, strikeAnimal): what it took, in hit points (Skills::hitpoints;
+        // 0 for one that took nothing), shown flying off the one struck at position, marked by what struck (kind: Melee, an
+        // Arrow, or a spell: FirstSpell + its gem). To everyone near.
+        struct HitSplatMessage {
+            enum Kind : uint8_t { Melee = 0, Arrow = 1, FirstSpell = 2 };
+            uint32_t target = 0;
+            glm::vec3 position{0.0f};
+            uint16_t amount = 0;
+            uint8_t kind = Melee;
         };
         // Someone used a skill (to everyone near, for the looks and sounds; to the user: the cooldown starts).
         struct SkillMessage {
@@ -763,7 +782,10 @@ namespace Tomulo {
             constexpr uint8_t Griffin = 20;
             constexpr uint8_t Count = 21;
         }
-        inline float maxHealth(uint8_t species) {
+        inline int combatLevel(uint8_t species);
+        // An animal's health as it was tuned before Hitpoints (baseHealth), and as it is: more by its level (Skills::combatScale
+        // of its effective level), as the players' blows grew with theirs.
+        inline float baseHealth(uint8_t species) {
             switch (species) {
                 case Species::Cow: return CowHealth;
                 case Species::Duck: return DuckHealth;
@@ -787,6 +809,9 @@ namespace Tomulo {
                 case Species::Griffin: return GriffinHealth;
                 default: return ChickenHealth;
             }
+        }
+        inline float maxHealth(uint8_t species) {
+            return baseHealth(species) * Tomulo::Skills::combatScale(Tomulo::Skills::effectiveLevel(combatLevel(species), 1));
         }
         // An animal's level, as an OSRS monster's attack and defence levels (Skills::hitShare): its blows land as tuned on a
         // player of its own Defence, harder on one below and less on one above, and a player's Attack below it lands less
@@ -1024,7 +1049,8 @@ namespace Tomulo {
         // A potion's effect (Game/herblore.hpp) started (seconds left) or ended (0). Only the server times effects.
         struct PotionMessage {
             uint8_t potion = 0;
-            uint8_t boost = 0;
+            // The levels a boost adds, an effect's tier, or the hit points a healing potion gave back (up to the whole 990).
+            uint16_t boost = 0;
             float seconds = 0.0f;
         };
         struct HerbPickMessage {
@@ -1124,6 +1150,10 @@ namespace Tomulo {
             uint8_t breath = 255;
             uint8_t health = 255;
             uint8_t event = 0;
+            // For Sorcery's spells (Game/sorcery.hpp).
+            uint8_t mana = 255;
+            // The Hitpoints level, which sets the whole health (Skills::maxHitpoints); health is a share of it.
+            uint8_t maxHitpoints = 10;
         };
 
         class Writer {
@@ -1237,6 +1267,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const SkillMessage& message);
         std::vector<uint8_t> encode(const EquipMessage& message);
         std::vector<uint8_t> encode(const ShootRequestMessage& message);
+        std::vector<uint8_t> encode(const CastRequestMessage& message);
+        std::vector<uint8_t> encode(const HitSplatMessage& message);
         std::vector<uint8_t> encode(const ArrowMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
@@ -1304,6 +1336,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, SkillMessage& message);
         bool decode(const uint8_t* data, size_t size, EquipMessage& message);
         bool decode(const uint8_t* data, size_t size, ShootRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, CastRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, HitSplatMessage& message);
         bool decode(const uint8_t* data, size_t size, ArrowMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);

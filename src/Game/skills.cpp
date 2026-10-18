@@ -23,6 +23,8 @@ namespace Tomulo {
                 case Fletching: return "Bowyery";
                 case Herblore: return "Herbalism";
                 case Farming: return "Farming";
+                case Magic: return "Sorcery";
+                case Hitpoints: return "Hitpoints";
             }
             return "?";
         }

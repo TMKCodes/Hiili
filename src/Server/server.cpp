@@ -19,6 +19,7 @@
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
 #include "Game/gems.hpp"
+#include "Game/sorcery.hpp"
 #include "Game/farming.hpp"
 #include "Game/herbplants.hpp"
 #include "Game/npc.hpp"
@@ -689,9 +690,9 @@ namespace {
         introduce(player, player);
         sendInventory(player);
         sendExperience(player);
-        if (player.health < 1.0f) {
+        if (player.health < player.maxHealth()) {
             sendVitals(player, 0);
-            player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+            player.sentHealth = player.healthByte();
         }
         sendWeather(peer);
         // The land parcels: where they are, what this player owns, and what is on sale.
@@ -1002,6 +1003,15 @@ namespace {
                     break;
                 }
                 handleShoot(it->second, message);
+                break;
+            }
+            case Net::MessageType::CastRequest: {
+                Net::CastRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleCast(it->second, message);
                 break;
             }
             case Net::MessageType::SkillRequest: {
@@ -1375,8 +1385,9 @@ namespace {
         player.bot = bot;
         player.inventory = bot ? Terrain::Inventory() : world.getInventory(name);
         player.experience = bot ? Skills::Experience() : world.getExperience(name);
+        player.health = player.maxHealth();
         if (auto hurt = leftHealth.find(name); !bot && hurt != leftHealth.end()) {
-            player.health = std::clamp(hurt->second, 0.01f, 1.0f);
+            player.health = std::clamp(hurt->second, 0.01f, 1.0f) * player.maxHealth();
         }
         // The first time a person joins they get one shovel, one pickaxe, one axe and one crafting table.
         if (!bot && !world.hasGear(name)) {
@@ -1413,8 +1424,8 @@ namespace {
             endCooking(it->second, Net::CookMessage::Cancelled);
         }
         rememberPosition(it->second, true);
-        if (!it->second.bot && it->second.health < 1.0f) {
-            leftHealth[it->second.name] = it->second.health;
+        if (!it->second.bot && it->second.health < it->second.maxHealth()) {
+            leftHealth[it->second.name] = it->second.health / it->second.maxHealth();
         } else {
             leftHealth.erase(it->second.name);
         }
@@ -1984,12 +1995,14 @@ namespace {
                 const bool boss = animal->species == Net::Species::Krikkenkakkelkookel;
                 const std::string by = boss ? Tomulo::Chickens::speciesName(animal->species) : std::string("a ") + Tomulo::Chickens::speciesName(animal->species);
                 const int attack = Skills::effectiveLevel(Net::combatLevel(animal->species), 1);
+                // Harder the higher the animal's level (Skills::monsterDamageFactor).
+                const float damage = ram.damage * Skills::monsterDamageFactor(Net::combatLevel(animal->species));
                 if (victim->second.remote()) {
                     // A player of another server: that server takes the blow.
-                    sendHit(victim->second, nullptr, by, ram.from, ram.damage, ram.throwSpeed, ram.lift, Cluster::HitMessage::Animal, attack);
+                    sendHit(victim->second, nullptr, by, ram.from, damage, ram.throwSpeed, ram.lift, Cluster::HitMessage::Animal, attack);
                     continue;
                 }
-                takeRam(victim->second, *body, ram.damage, ram.from, ram.throwSpeed, ram.lift, by, attack);
+                takeRam(victim->second, *body, damage, ram.from, ram.throwSpeed, ram.lift, by, attack);
             }
             // The boss's news, to everyone near it.
             for (const Tomulo::Chickens::Shout& shout : flock.takeShouts()) {
@@ -2367,7 +2380,9 @@ namespace {
         }
         Net::VitalsMessage message;
         message.breath = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255));
-        message.health = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255));
+        message.health = static_cast<uint8_t>(player.healthByte());
+        message.maxHitpoints = static_cast<uint8_t>(std::clamp(player.experience.level(Skills::Hitpoints), 1, 255));
+        message.mana = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(player.mana * 255.0f)), 0, 255));
         message.event = event;
         send(player.peer, Net::encode(message), Net::ReliableChannel, true);
     }
@@ -2408,6 +2423,8 @@ namespace {
         } else {
             player.breath = std::min(1.0f, player.breath + deltaTime * 0.5f);
         }
+        // Mana comes back on its own, faster with Sorcery (Game/sorcery.hpp).
+        player.mana = std::min(1.0f, player.mana + deltaTime * Sorcery::manaPerSecond(player.experience.level(Skills::Magic)));
         // Fall damage: the speed of the fall when the feet land (water on the way down catches the player).
         bool fell = false;
         bool hurt = false;
@@ -2419,7 +2436,7 @@ namespace {
         } else {
             // A featherfall potion takes the fall damage away.
             if (player.fallSpeed > FallSafeSpeed && !player.potionOn(Herblore::FeatherfallPotion)) {
-                player.health = std::max(0.0f, player.health - (player.fallSpeed - FallSafeSpeed) / (FallDeadlySpeed - FallSafeSpeed));
+                player.health = std::max(0.0f, player.health - player.maxHealth() * (player.fallSpeed - FallSafeSpeed) / (FallDeadlySpeed - FallSafeSpeed));
                 hurt = true;
                 fell = player.health <= 0.0f;
             }
@@ -2440,18 +2457,22 @@ namespace {
         }
         bool crushed = false;
         if (player.crushDamage > 0.0f) {
-            player.health = std::max(0.0f, player.health - player.crushDamage);
+            player.health = std::max(0.0f, player.health - player.crushDamage * player.maxHealth());
             player.crushDamage = 0.0f;
             hurt = true;
             crushed = true;
         }
-        // Health does not come back by itself: eating cooked food gives it back (handleEat), and a regeneration potion while
-        // it lasts.
-        if (player.potionOn(Herblore::RegenerationPotion) && player.health > 0.0f) {
-            player.health = std::min(1.0f, player.health + Herblore::regenerationPerSecond(player.potionLevels[Herblore::RegenerationPotion]) * deltaTime);
+        // Health comes back by itself a hit point a minute (Skills::HealthPerSecond, OSRS's); eating cooked food gives it back
+        // faster (handleEat), and so does a regeneration potion while it lasts.
+        if (player.health > 0.0f) {
+            float regain = Skills::HealthPerSecond;
+            if (player.potionOn(Herblore::RegenerationPotion)) {
+                regain += Herblore::regenerationPerSecond(player.potionLevels[Herblore::RegenerationPotion]) * player.maxHealth();
+            }
+            player.health = std::min(player.maxHealth(), player.health + regain * deltaTime);
         }
         if (underwater && player.breath <= 0.0f) {
-            player.health = std::max(0.0f, player.health - deltaTime / DrownSeconds);
+            player.health = std::max(0.0f, player.health - player.maxHealth() * deltaTime / DrownSeconds);
         }
         // Lava burns whoever stands in it (not someone up on a horse or in a boat over it).
         // (A fire resistance potion keeps it off.)
@@ -2459,7 +2480,7 @@ namespace {
         const bool startedBurning = burning && !player.burning;
         player.burning = burning;
         if (burning) {
-            player.health = std::max(0.0f, player.health - deltaTime * Terrain::LavaBurnPerSecond);
+            player.health = std::max(0.0f, player.health - player.maxHealth() * deltaTime * Terrain::LavaBurnPerSecond);
         }
         const bool burned = burning && player.health <= 0.0f;
         uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : startedBurning ? 10 : 0;
@@ -2481,7 +2502,7 @@ namespace {
             player.push = glm::vec3(0.0f);
             player.inputQueue.clear();
             player.breath = 1.0f;
-            player.health = 1.0f;
+            player.health = player.maxHealth();
             player.fallSpeed = 0.0f;
             player.burning = false;
             event = struck ? 7 : crushed ? 5 : fell ? 2 : burned ? 11 : 1;
@@ -2508,13 +2529,16 @@ namespace {
             std::cout << "[server] " << player.name << (struck ? (" was killed by " + player.hitBy + " and respawns at (") : crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : burned ? " burned to death in lava and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
         }
         const int breathByte = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
-        const int healthByte = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+        const int healthByte = player.healthByte();
+        const int manaByte = std::clamp(static_cast<int>(std::lround(player.mana * 255.0f)), 0, 255);
         // Told when it changes by a few percent (and always when it gets back to full).
-        if (event != 0 || std::abs(breathByte - player.sentBreath) >= 8 || std::abs(healthByte - player.sentHealth) >= 8
-            || ((breathByte == 255 || healthByte == 255) && (breathByte != player.sentBreath || healthByte != player.sentHealth))) {
+        if (event != 0 || std::abs(breathByte - player.sentBreath) >= 8 || std::abs(healthByte - player.sentHealth) >= 8 || std::abs(manaByte - player.sentMana) >= 8
+            || ((breathByte == 255 || healthByte == 255 || manaByte == 255)
+                && (breathByte != player.sentBreath || healthByte != player.sentHealth || manaByte != player.sentMana))) {
             sendVitals(player, event);
             player.sentBreath = breathByte;
             player.sentHealth = healthByte;
+            player.sentMana = manaByte;
         }
     }
 
@@ -2714,8 +2738,14 @@ namespace {
         return share;
     }
 
+    namespace {
+        // What struck, for a hit's splat (Net::HitSplatMessage::Kind).
+        uint8_t splatKind(bool arrow, uint8_t spell) {
+            return spell != 0 ? static_cast<uint8_t>(Net::HitSplatMessage::FirstSpell + spell - 1) : arrow ? Net::HitSplatMessage::Arrow : Net::HitSplatMessage::Melee;
+        }
+    }
     bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
-                              bool arrow, float* took) {
+                              bool arrow, float* took, uint8_t spell) {
         if (took != nullptr) {
             *took = 0.0f;
         }
@@ -2727,7 +2757,8 @@ namespace {
             // (Its Defence and armour are for that server to count.)
             sendHit(victim, &striker, striker.name, from, damage, throwSpeed, 0.0f, arrow ? Cluster::HitMessage::Arrow : 0, attack);
             if (took != nullptr) {
-                *took = std::min(damage, 1.0f);
+                // (No more than anyone has: its own server knows how much it had.)
+                *took = std::min(damage, Skills::maxHealth(Skills::MaxLevel)) / Skills::combatScale(attack);
             }
             return true;
         }
@@ -2761,8 +2792,11 @@ namespace {
         const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
         const float taken = damage * (1.0f - armour) * (guarding ? Combat::GuardShare : 1.0f);
         if (took != nullptr) {
-            *took = std::clamp(victim.health - victim.hitDamage, 0.0f, taken);
+            // (Priced for xp as a blow of the striker's level was before Hitpoints: Skills::combatScale.)
+            *took = std::clamp(victim.health - victim.hitDamage, 0.0f, taken) / Skills::combatScale(attack);
         }
+        sendSplat(victim.id, body.transform.position + glm::vec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), std::clamp(victim.health - victim.hitDamage, 0.0f, taken),
+                  splatKind(arrow, spell));
         victim.hitDamage += taken;
         if (armour > 0.0f && damage > 0.0f) {
             wearArmour(victim);
@@ -2823,6 +2857,7 @@ namespace {
         message.state = state;
         message.position = arrow.position;
         message.velocity = arrow.velocity;
+        message.spell = arrow.spell;
         return message;
     }
     void Server::handleShoot(Player& player, const Net::ShootRequestMessage& request) {
@@ -2868,6 +2903,48 @@ namespace {
         arrow.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
         arrows.push_back(arrow);
         sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Flying)));
+    }
+    void Server::handleCast(Player& player, const Net::CastRequestMessage& request) {
+        // Attacking anything ends a sanctuary potion.
+        endPotion(player, Herblore::SanctuaryPotion);
+        Tomulo::GameObject* self = scene.findById(player.id);
+        const double now = steadySeconds();
+        const int gem = Sorcery::gemOfItem(request.gem);
+        if (self == nullptr || gem < 0 || player.blocking || player.inventory.items(request.gem) < 1 || now - player.lastCast < Sorcery::CastSeconds * 0.8) {
+            return;
+        }
+        if (player.experience.level(Skills::Magic) < Sorcery::level(gem)) {
+            // (The client does not cast it either; said at most every few seconds all the same.)
+            if (player.peer != nullptr && now >= player.levelNoticeAt) {
+                player.levelNoticeAt = now + 4.0;
+                Net::ChatMessage chat;
+                chat.name = "Sorcery";
+                chat.text = "You need Sorcery level " + std::to_string(Sorcery::level(gem)) + " to cast " + Sorcery::spellName(gem);
+                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+            }
+            return;
+        }
+        if (player.mana < Sorcery::manaCost(gem)) {
+            // (The client knows its mana and does not ask; this is for one a little ahead of the server's count.)
+            return;
+        }
+        player.lastCast = now;
+        player.mana -= Sorcery::manaCost(gem);
+        sendVitals(player, 0);
+        player.sentMana = std::clamp(static_cast<int>(std::lround(player.mana * 255.0f)), 0, 255);
+        const glm::vec3 direction = glm::normalize(request.direction);
+        const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
+        FlyingArrow bolt;
+        bolt.id = nextArrowId++;
+        bolt.shooter = player.id;
+        bolt.spell = static_cast<uint8_t>(gem + 1);
+        bolt.position = eye + direction * 0.6f;
+        bolt.velocity = direction * Sorcery::BoltSpeed;
+        bolt.damage = Sorcery::damage(gem) * Skills::damageFactor(player.effectiveLevel(Skills::Magic));
+        bolt.throwSpeed = Sorcery::throwSpeed(gem);
+        bolt.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
+        arrows.push_back(bolt);
+        sendNear(bolt.position, Net::encode(arrowMessage(bolt, Net::ArrowMessage::Flying)));
     }
     namespace {
         // Where along the segment a to b (0 to 1) it comes nearest the upright segment from low to high (the same x and z),
@@ -2932,11 +3009,16 @@ namespace {
             const glm::vec3 from = arrow.position;
             glm::vec3 to = from;
             glm::vec3 velocity = arrow.velocity;
-            Combat::stepArrow(to, velocity, deltaTime);
+            if (arrow.spell != 0) {
+                // A bolt flies straight.
+                to = from + velocity * deltaTime;
+            } else {
+                Combat::stepArrow(to, velocity, deltaTime);
+            }
             arrow.age += deltaTime;
             const glm::vec3 step = to - from;
             const float length = glm::length(step);
-            if (arrow.age > Combat::ArrowFlightSeconds || to.y < -500.0f || length < 1e-5f) {
+            if (arrow.age > (arrow.spell != 0 ? Sorcery::BoltFlightSeconds : Combat::ArrowFlightSeconds) || to.y < -500.0f || length < 1e-5f) {
                 sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)));
                 it = arrows.erase(it);
                 continue;
@@ -3015,6 +3097,15 @@ namespace {
             arrow.velocity = velocity;
             auto shooter = players.find(arrow.shooter);
             const glm::vec3 cameFrom = arrow.position - direction * 2.0f;
+            if (what == 1 && arrow.spell != 0) {
+                // A bolt bursts on the ground, a tree or a placed piece.
+                sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)));
+                it = arrows.erase(it);
+                continue;
+            }
+            // What it trains, and the level it strikes with: Sorcery for a bolt, Archery for an arrow.
+            const Skills::Skill skill = arrow.spell != 0 ? Skills::Magic : Skills::Ranged;
+            const float xpPerDamage = arrow.spell != 0 ? Skills::MagicXpPerDamage : Skills::RangedXpPerDamage;
             if (what == 1) {
                 arrow.stuck = true;
                 arrow.stuckUntil = now + Combat::ArrowStuckSeconds;
@@ -3027,26 +3118,26 @@ namespace {
                 Tomulo::GameObject* body = scene.findById(victim);
                 if (target != players.end() && body != nullptr && shooter != players.end() && !arrow.peaceful) {
                     float took = 0.0f;
-                    if (strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, shooter->second.effectiveLevel(Skills::Ranged), true,
-                                     &took)) {
-                        grantXp(shooter->second, Skills::Ranged, took * Skills::RangedXpPerDamage);
+                    if (strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, shooter->second.effectiveLevel(skill), true,
+                                     &took, arrow.spell)) {
+                        grantXp(shooter->second, skill, took * xpPerDamage);
                     }
-                    std::cout << "[server] " << shooter->second.name << "'s arrow hit " << target->second.name << std::endl;
+                    std::cout << "[server] " << shooter->second.name << (arrow.spell != 0 ? "'s spell hit " : "'s arrow hit ") << target->second.name << std::endl;
                 }
             } else if (Tomulo::Chickens::Chicken* animal = flock.find(victim)) {
                 // (A shooter gone meanwhile shoots as a level 1.)
-                const int attack = shooter != players.end() ? shooter->second.effectiveLevel(Skills::Ranged) : Skills::effectiveLevel(1, 0);
+                const int attack = shooter != players.end() ? shooter->second.effectiveLevel(skill) : Skills::effectiveLevel(1, 0);
                 bool killed = false;
-                const float took = strikeAnimal(*animal, arrow.damage, attack, {arrow.shooter, cameFrom}, true, &killed);
+                const float took = strikeAnimal(*animal, arrow.damage, attack, {arrow.shooter, cameFrom}, true, &killed, arrow.spell);
                 if (shooter != players.end()) {
-                    grantXp(shooter->second, Skills::Ranged, took * Skills::RangedXpPerDamage);
+                    grantXp(shooter->second, skill, took * xpPerDamage);
                     if (killed) {
-                        std::cout << "[server] " << shooter->second.name << " shot an animal" << std::endl;
+                        std::cout << "[server] " << shooter->second.name << (arrow.spell != 0 ? " killed an animal with a spell" : " shot an animal") << std::endl;
                     }
                 }
             } else if (shooter != players.end() && remoteAnimal(victim) != nullptr) {
-                const float took = hitRemoteAnimal(shooter->second, victim, cameFrom, arrow.damage, shooter->second.effectiveLevel(Skills::Ranged), true);
-                grantXp(shooter->second, Skills::Ranged, took * Skills::RangedXpPerDamage);
+                const float took = hitRemoteAnimal(shooter->second, victim, cameFrom, arrow.damage, shooter->second.effectiveLevel(skill), true);
+                grantXp(shooter->second, skill, took * xpPerDamage);
             }
             sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Struck)));
             it = arrows.erase(it);
@@ -3205,13 +3296,23 @@ namespace {
     float Server::meleeBlow(const Player& player, uint8_t weapon) const {
         return Net::weaponDamage(weapon) * Skills::damageFactor(player.effectiveLevel(Skills::Strength));
     }
-    float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed) {
+    float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed, uint8_t spell) {
         const float before = std::max(animal.health, 0.0f);
         const bool died = flock.hit(animal, damage * Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(animal.species), 1)), by, arrow);
         if (killed != nullptr) {
             *killed = died;
         }
-        return before - std::max(animal.health, 0.0f);
+        const float took = before - std::max(animal.health, 0.0f);
+        sendSplat(animal.id, animal.position + glm::vec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) * 0.75f, 0.0f), took, splatKind(arrow, spell));
+        return took / Skills::combatScale(Skills::effectiveLevel(Net::combatLevel(animal.species), 1));
+    }
+    void Server::sendSplat(uint32_t target, const glm::vec3& position, float health, uint8_t kind) {
+        Net::HitSplatMessage message;
+        message.target = target;
+        message.position = position;
+        message.kind = kind;
+        message.amount = static_cast<uint16_t>(std::clamp(static_cast<int>(std::lround(Skills::hitpoints(std::max(health, 0.0f)))), 0, 65535));
+        sendNear(position, Net::encode(message));
     }
     void Server::grantMeleeXp(Player& player, double amount) {
         switch (player.combatStyle) {
@@ -3226,9 +3327,28 @@ namespace {
         }
     }
     void Server::grantXp(Player& player, Skills::Skill skill, double amount) {
+        // A hit that trains a combat skill trains Hitpoints too, a third as much (Skills::HitpointsShare).
+        if (Skills::combatSkill(skill)) {
+            grantXp(player, Skills::Hitpoints, amount * Skills::HitpointsShare);
+        }
+        const int before = player.experience.level(skill);
+        // Whole xp only, the rest kept for the next time (Skills::add would round it away, or up).
+        double& carry = player.xpCarry[static_cast<size_t>(skill)];
+        carry += std::max(amount, 0.0);
+        const double whole = std::floor(carry);
+        carry -= whole;
+        if (whole < 1.0) {
+            return;
+        }
         int newLevel = 0;
-        const bool leveled = Skills::add(player.experience, skill, amount, newLevel);
+        const bool leveled = Skills::add(player.experience, skill, whole, newLevel);
         world.setExperience(player.name, player.experience);
+        if (leveled && skill == Skills::Hitpoints && player.health > 0.0f) {
+            // A Hitpoints level is a hit point more at once (as in OSRS), on top of the whole that grew with it.
+            player.health = std::min(player.maxHealth(), player.health + static_cast<float>(newLevel - before) / Skills::HealthUnit);
+            sendVitals(player, 0);
+            player.sentHealth = player.healthByte();
+        }
         if (player.peer == nullptr) {
             return;
         }
@@ -4654,12 +4774,15 @@ namespace {
         }
         player.lastEat = now;
         pieces -= 1;
-        player.health = std::min(1.0f, player.health + Cooking::healthOf(Terrain::lootOf(request.kind)));
+        // Food gives back its hit points (Cooking::healthOf); the salve a share of the whole health, as the potions do.
+        const int eaten = Terrain::lootOf(request.kind);
+        const float gives = eaten == Herblore::PoulticeLoot ? Cooking::healthOf(eaten) * player.maxHealth() : Cooking::healthOf(eaten);
+        player.health = std::min(player.maxHealth(), player.health + gives);
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         sendVitals(player, 9);
         player.sentBreath = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
-        player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+        player.sentHealth = player.healthByte();
         std::cout << "[server] " << player.name << " ate " << Crafting::kindName(request.kind) << " (health " << player.health << ")" << std::endl;
     }
     // Drinking a potion (Game/herblore.hpp; asked for as an Eat): one out of the bag, its empty vial back in, and its effect
@@ -4708,16 +4831,17 @@ namespace {
             }
             if (effect == Herblore::HealingPotion) {
                 // At once: the health back (the boost byte tells the client how much, in percent).
+                // At once: the health back (the boost byte tells the client how many hit points).
                 const float before = player.health;
-                player.health = std::min(1.0f, player.health + Herblore::healingAmount(entry.tier));
-                boost = static_cast<int>(std::lround((player.health - before) * 100.0f));
+                player.health = std::min(player.maxHealth(), player.health + Herblore::healingAmount(entry.tier) * player.maxHealth());
+                boost = static_cast<int>(std::lround(Skills::hitpoints(player.health - before)));
                 sendVitals(player, 9);
-                player.sentHealth = std::clamp(static_cast<int>(std::lround(player.health * 255.0f)), 0, 255);
+                player.sentHealth = player.healthByte();
             }
             if (player.peer != nullptr) {
                 Net::PotionMessage message;
                 message.potion = static_cast<uint8_t>(effect);
-                message.boost = static_cast<uint8_t>(std::clamp(boost, 0, 255));
+                message.boost = static_cast<uint16_t>(std::clamp(boost, 0, 65535));
                 message.seconds = lasts;
                 send(player.peer, Net::encode(message), Net::ReliableChannel, true);
             }

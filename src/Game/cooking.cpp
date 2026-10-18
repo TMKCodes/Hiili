@@ -37,12 +37,14 @@ namespace Tomulo {
 
         float healthOf(int loot) {
             switch (loot) {
-                case Tomulo::Terrain::CookedChickenLoot: return 0.25f;
+                // In health (Skills::HealthUnit hit points a unit): OSRS's cooked chicken and meat 3 to 4 hit points, a fish 7
+                // (its trout and salmon), frog legs 2.
+                case Tomulo::Terrain::CookedChickenLoot: return 0.3f;
                 case Tomulo::Terrain::CookedBeefLoot: return 0.4f;
                 case Tomulo::Terrain::CookedDuckLoot: return 0.3f;
-                case Tomulo::Terrain::CookedFrogLegsLoot: return 0.15f;
-                case Tomulo::Terrain::CookedFishLoot: return 0.2f;
-                case Tomulo::Terrain::CookedMeatLoot: return 0.35f;
+                case Tomulo::Terrain::CookedFrogLegsLoot: return 0.2f;
+                case Tomulo::Terrain::CookedFishLoot: return 0.7f;
+                case Tomulo::Terrain::CookedMeatLoot: return 0.4f;
                 // A salve of herbs and wool: a good share back, without a fire.
                 case Tomulo::Herblore::PoulticeLoot: return 0.3f;
                 default: return 0.0f;

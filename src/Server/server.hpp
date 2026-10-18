@@ -304,11 +304,23 @@ namespace Tomulo {
                 // Breath (the head under water uses it up) and health (0 to 1). Without breath the player drowns.
                 float breath = 1.0f;
                 float health = 1.0f;
+                // Mana (0 to 1): a spell takes some (Game/sorcery.hpp), and it comes back on its own. Steady clock seconds of
+                // the last cast.
+                float mana = 1.0f;
+                double lastCast = 0.0;
+                // The share of a whole xp each skill was given but not yet counted (Server::grantXp): a weak blow's third for
+                // Hitpoints is under one, and many of them add up.
+                std::array<double, Tomulo::Skills::Count> xpCarry{};
+                // All the health it can have: its Hitpoints level in hit points (Skills::maxHealth).
+                float maxHealth() const { return Tomulo::Skills::maxHealth(experience.level(Tomulo::Skills::Hitpoints)); }
+                // Its health as the client is told it: a share of its whole health, 0 to 255.
+                int healthByte() const { return std::clamp(static_cast<int>(std::lround(health / maxHealth() * 255.0f)), 0, 255); }
                 // Standing in lava (Terrain::Field::lavaAt) the last vitals update: the player is told when it starts.
                 bool burning = false;
                 // What the client was last told (0 to 255).
                 int sentBreath = 255;
                 int sentHealth = 255;
+                int sentMana = 255;
                 // The storage chest this player has open (object id), 0 for none.
                 uint32_t openChest = 0;
                 // A raw piece on a campfire (Game/cooking.hpp): the fire (object id, 0 for none), the raw item kind, and when it
@@ -343,11 +355,11 @@ namespace Tomulo {
                 // The melee combat style (Combat::Style) of the last hit asked for: what melee xp trains.
                 uint8_t combatStyle = 0;
                 // An effective combat level (Skills::effectiveLevel): Attack, Strength or Defence with the bonus of the
-                // combat style, Ranged as it is.
+                // combat style, Ranged and Magic as they are.
                 // A potion's boost counts on top of the level (Game/herblore.hpp).
                 int effectiveLevel(Tomulo::Skills::Skill skill) const {
                     return Tomulo::Skills::effectiveLevel(experience.level(skill) + potionBoost(skill),
-                                                          skill == Tomulo::Skills::Ranged ? 0 : Combat::styleBonus(combatStyle, skill));
+                                                          skill == Tomulo::Skills::Ranged || skill == Tomulo::Skills::Magic ? 0 : Combat::styleBonus(combatStyle, skill));
                 }
                 // Potions drunk (Game/herblore.hpp): steady clock seconds until each one's effect ends (0: not on), and the
                 // levels the Attack, Strength and Defence ones add while on. Server::updatePotions ends them.
@@ -571,6 +583,9 @@ namespace Tomulo {
             // Archery (Game/combat.hpp): an arrow loosed from the bow held, the arrows' flight (step), and the stuck ones
             // picked up by walking over them.
             void handleShoot(Player& player, const Net::ShootRequestMessage& request);
+            // Sorcery (Game/sorcery.hpp): the spell of the cut gem held, cast for its mana; it flies as a FlyingArrow with spell
+            // set (straight, and gone where it meets the ground).
+            void handleCast(Player& player, const Net::CastRequestMessage& request);
             void stepArrows(float deltaTime);
             struct FlyingArrow {
                 uint32_t id = 0;
@@ -582,21 +597,28 @@ namespace Tomulo {
                 float age = 0.0f;
                 // Shot from inside a parcel: it hurts no player (nobody fights in a parcel).
                 bool peaceful = false;
+                // A spell's bolt: its gem + 1 (0: an arrow).
+                uint8_t spell = 0;
                 bool stuck = false;
                 double stuckUntil = 0.0;
             };
             std::vector<FlyingArrow> arrows;
             uint32_t nextArrowId = 1;
             Net::ArrowMessage arrowMessage(const FlyingArrow& arrow, uint8_t state) const;
+            // Tells the players near that a hit took this much health (Net::HitSplatMessage), over target at position.
+            void sendSplat(uint32_t target, const glm::vec3& position, float health, uint8_t kind);
             void wearArmour(Player& player);
             // A blow (an arrow or not) of damage from a striker of this effective attack level (Skills::hitShare against the
             // victim's Defence); took: the health it took off the victim (what the striker earns xp for; for a player of
             // another server, the blow before that server's Defence and armour). False when nobody may fight there.
             bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
-                              bool arrow = false, float* took = nullptr);
+                              bool arrow = false, float* took = nullptr, uint8_t spell = 0);
             // A blow at one of this server's animals: the share of it that lands (Skills::hitShare of the attack against the
-            // animal's level), and the health it took (nothing past what it had left; the boss's own rules counted).
-            float strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow = false, bool* killed = nullptr);
+            // animal's level), and the health it took (nothing past what it had left; the boss's own rules counted), as the
+            // xp for it is priced (Skills::combatScale of the animal's level divided out).
+            // (spell: a spell's gem + 1, for the hit's splat; 0 for a blow or an arrow.)
+            float strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow = false, bool* killed = nullptr,
+                               uint8_t spell = 0);
             // The share of a hit from from that the victim's raised shield takes (an arrow: all), wearing it down; 0 when it
             // is not up or the hit came from behind.
             float shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::vec3& from, bool arrow);

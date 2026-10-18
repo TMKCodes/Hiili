@@ -2,6 +2,7 @@
 #include "Game/storage.hpp"
 #include "Game/sculpt.hpp"
 #include "Game/combat.hpp"
+#include "Game/sorcery.hpp"
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
 #include "Game/gems.hpp"
@@ -99,6 +100,15 @@ namespace Tomulo {
     static const char* IngotModelPrefix = "primitive:ingot_";
     // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp, and "primitive:uncut_gem_0" to 9 the same uncut.
     static const char* GemModelPrefix = "primitive:gem_";
+    // The light a spell's bolt gives, by its gem: the stone's own colour, bright (the onyx's a deep violet, black giving
+    // none).
+    static glm::vec3 boltLight(int gem) {
+        static const glm::vec3 lights[10] = {
+            glm::vec3(0.85f, 0.92f, 1.00f), glm::vec3(0.30f, 1.00f, 0.50f), glm::vec3(1.00f, 0.42f, 0.25f), glm::vec3(0.30f, 0.50f, 1.00f),
+            glm::vec3(0.20f, 1.00f, 0.40f), glm::vec3(1.00f, 0.18f, 0.22f), glm::vec3(0.90f, 0.97f, 1.00f), glm::vec3(0.80f, 0.35f, 1.00f),
+            glm::vec3(0.45f, 0.20f, 0.80f), glm::vec3(1.00f, 0.66f, 0.20f)};
+        return lights[std::clamp(gem, 0, 9)];
+    }
     static const char* UncutGemModelPrefix = "primitive:uncut_gem_";
     // Herblore (Game/herblore.hpp): "primitive:herb_0" to 4 the herbs and 5 the poultice, "primitive:vial_0" the empty vial
     // and 1 to 5 the potions.
@@ -1044,6 +1054,7 @@ namespace Tomulo {
             updateRigs(frameSeconds);
             updateHeldTool();
             updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
+            updateSplats(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateCooking();
             updateBowZoom(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
@@ -1321,6 +1332,9 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Arrow:
                     applyArrow(event.arrow);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::HitSplat:
+                    addSplat(event.splat);
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Cook:
                     applyCook(event.cook);
                     break;
@@ -1354,7 +1368,7 @@ namespace Tomulo {
                         effect += " II";
                     }
                     if (potion == Tomulo::Herblore::HealingPotion) {
-                        showMessage("Drank healing potion: health +" + std::to_string(event.potion.boost) + "%", 3.0);
+                        showMessage("Drank healing potion: +" + std::to_string(event.potion.boost) + " HP", 3.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
                     } else if (event.potion.seconds > 0.0f) {
                         const int whole = static_cast<int>(std::lround(event.potion.seconds));
@@ -1545,6 +1559,8 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Vitals:
                     breath = static_cast<float>(event.vitals.breath) / 255.0f;
                     health = static_cast<float>(event.vitals.health) / 255.0f;
+                    mana = static_cast<float>(event.vitals.mana) / 255.0f;
+                    maxHitpoints = event.vitals.maxHitpoints;
                     if (event.vitals.event == 1) {
                         showMessage("You drowned! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Splash, 0.9f);
@@ -1565,7 +1581,7 @@ namespace Tomulo {
                         shakeAge = 0.0;
                         shakeStrength = 1.0f;
                     } else if (event.vitals.event == 9) {
-                        showMessage("Ate " + (eatenName.empty() ? std::string("it") : eatenName) + ": health " + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 2.5);
+                        showMessage("Ate " + (eatenName.empty() ? std::string("it") : eatenName) + ": " + hitpointsText(), 2.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
                     } else if (event.vitals.event == 8) {
                         const Tomulo::GameObject* self = ownPlayerObject();
@@ -1604,11 +1620,136 @@ namespace Tomulo {
         placed.clearDirty();
     }
 
+    void Application::removeMobLabel(MobLabel& label) {
+        for (std::vector<uint32_t>* ids : {&label.name, &label.hp, &label.bar}) {
+            for (uint32_t id : *ids) {
+                scene->removeObject(id);
+            }
+            ids->clear();
+        }
+    }
+
+    void Application::updateMobLabels() {
+        // Shown this close to the camera (meters to the label): further off a flock's labels would hide the field.
+        constexpr float Range = 28.0f;
+        const glm::vec3 front = camera->getFront();
+        const glm::vec3 right = camera->getRight();
+        const glm::vec3 up = glm::normalize(glm::cross(right, front));
+        const glm::vec3 facing = eulerYXZ(glm::mat3(right, up, -front));
+        const glm::vec3 eye = camera->getPosition();
+        // A line of glyphs (in the name font) centred at a point, facing the camera; made or remade as the text changes.
+        auto layoutText = [&](std::vector<uint32_t>& ids, std::string& shown, const std::string& text, const glm::vec3& center, float height, bool visible) {
+            if (shown != text || ids.size() != text.size()) {
+                for (uint32_t id : ids) {
+                    scene->removeObject(id);
+                }
+                ids.clear();
+                for (char c : text) {
+                    const size_t cell = HudFontChars.find(c);
+                    Tomulo::GameObject& glyph = scene->addObject("mob label", nullptr, nullptr);
+                    glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    glyph.materialName = NameFontMaterial;
+                    glyph.solid = false;
+                    bindRenderResources(glyph);
+                    ids.push_back(glyph.id);
+                }
+                shown = text;
+            }
+            const float width = height * 0.75f;
+            const float count = static_cast<float>(ids.size());
+            for (size_t g = 0; g < ids.size(); g++) {
+                if (Tomulo::GameObject* glyph = scene->findById(ids[g])) {
+                    glyph->transform = Tomulo::Transform(center + right * ((static_cast<float>(g) + 0.5f - count * 0.5f) * width), facing, glm::vec3(width, height, 1.0f));
+                    glyph->snap();
+                    glyph->visible = visible;
+                }
+            }
+        };
+        std::unordered_set<uint32_t> seen;
+        for (const Tomulo::ChickenView::Living& animal : chickenView->living()) {
+            seen.insert(animal.id);
+            const glm::vec3 anchor = animal.position + glm::vec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) + 0.35f, 0.0f);
+            const bool near = glm::distance(eye, anchor) < Range;
+            auto found = mobLabels.find(animal.id);
+            if (!near) {
+                if (found != mobLabels.end()) {
+                    removeMobLabel(found->second);
+                    mobLabels.erase(found);
+                }
+                continue;
+            }
+            MobLabel& label = mobLabels[animal.id];
+            // "Wolf  Lv 12", and the hit points left of all it has ("64/80").
+            std::string name = Tomulo::Chickens::speciesName(animal.species);
+            if (!name.empty()) {
+                name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+            }
+            name += "  Lv " + std::to_string(Net::combatLevel(animal.species));
+            const float full = Net::maxHealth(animal.species);
+            const float share = static_cast<float>(animal.health) / 255.0f;
+            const int total = std::max(1, static_cast<int>(std::lround(Tomulo::Skills::hitpoints(full))));
+            const int left = animal.health == 0 ? 0 : std::clamp(static_cast<int>(std::ceil(Tomulo::Skills::hitpoints(share * full) - 0.01f)), 1, total);
+            const std::string hp = std::to_string(left) + "/" + std::to_string(total);
+            // Under the name the bar: a dark frame, the track and the red of what is left; the numbers over it.
+            constexpr float BarWidth = 1.0f;
+            constexpr float BarHeight = 0.13f;
+            const glm::vec3 barCenter = anchor;
+            layoutText(label.name, label.nameText, name, anchor + up * 0.2f, 0.16f, true);
+            struct Piece {
+                const char* colour;
+                float middle;
+                float width;
+                float height;
+            };
+            std::vector<Piece> pieces = {{"14161c", 0.0f, BarWidth + 0.05f, BarHeight + 0.05f}, {"3b2224", 0.0f, BarWidth, BarHeight}};
+            if (share > 0.0f) {
+                pieces.push_back({share > 0.5f ? "c0392b" : share > 0.25f ? "a5281f" : "7d1d17", -BarWidth * 0.5f + BarWidth * share * 0.5f, BarWidth * share, BarHeight});
+            }
+            while (label.bar.size() < pieces.size()) {
+                Tomulo::GameObject& added = scene->addObject("mob bar", nullptr, nullptr);
+                added.materialName = PlayerMaterial;
+                added.material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+                added.solid = false;
+                label.bar.push_back(added.id);
+            }
+            for (size_t i = 0; i < label.bar.size(); i++) {
+                Tomulo::GameObject* object = scene->findById(label.bar[i]);
+                if (object == nullptr) {
+                    continue;
+                }
+                object->visible = i < pieces.size();
+                if (!object->visible) {
+                    continue;
+                }
+                const std::string model = std::string("primitive:hudcolor_") + pieces[i].colour;
+                if (object->modelName != model) {
+                    object->modelName = model;
+                    object->model = resolveModel(model);
+                }
+                // Each layer a little nearer the camera than the one under it (centimeters: it is seen from meters away).
+                const glm::vec3 at = barCenter + right * pieces[i].middle - front * (0.01f * static_cast<float>(i));
+                object->transform = Tomulo::Transform(at, facing, glm::vec3(pieces[i].width, pieces[i].height, 1.0f));
+                object->snap();
+            }
+            layoutText(label.hp, label.hpText, hp, barCenter - front * 0.04f, 0.1f, true);
+        }
+        // Dead or gone: no label.
+        for (auto it = mobLabels.begin(); it != mobLabels.end();) {
+            if (seen.count(it->first) == 0) {
+                removeMobLabel(it->second);
+                it = mobLabels.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
     void Application::updateChickens(double frameSeconds) {
         if (net == nullptr || chickenView == nullptr) {
             return;
         }
         chickenView->update(net->getChickens(), static_cast<float>(frameSeconds));
+        updateMobLabels();
         // Animals in lava burn (the server takes their health): flames lick up them as up a burning player.
         for (const Tomulo::ChickenView::Burning& animal : chickenView->burning(terrain)) {
             digEffects->flames(animal.id, animal.position, animal.height, 1.0f, static_cast<float>(std::min(frameSeconds, 0.1)), animal.radius + 0.06f);
@@ -3142,8 +3283,8 @@ namespace Tomulo {
                     eatStart = now;
                 }
                 eatSeen = now;
-                showMessage(std::string(Tomulo::Herblore::drinkable(food) ? "Drinking " : "Eating ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food)) + "... health "
-                            + std::to_string(static_cast<int>(std::lround(health * 100.0f))) + "%", 0.4);
+                showMessage(std::string(Tomulo::Herblore::drinkable(food) ? "Drinking " : "Eating ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(food)) + "... "
+                            + hitpointsText(), 0.4);
                 // Chewing: the hand bobs.
                 if (swingAge > 0.3) {
                     swingAge = 0.0;
@@ -3163,7 +3304,8 @@ namespace Tomulo {
         // the fishing rod and the chisel (food and potions took the left button above).
         if (leftPressed && net != nullptr && net->ownPose() == 0) {
             const Tomulo::Items::Kind kind = heldItem().kind;
-            if (kind != Tomulo::Items::Kind::Sword && kind != Tomulo::Items::Kind::Bow && kind != Tomulo::Items::Kind::FishingRod && kind != Tomulo::Items::Kind::Chisel) {
+            if (kind != Tomulo::Items::Kind::Sword && kind != Tomulo::Items::Kind::Bow && kind != Tomulo::Items::Kind::FishingRod && kind != Tomulo::Items::Kind::Chisel
+                && heldGem() < 0) {
                 glm::vec3 pickOrigin, pickDirection;
                 int32_t cellX = 0, cellZ = 0;
                 if (aimRay(pickOrigin, pickDirection) && herbPlantAimed(pickOrigin, pickDirection, cellX, cellZ)) {
@@ -3183,6 +3325,14 @@ namespace Tomulo {
             glm::vec3 plantOrigin, plantDirection;
             if (aimRay(plantOrigin, plantDirection)) {
                 plantHeld(plantOrigin, plantDirection);
+            }
+            leftPressed = false;
+        }
+        // A cut gem in hand (Game/sorcery.hpp): a left click casts its spell where the view aims (and strikes nothing).
+        if (leftPressed && heldGem() >= 0 && net != nullptr && net->ownPose() == 0 && !overHotbar) {
+            glm::vec3 castOrigin, castDirection;
+            if (aimRay(castOrigin, castDirection)) {
+                castHeld(castOrigin, castDirection);
             }
             leftPressed = false;
         }
@@ -4502,6 +4652,61 @@ namespace Tomulo {
         return 0;
     }
 
+    int Application::heldGem() const {
+        const size_t at = hotbar.getSelectedIndex();
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4) {
+            return Tomulo::Sorcery::gemOfItem(barCells[at].material);
+        }
+        return -1;
+    }
+
+    void Application::castHeld(const glm::vec3& origin, const glm::vec3& direction) {
+        const int gem = heldGem();
+        const double now = glfwGetTime();
+        if (gem < 0 || now < castReadyTime) {
+            return;
+        }
+        const char* spell = Tomulo::Sorcery::spellName(gem);
+        if (skills.level(Tomulo::Skills::Magic) < Tomulo::Sorcery::level(gem)) {
+            showMessage(std::string("You need Sorcery level ") + std::to_string(Tomulo::Sorcery::level(gem)) + " to cast " + spell, 2.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
+            return;
+        }
+        if (mana < Tomulo::Sorcery::manaCost(gem)) {
+            showMessage(std::string("Not enough mana for ") + spell + " (it takes " + std::to_string(static_cast<int>(std::lround(Tomulo::Sorcery::manaCost(gem) * 100.0f)))
+                        + "%, you have " + std::to_string(static_cast<int>(mana * 100.0f)) + "%)", 1.5);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
+            castReadyTime = now + 0.4;
+            return;
+        }
+        glm::vec3 eye, aim;
+        if (!bowAim(origin, direction, eye, aim)) {
+            return;
+        }
+        // A bolt flies straight from the eye: at what the view's ray is on. In third person the camera is behind and above the
+        // body, so the line from the eye to the ground behind an animal can pass over it; aimed at the animal (or a player)
+        // itself, it meets it. Birds in the air too.
+        if (chickenView != nullptr) {
+            const Tomulo::GameObject* self = ownPlayerObject();
+            glm::vec3 point, normal;
+            float distance = 0.0f;
+            const float range = Tomulo::Sorcery::BoltSpeed * Tomulo::Sorcery::BoltFlightSeconds;
+            const float blocked = terrain.raycast(origin, direction, 300.0f, point, normal, distance) ? distance : 1.0e9f;
+            if (self != nullptr && playerUnderRay(origin, direction, blocked, range) == 0) {
+                glm::vec3 target;
+                const uint32_t animal = chickenView->aliveUnderRay(origin, direction, self->transform.position, blocked, range, true);
+                if (animal != 0 && chickenView->aimPoint(animal, target) && glm::length(target - eye) > 0.5f) {
+                    aim = glm::normalize(target - eye);
+                }
+            }
+        }
+        net->sendCast(Tomulo::Sorcery::gemItem(gem), aim);
+        castReadyTime = now + Tomulo::Sorcery::CastSeconds;
+        // The bolt comes with the server's Arrow message; the mana it took with its Vitals.
+        swingAge = 0.0;
+        Tomulo::Audio::playUi(Tomulo::Sfx::Hiss, 0.45f, 1.6f + 0.05f * static_cast<float>(gem));
+    }
+
     // The ray starts at the camera (in third person meters behind the player), so it is cast far like the dig and place
     // targeting; the reach is measured from the player's eyes (reachOrigin).
     void Application::plantHeld(const glm::vec3& origin, const glm::vec3& direction) {
@@ -4812,7 +5017,7 @@ namespace Tomulo {
         if (terrain.raycast(origin, direction, 300.0f, point, normal, distance)) {
             target = point;
         }
-        if (const uint32_t someone = playerUnderRay(origin, direction, distance > 0.0f ? distance : 300.0f); someone != 0) {
+        if (const uint32_t someone = playerUnderRay(origin, direction, distance > 0.0f ? distance : 300.0f, 300.0f); someone != 0) {
             if (auto found = netObjects.find(someone); found != netObjects.end()) {
                 if (const Tomulo::GameObject* body = scene->findById(found->second)) {
                     target = body->transform.position + glm::vec3(0.0f, 1.2f, 0.0f);
@@ -4993,10 +5198,15 @@ namespace Tomulo {
                 }
                 ShownArrow shown;
                 shown.shooter = message.shooter;
+                shown.spell = message.spell;
                 shown.position = message.position;
                 shown.velocity = message.velocity;
                 shownArrows[message.id] = shown;
-                if (!own) {
+                if (message.spell != 0) {
+                    if (!own) {
+                        playSound(Tomulo::Sfx::Hiss, message.position, false, 0.45f, 1.6f);
+                    }
+                } else if (!own) {
                     playSound(Tomulo::Sfx::Twang, message.position, false, 0.5f);
                 }
                 break;
@@ -5021,6 +5231,9 @@ namespace Tomulo {
                     if (own) {
                         showMessage("Hit!", 0.8);
                     }
+                } else if (message.spell != 0 && found != shownArrows.end()) {
+                    // A bolt bursting on the ground.
+                    playSound(Tomulo::Sfx::Hiss, message.position, false, 0.35f, 2.2f);
                 }
                 if (found != shownArrows.end()) {
                     if (found->second.objectId != 0) {
@@ -5033,6 +5246,133 @@ namespace Tomulo {
         }
     }
 
+    void Application::addSplat(const Net::HitSplatMessage& message) {
+        Splat splat;
+        splat.position = message.position;
+        splat.amount = message.amount;
+        splat.kind = message.kind;
+        splat.side = (splatCount++ % 2 == 0) ? 1.0f : -1.0f;
+        auto piece = [&](const std::string& colour, glm::vec2 at, glm::vec2 size, float angle, float orbit, int layer) {
+            const std::string model = "primitive:hudcolor_" + colour;
+            Tomulo::GameObject& object = scene->addObject("hit number", resolveModel(model), renderer->getAssets()->loadMaterial(PlayerMaterial));
+            object.modelName = model;
+            object.materialName = PlayerMaterial;
+            object.solid = false;
+            object.visible = false;
+            splat.mark.push_back({object.id, at, size, angle, orbit, layer});
+        };
+        const float digits = static_cast<float>(std::to_string(message.amount).size());
+        if (message.amount == 0) {
+            // Nothing taken: the plain number, no mark.
+        } else if (message.kind == Net::HitSplatMessage::Melee) {
+            // A blade's slash: a long thin cut across behind the number, a darker edge under it.
+            const float length = 0.75f * digits + 0.9f;
+            piece("4a1d06", {0.0f, 0.0f}, {length + 0.12f, 0.2f}, -24.0f, 0.0f, 0);
+            piece("f08a24", {0.0f, 0.0f}, {length, 0.1f}, -24.0f, 0.0f, 1);
+        } else if (message.kind == Net::HitSplatMessage::Arrow) {
+            // An arrow's chevron under the number, pointing the way it flies (up).
+            for (int arm = -1; arm <= 1; arm += 2) {
+                const float x = 0.22f * static_cast<float>(arm);
+                piece("1f4d24", {x, -0.7f}, {0.62f, 0.17f}, 35.0f * static_cast<float>(-arm), 0.0f, 0);
+                piece("72c97a", {x, -0.7f}, {0.54f, 0.09f}, 35.0f * static_cast<float>(-arm), 0.0f, 1);
+            }
+        } else {
+            // A spell's motes: three small gems of its colour circling the number.
+            const int gem = std::clamp(message.kind - Net::HitSplatMessage::FirstSpell, 0, Tomulo::Terrain::GemKinds - 1);
+            const glm::vec3 light = boltLight(gem);
+            auto hex = [](const glm::vec3& c) {
+                static const char* digit = "0123456789abcdef";
+                std::string text;
+                for (int i = 0; i < 3; i++) {
+                    const int v = std::clamp(static_cast<int>(std::lround(c[i] * 255.0f)), 0, 255);
+                    text += digit[v >> 4];
+                    text += digit[v & 15];
+                }
+                return text;
+            };
+            const float radius = 0.38f * digits + 0.45f;
+            for (int i = 0; i < 3; i++) {
+                const float a = glm::radians(120.0f * static_cast<float>(i));
+                const glm::vec2 at(std::cos(a) * radius, std::sin(a) * radius * 0.8f);
+                piece(hex(light * 0.35f), at, {0.3f, 0.3f}, 45.0f, 200.0f, 0);
+                piece(hex(light), at, {0.2f, 0.2f}, 45.0f, 200.0f, 1);
+            }
+        }
+        for (char c : std::to_string(message.amount)) {
+            const size_t cell = HudFontChars.find(c);
+            Tomulo::GameObject& glyph = scene->addObject("hit number", nullptr, nullptr);
+            glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+            glyph.materialName = NameFontMaterial;
+            glyph.solid = false;
+            glyph.visible = false;
+            bindRenderResources(glyph);
+            splat.digits.push_back(glyph.id);
+        }
+        splats.push_back(std::move(splat));
+    }
+
+    void Application::updateSplats(float deltaTime) {
+        constexpr float Seconds = 0.95f;
+        const glm::vec3 front = camera->getFront();
+        const glm::vec3 right = camera->getRight();
+        const glm::vec3 up = glm::normalize(glm::cross(right, front));
+        for (auto it = splats.begin(); it != splats.end();) {
+            Splat& splat = *it;
+            splat.age += deltaTime;
+            if (splat.age >= Seconds) {
+                for (const Splat::Piece& piece : splat.mark) {
+                    scene->removeObject(piece.id);
+                }
+                for (uint32_t id : splat.digits) {
+                    scene->removeObject(id);
+                }
+                it = splats.erase(it);
+                continue;
+            }
+            const float t = splat.age / Seconds;
+            // Flung out (overshooting its size for a moment), then it shrinks away over its last quarter.
+            const float pop = splat.age < 0.09f ? 0.3f + 0.95f * (splat.age / 0.09f) : splat.age < 0.18f ? 1.25f - 0.25f * ((splat.age - 0.09f) / 0.09f) : 1.0f;
+            const float scale = pop * (t > 0.75f ? 1.0f - (t - 0.75f) / 0.25f : 1.0f);
+            // Off to its side and up in an arc that tops out and falls back a little.
+            const glm::vec3 center = splat.position + right * (splat.side * 0.55f * t) + up * (0.15f + 1.1f * t - 0.7f * t * t);
+            // Bigger hits bigger (a tenfold hit by about a third), and a little bigger far off so it can still be read.
+            const float distance = glm::distance(camera->getPosition(), center);
+            const float weight = 1.0f + 0.3f * std::log10(1.0f + static_cast<float>(splat.amount) / 10.0f);
+            const float height = 0.2f * scale * weight * std::clamp(distance / 8.0f, 1.0f, 2.5f);
+            auto turned = [&](float degrees) {
+                const float a = glm::radians(degrees);
+                const glm::vec3 r = right * std::cos(a) + up * std::sin(a);
+                const glm::vec3 u = up * std::cos(a) - right * std::sin(a);
+                return eulerYXZ(glm::mat3(r, u, -front));
+            };
+            for (const Splat::Piece& piece : splat.mark) {
+                Tomulo::GameObject* object = scene->findById(piece.id);
+                if (object == nullptr) {
+                    continue;
+                }
+                // A mote circles the number (its place turned about the middle); the others keep theirs.
+                const float spin = glm::radians(piece.orbit * splat.age);
+                const glm::vec2 at(piece.at.x * std::cos(spin) - piece.at.y * std::sin(spin), piece.at.x * std::sin(spin) + piece.at.y * std::cos(spin));
+                const glm::vec3 where = center + (right * at.x + up * at.y) * height - front * (0.01f * static_cast<float>(1 + piece.layer));
+                object->transform = Tomulo::Transform(where, turned(piece.angle + piece.orbit * splat.age), glm::vec3(piece.size.x * height, piece.size.y * height, 1.0f));
+                object->snap();
+                object->visible = scale > 0.01f;
+            }
+            const float width = height * 0.75f;
+            const float count = static_cast<float>(splat.digits.size());
+            const glm::vec3 facing = eulerYXZ(glm::mat3(right, up, -front));
+            for (size_t g = 0; g < splat.digits.size(); g++) {
+                if (Tomulo::GameObject* glyph = scene->findById(splat.digits[g])) {
+                    glyph->transform = Tomulo::Transform(center - front * 0.04f + right * ((static_cast<float>(g) + 0.5f - count * 0.5f) * width), facing,
+                                                         glm::vec3(width, height, 1.0f));
+                    glyph->snap();
+                    glyph->visible = scale > 0.01f;
+                }
+            }
+            ++it;
+        }
+    }
+
     void Application::updateArrows(float deltaTime) {
         for (auto it = shownArrows.begin(); it != shownArrows.end();) {
             ShownArrow& arrow = it->second;
@@ -5040,7 +5380,8 @@ namespace Tomulo {
             // Ours the server never took (it had no arrow for it), and arrows whose end we never heard of (we were out of
             // Net::ShowRange of it by then).
             const bool stale = (it->first >= OwnArrowBase && arrow.age > 2.0f) || (arrow.flying && arrow.age > Tomulo::Combat::ArrowFlightSeconds + 3.0f)
-                               || arrow.age > Tomulo::Combat::ArrowFlightSeconds + Tomulo::Combat::ArrowStuckSeconds + 10.0f;
+                               || arrow.age > Tomulo::Combat::ArrowFlightSeconds + Tomulo::Combat::ArrowStuckSeconds + 10.0f
+                               || (arrow.spell != 0 && (!arrow.flying || arrow.age > Tomulo::Sorcery::BoltFlightSeconds + 0.5f));
             if (stale) {
                 if (arrow.objectId != 0) {
                     scene->removeObject(arrow.objectId);
@@ -5052,7 +5393,11 @@ namespace Tomulo {
                 const glm::vec3 from = arrow.position;
                 glm::vec3 velocity = arrow.velocity;
                 glm::vec3 to = from;
-                Tomulo::Combat::stepArrow(to, velocity, deltaTime);
+                if (arrow.spell != 0) {
+                    to = from + velocity * deltaTime;
+                } else {
+                    Tomulo::Combat::stepArrow(to, velocity, deltaTime);
+                }
                 const float length = glm::length(to - from);
                 glm::vec3 point, normal;
                 float distance = 0.0f;
@@ -5066,11 +5411,29 @@ namespace Tomulo {
                 }
             }
             Tomulo::GameObject* object = arrow.objectId != 0 ? scene->findById(arrow.objectId) : nullptr;
+            if (object == nullptr && arrow.spell != 0) {
+                const int gem = arrow.spell - 1;
+                const std::string model = GemModelPrefix + std::to_string(gem);
+                object = &scene->addObject("spell", resolveModel(model), renderer->getAssets()->loadMaterial(ItemsMaterial));
+                object->modelName = model;
+                object->solid = false;
+                object->lightRadius = 7.0f;
+                object->lightColor = boltLight(gem);
+                arrow.objectId = object->id;
+            }
             if (object == nullptr) {
                 object = &scene->addObject("arrow", resolveModel(ArrowModel), renderer->getAssets()->loadMaterial(ItemsMaterial));
                 object->modelName = ArrowModel;
                 object->solid = false;
                 arrow.objectId = object->id;
+            }
+            if (arrow.spell != 0) {
+                // Its gem, tumbling as it flies.
+                object->transform = Tomulo::Transform(arrow.position, glm::vec3(arrow.age * 540.0f, arrow.age * 780.0f, 0.0f), glm::vec3(1.6f));
+                object->snap();
+                object->visible = true;
+                ++it;
+                continue;
             }
             // Along its flight, the tip at its position.
             const glm::vec3 x = glm::length(arrow.velocity) > 1e-4f ? glm::normalize(arrow.velocity) : glm::vec3(1.0f, 0.0f, 0.0f);
@@ -8112,10 +8475,15 @@ namespace Tomulo {
                 const std::vector<HudBarPiece> pieces = (hudHidden || !net) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, health, fillColour);
                 layoutHudBar(healthBarIds, pieces, center + up * (bagHeight + glyphHeight * 2.6f), right, up, front, "hud:health bar");
             }
+            // Mana (Game/sorcery.hpp): while short of full, and while a gem is held.
+            {
+                const std::vector<HudBarPiece> pieces = (hudHidden || !net || (mana >= 0.995f && heldGem() < 0)) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, mana, "7a52d6");
+                layoutHudBar(manaBarIds, pieces, center + up * (bagHeight + glyphHeight * 3.5f), right, up, front, "hud:mana bar");
+            }
             // Breath: only while short of full (held underwater).
             {
                 const std::vector<HudBarPiece> pieces = (hudHidden || !net || breath >= 0.995f) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, breath, "3d8fd8");
-                layoutHudBar(breathBarIds, pieces, center + up * (bagHeight + glyphHeight * 3.5f), right, up, front, "hud:breath bar");
+                layoutHudBar(breathBarIds, pieces, center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, "hud:breath bar");
             }
             // The boss's name and what to do about its move (text), and its health (a GUI bar), while it is awake near us.
             std::string bossLine;
@@ -10160,8 +10528,8 @@ namespace Tomulo {
 
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
         constexpr size_t Columns = 56;
-        constexpr size_t Rows = 24;
-        // Its text is smaller than the rest of the HUD's (sixteen skills and the combat styles fit with room around them).
+        constexpr size_t Rows = 26;
+        // Its text is smaller than the rest of the HUD's (eighteen skills and the combat styles fit with room around them).
         glyphWidth *= 0.72f;
         if (skillsPanelId == 0) {
             Tomulo::GameObject& panel = scene->addObject("hud:skills panel", nullptr, nullptr);
@@ -10183,8 +10551,8 @@ namespace Tomulo {
         }
         std::vector<std::string> lines;
         if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !npcOpen && !menuOpen) {
-            // Melee, ranged, then the rest in the order they appear in the hotbar and the world.
-            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Ranged, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
+            // Melee, ranged, sorcery, then the rest in the order they appear in the hotbar and the world.
+            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Hitpoints, Tomulo::Skills::Ranged, Tomulo::Skills::Magic, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
                                                            Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Farming, Tomulo::Skills::Crafting,
                                                            Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
 

@@ -60,7 +60,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -87,6 +87,8 @@ namespace Tomulo {
                 Net::SkillMessage skill;
                 // An arrow shot, stuck, striking or gone.
                 Net::ArrowMessage arrow;
+                // A hit landed on someone near (Net::HitSplatMessage).
+                Net::HitSplatMessage splat;
                 // Someone's piece of meat on a campfire: cooking, done or taken off.
                 Net::CookMessage cook;
                 // One of our skills' total xp (Game/skills.hpp), sent for every skill after Welcome and again
@@ -184,6 +186,8 @@ namespace Tomulo {
             void sendSkill(const Net::SkillRequestMessage& message);
             // Looses an arrow (Net::ShootRequestMessage); every client near gets an Arrow event when it flies.
             void sendShoot(float draw, const glm::vec3& direction, Tomulo::Terrain::ItemKind bow);
+            // Casts the spell of a cut gem we carry (Net::CastRequestMessage, Game/sorcery.hpp); the bolt comes as an Arrow event.
+            void sendCast(Tomulo::Terrain::ItemKind gem, const glm::vec3& direction);
             // Puts armour on or takes it off (Net::EquipMessage); the Inventory event shows what is worn.
             void sendEquip(const Net::EquipMessage& message);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.

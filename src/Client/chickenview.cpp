@@ -834,7 +834,7 @@ namespace Tomulo {
         }
     }
 
-    uint32_t ChickenView::aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt, float meleeReach) const {
+    uint32_t ChickenView::aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt, float meleeReach, bool flying) const {
         uint32_t best = 0;
         float bestAlong = 1.0e9f;
         for (const auto& entry : chickens) {
@@ -842,7 +842,7 @@ namespace Tomulo {
             const SpeciesLook& look = lookOf(view.species);
             // (A cow is big: its middle is further from the player when they touch. The boss is bigger still.)
             const float reach = meleeReach + bulkOf(view.species);
-            if (view.state == Net::ChickenState::Dead || view.state == Net::ChickenState::Flying || glm::distance(view.position, from) > reach) {
+            if (view.state == Net::ChickenState::Dead || (view.state == Net::ChickenState::Flying && !flying) || glm::distance(view.position, from) > reach) {
                 continue;
             }
             const glm::vec3 center = view.position + glm::vec3(0.0f, look.aimHeight, 0.0f);
@@ -856,6 +856,26 @@ namespace Tomulo {
             }
         }
         return best;
+    }
+
+    bool ChickenView::aimPoint(uint32_t id, glm::vec3& point) const {
+        auto found = chickens.find(id);
+        if (found == chickens.end() || found->second.state == Net::ChickenState::Dead) {
+            return false;
+        }
+        point = found->second.position + glm::vec3(0.0f, lookOf(found->second.species).aimHeight, 0.0f);
+        return true;
+    }
+
+    std::vector<ChickenView::Living> ChickenView::living() const {
+        std::vector<Living> found;
+        found.reserve(chickens.size());
+        for (const auto& entry : chickens) {
+            if (entry.second.state != Net::ChickenState::Dead) {
+                found.push_back({entry.first, entry.second.species, entry.second.position, entry.second.health});
+            }
+        }
+        return found;
     }
 
     std::vector<ChickenView::Burning> ChickenView::burning(const Tomulo::Terrain::Field& terrain) const {

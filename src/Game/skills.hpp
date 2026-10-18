@@ -47,9 +47,16 @@ namespace Tomulo {
             Herblore = 14,
             // Planting the seeds felled trees and picked herbs drop, and their growing up into trees and herb plants
             // (Game/farming.hpp).
-            Farming = 15
+            Farming = 15,
+            // Casting spells through a cut gem held on the hotbar, paid for in mana (Game/sorcery.hpp): more of every bolt lands
+            // (hitShare) and it strikes harder (damageFactor). Shown as Sorcery.
+            Magic = 16,
+            // How much health a player has, as in OSRS: it starts at level 10 (StartingHitpoints), a player has as many hit
+            // points as its level (maxHealth), and every hit that trains a combat skill trains it too, a third as much
+            // (HitpointsShare: OSRS's 1.33 xp a point of damage to 4).
+            Hitpoints = 17
         };
-        constexpr size_t Count = 16;
+        constexpr size_t Count = 18;
         // The skills the world file's "xp" line holds (a world saved before Strength and Defence has just these; the two
         // newer ones are saved in an "xp2" line of their own, up to SecondCount, and every skill after them in an "xpn"
         // line that says how many it holds, so a new skill only makes it longer).
@@ -66,10 +73,17 @@ namespace Tomulo {
         // The level (1 to MaxLevel) that this much xp reaches.
         int levelForXp(uint64_t xp);
 
+        // Hitpoints' first level, and the xp a player starts with in it (OSRS's 1154: level 10).
+        constexpr int StartingHitpoints = 10;
+        constexpr uint64_t StartingHitpointsXp = 1154;
         // What a player has earned in every skill (kept by the server, by player name; Game/building.hpp saves it with
-        // the rest of the world).
+        // the rest of the world). Hitpoints starts at level 10: a world saved before it had the skill reads as that.
         struct Experience {
-            std::array<uint64_t, Count> xp{};
+            std::array<uint64_t, Count> xp = [] {
+                std::array<uint64_t, Count> start{};
+                start[Hitpoints] = StartingHitpointsXp;
+                return start;
+            }();
             int level(Skill skill) const { return levelForXp(xp[static_cast<size_t>(skill)]); }
             // The sum of every skill's level (a player's "total level", as in the old school client).
             int totalLevel() const;
@@ -92,6 +106,30 @@ namespace Tomulo {
         // target of one's own level, full draws one after another (short ones as fast as allowed): about 15k (26k) xp an
         // hour at level 1 with the plain bow, 45k (75k) at 50 with a magic bow and 67k (113k) at 99 with a redwood one.
         constexpr float RangedXpPerDamage = 10.0f;
+        // Sorcery: landing a spell, by the health it took (same scale again). Mana, not ammunition, sets the pace
+        // (Sorcery::manaCost, Sorcery::manaPerSecond).
+        constexpr float MagicXpPerDamage = 10.0f;
+        // Hitpoints: a third of what a hit gives the combat skill it trains (Attack, Strength, Defence, Ranged or Magic).
+        constexpr double HitpointsShare = 1.0 / 3.0;
+        inline bool combatSkill(Skill skill) { return skill == Attack || skill == Strength || skill == Defence || skill == Ranged || skill == Magic; }
+
+        // ---- Health, counted as OSRS counts hit points and shown ten times bigger (HitpointScale: a new player has 100, one
+        // at 99 has 990; not to be read against OSRS's numbers). The game keeps it in units of HealthUnit of OSRS's hit
+        // points (1 is the whole health of a player at Hitpoints 10, every blow, bite and meal is a share of that), so a
+        // player has its Hitpoints level over HealthUnit of it. ----
+        constexpr float HealthUnit = 10.0f;
+        constexpr float HitpointScale = 10.0f;
+        inline float maxHealth(int hitpointsLevel) { return static_cast<float>(std::max(hitpointsLevel, 1)) / HealthUnit; }
+        // The hit points shown for an amount of health (the splats, the bars and the labels).
+        inline float hitpoints(float health) { return health * HealthUnit * HitpointScale; }
+        // The whole of a player's hit points shown, by its Hitpoints level.
+        inline int maxHitpoints(int hitpointsLevel) { return static_cast<int>(std::lround(hitpoints(maxHealth(hitpointsLevel)))); }
+        // A player gets back an OSRS hit point a minute by itself (10 of the shown ones).
+        constexpr float HealthPerSecond = 1.0f / HealthUnit / 60.0f;
+        // An animal's blows grow with its level past 10 as OSRS's monsters' do with theirs: a level 12 wolf's bite 1.2
+        // times what it was before the skill, a level 20 crocodile's twice, the level 100 boss's ten times. Up to 10, as
+        // before: a new player (10 hit points) fares as it always did.
+        inline float monsterDamageFactor(int animalLevel) { return 1.0f + static_cast<float>(std::max(animalLevel - 10, 0)) / 10.0f; }
         // Mining: digging up ore or rock with the pickaxe, per fine unit gained, priced so a whole voxel's worth
         // (Terrain::FullFill * Terrain::ItemsPerFill units) gives a flat amount tuned so that an hour of mining earns
         // about what it does in the old school game (skills.cpp has the numbers). 0 for materials the pickaxe does
@@ -153,9 +191,18 @@ namespace Tomulo {
             const float chance = a > d ? 1.0f - (d + 2.0f) / (2.0f * (a + 1.0f)) : a / (2.0f * (d + 1.0f));
             return 2.0f * chance;
         }
-        // How hard a blow is (times the weapon's damage), by effective Strength for a melee blow and effective Ranged for an
-        // arrow: in step with the level like OSRS's max hit, but from 1 (level 1) to 2.5 (level 99 with the style's bonus)
-        // instead of its ninefold, the weapon setting more of the blow here.
-        inline float damageFactor(int effectiveLevel) { return static_cast<float>(effectiveLevel + 58) / 67.0f; }
+        // How hard a blow is (times the weapon's damage), by effective Strength for a melee blow, effective Ranged for an arrow
+        // and effective Magic for a spell: in step with the level as the hit points are (Hitpoints), as OSRS's max hit is,
+        // from 1 at level 1 to 3.5 at 50 and 6 at 99 with the style's bonus. With the metal (copper to rune doubles a blade's
+        // blow) a hit grows about twelvefold from the first level to the last, as the hit points grow tenfold: a fight
+        // against one's own level takes about as many blows at every level.
+        inline float damageFactor(int effectiveLevel) { return static_cast<float>(effectiveLevel + 11) / 20.0f; }
+        // What it was before Hitpoints (1 to 2.5, the health the same at every level), for combatScale.
+        inline float legacyDamageFactor(int effectiveLevel) { return static_cast<float>(effectiveLevel + 58) / 67.0f; }
+        // How much harder a blow of this effective level strikes than it did before Hitpoints. An animal's health is that much
+        // more by its level (Net::maxHealth), so it takes as many blows as it did from a player of its own level; and the xp
+        // for a hit is priced in the health as it was (xp a point of damage over this), so an hour of fighting gives what it
+        // was tuned to, the bigger hits notwithstanding.
+        inline float combatScale(int effectiveLevel) { return damageFactor(effectiveLevel) / legacyDamageFactor(effectiveLevel); }
     }
 }

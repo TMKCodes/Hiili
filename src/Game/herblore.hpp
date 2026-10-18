@@ -184,8 +184,8 @@ namespace Tomulo {
         constexpr bool boostsSkill(int effect) {
             return effect == AttackPotion || effect == StrengthPotion || effect == DefencePotion || effect == ArcheryPotion;
         }
-        // Health is 0 to 1: the healing potion gives back half of it at once, the regeneration potion 1% a second (60% over
-        // its minute).
+        // Shares of the drinker's whole health (Skills::maxHealth): the healing potion gives back half of it at once, the
+        // regeneration potion 1% a second (60% over its minute).
         constexpr float HealingAmount = 0.5f;
         constexpr float RegenerationPerSecond = 0.01f;
         // Leaping: 60% higher jumps (the take-off speed by the square root of that). Swiftness: 20% faster.
