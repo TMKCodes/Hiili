@@ -162,6 +162,9 @@ namespace Tomulo {
             // unit cube, scaled to the leaf's size and turned around its hinge by the client). woodForm's door is both, closed.
             static void doorFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void doorLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // The glass of a placed window: one sheet in the opening of woodForm's window, in the same unit cube. The client
+            // draws it as its own see-through object (GameObject::veil); u is marked for shader.frag (4096 to 8192).
+            static void windowGlass(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // The size of a door's leaf (meters) for a door of the given size, and where its hinge axis is (from the door's
             // center, in the door's axes).
             static glm::vec3 doorLeafSize(const glm::vec3& doorSize);

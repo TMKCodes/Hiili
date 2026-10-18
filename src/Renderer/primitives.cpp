@@ -1396,6 +1396,31 @@ namespace Tomulo {
         addWoodBox(vertices, indices, {0.0f, (top + 0.5f) * 0.5f, 0.0f}, {1.0f - 2.0f * post, 0.5f - top, 0.85f}, DoorUv);
         addWoodBox(vertices, indices, {0.0f, top + 0.02f, 0.0f}, {1.0f - 2.0f * post, 0.04f, 1.0f}, DoorUv);
     }
+    // The window's opening in its unit cube: from the sill (0.9 m up) to the lintel (2.5 m), between the posts.
+    static float windowSill() {
+        return -0.5f + 0.9f / Tomulo::Building::StoreyHeight;
+    }
+    static float windowLintel() {
+        return -0.5f + 2.5f / Tomulo::Building::StoreyHeight;
+    }
+    static constexpr float WindowOpeningHalf = 0.38f;
+    void Primitives::windowGlass(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // One sheet in the middle of the window's depth, behind the glazing bars. u - 5000 and v run 0 to 1 across it (the
+        // streaks of light on it in shader.frag); it is seen from both sides, so one face is enough.
+        const float sill = windowSill();
+        const float lintel = windowLintel();
+        const glm::vec3 tint(0.80f, 0.92f, 0.94f);
+        const glm::vec3 normal(0.0f, 0.0f, 1.0f);
+        vertices.push_back({{-WindowOpeningHalf, sill, 0.0f}, tint, {5000.0f, 0.0f}, normal});
+        vertices.push_back({{WindowOpeningHalf, sill, 0.0f}, tint, {5001.0f, 0.0f}, normal});
+        vertices.push_back({{WindowOpeningHalf, lintel, 0.0f}, tint, {5001.0f, 1.0f}, normal});
+        vertices.push_back({{-WindowOpeningHalf, lintel, 0.0f}, tint, {5000.0f, 1.0f}, normal});
+        for (uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u}) {
+            indices.push_back(index);
+        }
+    }
     void Primitives::doorLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -1771,10 +1796,11 @@ namespace Tomulo {
                 break;
             case Tomulo::Terrain::PieceWindow: {
                 // Wall-sized (Building::StoreyHeight): boards under a sill at 0.9 m and over the opening from 2.5 m, posts at the
-                // sides, and a cross of glazing bars in the opening. The glass is clear, so it is not drawn; the box still stops you.
+                // sides, and a cross of glazing bars in the opening. The glass is see-through, so it is its own object
+                // (windowGlass); the box still stops you.
                 const glm::vec3 uv(1.0f, Tomulo::Building::StoreyHeight / 2.0f, 1.0f);
-                const float sill = -0.5f + 0.9f / Tomulo::Building::StoreyHeight;
-                const float lintel = -0.5f + 2.5f / Tomulo::Building::StoreyHeight;
+                const float sill = windowSill();
+                const float lintel = windowLintel();
                 for (float side : {-1.0f, 1.0f}) {
                     addWoodBox(vertices, indices, {side * 0.44f, 0.0f, 0.0f}, {0.12f, 1.0f, 1.0f}, uv);
                 }

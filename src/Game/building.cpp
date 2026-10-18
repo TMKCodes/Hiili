@@ -204,6 +204,10 @@ namespace Tomulo {
             const Asset* asset = findAsset(assetId);
             return asset != nullptr && asset->woodPiece == Tomulo::Terrain::PieceDoor;
         }
+        bool isWindow(const std::string& assetId) {
+            const Asset* asset = findAsset(assetId);
+            return asset != nullptr && asset->woodPiece == Tomulo::Terrain::PieceWindow;
+        }
         bool isFurniture(const Asset& asset) {
             switch (asset.woodPiece) {
                 case Tomulo::Terrain::PieceChest:

@@ -188,6 +188,7 @@ namespace Tomulo {
         // How far an open leaf swings (degrees) around its hinge, toward the door's local -Z.
         constexpr float DoorSwing = 90.0f;
         bool isDoor(const std::string& assetId);
+        bool isWindow(const std::string& assetId);
         // The scene model of a door ("primitive:wood_door", and the client's frame-only model after it).
         bool isDoorModel(const std::string& model);
         // The scene model of a stair piece ("primitive:wood_stairs"): players collide with its steps (World::stairBoxes).

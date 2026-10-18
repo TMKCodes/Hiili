@@ -410,6 +410,39 @@ void main() {
         outColor = vec4(color, alpha);
         return;
     }
+    // Window glass (u marked between 4096 and 8192, see Primitives::windowGlass; u - 5000 and v run 0 to 1 across the
+    // pane), seen from either side: nearly clear with a faint green-blue tint, mirroring the sky more the more slanting the
+    // view, a glint of the sun, and a few soft diagonal streaks of light so it reads as glass and not as a hole.
+    if (fragTexCoord.x > 4096.0 && fragTexCoord.x < 8192.0) {
+        vec3 sunDirection = normalize(ubo.sun.xyz);
+        float day = dayFactor(sunDirection.y);
+        vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
+        vec3 n = dot(fragNormal, fragNormal) > 0.0001 ? normalize(fragNormal) : vec3(0.0, 0.0, 1.0);
+        if (dot(n, toCamera) < 0.0) {
+            n = -n;
+        }
+        float fresnel = 0.05 + 0.95 * pow(1.0 - max(dot(n, toCamera), 0.0), 5.0);
+        // Seen from indoors there is no sky behind the camera to mirror, only the dim room.
+        vec3 reflected = mix(skyColor(reflect(-toCamera, n)), vec3(0.03, 0.028, 0.025), ubo.sun.w);
+        float across = fragTexCoord.x - 5000.0 + fragTexCoord.y * 0.8;
+        float streak = smoothstep(0.8, 1.0, sin(across * 9.0)) * 0.6 + smoothstep(0.92, 1.0, sin(across * 23.0 + 1.3)) * 0.4;
+        vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
+        float glint = pow(max(dot(reflect(-lightDirection, n), toCamera), 0.0), 120.0) * smoothstep(0.0, 0.15, lightDirection.y)
+                    * (1.0 - ubo.water.z) * (sunDirection.y > -0.03 ? 1.0 : 0.15);
+        vec3 glass = fragColor * mix(0.10, 0.75, day) * mix(1.0, 0.3, ubo.sun.w) + pointLight(fragWorld, n) * 0.3;
+        glass = mix(glass, reflected, clamp(fresnel * 1.5, 0.0, 1.0));
+        glass += vec3(0.9) * streak * 0.15 * mix(0.2, 1.0, day);
+        glass += vec3(1.0, 0.92, 0.75) * glint;
+        float alpha = clamp(0.12 + 0.6 * fresnel + streak * 0.1 + glint, 0.0, 0.92);
+        float fog = fogAmount(fragWorld);
+        glass *= mix(vec3(1.0), vec3(0.45, 0.8, 0.9), ubo.water.y);
+        alpha *= 1.0 - fog;
+        if (alpha < 0.01) {
+            discard;
+        }
+        outColor = seenThroughClouds(glass, alpha, fragWorld);
+        return;
+    }
     // The ground (its texture coordinate is marked with an offset in v) is mapped from three sides by where a point is in
     // the world and blended by the way the surface faces: a steep wall keeps the texture's size instead of streaking.
     vec4 texel;

@@ -779,6 +779,10 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name == "primitive:window_glass") {
+            Tomulo::Primitives::windowGlass(vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == "primitive:roof" || name == "primitive:gable" || name == "primitive:gable3" || name == "primitive:gable11") {
             if (name == "primitive:gable3" || name == "primitive:gable11") {
                 Tomulo::Primitives::gableEnd(name == "primitive:gable3" ? 3 : 11, vertices, indices);
@@ -1059,6 +1063,7 @@ namespace Tomulo {
             updateBowZoom(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
+            updateWindows();
             updateChickens(frameSeconds);
             updateNpc(frameSeconds);
             updateTowns();
@@ -7136,6 +7141,54 @@ namespace Tomulo {
             leaf->transform = Tomulo::Transform(frame->transform.position + axes * local, eulerYXZ(axes * swing), leafSize);
             leaf->visible = frame->visible;
             leaf->snap();
+        }
+    }
+
+    void Application::updateWindows() {
+        // Windows stand still: the panes only change when something is placed, moved or removed.
+        if (windowRevision == placed.getRevision()) {
+            return;
+        }
+        windowRevision = placed.getRevision();
+        std::set<uint32_t> seen;
+        for (const auto& entry : placed.getObjects()) {
+            const Tomulo::Building::PlacedObject& window = entry.second;
+            if (!Tomulo::Building::isWindow(window.asset)) {
+                continue;
+            }
+            const Tomulo::GameObject* frame = scene->findById(window.sceneId);
+            if (frame == nullptr) {
+                continue;
+            }
+            seen.insert(entry.first);
+            uint32_t& paneId = windowPanes[entry.first];
+            Tomulo::GameObject* pane = paneId != 0 ? scene->findById(paneId) : nullptr;
+            if (pane == nullptr) {
+                Tomulo::GameObject& added = scene->addObject("window:glass", nullptr, nullptr);
+                added.modelName = "primitive:window_glass";
+                added.materialName = frame->materialName;
+                // Collisions and aiming use the window itself.
+                added.solid = false;
+                // Seen from both sides, blended over what is behind it, and casting no shadow (the sun comes in).
+                added.transparent = true;
+                added.veil = true;
+                bindRenderResources(added);
+                paneId = added.id;
+                pane = &added;
+            }
+            pane->transform = frame->transform;
+            pane->visible = frame->visible;
+            pane->snap();
+        }
+        for (auto it = windowPanes.begin(); it != windowPanes.end();) {
+            if (seen.count(it->first) == 0) {
+                if (it->second != 0) {
+                    scene->removeObject(it->second);
+                }
+                it = windowPanes.erase(it);
+            } else {
+                ++it;
+            }
         }
     }
 

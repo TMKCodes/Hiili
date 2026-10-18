@@ -730,6 +730,11 @@ namespace Tomulo {
             // placed.getRevision() last time the door list was collected. The swing still runs every frame.
             uint64_t doorRevision = ~uint64_t{0};
             void updateDoors(float deltaTime);
+            // Windows (Building::isWindow): the frame is the placed object, the glass a see-through pane object over it
+            // (Primitives::windowGlass). Window's network id to the pane's scene id.
+            std::map<uint32_t, uint32_t> windowPanes;
+            uint64_t windowRevision = ~uint64_t{0};
+            void updateWindows();
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
             enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Campfire };
