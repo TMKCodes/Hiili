@@ -331,8 +331,9 @@ namespace Tomulo {
     static const char* SkyModel = "primitive:sky";
     static const char* SkyMaterial = "textures/sky.png";
     static const char* RainModel = "primitive:rain";
-    // The sky dome follows the camera; its radius stays inside the far plane.
-    static const float SkyRadius = 450.0f;
+    // The sky dome follows the camera; its radius stays inside the far plane (Camera, 1000 m) and past the farthest
+    // ground drawn: from the top of the world (319.5 m) the ground at the edge of the widest view is some 460 m away.
+    static const float SkyRadius = 900.0f;
     static const char* DigitsMaterial = "textures/hud_digits.png";
     // Cells of textures/hud_digits.png: 0-9, then "L", then blank.
     static const int DigitCells = 12;
@@ -402,6 +403,12 @@ namespace Tomulo {
             return config.timeOfDay / 24.0f;
         }
         return static_cast<float>(std::fmod(unixSeconds(), DayLengthSeconds) / DayLengthSeconds);
+    }
+
+    float Application::cloudDrift() const {
+        // 3 m/s. The clouds of shaders/shader.frag repeat every 32768 m along the wind, so wrapping there does not jump.
+        constexpr double CloudWindSpeed = 3.0;
+        return static_cast<float>(std::fmod(unixSeconds() * CloudWindSpeed, 32768.0));
     }
 
     // Euler angles (degrees, Transform order: yaw Y, then pitch X, then roll Z) of a rotation matrix.
@@ -1053,6 +1060,8 @@ namespace Tomulo {
             updateMenu();
             updateTooltip();
             renderer->setTimeOfDay(dayFraction());
+            renderer->setCloudDrift(cloudDrift());
+            renderer->setViewRange(terrainView->getViewDistance(), terrainView->getViewFloor());
             const glm::vec3 eye = camera->getPosition();
             bool roofed = false;
             {

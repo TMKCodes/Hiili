@@ -8,10 +8,13 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     // w: how far under a roof the camera is, 0 in the open, 1 in a cave or dungeon.
     vec4 sun;
     mat4 lightViewProj;
+    // xyz: the camera. w: the bottom of the view, meters (the ground under a camera high over it, see fogAmount).
     vec4 camera;
-    // x: time in seconds, y: 1 when the camera is under water, z: how hard it rains (0 to 1).
+    // x: time in seconds, y: 1 when the camera is under water, z: how hard it rains (0 to 1), w: how far the wind has
+    // carried the clouds (meters, see cloudWind).
     vec4 water;
     // x: how many torches are in pointPos. xyz is the flame, w the radius in meters. pointColor is rgb.
+    // y: shadows on, z: the shadow map's texel size, w: where the fog ends (meters, the render distance).
     vec4 pointCount;
     vec4 pointPos[16];
     vec4 pointColor[16];
@@ -34,10 +37,10 @@ layout(location = 7) in float fragOverlay;
 
 layout(location = 0) out vec4 outColor;
 
-// Distance fog for lit things (the world), in the horizon color of the sky: it hides the terrain
-// streaming in at the edge of the view (160 m). The HUD has no normals, so no fog.
-const float fogStart = 60.0;
-const float fogEnd = 165.0;
+// The cloud layer: the clouds lie in the air between these heights (meters; the ground around spawn is at 0, the top of
+// the world at 319.5). Mountain tops reach into them, and above them there is room to build.
+const float cloudBase = 130.0;
+const float cloudTop = 172.0;
 
 // How much light reaches this point: 1 in the light, 0 in a shadow. 3 x 3 compared lookups, each already
 // filtered by the hardware, make a soft edge. Outside the map and near its edge it fades to the value outside
@@ -92,16 +95,197 @@ float hash31(vec3 p) {
     return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 
-// The whole sky in one direction: the gradient, the glow around the sun, the sun and the moon, the stars.
-vec3 skyColor(vec3 direction, vec3 texel) {
+// Distance fog for lit things (the world), in the horizon color of the sky: 0 clear, 1 all fog. It hides the edge of the
+// drawn terrain (the render distance, pointCount.w): the chunks around the line from the camera down to the bottom of the
+// view (camera.w; TerrainView::scan), so high over the ground the ground below stays clear. Over long distances a faint haze
+// besides, which the air gives everything far off (not in a cave). The HUD has no normals, so no fog.
+float fogAmount(vec3 world) {
+    vec3 d = world - ubo.camera.xyz;
+    float floorY = min(ubo.camera.w, ubo.camera.y);
+    float off = world.y - clamp(world.y, floorY, ubo.camera.y);
+    float fogEnd = ubo.pointCount.w > 1.0 ? ubo.pointCount.w : 165.0;
+    float fog = smoothstep(fogEnd * 0.36, fogEnd, length(vec3(d.x, off, d.z)));
+    float haze = (1.0 - exp(-length(d) / 1800.0)) * (1.0 - ubo.sun.w);
+    return 1.0 - (1.0 - fog) * (1.0 - haze);
+}
+
+// Value noise in 0..1 that repeats every period cells (a whole number): the wind carries the clouds on without end.
+float tiledNoise(vec2 p, float period, float seed) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 j = mod(i + 1.0, period);
+    i = mod(i, period);
+    float a = hash31(vec3(i, seed));
+    float b = hash31(vec3(j.x, i.y, seed));
+    float c = hash31(vec3(i.x, j.y, seed));
+    float d = hash31(vec3(j, seed));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// Where a point of the world is in the pattern of the clouds, which the wind carries towards (-2, -1). Every noise of the
+// clouds repeats every 16384 m, and the drift every 32768 m (Application::cloudDrift), so it wraps without a jump.
+vec2 cloudWind(vec2 xz) {
+    return xz + vec2(ubo.water.w, 0.5 * ubo.water.w);
+}
+
+// How much of the sky the clouds cover over a point of the pattern: weather that comes and goes over kilometers, and the
+// whole sky in the rain.
+float cloudCover(vec2 q) {
+    return clamp(0.2 + 0.42 * tiledNoise(q / 2048.0, 8.0, 41.0) + 0.6 * ubo.water.z, 0.0, 0.97);
+}
+
+// How far into a cloud a point of the pattern is: below 0 in the clear sky, 0 at a cloud's edge, more inside (where it is
+// thicker).
+float cloudExcess(vec2 q, float cover) {
+    vec2 p = q / 256.0;
+    float n = tiledNoise(p, 64.0, 11.0) * 0.5
+            + tiledNoise(p * 2.0, 128.0, 12.0) * 0.25
+            + tiledNoise(p * 4.0, 256.0, 13.0) * 0.125
+            + tiledNoise(p * 8.0, 512.0, 14.0) * 0.0625;
+    return n / 0.9375 - (1.0 - cover);
+}
+
+// 3D value noise in 0..1 that repeats every period cells across (x and z, a whole number), not up (y): the lumps on the
+// clouds, which drift with them.
+float tiledNoise3(vec3 p, float period, float seed) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    vec2 j = mod(i.xz + 1.0, period);
+    i.xz = mod(i.xz, period);
+    float y0 = i.y + seed;
+    float y1 = y0 + 1.0;
+    float a = mix(hash31(vec3(i.x, y0, i.z)), hash31(vec3(j.x, y0, i.z)), f.x);
+    float b = mix(hash31(vec3(i.x, y0, j.y)), hash31(vec3(j.x, y0, j.y)), f.x);
+    float c = mix(hash31(vec3(i.x, y1, i.z)), hash31(vec3(j.x, y1, i.z)), f.x);
+    float d = mix(hash31(vec3(i.x, y1, j.y)), hash31(vec3(j.x, y1, j.y)), f.x);
+    return mix(mix(a, b, f.z), mix(c, d, f.z), f.y);
+}
+
+// The cloud at a point of the layer: 0 in clear air, up to 1 inside. A cloud swells up and down from the middle of the
+// layer, more up than down, round at its edges (as the square root of how far into it a point is), and never reaches the
+// top or the bottom of the layer, which would cut it flat. Lumps (tiledNoise3, 16 m and 8 m) make its surface uneven.
+// depth: how far under the cloud's top the point is (in heights of the layer).
+float cloudDensity(vec3 p, float cover, out float depth) {
+    float h = (p.y - cloudBase) / (cloudTop - cloudBase);
+    vec2 q = cloudWind(p.xz);
+    float swell = 1.0 - exp(-sqrt(max(cloudExcess(q, cover), 0.0)) * 3.5);
+    float top = 0.4 + 0.55 * swell;
+    float bottom = 0.4 - 0.33 * swell;
+    depth = top - h;
+    float inside = min(top - h, h - bottom);
+    if (swell <= 0.0 || inside < -0.12) {
+        return 0.0;
+    }
+    // Deep inside the lumps don't matter: only near the surface are they worth working out.
+    if (inside < 0.15) {
+        vec3 r = vec3(q.x, p.y, q.y);
+        float lumps = tiledNoise3(r / 16.0, 1024.0, 21.0) * 0.67 + tiledNoise3(r / 8.0, 2048.0, 22.0) * 0.33;
+        inside -= (lumps - 0.45) * 0.2;
+    }
+    return smoothstep(0.0, 0.07, inside);
+}
+
+// The colour of a cloud lit from straight above: white by day, warm at dusk and dawn, dark at night, grey in the rain.
+vec3 cloudLight(float sunHeight) {
+    float day = dayFactor(sunHeight);
+    float low = 1.0 - smoothstep(0.0, 0.45, abs(sunHeight));
+    return rainTint(mix(vec3(0.07, 0.08, 0.13), vec3(1.0), day) * mix(vec3(1.0), vec3(1.0, 0.68, 0.52), low));
+}
+
+// The clouds on a ray from origin along direction (a unit vector), up to maxDistance: their colour, already weighed by how
+// much of them shows (rgb), and how much of what is behind them still shows (a). steps samples through the layer.
+vec4 clouds(vec3 origin, vec3 direction, float maxDistance, int steps) {
+    const vec4 none = vec4(0.0, 0.0, 0.0, 1.0);
+    // (Past this the clouds have faded into the horizon.)
+    const float far = 6000.0;
+    float t0, t1;
+    if (abs(direction.y) < 1e-4) {
+        if (origin.y < cloudBase || origin.y > cloudTop) {
+            return none;
+        }
+        t0 = 0.0;
+        t1 = maxDistance;
+    } else {
+        float a = (cloudBase - origin.y) / direction.y;
+        float b = (cloudTop - origin.y) / direction.y;
+        t0 = max(min(a, b), 0.0);
+        t1 = min(max(a, b), maxDistance);
+    }
+    if (t1 <= t0 || t0 >= far || ubo.sun.w > 0.99) {
+        return none;
+    }
+    // A ray that grazes the layer would cross kilometers of it: only the near part, the rest is haze by then.
+    t1 = min(t1, min(t0 + 900.0, far));
+    vec3 sunDir = normalize(ubo.sun.xyz);
+    vec3 light = cloudLight(sunDir.y);
+    vec3 horizon = horizonColor(sunDir.y);
+    // Light through the thin edge of a cloud towards the sun (a silver lining).
+    float lining = 1.0 + 0.6 * pow(max(dot(direction, sunDir), 0.0), 8.0) * dayFactor(sunDir.y);
+    float cover = cloudCover(cloudWind((origin + direction * t0).xz));
+    float dt = (t1 - t0) / float(steps);
+    // Each pixel starts at its own place in the first step (a fixed pattern), so the steps don't show as bands.
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec3 sum = vec3(0.0);
+    float transmit = 1.0;
+    for (int i = 0; i < steps; i++) {
+        float t = t0 + (float(i) + jitter) * dt;
+        float depth;
+        float density = cloudDensity(origin + direction * t, cover, depth);
+        if (density <= 0.0) {
+            continue;
+        }
+        // Lit from above: bright on top, greyer the deeper under the top (the flat base of a thick cloud is darkest).
+        vec3 color = light * mix(0.52, 1.0, exp(-depth * 3.0)) * lining;
+        // Far off the air between hazes them into the horizon, and they thin out.
+        color = mix(color, horizon, smoothstep(400.0, far, t) * 0.75);
+        float a = 1.0 - exp(-density * (1.0 - smoothstep(1500.0, far, t)) * 0.12 * dt);
+        sum += transmit * a * color;
+        transmit *= 1.0 - a;
+        if (transmit < 0.02) {
+            break;
+        }
+    }
+    // Under a roof (a cave seen out of its mouth) the sky's light is dimmed the same way (see the sky in main).
+    float open = 1.0 - ubo.sun.w;
+    return vec4(sum * open, mix(1.0, transmit, open));
+}
+
+// What is at a point of the world (colour and alpha as it would be drawn) as the camera sees it through the clouds between.
+vec4 seenThroughClouds(vec3 color, float alpha, vec3 world) {
+    vec3 toPoint = world - ubo.camera.xyz;
+    float reach = length(toPoint);
+    if (ubo.water.y > 0.5 || reach < 0.5) {
+        return vec4(color, alpha);
+    }
+    vec4 cloud = clouds(ubo.camera.xyz, toPoint / reach, reach, 12);
+    // Over a see-through surface the clouds in front cover what is behind it as well.
+    float shown = 1.0 - cloud.a * (1.0 - alpha);
+    return vec4((cloud.rgb + cloud.a * alpha * color) / max(shown, 1e-4), shown);
+}
+
+// How much of the sun's (or the moon's) light the clouds let through to a point under them: 1 in the clear.
+float cloudShadow(vec3 world, vec3 lightDirection) {
+    if (world.y > cloudBase || lightDirection.y < 0.05) {
+        return 1.0;
+    }
+    float middle = cloudBase + 0.4 * (cloudTop - cloudBase);
+    vec2 q = cloudWind(world.xz + lightDirection.xz * ((middle - world.y) / lightDirection.y));
+    return 1.0 - 0.6 * smoothstep(0.0, 0.08, cloudExcess(q, cloudCover(q)));
+}
+
+// The whole sky in one direction: the gradient, the glow around the sun, the sun and the moon, the stars (the clouds go
+// over it: clouds()).
+vec3 skyColor(vec3 direction) {
     vec3 sunDir = normalize(ubo.sun.xyz);
     float sunHeight = sunDir.y;
     float day = dayFactor(sunHeight);
     float up = clamp(direction.y, 0.0, 1.0);
     vec3 horizon = horizonColor(sunHeight);
+    // (Below the horizon it stays the horizon colour: the fog's, so the edge of the drawn ground fades into it seen from
+    // high up.)
     vec3 color = mix(horizon, zenithColor(sunHeight), pow(up, 0.55));
-    // Below the horizon: the horizon colour, darkening.
-    color = mix(color, horizon * 0.55, smoothstep(0.0, -0.35, direction.y));
 
     float towardsSun = max(dot(direction, sunDir), 0.0);
     // The sun, the moon and the stars hide behind the rain clouds.
@@ -120,13 +304,9 @@ vec3 skyColor(vec3 direction, vec3 texel) {
     color += vec3(0.55, 0.62, 0.8) * pow(max(towardsMoon, 0.0), 80.0) * night * 0.25 * clear;
     color = mix(color, vec3(0.88, 0.92, 1.0), moonAmount);
 
-    // Clouds: the white patches of textures/sky.png, lit by the sun and dark at night.
-    float whiteness = 1.0 - clamp((texel.b - texel.r) * 3.2, 0.0, 1.0);
-    float cloud = smoothstep(0.55, 0.9, whiteness) * smoothstep(0.04, 0.28, direction.y);
-    // In the rain the whole sky is cloud.
-    cloud = max(cloud, ubo.water.z * 0.95 * smoothstep(-0.1, 0.25, direction.y));
-    vec3 cloudColor = rainTint(mix(vec3(0.07, 0.08, 0.13), vec3(1.0), day) * mix(vec3(1.0), vec3(1.0, 0.68, 0.52), low));
-    color = mix(color, cloudColor, cloud * 0.92);
+    // In the rain the whole sky is overcast, over the clouds of the layer.
+    float overcast = ubo.water.z * 0.95 * smoothstep(-0.1, 0.25, direction.y);
+    color = mix(color, cloudLight(sunHeight) * 0.8, overcast * 0.92);
 
     // Stars: sparse dots on a grid over the sky, fading in with the night and out at the horizon.
     vec3 cell = floor(direction * 130.0);
@@ -221,7 +401,7 @@ void main() {
         float day = dayFactor(sunHeight);
         float bands = 0.82 + 0.18 * sin((fragWorld.y - ubo.water.x * 0.35) * 5.0);
         float alpha = 0.55 * pow(1.0 - up, 0.85) * bands;
-        alpha *= smoothstep(0.4, 2.0, fragDistance) * (1.0 - smoothstep(fogStart, fogEnd, fragDistance));
+        alpha *= smoothstep(0.4, 2.0, fragDistance) * (1.0 - fogAmount(fragWorld));
         alpha *= 1.0 - 0.6 * ubo.water.y;
         if (alpha < 0.01) {
             discard;
@@ -259,7 +439,9 @@ void main() {
     if (fragColor.r > 1.5) {
         // Under a roof the sky seen through the far end of a tunnel (past the distance the world is drawn to) is as
         // dark as the fog there, so the end of a long corridor doesn't glow.
-        outColor = vec4(skyColor(normalize(fragDirection), texture(texSampler, fragTexCoord).rgb) * mix(1.0, 0.004, ubo.sun.w), 1.0);
+        vec3 direction = normalize(fragDirection);
+        vec4 cloud = clouds(ubo.camera.xyz, direction, 1.0e9, 14);
+        outColor = vec4((skyColor(direction) * cloud.a + cloud.rgb) * mix(1.0, 0.004, ubo.sun.w), 1.0);
         return;
     }
     // A drop of rain (vertex colour blue above 2.5, see shader.vert): a thin soft streak, bright at the bottom, that fades
@@ -296,12 +478,13 @@ void main() {
             vec3 body = deep * light * 1.9 * (0.85 + 0.3 * streak);
             body = mix(body, vec3(0.86, 0.91, 0.93) * mix(0.12, 1.0, day), clamp(smoothstep(0.62, 0.9, streak) * 0.45 + foam * 0.7, 0.0, 1.0));
             body += pointLight(fragWorld, n) * 0.5;
-            body = mix(body, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
+            float fog = fogAmount(fragWorld);
+            body = mix(body, horizonColor(sunDirection.y), fog);
             alpha = max(alpha, 0.9 * foam * across);
             if (alpha < 0.03) {
                 discard;
             }
-            outColor = vec4(body, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
+            outColor = seenThroughClouds(body, mix(alpha, 1.0, fog), fragWorld);
             return;
         }
         if (fragColor.b > 0.5 && dot(fragNormal, fragNormal) > 0.0001) {
@@ -309,9 +492,10 @@ void main() {
             vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
             float light = 0.5 + 0.5 * max(dot(n, lightDirection), 0.0);
             vec3 body = deep * light * 1.6;
-            body = mix(body, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
+            float fog = fogAmount(fragWorld);
+            body = mix(body, horizonColor(sunDirection.y), fog);
             float alpha = 0.8;
-            outColor = vec4(body, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
+            outColor = seenThroughClouds(body, mix(alpha, 1.0, fog), fragWorld);
             return;
         }
         vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
@@ -337,7 +521,9 @@ void main() {
         slope += across * (streaks - 0.5) * 0.45 * running;
         vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, toCamera), 0.0), 4.0);
-        vec3 reflected = skyColor(reflect(-toCamera, n), vec3(0.2, 0.4, 0.9));
+        vec3 mirrored = reflect(-toCamera, n);
+        vec4 reflectedClouds = clouds(fragWorld, mirrored, 1.0e9, 4);
+        vec3 reflected = skyColor(mirrored) * reflectedClouds.a + reflectedClouds.rgb;
         vec3 water = mix(deep, reflected, clamp(fresnel * 1.2, 0.0, 1.0));
         // The glint of the sun (or the moon) on the waves.
         vec3 lightDirection = sunDirection.y > -0.03 ? sunDirection : -sunDirection;
@@ -348,7 +534,8 @@ void main() {
         water = mix(water, vec3(0.16, 0.22, 0.22) * mix(0.15, 1.0, day), running * 0.3);
         water = mix(water, vec3(0.86, 0.91, 0.93) * mix(0.12, 1.0, day), foam * 0.75);
         water += pointLight(fragWorld, n);
-        water = mix(water, horizonColor(sunDirection.y), smoothstep(fogStart, fogEnd, fragDistance));
+        float fog = fogAmount(fragWorld);
+        water = mix(water, horizonColor(sunDirection.y), fog);
         float alpha = mix(0.62, 0.96, clamp(fresnel * 1.3, 0.0, 1.0));
         // Shallow water shows the ground through it and has no hard edge: it fades out where it thins to nothing.
         // (Only the last 2.5 cm: a pond a few centimetres deep is still plainly water.)
@@ -357,7 +544,7 @@ void main() {
         if (alpha < 0.01) {
             discard;
         }
-        outColor = vec4(water, mix(alpha, 1.0, smoothstep(fogStart, fogEnd, fragDistance)));
+        outColor = seenThroughClouds(water, mix(alpha, 1.0, fog), fragWorld);
         return;
     }
     vec3 color;
@@ -383,6 +570,10 @@ void main() {
         // resolution), both packed into the otherwise unused end of pointCount (see Renderer::drawFrame).
         if (ubo.pointCount.y > 0.5 && diffuse > 0.0 && fragDistance > 0.5) {
             diffuse *= shadowAmount(fragShadow, 1.0 - roofed, ubo.pointCount.z);
+        }
+        // The shadows of the clouds drift over the ground.
+        if (diffuse > 0.0 && fragOverlay < 0.5) {
+            diffuse *= cloudShadow(fragWorld, lightDirection);
         }
         // Under a roof the sky gives no ambient light either: caves are dark.
         ambient *= mix(1.0, 0.12, roofed) * (1.0 - 0.2 * ubo.water.z);
@@ -412,12 +603,16 @@ void main() {
         }
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
-        color = mix(albedo.rgb * lighting + emission, fogColor, smoothstep(fogStart, fogEnd, fragDistance));
+        color = mix(albedo.rgb * lighting + emission, fogColor, fogAmount(fragWorld));
         // Under water everything is tinted green blue even close by and fades into the murk quickly (in a cave, a dark
         // murk: no daylight comes down to it).
         vec3 murk = underwaterColor(sunHeight) * mix(1.0, 0.15, roofed);
         color *= mix(vec3(1.0), vec3(0.45, 0.8, 0.9), ubo.water.y);
         color = mix(color, murk, ubo.water.y * (0.2 + 0.8 * (1.0 - exp(-fragDistance * 0.22))));
+        if (fragOverlay < 0.5) {
+            outColor = seenThroughClouds(color, albedo.a, fragWorld);
+            return;
+        }
     } else {
         color = albedo.rgb;
     }

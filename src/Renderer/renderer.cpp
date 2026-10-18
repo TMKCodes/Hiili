@@ -390,6 +390,13 @@ namespace Tomulo {
     void Renderer::setWater(float seconds, float underwater, float rain) {
         waterState = glm::vec4(seconds, underwater, rain, 0.0f);
     }
+    void Renderer::setViewRange(float distance, float floor) {
+        viewDistance = distance;
+        viewFloor = floor;
+    }
+    void Renderer::setCloudDrift(float meters) {
+        cloudDrift = meters;
+    }
     void Renderer::setUnderground(float amount) {
         sun.w = std::clamp(amount, 0.0f, 1.0f);
     }
@@ -417,13 +424,15 @@ namespace Tomulo {
         ubo.view = camera.getView();
         ubo.proj = camera.getProjection(extent.width / static_cast<float>(extent.height));
         ubo.sun = sun;
-        ubo.camera = glm::vec4(camera.getPosition(), 0.0f);
-        ubo.water = waterState;
+        ubo.camera = glm::vec4(camera.getPosition(), viewFloor);
+        ubo.water = glm::vec4(glm::vec3(waterState), cloudDrift);
         gatherPointLights(scene, camera.getPosition(), waterState.x, ubo);
         // Spare components of pointCount (shaders/shader.frag reads them the same way): y is whether shadows
         // are on, z the shadow map's texel size (1 / its resolution) for the frag shader's PCF offsets.
         ubo.pointCount.y = shadowsEnabled ? 1.0f : 0.0f;
         ubo.pointCount.z = 1.0f / static_cast<float>(shadows->getSize());
+        // w: where the fog ends, a little past the edge of the drawn terrain.
+        ubo.pointCount.w = viewDistance + 5.0f;
         // The shadow map covers the area around the point 30 m in front of the camera, lit by the sun by day and
         // by the moon (opposite to it) by night.
         glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));

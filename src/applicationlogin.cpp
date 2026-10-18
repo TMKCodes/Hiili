@@ -232,6 +232,8 @@ namespace Tomulo {
             camera->rotate(2.5f * deltaTime, 0.0f);
             terrainView->rebuild(terrain, camera->getPosition(), 40.0);
             terrainView->update(deltaTime);
+            renderer->setCloudDrift(cloudDrift());
+            renderer->setViewRange(terrainView->getViewDistance(), terrainView->getViewFloor());
 
             std::string* texts[3] = {&server, &name, &password};
             // The form: only until the login worked (then the character is made).

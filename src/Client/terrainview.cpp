@@ -683,6 +683,14 @@ namespace Tomulo {
         return viewChunks;
     }
 
+    float TerrainView::getViewDistance() const {
+        return static_cast<float>(viewChunks) * Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
+    }
+
+    float TerrainView::getViewFloor() const {
+        return viewFloor;
+    }
+
     void TerrainView::setViewChunks(int chunks) {
         chunks = std::clamp(chunks, 1, 64);
         if (chunks == viewChunks) {
@@ -909,18 +917,23 @@ namespace Tomulo {
         loaded.erase(it);
     }
 
-    void TerrainView::scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz) {
+    void TerrainView::scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz, int floorCy) {
         using Tomulo::Terrain::ChunksX;
         using Tomulo::Terrain::ChunksY;
         using Tomulo::Terrain::ChunksZ;
         const int radius = viewChunks;
+        // The view is the chunks around the line from the camera's chunk down to floorCy (the ground under a camera high
+        // over it; the camera's own layer otherwise, a sphere): how far a layer is over or under that line.
+        auto offLine = [&](int cy) {
+            return cy < floorCy ? floorCy - cy : cy > centerCy ? cy - centerCy : 0;
+        };
         // Unload what drifted out of view (a little further than what loads, so walking back and
         // forth over the border doesn't rebuild chunks).
         const float keep = static_cast<float>(radius) + 1.5f;
         auto outOfView = [&](int chunk) {
             int cx, cy, cz;
             Tomulo::Terrain::Field::chunkCoords(chunk, cx, cy, cz);
-            float dx = static_cast<float>(cx - centerCx), dy = static_cast<float>(cy - centerCy), dz = static_cast<float>(cz - centerCz);
+            float dx = static_cast<float>(cx - centerCx), dy = static_cast<float>(offLine(cy)), dz = static_cast<float>(cz - centerCz);
             return dx * dx + dy * dy + dz * dz > keep * keep;
         };
         for (auto it = loaded.begin(); it != loaded.end();) {
@@ -955,7 +968,7 @@ namespace Tomulo {
                 while ((reach + 1) * (reach + 1) + across <= radius * radius) {
                     reach++;
                 }
-                const int low = std::max(centerCy - reach, 0);
+                const int low = std::max(floorCy - reach, 0);
                 const int high = std::min(centerCy + reach, ChunksY - 1);
                 bool any = false;
                 for (int cy = low; cy <= high && !any; cy++) {
@@ -969,7 +982,7 @@ namespace Tomulo {
                 for (int cy = low; cy <= high; cy++) {
                     const int chunk = (cy * ChunksZ + cz) * ChunksX + cx;
                     if (has[static_cast<size_t>(cy - low)] && loaded.count(chunk) == 0 && meshing.count(chunk) == 0) {
-                        const int dy = cy - centerCy;
+                        const int dy = offLine(cy);
                         candidates.push_back({chunk, across + dy * dy});
                     }
                 }
@@ -1168,10 +1181,21 @@ namespace Tomulo {
         int cy = std::clamp(static_cast<int>(std::floor((center.y - Tomulo::Terrain::OriginY) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, Tomulo::Terrain::ChunksY - 1);
         int cz = std::clamp(static_cast<int>(std::floor((center.z - Tomulo::Terrain::OriginZ) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, Tomulo::Terrain::ChunksZ - 1);
         int here = (cy * Tomulo::Terrain::ChunksZ + cz) * Tomulo::Terrain::ChunksX + cx;
-        if (rescan || here != centerChunk) {
+        // The ground as generated under the camera (edits do not count: a tower built up from it must not hold the view up).
+        // Under it (a cave, a dungeon) the floor is the camera's own layer.
+        float ground = center.y;
+        int32_t surfaceMm = 0, rockMm = 0;
+        if (field.columnAt(static_cast<int>(std::floor((center.x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize)),
+                           static_cast<int>(std::floor((center.z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize)), surfaceMm, rockMm)) {
+            ground = std::min(ground, static_cast<float>(surfaceMm) * 0.001f);
+        }
+        viewFloor = ground;
+        int floorCy = std::clamp(static_cast<int>(std::floor((ground - Tomulo::Terrain::OriginY) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, cy);
+        if (rescan || here != centerChunk || floorCy != centerFloor) {
             centerChunk = here;
+            centerFloor = floorCy;
             rescan = false;
-            scan(field, cx, cy, cz);
+            scan(field, cx, cy, cz, floorCy);
         }
         // Chunks put on the GPU, and those and tree columns together.
         int built = 0;

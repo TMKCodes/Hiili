@@ -72,6 +72,8 @@ namespace Tomulo {
             // The time of day as a fraction of a day (0 midnight, 0.5 noon). The day is 20 minutes of the wall
             // clock, the same for every player.
             float dayFraction() const;
+            // How far the wind has carried the clouds (meters), from the wall clock: every player sees the same sky.
+            float cloudDrift() const;
             // Smoothed 0..1: how far under a roof the camera is (for the lighting).
             float undergroundAmount = 0.0f;
             // How hard it rains now (eased towards what the server says), and the lake level the sheets were built at.

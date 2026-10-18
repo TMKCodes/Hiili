@@ -84,6 +84,11 @@ namespace Tomulo {
             // Changes the render distance; chunks outside the new radius unload and missing ones inside it
             // load on the next rebuild, same as walking across the old radius's border would.
             void setViewChunks(int chunks);
+            // How far the drawn ground reaches around the camera, meters (the fog ends there: shaders/shader.frag).
+            float getViewDistance() const;
+            // The bottom of the view, meters: high over the ground the view reaches down to it (the chunks around the line from
+            // the camera down to the ground are drawn, not only those in a sphere around the camera), else the camera's height.
+            float getViewFloor() const;
         private:
             struct Loaded {
                 uint32_t objectId = 0;
@@ -149,6 +154,9 @@ namespace Tomulo {
             std::vector<int> waiting;
             int viewChunks = DefaultViewChunks;
             int centerChunk = -1;
+            // The chunk layer of the ground under the camera, and the bottom of the view in meters (getViewFloor).
+            int centerFloor = -1;
+            float viewFloor = 0.0f;
             bool rescan = true;
             std::vector<int> touched;
             std::unique_ptr<Tomulo::TerrainWorkers> workers;
@@ -183,7 +191,7 @@ namespace Tomulo {
             std::vector<uint64_t> finished;
             Stats second;
             Stats total;
-            void scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz);
+            void scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz, int floorCy);
             void submit(const Tomulo::Terrain::Field& field, int chunk, bool urgent);
             void apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, double& uploadMs);
             void applyTrees(int column, Made& made);

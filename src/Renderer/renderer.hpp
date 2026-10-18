@@ -47,6 +47,11 @@ namespace Tomulo {
             void setUnderground(float amount);
             // The clock of the waves, and whether the camera is under water (0 or 1).
             void setWater(float seconds, float underwater, float rain = 0.0f);
+            // How far the terrain is drawn around the camera (meters: the fog ends there) and the bottom of that view (meters,
+            // TerrainView::getViewFloor): the fog fades the ground by its distance from the line between the two.
+            void setViewRange(float distance, float floor);
+            // How far the wind has carried the clouds (meters along it, the same on every client: see Application).
+            void setCloudDrift(float meters);
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();
@@ -125,6 +130,10 @@ namespace Tomulo {
             Tomulo::Shadows* shadows;
             glm::vec4 sun{0.3f, 0.9f, 0.3f, 0.0f};
             glm::vec4 waterState{0.0f};
+            // setViewRange: until set, the old fixed fog and a view around the camera only.
+            float viewDistance = 160.0f;
+            float viewFloor = 1.0e9f;
+            float cloudDrift = 0.0f;
             Tomulo::Assets* assets;
             Tomulo::DescriptorPool* descriptorpool;
             Tomulo::DescriptorSets* descriptorsets;

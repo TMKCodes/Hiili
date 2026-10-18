@@ -23,11 +23,13 @@ namespace Tomulo {
                 glm::vec4 sun;
                 // World space to the clip space of the light (the shadow map).
                 glm::mat4 lightViewProj;
-                // xyz: where the camera is (world space).
+                // xyz: where the camera is (world space). w: the bottom of the view (Renderer::setViewRange).
                 glm::vec4 camera;
-                // x: time in seconds (the waves), y: 1 when the camera is under water, z: how hard it rains (0 to 1).
+                // x: time in seconds (the waves), y: 1 when the camera is under water, z: how hard it rains (0 to 1),
+                // w: how far the wind has carried the clouds (meters).
                 glm::vec4 water;
-                // x: how many point lights (torches) follow. The same block as shaders/shader.frag.
+                // x: how many point lights (torches) follow, y and z the shadow options, w where the fog ends (meters).
+                // The same block as shaders/shader.frag.
                 glm::vec4 pointCount = glm::vec4(0.0f);
                 // xyz: world position, w: radius in meters. pointColor is rgb.
                 static constexpr int MaxPointLights = 16;

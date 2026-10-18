@@ -28,7 +28,7 @@ namespace Tomulo {
             float pitch;
             float fov = 60.0f;
             float nearPlane = 0.05f;
-            float farPlane = 500.0f;
+            float farPlane = 1000.0f;
             static constexpr glm::vec3 worldUp = glm::vec3(0.0f, 1.0f, 0.0f);
     };
 }
