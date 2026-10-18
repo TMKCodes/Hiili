@@ -294,9 +294,10 @@ namespace Tomulo {
                     mountMm = mountMm * (amplitude / HeightScale) / HeightUnit;
                     broad += mountMm;
                 }
-                // A rim of higher ground along the edges of the area.
+                // A rim of higher ground along the edges of the area (the last 592 m).
                 int64_t edge = std::max(std::abs(xMm), std::abs(zMm));
-                int64_t rim = edge > 7600000 ? (edge - 7600000) * (edge - 7600000) / 3500000 : 0;
+                constexpr int64_t RimStartMm = HalfWidthMm - 592000;
+                int64_t rim = edge > RimStartMm ? (edge - RimStartMm) * (edge - RimStartMm) / 3500000 : 0;
                 {
                     const int64_t awayFromSpawn = smoothRamp(radius, 150000, 300000);
                     // Mountain cluster: a massif under the ridges, so the cluster stands up even between them.
@@ -531,8 +532,8 @@ namespace Tomulo {
                     }
             };
 
-            int columnIndex(int x, int z) {
-                return z * SizeX + x;
+            uint32_t columnIndex(int x, int z) {
+                return static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
             }
             int localIndex(int x, int y, int z) {
                 return ((y % ChunkVoxels) * ChunkVoxels + (z % ChunkVoxels)) * ChunkVoxels + (x % ChunkVoxels);
@@ -577,7 +578,7 @@ namespace Tomulo {
                 const int32_t ax = cellX * DungeonCellMm + 40000 + static_cast<int32_t>(rnd(1, 0) % 176) * 1000;
                 const int32_t az = cellZ * DungeonCellMm + 40000 + static_cast<int32_t>(rnd(2, 0) % 176) * 1000;
                 // Not near spawn, and well inside the world.
-                if (static_cast<int64_t>(ax) * ax + static_cast<int64_t>(az) * az < 150000LL * 150000LL || std::abs(ax) > 7800000 || std::abs(az) > 7800000) {
+                if (static_cast<int64_t>(ax) * ax + static_cast<int64_t>(az) * az < 150000LL * 150000LL || std::abs(ax) > HalfWidthMm - 392000 || std::abs(az) > HalfWidthMm - 392000) {
                     return nullptr;
                 }
                 static const int32_t directions[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
@@ -737,7 +738,7 @@ namespace Tomulo {
                 // A dungeon that would reach past the edge of the world (the grid ends there, and its rooms would open
                 // to the outside) is left out.
                 for (const Shape& shape : dungeon->shapes) {
-                    if (shape.x0 < -8100000 || shape.x1 > 8100000 || shape.z0 < -8100000 || shape.z1 > 8100000) {
+                    if (shape.x0 < 92000 - HalfWidthMm || shape.x1 > HalfWidthMm - 92000 || shape.z0 < 92000 - HalfWidthMm || shape.z1 > HalfWidthMm - 92000) {
                         return nullptr;
                     }
                 }
@@ -914,7 +915,7 @@ namespace Tomulo {
                 const int32_t zMm = snap250(cellZ * TownCellMm + margin + static_cast<int32_t>((h >> 10) % static_cast<uint32_t>(span)) * 1000);
                 const int yaw = static_cast<int>((h >> 20) & 3u);
                 const int64_t clear = 280000;
-                if (std::abs(xMm) > 7600000 || std::abs(zMm) > 7600000
+                if (std::abs(xMm) > HalfWidthMm - 592000 || std::abs(zMm) > HalfWidthMm - 592000
                     || static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm < clear * clear) {
                     townCache.emplace(key, pad);
                     return pad;
@@ -2876,7 +2877,16 @@ namespace Tomulo {
             float depthMeters(int units) {
                 return static_cast<float>(units) / FinePerVoxel * VoxelSize;
             }
-            constexpr uint32_t ColumnCount = static_cast<uint32_t>(SizeX) * static_cast<uint32_t>(SizeZ);
+            // (2^32 of them: the count itself needs 64 bits, every index fits in 32.)
+            constexpr uint64_t ColumnCount = static_cast<uint64_t>(SizeX) * static_cast<uint64_t>(SizeZ);
+            // The width of the world up to 0.31 (16 km, voxels), centered on the origin as this one: the files of then
+            // are moved into this grid on loading (Field::load, Field::loadLakes).
+            constexpr uint32_t LegacyWidth = 32768;
+            // A column of a centered grid width voxels across, at its place in this grid.
+            uint32_t widenColumn(uint64_t column, uint32_t width) {
+                const uint32_t shift = (static_cast<uint32_t>(SizeX) - width) / 2;
+                return static_cast<uint32_t>(column / width + shift) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(column % width + shift);
+            }
             uint32_t columnOf(int x, int z) {
                 return static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
             }
@@ -3323,7 +3333,8 @@ namespace Tomulo {
             return static_cast<bool>(out);
         }
         std::string Field::encodeLakes() const {
-            std::string text;
+            // The width of the grid the seeds are columns of (a file without it is from the 16 km world).
+            std::string text = "width " + std::to_string(SizeX) + '\n';
             for (const Lake& lake : lakes) {
                 if (lake.drained > 0 && !lake.tooBig) {
                     text += std::to_string(lake.id) + ' ' + std::to_string(lake.seed) + ' ' + std::to_string(lake.drained) + '\n';
@@ -3335,16 +3346,24 @@ namespace Tomulo {
             lakes.clear();
             std::atomic_store(&regions, std::shared_ptr<const std::vector<LakeRegion>>());
             std::ifstream in(path);
+            uint32_t width = LegacyWidth;
+            if (in.peek() == 'w') {
+                std::string word;
+                in >> word >> width;
+            }
+            if (width != static_cast<uint32_t>(SizeX) && width != LegacyWidth) {
+                return;
+            }
             uint32_t id = 0;
-            uint32_t seed = 0;
+            uint64_t seed = 0;
             uint64_t drained = 0;
             while (in >> id >> seed >> drained) {
-                if (seed >= ColumnCount || drained == 0) {
+                if (seed >= static_cast<uint64_t>(width) * width || drained == 0) {
                     continue;
                 }
                 Lake lake;
                 lake.id = id;
-                lake.seed = seed;
+                lake.seed = widenColumn(seed, width);
                 lake.drained = drained;
                 startFlood(lake);
                 lakes.push_back(std::move(lake));
@@ -4863,9 +4882,9 @@ namespace Tomulo {
             if (x < 0 || z < 0 || x >= SizeX || z >= SizeZ) {
                 return;
             }
-            int c = columnIndex(x, z);
-            if (markedSet.insert(static_cast<uint32_t>(c)).second) {
-                markedColumns.push_back(static_cast<uint32_t>(c));
+            const uint32_t c = columnIndex(x, z);
+            if (markedSet.insert(c).second) {
+                markedColumns.push_back(c);
             }
         }
         void Field::markColumns(const glm::vec3& center, float radius) {
@@ -5641,7 +5660,12 @@ namespace Tomulo {
             }
             const unsigned char* p = reinterpret_cast<const unsigned char*>(data.data()) + sizeof(FileMagic);
             uint32_t fileSeed = get32(p);
-            if (oldFormat || get32(p + 4) != static_cast<uint32_t>(SizeX) || get32(p + 8) != static_cast<uint32_t>(SizeY) || get32(p + 12) != static_cast<uint32_t>(SizeZ)) {
+            // The 16 x 16 km, 512 m tall world of up to 0.31 is centered on the same origin and its ground is generated the
+            // same: its edits are moved to their places in this grid (widen).
+            const uint32_t fileWidth = get32(p + 4);
+            const uint32_t fileHeight = get32(p + 8);
+            const bool sameWidth = fileWidth == static_cast<uint32_t>(SizeX) || fileWidth == LegacyWidth;
+            if (oldFormat || !sameWidth || get32(p + 12) != fileWidth || fileHeight > static_cast<uint32_t>(SizeY)) {
                 // A smaller world from an earlier version: its edits belong to different ground, so
                 // keep the file under another name and start from freshly generated terrain.
                 std::string kept = path + ".old-size";
@@ -5684,6 +5708,11 @@ namespace Tomulo {
                 generate(fileSeed);
             }
             p += 20;
+            const uint64_t fileColumns = static_cast<uint64_t>(fileWidth) * fileWidth;
+            auto widen = [&](VoxelIndex index) {
+                const uint32_t column = widenColumn(index % fileColumns, fileWidth);
+                return static_cast<VoxelIndex>(column) + static_cast<VoxelIndex>(index / fileColumns) * ColumnCount;
+            };
             size_t applied = 0;
             // Water of the older formats (voxels of the material Water): poured onto its column.
             std::map<uint32_t, int> oldWater;
@@ -5691,9 +5720,10 @@ namespace Tomulo {
                 VoxelIndex voxelIndex = get64(p);
                 uint8_t fill = p[8];
                 uint8_t material = p[9];
-                if (voxelIndex >= VoxelCount || material >= MaterialCount || (fill > 0 && material == Air)) {
+                if (voxelIndex >= fileColumns * fileHeight || material >= MaterialCount || (fill > 0 && material == Air)) {
                     continue;
                 }
+                voxelIndex = widen(voxelIndex);
                 if (material == Water) {
                     int x, y, z;
                     coords(voxelIndex, x, y, z);
@@ -5709,9 +5739,10 @@ namespace Tomulo {
             if (fifth && !sixth) {
                 const unsigned char* poured = reinterpret_cast<const unsigned char*>(data.data()) + treesEnd + 4;
                 for (uint32_t n = 0; n < waterCount; n++, poured += shortWater ? 6 : 8) {
-                    const uint32_t column = get32(poured);
+                    const uint64_t fileColumn = get32(poured);
+                    const uint32_t column = widenColumn(fileColumn, fileWidth);
                     const uint32_t value = shortWater ? static_cast<uint32_t>(poured[4] | (poured[5] << 8)) * WaterFine : get32(poured + 4);
-                    if (column < static_cast<uint32_t>(SizeX) * static_cast<uint32_t>(SizeZ)) {
+                    if (fileColumn < fileColumns) {
                         // (The fifth format saved a depth: on the ground of the column, as it lay then.)
                         if (eighth) {
                             setSurface(column, static_cast<int>(std::min<uint32_t>(value, MaxDepth)), nullptr);
@@ -5751,7 +5782,9 @@ namespace Tomulo {
                 lo = chunkCoord * ChunkVoxels;
                 hi = lo + ChunkVoxels;
                 if (vertical) {
-                    if (chunkCoord == chunkCount - 1) hi = size - 1;
+                    // The top layer's cells reach the air over the grid (Field::get), so ground built up to the top
+                    // still has its top face.
+                    if (chunkCoord == chunkCount - 1) hi = size;
                 } else {
                     if (chunkCoord == 0) lo = -1;
                     if (chunkCoord == chunkCount - 1) hi = size;
@@ -5796,7 +5829,7 @@ namespace Tomulo {
             cellRange(cz, ChunksZ, SizeZ, false, lo[2], hi[2]);
             // Global cell limits (a cell spans the voxel centers c..c+1).
             const int cellMin[3] = {-1, 0, -1};
-            const int cellMax[3] = {SizeX - 1, SizeY - 2, SizeZ - 1};
+            const int cellMax[3] = {SizeX - 1, SizeY - 1, SizeZ - 1};
             // Vertices for the owned cells and one more row below on each axis (quads reach there).
             int vlo[3], dims[3], sdims[3];
             for (int a = 0; a < 3; a++) {

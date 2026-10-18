@@ -12,7 +12,7 @@ namespace Tomulo {
                 constexpr int32_t CellMm = 8000;
                 constexpr int32_t OriginXMm = static_cast<int32_t>(OriginX * 1000.0f);
                 constexpr int32_t OriginZMm = static_cast<int32_t>(OriginZ * 1000.0f);
-                constexpr int32_t EdgeMm = 8100000;
+                constexpr int32_t EdgeMm = HalfWidthMm - 92000;
 
                 int32_t floorDiv(int32_t a, int32_t b) {
                     int32_t q = a / b;

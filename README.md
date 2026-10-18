@@ -640,7 +640,7 @@ How it works:
   another placed object's spot, object limit, at most 8 requests at once then 4 per second per
   player), gives the object an id and tells every client; it refuses with a reason otherwise. A
   player who joins later gets all placed objects right after Welcome.
-- Terrain (`src/Terrain`, shared): a grid of 0.5 m voxels, 16 x 16 km and 512 m tall (320 m of it below
+- Terrain (`src/Terrain`, shared): a grid of 0.5 m voxels, 32 x 32 km and 640 m tall (320 m of it below
   the spawn level, rock under the soil, a bedrock floor), each voxel a fill level 0-255 and a
   material. It is generated from a seed with integer-only noise so the server and every client get
   exactly the same ground (a flat 60 m build area around the spawn, then hills, uplands and mountain
