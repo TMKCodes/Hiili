@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "Terrain/terrain.hpp"
 
@@ -64,6 +65,9 @@ namespace Tomulo {
         constexpr size_t SecondCount = 12;
         // "Melee", "Mining", ... ("?" for anything out of range).
         const char* name(Skill skill);
+        // The skill a word names, any case: its name here ("lumbering", "sorcery") or its Old School RuneScape one
+        // ("woodcutting", "magic", "attack"). False for none.
+        bool find(const std::string& word, Skill& skill);
 
         constexpr int MaxLevel = 99;
         // The OSRS cap on any one skill's experience.

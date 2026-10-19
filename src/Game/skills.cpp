@@ -1,7 +1,9 @@
 #include "skills.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <utility>
 
 namespace Tomulo {
     namespace Skills {
@@ -27,6 +29,32 @@ namespace Tomulo {
                 case Hitpoints: return "Hitpoints";
             }
             return "?";
+        }
+
+        bool find(const std::string& word, Skill& skill) {
+            std::string lower = word;
+            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            for (size_t i = 0; i < Count; i++) {
+                std::string own = name(static_cast<Skill>(i));
+                std::transform(own.begin(), own.end(), own.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (lower == own) {
+                    skill = static_cast<Skill>(i);
+                    return true;
+                }
+            }
+            // The Old School RuneScape names (and the code's) of the ones called otherwise here.
+            static const std::pair<const char*, Skill> others[] = {
+                {"attack", Attack},       {"woodcutting", Woodcutting}, {"construction", Construction}, {"sailing", Sailing},
+                {"ranged", Ranged},       {"strength", Strength},       {"defence", Defence},           {"defense", Defence},
+                {"smithing", Smithing},   {"fletching", Fletching},     {"herblore", Herblore},         {"magic", Magic},
+                {"hp", Hitpoints}};
+            for (const auto& other : others) {
+                if (lower == other.first) {
+                    skill = other.second;
+                    return true;
+                }
+            }
+            return false;
         }
 
         namespace {

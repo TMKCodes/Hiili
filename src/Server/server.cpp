@@ -7586,6 +7586,7 @@ namespace {
             tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");
+            tellPlayer(player, "/level <skill or all> <1 to 99> [player] sets a skill's level: /level sorcery 50, /level mining 99 Ann");
             return;
         }
 
@@ -7703,6 +7704,68 @@ namespace {
             sendInventory(player);
             std::cout << "[server] admin " << player.name << " gave themselves " << given << " " << what << std::endl;
             tellPlayer(player, "Gave you " + std::to_string(given) + " " + what + (given < count ? " (the bag is full)" : ""));
+            return;
+        }
+        if (command == "level") {
+            // /level <skill or all> <level> [player]: the skill (every one for "all") set to the start of that level, its xp
+            // Skills::xpForLevel, up or down; for oneself, or for a player who is playing. Hitpoints never below its starting 10.
+            if (args.size() < 2 || args.size() > 3) {
+                tellPlayer(player, "Usage: /level <skill or all> <1 to 99> [player], e.g. /level sorcery 50");
+                return;
+            }
+            char* end = nullptr;
+            const long level = std::strtol(args[1].c_str(), &end, 10);
+            if (args[1].empty() || end != args[1].c_str() + args[1].size() || level < 1 || level > Skills::MaxLevel) {
+                tellPlayer(player, "The level must be 1 to " + std::to_string(Skills::MaxLevel));
+                return;
+            }
+            Player* target = args.size() == 3 ? findOnline(args[2]) : &player;
+            if (target == nullptr) {
+                tellPlayer(player, "No one called " + args[2] + " is playing");
+                return;
+            }
+            std::string which = args[0];
+            std::transform(which.begin(), which.end(), which.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            std::vector<Skills::Skill> chosen;
+            if (which == "all") {
+                for (size_t i = 0; i < Skills::Count; i++) {
+                    chosen.push_back(static_cast<Skills::Skill>(i));
+                }
+            } else if (Skills::Skill skill = Skills::Attack; Skills::find(args[0], skill)) {
+                chosen.push_back(skill);
+            } else {
+                std::string names;
+                for (size_t i = 0; i < Skills::Count; i++) {
+                    names += (i == 0 ? "" : ", ") + std::string(Skills::name(static_cast<Skills::Skill>(i)));
+                }
+                tellPlayer(player, "No skill called " + args[0] + ". The skills: " + names + " (or all)");
+                return;
+            }
+            for (Skills::Skill skill : chosen) {
+                const int set = skill == Skills::Hitpoints ? std::max(static_cast<int>(level), Skills::StartingHitpoints) : static_cast<int>(level);
+                target->experience.xp[static_cast<size_t>(skill)] = Skills::xpForLevel(set);
+                target->xpCarry[static_cast<size_t>(skill)] = 0.0;
+                if (target->peer != nullptr) {
+                    Net::ExperienceMessage message;
+                    message.skill = static_cast<uint8_t>(skill);
+                    message.xp = static_cast<uint32_t>(target->experience.xp[static_cast<size_t>(skill)]);
+                    send(target->peer, Net::encode(message), Net::ReliableChannel, true);
+                }
+                if (skill == Skills::Hitpoints && target->health > 0.0f) {
+                    // The health no more than the new whole (a level down takes off what is over it).
+                    target->health = std::min(target->health, target->maxHealth());
+                    sendVitals(*target, 0);
+                    target->sentHealth = target->healthByte();
+                }
+            }
+            world.setExperience(target->name, target->experience);
+            const std::string what = chosen.size() > 1 ? std::string("every skill") : std::string(Skills::name(chosen[0]));
+            std::cout << "[server] admin " << player.name << " set " << target->name << "'s " << what << " to level " << level << std::endl;
+            tellPlayer(player, (target == &player ? std::string("Your ") : target->name + "'s ") + what + " is level " + std::to_string(level) + " now"
+                                   + (chosen.size() > 1 && level < Skills::StartingHitpoints ? " (Hitpoints " + std::to_string(Skills::StartingHitpoints) + ")" : std::string()));
+            if (target != &player) {
+                tellPlayer(*target, "An admin set your " + what + " to level " + std::to_string(level));
+            }
             return;
         }
         if (command == "regen") {
