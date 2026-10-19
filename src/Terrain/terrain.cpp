@@ -5845,9 +5845,70 @@ namespace Tomulo {
             }
         }
 
+        namespace {
+            // Parallel to the vertices of the last mesh this thread built: which of the outermost rows of cells each is in
+            // (SkirtLowX, SkirtHighX, SkirtLowZ, SkirtHighZ). Its skirts hang from those.
+            thread_local std::vector<uint8_t> meshRims;
+            uint8_t rimOf(int cellX, int cellZ, int lowX, int highX, int lowZ, int highZ) {
+                return static_cast<uint8_t>((cellX == lowX ? SkirtLowX : 0) | (cellX == highX ? SkirtHighX : 0) | (cellZ == lowZ ? SkirtLowZ : 0)
+                                            | (cellZ == highZ ? SkirtHighZ : 0));
+            }
+            // Walls hanging depth meters down from the ground's edge on the sides in skirts: the edges of the mesh (used by one
+            // triangle) between two vertices of that side's outermost row, under upward facing ground only (a cave's roof
+            // there keeps its edge). Drawn from both sides.
+            void addSkirts(std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices, int skirts, float depth) {
+                if (skirts == 0 || indices.empty() || meshRims.size() != vertices.size()) {
+                    return;
+                }
+                struct Use {
+                    int count = 0;
+                    size_t triangle = 0;
+                };
+                std::unordered_map<uint64_t, Use> edges;
+                edges.reserve(indices.size());
+                auto key = [](uint32_t a, uint32_t b) {
+                    return (static_cast<uint64_t>(std::min(a, b)) << 32) | std::max(a, b);
+                };
+                const size_t triangles = indices.size() / 3;
+                for (size_t t = 0; t < triangles; t++) {
+                    for (int e = 0; e < 3; e++) {
+                        Use& use = edges[key(indices[t * 3 + e], indices[t * 3 + (e + 1) % 3])];
+                        use.count++;
+                        use.triangle = t;
+                    }
+                }
+                for (const auto& entry : edges) {
+                    if (entry.second.count != 1) {
+                        continue;
+                    }
+                    const uint32_t a = static_cast<uint32_t>(entry.first >> 32);
+                    const uint32_t b = static_cast<uint32_t>(entry.first & 0xFFFFFFFFu);
+                    if ((meshRims[a] & meshRims[b] & skirts) == 0) {
+                        continue;
+                    }
+                    const size_t t = entry.second.triangle;
+                    const glm::vec3 face = glm::cross(vertices[indices[t * 3 + 1]].position - vertices[indices[t * 3]].position,
+                                                      vertices[indices[t * 3 + 2]].position - vertices[indices[t * 3]].position);
+                    if (face.y <= 0.0f) {
+                        continue;
+                    }
+                    const uint32_t lowA = static_cast<uint32_t>(vertices.size());
+                    MeshVertex below = vertices[a];
+                    below.position.y -= depth;
+                    vertices.push_back(below);
+                    below = vertices[b];
+                    below.position.y -= depth;
+                    vertices.push_back(below);
+                    const uint32_t lowB = lowA + 1;
+                    indices.insert(indices.end(), {a, b, lowB, a, lowB, lowA, a, lowB, b, a, lowA, lowB});
+                }
+            }
+        }
+
         void buildChunkMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
             vertices.clear();
             indices.clear();
+            meshRims.clear();
             // Parallel to vertices: untouched soil, which becomes grass once the face normal points up.
             std::vector<uint8_t> grassy;
             int cx = chunk % ChunksX;
@@ -6054,6 +6115,7 @@ namespace Tomulo {
                         glm::vec2 uv(material == Lava ? -1.0f : 0.0f, 4096.0f);
                         cellVertex[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x] = static_cast<int32_t>(vertices.size());
                         grassy.push_back(static_cast<uint8_t>(canGrass ? 1 : 0));
+                        meshRims.push_back(rimOf(x, z, 0, dims[0] - 1, 0, dims[2] - 1));
                         vertices.push_back({position, color, uv, glm::vec3(0.0f, 1.0f, 0.0f)});
                     }
                 }
@@ -6135,15 +6197,21 @@ namespace Tomulo {
             }
         }
 
-        void buildCoarseChunkMesh(const Field& field, int chunk, int step, bool extendX, bool extendZ, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+        void buildCoarseChunkMesh(const Field& field, int chunk, int step, bool extendX, bool extendZ, int skirts, std::vector<MeshVertex>& vertices,
+                                  std::vector<uint32_t>& indices) {
             int cx, cy, cz;
             Field::chunkCoords(chunk, cx, cy, cz);
+            // Deep enough to reach under the other level's ground: they differ by up to a few tens of centimeters on a
+            // slope, more the coarser.
+            const float skirtDepth = step >= 4 ? 4.0f : 2.0f;
             // The chunks at the edges keep their walls (and the samples there would reach out of the grid).
             if (step <= 1 || cx == 0 || cz == 0 || cy == 0 || cx == ChunksX - 1 || cz == ChunksZ - 1 || cy == ChunksY - 1) {
                 buildChunkMesh(field, chunk, vertices, indices);
+                addSkirts(vertices, indices, skirts, skirtDepth);
                 return;
             }
             vertices.clear();
+            meshRims.clear();
             indices.clear();
             const int s = step;
             const int half = s / 2;
@@ -6321,6 +6389,7 @@ namespace Tomulo {
                         const glm::vec2 uv(material == Lava ? -1.0f : 0.0f, 4096.0f);
                         cellVertex[(static_cast<size_t>(k) * cells[1] + j) * cells[0] + i] = static_cast<int32_t>(vertices.size());
                         grassy.push_back(static_cast<uint8_t>(canGrass ? 1 : 0));
+                        meshRims.push_back(rimOf(i, k, 0, (ownHi[0] - base[0]) / s, 0, (ownHi[2] - base[2]) / s));
                         // (The normal is the sum of the faces around it, below.)
                         vertices.push_back({position, color, uv, glm::vec3(0.0f)});
                     }
@@ -6398,6 +6467,7 @@ namespace Tomulo {
                     vertices[i].color *= toGrass;
                 }
             }
+            addSkirts(vertices, indices, skirts, skirtDepth);
         }
 
         void buildWaterMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {

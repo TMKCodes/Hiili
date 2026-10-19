@@ -1390,8 +1390,15 @@ namespace Tomulo {
         // on a side (2 or 4: 1 or 2 m), the density averaged up and down over it, so a hill keeps its height and only small things (a
         // dug hole, a thin wall) go. A chunk's surface stops half a cell short of its high sides, a coarse one further than a
         // fine one: extendX and extendZ have it reach a cell on under the finer neighbour there, so no gap opens between
-        // them. Step 1, and the chunks at the edges of the world, are buildChunkMesh.
-        void buildCoarseChunkMesh(const Field& field, int chunk, int step, bool extendX, bool extendZ, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
+        // them. Step 1, and the chunks at the edges of the world, are buildChunkMesh. Two levels still do not meet exactly, and
+        // through the seam the ground beyond is seen from under (not drawn: the sky shows, thin lines on a far hill): skirts
+        // (SkirtLowX...) hang a wall from the edge of the ground on those sides, under the other level's ground.
+        constexpr int SkirtLowX = 1;
+        constexpr int SkirtHighX = 2;
+        constexpr int SkirtLowZ = 4;
+        constexpr int SkirtHighZ = 8;
+        void buildCoarseChunkMesh(const Field& field, int chunk, int step, bool extendX, bool extendZ, int skirts, std::vector<MeshVertex>& vertices,
+                                  std::vector<uint32_t>& indices);
         // The poured water of the columns whose ground is in a chunk: a quad over each wet column, each corner at the water
         // of the columns around it (so a pool is one sheet and a stream one sloping sheet), and a slab of falling water
         // (FallThick) wherever the water pours over an edge more than FallDrop. Their vertex colour marks them as water for

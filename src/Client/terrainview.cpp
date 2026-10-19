@@ -797,7 +797,13 @@ namespace Tomulo {
         if (step > 1 && stepOf(cx, cz + 1) < step) {
             detail |= 32;
         }
-        return detail;
+        // Skirts (Terrain::SkirtLowX...) on every side where the neighbour is meshed at another level, finer or coarser.
+        int skirts = 0;
+        if (stepOf(cx - 1, cz) != step) skirts |= Tomulo::Terrain::SkirtLowX;
+        if (stepOf(cx + 1, cz) != step) skirts |= Tomulo::Terrain::SkirtHighX;
+        if (stepOf(cx, cz - 1) != step) skirts |= Tomulo::Terrain::SkirtLowZ;
+        if (stepOf(cx, cz + 1) != step) skirts |= Tomulo::Terrain::SkirtHighZ;
+        return detail | skirts << 6;
     }
 
     void TerrainView::queueRedetail() {
@@ -1196,7 +1202,7 @@ namespace Tomulo {
             const auto start = std::chrono::steady_clock::now();
             std::vector<Tomulo::Terrain::MeshVertex> mesh;
             std::vector<uint32_t> indices;
-            Tomulo::Terrain::buildCoarseChunkMesh(own, chunk, detail & 15, (detail & 16) != 0, (detail & 32) != 0, mesh, indices);
+            Tomulo::Terrain::buildCoarseChunkMesh(own, chunk, detail & 15, (detail & 16) != 0, (detail & 32) != 0, (detail >> 6) & 15, mesh, indices);
             if (!indices.empty()) {
                 std::vector<Tomulo::Vertex> vertices(mesh.size());
                 for (size_t i = 0; i < mesh.size(); i++) {

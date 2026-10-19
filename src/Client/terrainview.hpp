@@ -135,7 +135,8 @@ namespace Tomulo {
             int lodHalf = LodHalfChunks;
             // The cell size, in voxels, of the ring a column is in: 1, 2 or 4.
             int stepOf(int cx, int cz) const;
-            // A chunk's step, and whether its mesh reaches on under a finer neighbour on its +x side (16) and its +z side (32).
+            // A chunk's step, whether its mesh reaches on under a finer neighbour on its +x side (16) and its +z side (32), and
+            // its skirts (Terrain::SkirtLowX..., shifted up by 6): the sides where the neighbour is at another step.
             int detailOf(int chunk) const;
             // Chunks and tree columns to build again at a new detail (the centre moved), farthest first: the old mesh stays
             // until then.
