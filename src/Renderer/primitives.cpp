@@ -1124,6 +1124,71 @@ namespace Tomulo {
                 break;
         }
     }
+    void Primitives::jewellery(int metal, int type, int gem, bool worn, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.05f;
+        // Silver or gold (Primitives::weapon's tints), and the stone a little brighter than the loose gem.
+        const glm::vec3 tint = metalTint(metal == 1 ? 2 : 5);
+        const glm::vec3 dark = tint * 0.8f;
+        const glm::vec3 stone = glm::min(gemTint(gem) * 1.15f, glm::vec3(1.0f));
+        auto box = [&](glm::vec3 center, glm::vec3 size, const glm::vec3& colour) { addBox(vertices, indices, center, size, white, nullptr, spread, colour); };
+        auto rod = [&](glm::vec3 a, glm::vec3 b, float thick, const glm::vec3& colour) { addRod(vertices, indices, a, b, glm::vec2(thick, thick), white, colour); };
+        if (worn && type == 0) {
+            // A band round the hand (an arm's skin box, 0.12 across, its end 0.64 below the shoulder), the stone on its back.
+            box({0.0f, -0.6f, 0.0f}, {0.135f, 0.026f, 0.135f}, tint);
+            if (gem >= 0) {
+                box({0.072f, -0.6f, 0.0f}, {0.02f, 0.04f, 0.04f}, stone);
+                box({0.082f, -0.59f, 0.008f}, {0.006f, 0.012f, 0.012f}, glm::vec3(1.0f));
+            }
+        } else if (worn) {
+            // A chain round the back of the neck (the torso's skin box at 0.63), down over the chest to a pendant in front of
+            // the shirt and a chestplate (its front 0.15 from the middle).
+            const float y = 0.64f;
+            const glm::vec3 pendant(0.17f, 0.47f, 0.0f);
+            for (int side = -1; side <= 1; side += 2) {
+                const float z = static_cast<float>(side);
+                rod({0.035f, y, 0.075f * z}, {-0.07f, y, 0.05f * z}, 0.016f, tint);
+                rod({0.035f, y, 0.075f * z}, {0.165f, 0.55f, 0.06f * z}, 0.016f, tint);
+                rod({0.165f, 0.55f, 0.06f * z}, pendant + glm::vec3(0.0f, 0.02f, 0.0f), 0.016f, tint);
+            }
+            rod({-0.07f, y, 0.05f}, {-0.07f, y, -0.05f}, 0.016f, tint);
+            if (gem >= 0) {
+                box(pendant, {0.03f, 0.05f, 0.05f}, stone);
+                box(pendant + glm::vec3(0.0f, 0.03f, 0.0f), {0.032f, 0.015f, 0.03f}, dark);
+                box(pendant + glm::vec3(0.016f, 0.012f, 0.012f), {0.006f, 0.014f, 0.014f}, glm::vec3(1.0f));
+            } else {
+                box(pendant, {0.02f, 0.035f, 0.035f}, dark);
+            }
+        } else if (type == 0) {
+            // The picture of a ring: a band seen face on (in the XY plane), the stone on top of it.
+            const float half = 0.11f, thick = 0.045f;
+            box({0.0f, -half, 0.0f}, {2.0f * half + thick, thick, 0.06f}, tint);
+            box({0.0f, half, 0.0f}, {2.0f * half + thick, thick, 0.06f}, tint);
+            box({-half, 0.0f, 0.0f}, {thick, 2.0f * half, 0.06f}, dark);
+            box({half, 0.0f, 0.0f}, {thick, 2.0f * half, 0.06f}, dark);
+            if (gem >= 0) {
+                box({0.0f, half + 0.05f, 0.0f}, {0.1f, 0.07f, 0.08f}, stone);
+                box({0.0f, half + 0.095f, 0.0f}, {0.07f, 0.03f, 0.06f}, stone * 1.15f);
+                box({-0.025f, half + 0.07f, 0.045f}, {0.02f, 0.03f, 0.01f}, glm::vec3(1.0f));
+            }
+        } else {
+            // The picture of a necklace: a chain hanging in a loop from two points, the pendant at its bottom.
+            const glm::vec3 points[] = {{-0.13f, 0.17f, 0.0f}, {-0.17f, 0.05f, 0.0f}, {-0.12f, -0.06f, 0.0f}, {-0.04f, -0.12f, 0.0f},
+                                        {0.04f, -0.12f, 0.0f},  {0.12f, -0.06f, 0.0f}, {0.17f, 0.05f, 0.0f},  {0.13f, 0.17f, 0.0f}};
+            for (size_t i = 0; i + 1 < std::size(points); i++) {
+                rod(points[i], points[i + 1], 0.03f, i % 2 == 0 ? tint : dark);
+            }
+            rod(points[0], points[std::size(points) - 1], 0.03f, dark);
+            if (gem >= 0) {
+                box({0.0f, -0.17f, 0.0f}, {0.1f, 0.1f, 0.06f}, stone);
+                box({-0.025f, -0.15f, 0.035f}, {0.02f, 0.03f, 0.01f}, glm::vec3(1.0f));
+            } else {
+                box({0.0f, -0.15f, 0.0f}, {0.05f, 0.06f, 0.04f}, dark);
+            }
+        }
+    }
     void Primitives::bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

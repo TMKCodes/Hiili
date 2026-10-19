@@ -52,6 +52,8 @@ namespace Tomulo {
                 uint16_t armour = 0;
                 // The shield it wears and whether it is up (Combat::packShield).
                 uint8_t shield = 0;
+                // The ring and the necklace it wears (Jewellery::pack).
+                uint16_t jewellery = 0;
                 // What its hand shows (Net::HeldMessage's kind); a change comes as a Held event too.
                 uint16_t held = 0;
             };

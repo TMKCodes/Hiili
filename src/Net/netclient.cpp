@@ -290,6 +290,7 @@ namespace Tomulo {
                     it->second.mount = state.mount;
                     it->second.armour = state.armour;
                     it->second.shield = state.shield;
+                    it->second.jewellery = state.jewellery;
                     auto& history = it->second.history;
                     history.emplace_back(time, state.transform);
                     // Keep about a second, which is plenty for the interpolation delay.

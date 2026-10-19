@@ -383,13 +383,15 @@ namespace Tomulo {
             const bool scaled = state.transform.scale != glm::vec3(1.0f);
             const uint8_t extras = (state.armour != 0 ? EntityState::HasArmour : 0) | (state.shield != 0 ? EntityState::HasShield : 0)
                                    | (state.mount != 0 ? EntityState::HasMount : 0) | (state.held != 0 ? EntityState::HasHeld : 0)
-                                   | (tilted ? EntityState::HasTilt : 0) | (scaled ? EntityState::HasScale : 0);
+                                   | (tilted ? EntityState::HasTilt : 0) | (scaled ? EntityState::HasScale : 0)
+                                   | (state.jewellery != 0 ? EntityState::HasJewellery : 0);
             w.u8(state.flags);
             w.u8(extras);
             if ((extras & EntityState::HasArmour) != 0) w.u16(state.armour);
             if ((extras & EntityState::HasShield) != 0) w.u8(state.shield);
             if ((extras & EntityState::HasMount) != 0) w.u8(state.mount);
             if ((extras & EntityState::HasHeld) != 0) w.var(state.held);
+            if ((extras & EntityState::HasJewellery) != 0) w.u16(state.jewellery);
             if ((state.flags & EntityState::Boat) != 0) w.u8(state.boatWood);
             auto angle = [&](float degrees) {
                 if (exact) {
@@ -414,6 +416,7 @@ namespace Tomulo {
             state.shield = (extras & EntityState::HasShield) != 0 ? r.u8() : 0;
             state.mount = (extras & EntityState::HasMount) != 0 ? r.u8() : 0;
             state.held = (extras & EntityState::HasHeld) != 0 ? static_cast<uint16_t>(r.var()) : 0;
+            state.jewellery = (extras & EntityState::HasJewellery) != 0 ? r.u16() : 0;
             state.boatWood = (state.flags & EntityState::Boat) != 0 ? r.u8() : 0;
             auto angle = [&]() {
                 return exact ? r.f32() : unpackAngle(r.u16());
@@ -954,6 +957,10 @@ namespace Tomulo {
             }
             w.u16(inventory.shield);
             w.u16(inventory.shieldLeft);
+            // The jewellery worn: the ring's kind and the necklace's.
+            for (Tomulo::Terrain::ItemKind kind : inventory.jewellery) {
+                w.u16(kind);
+            }
         }
         static bool readInventory(Reader& r, Tomulo::Terrain::Inventory& inventory) {
             inventory = Tomulo::Terrain::Inventory();
@@ -1000,6 +1007,9 @@ namespace Tomulo {
             }
             inventory.shield = r.u16();
             inventory.shieldLeft = r.u16();
+            for (Tomulo::Terrain::ItemKind& kind : inventory.jewellery) {
+                kind = r.u16();
+            }
             return true;
         }
         std::vector<uint8_t> encode(const InventoryMessage& message) {

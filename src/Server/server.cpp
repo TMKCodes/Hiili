@@ -19,6 +19,7 @@
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
 #include "Game/gems.hpp"
+#include "Game/jewellery.hpp"
 #include "Game/sorcery.hpp"
 #include "Game/farming.hpp"
 #include "Game/herbplants.hpp"
@@ -2424,7 +2425,8 @@ namespace {
             player.breath = std::min(1.0f, player.breath + deltaTime * 0.5f);
         }
         // Mana comes back on its own, faster with Sorcery (Game/sorcery.hpp).
-        player.mana = std::min(1.0f, player.mana + deltaTime * Sorcery::manaPerSecond(player.experience.level(Skills::Magic)));
+        // (A gem's ring worn brings it back faster: Jewellery::manaBonus.)
+        player.mana = std::min(1.0f, player.mana + deltaTime * Sorcery::manaPerSecond(player.experience.level(Skills::Magic)) * (1.0f + Jewellery::manaBonus(player.inventory)));
         // Fall damage: the speed of the fall when the feet land (water on the way down catches the player).
         bool fell = false;
         bool hurt = false;
@@ -2814,6 +2816,30 @@ namespace {
     }
 
     void Server::handleEquip(Player& player, const Net::EquipMessage& request) {
+        // Jewellery (Game/jewellery.hpp): its own two slots after the shield's; a gem's piece takes its spell's Sorcery level.
+        int jewelMetal = 0, jewelType = 0, jewelGem = -1;
+        const bool jewel = request.kind != 0 && Jewellery::of(request.kind, jewelMetal, jewelType, jewelGem);
+        if (jewel || (request.kind == 0 && (request.piece == Jewellery::RingSlot || request.piece == Jewellery::NecklaceSlot))) {
+            if (jewel && player.experience.level(Skills::Magic) < Jewellery::wearLevel(jewelGem)) {
+                if (player.peer != nullptr) {
+                    Net::ChatMessage chat;
+                    chat.name = "Sorcery";
+                    chat.text = "You need Sorcery level " + std::to_string(Jewellery::wearLevel(jewelGem)) + " to wear " + Crafting::kindName(request.kind);
+                    send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+                }
+                reject(player, 0, Building::Result::NeedIngredients);
+                sendInventory(player);
+                return;
+            }
+            const bool done = jewel ? Jewellery::putOn(player.inventory, request.kind) : Jewellery::takeOff(player.inventory, request.piece - Jewellery::RingSlot);
+            if (!done) {
+                reject(player, 0, jewel ? Building::Result::NeedIngredients : Building::Result::NoRoom);
+            } else {
+                world.setInventory(player.name, player.inventory);
+            }
+            sendInventory(player);
+            return;
+        }
         // Armour takes Defence to wear.
         int metal = -1, piece = -1;
         if (request.kind != 0 && Combat::armourOf(request.kind, metal, piece) && player.experience.level(Skills::Defence) < Combat::armourLevel(metal)) {
@@ -2946,7 +2972,8 @@ namespace {
         bolt.spell = static_cast<uint8_t>(gem + 1);
         bolt.position = eye + direction * 0.6f;
         bolt.velocity = direction * Sorcery::BoltSpeed;
-        bolt.damage = Sorcery::damage(gem) * Skills::damageFactor(player.effectiveLevel(Skills::Magic));
+        // (A gem's necklace worn makes it strike harder: Jewellery::spellBonus.)
+        bolt.damage = Sorcery::damage(gem) * Skills::damageFactor(player.effectiveLevel(Skills::Magic)) * (1.0f + Jewellery::spellBonus(player.inventory));
         bolt.throwSpeed = Sorcery::throwSpeed(gem);
         bolt.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
         arrows.push_back(bolt);
@@ -7253,6 +7280,7 @@ namespace {
         }
         state.armour = Combat::packWorn(Combat::wornArmour(player.inventory));
         state.shield = Combat::packShield(player.inventory.shield, player.blocking);
+        state.jewellery = Jewellery::pack(player.inventory);
         if (player.riding) {
             state.mount = Tomulo::World::packMount(mountKind(player), Tomulo::Chickens::coatOf(player.mount.id));
         }

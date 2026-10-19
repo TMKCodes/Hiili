@@ -1198,7 +1198,12 @@ namespace Tomulo {
                                                     "copper dagger", "iron dagger", "gold dagger", "bronze dagger", "steel dagger", "silver dagger", "mithril dagger", "adamant dagger", "rune dagger", "stone dagger",
                                                     "copper spear", "iron spear", "gold spear", "bronze spear", "steel spear", "silver spear", "mithril spear", "adamant spear", "rune spear", "stone spear",
                                                     "copper warhammer", "iron warhammer", "gold warhammer", "bronze warhammer", "steel warhammer", "silver warhammer", "mithril warhammer", "adamant warhammer", "rune warhammer", "stone warhammer",
-                                                    "opal staff", "jade staff", "red topaz staff", "sapphire staff", "emerald staff", "ruby staff", "diamond staff", "dragonstone staff", "onyx staff", "zenyte staff"};
+                                                    "opal staff", "jade staff", "red topaz staff", "sapphire staff", "emerald staff", "ruby staff", "diamond staff", "dragonstone staff", "onyx staff", "zenyte staff",
+                                                    "silver ring", "silver necklace", "gold ring", "gold necklace",
+                                                    "opal silver ring", "jade silver ring", "red topaz silver ring", "sapphire silver ring", "emerald silver ring", "ruby silver ring", "diamond silver ring", "dragonstone silver ring", "onyx silver ring", "zenyte silver ring",
+                                                    "opal silver necklace", "jade silver necklace", "red topaz silver necklace", "sapphire silver necklace", "emerald silver necklace", "ruby silver necklace", "diamond silver necklace", "dragonstone silver necklace", "onyx silver necklace", "zenyte silver necklace",
+                                                    "opal gold ring", "jade gold ring", "red topaz gold ring", "sapphire gold ring", "emerald gold ring", "ruby gold ring", "diamond gold ring", "dragonstone gold ring", "onyx gold ring", "zenyte gold ring",
+                                                    "opal gold necklace", "jade gold necklace", "red topaz gold necklace", "sapphire gold necklace", "emerald gold necklace", "ruby gold necklace", "diamond gold necklace", "dragonstone gold necklace", "onyx gold necklace", "zenyte gold necklace"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

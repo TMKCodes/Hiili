@@ -2,6 +2,7 @@
 #include "Game/storage.hpp"
 #include "Game/sculpt.hpp"
 #include "Game/combat.hpp"
+#include "Game/jewellery.hpp"
 #include "Game/sorcery.hpp"
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
@@ -113,6 +114,12 @@ namespace Tomulo {
     // "primitive:staff_0" to 9: a staff with that gem at its head (Game/sorcery.hpp).
     static const std::string StaffModelPrefix = "primitive:staff_";
     static std::string staffModel(int gem) { return StaffModelPrefix + std::to_string(std::clamp(gem, 0, Tomulo::Sorcery::SpellCount - 1)); }
+    // "primitive:jewellery_<worn>_<metal>_<type>_<gem + 1>": a ring or a necklace (Game/jewellery.hpp), its picture (worn 0)
+    // or as worn on the body (1), on the player texture.
+    static const std::string JewelleryModelPrefix = "primitive:jewellery_";
+    static std::string jewelleryModel(bool worn, int metal, int type, int gem) {
+        return JewelleryModelPrefix + (worn ? "1_" : "0_") + std::to_string(metal) + "_" + std::to_string(type) + "_" + std::to_string(gem + 1);
+    }
     // Herblore (Game/herblore.hpp): "primitive:herb_0" to 4 the herbs and 5 the poultice, "primitive:vial_0" the empty vial
     // and 1 to 5 the potions.
     static const char* HerbModelPrefix = "primitive:herb_";
@@ -329,6 +336,11 @@ namespace Tomulo {
         if (const int gem = Tomulo::Sorcery::staffGemOf(kind); gem >= 0) {
             model = staffModel(gem);
             material = ItemsMaterial;
+            return;
+        }
+        if (int metal = 0, type = 0, gem = 0; Tomulo::Jewellery::of(kind, metal, type, gem)) {
+            model = jewelleryModel(false, metal, type, gem);
+            material = PlayerMaterial;
             return;
         }
         // Only the armour's own loot kinds: what came after it (the campfire, cooked food) has its own picture.
@@ -832,6 +844,12 @@ namespace Tomulo {
         }
         if (name == ArrowModel || name == ArrowIconModel) {
             Tomulo::Primitives::arrow(name == ArrowIconModel, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(JewelleryModelPrefix, 0) == 0) {
+            int worn = 0, metal = 0, type = 0, gem = 0;
+            std::sscanf(name.c_str() + JewelleryModelPrefix.size(), "%d_%d_%d_%d", &worn, &metal, &type, &gem);
+            Tomulo::Primitives::jewellery(metal, type, gem - 1, worn != 0, vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
         if (name.rfind(StaffModelPrefix, 0) == 0) {
@@ -1990,6 +2008,11 @@ namespace Tomulo {
                         scene->removeObject(plates->id);
                     }
                 }
+                for (Tomulo::GameObject* jewel : it->second.jewellery) {
+                    if (jewel != nullptr) {
+                        scene->removeObject(jewel->id);
+                    }
+                }
                 if (it->second.heldToolId != 0) {
                     scene->removeObject(it->second.heldToolId);
                 }
@@ -2062,6 +2085,33 @@ namespace Tomulo {
                         rig.armour[i]->modelName = model;
                         rig.armour[i]->model = resolveModel(model);
                         rig.armour[i]->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+                    }
+                }
+            }
+            // The jewellery worn (from the snapshots): the ring and the necklace, each an object moving with its part.
+            {
+                auto worn = net->getEntities().find(entry.first);
+                const int packed = worn != net->getEntities().end() ? worn->second.jewellery : 0;
+                if (packed != rig.jewelleryWorn) {
+                    rig.jewelleryWorn = packed;
+                    for (int type = 0; type < Tomulo::Jewellery::Types; type++) {
+                        Tomulo::GameObject*& jewel = rig.jewellery[type];
+                        int metal = 0, gem = -1;
+                        if (!Tomulo::Jewellery::unpack(static_cast<uint16_t>(packed), type, metal, gem)) {
+                            if (jewel != nullptr) {
+                                scene->removeObject(jewel->id);
+                                jewel = nullptr;
+                            }
+                            continue;
+                        }
+                        if (jewel == nullptr) {
+                            jewel = &scene->addObject("rig jewellery", nullptr, renderer->getAssets()->loadMaterial(PlayerMaterial));
+                            jewel->materialName = PlayerMaterial;
+                            jewel->solid = false;
+                            jewel->visible = false;
+                        }
+                        jewel->modelName = jewelleryModel(true, metal, type, gem);
+                        jewel->model = resolveModel(jewel->modelName);
                     }
                 }
             }
@@ -2467,11 +2517,18 @@ namespace Tomulo {
                 part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), scale);
                 part->visible = visible;
                 part->snap();
-                // The armour worn over this part moves with it.
+                // The armour worn over this part moves with it, and the necklace (on the torso) and the ring (on the left arm).
                 if (Tomulo::GameObject* plates = rig.armour[index]) {
                     plates->transform = part->transform;
                     plates->visible = visible && rig.armourShown[index];
                     plates->snap();
+                }
+                if (index == 1 || index == 2) {
+                    if (Tomulo::GameObject* jewel = rig.jewellery[index == 1 ? Tomulo::Jewellery::Necklace : Tomulo::Jewellery::Ring]) {
+                        jewel->transform = part->transform;
+                        jewel->visible = visible;
+                        jewel->snap();
+                    }
                 }
             };
             const glm::vec3 one(1.0f);
@@ -3953,9 +4010,16 @@ namespace Tomulo {
             armourPanel.visible = false;
             bindRenderResources(armourPanel);
             armourPanelId = armourPanel.id;
+            Tomulo::GameObject& jewelleryPanel = scene->addObject("inventory:jewellery_panel", nullptr, nullptr);
+            jewelleryPanel.modelName = HudQuadModel;
+            jewelleryPanel.materialName = "textures/ui_panel.png";
+            jewelleryPanel.solid = false;
+            jewelleryPanel.visible = false;
+            bindRenderResources(jewelleryPanel);
+            jewelleryPanelId = jewelleryPanel.id;
         }
-        // (And under them the shield's: Combat::ShieldSlot.)
-        for (int i = 0; i <= Tomulo::Combat::ShieldSlot; i++) {
+        // (And under them the shield's, Combat::ShieldSlot, then the ring's and the necklace's: Jewellery::RingSlot, NecklaceSlot.)
+        for (int i = 0; i <= Tomulo::Jewellery::NecklaceSlot; i++) {
             InventorySlotObjects slot;
             Tomulo::GameObject& frame = scene->addObject("inventory:armour_slot", nullptr, nullptr);
             frame.modelName = HudQuadModel;
@@ -6050,6 +6114,7 @@ namespace Tomulo {
             }
             for (uint32_t id : inventoryGlyphIds) show(id, false);
             show(armourPanelId, false);
+            show(jewelleryPanelId, false);
             for (const InventorySlotObjects& slot : armourSlots) {
                 show(slot.frameId, false);
                 show(slot.iconId, false);
@@ -6125,12 +6190,14 @@ namespace Tomulo {
                 hoverBag = static_cast<int>(i);
             }
         }
-        // The armour slots: a column left of the bag.
+        // The armour slots: a column left of the bag; the jewellery's a short column left of that, the necklace at the top.
         const glm::vec3 armourTop = center - right * (panelWidth * 0.5f + slotSize * 0.9f) + up * (slotSize * 1.5f + gap * 1.5f);
-        std::array<glm::vec3, Tomulo::Combat::ShieldSlot + 1> armourSpots;
+        const glm::vec3 jewelleryTop = armourTop - right * (slotSize * 1.4f + gap);
+        std::array<glm::vec3, Tomulo::Jewellery::NecklaceSlot + 1> armourSpots;
         int hoverArmour = -1;
-        for (int i = 0; i <= Tomulo::Combat::ShieldSlot; i++) {
-            armourSpots[static_cast<size_t>(i)] = armourTop - up * (static_cast<float>(i) * (slotSize + gap));
+        for (int i = 0; i <= Tomulo::Jewellery::NecklaceSlot; i++) {
+            armourSpots[static_cast<size_t>(i)] = i < Tomulo::Jewellery::RingSlot ? armourTop - up * (static_cast<float>(i) * (slotSize + gap))
+                                                  : jewelleryTop - up * (i == Tomulo::Jewellery::NecklaceSlot ? 0.0f : slotSize + gap);
             if (inside(mouseOnPanel, armourSpots[static_cast<size_t>(i)], slotSize)) {
                 hoverArmour = i;
             }
@@ -6180,9 +6247,15 @@ namespace Tomulo {
         bool chestHandled = false;
         // A click on an armour slot: with a piece on the mouse puts it on (its own slot), with nothing takes the worn one off.
         // The server decides; the bag follows what it says.
-        static const char* PieceNames[Tomulo::Combat::ShieldSlot + 1] = {"helmet", "chestplate", "leggings", "boots", "shield"};
-        // What is worn on a slot (the last one: the shield), the hits it still takes and takes when new.
+        static const char* PieceNames[Tomulo::Jewellery::NecklaceSlot + 1] = {"helmet", "chestplate", "leggings", "boots", "shield", "ring", "necklace"};
+        // What is worn on a slot (after the armour the shield, the ring and the necklace), the hits it still takes and takes
+        // when new (jewellery does not wear: 0 of 0).
         auto wornOn = [&](int slot, uint16_t& left, uint16_t& full) {
+            if (slot >= Tomulo::Jewellery::RingSlot) {
+                left = full = 0;
+                const Tomulo::Terrain::ItemKind kind = carrying.jewellery[static_cast<size_t>(slot - Tomulo::Jewellery::RingSlot)];
+                return Tomulo::Jewellery::isJewellery(kind) ? kind : static_cast<Tomulo::Terrain::ItemKind>(0);
+            }
             if (slot == Tomulo::Combat::ShieldSlot) {
                 const int kind = Tomulo::Combat::shieldKind(carrying.shield);
                 left = carrying.shieldLeft;
@@ -6202,7 +6275,22 @@ namespace Tomulo {
             chestHandled = true;
             int metal = -1, piece = -1;
             uint16_t left = 0, full = 1;
-            if (heldCell.type >= 2 && Tomulo::Combat::shieldKind(heldCell.material) >= 0) {
+            int jewelMetal = 0, jewelType = 0, jewelGem = -1;
+            if (heldCell.type >= 2 && Tomulo::Jewellery::of(heldCell.material, jewelMetal, jewelType, jewelGem)) {
+                if (hoverArmour != Tomulo::Jewellery::slotOf(jewelType)) {
+                    showMessage(std::string("That goes in the ") + PieceNames[Tomulo::Jewellery::slotOf(jewelType)] + " slot");
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                } else if (skills.level(Tomulo::Skills::Magic) < Tomulo::Jewellery::wearLevel(jewelGem)) {
+                    showMessage("You need Sorcery level " + std::to_string(Tomulo::Jewellery::wearLevel(jewelGem)) + " to wear " + Tomulo::Crafting::kindName(heldCell.material));
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                } else {
+                    Net::EquipMessage equip;
+                    equip.piece = static_cast<uint8_t>(hoverArmour);
+                    equip.kind = heldCell.material;
+                    net->sendEquip(equip);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.4f, 1.6f);
+                }
+            } else if (heldCell.type >= 2 && Tomulo::Combat::shieldKind(heldCell.material) >= 0) {
                 if (hoverArmour != Tomulo::Combat::ShieldSlot) {
                     showMessage("That goes in the shield slot");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -6398,7 +6486,15 @@ namespace Tomulo {
         if (hoverArmour >= 0 && heldCell.type == 0) {
             uint16_t left = 0, full = 1;
             const Tomulo::Terrain::ItemKind wornKind = wornOn(hoverArmour, left, full);
-            if (wornKind != 0) {
+            int jewelMetal = 0, jewelType = 0, jewelGem = -1;
+            if (wornKind != 0 && Tomulo::Jewellery::of(wornKind, jewelMetal, jewelType, jewelGem)) {
+                // What it gives (a plain piece nothing).
+                const int percent = static_cast<int>(std::lround(Tomulo::Jewellery::bonus(jewelMetal, jewelType, jewelGem) * 100.0f));
+                tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind))
+                              + (jewelGem < 0 ? std::string("  SET A GEM IN IT FOR A BONUS")
+                                 : "  +" + std::to_string(percent) + (jewelType == Tomulo::Jewellery::Ring ? "% MANA BACK" : "% SPELL DAMAGE"))
+                              + "   CLICK: TAKE OFF";
+            } else if (wornKind != 0) {
                 tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + "  " + std::to_string(left) + " / " + std::to_string(full) + " HITS LEFT   CLICK: TAKE OFF"
                               + (hoverArmour == Tomulo::Combat::ShieldSlot ? "   HOLD Q: RAISE IT" : "");
             } else {
@@ -6482,7 +6578,8 @@ namespace Tomulo {
         };
         // The armour slots: what is worn, with the share of its hits it still takes (percent).
         put(armourPanelId, armourTop - up * ((slotSize + gap) * 2.0f), -0.004f, slotSize * 1.4f, (slotSize + gap) * 5.0f + slotSize * 0.3f);
-        for (int i = 0; i <= Tomulo::Combat::ShieldSlot; i++) {
+        put(jewelleryPanelId, jewelleryTop - up * ((slotSize + gap) * 0.5f), -0.004f, slotSize * 1.4f, (slotSize + gap) * 2.0f + slotSize * 0.3f);
+        for (int i = 0; i <= Tomulo::Jewellery::NecklaceSlot; i++) {
             const InventorySlotObjects& slot = armourSlots[static_cast<size_t>(i)];
             put(slot.frameId, armourSpots[static_cast<size_t>(i)], -0.002f, slotSize, slotSize);
             if (Tomulo::GameObject* frame = scene->findById(slot.frameId)) {
@@ -6497,6 +6594,12 @@ namespace Tomulo {
                 worn.count = std::max<uint32_t>(1, left * 100u / std::max<uint16_t>(full, 1));
             }
             drawCell(worn, slot.iconId, slot.digitIds, armourSpots[static_cast<size_t>(i)], 0.0f);
+            if (i >= Tomulo::Jewellery::RingSlot) {
+                // (Jewellery does not wear out: no share of hits under it.)
+                for (uint32_t id : slot.digitIds) {
+                    show(id, false);
+                }
+            }
         }
         for (size_t i = 0; i < inventorySlots.size(); i++) {
             const InventorySlotObjects& slot = inventorySlots[i];

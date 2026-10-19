@@ -1629,6 +1629,7 @@ namespace Tomulo {
                     inventory.shield = known->second.shield;
                     inventory.shieldLeft = known->second.shieldLeft;
                     inventory.shieldWear = known->second.shieldWear;
+                    inventory.jewellery = known->second.jewellery;
                 }
                 inventories[name] = inventory;
             } else if (keyword == "water") {
@@ -1702,6 +1703,18 @@ namespace Tomulo {
                 } else if (keyword == "shield-wear" && first < Tomulo::Terrain::ShieldKinds) {
                     bag.shieldWear[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(second, 65535));
                 }
+            } else if (keyword == "jewellery") {
+                // jewellery <slot: 0 ring, 1 necklace> <item kind> <name>: worn (Game/jewellery.hpp).
+                int slot = 0, kind = 0;
+                in >> slot >> kind;
+                std::string name;
+                std::getline(in, name);
+                size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (in.fail() || name.empty() || slot < 0 || slot >= Tomulo::Terrain::JewellerySlots || kind <= 0 || kind >= Tomulo::Terrain::ItemKindEnd) {
+                    return;
+                }
+                inventories[name].jewellery[static_cast<size_t>(slot)] = static_cast<Tomulo::Terrain::ItemKind>(kind);
             } else if (keyword == "herb-picked") {
                 // herb-picked <cell x> <cell z> <unix seconds it grows back>: a wild herb plant picked (Game/herbplants.hpp).
                 int32_t cellX = 0, cellZ = 0;
@@ -2324,6 +2337,11 @@ namespace Tomulo {
             }
             if (inventory.shield != 0) {
                 file << "shield " << inventory.shield << " " << inventory.shieldLeft << " " << name << "\n";
+            }
+            for (size_t slot = 0; slot < inventory.jewellery.size(); slot++) {
+                if (inventory.jewellery[slot] != 0) {
+                    file << "jewellery " << slot << " " << inventory.jewellery[slot] << " " << name << "\n";
+                }
             }
             for (size_t kind = 0; kind < inventory.shieldWear.size(); kind++) {
                 if (inventory.shieldWear[kind] != 0) {

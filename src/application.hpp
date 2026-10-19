@@ -331,6 +331,10 @@ namespace Tomulo {
                 Tomulo::GameObject* armour[6] = {};
                 bool armourShown[6] = {};
                 int armourWorn = -1;
+                // The ring (on the left hand) and the necklace (round the neck) worn (Jewellery::pack, from the snapshots),
+                // null when none, and what was worn when they were made.
+                Tomulo::GameObject* jewellery[2] = {};
+                int jewelleryWorn = -1;
                 // The look the parts were made for (Appearance::code).
                 std::string lookCode;
                 // The name above the head of other players, one quad per character.
@@ -822,9 +826,11 @@ namespace Tomulo {
             // The chest's panel, slots and title (shown with the inventory while a chest is open).
             uint32_t chestPanelId = 0;
             std::vector<InventorySlotObjects> chestSlots;
-            // The armour slots beside the bag (helmet, chestplate, leggings, boots: Combat::Piece), and their panel.
+            // The armour slots beside the bag (helmet, chestplate, leggings, boots: Combat::Piece; then the shield's, and the
+            // ring's and the necklace's: Jewellery::RingSlot, NecklaceSlot), and their panels (the jewellery's beside).
             std::vector<InventorySlotObjects> armourSlots;
             uint32_t armourPanelId = 0;
+            uint32_t jewelleryPanelId = 0;
             std::vector<uint32_t> chestGlyphIds;
             uint32_t inventoryPanelId = 0;
             std::vector<uint32_t> inventoryGlyphIds;

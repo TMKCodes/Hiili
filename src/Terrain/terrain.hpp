@@ -327,7 +327,13 @@ namespace Tomulo {
         // Then Sorcery's staffs (Game/sorcery.hpp), one with each cut gem at its head (231 to 240, in Gems::Gem order).
         constexpr int FirstStaffLoot = FirstNewWeaponLoot + NewWeaponKinds;
         constexpr int StaffKinds = 10;
-        constexpr int LootKinds = FirstStaffLoot + StaffKinds;
+        // Then the jewellery (Game/jewellery.hpp; 241 to 284): the plain silver ring and necklace and the gold ones, then
+        // each of those four with each gem set in it, ten apiece.
+        constexpr int FirstJewelleryLoot = FirstStaffLoot + StaffKinds;
+        constexpr int JewelleryKinds = 4 * 11;
+        // The jewellery worn: a ring and a necklace (Inventory::jewellery).
+        constexpr int JewellerySlots = 2;
+        constexpr int LootKinds = FirstJewelleryLoot + JewelleryKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -674,6 +680,8 @@ namespace Tomulo {
             ItemKind shield = 0;
             uint16_t shieldLeft = 0;
             std::array<uint16_t, ShieldKinds> shieldWear{};
+            // The jewellery worn (Game/jewellery.hpp), out of the bag: the ring and the necklace (item kinds; 0 none).
+            std::array<ItemKind, JewellerySlots> jewellery{};
             // Gives one of each tool and the crafting table when a count is still zero.
             void giveStarterTools();
             uint32_t totalLoot() const;

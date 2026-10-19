@@ -99,6 +99,11 @@ namespace Tomulo {
             static void shield(int kind, bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void armourIcon(int metal, int piece, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Jewellery (Game/jewellery.hpp), on the player texture: a ring (type 0) or a necklace (1) of silver (metal 0) or
+            // gold (1), with a cut gem in it (as Primitives::gem's kinds; -1 none). Its picture, about 0.36 across; and as worn,
+            // over the body part it is on (Primitives::PlayerPart's origins): the necklace round the torso's neck, a pendant
+            // on the chest, and the ring round an arm's hand, its stone toward +X.
+            static void jewellery(int metal, int type, int gem, bool worn, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void fishingLine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // One strand of a stream of water poured from a bucket: a quad one unit wide (x, -0.5 to 0.5) and one long (y, 0

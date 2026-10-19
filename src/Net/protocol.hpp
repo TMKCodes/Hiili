@@ -391,6 +391,7 @@ namespace Tomulo {
             static constexpr uint8_t HasHeld = 1 << 3;
             static constexpr uint8_t HasTilt = 1 << 4;
             static constexpr uint8_t HasScale = 1 << 5;
+            static constexpr uint8_t HasJewellery = 1 << 6;
             uint32_t id = 0;
             // Players: sequence of the last input the server applied for this player (0 = none).
             uint32_t inputAck = 0;
@@ -412,6 +413,8 @@ namespace Tomulo {
             uint8_t boatWood = 0;
             // Players: what the hand shows (as in HeldMessage).
             uint16_t held = 0;
+            // Players: the ring and the necklace worn (Jewellery::pack), drawn on the body.
+            uint16_t jewellery = 0;
         };
 
         struct ObjectAddMessage {

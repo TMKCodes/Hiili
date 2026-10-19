@@ -1,6 +1,7 @@
 #include "crafting.hpp"
 #include "Game/combat.hpp"
 #include "Game/herblore.hpp"
+#include "Game/jewellery.hpp"
 #include "Game/sorcery.hpp"
 
 #include <algorithm>
@@ -19,6 +20,7 @@ namespace Tomulo {
             const Tomulo::Terrain::ItemKind Leather = Tomulo::Terrain::lootItem(3);
             const Tomulo::Terrain::ItemKind FishingRod = Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot);
             const Tomulo::Terrain::ItemKind Campfire = Tomulo::Terrain::lootItem(Tomulo::Terrain::CampfireLoot);
+            const Tomulo::Terrain::ItemKind SilverBar = Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2);
 
             bool isWood(Tomulo::Terrain::ItemKind kind) {
                 return Tomulo::Terrain::isWoodItem(kind);
@@ -315,6 +317,52 @@ namespace Tomulo {
                 {"dragonstone_staff", "Dragonstone staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(7)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(7), 1}},
                 {"onyx_staff", "Onyx staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(8)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(8), 1}},
                 {"zenyte_staff", "Zenyte staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(9)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(9), 1}},
+                // Jewellery (Game/jewellery.hpp): a ring of one silver bar or gold ingot, a necklace a chain of three; then a cut gem
+                // set in a plain one (the gem over it) makes that gem's ring or necklace.
+                {"silver_ring", "Silver ring", {"M"}, {{'M', SilverBar}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring), 1}},
+                {"silver_necklace", "Silver necklace", {"M M", " M "}, {{'M', SilverBar}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace), 1}},
+                {"gold_ring", "Gold ring", {"M"}, {{'M', GoldIngot}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring), 1}},
+                {"gold_necklace", "Gold necklace", {"M M", " M "}, {{'M', GoldIngot}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace), 1}},
+                {"opal_silver_ring", "Opal silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(0)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 0), 1}},
+                {"jade_silver_ring", "Jade silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(1)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 1), 1}},
+                {"red_topaz_silver_ring", "Red topaz silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(2)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 2), 1}},
+                {"sapphire_silver_ring", "Sapphire silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(3)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 3), 1}},
+                {"emerald_silver_ring", "Emerald silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(4)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 4), 1}},
+                {"ruby_silver_ring", "Ruby silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(5)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 5), 1}},
+                {"diamond_silver_ring", "Diamond silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(6)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 6), 1}},
+                {"dragonstone_silver_ring", "Dragonstone silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(7)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 7), 1}},
+                {"onyx_silver_ring", "Onyx silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(8)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 8), 1}},
+                {"zenyte_silver_ring", "Zenyte silver ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(9)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Ring, 9), 1}},
+                {"opal_silver_necklace", "Opal silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(0)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 0), 1}},
+                {"jade_silver_necklace", "Jade silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(1)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 1), 1}},
+                {"red_topaz_silver_necklace", "Red topaz silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(2)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 2), 1}},
+                {"sapphire_silver_necklace", "Sapphire silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(3)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 3), 1}},
+                {"emerald_silver_necklace", "Emerald silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(4)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 4), 1}},
+                {"ruby_silver_necklace", "Ruby silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(5)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 5), 1}},
+                {"diamond_silver_necklace", "Diamond silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(6)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 6), 1}},
+                {"dragonstone_silver_necklace", "Dragonstone silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(7)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 7), 1}},
+                {"onyx_silver_necklace", "Onyx silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(8)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 8), 1}},
+                {"zenyte_silver_necklace", "Zenyte silver necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(9)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Silver, Tomulo::Jewellery::Necklace, 9), 1}},
+                {"opal_gold_ring", "Opal gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(0)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 0), 1}},
+                {"jade_gold_ring", "Jade gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(1)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 1), 1}},
+                {"red_topaz_gold_ring", "Red topaz gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(2)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 2), 1}},
+                {"sapphire_gold_ring", "Sapphire gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(3)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 3), 1}},
+                {"emerald_gold_ring", "Emerald gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(4)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 4), 1}},
+                {"ruby_gold_ring", "Ruby gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(5)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 5), 1}},
+                {"diamond_gold_ring", "Diamond gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(6)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 6), 1}},
+                {"dragonstone_gold_ring", "Dragonstone gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(7)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 7), 1}},
+                {"onyx_gold_ring", "Onyx gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(8)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 8), 1}},
+                {"zenyte_gold_ring", "Zenyte gold ring", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(9)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Ring, 9), 1}},
+                {"opal_gold_necklace", "Opal gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(0)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 0), 1}},
+                {"jade_gold_necklace", "Jade gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(1)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 1), 1}},
+                {"red_topaz_gold_necklace", "Red topaz gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(2)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 2), 1}},
+                {"sapphire_gold_necklace", "Sapphire gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(3)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 3), 1}},
+                {"emerald_gold_necklace", "Emerald gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(4)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 4), 1}},
+                {"ruby_gold_necklace", "Ruby gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(5)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 5), 1}},
+                {"diamond_gold_necklace", "Diamond gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(6)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 6), 1}},
+                {"dragonstone_gold_necklace", "Dragonstone gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(7)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 7), 1}},
+                {"onyx_gold_necklace", "Onyx gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(8)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 8), 1}},
+                {"zenyte_gold_necklace", "Zenyte gold necklace", {"G", "J"}, {{'G', Tomulo::Sorcery::gemItem(9)}, {'J', Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace)}}, {Tomulo::Jewellery::item(Tomulo::Jewellery::Gold, Tomulo::Jewellery::Necklace, 9), 1}},
                 // Shields: planks round an iron boss, or iron plates on a wooden grip.
                 {"wooden_shield", "Wooden shield", {"WWW", "WIW", "WWW"}, {{'W', AnyWood}, {'I', IronIngot}}, {Tomulo::Combat::shieldItem(0), 1}},
                 {"iron_shield", "Iron shield", {"III", "IWI", "III"}, {{'W', AnyWood}, {'I', IronIngot}}, {Tomulo::Combat::shieldItem(1), 1}},
@@ -479,6 +527,10 @@ namespace Tomulo {
                         made = {Tomulo::Skills::Herblore, 8, 20.0f};
                     } else if (id == "vial") {
                         made = {Tomulo::Skills::Crafting, 1, 12.0f};
+                    }
+                    // Jewellery: Crafting, by its metal, its type and its gem (Jewellery::craftLevel, craftXp).
+                    if (int metal = 0, type = 0, gem = 0; Tomulo::Jewellery::of(recipe.output.kind, metal, type, gem)) {
+                        made = {Tomulo::Skills::Crafting, Tomulo::Jewellery::craftLevel(metal, type, gem), Tomulo::Jewellery::craftXp(metal, type, gem)};
                     }
                     // A staff: Crafting, by its gem (Sorcery::staffLevel, staffXp).
                     if (const int gem = Tomulo::Sorcery::staffGemOf(recipe.output.kind); gem >= 0) {
