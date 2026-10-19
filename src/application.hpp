@@ -575,6 +575,9 @@ namespace Tomulo {
             // "1:05" for the window title and the menu.
             std::string recordingClock() const;
             int pendingRenderDistanceChunks = -1;
+            // The terrain detail option (TerrainView::setDetailRings) as loaded, until the terrain view is made.
+            int pendingDetailFull = -1;
+            int pendingDetailHalf = -1;
             // The monitor's actual video modes (Renderer::getSupportedResolutions), cached the first time
             // the display options page asks for it: picking one of these is what makes a fullscreen
             // resolution change actually take effect, rather than silently keeping the current mode.

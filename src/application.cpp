@@ -594,6 +594,9 @@ namespace Tomulo {
         if (pendingRenderDistanceChunks > 0) {
             terrainView->setViewChunks(pendingRenderDistanceChunks);
         }
+        if (pendingDetailFull > 0 && pendingDetailHalf > 0) {
+            terrainView->setDetailRings(pendingDetailFull, pendingDetailHalf);
+        }
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
@@ -7766,6 +7769,12 @@ namespace Tomulo {
         constexpr int RenderDistanceLevels[] = {4, 6, 10, 14, 20};
         constexpr const char* RenderDistanceNames[] = {"LOW", "MEDIUM", "HIGH", "FAR", "EXTREME"};
         constexpr int RenderDistanceLevelCount = 5;
+        // Terrain detail presets: the rings of detail (TerrainView::setDetailRings), in chunks, from the nearest rings to full
+        // detail everywhere (rings past any render distance). The default (TerrainView::LodFullChunks, LodHalfChunks) is Medium.
+        constexpr int TerrainDetailFull[] = {3, 5, 8, 1000};
+        constexpr int TerrainDetailHalf[] = {6, 10, 14, 1000};
+        constexpr const char* TerrainDetailNames[] = {"LOW", "MEDIUM", "HIGH", "FULL"};
+        constexpr int TerrainDetailLevelCount = 4;
         // Shadow map resolution presets, in texels. The default (Tomulo::Shadows::DefaultSize) is Medium.
         constexpr uint32_t ShadowQualityLevels[] = {512, 1024, 2048, 4096};
         constexpr const char* ShadowQualityNames[] = {"LOW", "MEDIUM", "HIGH", "ULTRA"};
@@ -8212,6 +8221,20 @@ namespace Tomulo {
             }
             rowY -= rowStep;
 
+            int terrainDetailLevel = 1;
+            for (int i = 0; i < TerrainDetailLevelCount; i++) {
+                if (TerrainDetailFull[i] == terrainView->getDetailFull() && TerrainDetailHalf[i] == terrainView->getDetailHalf()) {
+                    terrainDetailLevel = i;
+                    break;
+                }
+            }
+            row("TERRAIN DETAIL");
+            if (button(valueX, rowY, valueW, rowH, TerrainDetailNames[terrainDetailLevel], 0.045f)) {
+                terrainDetailLevel = (terrainDetailLevel + 1) % TerrainDetailLevelCount;
+                terrainView->setDetailRings(TerrainDetailFull[terrainDetailLevel], TerrainDetailHalf[terrainDetailLevel]);
+            }
+            rowY -= rowStep;
+
             row("SHADOWS");
             if (button(valueX, rowY, valueW, rowH, renderer->getShadowsEnabled() ? "ON" : "OFF", 0.045f)) {
                 renderer->setShadowsEnabled(!renderer->getShadowsEnabled());
@@ -8395,6 +8418,8 @@ namespace Tomulo {
         while (file >> key >> value) {
             if (key == "renderScale") renderer->setRenderScale(static_cast<float>(value));
             else if (key == "renderDistance") pendingRenderDistanceChunks = static_cast<int>(value);
+            else if (key == "detailFull") pendingDetailFull = static_cast<int>(value);
+            else if (key == "detailHalf") pendingDetailHalf = static_cast<int>(value);
             else if (key == "shadows") renderer->setShadowsEnabled(value != 0.0);
             else if (key == "shadowQuality") renderer->setShadowSize(static_cast<uint32_t>(value));
             else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
@@ -8421,6 +8446,8 @@ namespace Tomulo {
         std::ofstream file(OptionsFile, std::ios::trunc);
         file << "renderScale " << renderer->getRenderScale() << "\n"
              << "renderDistance " << (terrainView != nullptr ? terrainView->getViewChunks() : pendingRenderDistanceChunks) << "\n"
+             << "detailFull " << (terrainView != nullptr ? terrainView->getDetailFull() : pendingDetailFull) << "\n"
+             << "detailHalf " << (terrainView != nullptr ? terrainView->getDetailHalf() : pendingDetailHalf) << "\n"
              << "shadows " << (renderer->getShadowsEnabled() ? 1 : 0) << "\n"
              << "shadowQuality " << renderer->getShadowSize() << "\n"
              << "shadowDistance " << renderer->getShadowDistance() << "\n"

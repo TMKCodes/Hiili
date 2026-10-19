@@ -501,6 +501,7 @@ namespace Tomulo {
             return;
         }
         TreeColumn& entry = found->second;
+        entry.planted = true;
         if (entry.model != nullptr) {
             assets->retireModel(entry.model);
             entry.model = nullptr;
@@ -713,7 +714,28 @@ namespace Tomulo {
             return 1;
         }
         const int rings = std::max(std::abs(cx - lodCx), std::abs(cz - lodCz));
-        return rings <= LodFullChunks ? 1 : rings <= LodHalfChunks ? 2 : 4;
+        return rings <= lodFull ? 1 : rings <= lodHalf ? 2 : 4;
+    }
+
+    int TerrainView::getDetailFull() const {
+        return lodFull;
+    }
+
+    int TerrainView::getDetailHalf() const {
+        return lodHalf;
+    }
+
+    void TerrainView::setDetailRings(int full, int half) {
+        full = std::max(full, 1);
+        half = std::max(half, full);
+        if (full == lodFull && half == lodHalf) {
+            return;
+        }
+        lodFull = full;
+        lodHalf = half;
+        if (lodCx >= 0) {
+            queueRedetail();
+        }
     }
 
     int TerrainView::detailOf(int chunk) const {
@@ -1076,13 +1098,14 @@ namespace Tomulo {
         }
     }
 
-    void TerrainView::submit(const Tomulo::Terrain::Field& field, int chunk, bool urgent) {
+    void TerrainView::submit(const Tomulo::Terrain::Field& field, int chunk, bool urgent, bool detailOnly) {
         const uint64_t stamp = ++nextStamp;
         meshing[chunk] = stamp;
         Work& job = work[stamp];
         job.chunk = chunk;
         const int detail = detailOf(chunk);
         job.detail = detail;
+        job.detailOnly = detailOnly;
         auto drawn = loaded.find(chunk);
         if (drawn != loaded.end()) {
             drawn->second.detail = detail;
@@ -1118,7 +1141,7 @@ namespace Tomulo {
         }, stamp, urgent);
     }
 
-    void TerrainView::apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, int detail, double& uploadMs) {
+    void TerrainView::apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, int detail, bool detailOnly, double& uploadMs) {
         using Clock = std::chrono::steady_clock;
         auto start = Clock::now();
         const bool fresh = loaded.count(chunk) == 0;
@@ -1156,7 +1179,11 @@ namespace Tomulo {
         }
         object->model = entry.model;
         object->visible = entry.model != nullptr;
-        buildWater(field, chunk, entry);
+        // (Built on this thread: not again when only the detail changed, which the ring moving does to hundreds at once.
+        // Changed water meanwhile is marked and built in rebuild.)
+        if (fresh || !detailOnly) {
+            buildWater(field, chunk, entry);
+        }
         uploadMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     }
 
@@ -1413,8 +1440,11 @@ namespace Tomulo {
                 plantTrees(field, column, treeColumns.count(column) != 0);
             }
         }
-        // What the rings of detail moved over, nearest first, when the workers have room after the new chunks and trees.
-        while (!redetail.empty() && workers->pending() + finished.size() < ahead) {
+        // What the rings of detail moved over, nearest first, when the workers have room after the new chunks and trees, for no
+        // more than RedetailBudgetMs a frame.
+        const auto redetailBegin = Clock::now();
+        while (!redetail.empty() && workers->pending() + finished.size() < ahead
+               && std::chrono::duration<double, std::milli>(Clock::now() - redetailBegin).count() < RedetailBudgetMs) {
             const Redetail next = redetail.back();
             redetail.pop_back();
             if (next.column) {
@@ -1426,7 +1456,8 @@ namespace Tomulo {
             } else {
                 auto found = loaded.find(next.id);
                 if (found != loaded.end() && found->second.detail != detailOf(next.id)) {
-                    submit(field, next.id, false);
+                    // (An edit since makes it dirty: it is then meshed again as any changed chunk, water and all.)
+                    submit(field, next.id, false, !found->second.dirty);
                 }
             }
         }
@@ -1447,7 +1478,7 @@ namespace Tomulo {
                     continue;
                 }
                 meshing.erase(wanted);
-                apply(field, done.chunk, *done.made, done.detail, uploadMs);
+                apply(field, done.chunk, *done.made, done.detail, done.detailOnly, uploadMs);
                 meshMs += done.made->ms;
                 built++;
                 applied++;
@@ -1480,6 +1511,34 @@ namespace Tomulo {
 
     size_t TerrainView::waitingChunks() const {
         return waiting.size() + meshing.size();
+    }
+
+    bool TerrainView::settled() const {
+        // (What only changes what is already drawn, an edit or running water, is left out: a flood near the spawn changes
+        // it every step, and the old mesh shows until then.)
+        if (rescan || !waiting.empty() || !redetail.empty()) {
+            return false;
+        }
+        for (const auto& entry : meshing) {
+            if (loaded.count(entry.first) == 0) {
+                return false;
+            }
+        }
+        for (const auto& entry : columnChunks) {
+            auto found = treeColumns.find(entry.first);
+            if (found == treeColumns.end() || !found->second.planted) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    float TerrainView::buildProgress() const {
+        // A column's trees count as much as a chunk (they are made the same way, on the workers).
+        const size_t columnsDone = treeColumns.size() > planting.size() ? treeColumns.size() - planting.size() : 0;
+        const size_t done = loaded.size() + columnsDone;
+        const size_t total = done + waiting.size() + meshing.size() + treeQueue.size() + planting.size();
+        return total > 0 ? static_cast<float>(done) / static_cast<float>(total) : 0.0f;
     }
 
     TerrainView::Stats TerrainView::takeSecondStats() {

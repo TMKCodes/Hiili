@@ -609,6 +609,10 @@ namespace Tomulo {
         };
 
         glm::vec3 around(0.0f, terrain.groundHeight(0.0f, 7.0f, 20.0f), 7.0f);
+        // Until the server has said where we stand, and the whole view there is built: the chunks, then each column's
+        // trees, grass and lake sheet (made after the chunks: leaving with only the chunks showed bare lake beds with the
+        // fish over them) and the rings of detail (TerrainView::settled).
+        bool located = false;
         while (net->isConnected() && !renderer->shouldClose()) {
             glfwPollEvents();
             drawScreen();
@@ -617,22 +621,21 @@ namespace Tomulo {
             auto me = entities.find(net->getPlayerId());
             if (me != entities.end()) {
                 around = me->second.spawnTransform.position;
+                located = true;
             }
             const int built = terrainView->rebuild(terrain, around, 200.0);
-            const size_t loaded = terrainView->loadedChunks(), waiting = terrainView->waitingChunks();
-            if (loaded + waiting > 0) {
-                // Never backwards (the count waiting grows when the server moves us).
-                progress = std::max(progress, static_cast<float>(loaded) / static_cast<float>(loaded + waiting));
-            }
-            if (waiting == 0 && built == 0) {
+            // Never backwards (more comes in view when the server moves us, and the columns come with the chunks).
+            progress = std::max(progress, std::min(terrainView->buildProgress(), 0.99f));
+            if (located && built == 0 && terrainView->settled()) {
                 break;
             }
             // The rest streams in once the frame loop is running. Don't sit here forever.
-            if (std::chrono::steady_clock::now() - start > std::chrono::seconds(45)) {
+            if (std::chrono::steady_clock::now() - start > std::chrono::seconds(90)) {
                 break;
             }
         }
-        // Full, for a moment, before the game.
+        // Full, for a moment, before the game. This frame also puts what the last rebuild made on the GPU (Assets::recordUploads),
+        // so the game's first frame has all of it.
         progress = 1.0f;
         if (!renderer->shouldClose()) {
             drawScreen();
