@@ -3427,8 +3427,9 @@ namespace Tomulo {
             leftPressed = false;
         }
         // A cut gem or a staff in hand (Game/sorcery.hpp): a left click casts its spell where the view aims (and strikes nothing).
-        // In first person it is aimed at the middle of the screen (the crosshair), wherever the cursor is.
-        if (leftPressed && heldGem() >= 0 && net != nullptr && net->ownPose() == 0 && !overHotbar) {
+        // In first person it is aimed at the middle of the screen (the crosshair), wherever the cursor is. Rowing a boat or
+        // sitting in one casts too (seated anywhere else does not).
+        if (leftPressed && heldGem() >= 0 && net != nullptr && (net->ownPose() == 0 || net->ownBoat() >= 0 || net->ownPassenger()) && !overHotbar) {
             glm::vec3 castOrigin, castDirection;
             int width = 0, height = 0;
             glfwGetWindowSize(renderer->getWindow(), &width, &height);

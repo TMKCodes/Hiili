@@ -6,6 +6,7 @@ Network protocol 118: clients and servers of 0.32.0 do not talk to this one (mor
 
 ### Game
 - Two metals and three gems have new names: runite and rune are now astralite (astralite ore, an astralite bar, astralite arms and armour), adamantite and adamant tungstenite; dragonstone is amethyst, onyx obsidian and zenyte sunstone, with their spells (dragonfire is the amethyst blaze, the onyx shadow the obsidian shadow, the zenyte storm the sunstone storm), staffs and jewellery. Nothing else about them changes, and what players carry, wear or have stored keeps its kind.
+- Spells can be cast from a boat, rowing it or sitting in it (sitting on a bench or lying in a bed still casts nothing).
 - Axes can be made at a crafting table again: their shape (two heads over a two-piece handle) never matched, since the shapes were checked with the empty column beside it. A shape is now checked by its filled part only, wherever it stands in the grid.
 - The stone, copper, iron and gold chisels can be made again: their shape was the same as a dagger's (the head over a piece of wood), so the table made a dagger. A metal chisel is now the head beside its piece of wood, lying flat like the wooden chisel's two pieces.
 - An empty armour, shield or jewellery slot in the inventory shows faintly, in grey, what goes in it: a helmet, a chestplate, leggings, boots, a shield, a ring or a necklace.
