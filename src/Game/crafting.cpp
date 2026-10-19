@@ -122,17 +122,29 @@ namespace Tomulo {
                 }
                 const int height = bottom - top + 1;
                 const int width = right - left + 1;
-                if (static_cast<int>(recipe.pattern.size()) != height) {
+                // The pattern's own filled part, the same way: blank rows and columns at its edges ("WW " over " W ") are not
+                // part of the shape (a pattern written with them could never match).
+                int patternTop = static_cast<int>(recipe.pattern.size()), patternLeft = GridSide, patternBottom = -1, patternRight = -1;
+                for (int row = 0; row < static_cast<int>(recipe.pattern.size()); row++) {
+                    const std::string& line = recipe.pattern[static_cast<size_t>(row)];
+                    for (int column = 0; column < static_cast<int>(line.size()); column++) {
+                        if (line[static_cast<size_t>(column)] != ' ') {
+                            patternTop = std::min(patternTop, row);
+                            patternBottom = std::max(patternBottom, row);
+                            patternLeft = std::min(patternLeft, column);
+                            patternRight = std::max(patternRight, column);
+                        }
+                    }
+                }
+                if (patternBottom - patternTop + 1 != height || patternRight - patternLeft + 1 != width) {
                     return false;
                 }
                 Tomulo::Terrain::ItemKind species = 0;
                 for (int row = 0; row < height; row++) {
-                    const std::string& line = recipe.pattern[static_cast<size_t>(row)];
-                    if (static_cast<int>(line.size()) != width) {
-                        return false;
-                    }
+                    const std::string& line = recipe.pattern[static_cast<size_t>(patternTop + row)];
                     for (int column = 0; column < width; column++) {
-                        const char symbol = line[static_cast<size_t>(mirrored ? width - 1 - column : column)];
+                        const size_t at = static_cast<size_t>(patternLeft + (mirrored ? width - 1 - column : column));
+                        const char symbol = at < line.size() ? line[at] : ' ';
                         const Tomulo::Terrain::ItemKind need = wanted(recipe, symbol);
                         const Tomulo::Terrain::ItemKind have = grid[static_cast<size_t>((top + row) * GridSide + left + column)];
                         if (need == AnyWood) {
@@ -399,12 +411,13 @@ namespace Tomulo {
                 {"copper_axe", "Copper axe", {"MM ", " W ", " W "}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierCopper), 1}},
                 {"iron_axe", "Iron axe", {"MM ", " W ", " W "}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierIron), 1}},
                 {"gold_axe", "Gold axe", {"MM ", " W ", " W "}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::axeItem(Tomulo::Terrain::TierGold), 1}},
-                // Chisels: a small head on a short handle, the same tiers again (Game/sculpt.hpp).
+                // Chisels: a small head on a short handle, lying flat, the same tiers again (Game/sculpt.hpp). (The head beside
+                // the handle: above it, it is a dagger.)
                 {"chisel", "Chisel", {"WW"}, {{'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierWood), 1}},
-                {"stone_chisel", "Stone chisel", {"M", "W"}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierStone), 1}},
-                {"copper_chisel", "Copper chisel", {"M", "W"}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierCopper), 1}},
-                {"iron_chisel", "Iron chisel", {"M", "W"}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierIron), 1}},
-                {"gold_chisel", "Gold chisel", {"M", "W"}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierGold), 1}},
+                {"stone_chisel", "Stone chisel", {"MW"}, {{'M', Tomulo::Terrain::Rock}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierStone), 1}},
+                {"copper_chisel", "Copper chisel", {"MW"}, {{'M', CopperIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierCopper), 1}},
+                {"iron_chisel", "Iron chisel", {"MW"}, {{'M', IronIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierIron), 1}},
+                {"gold_chisel", "Gold chisel", {"MW"}, {{'M', GoldIngot}, {'W', AnyWood}}, {Tomulo::Terrain::chiselItem(Tomulo::Terrain::TierGold), 1}},
                 // Herblore (Game/herblore.hpp): glass blown into three vials, then a herb over a measure of water over a vial is a
                 // potion; guam and marrentill pressed into wool a healing poultice.
                 {"vial", "Vial", {"G G", " G "}, {{'G', Glass}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot), 3}},
