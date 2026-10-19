@@ -179,12 +179,11 @@ namespace Tomulo {
                     look.life = 2.6f;
                     break;
                 case Tomulo::Sorcery::Meteor:
-                    // A stone out of the sky.
-                    look.rough = true;
-                    look.scale = 4.0f;
+                    // A stone out of the sky: the bolt is only a small glint that calls it down where it lands (the stone
+                    // comes with the flash).
+                    look.scale = 0.8f;
                     look.light = glm::vec3(1.0f, 0.55f, 0.25f);
-                    look.lightRadius = 14.0f;
-                    look.trail = Flames;
+                    look.lightRadius = 4.0f;
                     look.burns = true;
                     look.flash = Impact;
                     look.chips = 50;
