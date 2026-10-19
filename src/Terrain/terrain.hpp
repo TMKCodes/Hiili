@@ -21,7 +21,7 @@ namespace Tomulo {
     // Voxel terrain shared by the server (authoritative), the client (prediction, meshing) and
     // offline play. No rendering or networking code.
     //
-    // The ground is a grid of 0.5 m voxels. The world is 32 x 32 km and 640 m tall, but it is stored
+    // The ground is a grid of 0.5 m voxels. The world is 128 x 128 km and 640 m tall, but it is stored
     // sparsely: a chunk (32 x 32 x 32 voxels) only takes memory once someone changes a voxel in it;
     // every untouched chunk is generated from the seed when it is read. Each voxel stores how full
     // it is (0-255) and of what material. Material only moves, it is never created or destroyed: digging takes fill out of
@@ -33,9 +33,9 @@ namespace Tomulo {
         constexpr int ChunkVoxels = 32;
         // The sizes across are 64 bit, so a key made of them (a chunk's, a column's: z * SizeX + x) is worked out in 64 bits.
         // A voxel's x, y and z each fit an int.
-        constexpr int64_t ChunksX = 2048;
+        constexpr int64_t ChunksX = 8192;
         constexpr int ChunksY = 40;
-        constexpr int64_t ChunksZ = 2048;
+        constexpr int64_t ChunksZ = 8192;
         constexpr int64_t SizeX = ChunksX * ChunkVoxels;
         constexpr int SizeY = ChunksY * ChunkVoxels;
         constexpr int64_t SizeZ = ChunksZ * ChunkVoxels;
@@ -49,17 +49,17 @@ namespace Tomulo {
         // Position of a voxel in the whole grid, counted x first, then z, then y.
         using VoxelIndex = uint64_t;
         constexpr uint64_t VoxelCount = static_cast<uint64_t>(SizeX) * SizeY * SizeZ;
-        // World position of the grid's minimum corner: 32 x 32 km around the origin and 640 m tall.
+        // World position of the grid's minimum corner: 128 x 128 km around the origin and 640 m tall.
         // The flat build area around spawn is at y = -0.5 (a voxel boundary), so there are 320 m to
         // dig down (rock under a few meters of soil, the bottom voxel layer is unbreakable bedrock)
         // and 320 m up (to y = 319.5): mountains reach about 190 m, the rest is room to build.
-        // (Up to 0.31 the world was 16 x 16 km and 512 m tall: the ground is generated from world positions, so it is
-        // the same, and Field::load moves the edits of a file from then to their places in this grid.)
-        constexpr float OriginX = -16384.0f;
+        // (Up to 0.31 the world was 16 x 16 km and 512 m tall, up to 0.33 32 x 32 km: the ground is generated from world
+        // positions, so it is the same, and Field::load moves the edits of a file from then to their places in this grid.)
+        constexpr float OriginX = -65536.0f;
         constexpr float OriginY = -320.5f;
-        constexpr float OriginZ = -16384.0f;
+        constexpr float OriginZ = -65536.0f;
         // Half the width of the world in millimeters: from the origin to an edge, for the generator's margins.
-        constexpr int32_t HalfWidthMm = 16384000;
+        constexpr int32_t HalfWidthMm = 65536000;
         // Areas: 4 x 4 chunks of columns (64 m square, all the way up). A server sends each player the areas around it
         // (Server::streamAreas), each whole: its voxels that differ from the generated ground, its poured water and the
         // objects placed in it; then what changes in the areas the player has.

@@ -61,7 +61,7 @@ namespace Tomulo {
         constexpr float RotationStep = 15.0f;
         // Ground level of the flat spawn area; side placement stands on grid levels counted from it.
         constexpr float GroundHeight = -0.5f;
-        // Placed objects stay inside the terrain area (16 x 16 km, up to a meter under the top of the grid), not inside the ground.
+        // Placed objects stay inside the terrain area (up to a meter under the top of the grid), not inside the ground.
         constexpr float AreaHalfSize = -Tomulo::Terrain::OriginX - 1.0f;
         constexpr float MaxHeight = Tomulo::Terrain::OriginY + Tomulo::Terrain::SizeY * Tomulo::Terrain::VoxelSize - 1.0f;
         // No limit on how many objects players place (a server can still set one, --max-objects).

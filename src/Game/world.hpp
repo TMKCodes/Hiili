@@ -33,7 +33,7 @@ namespace Tomulo {
     namespace World {
         constexpr int PlayerColors = 4;
         constexpr float PlayerSpeed = 4.0f;
-        // Players stay inside the terrain area (16 x 16 km), 1 m from its edges.
+        // Players stay inside the terrain area, 1 m from its edges.
         constexpr float PlayerAreaHalfSize = -Tomulo::Terrain::OriginX - 1.0f;
         // The player collides with the terrain as a box: PlayerRadius to each side, PlayerHeight
         // tall. It walks up steps of at most MaxStepUp and follows the ground down at most
