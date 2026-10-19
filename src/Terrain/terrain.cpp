@@ -6135,6 +6135,300 @@ namespace Tomulo {
             }
         }
 
+        void buildCoarseChunkMesh(const Field& field, int chunk, int step, bool extendX, bool extendZ, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+            int cx, cy, cz;
+            Field::chunkCoords(chunk, cx, cy, cz);
+            // The chunks at the edges keep their walls (and the samples there would reach out of the grid).
+            if (step <= 1 || cx == 0 || cz == 0 || cy == 0 || cx == ChunksX - 1 || cz == ChunksZ - 1 || cy == ChunksY - 1) {
+                buildChunkMesh(field, chunk, vertices, indices);
+                return;
+            }
+            vertices.clear();
+            indices.clear();
+            const int s = step;
+            const int half = s / 2;
+            const int lo[3] = {cx * ChunkVoxels, cy * ChunkVoxels, cz * ChunkVoxels};
+            // The last sample whose edges this chunk draws (as buildChunkMesh: up to the chunk's side, a cell on where extended).
+            const int ownHi[3] = {lo[0] + ChunkVoxels - s + (extendX ? s : 0), lo[1] + ChunkVoxels - s, lo[2] + ChunkVoxels - s + (extendZ ? s : 0)};
+            // Coarse samples at the voxels base + i * step, one before the chunk to one past the last edge.
+            int base[3], count[3];
+            for (int a = 0; a < 3; a++) {
+                base[a] = lo[a] - s;
+                count[a] = (ownHi[a] + s - base[a]) / s + 1;
+            }
+            // The voxels the samples average over (half a cell around each), and two more up and down for the density.
+            int fineLo[3], fineCount[3];
+            for (int a = 0; a < 3; a++) {
+                fineLo[a] = base[a] - half;
+                fineCount[a] = (count[a] - 1) * s + 2 * half + 1;
+            }
+            const int readY = fineCount[1] + 4;
+            thread_local std::vector<uint8_t> occupancy;
+            thread_local std::vector<uint8_t> materials;
+            thread_local std::vector<float> fills;
+            thread_local std::vector<float> density;
+            thread_local std::vector<int32_t> cellVertex;
+            occupancy.resize(static_cast<size_t>(fineCount[0]) * readY * fineCount[2]);
+            materials.resize(occupancy.size());
+            auto readSlot = [&](int x, int y, int z) {
+                return (static_cast<size_t>(z) * readY + y) * fineCount[0] + x;
+            };
+            for (int z = 0; z < fineCount[2]; z++) {
+                for (int y = 0; y < readY; y++) {
+                    for (int x = 0; x < fineCount[0]; x++) {
+                        const Voxel voxel = field.get(fineLo[0] + x, fineLo[1] - 2 + y, fineLo[2] + z);
+                        const size_t slot = readSlot(x, y, z);
+                        occupancy[slot] = voxel.fill;
+                        materials[slot] = voxel.material;
+                    }
+                }
+            }
+            fills.resize(static_cast<size_t>(fineCount[0]) * fineCount[1] * fineCount[2]);
+            for (int z = 0; z < fineCount[2]; z++) {
+                for (int y = 0; y < fineCount[1]; y++) {
+                    for (int x = 0; x < fineCount[0]; x++) {
+                        auto occ = [&](int dy) { return static_cast<int>(occupancy[readSlot(x, y + 2 + dy, z)]); };
+                        fills[(static_cast<size_t>(z) * fineCount[1] + y) * fineCount[0] + x] = columnDensity(occ(-2), occ(-1), occ(0), occ(1), occ(2));
+                    }
+                }
+            }
+            // Each sample is the density averaged over a box a cell wide around it (the voxels on its faces count half), so a
+            // surface crosses the iso level where it really is, not at the middle of a coarse edge (that would terrace the hills).
+            density.resize(static_cast<size_t>(count[0]) * count[1] * count[2]);
+            bool anySolid = false;
+            bool anyAir = false;
+            const float norm = 1.0f / static_cast<float>(s * s * s);
+            for (int k = 0; k < count[2]; k++) {
+                for (int j = 0; j < count[1]; j++) {
+                    for (int i = 0; i < count[0]; i++) {
+                        const int fx = i * s + half, fy = j * s + half, fz = k * s + half;
+                        float sum = 0.0f;
+                        for (int dz = -half; dz <= half; dz++) {
+                            const float wz = (dz == -half || dz == half) ? 0.5f : 1.0f;
+                            for (int dy = -half; dy <= half; dy++) {
+                                const float wy = wz * ((dy == -half || dy == half) ? 0.5f : 1.0f);
+                                const size_t row = (static_cast<size_t>(fz + dz) * fineCount[1] + (fy + dy)) * fineCount[0];
+                                for (int dx = -half; dx <= half; dx++) {
+                                    const float w = wy * ((dx == -half || dx == half) ? 0.5f : 1.0f);
+                                    sum += w * fills[row + static_cast<size_t>(fx + dx)];
+                                }
+                            }
+                        }
+                        const float value = sum * norm;
+                        density[(static_cast<size_t>(k) * count[1] + j) * count[0] + i] = value;
+                        if (value > Iso) anySolid = true; else anyAir = true;
+                    }
+                }
+            }
+            if (!anySolid || !anyAir) {
+                return;
+            }
+            // The voxel a point (in voxel units, a voxel's centre at its index) is in, from what was read when it is there.
+            auto voxelAt = [&](int x, int y, int z) {
+                const int rx = x - fineLo[0], ry = y - fineLo[1] + 2, rz = z - fineLo[2];
+                if (rx >= 0 && ry >= 0 && rz >= 0 && rx < fineCount[0] && ry < readY && rz < fineCount[2]) {
+                    const size_t slot = readSlot(rx, ry, rz);
+                    return Voxel{occupancy[slot], materials[slot]};
+                }
+                return field.get(x, y, z);
+            };
+            std::vector<uint8_t> grassy;
+            const int strideY = count[0];
+            const int strideZ = count[0] * count[1];
+            const int cornerOffset[8] = {0, 1, strideY, strideY + 1, strideZ, strideZ + 1, strideZ + strideY, strideZ + strideY + 1};
+            const int cells[3] = {count[0] - 1, count[1] - 1, count[2] - 1};
+            cellVertex.assign(static_cast<size_t>(cells[0]) * cells[1] * cells[2], -1);
+            static const int edges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+            for (int k = 0; k < cells[2]; k++) {
+                for (int j = 0; j < cells[1]; j++) {
+                    for (int i = 0; i < cells[0]; i++) {
+                        const int sample = (k * count[1] + j) * count[0] + i;
+                        float value[8];
+                        int mask = 0;
+                        for (int c = 0; c < 8; c++) {
+                            value[c] = density[static_cast<size_t>(sample + cornerOffset[c])];
+                            if (value[c] > Iso) {
+                                mask |= 1 << c;
+                            }
+                        }
+                        if (mask == 0 || mask == 255) {
+                            continue;
+                        }
+                        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                        int crossings = 0;
+                        for (const auto& edge : edges) {
+                            const int a = edge[0];
+                            const int b = edge[1];
+                            if (((mask >> a) & 1) == ((mask >> b) & 1)) {
+                                continue;
+                            }
+                            const float t = (Iso - value[a]) / (value[b] - value[a]);
+                            const float ax = static_cast<float>(a & 1), ay = static_cast<float>((a >> 1) & 1), az = static_cast<float>((a >> 2) & 1);
+                            const float bx = static_cast<float>(b & 1), by = static_cast<float>((b >> 1) & 1), bz = static_cast<float>((b >> 2) & 1);
+                            ox += ax + (bx - ax) * t;
+                            oy += ay + (by - ay) * t;
+                            oz += az + (bz - az) * t;
+                            crossings++;
+                        }
+                        const float inverse = 1.0f / static_cast<float>(crossings);
+                        const int wx = base[0] + i * s, wy = base[1] + j * s, wz = base[2] + k * s;
+                        // The point in voxel units.
+                        const glm::vec3 point(static_cast<float>(wx) + ox * inverse * s, static_cast<float>(wy) + oy * inverse * s, static_cast<float>(wz) + oz * inverse * s);
+                        // Towards the ground: the density rises into it.
+                        glm::vec3 inward(0.0f);
+                        for (int c = 0; c < 8; c++) {
+                            inward.x += (c & 1) ? value[c] : -value[c];
+                            inward.y += ((c >> 1) & 1) ? value[c] : -value[c];
+                            inward.z += ((c >> 2) & 1) ? value[c] : -value[c];
+                        }
+                        const float inwardLength = glm::length(inward);
+                        inward = inwardLength > 1.0e-4f ? inward / inwardLength : glm::vec3(0.0f, -1.0f, 0.0f);
+                        // What the ground is made of: the first solid voxel in from the point (the coarse surface can lie a
+                        // little off the real one, either way), else the most solid corner's.
+                        int hitX = 0, hitY = 0, hitZ = 0;
+                        uint8_t material = Air;
+                        for (float t = -0.5f * static_cast<float>(s); t <= static_cast<float>(s) + 1.0f && material == Air; t += 0.5f) {
+                            const glm::vec3 p = point + inward * t;
+                            const int px = static_cast<int>(std::floor(p.x + 0.5f)), py = static_cast<int>(std::floor(p.y + 0.5f)), pz = static_cast<int>(std::floor(p.z + 0.5f));
+                            const Voxel voxel = voxelAt(px, py, pz);
+                            if (voxel.fill > Iso && voxel.material != Air) {
+                                material = voxel.material;
+                                hitX = px;
+                                hitY = py;
+                                hitZ = pz;
+                            }
+                        }
+                        if (material == Air) {
+                            int most = 0;
+                            for (int c = 1; c < 8; c++) {
+                                if (value[c] > value[most]) {
+                                    most = c;
+                                }
+                            }
+                            hitX = wx + (most & 1) * s;
+                            hitY = wy + ((most >> 1) & 1) * s;
+                            hitZ = wz + ((most >> 2) & 1) * s;
+                            material = voxelAt(hitX, hitY, hitZ).material;
+                            if (material == Air) {
+                                material = Rock;
+                            }
+                        }
+                        const bool untouched = Field::inside(hitX, hitY, hitZ) && field.at(Field::index(hitX, hitY, hitZ)) == field.base(Field::index(hitX, hitY, hitZ));
+                        // As buildChunkMesh: a wall of generated ground with open sky beside it (over the ground of its column)
+                        // is the face of a crack, bare rock; a cave's wall (under the generated surface) keeps its layers.
+                        if (-inward.y < 0.5f && untouched) {
+                            const glm::vec3 open = point - inward * (static_cast<float>(half) + 0.5f);
+                            int32_t groundMm = 0;
+                            int32_t rockMm = 0;
+                            const int ax = static_cast<int>(std::floor(open.x + 0.5f)), az = static_cast<int>(std::floor(open.z + 0.5f));
+                            if (field.columnAt(ax, az, groundMm, rockMm)) {
+                                const int32_t openMm = OriginYMm + static_cast<int32_t>(std::floor((open.y + 0.5f) * static_cast<float>(VoxelMm)));
+                                if (openMm > groundMm) {
+                                    material = Rock;
+                                }
+                            }
+                        }
+                        const bool canGrass = material == Soil && untouched;
+                        glm::vec3 color = materialColor(material, false);
+                        const uint32_t h = hash(wx * 7 + hitY, wz * 13 - wy, 0xC0FFEEu);
+                        color *= 0.92f + (h % 1000) * 0.00016f;
+                        const glm::vec3 position(OriginX + (point.x + 0.5f) * VoxelSize, OriginY + (point.y + 0.5f) * VoxelSize, OriginZ + (point.z + 0.5f) * VoxelSize);
+                        static const glm::vec3 around[8] = {
+                            {1.0f, 1.0f, 0.0f}, {-1.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 1.0f}, {0.0f, 1.0f, -1.0f},
+                            {1.5f, 1.5f, 0.0f}, {-1.5f, 1.5f, 0.0f}, {0.0f, 1.5f, 1.5f}, {0.0f, 1.5f, -1.5f}};
+                        int occluders = 0;
+                        for (const glm::vec3& offset : around) {
+                            const glm::vec3 p = position + offset;
+                            const int sx = static_cast<int>(std::floor((p.x - OriginX) / VoxelSize));
+                            const int sy = static_cast<int>(std::floor((p.y - OriginY) / VoxelSize));
+                            const int sz = static_cast<int>(std::floor((p.z - OriginZ) / VoxelSize));
+                            if (voxelAt(sx, sy, sz).fill > FullFill / 2) {
+                                occluders++;
+                            }
+                        }
+                        color *= 1.0f - 0.07f * static_cast<float>(occluders);
+                        const glm::vec2 uv(material == Lava ? -1.0f : 0.0f, 4096.0f);
+                        cellVertex[(static_cast<size_t>(k) * cells[1] + j) * cells[0] + i] = static_cast<int32_t>(vertices.size());
+                        grassy.push_back(static_cast<uint8_t>(canGrass ? 1 : 0));
+                        // (The normal is the sum of the faces around it, below.)
+                        vertices.push_back({position, color, uv, glm::vec3(0.0f)});
+                    }
+                }
+            }
+            // Quads, as buildChunkMesh: one per sample edge with a sign change, between the four cells around it.
+            const int axisStride[3] = {1, strideY, strideZ};
+            int last[3];
+            for (int a = 0; a < 3; a++) {
+                last[a] = (ownHi[a] - base[a]) / s;
+            }
+            for (int k = 1; k <= last[2]; k++) {
+                for (int j = 1; j <= last[1]; j++) {
+                    for (int i = 1; i <= last[0]; i++) {
+                        const int p[3] = {i, j, k};
+                        const int sample = (k * count[1] + j) * count[0] + i;
+                        const bool solidHere = density[static_cast<size_t>(sample)] > Iso;
+                        for (int d = 0; d < 3; d++) {
+                            const bool solidThere = density[static_cast<size_t>(sample + axisStride[d])] > Iso;
+                            if (solidHere == solidThere) {
+                                continue;
+                            }
+                            const int u = (d + 1) % 3;
+                            const int v = (d + 2) % 3;
+                            int32_t corners[4];
+                            bool complete = true;
+                            const int du[4] = {-1, 0, 0, -1};
+                            const int dv[4] = {-1, -1, 0, 0};
+                            for (int q = 0; q < 4 && complete; q++) {
+                                int c[3] = {p[0], p[1], p[2]};
+                                c[u] += du[q];
+                                c[v] += dv[q];
+                                if (c[0] < 0 || c[1] < 0 || c[2] < 0 || c[0] >= cells[0] || c[1] >= cells[1] || c[2] >= cells[2]) {
+                                    complete = false;
+                                    break;
+                                }
+                                const int32_t slot = cellVertex[(static_cast<size_t>(c[2]) * cells[1] + c[1]) * cells[0] + c[0]];
+                                if (slot < 0) {
+                                    complete = false;
+                                    break;
+                                }
+                                corners[q] = slot;
+                            }
+                            if (!complete) {
+                                continue;
+                            }
+                            const uint32_t a = static_cast<uint32_t>(corners[0]);
+                            const uint32_t b = static_cast<uint32_t>(corners[1]);
+                            const uint32_t c = static_cast<uint32_t>(corners[2]);
+                            const uint32_t e = static_cast<uint32_t>(corners[3]);
+                            if (solidHere) {
+                                indices.insert(indices.end(), {a, b, c, a, c, e});
+                            } else {
+                                indices.insert(indices.end(), {a, c, b, a, e, c});
+                            }
+                        }
+                    }
+                }
+            }
+            for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+                MeshVertex& a = vertices[indices[i]];
+                MeshVertex& b = vertices[indices[i + 1]];
+                MeshVertex& c = vertices[indices[i + 2]];
+                const glm::vec3 face = glm::cross(b.position - a.position, c.position - a.position);
+                a.normal += face;
+                b.normal += face;
+                c.normal += face;
+            }
+            const glm::vec3 soil = materialColor(Soil, false);
+            const glm::vec3 toGrass = materialColor(Soil, true) / soil;
+            for (size_t i = 0; i < vertices.size(); i++) {
+                const float length = glm::length(vertices[i].normal);
+                vertices[i].normal = length > 1.0e-8f ? vertices[i].normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
+                if (grassy[i] != 0 && vertices[i].normal.y > 0.6f) {
+                    vertices[i].color *= toGrass;
+                }
+            }
+        }
+
         void buildWaterMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
             vertices.clear();
             indices.clear();

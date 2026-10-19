@@ -51,8 +51,11 @@ namespace Tomulo {
 
     // Adds one tree to a mesh, as boxes (a trunk and blocky leaves) with the bark and leaves atlas:
     // oak and birch with layered crowns, pines and giant cedars with tiers. Positions are relative to origin. A tree
-    // that is still growing is the same shape, smaller (tree.scale).
-    static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& origin, bool snowy = false) {
+    // that is still growing is the same shape, smaller (tree.scale). lodStep is the column's level of detail (TerrainView::stepOf):
+    // past the full ring the trunk reaches a meter into the ground (the coarse ground there lies a little off the real one,
+    // and a tree must not stand on air), and in the farthest ring the small parts are left off.
+    static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& origin, bool snowy = false,
+                           int lodStep = 1) {
         // The atlas has 2 x 3 cells (tools/generate_tree_texture.py); these are their middles.
         const glm::vec2 bark(0.25f, 1.0f / 6.0f), greenLeaves(0.75f, 1.0f / 6.0f), needles(0.25f, 0.5f), birchBark(0.75f, 0.5f), paleLeaves(0.25f, 5.0f / 6.0f);
         const float spread = 0.08f;
@@ -70,6 +73,8 @@ namespace Tomulo {
         const float base = static_cast<float>(tree.baseMm) * 0.001f;
         const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
         const float top = base + trunk;
+        const float sunk = lodStep > 1 ? 1.0f : 0.0f;
+        const bool plain = lodStep >= 4;
         auto box = [&](float cx, float cy, float cz, float sx, float sy, float sz, glm::vec2 uv, glm::vec3 tint) {
             // shader.frag draws a vertex color with red above 1.5 as sky and green above 1.5 as water: keep the leaf tints under it.
             tint.r = std::min(tint.r, 1.4f);
@@ -81,7 +86,7 @@ namespace Tomulo {
             // A giant cedar is a pine grown huge: a thick red trunk, bare most of the way up, under more and wider tiers.
             const bool giantCedar = tree.kind == Tomulo::Terrain::Trees::GiantCedar;
             const float trunkWidth = (giantCedar ? Tomulo::Terrain::Trees::GiantCedarTrunkWidth : 0.5f) * thick;
-            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, bark, shade(0.85f, 1.0f, giantCedar ? glm::vec3(1.25f, 0.68f, 0.52f) : glm::vec3(1.0f)));
+            box(x, base + (trunk - sunk) * 0.5f, z, trunkWidth, trunk + sunk, trunkWidth, bark, shade(0.85f, 1.0f, giantCedar ? glm::vec3(1.25f, 0.68f, 0.52f) : glm::vec3(1.0f)));
             // Tiers from a third of the way up (a giant cedar's from over half), each smaller than the one below.
             const float pineWidths[7] = {3.6f, 3.0f, 2.4f, 1.8f, 1.2f, 0.7f, 0.0f};
             const float giantCedarWidths[7] = {5.2f, 4.6f, 4.0f, 3.3f, 2.6f, 1.8f, 1.0f};
@@ -91,10 +96,17 @@ namespace Tomulo {
             for (int tier = 0; tier < tiers; tier++) {
                 float width = (giantCedar ? giantCedarWidths[tier] : pineWidths[tier]) * s * (0.9f + 0.2f * random());
                 const float tierY = base + trunk * (giantCedar ? 0.55f : 0.35f) + static_cast<float>(tier) * step;
-                box(x, tierY, z, width, (giantCedar ? 1.25f : 0.95f) * s, width, needles, shade(0.8f, 1.1f, needleTint));
+                // Plain: every other tier, as tall as two (the tints still drawn for the ones left off, so the rest keep theirs).
+                const glm::vec3 tierTint = shade(0.8f, 1.1f, needleTint);
+                if (plain && tier % 2 == 1) {
+                    continue;
+                }
+                const float tierHeight = (giantCedar ? 1.25f : 0.95f) * s + (plain && tier + 1 < tiers ? step : 0.0f);
+                const float tierMiddle = tierY + (tierHeight - (giantCedar ? 1.25f : 0.95f) * s) * 0.5f;
+                box(x, tierMiddle, z, width, tierHeight, width, needles, tierTint);
                 if (snowy) {
                     // Snow lying on the tier: a pale slab (the birch bark cell, tinted white) over its top.
-                    box(x, tierY + (giantCedar ? 0.57f : 0.42f) * s, z, width * 0.92f, 0.16f * s, width * 0.92f, birchBark, glm::vec3(1.3f, 1.35f, 1.4f));
+                    box(x, tierMiddle + tierHeight * 0.5f - 0.055f * s, z, width * 0.92f, 0.16f * s, width * 0.92f, birchBark, glm::vec3(1.3f, 1.35f, 1.4f));
                 }
             }
         } else {
@@ -112,7 +124,7 @@ namespace Tomulo {
             // tree's pale and silvery blue, the others brown.
             const glm::vec3 barkTint = cherry ? glm::vec3(1.1f, 0.75f, 0.7f) : willow ? glm::vec3(0.6f, 0.6f, 0.55f) : mahogany ? glm::vec3(0.85f, 0.52f, 0.42f)
                                      : yew ? glm::vec3(1.0f, 0.62f, 0.5f) : aetherwood ? glm::vec3(0.72f, 0.84f, 1.05f) : glm::vec3(1.0f);
-            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, birch || aetherwood ? birchBark : bark, shade(0.9f, 1.0f, barkTint));
+            box(x, base + (trunk - sunk) * 0.5f, z, trunkWidth, trunk + sunk, trunkWidth, birch || aetherwood ? birchBark : bark, shade(0.9f, 1.0f, barkTint));
             // Leaves: maple turns red, orange or gold (each tree its own), cherry blossoms pink, willow is a pale yellow green,
             // mahogany a rich deep green, yew nearly black green, and an aetherwood tree glows turquoise.
             // (Vertex colors stay under 1.5: the shader takes red above it for the sky, green for water and blue above 2.5 for rain.)
@@ -136,6 +148,9 @@ namespace Tomulo {
             box(x, top - 0.1f * s, z, (3.0f + random() * 0.6f) * size, 1.0f * s, (3.0f + random() * 0.6f) * size, leaves, shade(0.85f, 1.05f, tint));
             box(x, top + 0.9f * s, z, (3.8f + random() * 0.5f) * size, 1.1f * s, (3.8f + random() * 0.5f) * size, leaves, shade(0.9f, 1.1f, tint));
             box(x, top + 1.95f * s, z, (2.4f + random() * 0.4f) * size, 1.0f * s, (2.4f + random() * 0.4f) * size, leaves, shade(1.0f, 1.2f, tint));
+            if (plain) {
+                return;
+            }
             // A few extra clumps of leaves so the crown is not a stack of plates.
             for (int blob = 0; blob < 4; blob++) {
                 if (random() < 0.3f) {
@@ -171,9 +186,10 @@ namespace Tomulo {
     // seed alone and are only drawn (the bigger things lying about are solid: Terrain::Clutter). Tufts are tapered blades drawn from both
     // sides; flowers a thin stem with a small colored head. Dug, filled or built-on ground has none (the
     // column is built again after an edit). grows answers Clutter::growsAt (lake: the lake level for the grass): it asks
-    // once for each spot that could have grass and each cell that could have an item, whatever the answers.
+    // once for each spot that could have grass and each cell that could have an item, whatever the answers. Past the full
+    // ring of detail (lodStep, TerrainView::stepOf) there is no grass, and only the things big enough to see from there.
     static void appendGrass(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Field& field, int32_t minX, int32_t minZ, int32_t sizeMm,
-                            int32_t lake, const Tomulo::Terrain::Clutter::Grows& grows) {
+                            int32_t lake, const Tomulo::Terrain::Clutter::Grows& grows, int lodStep = 1) {
         constexpr int32_t cellMm = 1500;
         // Cells of the tree atlas (see appendTree).
         const glm::vec2 leaves(0.75f, 1.0f / 6.0f), petals(0.75f, 0.5f);
@@ -217,7 +233,7 @@ namespace Tomulo {
             state = state * 1664525u + 1013904223u;
             return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
         };
-        for (int32_t iz = floorDiv(minZ, cellMm); iz <= floorDiv(minZ + sizeMm - 1, cellMm); iz++) {
+        for (int32_t iz = floorDiv(minZ, cellMm); lodStep <= 1 && iz <= floorDiv(minZ + sizeMm - 1, cellMm); iz++) {
             for (int32_t ix = floorDiv(minX, cellMm); ix <= floorDiv(minX + sizeMm - 1, cellMm); ix++) {
                 uint32_t h;
                 int32_t x, z;
@@ -292,6 +308,11 @@ namespace Tomulo {
                     Tomulo::Primitives::coloredBox(vertices, indices, foot + offset + glm::vec3(0.0f, size.y * 0.5f - 0.03f, 0.0f), size, uv, 0.01f, tint);
                 };
                 const uint32_t kind = item.kind;
+                // Far off: the flat stones, boulders, bushes, stumps, logs and bales (not the pebbles, mushrooms, sticks,
+                // leaves, ferns or loose hay).
+                if (lodStep > 1 && (kind < 10 || kind == 14 || kind == 17)) {
+                    continue;
+                }
                 const size_t firstVertex = vertices.size();
                 if (kind < 4) {
                     // A few pebbles in grey, one bigger.
@@ -415,6 +436,8 @@ namespace Tomulo {
         if (treeColumns.count(column) == 0) {
             buildWaterColumn(field, column, treeColumns[column]);
         }
+        const int lodStep = stepOf(columnX, columnZ);
+        treeColumns[column].detail = lodStep;
         // The lake rises and falls but the grass is only built again on an edit: keep it clear of the whole beach band.
         const int32_t lake = std::max(static_cast<int32_t>(field.lakeLevel() * 1000.0f), Tomulo::Terrain::WaterLevelMm + 1400);
         // The spots appendGrass asks about (the same whatever the answers), with what this field says of them.
@@ -423,14 +446,15 @@ namespace Tomulo {
             bool may;
         };
         auto spots = std::make_shared<std::vector<Spot>>();
-        {
+        // (The farthest ring has nothing growing.)
+        if (lodStep < 4) {
             std::vector<Tomulo::Vertex> none;
             std::vector<uint32_t> noIndices;
             const Clutter::Grows ask = [&](int32_t x, int32_t z, int32_t lakeMm, float&) {
                 spots->push_back({x, z, lakeMm, Clutter::mayGrowAt(field, x, z, lakeMm)});
                 return false;
             };
-            appendGrass(none, noIndices, field, minX, minZ, sizeMm, lake, ask);
+            appendGrass(none, noIndices, field, minX, minZ, sizeMm, lake, ask, lodStep);
         }
         // The ground at a spot reads the voxels a little around it: the column's chunks and the neighbours', all the way up.
         std::vector<int> chunks;
@@ -448,11 +472,11 @@ namespace Tomulo {
         job.made = std::make_shared<Made>();
         std::shared_ptr<Made> out = job.made;
         Tomulo::Assets* const models = assets;
-        workers->submit(field, chunks, [out, models, trees, spots, minX, minZ, sizeMm, lake](const Tomulo::Terrain::Field& own) {
+        workers->submit(field, chunks, [out, models, trees, spots, minX, minZ, sizeMm, lake, lodStep](const Tomulo::Terrain::Field& own) {
             std::vector<Tomulo::Vertex> vertices;
             std::vector<uint32_t> indices;
             for (const Tomulo::Terrain::Trees::Tree& tree : *trees) {
-                appendTree(vertices, indices, tree, glm::vec3(0.0f), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, own.getSeed()) > 600);
+                appendTree(vertices, indices, tree, glm::vec3(0.0f), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, own.getSeed()) > 600, lodStep);
             }
             const Clutter::Grows grows = [&](int32_t x, int32_t z, int32_t lakeMm, float& ground) {
                 for (const Spot& spot : *spots) {
@@ -462,7 +486,9 @@ namespace Tomulo {
                 }
                 return false;
             };
-            appendGrass(vertices, indices, own, minX, minZ, sizeMm, lake, grows);
+            if (lodStep < 4) {
+                appendGrass(vertices, indices, own, minX, minZ, sizeMm, lake, grows, lodStep);
+            }
             if (!indices.empty()) {
                 out->model = models->makeModel(vertices, indices, out->upload);
             }
@@ -677,6 +703,58 @@ namespace Tomulo {
         drawnDrops.clear();
         centerChunk = -1;
         rescan = true;
+        lodCx = -1;
+        lodCz = -1;
+        redetail.clear();
+    }
+
+    int TerrainView::stepOf(int cx, int cz) const {
+        if (lodCx < 0) {
+            return 1;
+        }
+        const int rings = std::max(std::abs(cx - lodCx), std::abs(cz - lodCz));
+        return rings <= LodFullChunks ? 1 : rings <= LodHalfChunks ? 2 : 4;
+    }
+
+    int TerrainView::detailOf(int chunk) const {
+        int cx, cy, cz;
+        Tomulo::Terrain::Field::chunkCoords(chunk, cx, cy, cz);
+        const int step = stepOf(cx, cz);
+        int detail = step;
+        // (A finer neighbour on the -x or -z side reaches under this chunk itself: see Terrain::buildCoarseChunkMesh.)
+        if (step > 1 && stepOf(cx + 1, cz) < step) {
+            detail |= 16;
+        }
+        if (step > 1 && stepOf(cx, cz + 1) < step) {
+            detail |= 32;
+        }
+        return detail;
+    }
+
+    void TerrainView::queueRedetail() {
+        std::vector<std::pair<int, Redetail>> found;
+        for (const auto& entry : loaded) {
+            if (entry.second.detail != detailOf(entry.first)) {
+                int cx, cy, cz;
+                Tomulo::Terrain::Field::chunkCoords(entry.first, cx, cy, cz);
+                found.push_back({(cx - lodCx) * (cx - lodCx) + (cz - lodCz) * (cz - lodCz), Redetail{entry.first, false}});
+            }
+        }
+        for (const auto& entry : treeColumns) {
+            const int cx = entry.first % Tomulo::Terrain::ChunksX;
+            const int cz = entry.first / Tomulo::Terrain::ChunksX;
+            if (entry.second.detail != stepOf(cx, cz)) {
+                found.push_back({(cx - lodCx) * (cx - lodCx) + (cz - lodCz) * (cz - lodCz), Redetail{entry.first, true}});
+            }
+        }
+        // Farthest first, so the nearest is at the back.
+        std::sort(found.begin(), found.end(), [](const std::pair<int, Redetail>& a, const std::pair<int, Redetail>& b) {
+            return a.first > b.first || (a.first == b.first && a.second.id > b.second.id);
+        });
+        redetail.clear();
+        for (const auto& entry : found) {
+            redetail.push_back(entry.second);
+        }
     }
 
     int TerrainView::getViewChunks() const {
@@ -1003,6 +1081,12 @@ namespace Tomulo {
         meshing[chunk] = stamp;
         Work& job = work[stamp];
         job.chunk = chunk;
+        const int detail = detailOf(chunk);
+        job.detail = detail;
+        auto drawn = loaded.find(chunk);
+        if (drawn != loaded.end()) {
+            drawn->second.detail = detail;
+        }
         job.made = std::make_shared<Made>();
         std::shared_ptr<Made> out = job.made;
         Tomulo::Assets* const models = assets;
@@ -1018,11 +1102,11 @@ namespace Tomulo {
                 }
             }
         }
-        workers->submit(field, chunks, [out, models, chunk](const Tomulo::Terrain::Field& own) {
+        workers->submit(field, chunks, [out, models, chunk, detail](const Tomulo::Terrain::Field& own) {
             const auto start = std::chrono::steady_clock::now();
             std::vector<Tomulo::Terrain::MeshVertex> mesh;
             std::vector<uint32_t> indices;
-            Tomulo::Terrain::buildChunkMesh(own, chunk, mesh, indices);
+            Tomulo::Terrain::buildCoarseChunkMesh(own, chunk, detail & 15, (detail & 16) != 0, (detail & 32) != 0, mesh, indices);
             if (!indices.empty()) {
                 std::vector<Tomulo::Vertex> vertices(mesh.size());
                 for (size_t i = 0; i < mesh.size(); i++) {
@@ -1034,7 +1118,7 @@ namespace Tomulo {
         }, stamp, urgent);
     }
 
-    void TerrainView::apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, double& uploadMs) {
+    void TerrainView::apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, int detail, double& uploadMs) {
         using Clock = std::chrono::steady_clock;
         auto start = Clock::now();
         const bool fresh = loaded.count(chunk) == 0;
@@ -1051,6 +1135,11 @@ namespace Tomulo {
         if (fresh) {
             // (A chunk already in view keeps its flag: changed again since this mesh was asked for, it is meshed again.)
             entry.dirty = false;
+            entry.detail = detail;
+            // The detail centre moved while it was being meshed.
+            if (detail != detailOf(chunk)) {
+                redetail.push_back({chunk, false});
+            }
         }
         if (entry.model != nullptr) {
             assets->retireModel(entry.model);
@@ -1190,6 +1279,12 @@ namespace Tomulo {
             ground = std::min(ground, static_cast<float>(surfaceMm) * 0.001f);
         }
         viewFloor = ground;
+        // The rings of detail move with the camera once it is two chunks from their centre.
+        if (lodCx < 0 || std::max(std::abs(cx - lodCx), std::abs(cz - lodCz)) > 1) {
+            lodCx = cx;
+            lodCz = cz;
+            queueRedetail();
+        }
         int floorCy = std::clamp(static_cast<int>(std::floor((ground - Tomulo::Terrain::OriginY) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, cy);
         if (rescan || here != centerChunk || floorCy != centerFloor) {
             centerChunk = here;
@@ -1318,6 +1413,23 @@ namespace Tomulo {
                 plantTrees(field, column, treeColumns.count(column) != 0);
             }
         }
+        // What the rings of detail moved over, nearest first, when the workers have room after the new chunks and trees.
+        while (!redetail.empty() && workers->pending() + finished.size() < ahead) {
+            const Redetail next = redetail.back();
+            redetail.pop_back();
+            if (next.column) {
+                auto found = treeColumns.find(next.id);
+                if (found != treeColumns.end() && columnChunks.count(next.id) != 0
+                    && found->second.detail != stepOf(next.id % Tomulo::Terrain::ChunksX, next.id / Tomulo::Terrain::ChunksX)) {
+                    plantTrees(field, next.id, false);
+                }
+            } else {
+                auto found = loaded.find(next.id);
+                if (found != loaded.end() && found->second.detail != detailOf(next.id)) {
+                    submit(field, next.id, false);
+                }
+            }
+        }
         // What the workers finished onto the GPU, as much as the budget allows. Work that is not the newest asked for is
         // dropped (the chunk or column changed again, or went out of view).
         workers->take(finished);
@@ -1335,7 +1447,7 @@ namespace Tomulo {
                     continue;
                 }
                 meshing.erase(wanted);
-                apply(field, done.chunk, *done.made, uploadMs);
+                apply(field, done.chunk, *done.made, done.detail, uploadMs);
                 meshMs += done.made->ms;
                 built++;
                 applied++;

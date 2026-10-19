@@ -36,6 +36,13 @@ namespace Tomulo {
             static constexpr const char* TreeMaterial = "textures/tree.png";
             // How far around the camera chunks are drawn, in chunks (16 m each), unless changed by setViewChunks.
             static constexpr int DefaultViewChunks = 10;
+            // Levels of detail, in rings of chunks (Chebyshev distance) around the detail centre: out to LodFullChunks the
+            // ground is meshed whole (0.5 m cells) and the columns have their grass and everything lying about; out to
+            // LodHalfChunks the cells are 1 m and only the bigger things lie about; past that 2 m, and the trees are plainer
+            // (Terrain::buildCoarseChunkMesh). The centre follows the camera's chunk once that is two chunks from it, so
+            // walking to and fro over a border builds nothing again; the full ring then still reaches 64 m from the camera.
+            static constexpr int LodFullChunks = 5;
+            static constexpr int LodHalfChunks = 10;
             // Time per frame for putting finished meshes on the GPU once the first view is built, in milliseconds: little,
             // for a frame at 180 Hz has 5.5 ms in all (at least one goes up each frame, so 180 a second or more).
             static constexpr double FrameBudgetMs = 1.0;
@@ -100,7 +107,25 @@ namespace Tomulo {
                 Tomulo::Model* waterModel = nullptr;
                 bool waterDirty = true;
                 double waterSince = 0.0;
+                // The detail (detailOf) of the newest mesh asked for.
+                int detail = 0;
             };
+            // The detail centre (a chunk column; -1 before the first rebuild), see LodFullChunks.
+            int lodCx = -1;
+            int lodCz = -1;
+            // The cell size, in voxels, of the ring a column is in: 1, 2 or 4.
+            int stepOf(int cx, int cz) const;
+            // A chunk's step, and whether its mesh reaches on under a finer neighbour on its +x side (16) and its +z side (32).
+            int detailOf(int chunk) const;
+            // Chunks and tree columns to build again at a new detail (the centre moved), farthest first: the old mesh stays
+            // until then.
+            struct Redetail {
+                int id = 0;
+                bool column = false;
+            };
+            std::vector<Redetail> redetail;
+            // Finds what is to be built again since the centre moved.
+            void queueRedetail();
             // Chunks whose water is to be built again (rebuild works through them, a few a frame).
             std::unordered_set<int> waterPending;
             void markWaterDirty(int chunk, Loaded& entry);
@@ -121,6 +146,8 @@ namespace Tomulo {
                 // The sheet of water over the lakes in the column (a mesh of 2 m squares), if there is any.
                 uint32_t waterObjectId = 0;
                 Tomulo::Model* waterModel = nullptr;
+                // The step (stepOf) its newest trees were asked for at.
+                int detail = 0;
             };
             std::unordered_map<int, TreeColumn> treeColumns;
             std::unordered_map<int, int> columnChunks;
@@ -178,6 +205,8 @@ namespace Tomulo {
                 // The chunk meshed, or (-1) the column whose trees were made.
                 int chunk = -1;
                 int column = -1;
+                // The chunk's detail (detailOf) it was meshed at.
+                int detail = 0;
                 std::shared_ptr<Made> made;
             };
             // Handed to the workers and not back yet, by stamp.
@@ -193,7 +222,7 @@ namespace Tomulo {
             Stats total;
             void scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz, int floorCy);
             void submit(const Tomulo::Terrain::Field& field, int chunk, bool urgent);
-            void apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, double& uploadMs);
+            void apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, int detail, double& uploadMs);
             void applyTrees(int column, Made& made);
             void unload(std::unordered_map<int, Loaded>::iterator it);
             void buildWater(const Tomulo::Terrain::Field& field, int chunk, Loaded& entry);
