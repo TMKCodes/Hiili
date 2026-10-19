@@ -237,13 +237,13 @@ namespace Tomulo {
             // flatter (LavaReposeUnits), burns whoever stands in it, and only an iron bucket (or better) scoops or pours it. In
             // the bag it is an item like the other materials: traded, kept in chests, crafted with and sculpted.
             Lava = 13,
-            // Ores of Old School RuneScape, deeper the better the metal: tin, silver, mithril, adamantite and runite. Like lava
+            // Ores of Old School RuneScape, deeper the better the metal: tin, silver, mithril, tungstenite and astralite. Like lava
             // (which came before them) they are item kinds from OreItemBase (materialItem/itemMaterial below).
             TinOre = 14,
             SilverOre = 15,
             MithrilOre = 16,
-            AdamantiteOre = 17,
-            RuniteOre = 18
+            TungsteniteOre = 17,
+            AstraliteOre = 18
         };
         // Every material a voxel can be (and Inventory::units holds).
         constexpr int MaterialCount = 19;
@@ -358,13 +358,13 @@ namespace Tomulo {
         constexpr int GemKinds = 10;
         static_assert(StaffKinds == GemKinds, "a staff for every gem");
         constexpr int FirstGemLoot = 57;
-        // Bars smelted at a crafting table from the new ores (Game/crafting.hpp): bronze, steel, silver, mithril, adamant and
-        // rune (67 to 72). Their item kinds follow the gems'.
+        // Bars smelted at a crafting table from the new ores (Game/crafting.hpp): bronze, steel, silver, mithril, tungstenite and
+        // astralite (67 to 72). Their item kinds follow the gems'.
         constexpr int BarKinds = 6;
         constexpr int FirstBarLoot = 67;
         constexpr int ShieldKinds = 2;
         // The metals of arms and armour (Game/combat.hpp's Metal): copper, iron, gold, then the bars of the Old School RuneScape
-        // metals (bronze, steel, silver, mithril, adamant, rune), whose swords and armour are the loot from FirstNewSwordLoot.
+        // metals (bronze, steel, silver, mithril, tungstenite, astralite), whose swords and armour are the loot from FirstNewSwordLoot.
         constexpr int MetalKinds = 9;
         constexpr int FirstNewMetal = 3;
         constexpr int FirstNewSwordLoot = 73;
@@ -747,7 +747,7 @@ namespace Tomulo {
 // miningLevel is the player's Mining level (the pickaxe also needs miningLevelNeeded of the material); the default is
         // max, for callers that do not know it.
         bool toolWorks(Tool tool, int tier, uint8_t material, int miningLevel = 99);
-        // The Mining level (Game/skills.hpp) the ore or rock takes: 1 for rock, coal, copper and tin, up to 85 for runite.
+        // The Mining level (Game/skills.hpp) the ore or rock takes: 1 for rock, coal, copper and tin, up to 85 for astralite.
         int miningLevelNeeded(uint8_t material);
         // Radius of the sphere a tool works on (ShovelRadius or PickaxeRadius above).
         float toolRadius(Tool tool);

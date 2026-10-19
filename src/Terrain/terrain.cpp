@@ -198,8 +198,8 @@ namespace Tomulo {
                     if (depthMm >= 45000 && inDeposit(x, y, z, 0x1A7B, 24, 220, 40)) return Lava;
                 }
                 // The metals of Old School RuneScape, each deeper (and rarer) than the last.
-                if (depthMm >= 35000 && inDeposit(x, y, z, 0xB07E, 8, 25, 3)) return RuniteOre;
-                if (depthMm >= 20000 && inDeposit(x, y, z, 0xB07D, 8, 40, 3)) return AdamantiteOre;
+                if (depthMm >= 35000 && inDeposit(x, y, z, 0xB07E, 8, 25, 3)) return AstraliteOre;
+                if (depthMm >= 20000 && inDeposit(x, y, z, 0xB07D, 8, 40, 3)) return TungsteniteOre;
                 if (depthMm >= 12000 && inDeposit(x, y, z, 0xB07C, 8, 55, 3)) return MithrilOre;
                 if (depthMm >= 6000 && inDeposit(x, y, z, 0xB07B, 8, 70, 4)) return SilverOre;
                 if (depthMm >= 8000 && inDeposit(x, y, z, 0xA01D, 8, 70, 3)) return GoldOre;
@@ -1174,9 +1174,9 @@ namespace Tomulo {
                                                     "campfire", "cooked chicken", "cooked beef", "cooked duck", "cooked frog legs", "cooked fish",
                                                     "wool", "bone", "raw meat", "cooked meat", "unicorn horn",
                                                     "opal", "jade", "red topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone", "onyx", "zenyte",
-                                                    "bronze bar", "steel bar", "silver bar", "mithril bar", "adamant bar", "rune bar",
-                                                    "bronze sword", "steel sword", "silver sword", "mithril sword", "adamant sword", "rune sword",
-                                                    "bronze helmet", "bronze chestplate", "bronze leggings", "bronze boots", "steel helmet", "steel chestplate", "steel leggings", "steel boots", "silver helmet", "silver chestplate", "silver leggings", "silver boots", "mithril helmet", "mithril chestplate", "mithril leggings", "mithril boots", "adamant helmet", "adamant chestplate", "adamant leggings", "adamant boots", "rune helmet", "rune chestplate", "rune leggings", "rune boots",
+                                                    "bronze bar", "steel bar", "silver bar", "mithril bar", "tungstenite bar", "astralite bar",
+                                                    "bronze sword", "steel sword", "silver sword", "mithril sword", "tungstenite sword", "astralite sword",
+                                                    "bronze helmet", "bronze chestplate", "bronze leggings", "bronze boots", "steel helmet", "steel chestplate", "steel leggings", "steel boots", "silver helmet", "silver chestplate", "silver leggings", "silver boots", "mithril helmet", "mithril chestplate", "mithril leggings", "mithril boots", "tungstenite helmet", "tungstenite chestplate", "tungstenite leggings", "tungstenite boots", "astralite helmet", "astralite chestplate", "astralite leggings", "astralite boots",
                                                     "uncut opal", "uncut jade", "uncut red topaz", "uncut sapphire", "uncut emerald", "uncut ruby", "uncut diamond", "uncut dragonstone", "uncut onyx", "uncut zenyte",
                                                     "oak bow", "willow bow", "cherry bow", "maple bow", "mahogany bow", "yew bow", "magic bow", "redwood bow",
                                                     "guam leaf", "marrentill", "tarromin", "ranarr weed", "snapdragon", "vial",
@@ -1195,9 +1195,9 @@ namespace Tomulo {
                                                     "gale swiftness potion", "super battle brew", "elixir of life", "warlord's draught", "wanderer's elixir",
                                                     "frostlotus seed", "cinderheart seed", "duskvine seed", "glimmercap seed",
                                                     "stone sword",
-                                                    "copper dagger", "iron dagger", "gold dagger", "bronze dagger", "steel dagger", "silver dagger", "mithril dagger", "adamant dagger", "rune dagger", "stone dagger",
-                                                    "copper spear", "iron spear", "gold spear", "bronze spear", "steel spear", "silver spear", "mithril spear", "adamant spear", "rune spear", "stone spear",
-                                                    "copper warhammer", "iron warhammer", "gold warhammer", "bronze warhammer", "steel warhammer", "silver warhammer", "mithril warhammer", "adamant warhammer", "rune warhammer", "stone warhammer",
+                                                    "copper dagger", "iron dagger", "gold dagger", "bronze dagger", "steel dagger", "silver dagger", "mithril dagger", "tungstenite dagger", "astralite dagger", "stone dagger",
+                                                    "copper spear", "iron spear", "gold spear", "bronze spear", "steel spear", "silver spear", "mithril spear", "tungstenite spear", "astralite spear", "stone spear",
+                                                    "copper warhammer", "iron warhammer", "gold warhammer", "bronze warhammer", "steel warhammer", "silver warhammer", "mithril warhammer", "tungstenite warhammer", "astralite warhammer", "stone warhammer",
                                                     "opal staff", "jade staff", "red topaz staff", "sapphire staff", "emerald staff", "ruby staff", "diamond staff", "dragonstone staff", "onyx staff", "zenyte staff",
                                                     "silver ring", "silver necklace", "gold ring", "gold necklace",
                                                     "opal silver ring", "jade silver ring", "red topaz silver ring", "sapphire silver ring", "emerald silver ring", "ruby silver ring", "diamond silver ring", "dragonstone silver ring", "onyx silver ring", "zenyte silver ring",
@@ -1325,8 +1325,8 @@ namespace Tomulo {
                 case TinOre: return "tin ore";
                 case SilverOre: return "silver ore";
                 case MithrilOre: return "mithril ore";
-                case AdamantiteOre: return "adamantite ore";
-                case RuniteOre: return "runite ore";
+                case TungsteniteOre: return "tungstenite ore";
+                case AstraliteOre: return "astralite ore";
                 case Snow: return "snow";
                 case Ice: return "ice";
                 case Lava: return "lava";
@@ -1342,8 +1342,8 @@ namespace Tomulo {
                 case SilverOre: return 20;
                 case GoldOre: return 40;
                 case MithrilOre: return 55;
-                case AdamantiteOre: return 70;
-                case RuniteOre: return 85;
+                case TungsteniteOre: return 70;
+                case AstraliteOre: return 85;
                 default: return 1;
             }
         }
@@ -1357,7 +1357,7 @@ namespace Tomulo {
                 // stone pickaxe (copper, iron) or an iron one (gold). tier < 0 means no pickaxe at all.
                 case Tool::Pickaxe:
                     if (tier < 0 || material == Air || material == Water || material == Lava || miningLevel < miningLevelNeeded(material)) return false;
-                    if (material == MithrilOre || material == AdamantiteOre || material == RuniteOre) return tier >= TierGold;
+                    if (material == MithrilOre || material == TungsteniteOre || material == AstraliteOre) return tier >= TierGold;
                     if (material == GoldOre || material == SilverOre) return tier >= TierIron;
                     if (material == IronOre || material == CopperOre || material == TinOre) return tier >= TierStone;
                     return true;
@@ -5814,8 +5814,8 @@ namespace Tomulo {
                     case TinOre: return glm::vec3(0.66f, 0.68f, 0.64f);
                     case SilverOre: return glm::vec3(0.82f, 0.84f, 0.90f);
                     case MithrilOre: return glm::vec3(0.30f, 0.34f, 0.66f);
-                    case AdamantiteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
-                    case RuniteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
+                    case TungsteniteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
+                    case AstraliteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
                     case Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
                     case Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
                     // (shader.frag paints lava itself, see the uv in buildChunkMesh: this is its crust.)

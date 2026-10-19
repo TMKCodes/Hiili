@@ -102,7 +102,7 @@ namespace Tomulo {
             // iron; the deeper metals add well under a voxel a meter), comes to about 11k xp an hour at level 1 with a
             // wood pickaxe, 15k with stone, 24k from 15 (iron) with copper, 31k from 40 with iron and 37k-39k from 55 on
             // with gold: about what the old school game gives from copper and tin up to power mining iron. The ores keep
-            // the old school ratio of xp per ore (tin and copper 17.5, iron 35, ... runite 125), coal priced as the
+            // the old school ratio of xp per ore (tin and copper 17.5, iron 35, ... astralite 125), coal priced as the
             // level 1 ore it is here.
             constexpr float perVoxel = 1.0f / static_cast<float>(Tomulo::Terrain::FullFill * Tomulo::Terrain::ItemsPerFill);
             switch (material) {
@@ -114,8 +114,8 @@ namespace Tomulo {
                 case Tomulo::Terrain::TinOre: return 0.9f * perVoxel;
                 case Tomulo::Terrain::SilverOre: return 2.4f * perVoxel;
                 case Tomulo::Terrain::MithrilOre: return 4.7f * perVoxel;
-                case Tomulo::Terrain::AdamantiteOre: return 5.5f * perVoxel;
-                case Tomulo::Terrain::RuniteOre: return 7.2f * perVoxel;
+                case Tomulo::Terrain::TungsteniteOre: return 5.5f * perVoxel;
+                case Tomulo::Terrain::AstraliteOre: return 7.2f * perVoxel;
                 case Tomulo::Terrain::Ice: return 0.35f * perVoxel;
                 default: return 0.0f;
             }

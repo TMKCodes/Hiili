@@ -69,8 +69,8 @@ namespace Tomulo {
                 case Silver: return 0.36f;
                 case Steel: return 0.4f;
                 case Mithril: return 0.45f;
-                case Adamant: return 0.5f;
-                case Rune: return 0.56f;
+                case Tungstenite: return 0.5f;
+                case Astralite: return 0.56f;
                 default: return 0.04f;
             }
         }
@@ -130,8 +130,8 @@ namespace Tomulo {
                 case Silver: return 350;
                 case Steel: return 550;
                 case Mithril: return 700;
-                case Adamant: return 900;
-                case Rune: return 1200;
+                case Tungstenite: return 900;
+                case Astralite: return 1200;
                 default: return 400;
             }
         }

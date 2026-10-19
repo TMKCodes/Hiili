@@ -99,7 +99,7 @@ namespace Tomulo {
         // nothing for a blow past what the target had left). Priced for old school hourly rates: OSRS gives 4 xp a point
         // of damage at one blow every 2.4 s, here a blow comes every 0.5 s (Net::MeleeSeconds) and a player's whole health
         // is 1. Striking without a pause at a target of one's own level, that is about 20k xp an hour at level 1 with a
-        // copper sword, 50k at 50 with steel and 100k at 99 with rune; with the walking between animals far less (a cow
+        // copper sword, 50k at 50 with steel and 100k at 99 with astralite; with the walking between animals far less (a cow
         // is 12 xp). Animals far below one's level die in a blow or two, so the high rates take the big ones.
         constexpr float MeleeXpPerDamage = 10.0f;
         // Ranged: landing a shot arrow, by the health it took (same scale as MeleeXpPerDamage). Shooting without a pause at a
@@ -193,7 +193,7 @@ namespace Tomulo {
         }
         // How hard a blow is (times the weapon's damage), by effective Strength for a melee blow, effective Ranged for an arrow
         // and effective Magic for a spell: in step with the level as the hit points are (Hitpoints), as OSRS's max hit is,
-        // from 1 at level 1 to 3.5 at 50 and 6 at 99 with the style's bonus. With the metal (copper to rune doubles a blade's
+        // from 1 at level 1 to 3.5 at 50 and 6 at 99 with the style's bonus. With the metal (copper to astralite doubles a blade's
         // blow) a hit grows about twelvefold from the first level to the last, as the hit points grow tenfold: a fight
         // against one's own level takes about as many blows at every level.
         inline float damageFactor(int effectiveLevel) { return static_cast<float>(effectiveLevel + 11) / 20.0f; }

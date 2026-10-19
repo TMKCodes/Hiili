@@ -887,7 +887,7 @@ namespace Tomulo {
                 if (body == nullptr) {
                     break;
                 }
-                // (A heavy blow of rune at level 99 Strength is about 3.1.)
+                // (A heavy blow of astralite at level 99 Strength is about 3.1.)
                 const float damage = std::clamp(hit.damage, 0.0f, 4.0f);
                 const float throwSpeed = std::clamp(hit.throwSpeed, -Tomulo::World::MaxPush, Tomulo::World::MaxPush);
                 if ((hit.flags & Cluster::HitMessage::Animal) != 0) {

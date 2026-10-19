@@ -97,7 +97,7 @@ namespace Tomulo {
     // Keys of our own arrows shown before the server's message for them (its ids are counted from 1).
     static constexpr uint32_t OwnArrowBase = 0x80000000u;
     static const char* CraftingTableModel = "primitive:crafting_table";
-    // "primitive:ingot_0" to "primitive:ingot_8": iron, copper, gold, bronze, steel, silver, mithril, adamant and rune.
+    // "primitive:ingot_0" to "primitive:ingot_8": iron, copper, gold, bronze, steel, silver, mithril, tungstenite and astralite.
     static const char* IngotModelPrefix = "primitive:ingot_";
     // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp, and "primitive:uncut_gem_0" to 9 the same uncut.
     static const char* GemModelPrefix = "primitive:gem_";
@@ -4207,8 +4207,8 @@ namespace Tomulo {
                 case Tomulo::Terrain::TinOre: return glm::vec3(0.66f, 0.68f, 0.64f);
                 case Tomulo::Terrain::SilverOre: return glm::vec3(0.82f, 0.84f, 0.90f);
                 case Tomulo::Terrain::MithrilOre: return glm::vec3(0.30f, 0.34f, 0.66f);
-                case Tomulo::Terrain::AdamantiteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
-                case Tomulo::Terrain::RuniteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
+                case Tomulo::Terrain::TungsteniteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
+                case Tomulo::Terrain::AstraliteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
                 case Tomulo::Terrain::Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
                 case Tomulo::Terrain::Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
                 case Tomulo::Terrain::Lava: return glm::vec3(1.0f, 0.42f, 0.06f);

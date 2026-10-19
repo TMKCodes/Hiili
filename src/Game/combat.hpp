@@ -18,7 +18,7 @@ namespace Tomulo {
     // every hit (protection), and every hit wears each of them down until it breaks (durability). The server decides every
     // hit with these rules. No rendering or networking code.
     namespace Combat {
-        enum Metal : int { Copper = 0, Iron = 1, Gold = 2, Bronze = 3, Steel = 4, Silver = 5, Mithril = 6, Adamant = 7, Rune = 8 };
+        enum Metal : int { Copper = 0, Iron = 1, Gold = 2, Bronze = 3, Steel = 4, Silver = 5, Mithril = 6, Tungstenite = 7, Astralite = 8 };
         enum Piece : int { Helmet = 0, Chestplate = 1, Leggings = 2, Boots = 3 };
         // Copper, iron and gold keep the loot numbers they always had; the metals after them sit at FirstNewSwordLoot and
         // FirstNewArmourLoot.
@@ -66,7 +66,7 @@ namespace Tomulo {
         float weaponThrow(int type);
         // The Attack level to wield it: its metal's (swordLevel), 1 for stone.
         int weaponLevel(int material);
-        // What a worn piece takes off a hit (a share, 0 to 1); a full set of copper 0.2, iron 0.35, gold 0.5, up to rune 0.75.
+        // What a worn piece takes off a hit (a share, 0 to 1); a full set of copper 0.2, iron 0.35, gold 0.5, up to astralite 0.75.
         float pieceProtection(int metal, int piece);
         // What a player wears (Inventory::worn, put on in the inventory's armour slots): the metal of each piece, -1 for none.
         struct Worn {
@@ -74,12 +74,12 @@ namespace Tomulo {
         };
         Worn wornArmour(const Tomulo::Terrain::Inventory& bag);
         // The level a metal's arms take, as in Old School RuneScape: Defence to put its armour on, Attack to wield its sword
-        // (the same number): copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, adamant 30, rune 40.
+        // (the same number): copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, tungstenite 30, astralite 40.
         int armourLevel(int metal);
         inline int swordLevel(int metal) { return metal == StoneWeapon ? 1 : armourLevel(metal); }
         // The metal and the piece of an armour item kind (false if it is none).
         bool armourOf(Tomulo::Terrain::ItemKind kind, int& metal, int& piece);
-        // How many hits a piece takes before it breaks: copper 200, gold 300, iron 400, up to rune 1200.
+        // How many hits a piece takes before it breaks: copper 200, gold 300, iron 400, up to astralite 1200.
         uint16_t durability(int metal);
         // Puts on a piece (or a shield) from the bag (into its own slot; one worn there goes back to the bag), or takes the
         // one on a slot (ShieldSlot: the shield) off into the bag. False (nothing changed) when there is none to put on or no room in the bag.
@@ -206,7 +206,7 @@ namespace Tomulo {
             return woods[std::clamp(tier, 0, BowTiers - 1)];
         }
         // How much harder its arrows strike than the plain bow's: 1 up to 1.8 (redwood), as the swords go from copper to
-        // rune.
+        // astralite.
         inline float bowDamage(int tier) { return 1.0f + 0.1f * static_cast<float>(std::clamp(tier, 0, BowTiers - 1)); }
         // The Ranged level it takes to shoot: OSRS's shortbows where it has them (plain 1, oak 5, willow 20, maple 30, yew
         // 40, magic 50), the woods it has none of between them, and redwood above magic.

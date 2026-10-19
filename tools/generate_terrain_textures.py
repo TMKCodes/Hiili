@@ -351,8 +351,8 @@ def main():
     write_png(os.path.join(out, "mat_tin.png"), ore_swatch(rng3, (122, 122, 124), (184, 188, 180), 60))
     write_png(os.path.join(out, "mat_silver.png"), ore_swatch(rng3, (124, 124, 128), (214, 218, 230), 50))
     write_png(os.path.join(out, "mat_mithril.png"), ore_swatch(rng3, (118, 120, 128), (76, 88, 170), 60))
-    write_png(os.path.join(out, "mat_adamantite.png"), ore_swatch(rng3, (116, 122, 120), (56, 128, 78), 60))
-    write_png(os.path.join(out, "mat_runite.png"), ore_swatch(rng3, (118, 124, 128), (76, 184, 200), 50))
+    write_png(os.path.join(out, "mat_tungstenite.png"), ore_swatch(rng3, (116, 122, 120), (56, 128, 78), 60))
+    write_png(os.path.join(out, "mat_astralite.png"), ore_swatch(rng3, (118, 124, 128), (76, 184, 200), 50))
     # Lava (its own stream again).
     write_png(os.path.join(out, "mat_lava.png"), lava_swatch(random.Random(20261010)))
     write_png(os.path.join(out, "hud_digits.png"), digits())

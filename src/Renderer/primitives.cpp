@@ -268,7 +268,7 @@ namespace Tomulo {
     static const glm::vec2 MetalUV(0.25f, 0.75f);
     static const glm::vec2 SleeveUV(0.75f, 0.75f);
     namespace {
-        // A metal's tint over the plain metal texture (0 copper, 1 iron, 2 gold, 3 bronze, 4 steel, 5 silver, 6 mithril, 7 adamant, 8 rune, 9 stone): Primitives::weapon and the armour
+        // A metal's tint over the plain metal texture (0 copper, 1 iron, 2 gold, 3 bronze, 4 steel, 5 silver, 6 mithril, 7 tungstenite, 8 astralite, 9 stone): Primitives::weapon and the armour
         // use it on their own metal boxes, and a tiered tool's head above stone uses it the same way.
         glm::vec3 metalTint(int metal) {
             switch (metal) {
@@ -595,7 +595,7 @@ namespace Tomulo {
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
-        // Iron, copper, gold, bronze, steel, silver, mithril, adamant, rune.
+        // Iron, copper, gold, bronze, steel, silver, mithril, tungstenite, astralite.
         const glm::vec3 tints[9] = {glm::vec3(0.68f, 0.70f, 0.74f), glm::vec3(0.86f, 0.50f, 0.32f), glm::vec3(0.96f, 0.80f, 0.28f),
                                     glm::vec3(0.72f, 0.46f, 0.20f), glm::vec3(0.52f, 0.55f, 0.60f), glm::vec3(0.84f, 0.86f, 0.92f),
                                     glm::vec3(0.30f, 0.38f, 0.78f), glm::vec3(0.26f, 0.62f, 0.34f), glm::vec3(0.30f, 0.80f, 0.84f)};

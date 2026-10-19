@@ -42,8 +42,8 @@ namespace Tomulo {
         constexpr bool inRock(uint8_t material) {
             return material == Terrain::Rock || material == Terrain::Coal || material == Terrain::IronOre
                    || material == Terrain::CopperOre || material == Terrain::GoldOre || material == Terrain::TinOre
-                   || material == Terrain::SilverOre || material == Terrain::MithrilOre || material == Terrain::AdamantiteOre
-                   || material == Terrain::RuniteOre;
+                   || material == Terrain::SilverOre || material == Terrain::MithrilOre || material == Terrain::TungsteniteOre
+                   || material == Terrain::AstraliteOre;
         }
         // The chance a full pickaxe hit (Terrain::itemUnits of the material) turns up a gem: about one hit in 1000 in
         // rock and one in 250 in ore. A hit that takes less (the edge of a deposit) has less of a chance.

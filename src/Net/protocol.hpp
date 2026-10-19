@@ -579,7 +579,7 @@ namespace Tomulo {
             Pickaxe = 2,
             Axe = 3
             // Then the melee weapons (Game/combat.hpp): FirstSword + type * Combat::WeaponMaterials + material, so the swords
-            // of the metals (copper 4 to rune 12) keep the numbers they always had.
+            // of the metals (copper 4 to astralite 12) keep the numbers they always had.
         };
         constexpr uint8_t FirstSword = 4;
         constexpr uint8_t WeaponCount = static_cast<uint8_t>(FirstSword + Tomulo::Combat::WeaponTypes * Tomulo::Combat::WeaponMaterials);
