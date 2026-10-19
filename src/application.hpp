@@ -558,6 +558,8 @@ namespace Tomulo {
                 // Frost puffs owed (fractions carry over), and the first key of its flames (DigEffects::flames).
                 float due = 0.0f;
                 uint32_t key = 0;
+                // A meteor has come down (its stone falls first).
+                bool landed = false;
                 std::vector<uint32_t> motes;
             };
             std::vector<SpellFlash> spellFlashes;

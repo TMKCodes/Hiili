@@ -119,8 +119,11 @@ namespace Tomulo {
         // rising round the body. Orbit: motes circling the body at height, closing in. Fall: motes drifting down round
         // it, like feathers. Beam: a column shooting up (where a teleport leaves) or coming down (where it arrives). Poof:
         // motes closing in (leaving) or bursting out (arriving), in a puff of frost. Lightning: a jagged flickering line
-        // from where it leapt.
-        enum Flash { Ring, Nova, Spiral, Orbit, Fall, Beam, Poof, Lightning };
+        // from where it leapt. Blaze: a fire that keeps burning on the ground it reaches, embers rising off it. Impact: a
+        // stone falls out of the sky onto it, throws up the ground and sends a shockwave out along it.
+        enum Flash { Ring, Nova, Spiral, Orbit, Fall, Beam, Poof, Lightning, Blaze, Impact };
+        // How long a meteor's stone takes to come down.
+        constexpr float ImpactFall = 0.35f;
         struct Look {
             // The bolt: an uncut gem (a stone) instead of a cut one, its size, its light (zero: the gem's own,
             // boltLight) and how far it reaches, and a flickering light that jumps about (lightning).
@@ -156,31 +159,37 @@ namespace Tomulo {
                     look.trail = Flames;
                     break;
                 case Tomulo::Sorcery::Fireball:
+                    // A quick bright burst.
                     look.scale = 2.4f;
-                    look.light = glm::vec3(1.0f, 0.5f, 0.15f);
+                    look.light = glm::vec3(1.0f, 0.62f, 0.2f);
                     look.lightRadius = 10.0f;
                     look.trail = Flames;
                     look.burns = true;
+                    look.life = 0.55f;
                     break;
                 case Tomulo::Sorcery::Inferno:
-                    look.scale = 3.0f;
-                    look.light = glm::vec3(1.0f, 0.3f, 0.08f);
+                    // Fire left burning on the ground.
+                    look.scale = 2.8f;
+                    look.light = glm::vec3(1.0f, 0.25f, 0.06f);
                     look.lightRadius = 12.0f;
                     look.trail = Flames;
                     look.burns = true;
-                    look.motes = 14;
-                    look.life = 1.1f;
+                    look.flash = Blaze;
+                    look.motes = 18;
+                    look.life = 2.6f;
                     break;
                 case Tomulo::Sorcery::Meteor:
+                    // A stone out of the sky.
                     look.rough = true;
                     look.scale = 4.0f;
                     look.light = glm::vec3(1.0f, 0.55f, 0.25f);
                     look.lightRadius = 14.0f;
                     look.trail = Flames;
                     look.burns = true;
-                    look.chips = 40;
-                    look.motes = 14;
-                    look.life = 0.9f;
+                    look.flash = Impact;
+                    look.chips = 50;
+                    look.motes = 16;
+                    look.life = 1.4f;
                     break;
                 case Tomulo::Sorcery::ChainLightning:
                 case Tomulo::Sorcery::Tempest:
@@ -11363,12 +11372,17 @@ namespace Tomulo {
         flash.radius = look.size;
         flash.life = look.life;
         flash.key = SpellLooks::FlashFlameKeys + (nextFlashKey++ % 64u) * 4u;
-        if (look.flash == SpellLooks::Ring) {
-            // A burst, as wide as it reaches: its flames and chips on the ground under it (when the ground is near).
+        if (look.flash == SpellLooks::Ring || look.flash == SpellLooks::Blaze || look.flash == SpellLooks::Impact) {
+            // A burst, as wide as it reaches: its flames (and a meteor) on the ground under it (when the ground is near).
             flash.radius = spell.radius;
             const float ground = terrain.groundHeight(message.position.x, message.position.z, message.position.y + 0.5f);
             flash.from = ground > message.position.y - 3.0f ? glm::vec3(message.position.x, ground, message.position.z) : message.position;
-            playSound(Tomulo::Sfx::Hiss, message.position, false, 0.9f, id == Tomulo::Sorcery::Meteor ? 0.45f : 0.7f);
+            if (look.flash == SpellLooks::Impact) {
+                // (Its roar comes as it lands.)
+                playSound(Tomulo::Sfx::Hiss, message.position, false, 0.6f, 0.35f);
+            } else {
+                playSound(Tomulo::Sfx::Hiss, message.position, false, 0.9f, look.flash == SpellLooks::Blaze ? 0.55f : 0.8f);
+            }
         } else if (look.flash == SpellLooks::Nova) {
             flash.radius = spell.radius;
             playSound(Tomulo::Sfx::Hiss, message.position, false, 0.8f, 1.1f);
@@ -11383,9 +11397,8 @@ namespace Tomulo {
         // What comes off it at once: chips of stone (a meteor's crater, a stoneskin's), puffs of frost (a blink, a town
         // teleport, water breathing; a nova's come as its ring goes out).
         const glm::vec3 up(0.0f, 1.0f, 0.0f);
-        if (look.chips > 0) {
-            const glm::vec3 at = look.flash == SpellLooks::Ring ? flash.from : message.position + glm::vec3(0.0f, 1.1f, 0.0f);
-            digEffects->burst(at, up, Tomulo::Terrain::Rock, look.chips, look.flash == SpellLooks::Ring ? 2.2f : 0.7f);
+        if (look.chips > 0 && look.flash != SpellLooks::Impact) {
+            digEffects->burst(message.position + glm::vec3(0.0f, 1.1f, 0.0f), up, Tomulo::Terrain::Rock, look.chips, 0.7f);
         }
         if (look.puffs > 0 && look.flash != SpellLooks::Nova) {
             digEffects->steam(message.position + glm::vec3(0.0f, look.flash == SpellLooks::Orbit ? 1.2f : 0.3f, 0.0f), look.puffs);
@@ -11410,20 +11423,54 @@ namespace Tomulo {
                 continue;
             }
             if (flash.motes.empty()) {
-                const std::string model = GemModelPrefix + std::to_string(colour);
                 for (int i = 0; i < look.motes; i++) {
+                    // (A meteor's first one is its stone.)
+                    const std::string model = (flash.style == SpellLooks::Impact && i == 0 ? UncutGemModelPrefix : GemModelPrefix) + std::to_string(colour);
                     Tomulo::GameObject& mote = scene->addObject("spell flash", resolveModel(model), renderer->getAssets()->loadMaterial(ItemsMaterial));
                     mote.modelName = model;
                     mote.solid = false;
+                    mote.visible = false;
                     flash.motes.push_back(mote.id);
                 }
             }
             const float t = flash.age / flash.life;
             const glm::vec3 light = (glm::length(look.light) > 0.0f ? look.light : boltLight(colour)) * (1.0f - t);
-            // Flames over a burst while it is young (three keys: a wide fire takes more flames than one body).
-            if (look.burns && t < 0.6f) {
-                for (uint32_t k = 0; k < 3; k++) {
-                    digEffects->flames(flash.key + k, flash.from, 0.9f, 1.0f, deltaTime, flash.radius * 0.85f);
+            // A meteor's stone comes down out of the sky, burning; where it lands the ground flies up, and the view shakes
+            // near it.
+            const glm::vec3 skyward(5.0f, 26.0f, 3.0f);
+            if (flash.style == SpellLooks::Impact && !flash.landed) {
+                if (flash.age < SpellLooks::ImpactFall) {
+                    const glm::vec3 stone = flash.from + skyward * (1.0f - flash.age / SpellLooks::ImpactFall);
+                    digEffects->flames(flash.key, stone - glm::vec3(0.0f, 0.4f, 0.0f), 1.2f, 1.0f, deltaTime, 0.5f);
+                } else {
+                    flash.landed = true;
+                    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+                    digEffects->burst(flash.from, up, Tomulo::Terrain::Rock, look.chips, 2.8f);
+                    digEffects->burst(flash.from, up, Tomulo::Terrain::Soil, look.chips, 2.2f);
+                    playSound(Tomulo::Sfx::Dull, flash.from, false, 1.0f, 0.5f);
+                    playSound(Tomulo::Sfx::Hiss, flash.from, false, 0.9f, 0.4f);
+                    const float near = glm::distance(camera->getPosition(), flash.from);
+                    if (near < 30.0f) {
+                        shakeAge = 0.0;
+                        shakeStrength = std::max(shakeStrength, 1.8f * (1.0f - near / 30.0f));
+                    }
+                }
+            }
+            // How far on since a meteor landed (others: since they burst), 0 to 1.
+            const float after = flash.style == SpellLooks::Impact ? std::max(0.0f, flash.age - SpellLooks::ImpactFall) / (flash.life - SpellLooks::ImpactFall) : t;
+            // Flames over a burst (several keys: a wide fire takes more flames than one body): a fireball's in a flash, a
+            // meteor's round its crater, an inferno's burning on until it dies down.
+            if (look.burns) {
+                if (flash.style == SpellLooks::Blaze) {
+                    const float strength = std::min(1.0f, (1.0f - t) / 0.25f);
+                    for (uint32_t k = 0; k < 4; k++) {
+                        digEffects->flames(flash.key + k, flash.from, 1.3f, strength, deltaTime, flash.radius * (k < 2 ? 0.55f : 0.95f));
+                    }
+                } else if (flash.style == SpellLooks::Impact ? flash.landed && after < 0.5f : t < 0.5f) {
+                    for (uint32_t k = 0; k < 3; k++) {
+                        digEffects->flames(flash.key + k, flash.from, flash.style == SpellLooks::Impact ? 1.6f : 0.8f, 1.0f, deltaTime,
+                                           flash.radius * (flash.style == SpellLooks::Impact ? 0.5f + 0.4f * after * 2.0f : 0.4f + 0.6f * t * 2.0f));
+                    }
                 }
             }
             // A nova's frost rising off its ring as it goes out.
@@ -11494,6 +11541,36 @@ namespace Tomulo {
                         size = 0.9f;
                         break;
                     }
+                    case SpellLooks::Blaze: {
+                        // Embers rising off the fire, each from its own spot in it, over and over.
+                        const float spot = flash.radius * std::sqrt((static_cast<float>(i) + 0.5f) / static_cast<float>(count));
+                        const float turn = static_cast<float>(i) * 2.39996f;
+                        const float rise = std::fmod(flash.age * 0.9f + share * 1.6f, 1.6f);
+                        at = flash.from + glm::vec3(std::cos(turn) * spot, 0.1f + rise, std::sin(turn) * spot);
+                        size = 0.75f * (1.0f - rise / 1.6f) * std::min(1.0f, (1.0f - t) / 0.2f);
+                        break;
+                    }
+                    case SpellLooks::Impact: {
+                        if (!flash.landed) {
+                            // Only the stone, coming down.
+                            if (i == 0) {
+                                at = flash.from + skyward * (1.0f - flash.age / SpellLooks::ImpactFall);
+                                size = 6.0f;
+                            } else {
+                                size = 0.0f;
+                            }
+                        } else if (i == 0) {
+                            // The stone sinks into its crater.
+                            at = flash.from - glm::vec3(0.0f, 0.6f * after, 0.0f);
+                            size = 6.0f * (1.0f - after);
+                        } else {
+                            // The shockwave out along the ground.
+                            const float out = flash.radius * (1.0f - (1.0f - after) * (1.0f - after));
+                            at = flash.from + glm::vec3(std::cos(angle) * out, 0.2f, std::sin(angle) * out);
+                            size = 1.5f * (1.0f - after * 0.7f);
+                        }
+                        break;
+                    }
                     default: {
                         // Lightning: along the leap, jumping a little aside every frame.
                         const glm::vec3 along = flash.position - flash.from;
@@ -11505,7 +11582,7 @@ namespace Tomulo {
                 }
                 mote->transform = Tomulo::Transform(at, glm::vec3(flash.age * 540.0f + angle * 57.0f, flash.age * 780.0f, 0.0f), glm::vec3(size));
                 mote->snap();
-                mote->visible = true;
+                mote->visible = size > 0.01f;
                 // The first one lights what is around, fading out (lightning flickers): over a burst its middle, else it
                 // goes with the motes.
                 if (i == 0) {
@@ -11513,9 +11590,14 @@ namespace Tomulo {
                         mote->transform.position = flash.position;
                         mote->snap();
                     }
-                    const float reach = flash.style == SpellLooks::Ring || flash.style == SpellLooks::Nova ? std::max(5.0f, flash.radius * 3.0f) : look.lightRadius;
-                    mote->lightRadius = flash.style == SpellLooks::Lightning ? reach * (0.5f + 0.5f * unit(random)) : reach;
-                    mote->lightColor = light;
+                    const bool wide = flash.style == SpellLooks::Ring || flash.style == SpellLooks::Nova || flash.style == SpellLooks::Blaze || flash.style == SpellLooks::Impact;
+                    const float reach = wide ? std::max(5.0f, flash.radius * 3.0f) : look.lightRadius;
+                    mote->lightRadius = flash.style == SpellLooks::Lightning ? reach * (0.5f + 0.5f * unit(random))
+                                        : flash.style == SpellLooks::Blaze ? reach * (0.8f + 0.2f * std::sin(flash.age * 13.0f)) : reach;
+                    // A blaze glows as long as it burns; a meteor's stone glows coming down, the crater after.
+                    mote->lightColor = flash.style == SpellLooks::Blaze ? (glm::length(look.light) > 0.0f ? look.light : boltLight(colour)) * std::min(1.0f, (1.0f - t) / 0.25f)
+                                       : flash.style == SpellLooks::Impact ? (glm::length(look.light) > 0.0f ? look.light : boltLight(colour)) * (flash.landed ? 1.0f - after : 1.0f)
+                                                                           : light;
                 }
             }
             ++it;
