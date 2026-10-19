@@ -190,7 +190,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 118;
+        constexpr uint16_t ProtocolVersion = 119;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -312,7 +312,8 @@ namespace Tomulo {
             Npc = 73,
             AreaSync = 74,
             CastRequest = 75,
-            HitSplat = 76
+            HitSplat = 76,
+            SpellEffect = 77
         };
 
         // Sent as ENet disconnect data.
@@ -632,16 +633,18 @@ namespace Tomulo {
             // The bow held (Combat::bowItem of its tier).
             Tomulo::Terrain::ItemKind bow = 0;
         };
-        // Casts the spell of the cut gem or staff held (Game/sorcery.hpp; it in the bag) toward direction (from the eye). A
-        // cut gem is used up by it, a staff is not.
+        // Casts a spell with the cut gem or staff held (Game/sorcery.hpp; it in the bag) toward direction (from the eye): a
+        // cut gem its own bolt, and is used up by it; a staff the spell chosen in the spell book, and is kept.
         struct CastRequestMessage {
             // The cut gem's item kind, or the staff's (Sorcery::staffItem).
             Tomulo::Terrain::ItemKind gem = 0;
             glm::vec3 direction{1.0f, 0.0f, 0.0f};
+            // The spell chosen in the book + 1 (Sorcery::SpellId; 0: the staff's own gem's bolt).
+            uint8_t spell = 0;
         };
         // An arrow: shot (flying from position with velocity), stuck at position (velocity: how it flew in), struck someone
-        // there, or gone (picked up, or its time ran out). A spell's bolt is one too (spell: its gem + 1; 0 for an arrow): it
-        // flies straight, never sticks, and is gone where it meets the ground.
+        // there, or gone (picked up, or its time ran out). A spell's bolt is one too (spell: Sorcery::SpellId + 1; 0 for an
+        // arrow): it flies straight, never sticks, and is gone where it meets the ground (a Burst spell bursts there).
         struct ArrowMessage {
             enum State : uint8_t { Flying = 0, Stuck = 1, Struck = 2, Gone = 3 };
             uint32_t id = 0;
@@ -660,6 +663,15 @@ namespace Tomulo {
             glm::vec3 position{0.0f};
             uint16_t amount = 0;
             uint8_t kind = Melee;
+        };
+        // A spell seen (Game/sorcery.hpp), to everyone near: cast (at the caster: it is cast, and for the caster its
+        // cooldown starts), bursting or leaping on (where it strikes), or a teleport arriving (where the caster is now).
+        struct SpellEffectMessage {
+            enum Kind : uint8_t { Cast = 0, Burst = 1, Arrive = 2 };
+            uint32_t caster = 0;
+            uint8_t spell = 0;
+            uint8_t kind = Cast;
+            glm::vec3 position{0.0f};
         };
         // Someone used a skill (to everyone near, for the looks and sounds; to the user: the cooldown starts).
         struct SkillMessage {
@@ -1274,6 +1286,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const ShootRequestMessage& message);
         std::vector<uint8_t> encode(const CastRequestMessage& message);
         std::vector<uint8_t> encode(const HitSplatMessage& message);
+        std::vector<uint8_t> encode(const SpellEffectMessage& message);
         std::vector<uint8_t> encode(const ArrowMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
@@ -1343,6 +1356,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, ShootRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, CastRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, HitSplatMessage& message);
+        bool decode(const uint8_t* data, size_t size, SpellEffectMessage& message);
         bool decode(const uint8_t* data, size_t size, ArrowMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);

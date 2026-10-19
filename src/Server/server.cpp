@@ -1806,8 +1806,9 @@ namespace {
                     }
                     if (player.seat == 0) {
                         const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
-                        // Swiftness and leaping potions (the client predicts the same from what it was told).
-                        Tomulo::World::setWalkBoost(player.potionOn(Herblore::SwiftnessPotion) ? Herblore::swiftFactor(player.potionLevels[Herblore::SwiftnessPotion]) : 1.0f,
+                        // Swiftness and leaping potions, and a frost spell's chill (the client predicts the same from what it was told).
+                        const float chill = player.potionOn(Herblore::Chilled) ? Sorcery::chillFactor(player.potionLevels[Herblore::Chilled]) : 1.0f;
+                        Tomulo::World::setWalkBoost(chill * (player.potionOn(Herblore::SwiftnessPotion) ? Herblore::swiftFactor(player.potionLevels[Herblore::SwiftnessPotion]) : 1.0f),
                                                     player.potionOn(Herblore::LeapingPotion) ? Herblore::leapSpeedFactor(player.potionLevels[Herblore::LeapingPotion]) : 1.0f);
                         stepOnFoot(player, *object, queued, others);
                         Tomulo::World::setWalkBoost(1.0f, 1.0f);
@@ -1910,6 +1911,7 @@ namespace {
         // Passengers ride along with the boats their rowers moved this tick.
         carryPassengers();
         stepArrows(deltaTime);
+        stepBurns();
         playersTimer.reset();
         // Loose soil and clay settle and slide down slopes steeper than their angle of repose (in a cluster, on its first
         // server: it sends the others what slid).
@@ -2071,6 +2073,7 @@ namespace {
         // As much of it lands as the animal's level against the victim's Defence lets; a raised shield, armour and a guard
         // take their share of that too.
         const double rammedAt = steadySeconds();
+        victim.lastHurt = rammedAt;
         const float blocked = shieldTakes(victim, body, from, false);
         const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
         victim.hitDamage += damage * Skills::hitShare(attack, victim.effectiveLevel(Skills::Defence)) * (1.0f - blocked) * (1.0f - armour)
@@ -2402,7 +2405,7 @@ namespace {
         const bool underwater = probe.headUnder;
         // Potions that ran out end here (Game/herblore.hpp), and the client is told.
         const double potionNow = steadySeconds();
-        for (int potion = 0; potion < Herblore::PotionKinds; potion++) {
+        for (int potion = 0; potion < Herblore::EffectKinds; potion++) {
             double& until = player.potionUntil[static_cast<size_t>(potion)];
             if (until > 0.0 && potionNow >= until) {
                 until = 0.0;
@@ -2507,6 +2510,8 @@ namespace {
             player.health = player.maxHealth();
             player.fallSpeed = 0.0f;
             player.burning = false;
+            // A spell's burn goes out.
+            burns.erase(std::remove_if(burns.begin(), burns.end(), [&](const Burn& burn) { return burn.target == player.id; }), burns.end());
             event = struck ? 7 : crushed ? 5 : fell ? 2 : burned ? 11 : 1;
             if (struck) {
                 for (auto& killer : players) {
@@ -2741,9 +2746,9 @@ namespace {
     }
 
     namespace {
-        // What struck, for a hit's splat (Net::HitSplatMessage::Kind).
+        // What struck, for a hit's splat (Net::HitSplatMessage::Kind; a spell's by the gem it looks like).
         uint8_t splatKind(bool arrow, uint8_t spell) {
-            return spell != 0 ? static_cast<uint8_t>(Net::HitSplatMessage::FirstSpell + spell - 1) : arrow ? Net::HitSplatMessage::Arrow : Net::HitSplatMessage::Melee;
+            return spell != 0 ? static_cast<uint8_t>(Net::HitSplatMessage::FirstSpell + Sorcery::spell(spell - 1).colour) : arrow ? Net::HitSplatMessage::Arrow : Net::HitSplatMessage::Melee;
         }
     }
     bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
@@ -2765,6 +2770,7 @@ namespace {
             return true;
         }
         const double now = steadySeconds();
+        victim.lastHurt = now;
         glm::vec3 away(body.transform.position.x - from.x, 0.0f, body.transform.position.z - from.z);
         away = glm::length(away) > 1e-3f ? glm::normalize(away) : glm::vec3(1.0f, 0.0f, 0.0f);
         auto shove = [this](Player& who, const glm::vec3& direction, float speed) {
@@ -2931,53 +2937,413 @@ namespace {
         sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Flying)));
     }
     void Server::handleCast(Player& player, const Net::CastRequestMessage& request) {
-        // Attacking anything ends a sanctuary potion.
-        endPotion(player, Herblore::SanctuaryPotion);
         Tomulo::GameObject* self = scene.findById(player.id);
         const double now = steadySeconds();
-        // A cut gem or a staff (Sorcery::spellOfItem): a gem is used up by the cast, a staff is kept.
-        const int gem = Sorcery::spellOfItem(request.gem);
-        if (self == nullptr || gem < 0 || player.blocking || player.inventory.items(request.gem) < 1 || now - player.lastCast < Sorcery::CastSeconds * 0.8) {
+        // A cut gem casts its own bolt and is used up by it; a staff the spell chosen in the book (Sorcery::castSpell), and
+        // is kept.
+        const int spell = Sorcery::castSpell(request.gem, static_cast<int>(request.spell) - 1);
+        if (self == nullptr || spell < 0 || player.blocking || player.health <= 0.0f || player.inventory.items(request.gem) < 1
+            || now - player.lastCast < Sorcery::CastSeconds * 0.8 || now < player.spellReady[static_cast<size_t>(spell)] - 0.3) {
             return;
         }
-        if (player.experience.level(Skills::Magic) < Sorcery::level(gem)) {
-            // (The client does not cast it either; said at most every few seconds all the same.)
-            if (player.peer != nullptr && now >= player.levelNoticeAt) {
-                player.levelNoticeAt = now + 4.0;
-                Net::ChatMessage chat;
-                chat.name = "Sorcery";
-                chat.text = "You need Sorcery level " + std::to_string(Sorcery::level(gem)) + " to cast " + Sorcery::spellName(gem);
-                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
-            }
+        const Sorcery::Spell& cast = Sorcery::spell(spell);
+        // (The client does not cast what it may not either; told all the same.)
+        if (player.experience.level(Skills::Magic) < cast.level) {
+            sorceryNotice(player, "You need Sorcery level " + std::to_string(cast.level) + " to cast " + cast.name);
             return;
         }
-        if (player.mana < Sorcery::manaCost(gem)) {
+        const int staff = Sorcery::staffGemOf(request.gem);
+        if (staff >= 0 && !Sorcery::staffCasts(staff, spell)) {
+            sorceryNotice(player, "The " + Crafting::kindName(request.gem) + " cannot channel " + cast.name + ": it needs the "
+                                      + Crafting::kindName(Sorcery::staffItem(Sorcery::focusGem(spell))) + " or better");
+            return;
+        }
+        if (player.mana < cast.mana) {
             // (The client knows its mana and does not ask; this is for one a little ahead of the server's count.)
             return;
         }
+        if (Sorcery::strikes(spell)) {
+            // Attacking anything ends a sanctuary potion.
+            endPotion(player, Herblore::SanctuaryPotion);
+        } else if (!castOnSelf(player, *self, spell, glm::normalize(request.direction))) {
+            return;
+        }
         player.lastCast = now;
-        player.mana -= Sorcery::manaCost(gem);
+        player.spellReady[static_cast<size_t>(spell)] = now + cast.cooldown;
+        player.mana -= cast.mana;
         sendVitals(player, 0);
         player.sentMana = std::clamp(static_cast<int>(std::lround(player.mana * 255.0f)), 0, 255);
+        player.sentHealth = player.healthByte();
         if (Sorcery::gemOfItem(request.gem) >= 0) {
             player.inventory.loot[static_cast<size_t>(Terrain::lootOf(request.gem))] -= 1;
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
         }
+        if (!Sorcery::strikes(spell)) {
+            grantXp(player, Skills::Magic, Sorcery::castXp(spell));
+            std::cout << "[server] " << player.name << " cast " << cast.name << std::endl;
+            return;
+        }
+        // (A gem's necklace worn makes it strike harder: Jewellery::spellBonus.)
+        const float damage = cast.power * Skills::damageFactor(player.effectiveLevel(Skills::Magic)) * (1.0f + Jewellery::spellBonus(player.inventory));
+        const glm::vec3 feet = self->transform.position;
+        sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Cast, feet);
+        if (cast.kind == Sorcery::Nova) {
+            // Around the caster at once, no bolt.
+            spellArea(player, spell, damage, feet + glm::vec3(0.0f, Tomulo::World::PlayerHeight * 0.5f, 0.0f), 0, parcelMap.safe(feet.x, feet.z));
+            return;
+        }
         const glm::vec3 direction = glm::normalize(request.direction);
-        const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
+        const glm::vec3 eye = feet + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
         FlyingArrow bolt;
         bolt.id = nextArrowId++;
         bolt.shooter = player.id;
-        bolt.spell = static_cast<uint8_t>(gem + 1);
+        bolt.spell = static_cast<uint8_t>(spell + 1);
         bolt.position = eye + direction * 0.6f;
         bolt.velocity = direction * Sorcery::BoltSpeed;
-        // (A gem's necklace worn makes it strike harder: Jewellery::spellBonus.)
-        bolt.damage = Sorcery::damage(gem) * Skills::damageFactor(player.effectiveLevel(Skills::Magic)) * (1.0f + Jewellery::spellBonus(player.inventory));
-        bolt.throwSpeed = Sorcery::throwSpeed(gem);
-        bolt.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
+        bolt.damage = damage;
+        bolt.throwSpeed = Sorcery::throwSpeed(spell);
+        bolt.peaceful = parcelMap.safe(feet.x, feet.z);
         arrows.push_back(bolt);
         sendNear(bolt.position, Net::encode(arrowMessage(bolt, Net::ArrowMessage::Flying)));
+    }
+    void Server::sorceryNotice(Player& player, const std::string& text) {
+        const double now = steadySeconds();
+        if (player.peer == nullptr || now < player.levelNoticeAt) {
+            return;
+        }
+        player.levelNoticeAt = now + 2.0;
+        Net::ChatMessage chat;
+        chat.name = "Sorcery";
+        chat.text = text;
+        send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+    }
+    bool Server::castOnSelf(Player& player, Tomulo::GameObject& body, int spell, const glm::vec3& direction) {
+        const Sorcery::Spell& cast = Sorcery::spell(spell);
+        const double now = steadySeconds();
+        const glm::vec3 from = body.transform.position;
+        if (player.remote()) {
+            return false;
+        }
+        switch (cast.kind) {
+            case Sorcery::Heal: {
+                if (cast.effect < 0 && player.health >= player.maxHealth()) {
+                    sorceryNotice(player, "Your health is full");
+                    return false;
+                }
+                player.health = std::min(player.maxHealth(), player.health + cast.power * player.maxHealth());
+                if (cast.effect >= 0) {
+                    startEffect(player, cast.effect, cast.effectTier, cast.effectSeconds);
+                }
+                sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Cast, from);
+                return true;
+            }
+            case Sorcery::Ward: {
+                if (player.potionOn(cast.effect) && player.potionLevels[static_cast<size_t>(cast.effect)] > cast.effectTier) {
+                    sorceryNotice(player, std::string("A stronger ") + cast.name + " is on you already");
+                    return false;
+                }
+                startEffect(player, cast.effect, cast.effectTier, cast.effectSeconds);
+                sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Cast, from);
+                return true;
+            }
+            case Sorcery::GoHome:
+            case Sorcery::GoToTown:
+            case Sorcery::GoAhead: break;
+            default: return false;
+        }
+        if (cast.kind != Sorcery::GoAhead && now - player.lastHurt < Sorcery::TeleportCombatSeconds) {
+            sorceryNotice(player, "You cannot teleport so soon after being struck");
+            return false;
+        }
+        const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
+        const std::vector<Tomulo::World::Box> colliders = currentColliders();
+        // Somewhere the body fits, at feet or a little above (a slope, a step).
+        auto standAt = [&](glm::vec3& feet) {
+            for (float up : {0.0f, 0.3f, 0.7f, 1.2f, 2.0f}) {
+                if (Tomulo::World::bodyFits(terrain, colliders, feet + glm::vec3(0.0f, up, 0.0f))) {
+                    feet.y += up;
+                    return true;
+                }
+            }
+            return false;
+        };
+        glm::vec3 to(0.0f);
+        if (cast.kind == Sorcery::GoHome) {
+            // Where one comes back after dying: one's bed, or the middle of the world.
+            to = glm::vec3(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
+            if (!player.bot) {
+                bedSpawn(player, to);
+            }
+        } else if (cast.kind == Sorcery::GoToTown) {
+            Tomulo::Terrain::TownSite site;
+            if (!Town::nearestSite(terrain.getSeed(), from.x, from.z, Sorcery::TownReach, site)) {
+                sorceryNotice(player, "No village within " + std::to_string(static_cast<int>(Sorcery::TownReach / 1000.0f)) + " km");
+                return false;
+            }
+            const float edge = Tomulo::World::PlayerAreaHalfSize;
+            const float x = std::clamp(site.x, -edge, edge);
+            const float z = std::clamp(site.z, -edge, edge);
+            to = glm::vec3(x, terrain.groundHeight(x, z, top), z);
+            standAt(to);
+        } else {
+            // Blink: toward where the view aims, short of the ground, a tree or a placed piece in the way, onto the ground
+            // under that; back toward the caster until the body fits.
+            const glm::vec3 eye = from + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+            float reach = cast.radius;
+            glm::vec3 point, normal;
+            float distance = 0.0f;
+            if (terrain.raycast(eye, direction, reach, point, normal, distance)) {
+                reach = std::min(reach, distance);
+            }
+            Terrain::Trees::Tree tree;
+            if (Terrain::Trees::raycast(terrain, eye, direction, reach, tree, distance)) {
+                reach = std::min(reach, distance);
+            }
+            if (Tomulo::World::raycastBoxes(colliders, eye, direction, reach, distance)) {
+                reach = std::min(reach, distance);
+            }
+            bool found = false;
+            for (float along = reach - Tomulo::World::PlayerRadius - 0.2f; along >= 1.0f && !found; along -= 0.5f) {
+                const glm::vec3 aim = eye + direction * along;
+                const float ground = terrain.groundHeight(aim.x, aim.z, aim.y);
+                if (ground < aim.y - 20.0f) {
+                    continue;
+                }
+                to = glm::vec3(aim.x, ground, aim.z);
+                found = standAt(to);
+            }
+            if (!found) {
+                sorceryNotice(player, "Nowhere to stand there");
+                return false;
+            }
+        }
+        sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Cast, from);
+        teleport(player, body, to);
+        sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Arrive, to);
+        return true;
+    }
+    void Server::sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at) {
+        Net::SpellEffectMessage message;
+        message.caster = caster;
+        message.spell = static_cast<uint8_t>(spell);
+        message.kind = kind;
+        message.position = at;
+        sendNear(at, Net::encode(message));
+    }
+    void Server::startEffect(Player& player, int effect, int tier, float seconds) {
+        const size_t index = static_cast<size_t>(effect);
+        if (player.remote() || (player.potionOn(effect) && player.potionLevels[index] > tier)) {
+            return;
+        }
+        player.potionUntil[index] = steadySeconds() + seconds;
+        player.potionLevels[index] = tier;
+        if (player.peer != nullptr) {
+            Net::PotionMessage message;
+            message.potion = static_cast<uint8_t>(effect);
+            message.boost = static_cast<uint16_t>(tier);
+            message.seconds = seconds;
+            send(player.peer, Net::encode(message), Net::ReliableChannel, true);
+        }
+    }
+    bool Server::spellHit(Player& caster, int spell, float damage, const glm::vec3& from, uint32_t target, float* took) {
+        const Sorcery::Spell& cast = Sorcery::spell(spell);
+        const int attack = caster.effectiveLevel(Skills::Magic);
+        const uint8_t splat = static_cast<uint8_t>(spell + 1);
+        float landed = 0.0f;
+        bool local = true;
+        auto victim = players.find(target);
+        if (victim != players.end()) {
+            Tomulo::GameObject* body = scene.findById(target);
+            if (body == nullptr || target == caster.id
+                || !strikePlayer(caster, from, victim->second, *body, damage, Sorcery::throwSpeed(spell), attack, true, &landed, splat)) {
+                return false;
+            }
+            local = !victim->second.remote();
+            if (local && cast.chillSeconds > 0.0f) {
+                startEffect(victim->second, Herblore::Chilled, cast.chillTier, cast.chillSeconds);
+            }
+        } else if (Tomulo::Chickens::Chicken* animal = flock.find(target)) {
+            if (animal->dead) {
+                return false;
+            }
+            landed = strikeAnimal(*animal, damage, attack, {caster.id, from}, true, nullptr, splat);
+            if (cast.chillSeconds > 0.0f && !animal->dead) {
+                animal->chill = std::max(animal->chill, cast.chillSeconds);
+                animal->slow = Sorcery::chillFactor(cast.chillTier);
+            }
+        } else if (remoteAnimal(target) != nullptr) {
+            // (Another server's: the strike only, that server does the rest.)
+            landed = hitRemoteAnimal(caster, target, from, damage, attack, true);
+            local = false;
+        } else {
+            return false;
+        }
+        if (local && cast.burnSeconds > 0.0f) {
+            Burn burn;
+            burn.target = target;
+            burn.caster = caster.id;
+            burn.spell = spell;
+            burn.attack = attack;
+            burn.ticks = std::max(1, static_cast<int>(std::lround(cast.burnSeconds / Sorcery::BurnTickSeconds)));
+            burn.perTick = damage * Sorcery::BurnShare / static_cast<float>(burn.ticks);
+            burn.next = steadySeconds() + Sorcery::BurnTickSeconds;
+            // A new burn on one burning already starts it over.
+            auto same = std::find_if(burns.begin(), burns.end(), [&](const Burn& other) { return other.target == target; });
+            if (same != burns.end()) {
+                *same = burn;
+            } else {
+                burns.push_back(burn);
+            }
+        }
+        if (took != nullptr) {
+            *took = landed;
+        }
+        return true;
+    }
+    namespace {
+        // Where the strike of a spell meets a body: its middle.
+        glm::vec3 middleOf(const glm::vec3& feet, float height) { return feet + glm::vec3(0.0f, height * 0.5f, 0.0f); }
+    }
+    void Server::spellArea(Player& caster, int spell, float damage, const glm::vec3& at, uint32_t skip, bool peaceful) {
+        const float reach = Sorcery::spell(spell).radius;
+        // Who is within reach (from the middle of the body), and how far: the strikes come after, as they may move them.
+        std::vector<std::pair<uint32_t, float>> within;
+        if (!peaceful) {
+            for (const auto& entry : players) {
+                const Tomulo::GameObject* body = entry.first != caster.id && entry.first != skip ? scene.findById(entry.first) : nullptr;
+                const float distance = body != nullptr ? glm::distance(middleOf(body->transform.position, Tomulo::World::PlayerHeight), at) : 1.0e9f;
+                if (distance <= reach + Tomulo::World::PlayerRadius) {
+                    within.push_back({entry.first, distance});
+                }
+            }
+        }
+        for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
+            const float distance = glm::distance(middleOf(animal.position, Tomulo::Chickens::bodyHeight(animal.species)), at) - Tomulo::Chickens::bodyRadius(animal.species);
+            if (!animal.dead && animal.id != skip && distance <= reach) {
+                within.push_back({animal.id, distance});
+            }
+        }
+        for (const ClusterLink& link : links) {
+            for (const Net::ChickenEntry& animal : link.animals) {
+                const float distance = glm::distance(middleOf(animal.position, Tomulo::Chickens::bodyHeight(animal.species)), at) - Tomulo::Chickens::bodyRadius(animal.species);
+                if (animal.state != Net::ChickenState::Dead && animal.id != skip && distance <= reach) {
+                    within.push_back({animal.id, distance});
+                }
+            }
+        }
+        double xp = 0.0;
+        for (const auto& [target, distance] : within) {
+            const float share = 1.0f - (1.0f - Sorcery::EdgeShare) * std::clamp(distance / std::max(reach, 0.1f), 0.0f, 1.0f);
+            float took = 0.0f;
+            if (spellHit(caster, spell, damage * share, at, target, &took)) {
+                xp += took;
+            }
+        }
+        grantXp(caster, Skills::Magic, xp * Skills::MagicXpPerDamage);
+    }
+    void Server::spellChain(Player& caster, int spell, float damage, glm::vec3 at, uint32_t first, bool peaceful) {
+        const Sorcery::Spell& cast = Sorcery::spell(spell);
+        std::vector<uint32_t> struck{first};
+        auto taken = [&](uint32_t id) { return id == caster.id || std::find(struck.begin(), struck.end(), id) != struck.end(); };
+        double xp = 0.0;
+        for (int jump = 0; jump < cast.jumps; jump++) {
+            damage *= Sorcery::ChainShare;
+            // The nearest not struck yet.
+            uint32_t next = 0;
+            glm::vec3 nextAt(0.0f);
+            float nearest = cast.radius;
+            auto consider = [&](uint32_t id, const glm::vec3& middle) {
+                const float distance = glm::distance(middle, at);
+                if (!taken(id) && distance <= nearest) {
+                    nearest = distance;
+                    next = id;
+                    nextAt = middle;
+                }
+            };
+            if (!peaceful) {
+                for (const auto& entry : players) {
+                    if (const Tomulo::GameObject* body = scene.findById(entry.first); body != nullptr && entry.second.health > 0.0f) {
+                        consider(entry.first, middleOf(body->transform.position, Tomulo::World::PlayerHeight));
+                    }
+                }
+            }
+            for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
+                if (!animal.dead) {
+                    consider(animal.id, middleOf(animal.position, Tomulo::Chickens::bodyHeight(animal.species)));
+                }
+            }
+            for (const ClusterLink& link : links) {
+                for (const Net::ChickenEntry& animal : link.animals) {
+                    if (animal.state != Net::ChickenState::Dead) {
+                        consider(animal.id, middleOf(animal.position, Tomulo::Chickens::bodyHeight(animal.species)));
+                    }
+                }
+            }
+            if (next == 0) {
+                break;
+            }
+            sendSpellEffect(caster.id, spell, Net::SpellEffectMessage::Burst, nextAt);
+            float took = 0.0f;
+            if (spellHit(caster, spell, damage, at, next, &took)) {
+                xp += took;
+            }
+            struck.push_back(next);
+            at = nextAt;
+        }
+        grantXp(caster, Skills::Magic, xp * Skills::MagicXpPerDamage);
+    }
+    void Server::stepBurns() {
+        const double now = steadySeconds();
+        for (auto it = burns.begin(); it != burns.end();) {
+            Burn& burn = *it;
+            if (now < burn.next) {
+                ++it;
+                continue;
+            }
+            burn.next += Sorcery::BurnTickSeconds;
+            burn.ticks--;
+            auto caster = players.find(burn.caster);
+            const Tomulo::GameObject* casterBody = caster != players.end() ? scene.findById(burn.caster) : nullptr;
+            const uint8_t splat = splatKind(true, static_cast<uint8_t>(burn.spell + 1));
+            float took = 0.0f;
+            bool out = false;
+            auto victim = players.find(burn.target);
+            Tomulo::GameObject* body = victim != players.end() ? scene.findById(burn.target) : nullptr;
+            if (body != nullptr && !victim->second.remote()) {
+                Player& burning = victim->second;
+                // Out in a parcel (nobody fights there) or dead.
+                if (burning.health <= 0.0f || parcelMap.safe(body->transform.position.x, body->transform.position.z)) {
+                    out = true;
+                } else {
+                    // As the strike did: the caster's Sorcery against the Defence, the armour taking its share.
+                    const float armour = Combat::protection(Combat::wornArmour(burning.inventory));
+                    const float taken = burn.perTick * Skills::hitShare(burn.attack, burning.effectiveLevel(Skills::Defence)) * (1.0f - armour);
+                    const float left = std::clamp(burning.health - burning.hitDamage, 0.0f, taken);
+                    sendSplat(burning.id, body->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), left, splat);
+                    burning.hitDamage += taken;
+                    burning.lastHurt = now;
+                    if (caster != players.end()) {
+                        burning.hitBy = caster->second.name;
+                        burning.hitByAnimal = false;
+                    }
+                    took = left / Skills::combatScale(burn.attack);
+                }
+            } else if (Tomulo::Chickens::Chicken* animal = flock.find(burn.target); animal != nullptr && !animal->dead) {
+                took = strikeAnimal(*animal, burn.perTick, burn.attack, {burn.caster, casterBody != nullptr ? casterBody->transform.position : animal->position}, true,
+                                    nullptr, splat);
+            } else {
+                out = true;
+            }
+            if (caster != players.end() && took > 0.0f) {
+                grantXp(caster->second, Skills::Magic, took * Skills::MagicXpPerDamage);
+            }
+            if (out || burn.ticks <= 0) {
+                it = burns.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
     namespace {
         // Where along the segment a to b (0 to 1) it comes nearest the upright segment from low to high (the same x and z),
@@ -3052,6 +3418,12 @@ namespace {
             const glm::vec3 step = to - from;
             const float length = glm::length(step);
             if (arrow.age > (arrow.spell != 0 ? Sorcery::BoltFlightSeconds : Combat::ArrowFlightSeconds) || to.y < -500.0f || length < 1e-5f) {
+                // A Burst spell bursts where its flight ends.
+                auto shooter = players.find(arrow.shooter);
+                if (arrow.spell != 0 && Sorcery::spell(arrow.spell - 1).kind == Sorcery::Burst && shooter != players.end()) {
+                    sendSpellEffect(arrow.shooter, arrow.spell - 1, Net::SpellEffectMessage::Burst, arrow.position);
+                    spellArea(shooter->second, arrow.spell - 1, arrow.damage, arrow.position, 0, arrow.peaceful);
+                }
                 sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)));
                 it = arrows.erase(it);
                 continue;
@@ -3130,9 +3502,28 @@ namespace {
             arrow.velocity = velocity;
             auto shooter = players.find(arrow.shooter);
             const glm::vec3 cameFrom = arrow.position - direction * 2.0f;
-            if (what == 1 && arrow.spell != 0) {
-                // A bolt bursts on the ground, a tree or a placed piece.
-                sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Gone)));
+            if (arrow.spell != 0) {
+                // A spell's bolt: its strike (with its chill or burn), then a chain's leaps on or a burst's blast around. It
+                // is gone on the ground, a tree or a placed piece too (a Burst bursts there).
+                const int spell = arrow.spell - 1;
+                const Sorcery::Kind kind = Sorcery::spell(spell).kind;
+                if (shooter != players.end()) {
+                    float took = 0.0f;
+                    const bool landed = what != 1 && (what != 2 || !arrow.peaceful) && spellHit(shooter->second, spell, arrow.damage, cameFrom, victim, &took);
+                    if (landed) {
+                        grantXp(shooter->second, Skills::Magic, took * Skills::MagicXpPerDamage);
+                        if (what == 2) {
+                            std::cout << "[server] " << shooter->second.name << "'s " << Sorcery::spellName(spell) << " hit " << players.find(victim)->second.name << std::endl;
+                        }
+                    }
+                    if (kind == Sorcery::Burst) {
+                        sendSpellEffect(arrow.shooter, spell, Net::SpellEffectMessage::Burst, arrow.position);
+                        spellArea(shooter->second, spell, arrow.damage, arrow.position, landed ? victim : 0, arrow.peaceful);
+                    } else if (kind == Sorcery::Chain && landed) {
+                        spellChain(shooter->second, spell, arrow.damage, arrow.position, victim, arrow.peaceful);
+                    }
+                }
+                sendNear(arrow.position, Net::encode(arrowMessage(arrow, what == 1 ? Net::ArrowMessage::Gone : Net::ArrowMessage::Struck)));
                 it = arrows.erase(it);
                 continue;
             }

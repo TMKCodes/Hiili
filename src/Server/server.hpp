@@ -22,6 +22,7 @@
 #include "Game/building.hpp"
 #include "Game/chickens.hpp"
 #include "Game/herblore.hpp"
+#include "Game/sorcery.hpp"
 #include "accounts.hpp"
 #include "parcelledger.hpp"
 #include "workers.hpp"
@@ -305,9 +306,13 @@ namespace Tomulo {
                 float breath = 1.0f;
                 float health = 1.0f;
                 // Mana (0 to 1): a spell takes some (Game/sorcery.hpp), and it comes back on its own. Steady clock seconds of
-                // the last cast.
+                // the last cast, and when each spell can be cast again (Sorcery::Spell::cooldown).
                 float mana = 1.0f;
                 double lastCast = 0.0;
+                std::array<double, Tomulo::Sorcery::SpellCount> spellReady{};
+                // Steady clock seconds this player was last struck by a player or an animal (a teleport waits a while
+                // after: Sorcery::TeleportCombatSeconds).
+                double lastHurt = -1.0e9;
                 // The share of a whole xp each skill was given but not yet counted (Server::grantXp): a weak blow's third for
                 // Hitpoints is under one, and many of them add up.
                 std::array<double, Tomulo::Skills::Count> xpCarry{};
@@ -361,10 +366,11 @@ namespace Tomulo {
                     return Tomulo::Skills::effectiveLevel(experience.level(skill) + potionBoost(skill),
                                                           skill == Tomulo::Skills::Ranged || skill == Tomulo::Skills::Magic ? 0 : Combat::styleBonus(combatStyle, skill));
                 }
-                // Potions drunk (Game/herblore.hpp): steady clock seconds until each one's effect ends (0: not on), and the
-                // levels the Attack, Strength and Defence ones add while on. Server::updatePotions ends them.
-                std::array<double, Tomulo::Herblore::PotionKinds> potionUntil{};
-                std::array<int, Tomulo::Herblore::PotionKinds> potionLevels{};
+                // Potions drunk (Game/herblore.hpp), and the effects of spells (Herblore::Chilled): steady clock seconds
+                // until each one's effect ends (0: not on), and the levels the Attack, Strength and Defence ones add while
+                // on (the others' tier). Server::updateVitals ends them.
+                std::array<double, Tomulo::Herblore::EffectKinds> potionUntil{};
+                std::array<int, Tomulo::Herblore::EffectKinds> potionLevels{};
                 bool potionOn(int potion) const { return potionUntil[static_cast<size_t>(potion)] > 0.0; }
                 int potionBoost(Tomulo::Skills::Skill skill) const {
                     const int potion = skill == Tomulo::Skills::Attack ? Tomulo::Herblore::AttackPotion
@@ -583,9 +589,41 @@ namespace Tomulo {
             // Archery (Game/combat.hpp): an arrow loosed from the bow held, the arrows' flight (step), and the stuck ones
             // picked up by walking over them.
             void handleShoot(Player& player, const Net::ShootRequestMessage& request);
-            // Sorcery (Game/sorcery.hpp): the spell of the cut gem held, cast for its mana; it flies as a FlyingArrow with spell
-            // set (straight, and gone where it meets the ground).
+            // Sorcery (Game/sorcery.hpp): the bolt of the cut gem held, or the spell chosen in the book cast with a staff, for
+            // its mana. A bolt flies as a FlyingArrow with spell set (straight, and gone where it meets the ground); a nova
+            // strikes around the caster at once, and the others work on the caster.
             void handleCast(Player& player, const Net::CastRequestMessage& request);
+            // A spell that works on the caster (a heal, a ward, a teleport): false when it cannot be cast now (the player is
+            // told why), and nothing was taken for it.
+            bool castOnSelf(Player& player, Tomulo::GameObject& body, int spell, const glm::vec3& direction);
+            // A spell's strike, landed on a player of this server or an animal (what a bolt met, a burst's or a nova's or
+            // a leap's): the hit, its chill and its burn. took: what it took, for the xp. False when it did not land.
+            bool spellHit(Player& caster, int spell, float damage, const glm::vec3& from, uint32_t target, float* took);
+            // Everyone within a Burst's or a Nova's reach of at, but the caster and skip (struck already), less toward the
+            // edge; the xp to the caster. peaceful: cast from inside a parcel, it strikes no player.
+            void spellArea(Player& caster, int spell, float damage, const glm::vec3& at, uint32_t skip, bool peaceful);
+            // A Chain spell's leaps from the one struck at at: on to the nearest not struck yet, each ChainShare of the one
+            // before.
+            void spellChain(Player& caster, int spell, float damage, glm::vec3 at, uint32_t first, bool peaceful);
+            // Why a spell was not cast, in the chat (at most every couple of seconds).
+            void sorceryNotice(Player& player, const std::string& text);
+            // Tells everyone near a spell was cast, burst or arrived (Net::SpellEffectMessage).
+            void sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at);
+            // An effect on a player for a while (Herblore's: a ward, a chill), told to its client: tier as its number (a
+            // stronger one on already is not weakened).
+            void startEffect(Player& player, int effect, int tier, float seconds);
+            // Burning from a spell (Sorcery::Spell::burnSeconds): a tick of its damage every Sorcery::BurnTickSeconds.
+            struct Burn {
+                uint32_t target = 0;
+                uint32_t caster = 0;
+                int spell = 0;
+                int attack = 1;
+                float perTick = 0.0f;
+                int ticks = 0;
+                double next = 0.0;
+            };
+            std::vector<Burn> burns;
+            void stepBurns();
             void stepArrows(float deltaTime);
             struct FlyingArrow {
                 uint32_t id = 0;
@@ -597,7 +635,7 @@ namespace Tomulo {
                 float age = 0.0f;
                 // Shot from inside a parcel: it hurts no player (nobody fights in a parcel).
                 bool peaceful = false;
-                // A spell's bolt: its gem + 1 (0: an arrow).
+                // A spell's bolt: its Sorcery::SpellId + 1 (0: an arrow).
                 uint8_t spell = 0;
                 bool stuck = false;
                 double stuckUntil = 0.0;
@@ -616,7 +654,7 @@ namespace Tomulo {
             // A blow at one of this server's animals: the share of it that lands (Skills::hitShare of the attack against the
             // animal's level), and the health it took (nothing past what it had left; the boss's own rules counted), as the
             // xp for it is priced (Skills::combatScale of the animal's level divided out).
-            // (spell: a spell's gem + 1, for the hit's splat; 0 for a blow or an arrow.)
+            // (spell: a spell's Sorcery::SpellId + 1, for the hit's splat; 0 for a blow or an arrow.)
             float strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow = false, bool* killed = nullptr,
                                uint8_t spell = 0);
             // The share of a hit from from that the victim's raised shield takes (an arrow: all), wearing it down; 0 when it

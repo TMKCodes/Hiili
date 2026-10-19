@@ -73,6 +73,10 @@ namespace Tomulo {
         };
         constexpr int FirstPotionKinds = 5;
         constexpr int PotionKinds = FirstPotionKinds + Terrain::LaterHerbKinds + Terrain::ThirdPotionKinds + Terrain::FourthPotionKinds;
+        // Effects no potion has, timed and told as theirs are, after them: a frost spell's chill (Game/sorcery.hpp) slows
+        // the one it strikes (its number is the tier, Sorcery::chillFactor).
+        constexpr int Chilled = PotionKinds;
+        constexpr int EffectKinds = PotionKinds + 1;
 
         // Loot numbers (Terrain::lootItem gives the item kind): the herbs, the vial, the potions, then the herbal poultice
         // (a healing salve, eaten like food: Cooking::healthOf).

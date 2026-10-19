@@ -37,6 +37,7 @@ namespace Tomulo {
                 case ElixirOfLife: return "ELIXIR OF LIFE";
                 case WarlordsDraught: return "WARLORD";
                 case WanderersElixir: return "WANDERER";
+                case Chilled: return "CHILLED";
                 default: return "?";
             }
         }

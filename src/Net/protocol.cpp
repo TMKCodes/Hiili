@@ -10,6 +10,7 @@
 
 #include "protocol.hpp"
 #include "Game/herblore.hpp"
+#include "Game/sorcery.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -1393,6 +1394,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::CastRequest);
             w.u16(message.gem);
             w.vec3(message.direction);
+            w.u8(message.spell);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, CastRequestMessage& message) {
@@ -1400,8 +1402,27 @@ namespace Tomulo {
             if (!expect(r, MessageType::CastRequest)) return false;
             message.gem = r.u16();
             message.direction = r.vec3();
+            message.spell = r.u8();
             return finish(r) && std::isfinite(message.direction.x) && std::isfinite(message.direction.y) && std::isfinite(message.direction.z)
-                   && glm::length(message.direction) > 0.5f;
+                   && glm::length(message.direction) > 0.5f && message.spell <= Tomulo::Sorcery::SpellCount;
+        }
+        std::vector<uint8_t> encode(const SpellEffectMessage& message) {
+            Writer w = begin(MessageType::SpellEffect);
+            w.u32(message.caster);
+            w.u8(message.spell);
+            w.u8(message.kind);
+            w.vec3(message.position);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SpellEffectMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::SpellEffect)) return false;
+            message.caster = r.u32();
+            message.spell = r.u8();
+            message.kind = r.u8();
+            message.position = r.vec3();
+            return finish(r) && message.spell < Tomulo::Sorcery::SpellCount && message.kind <= SpellEffectMessage::Arrive && std::isfinite(message.position.x)
+                   && std::isfinite(message.position.y) && std::isfinite(message.position.z);
         }
         std::vector<uint8_t> encode(const HitSplatMessage& message) {
             Writer w = begin(MessageType::HitSplat);
@@ -1441,7 +1462,7 @@ namespace Tomulo {
             message.position = r.vec3();
             message.velocity = r.vec3();
             message.spell = r.u8();
-            return finish(r) && message.state <= ArrowMessage::Gone && message.spell <= Tomulo::Terrain::GemKinds;
+            return finish(r) && message.state <= ArrowMessage::Gone && message.spell <= Tomulo::Sorcery::SpellCount;
         }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);
@@ -1505,7 +1526,7 @@ namespace Tomulo {
             message.potion = r.u8();
             message.boost = static_cast<uint16_t>(std::min<uint32_t>(r.var(), 65535));
             message.seconds = r.f32();
-            return finish(r) && message.potion < Tomulo::Herblore::PotionKinds && message.seconds >= 0.0f && message.seconds <= 3600.0f;
+            return finish(r) && message.potion < Tomulo::Herblore::EffectKinds && message.seconds >= 0.0f && message.seconds <= 3600.0f;
         }
         std::vector<uint8_t> encode(const HerbPickMessage& message) {
             Writer w = begin(MessageType::HerbPick);

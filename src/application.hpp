@@ -24,6 +24,7 @@
 #include "Game/items.hpp"
 #include "Game/crafting.hpp"
 #include "Game/skills.hpp"
+#include "Game/sorcery.hpp"
 #include "Net/netclient.hpp"
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
@@ -513,13 +514,45 @@ namespace Tomulo {
             void removeFarmSeed(uint64_t key);
             // The seed selected on the hotbar (its item kind), 0 for none. A left click on soil within reach plants it.
             Tomulo::Terrain::ItemKind heldSeed() const;
-            // The cut gem or staff held on the hotbar (its item kind, 0 for none) and its spell (Game/sorcery.hpp; -1 for none);
-            // a left click casts it toward where the view aims (castHeld), at most every Sorcery::CastSeconds (castReadyTime).
-            // A cast from a gem uses that gem up, one from a staff does not.
+            // The cut gem or staff held on the hotbar (its item kind, 0 for none), its own spell (its gem's bolt) and the spell
+            // a left click casts with it (Game/sorcery.hpp; -1 for none: a gem its own bolt, a staff the one chosen in the
+            // spell book) toward where the view aims (castHeld), at most every Sorcery::CastSeconds (castReadyTime). A cast
+            // from a gem uses that gem up, one from a staff does not.
             Tomulo::Terrain::ItemKind heldFocus() const;
             int heldGem() const;
+            int heldSpell() const;
             void castHeld(const glm::vec3& origin, const glm::vec3& direction);
             double castReadyTime = 0.0;
+            // When each spell can be cast again (its cooldown, from the server's word that we cast it: a SpellEffect).
+            std::array<double, Tomulo::Sorcery::SpellCount> spellReadyAt{};
+            // The last spell we asked to cast and when: an effect the server starts for it (a ward) is told as the spell's.
+            int castingSpell = -1;
+            double castingAt = -1.0e9;
+            // The spell book (G): every spell by level, clicked to choose the one a staff casts (bookSpell, -1: the staff's
+            // own bolt). Drawn as a panel of text like the skills panel, a row a spell (updateSpellbook).
+            bool spellbookOpen = false;
+            int bookSpell = -1;
+            uint32_t spellbookPanelId = 0;
+            std::vector<uint32_t> spellbookGlyphIds;
+            // Behind the row under the mouse, and behind the row chosen.
+            uint32_t spellbookHoverId = 0;
+            uint32_t spellbookChosenId = 0;
+            void updateSpellbook(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight);
+            void openSpellbook(bool open);
+            // A spell seen near (Net::SpellEffectMessage): its flash, its sound, and for our own cast its cooldown.
+            void applySpellEffect(const Net::SpellEffectMessage& message);
+            // A flash of a spell: motes of its gem flying out from where it burst (a ring as wide as its reach), or rising
+            // round the one it was cast on, and its light; gone after Seconds.
+            struct SpellFlash {
+                glm::vec3 position{0.0f};
+                int colour = 0;
+                float radius = 1.0f;
+                bool rising = false;
+                float age = 0.0f;
+                std::vector<uint32_t> motes;
+            };
+            std::vector<SpellFlash> spellFlashes;
+            void updateSpellFlashes(float deltaTime);
             void plantHeld(const glm::vec3& origin, const glm::vec3& direction);
             void applyFish(const Tomulo::Net::FishMessage& message);
             // The small box where a tool aims (green within reach and where it works, red otherwise).
@@ -685,8 +718,8 @@ namespace Tomulo {
             // was held, and whether one was eaten in this press (the next takes letting go and pressing again).
             std::string eatenName;
             // Potions on (Game/herblore.hpp, told by the server): glfwGetTime when each ends (0: not on), and the levels it adds.
-            std::array<double, Tomulo::Herblore::PotionKinds> potionEndsAt{};
-            std::array<int, Tomulo::Herblore::PotionKinds> potionBoosts{};
+            std::array<double, Tomulo::Herblore::EffectKinds> potionEndsAt{};
+            std::array<int, Tomulo::Herblore::EffectKinds> potionBoosts{};
             double eatStart = -1.0;
             double eatSeen = -1.0;
             bool eatWaitRelease = false;
@@ -918,7 +951,8 @@ namespace Tomulo {
             bool shieldUp = false;
             struct ShownArrow {
                 uint32_t shooter = 0;
-                // A spell's bolt: its gem + 1 (0: an arrow). It flies straight and shows as its gem, glowing.
+                // A spell's bolt: its Sorcery::SpellId + 1 (0: an arrow). It flies straight and shows as the gem it looks like
+                // (Sorcery::Spell::colour), glowing.
                 uint8_t spell = 0;
                 glm::vec3 position{0.0f};
                 glm::vec3 velocity{1.0f, 0.0f, 0.0f};

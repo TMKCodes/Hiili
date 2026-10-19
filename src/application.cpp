@@ -113,7 +113,7 @@ namespace Tomulo {
     static const char* UncutGemModelPrefix = "primitive:uncut_gem_";
     // "primitive:staff_0" to 9: a staff with that gem at its head (Game/sorcery.hpp).
     static const std::string StaffModelPrefix = "primitive:staff_";
-    static std::string staffModel(int gem) { return StaffModelPrefix + std::to_string(std::clamp(gem, 0, Tomulo::Sorcery::SpellCount - 1)); }
+    static std::string staffModel(int gem) { return StaffModelPrefix + std::to_string(std::clamp(gem, 0, Tomulo::Sorcery::GemKinds - 1)); }
     // A staff in the hand (third person): the arm held this far forward (degrees) while it is carried, and the staff this
     // far outside the fist (the body's frame: +Z is the right side), so the shaft is not inside the forearm (0.12 across).
     static constexpr float StaffHoldDegrees = 30.0f;
@@ -1064,7 +1064,7 @@ namespace Tomulo {
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
             // Drawing a bow the mouse turns the view (aimed with the crosshair in the middle) without the right button.
             cameraController->setLookForced(bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow);
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -1102,6 +1102,7 @@ namespace Tomulo {
             updateHeldTool();
             updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateSplats(static_cast<float>(std::min(frameSeconds, 0.1)));
+            updateSpellFlashes(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateCooking();
             updateBowZoom(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
@@ -1383,6 +1384,9 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::HitSplat:
                     addSplat(event.splat);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::SpellEffect:
+                    applySpellEffect(event.spellEffect);
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Cook:
                     applyCook(event.cook);
                     break;
@@ -1415,14 +1419,21 @@ namespace Tomulo {
                     } else if (!Tomulo::Herblore::boostsSkill(potion) && event.potion.boost >= 2) {
                         effect += " II";
                     }
-                    if (potion == Tomulo::Herblore::HealingPotion) {
+                    const int whole = static_cast<int>(std::lround(event.potion.seconds));
+                    const std::string lasting = whole >= 60 ? std::to_string(whole / 60) + " min" : std::to_string(whole) + " s";
+                    if (potion == Tomulo::Herblore::Chilled && event.potion.seconds > 0.0f) {
+                        // A frost spell struck us.
+                        showMessage("Chilled by frost: slowed for " + lasting, 2.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Hiss, 0.5f, 0.6f);
+                    } else if (event.potion.seconds > 0.0f && Tomulo::Sorcery::valid(castingSpell) && Tomulo::Sorcery::spell(castingSpell).effect == potion && now - castingAt < 3.0) {
+                        // Our own ward (or a heal's after-effect), not a potion drunk.
+                        showMessage(std::string(Tomulo::Sorcery::spellName(castingSpell)) + ": " + effect + " for " + lasting, 3.0);
+                        castingSpell = -1;
+                    } else if (potion == Tomulo::Herblore::HealingPotion) {
                         showMessage("Drank healing potion: +" + std::to_string(event.potion.boost) + " HP", 3.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
-                    } else if (event.potion.seconds > 0.0f) {
-                        const int whole = static_cast<int>(std::lround(event.potion.seconds));
-                        showMessage("Drank " + std::string(Tomulo::Terrain::lootName(Tomulo::Herblore::potionLoot(potion))) + ": " + effect + " for "
-                                        + (whole >= 60 ? std::to_string(whole / 60) + " min" : std::to_string(whole) + " s"),
-                                    3.0);
+                    } else if (event.potion.seconds > 0.0f && potion < Tomulo::Herblore::PotionKinds) {
+                        showMessage("Drank " + std::string(Tomulo::Terrain::lootName(Tomulo::Herblore::potionLoot(potion))) + ": " + effect + " for " + lasting, 3.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
                     } else {
                         showMessage(effect + " has worn off", 3.0);
@@ -2746,8 +2757,8 @@ namespace Tomulo {
             const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
             const std::vector<glm::vec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
-            // Swiftness and leaping potions, as the server steps us.
-            Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::swiftFactor(potionBoosts[Tomulo::Herblore::SwiftnessPotion]) : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::leapSpeedFactor(potionBoosts[Tomulo::Herblore::LeapingPotion]) : 1.0f);
+            // Swiftness and leaping potions and a frost spell's chill, as the server steps us.
+            Tomulo::World::setWalkBoost((potionEndsAt[Tomulo::Herblore::Chilled] > glfwGetTime() ? Tomulo::Sorcery::chillFactor(potionBoosts[Tomulo::Herblore::Chilled]) : 1.0f) * (potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::swiftFactor(potionBoosts[Tomulo::Herblore::SwiftnessPotion]) : 1.0f), potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::leapSpeedFactor(potionBoosts[Tomulo::Herblore::LeapingPotion]) : 1.0f);
             Tomulo::World::applyInput(predicted, predictedVerticalSpeed, input, deltaTime, &terrain, &colliders, &others, &predictedPush, &animals, &predictedCrouched);
             Tomulo::World::setWalkBoost(1.0f, 1.0f);
             walked = true;
@@ -2855,7 +2866,7 @@ namespace Tomulo {
             } else if (mount != Tomulo::World::Mount::None) {
                 Tomulo::World::ride(replayed, replayedVerticalSpeed, pending.input, stepSeconds, mount, &terrain, &colliders, &others, &replayedPush, &animals);
             } else {
-                Tomulo::World::setWalkBoost(potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::swiftFactor(potionBoosts[Tomulo::Herblore::SwiftnessPotion]) : 1.0f, potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::leapSpeedFactor(potionBoosts[Tomulo::Herblore::LeapingPotion]) : 1.0f);
+                Tomulo::World::setWalkBoost((potionEndsAt[Tomulo::Herblore::Chilled] > glfwGetTime() ? Tomulo::Sorcery::chillFactor(potionBoosts[Tomulo::Herblore::Chilled]) : 1.0f) * (potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::swiftFactor(potionBoosts[Tomulo::Herblore::SwiftnessPotion]) : 1.0f), potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::leapSpeedFactor(potionBoosts[Tomulo::Herblore::LeapingPotion]) : 1.0f);
                 Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);
                 Tomulo::World::setWalkBoost(1.0f, 1.0f);
             }
@@ -3072,8 +3083,16 @@ namespace Tomulo {
             } else {
                 inventoryOpen = !inventoryOpen;
                 craftOpen = false;
+                spellbookOpen = false;
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
+        // G opens and closes the spell book (Game/sorcery.hpp): the mouse chooses the spell a staff casts.
+        if (cameraController->keyPressed(GLFW_KEY_G) && !tradeOpen && !chatOpen && !menuOpen) {
+            if (npcOpen) {
+                closeNpc();
+            }
+            openSpellbook(!spellbookOpen);
         }
         // H changes the melee combat style (Shift: the other way): what a landed melee hit trains, as in Old School RuneScape.
         if (cameraController->keyPressed(GLFW_KEY_H) && !tradeOpen && !chatOpen && !menuOpen) {
@@ -3088,6 +3107,7 @@ namespace Tomulo {
                 closeNpc();
             } else {
                 skillsOpen = !skillsOpen;
+                spellbookOpen = false;
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -3316,8 +3336,8 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen) {
-            // The mouse works the inventory (updateInventory).
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || spellbookOpen) {
+            // The mouse works the inventory (updateInventory), or the spell book (updateSpellbook).
             if (bowDrawStart >= 0.0) {
                 bowDrawStart = -1.0;
                 showBowArc(false);
@@ -4785,26 +4805,46 @@ namespace Tomulo {
         return focus != 0 ? Tomulo::Sorcery::spellOfItem(focus) : -1;
     }
 
+    int Application::heldSpell() const {
+        const Tomulo::Terrain::ItemKind focus = heldFocus();
+        return focus != 0 ? Tomulo::Sorcery::castSpell(focus, bookSpell) : -1;
+    }
+
     void Application::castHeld(const glm::vec3& origin, const glm::vec3& direction) {
         const Tomulo::Terrain::ItemKind focus = heldFocus();
-        const int gem = heldGem();
+        const int gem = heldSpell();
         const double now = glfwGetTime();
         if (gem < 0 || now < castReadyTime) {
             return;
         }
         const char* spell = Tomulo::Sorcery::spellName(gem);
-        if (skills.level(Tomulo::Skills::Magic) < Tomulo::Sorcery::level(gem)) {
-            showMessage(std::string("You need Sorcery level ") + std::to_string(Tomulo::Sorcery::level(gem)) + " to cast " + spell, 2.0);
+        auto deny = [&](const std::string& why, double seconds) {
+            showMessage(why, seconds);
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
+            castReadyTime = now + 0.4;
+        };
+        if (skills.level(Tomulo::Skills::Magic) < Tomulo::Sorcery::level(gem)) {
+            deny(std::string("You need Sorcery level ") + std::to_string(Tomulo::Sorcery::level(gem)) + " to cast " + spell, 2.0);
+            return;
+        }
+        // A staff channels the spells up to the next gem's bolt (Sorcery::staffCasts).
+        if (const int staff = Tomulo::Sorcery::staffGemOf(focus); staff >= 0 && !Tomulo::Sorcery::staffCasts(staff, gem)) {
+            deny("The " + Tomulo::Crafting::kindName(focus) + " cannot channel " + spell + ": it needs the "
+                     + Tomulo::Crafting::kindName(Tomulo::Sorcery::staffItem(Tomulo::Sorcery::focusGem(gem))) + " or better (G: spell book)",
+                 3.0);
+            return;
+        }
+        if (now < spellReadyAt[static_cast<size_t>(gem)]) {
+            deny(std::string(spell) + " is ready again in " + std::to_string(static_cast<int>(std::ceil(spellReadyAt[static_cast<size_t>(gem)] - now))) + " s", 1.5);
             return;
         }
         if (mana < Tomulo::Sorcery::manaCost(gem)) {
-            showMessage(std::string("Not enough mana for ") + spell + " (it takes " + std::to_string(static_cast<int>(std::lround(Tomulo::Sorcery::manaCost(gem) * 100.0f)))
-                        + "%, you have " + std::to_string(static_cast<int>(mana * 100.0f)) + "%)", 1.5);
-            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
-            castReadyTime = now + 0.4;
+            deny(std::string("Not enough mana for ") + spell + " (it takes " + std::to_string(static_cast<int>(std::lround(Tomulo::Sorcery::manaCost(gem) * 100.0f)))
+                     + "%, you have " + std::to_string(static_cast<int>(mana * 100.0f)) + "%)", 1.5);
             return;
         }
+        castingSpell = gem;
+        castingAt = now;
         glm::vec3 eye, aim;
         if (!bowAim(origin, direction, eye, aim)) {
             return;
@@ -4826,12 +4866,12 @@ namespace Tomulo {
                 }
             }
         }
-        net->sendCast(focus, aim);
+        net->sendCast(focus, aim, bookSpell);
         castReadyTime = now + Tomulo::Sorcery::CastSeconds;
-        // The bolt comes with the server's Arrow message; the mana it took with its Vitals, and a gem used up with the
-        // Inventory.
+        // A bolt comes with the server's Arrow message, every cast with its SpellEffect (its cooldown starts then); the mana
+        // it took with its Vitals, and a gem used up with the Inventory.
         swingAge = 0.0;
-        Tomulo::Audio::playUi(Tomulo::Sfx::Hiss, 0.45f, 1.6f + 0.05f * static_cast<float>(gem));
+        Tomulo::Audio::playUi(Tomulo::Sfx::Hiss, 0.45f, 1.6f + 0.05f * static_cast<float>(Tomulo::Sorcery::spell(gem).colour));
     }
 
     // The ray starts at the camera (in third person meters behind the player), so it is cast far like the dig and place
@@ -5539,7 +5579,7 @@ namespace Tomulo {
             }
             Tomulo::GameObject* object = arrow.objectId != 0 ? scene->findById(arrow.objectId) : nullptr;
             if (object == nullptr && arrow.spell != 0) {
-                const int gem = arrow.spell - 1;
+                const int gem = Tomulo::Sorcery::spell(arrow.spell - 1).colour;
                 const std::string model = GemModelPrefix + std::to_string(gem);
                 object = &scene->addObject("spell", resolveModel(model), renderer->getAssets()->loadMaterial(ItemsMaterial));
                 object->modelName = model;
@@ -7875,6 +7915,8 @@ namespace Tomulo {
             net->sendTrade(Net::TradeRequestMessage::Cancel, tradeState.partner);
         } else if (skillsOpen) {
             skillsOpen = false;
+        } else if (spellbookOpen) {
+            spellbookOpen = false;
         } else {
             menuOpen = true;
             menuPage = 0;
@@ -8633,7 +8675,7 @@ namespace Tomulo {
             float bagHeight = slotSize * 0.5f + gap + digitHeight + slotSize * 0.14f + glyphHeight * 0.5f;
             std::ostringstream bag;
             // Potions on (Game/herblore.hpp), with the minutes and seconds left.
-            for (int potion = 0; potion < Tomulo::Herblore::PotionKinds; potion++) {
+            for (int potion = 0; potion < Tomulo::Herblore::EffectKinds; potion++) {
                 const double left = potionEndsAt[static_cast<size_t>(potion)] - now;
                 if (potionEndsAt[static_cast<size_t>(potion)] <= 0.0 || left <= 0.0) {
                     continue;
@@ -8690,14 +8732,21 @@ namespace Tomulo {
                         break;
                     }
                 }
-            } else if (const int gem = heldGem(); gem >= 0) {
-                // The spell, and what casting it takes: a gem in the hand goes with each cast, a staff stays.
-                std::string spell = Tomulo::Sorcery::spellName(gem);
+            } else if (const int cast = heldSpell(); cast >= 0) {
+                // The spell, and what casting it takes: a gem in the hand goes with each cast, a staff stays (and casts the one
+                // chosen in the book).
+                std::string spell = Tomulo::Sorcery::spellName(cast);
                 std::transform(spell.begin(), spell.end(), spell.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 if (heldItem().kind == Tomulo::Items::Kind::Staff) {
-                    bag << "STAFF: " << spell << "   LEFT: CAST";
+                    bag << "STAFF: " << spell;
+                    if (!Tomulo::Sorcery::staffCasts(heldGem(), cast)) {
+                        bag << " (NEEDS A BETTER STAFF)";
+                    } else if (spellReadyAt[static_cast<size_t>(cast)] > now) {
+                        bag << " (" << static_cast<int>(std::ceil(spellReadyAt[static_cast<size_t>(cast)] - now)) << " S)";
+                    }
+                    bag << "   LEFT: CAST   G: SPELL BOOK";
                 } else {
-                    bag << spell << "   LEFT: CAST (USES A GEM, " << carried().items(heldFocus()) << " LEFT)";
+                    bag << spell << "   LEFT: CAST (USES A GEM, " << carried().items(heldFocus()) << " LEFT)   G: SPELL BOOK";
                 }
             } else if (selectedMaterial != 0) {
                 std::string name = Tomulo::Terrain::materialName(selectedMaterial);
@@ -8732,13 +8781,15 @@ namespace Tomulo {
                 layoutHudBar(healthBarIds, pieces, center + up * (bagHeight + glyphHeight * 2.6f), right, up, front, "hud:health bar");
             }
             // Mana (Game/sorcery.hpp): while short of full, and while a gem is held.
+            const bool manaShown = !hudHidden && net && (mana < 0.995f || heldGem() >= 0);
+            const bool breathShown = !hudHidden && net && breath < 0.995f;
             {
-                const std::vector<HudBarPiece> pieces = (hudHidden || !net || (mana >= 0.995f && heldGem() < 0)) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, mana, "7a52d6");
+                const std::vector<HudBarPiece> pieces = manaShown ? barPieces(barWidth, barHeight, mana, "7a52d6") : std::vector<HudBarPiece>();
                 layoutHudBar(manaBarIds, pieces, center + up * (bagHeight + glyphHeight * 3.5f), right, up, front, "hud:mana bar");
             }
             // Breath: only while short of full (held underwater).
             {
-                const std::vector<HudBarPiece> pieces = (hudHidden || !net || breath >= 0.995f) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, breath, "3d8fd8");
+                const std::vector<HudBarPiece> pieces = breathShown ? barPieces(barWidth, barHeight, breath, "3d8fd8") : std::vector<HudBarPiece>();
                 layoutHudBar(breathBarIds, pieces, center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, "hud:breath bar");
             }
             // The boss's name and what to do about its move (text), and its health (a GUI bar), while it is awake near us.
@@ -8786,15 +8837,18 @@ namespace Tomulo {
                     }
                 }
             }
-            // The bow's draw strength, under the crosshair while drawing (a full draw shoots farthest and hardest).
+            // The bow's draw strength while drawing (a full draw shoots farthest and hardest): in the first free row above
+            // the health bar, clear of the crosshair.
             {
                 const bool drawing = heldItem().kind == Tomulo::Items::Kind::Bow && bowDrawStart >= 0.0 && !inventoryOpen && !tradeOpen && !craftOpen;
                 const std::vector<HudBarPiece> pieces = drawing ? barPieces(halfHeight * 0.3f, halfHeight * 0.025f, bowDraw(), "c9a227") : std::vector<HudBarPiece>();
-                layoutHudBar(drawBarIds, pieces, front * distance - up * (halfHeight * 0.09f), right, up, front, "hud:draw bar");
+                const float row = 3.5f + (manaShown ? 0.9f : 0.0f) + (manaShown && breathShown ? 0.9f : 0.0f);
+                layoutHudBar(drawBarIds, pieces, center + up * (bagHeight + glyphHeight * row), right, up, front, "hud:draw bar");
             }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateNpcPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
+            updateSpellbook(front * distance + up * (halfHeight * 0.06f), right, up, front, glyphWidth, halfHeight);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
         {
@@ -10893,6 +10947,304 @@ namespace Tomulo {
                                                      - front * 0.0005f, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
                 glyph->snap();
             }
+        }
+    }
+
+    void Application::openSpellbook(bool open) {
+        spellbookOpen = open;
+        if (open) {
+            inventoryOpen = false;
+            craftOpen = false;
+            skillsOpen = false;
+        }
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+    }
+
+    void Application::updateSpellbook(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight) {
+        // Two columns of spells by level (the staff's own bolt first), a row each; under them what the one under the mouse
+        // (or else the one chosen) does.
+        constexpr size_t ColumnWidth = 30;
+        constexpr size_t ColumnGap = 4;
+        constexpr size_t Columns = ColumnWidth * 2 + ColumnGap;
+        constexpr size_t EntryRows = (Tomulo::Sorcery::SpellCount + 2) / 2;
+        constexpr size_t FirstEntryRow = 2;
+        constexpr size_t Rows = FirstEntryRow + EntryRows + 6;
+        // As big as fits: the panel takes most of the height of the view.
+        const float lineHeight = halfHeight * 1.55f / static_cast<float>(Rows + 2);
+        const float glyphHeight = lineHeight / 1.3f;
+        glyphWidth = std::min(glyphWidth, glyphHeight * 0.75f);
+        if (spellbookPanelId == 0) {
+            Tomulo::GameObject& panel = scene->addObject("hud:spell book", nullptr, nullptr);
+            panel.modelName = HudQuadModel;
+            panel.materialName = "textures/ui_panel.png";
+            panel.solid = false;
+            panel.visible = false;
+            bindRenderResources(panel);
+            spellbookPanelId = panel.id;
+            for (size_t i = 0; i < Columns * Rows; i++) {
+                Tomulo::GameObject& glyph = scene->addObject("hud:spell book glyph", nullptr, nullptr);
+                glyph.modelName = "primitive:glyph_0";
+                glyph.materialName = FontMaterial;
+                glyph.solid = false;
+                glyph.visible = false;
+                bindRenderResources(glyph);
+                spellbookGlyphIds.push_back(glyph.id);
+            }
+            for (uint32_t* id : {&spellbookHoverId, &spellbookChosenId}) {
+                const std::string model = id == &spellbookHoverId ? "primitive:hudcolor_6b5a2e" : "primitive:hudcolor_3d2f63";
+                Tomulo::GameObject& bar = scene->addObject("hud:spell book row", resolveModel(model), renderer->getAssets()->loadMaterial(PlayerMaterial));
+                bar.modelName = model;
+                bar.materialName = PlayerMaterial;
+                bar.solid = false;
+                bar.visible = false;
+                *id = bar.id;
+            }
+        }
+        const bool shown = spellbookOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !npcOpen && !menuOpen;
+        const float columnStep = glyphWidth * static_cast<float>(ColumnWidth + ColumnGap);
+        const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
+        // The entries: -1 the staff's own bolt, then the spells by level; down the first column, then the second.
+        static const Tomulo::Sorcery::BookOrder order = Tomulo::Sorcery::bookOrder();
+        auto entrySpell = [&](size_t entry) { return entry == 0 ? -1 : order.ids[entry - 1]; };
+        constexpr size_t Entries = Tomulo::Sorcery::SpellCount + 1;
+        // The middle of an entry's row on the panel.
+        auto entryMiddle = [&](size_t entry) {
+            const size_t column = entry / EntryRows, row = FirstEntryRow + entry % EntryRows;
+            return topLeft + right * (static_cast<float>(column) * columnStep + glyphWidth * ColumnWidth * 0.5f) - up * (static_cast<float>(row) * lineHeight);
+        };
+
+        // The mouse on the panel's plane (the HUD's camera is at the origin): which entry it is over.
+        int hovered = -1;
+        if (shown) {
+            int windowWidth = 0, windowHeight = 0;
+            glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+            double mouseX = 0.0, mouseY = 0.0;
+            glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+            const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+            const float ndcX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) : 0.0f;
+            const float ndcY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+            const glm::vec3 mouse = front * glm::dot(center, front) + right * (ndcX * halfHeight * aspect) + up * (ndcY * halfHeight);
+            for (size_t entry = 0; entry < Entries; entry++) {
+                const glm::vec3 offset = mouse - entryMiddle(entry);
+                if (std::fabs(glm::dot(offset, right)) <= glyphWidth * ColumnWidth * 0.5f && std::fabs(glm::dot(offset, up)) <= lineHeight * 0.5f) {
+                    hovered = static_cast<int>(entry);
+                }
+            }
+            // A click on a spell chooses it (one above our level is shown, not chosen).
+            if (cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT) && hovered >= 0) {
+                const int spell = entrySpell(static_cast<size_t>(hovered));
+                if (spell >= 0 && skills.level(Tomulo::Skills::Magic) < Tomulo::Sorcery::level(spell)) {
+                    showMessage(std::string("You need Sorcery level ") + std::to_string(Tomulo::Sorcery::level(spell)) + " to cast " + Tomulo::Sorcery::spellName(spell), 2.0);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
+                } else {
+                    bookSpell = spell;
+                    showMessage(spell < 0 ? std::string("A staff casts its own gem's bolt") : std::string("A staff casts ") + Tomulo::Sorcery::spellName(spell), 2.0);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.4f);
+                }
+            }
+        }
+
+        auto upper = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            return text;
+        };
+        const int level = skills.level(Tomulo::Skills::Magic);
+        const double now = glfwGetTime();
+        const int staff = Tomulo::Sorcery::staffGemOf(heldFocus());
+        std::vector<std::string> lines;
+        if (shown) {
+            std::string title = "SPELL BOOK   SORCERY LEVEL " + std::to_string(level) + "   MANA " + std::to_string(static_cast<int>(mana * 100.0f)) + "%";
+            const std::string close = "G: CLOSE";
+            title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
+            lines.push_back(title + close);
+            lines.resize(FirstEntryRow + EntryRows);
+            for (size_t entry = 0; entry < Entries; entry++) {
+                const int spell = entrySpell(entry);
+                std::ostringstream text;
+                text << (spell == bookSpell ? ">" : " ");
+                if (spell < 0) {
+                    text << "   " << std::left << std::setw(ColumnWidth - 4) << "THE STAFF'S OWN BOLT";
+                } else {
+                    // The mana it takes, or why it is not to be cast now.
+                    std::string state = std::to_string(static_cast<int>(std::lround(Tomulo::Sorcery::manaCost(spell) * 100.0f))) + "%";
+                    if (level < Tomulo::Sorcery::level(spell)) {
+                        state = "LOCKED";
+                    } else if (spellReadyAt[static_cast<size_t>(spell)] > now) {
+                        const int left = static_cast<int>(std::ceil(spellReadyAt[static_cast<size_t>(spell)] - now));
+                        state = std::to_string(left / 60) + ":" + (left % 60 < 10 ? "0" : "") + std::to_string(left % 60);
+                    }
+                    text << std::right << std::setw(2) << Tomulo::Sorcery::level(spell) << " " << std::left << std::setw(16) << upper(Tomulo::Sorcery::spellName(spell))
+                         << std::right << std::setw(static_cast<int>(ColumnWidth - 20)) << state;
+                }
+                const size_t row = FirstEntryRow + entry % EntryRows;
+                std::string& line = lines[row];
+                const size_t at = (entry / EntryRows) * (ColumnWidth + ColumnGap);
+                line.resize(std::max(line.size(), at), ' ');
+                line += text.str().substr(0, ColumnWidth);
+            }
+            // What the spell under the mouse does (else the one chosen), and what casts it.
+            const int about = hovered >= 0 ? entrySpell(static_cast<size_t>(hovered)) : bookSpell;
+            lines.push_back("");
+            if (about < 0) {
+                lines.push_back("THE STAFF'S OWN BOLT");
+                lines.push_back("A STAFF CASTS THE BOLT OF THE GEM AT ITS HEAD");
+                lines.push_back("");
+            } else {
+                const Tomulo::Sorcery::Spell& spell = Tomulo::Sorcery::spell(about);
+                static const char* KindNames[] = {"BOLT", "CHAIN", "BURST", "NOVA", "HEAL", "WARD", "TELEPORT", "TELEPORT", "TELEPORT"};
+                std::ostringstream head;
+                head << upper(spell.name) << "   LEVEL " << spell.level << "   " << KindNames[spell.kind] << "   MANA " << static_cast<int>(std::lround(spell.mana * 100.0f)) << "%";
+                if (spell.cooldown > 0.0f) {
+                    head << "   EVERY " << static_cast<int>(spell.cooldown) << " S";
+                }
+                lines.push_back(head.str());
+                lines.push_back(upper(spell.about));
+                const int focus = Tomulo::Sorcery::focusGem(about);
+                std::string with = "CAST WITH " + upper(Tomulo::Crafting::kindName(Tomulo::Sorcery::staffItem(focus))) + " OR BETTER";
+                if (about < Tomulo::Sorcery::GemKinds) {
+                    with += ", OR ITS GEM IN HAND";
+                }
+                if (staff >= 0 && !Tomulo::Sorcery::staffCasts(staff, about)) {
+                    with += "   (NOT YOUR " + upper(Tomulo::Crafting::kindName(heldFocus())) + ")";
+                }
+                lines.push_back(with);
+            }
+            lines.push_back("");
+            lines.push_back("LEFT CLICK: CHOOSE THE SPELL YOUR STAFF CASTS");
+        }
+
+        const glm::mat3 facing(right, up, -front);
+        if (Tomulo::GameObject* panel = scene->findById(spellbookPanelId)) {
+            panel->visible = shown;
+            if (shown) {
+                panel->transform = Tomulo::Transform(center + front * 0.0005f, eulerYXZ(facing), glm::vec3(glyphWidth * (Columns + 4), lineHeight * (Rows + 2.0f), 1.0f));
+                panel->snap();
+            }
+        }
+        // The rows under the mouse and chosen, behind their text.
+        const int chosenEntry = bookSpell < 0 ? 0 : static_cast<int>(std::find(std::begin(order.ids), std::end(order.ids), bookSpell) - std::begin(order.ids)) + 1;
+        for (const auto& [id, entry] : {std::pair<uint32_t, int>{spellbookHoverId, hovered}, std::pair<uint32_t, int>{spellbookChosenId, chosenEntry}}) {
+            if (Tomulo::GameObject* bar = scene->findById(id)) {
+                bar->visible = shown && entry >= 0 && !(id == spellbookChosenId && entry == hovered);
+                if (bar->visible) {
+                    bar->transform = Tomulo::Transform(entryMiddle(static_cast<size_t>(entry)) + front * 0.0002f, eulerYXZ(facing),
+                                                       glm::vec3(glyphWidth * (ColumnWidth + 1), lineHeight * 0.95f, 1.0f));
+                    bar->snap();
+                }
+            }
+        }
+        for (size_t row = 0; row < Rows; row++) {
+            const std::string text = row < lines.size() ? lines[row].substr(0, Columns) : std::string();
+            for (size_t column = 0; column < Columns; column++) {
+                Tomulo::GameObject* glyph = scene->findById(spellbookGlyphIds[row * Columns + column]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = column < text.size() && text[column] != ' ';
+                if (!glyph->visible) {
+                    continue;
+                }
+                const size_t cell = HudFontChars.find(text[column]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(topLeft + right * ((static_cast<float>(column) + 0.5f) * glyphWidth) - up * (static_cast<float>(row) * lineHeight)
+                                                     - front * 0.0005f, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
+            }
+        }
+    }
+
+    void Application::applySpellEffect(const Net::SpellEffectMessage& message) {
+        const int id = message.spell;
+        const Tomulo::Sorcery::Spell& spell = Tomulo::Sorcery::spell(id);
+        const bool own = net != nullptr && message.caster == net->getPlayerId();
+        if (own && message.kind != Net::SpellEffectMessage::Burst) {
+            // The server's word that we cast it: its cooldown starts.
+            spellReadyAt[static_cast<size_t>(id)] = glfwGetTime() + spell.cooldown;
+        }
+        SpellFlash flash;
+        flash.colour = spell.colour;
+        flash.position = message.position;
+        if (message.kind == Net::SpellEffectMessage::Burst) {
+            // A burst (as wide as its reach), or lightning leaping on to someone (small).
+            flash.radius = spell.kind == Tomulo::Sorcery::Burst ? spell.radius : 1.2f;
+            playSound(Tomulo::Sfx::Hiss, message.position, false, spell.kind == Tomulo::Sorcery::Burst ? 0.8f : 0.5f, spell.kind == Tomulo::Sorcery::Burst ? 0.7f : 2.4f);
+        } else if (spell.kind == Tomulo::Sorcery::Nova) {
+            flash.radius = spell.radius;
+            flash.position += glm::vec3(0.0f, Tomulo::World::PlayerHeight * 0.5f, 0.0f);
+            playSound(Tomulo::Sfx::Hiss, message.position, false, 0.8f, 1.1f);
+        } else if (!Tomulo::Sorcery::flies(id)) {
+            // Healed, warded or teleported: motes rising round the caster (where it left and where it arrived).
+            flash.rising = true;
+            flash.radius = 0.7f;
+            playSound(Tomulo::Sfx::Hiss, message.position, false, 0.5f, message.kind == Net::SpellEffectMessage::Arrive ? 1.3f : 0.9f);
+            if (own && (spell.kind == Tomulo::Sorcery::Heal) && message.kind == Net::SpellEffectMessage::Cast) {
+                showMessage(std::string(spell.name) + ": " + hitpointsText(), 2.5);
+            }
+        } else {
+            // A bolt: it shows itself (an Arrow).
+            return;
+        }
+        spellFlashes.push_back(flash);
+    }
+
+    void Application::updateSpellFlashes(float deltaTime) {
+        constexpr float Seconds = 0.7f;
+        constexpr int Motes = 10;
+        for (auto it = spellFlashes.begin(); it != spellFlashes.end();) {
+            SpellFlash& flash = *it;
+            flash.age += deltaTime;
+            if (flash.age > Seconds) {
+                for (uint32_t id : flash.motes) {
+                    scene->removeObject(id);
+                }
+                it = spellFlashes.erase(it);
+                continue;
+            }
+            if (flash.motes.empty()) {
+                const std::string model = GemModelPrefix + std::to_string(flash.colour);
+                for (int i = 0; i < Motes; i++) {
+                    Tomulo::GameObject& mote = scene->addObject("spell flash", resolveModel(model), renderer->getAssets()->loadMaterial(ItemsMaterial));
+                    mote.modelName = model;
+                    mote.solid = false;
+                    flash.motes.push_back(mote.id);
+                }
+            }
+            const float t = flash.age / Seconds;
+            for (size_t i = 0; i < flash.motes.size(); i++) {
+                Tomulo::GameObject* mote = scene->findById(flash.motes[i]);
+                if (mote == nullptr) {
+                    continue;
+                }
+                const float angle = static_cast<float>(i) * 6.2831853f / static_cast<float>(Motes);
+                glm::vec3 at;
+                float size;
+                if (flash.rising) {
+                    // A spiral up round the body.
+                    const float turn = angle + t * 7.0f;
+                    at = flash.position + glm::vec3(std::cos(turn) * flash.radius, 0.2f + t * 2.0f + 0.15f * static_cast<float>(i % 3), std::sin(turn) * flash.radius);
+                    size = 1.1f * (1.0f - t * 0.6f);
+                } else {
+                    // Out to the edge of its reach, quickly at first.
+                    const float out = flash.radius * (1.0f - (1.0f - t) * (1.0f - t));
+                    at = flash.position + glm::vec3(std::cos(angle) * out, 0.3f * std::sin(angle * 3.0f + t * 9.0f), std::sin(angle) * out);
+                    size = (1.2f + flash.radius * 0.25f) * (1.0f - t * 0.7f);
+                }
+                mote->transform = Tomulo::Transform(at, glm::vec3(flash.age * 540.0f + angle * 57.0f, flash.age * 780.0f, 0.0f), glm::vec3(size));
+                mote->snap();
+                mote->visible = true;
+                // The first one lights what is around, fading out.
+                if (i == 0) {
+                    mote->transform.position = flash.rising ? at : flash.position;
+                    mote->snap();
+                    mote->lightRadius = std::max(5.0f, flash.radius * 3.0f);
+                    mote->lightColor = boltLight(flash.colour) * (1.0f - t);
+                }
+            }
+            ++it;
         }
     }
 

@@ -192,10 +192,10 @@ at the same time.
 | 1-9, mouse wheel | Select a hotbar slot |
 | Mouse | Aim. Holding a building piece shows a preview where it would go: green = can place, red = not allowed there. Holding the hand highlights the placed object a right click would pick up (orange). The axe highlights a wooden piece it would cut |
 | R / Shift+R | Rotate the piece 15 degrees / back |
-| Z / C | Make the G dump pile smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
+| Z / C | Make the dump pile (right click) smaller / larger (radius 0.2 to 3 m in steps of 0.2 m, shown on the HUD) |
 | E | Use the nearest storage chest, door (open or close, within 4 m) or crafting table under the crosshair (see Crafting), or sit on the bench or stool / lie in the bed you aim at (within 3 m); aiming at none, the nearest chest when no crafting table is near, else the crafting table within reach, else (carrying no table) hand crafting to make one; E or Esc closes the window. Sitting or lying, E (or a fresh press of W, A, S, D or Space) gets up |
 | I | Inventory: click to move stacks (right click: half / one); put a stack on the hotbar and select it: left click puts it down, right click dumps a pile; Delete (or X) on a stack (under the mouse or on it) destroys it for good, after a second press to confirm (not the crafting table) |
-| G (hold) | With the shovel or pickaxe: put down a pile of the selected material (radius 0.2-3 m, 0.8 m to start with) where you aim (or 2 m in front of you), again every 0.3 s |
+| G | Spell book: every Sorcery spell by level. Click one to choose what your staff casts (a cut gem in hand always casts its own bolt). A staff channels the spells up to the next gem's bolt: an opal staff those under level 9, a sunstone staff all of them |
 | Space | Jump (walking) |
 | X or Delete | Remove the placed object you aim at. A crate, a pillar or a crafting table needs an axe, and four chops unless you placed it. A storage chest with something in it stays: empty it first |
 | Hold right mouse button | Look around (aims with the middle of the screen meanwhile); a short click (under 0.3 s, without turning) is the item's right click action instead; with the shovel or pickaxe, holding it still puts material down again and again |

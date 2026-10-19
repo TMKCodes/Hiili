@@ -98,6 +98,10 @@ namespace Tomulo {
             glm::vec2 stuckAnchor = glm::vec2(0.0f);
             float calm = 0.0f;
             float sideBias = 1.0f;
+            // Chilled by a frost spell (Game/sorcery.hpp): for this many more seconds it does everything at slow times its
+            // pace (walks, turns, charges, waits between its attacks).
+            float chill = 0.0f;
+            float slow = 1.0f;
         };
 
         // How a bird is flying (Chicken::flight): down on the ground, going up (after taking off, steeply), wheeling

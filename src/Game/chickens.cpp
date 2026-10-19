@@ -842,7 +842,14 @@ namespace Tomulo {
         void Flock::update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams, const std::vector<Chicken>* others) {
             solidPlayers = &players;
             clock += deltaTime;
+            const float wholeStep = deltaTime;
             for (Chicken& chicken : chickens) {
+                // A chilled one lives at its slower pace (a dead one is past it).
+                deltaTime = wholeStep;
+                if (chicken.chill > 0.0f) {
+                    chicken.chill = std::max(0.0f, chicken.chill - wholeStep);
+                    deltaTime = chicken.dead ? wholeStep : wholeStep * chicken.slow;
+                }
                 if (chicken.dead) {
                     chicken.deadTime -= deltaTime;
                     if (bird(chicken.species)) {
@@ -892,6 +899,7 @@ namespace Tomulo {
                     chicken.position.y = height;
                 }
             }
+            deltaTime = wholeStep;
             // Gone: eaten by time, looted, or left behind by everyone.
             chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& chicken) {
                 if (chicken.dead) {
