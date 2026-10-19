@@ -6,11 +6,12 @@
 #include <random>
 
 namespace Tomulo {
-    // The gems of Old School RuneScape, found by mining: every swing of a pickaxe that breaks rock or ore may turn one up,
-    // uncut. The rarer a gem, the better the pickaxe it takes (dragonstone iron, onyx and zenyte gold). With the chisel held
+    // Ten gems (the first seven as in Old School RuneScape, then amethyst, obsidian and sunstone), found by mining: every
+    // swing of a pickaxe that breaks rock or ore may turn one up, uncut. The rarer a gem, the better the pickaxe it takes
+    // (amethyst iron, obsidian and sunstone gold). With the chisel held
     // the left button (not at a sculpting table) cuts one, as in OSRS: each gem takes its Crafting level and gives its xp.
     namespace Gems {
-        enum Gem : int { Opal = 0, Jade, RedTopaz, Sapphire, Emerald, Ruby, Diamond, Dragonstone, Onyx, Zenyte };
+        enum Gem : int { Opal = 0, Jade, RedTopaz, Sapphire, Emerald, Ruby, Diamond, Amethyst, Obsidian, Sunstone };
         // The loot number of a cut gem and of an uncut one (Terrain::lootItem(...) is its item kind).
         constexpr int loot(int gem) { return Terrain::FirstGemLoot + gem; }
         constexpr int uncutLoot(int gem) { return Terrain::FirstUncutGemLoot + gem; }
@@ -32,7 +33,7 @@ namespace Tomulo {
         constexpr double CutSeconds = 1.2;
         // The best pickaxe tier below which a gem cannot be found.
         constexpr int minTier(int gem) {
-            return gem == Dragonstone ? Terrain::TierIron : gem >= Onyx ? Terrain::TierGold : Terrain::TierWood;
+            return gem == Amethyst ? Terrain::TierIron : gem >= Obsidian ? Terrain::TierGold : Terrain::TierWood;
         }
         constexpr float weight(int gem) {
             constexpr float weights[Terrain::GemKinds] = {30.0f, 22.0f, 16.0f, 12.0f, 8.0f, 5.0f, 3.0f, 1.5f, 0.5f, 0.2f};

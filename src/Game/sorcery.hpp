@@ -8,7 +8,7 @@
 
 namespace Tomulo {
     // Sorcery (Skills::Magic): a cut gem on the hotbar is a focus, and the left button casts its spell toward where one
-    // aims, paid for in mana. Every gem has its own spell, from the opal's spark (Sorcery 1) to the zenyte's storm (90): the
+    // aims, paid for in mana. Every gem has its own spell, from the opal's spark (Sorcery 1) to the sunstone's storm (90): the
     // rarer the gem (Gems::weight), the higher the spell. A cast from a gem in the hand uses that gem up, one a spell. A staff
     // (made at a crafting table, the gem set in its head) casts the spell of its gem as often as the mana lets and keeps it.
     // The mana comes back on its own.
@@ -19,7 +19,7 @@ namespace Tomulo {
         constexpr int SpellCount = Terrain::GemKinds;
         inline const char* spellName(int gem) {
             static const char* const names[SpellCount] = {"Opal spark", "Jade dart", "Topaz flare", "Sapphire bolt", "Emerald bolt",
-                                                          "Ruby blast", "Diamond lance", "Dragonfire", "Onyx shadow", "Zenyte storm"};
+                                                          "Ruby blast", "Diamond lance", "Amethyst blaze", "Obsidian shadow", "Sunstone storm"};
             return names[std::clamp(gem, 0, SpellCount - 1)];
         }
         // The Sorcery level a gem's spell takes.
@@ -27,13 +27,13 @@ namespace Tomulo {
             constexpr int levels[SpellCount] = {1, 9, 17, 25, 33, 41, 50, 62, 75, 90};
             return levels[gem < 0 ? 0 : gem >= SpellCount ? SpellCount - 1 : gem];
         }
-        // What a cast takes of the mana (0 to 1): ten opal sparks from full, four zenyte storms.
+        // What a cast takes of the mana (0 to 1): ten opal sparks from full, four sunstone storms.
         constexpr float manaCost(int gem) {
             constexpr float costs[SpellCount] = {0.10f, 0.11f, 0.12f, 0.13f, 0.14f, 0.16f, 0.18f, 0.20f, 0.23f, 0.26f};
             return costs[gem < 0 ? 0 : gem >= SpellCount ? SpellCount - 1 : gem];
         }
         // How much of the health it takes (before Defence and armour), times Skills::damageFactor of the Sorcery level: an
-        // opal spark about a stone sword's blow, a ruby blast a full draw of a good bow, a zenyte storm twice that.
+        // opal spark about a stone sword's blow, a ruby blast a full draw of a good bow, a sunstone storm twice that.
         constexpr float damage(int gem) {
             constexpr float damages[SpellCount] = {0.26f, 0.30f, 0.34f, 0.38f, 0.42f, 0.48f, 0.54f, 0.62f, 0.70f, 0.80f};
             return damages[gem < 0 ? 0 : gem >= SpellCount ? SpellCount - 1 : gem];
@@ -69,7 +69,7 @@ namespace Tomulo {
             const int gem = gemOfItem(kind);
             return gem >= 0 ? gem : staffGemOf(kind);
         }
-        // Making a staff is Crafting, a little above cutting its gem (Gems::cutLevel; the zenyte's 94), and gives twice the
+        // Making a staff is Crafting, a little above cutting its gem (Gems::cutLevel; the sunstone's 94), and gives twice the
         // xp the cut did.
         constexpr int staffLevel(int gem) { return std::min(Skills::MaxLevel, Gems::cutLevel(gem) + 5); }
         constexpr float staffXp(int gem) { return 2.0f * Gems::cutXp(gem); }

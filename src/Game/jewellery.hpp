@@ -73,7 +73,7 @@ namespace Tomulo {
         constexpr int wearLevel(int gem) { return gem < 0 ? 1 : Sorcery::level(gem); }
 
         // What a gem's piece adds (a share; 0 plain): a ring to how fast the mana comes back, an opal silver ring 10% up to a
-        // zenyte gold ring 82%; a necklace to a spell's damage, 4% up to 33%.
+        // sunstone gold ring 82%; a necklace to a spell's damage, 4% up to 33%.
         constexpr float bonus(int metal, int type, int gem) {
             if (gem < 0) {
                 return 0.0f;

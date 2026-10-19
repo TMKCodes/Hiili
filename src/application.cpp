@@ -101,7 +101,7 @@ namespace Tomulo {
     static const char* IngotModelPrefix = "primitive:ingot_";
     // "primitive:gem_0" to "primitive:gem_9": the gems of Game/gems.hpp, and "primitive:uncut_gem_0" to 9 the same uncut.
     static const char* GemModelPrefix = "primitive:gem_";
-    // The light a spell's bolt gives, by its gem: the stone's own colour, bright (the onyx's a deep violet, black giving
+    // The light a spell's bolt gives, by its gem: the stone's own colour, bright (the obsidian's a deep violet, black giving
     // none).
     static glm::vec3 boltLight(int gem) {
         static const glm::vec3 lights[10] = {

@@ -139,8 +139,8 @@ namespace Tomulo {
             static void glass(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void ingot(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int metal);
             static void torch(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            // A cut gem (Game/gems.hpp: 0 opal, 1 jade, 2 red topaz, 3 sapphire, 4 emerald, 5 ruby, 6 diamond, 7 dragonstone,
-            // 8 onyx, 9 zenyte): a faceted stone with a bright glint.
+            // A cut gem (Game/gems.hpp: 0 opal, 1 jade, 2 red topaz, 3 sapphire, 4 emerald, 5 ruby, 6 diamond, 7 amethyst,
+            // 8 obsidian, 9 sunstone): a faceted stone with a bright glint.
             static void gem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
             // The same gem uncut, as mining finds it: a rough, dull lump of the stone with grey rock still on it.
             static void uncutGem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);

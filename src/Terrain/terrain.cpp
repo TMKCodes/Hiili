@@ -1173,11 +1173,11 @@ namespace Tomulo {
                                                     "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow", "wooden shield", "iron shield",
                                                     "campfire", "cooked chicken", "cooked beef", "cooked duck", "cooked frog legs", "cooked fish",
                                                     "wool", "bone", "raw meat", "cooked meat", "unicorn horn",
-                                                    "opal", "jade", "red topaz", "sapphire", "emerald", "ruby", "diamond", "dragonstone", "onyx", "zenyte",
+                                                    "opal", "jade", "red topaz", "sapphire", "emerald", "ruby", "diamond", "amethyst", "obsidian", "sunstone",
                                                     "bronze bar", "steel bar", "silver bar", "mithril bar", "tungstenite bar", "astralite bar",
                                                     "bronze sword", "steel sword", "silver sword", "mithril sword", "tungstenite sword", "astralite sword",
                                                     "bronze helmet", "bronze chestplate", "bronze leggings", "bronze boots", "steel helmet", "steel chestplate", "steel leggings", "steel boots", "silver helmet", "silver chestplate", "silver leggings", "silver boots", "mithril helmet", "mithril chestplate", "mithril leggings", "mithril boots", "tungstenite helmet", "tungstenite chestplate", "tungstenite leggings", "tungstenite boots", "astralite helmet", "astralite chestplate", "astralite leggings", "astralite boots",
-                                                    "uncut opal", "uncut jade", "uncut red topaz", "uncut sapphire", "uncut emerald", "uncut ruby", "uncut diamond", "uncut dragonstone", "uncut onyx", "uncut zenyte",
+                                                    "uncut opal", "uncut jade", "uncut red topaz", "uncut sapphire", "uncut emerald", "uncut ruby", "uncut diamond", "uncut amethyst", "uncut obsidian", "uncut sunstone",
                                                     "oak bow", "willow bow", "cherry bow", "maple bow", "mahogany bow", "yew bow", "magic bow", "redwood bow",
                                                     "guam leaf", "marrentill", "tarromin", "ranarr weed", "snapdragon", "vial",
                                                     "melee potion", "swimming potion", "might potion", "toughness potion", "fire resistance potion", "herbal poultice",
@@ -1198,12 +1198,12 @@ namespace Tomulo {
                                                     "copper dagger", "iron dagger", "gold dagger", "bronze dagger", "steel dagger", "silver dagger", "mithril dagger", "tungstenite dagger", "astralite dagger", "stone dagger",
                                                     "copper spear", "iron spear", "gold spear", "bronze spear", "steel spear", "silver spear", "mithril spear", "tungstenite spear", "astralite spear", "stone spear",
                                                     "copper warhammer", "iron warhammer", "gold warhammer", "bronze warhammer", "steel warhammer", "silver warhammer", "mithril warhammer", "tungstenite warhammer", "astralite warhammer", "stone warhammer",
-                                                    "opal staff", "jade staff", "red topaz staff", "sapphire staff", "emerald staff", "ruby staff", "diamond staff", "dragonstone staff", "onyx staff", "zenyte staff",
+                                                    "opal staff", "jade staff", "red topaz staff", "sapphire staff", "emerald staff", "ruby staff", "diamond staff", "amethyst staff", "obsidian staff", "sunstone staff",
                                                     "silver ring", "silver necklace", "gold ring", "gold necklace",
-                                                    "opal silver ring", "jade silver ring", "red topaz silver ring", "sapphire silver ring", "emerald silver ring", "ruby silver ring", "diamond silver ring", "dragonstone silver ring", "onyx silver ring", "zenyte silver ring",
-                                                    "opal silver necklace", "jade silver necklace", "red topaz silver necklace", "sapphire silver necklace", "emerald silver necklace", "ruby silver necklace", "diamond silver necklace", "dragonstone silver necklace", "onyx silver necklace", "zenyte silver necklace",
-                                                    "opal gold ring", "jade gold ring", "red topaz gold ring", "sapphire gold ring", "emerald gold ring", "ruby gold ring", "diamond gold ring", "dragonstone gold ring", "onyx gold ring", "zenyte gold ring",
-                                                    "opal gold necklace", "jade gold necklace", "red topaz gold necklace", "sapphire gold necklace", "emerald gold necklace", "ruby gold necklace", "diamond gold necklace", "dragonstone gold necklace", "onyx gold necklace", "zenyte gold necklace"};
+                                                    "opal silver ring", "jade silver ring", "red topaz silver ring", "sapphire silver ring", "emerald silver ring", "ruby silver ring", "diamond silver ring", "amethyst silver ring", "obsidian silver ring", "sunstone silver ring",
+                                                    "opal silver necklace", "jade silver necklace", "red topaz silver necklace", "sapphire silver necklace", "emerald silver necklace", "ruby silver necklace", "diamond silver necklace", "amethyst silver necklace", "obsidian silver necklace", "sunstone silver necklace",
+                                                    "opal gold ring", "jade gold ring", "red topaz gold ring", "sapphire gold ring", "emerald gold ring", "ruby gold ring", "diamond gold ring", "amethyst gold ring", "obsidian gold ring", "sunstone gold ring",
+                                                    "opal gold necklace", "jade gold necklace", "red topaz gold necklace", "sapphire gold necklace", "emerald gold necklace", "ruby gold necklace", "diamond gold necklace", "amethyst gold necklace", "obsidian gold necklace", "sunstone gold necklace"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

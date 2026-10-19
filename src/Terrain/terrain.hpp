@@ -352,8 +352,8 @@ namespace Tomulo {
         constexpr int RawMeatLoot = 54;
         constexpr int CookedMeatLoot = 55;
         constexpr int UnicornHornLoot = 56;
-        // Gems (Game/gems.hpp), from Old School RuneScape: opal, jade, red topaz, sapphire, emerald, ruby, diamond, dragonstone,
-        // onyx and zenyte (57 to 66). Cut with the chisel from the uncut ones mining finds (FirstUncutGemLoot). They are the loot that sits at item kinds from GemItemBase
+        // Gems (Game/gems.hpp): opal, jade, red topaz, sapphire, emerald, ruby, diamond, amethyst,
+        // obsidian and sunstone (57 to 66). Cut with the chisel from the uncut ones mining finds (FirstUncutGemLoot). They are the loot that sits at item kinds from GemItemBase
         // (lootItem), since the numbers from LaterLootBase up to the statues are used up.
         constexpr int GemKinds = 10;
         static_assert(StaffKinds == GemKinds, "a staff for every gem");

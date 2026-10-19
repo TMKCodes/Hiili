@@ -395,9 +395,9 @@ pieces (aim and left click or X: one hit for your own, four for someone else's) 
 whoever took it down, name and all. You can carry 32 sculptures; each takes a bag slot.
 
 The chisel also cuts gems. Mining rock and ore with the pickaxe sometimes turns up an uncut gem (opal, jade, red topaz,
-sapphire, emerald, ruby, diamond, dragonstone, onyx, zenyte). Hold the chisel and press the left button while not aiming at
+sapphire, emerald, ruby, diamond, amethyst, obsidian, sunstone). Hold the chisel and press the left button while not aiming at
 a sculpting table: it cuts the best uncut gem your Crafting level allows (hold the button to keep cutting). Each gem takes
-a Crafting level, as in Old School RuneScape (opal 1 up to zenyte 89), and gives Crafting xp.
+a Crafting level, after Old School RuneScape's (opal 1 up to sunstone 89), and gives Crafting xp.
 Sculptures go in chests (a chest holds up to 32, each taking one of its 24 slots) and can be traded: in the trade
 window the last column is SCULPTURES (click to offer the next one, hover to see their names). A sculpture moves whole,
 with its name and behaviours: it is never copied.
