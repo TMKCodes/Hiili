@@ -111,6 +111,164 @@ namespace Tomulo {
         return lights[std::clamp(gem, 0, 9)];
     }
     static const char* UncutGemModelPrefix = "primitive:uncut_gem_";
+    // How each spell shows (client only; Game/sorcery.hpp has what it does): its bolt, what trails behind it, and its flash
+    // (SpellFlash) where it bursts, leaps or is cast on the caster. A spell's gem (Sorcery::Spell::colour) colours it.
+    namespace SpellLooks {
+        enum Trail { NoTrail, Flames, Frost };
+        // Ring: motes fly out as wide as it reaches. Nova: a ring along the ground, frost rising off it. Spiral: motes
+        // rising round the body. Orbit: motes circling the body at height, closing in. Fall: motes drifting down round
+        // it, like feathers. Beam: a column shooting up (where a teleport leaves) or coming down (where it arrives). Poof:
+        // motes closing in (leaving) or bursting out (arriving), in a puff of frost. Lightning: a jagged flickering line
+        // from where it leapt.
+        enum Flash { Ring, Nova, Spiral, Orbit, Fall, Beam, Poof, Lightning };
+        struct Look {
+            // The bolt: an uncut gem (a stone) instead of a cut one, its size, its light (zero: the gem's own,
+            // boltLight) and how far it reaches, and a flickering light that jumps about (lightning).
+            bool rough = false;
+            float scale = 1.6f;
+            glm::vec3 light{0.0f};
+            float lightRadius = 7.0f;
+            bool flicker = false;
+            int trail = NoTrail;
+            // The flash: its kind, its motes, how wide (Spiral, Orbit, Fall) and at what height round the body (Orbit),
+            // how fast it turns, how long it lasts; flames over a burst, chips of stone flying off it, puffs of frost.
+            int flash = Ring;
+            int motes = 10;
+            float size = 0.7f;
+            float height = 1.0f;
+            float turn = 7.0f;
+            float life = 0.7f;
+            bool burns = false;
+            int chips = 0;
+            int puffs = 0;
+        };
+        Look of(int spell) {
+            Look look;
+            switch (spell) {
+                case Tomulo::Sorcery::FrostBolt:
+                    look.scale = 1.2f;
+                    look.light = glm::vec3(0.65f, 0.88f, 1.0f);
+                    look.trail = Frost;
+                    break;
+                case Tomulo::Sorcery::FireBolt:
+                    look.scale = 1.0f;
+                    look.light = glm::vec3(1.0f, 0.55f, 0.2f);
+                    look.trail = Flames;
+                    break;
+                case Tomulo::Sorcery::Fireball:
+                    look.scale = 2.4f;
+                    look.light = glm::vec3(1.0f, 0.5f, 0.15f);
+                    look.lightRadius = 10.0f;
+                    look.trail = Flames;
+                    look.burns = true;
+                    break;
+                case Tomulo::Sorcery::Inferno:
+                    look.scale = 3.0f;
+                    look.light = glm::vec3(1.0f, 0.3f, 0.08f);
+                    look.lightRadius = 12.0f;
+                    look.trail = Flames;
+                    look.burns = true;
+                    look.motes = 14;
+                    look.life = 1.1f;
+                    break;
+                case Tomulo::Sorcery::Meteor:
+                    look.rough = true;
+                    look.scale = 4.0f;
+                    look.light = glm::vec3(1.0f, 0.55f, 0.25f);
+                    look.lightRadius = 14.0f;
+                    look.trail = Flames;
+                    look.burns = true;
+                    look.chips = 40;
+                    look.motes = 14;
+                    look.life = 0.9f;
+                    break;
+                case Tomulo::Sorcery::ChainLightning:
+                case Tomulo::Sorcery::Tempest:
+                    look.scale = spell == Tomulo::Sorcery::Tempest ? 1.8f : 1.2f;
+                    look.light = spell == Tomulo::Sorcery::Tempest ? glm::vec3(1.0f, 0.88f, 0.55f) : glm::vec3(0.75f, 0.85f, 1.0f);
+                    look.lightRadius = 10.0f;
+                    look.flicker = true;
+                    look.flash = Lightning;
+                    look.motes = 14;
+                    look.life = 0.35f;
+                    break;
+                case Tomulo::Sorcery::FrostNova:
+                    look.flash = Nova;
+                    look.motes = 16;
+                    look.light = glm::vec3(0.65f, 0.88f, 1.0f);
+                    look.puffs = 30;
+                    look.life = 0.8f;
+                    break;
+                case Tomulo::Sorcery::Mend:
+                    look.flash = Spiral;
+                    look.motes = 6;
+                    look.size = 0.55f;
+                    break;
+                case Tomulo::Sorcery::GreaterHeal:
+                    look.flash = Spiral;
+                    look.motes = 12;
+                    look.size = 0.8f;
+                    look.life = 0.9f;
+                    break;
+                case Tomulo::Sorcery::Rebirth:
+                    look.flash = Spiral;
+                    look.motes = 20;
+                    look.size = 1.1f;
+                    look.turn = 4.0f;
+                    look.life = 1.4f;
+                    look.lightRadius = 12.0f;
+                    break;
+                case Tomulo::Sorcery::Featherfall:
+                    look.flash = Fall;
+                    look.motes = 10;
+                    look.size = 0.8f;
+                    look.life = 1.4f;
+                    break;
+                case Tomulo::Sorcery::WaterBreathing:
+                    look.flash = Orbit;
+                    look.height = 1.6f;
+                    look.puffs = 10;
+                    break;
+                case Tomulo::Sorcery::Regrowth:
+                    look.flash = Orbit;
+                    look.height = 0.9f;
+                    look.turn = 3.0f;
+                    look.life = 1.1f;
+                    break;
+                case Tomulo::Sorcery::Haste:
+                    look.flash = Orbit;
+                    look.height = 0.15f;
+                    look.turn = 16.0f;
+                    break;
+                case Tomulo::Sorcery::Stoneskin:
+                case Tomulo::Sorcery::Diamondskin:
+                    look.flash = Orbit;
+                    look.height = 1.1f;
+                    look.chips = spell == Tomulo::Sorcery::Diamondskin ? 18 : 12;
+                    look.motes = spell == Tomulo::Sorcery::Diamondskin ? 14 : 10;
+                    break;
+                case Tomulo::Sorcery::HomeTeleport:
+                case Tomulo::Sorcery::TownTeleport:
+                    look.flash = Beam;
+                    look.motes = 14;
+                    look.lightRadius = 10.0f;
+                    look.puffs = spell == Tomulo::Sorcery::TownTeleport ? 14 : 0;
+                    look.life = 0.9f;
+                    break;
+                case Tomulo::Sorcery::Blink:
+                    look.flash = Poof;
+                    look.motes = 8;
+                    look.puffs = 8;
+                    look.life = 0.4f;
+                    break;
+                default: break;
+            }
+            return look;
+        }
+        // Keys for DigEffects::flames, a few hundred going round (it keeps what each key is owed).
+        constexpr uint32_t BoltFlameKeys = 0xE0000000u;
+        constexpr uint32_t FlashFlameKeys = 0xE1000000u;
+    }
     // "primitive:staff_0" to 9: a staff with that gem at its head (Game/sorcery.hpp).
     static const std::string StaffModelPrefix = "primitive:staff_";
     static std::string staffModel(int gem) { return StaffModelPrefix + std::to_string(std::clamp(gem, 0, Tomulo::Sorcery::GemKinds - 1)); }
@@ -5444,8 +5602,16 @@ namespace Tomulo {
                 piece("72c97a", {x, -0.7f}, {0.54f, 0.09f}, 35.0f * static_cast<float>(-arm), 0.0f, 1);
             }
         } else {
-            // A spell's motes: three small gems of its colour circling the number.
-            const int gem = std::clamp(message.kind - Net::HitSplatMessage::FirstSpell, 0, Tomulo::Terrain::GemKinds - 1);
+            // A spell's motes: three small gems of its colour circling the number. A fire spell sets the one struck burning
+            // (its burn's ticks keep it going), a frost spell chills it.
+            const int spell = std::clamp(message.kind - Net::HitSplatMessage::FirstSpell, 0, Tomulo::Sorcery::SpellCount - 1);
+            const int gem = Tomulo::Sorcery::spell(spell).colour;
+            if (Tomulo::Sorcery::spell(spell).burnSeconds > 0.0f || Tomulo::Sorcery::spell(spell).chillSeconds > 0.0f) {
+                SpellMark& mark = spellMarks[message.target];
+                mark.fire = Tomulo::Sorcery::spell(spell).burnSeconds > 0.0f;
+                mark.until = glfwGetTime() + (mark.fire ? 1.3 : Tomulo::Sorcery::spell(spell).chillSeconds);
+                mark.last = message.position - glm::vec3(0.0f, 1.3f, 0.0f);
+            }
             const glm::vec3 light = boltLight(gem);
             auto hex = [](const glm::vec3& c) {
                 static const char* digit = "0123456789abcdef";
@@ -5578,14 +5744,15 @@ namespace Tomulo {
                 }
             }
             Tomulo::GameObject* object = arrow.objectId != 0 ? scene->findById(arrow.objectId) : nullptr;
+            const SpellLooks::Look look = SpellLooks::of(arrow.spell != 0 ? arrow.spell - 1 : 0);
             if (object == nullptr && arrow.spell != 0) {
                 const int gem = Tomulo::Sorcery::spell(arrow.spell - 1).colour;
-                const std::string model = GemModelPrefix + std::to_string(gem);
+                const std::string model = (look.rough ? UncutGemModelPrefix : GemModelPrefix) + std::to_string(gem);
                 object = &scene->addObject("spell", resolveModel(model), renderer->getAssets()->loadMaterial(ItemsMaterial));
                 object->modelName = model;
                 object->solid = false;
-                object->lightRadius = 7.0f;
-                object->lightColor = boltLight(gem);
+                object->lightRadius = look.lightRadius;
+                object->lightColor = glm::length(look.light) > 0.0f ? look.light : boltLight(gem);
                 arrow.objectId = object->id;
             }
             if (object == nullptr) {
@@ -5595,10 +5762,27 @@ namespace Tomulo {
                 arrow.objectId = object->id;
             }
             if (arrow.spell != 0) {
-                // Its gem, tumbling as it flies.
-                object->transform = Tomulo::Transform(arrow.position, glm::vec3(arrow.age * 540.0f, arrow.age * 780.0f, 0.0f), glm::vec3(1.6f));
+                // Its gem (a meteor's stone), tumbling as it flies, as big as its look; lightning flickers and jumps about,
+                // fire trails flames and frost puffs of frost.
+                glm::vec3 at = arrow.position;
+                if (look.flicker) {
+                    static std::mt19937 random{4242};
+                    std::uniform_real_distribution<float> jump(-0.12f, 0.12f);
+                    at += glm::vec3(jump(random), jump(random), jump(random));
+                    object->lightRadius = look.lightRadius * (0.55f + 0.45f * (jump(random) + 0.12f) / 0.24f);
+                }
+                object->transform = Tomulo::Transform(at, glm::vec3(arrow.age * 540.0f, arrow.age * 780.0f, 0.0f), glm::vec3(look.scale));
                 object->snap();
                 object->visible = true;
+                if (arrow.flying && look.trail == SpellLooks::Flames) {
+                    digEffects->flames(SpellLooks::BoltFlameKeys + it->first % 256u, at - glm::vec3(0.0f, 0.06f * look.scale, 0.0f), 0.12f * look.scale, 1.0f, deltaTime,
+                                       0.05f * look.scale);
+                } else if (arrow.flying && look.trail == SpellLooks::Frost) {
+                    arrow.trailDue += 30.0f * deltaTime;
+                    for (; arrow.trailDue >= 1.0f; arrow.trailDue -= 1.0f) {
+                        digEffects->steam(at - glm::vec3(0.0f, 0.15f, 0.0f), 1);
+                    }
+                }
                 ++it;
                 continue;
             }
@@ -11160,44 +11344,65 @@ namespace Tomulo {
     void Application::applySpellEffect(const Net::SpellEffectMessage& message) {
         const int id = message.spell;
         const Tomulo::Sorcery::Spell& spell = Tomulo::Sorcery::spell(id);
+        const SpellLooks::Look look = SpellLooks::of(id);
         const bool own = net != nullptr && message.caster == net->getPlayerId();
         if (own && message.kind != Net::SpellEffectMessage::Burst) {
             // The server's word that we cast it: its cooldown starts.
             spellReadyAt[static_cast<size_t>(id)] = glfwGetTime() + spell.cooldown;
         }
+        if (message.kind == Net::SpellEffectMessage::Cast && Tomulo::Sorcery::flies(id)) {
+            // A bolt shows itself (an Arrow).
+            return;
+        }
         SpellFlash flash;
-        flash.colour = spell.colour;
+        flash.spell = id;
+        flash.style = look.flash;
+        flash.arrive = message.kind == Net::SpellEffectMessage::Arrive;
         flash.position = message.position;
-        if (message.kind == Net::SpellEffectMessage::Burst) {
-            // A burst (as wide as its reach), or lightning leaping on to someone (small).
-            flash.radius = spell.kind == Tomulo::Sorcery::Burst ? spell.radius : 1.2f;
-            playSound(Tomulo::Sfx::Hiss, message.position, false, spell.kind == Tomulo::Sorcery::Burst ? 0.8f : 0.5f, spell.kind == Tomulo::Sorcery::Burst ? 0.7f : 2.4f);
-        } else if (spell.kind == Tomulo::Sorcery::Nova) {
+        flash.from = message.from;
+        flash.radius = look.size;
+        flash.life = look.life;
+        flash.key = SpellLooks::FlashFlameKeys + (nextFlashKey++ % 64u) * 4u;
+        if (look.flash == SpellLooks::Ring) {
+            // A burst, as wide as it reaches: its flames and chips on the ground under it (when the ground is near).
             flash.radius = spell.radius;
-            flash.position += glm::vec3(0.0f, Tomulo::World::PlayerHeight * 0.5f, 0.0f);
+            const float ground = terrain.groundHeight(message.position.x, message.position.z, message.position.y + 0.5f);
+            flash.from = ground > message.position.y - 3.0f ? glm::vec3(message.position.x, ground, message.position.z) : message.position;
+            playSound(Tomulo::Sfx::Hiss, message.position, false, 0.9f, id == Tomulo::Sorcery::Meteor ? 0.45f : 0.7f);
+        } else if (look.flash == SpellLooks::Nova) {
+            flash.radius = spell.radius;
             playSound(Tomulo::Sfx::Hiss, message.position, false, 0.8f, 1.1f);
-        } else if (!Tomulo::Sorcery::flies(id)) {
-            // Healed, warded or teleported: motes rising round the caster (where it left and where it arrived).
-            flash.rising = true;
-            flash.radius = 0.7f;
-            playSound(Tomulo::Sfx::Hiss, message.position, false, 0.5f, message.kind == Net::SpellEffectMessage::Arrive ? 1.3f : 0.9f);
-            if (own && (spell.kind == Tomulo::Sorcery::Heal) && message.kind == Net::SpellEffectMessage::Cast) {
+        } else if (look.flash == SpellLooks::Lightning) {
+            playSound(Tomulo::Sfx::Hiss, message.position, false, 0.6f, 2.6f);
+        } else {
+            playSound(Tomulo::Sfx::Hiss, message.position, false, 0.5f, flash.arrive ? 1.3f : 0.9f);
+            if (own && spell.kind == Tomulo::Sorcery::Heal && message.kind == Net::SpellEffectMessage::Cast) {
                 showMessage(std::string(spell.name) + ": " + hitpointsText(), 2.5);
             }
-        } else {
-            // A bolt: it shows itself (an Arrow).
-            return;
+        }
+        // What comes off it at once: chips of stone (a meteor's crater, a stoneskin's), puffs of frost (a blink, a town
+        // teleport, water breathing; a nova's come as its ring goes out).
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        if (look.chips > 0) {
+            const glm::vec3 at = look.flash == SpellLooks::Ring ? flash.from : message.position + glm::vec3(0.0f, 1.1f, 0.0f);
+            digEffects->burst(at, up, Tomulo::Terrain::Rock, look.chips, look.flash == SpellLooks::Ring ? 2.2f : 0.7f);
+        }
+        if (look.puffs > 0 && look.flash != SpellLooks::Nova) {
+            digEffects->steam(message.position + glm::vec3(0.0f, look.flash == SpellLooks::Orbit ? 1.2f : 0.3f, 0.0f), look.puffs);
         }
         spellFlashes.push_back(flash);
     }
 
     void Application::updateSpellFlashes(float deltaTime) {
-        constexpr float Seconds = 0.7f;
-        constexpr int Motes = 10;
+        static std::mt19937 random{777};
+        std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+        const float pi2 = 6.2831853f;
         for (auto it = spellFlashes.begin(); it != spellFlashes.end();) {
             SpellFlash& flash = *it;
+            const SpellLooks::Look look = SpellLooks::of(flash.spell);
+            const int colour = Tomulo::Sorcery::spell(flash.spell).colour;
             flash.age += deltaTime;
-            if (flash.age > Seconds) {
+            if (flash.age > flash.life) {
                 for (uint32_t id : flash.motes) {
                     scene->removeObject(id);
                 }
@@ -11205,43 +11410,157 @@ namespace Tomulo {
                 continue;
             }
             if (flash.motes.empty()) {
-                const std::string model = GemModelPrefix + std::to_string(flash.colour);
-                for (int i = 0; i < Motes; i++) {
+                const std::string model = GemModelPrefix + std::to_string(colour);
+                for (int i = 0; i < look.motes; i++) {
                     Tomulo::GameObject& mote = scene->addObject("spell flash", resolveModel(model), renderer->getAssets()->loadMaterial(ItemsMaterial));
                     mote.modelName = model;
                     mote.solid = false;
                     flash.motes.push_back(mote.id);
                 }
             }
-            const float t = flash.age / Seconds;
-            for (size_t i = 0; i < flash.motes.size(); i++) {
-                Tomulo::GameObject* mote = scene->findById(flash.motes[i]);
+            const float t = flash.age / flash.life;
+            const glm::vec3 light = (glm::length(look.light) > 0.0f ? look.light : boltLight(colour)) * (1.0f - t);
+            // Flames over a burst while it is young (three keys: a wide fire takes more flames than one body).
+            if (look.burns && t < 0.6f) {
+                for (uint32_t k = 0; k < 3; k++) {
+                    digEffects->flames(flash.key + k, flash.from, 0.9f, 1.0f, deltaTime, flash.radius * 0.85f);
+                }
+            }
+            // A nova's frost rising off its ring as it goes out.
+            const float novaOut = flash.radius * (1.0f - (1.0f - t) * (1.0f - t));
+            if (flash.style == SpellLooks::Nova) {
+                flash.due += static_cast<float>(look.puffs) / flash.life * deltaTime;
+                for (; flash.due >= 1.0f; flash.due -= 1.0f) {
+                    const float angle = unit(random) * pi2;
+                    digEffects->steam(flash.position + glm::vec3(std::cos(angle) * novaOut, 0.05f, std::sin(angle) * novaOut), 1);
+                }
+            }
+            const int count = static_cast<int>(flash.motes.size());
+            for (int i = 0; i < count; i++) {
+                Tomulo::GameObject* mote = scene->findById(flash.motes[static_cast<size_t>(i)]);
                 if (mote == nullptr) {
                     continue;
                 }
-                const float angle = static_cast<float>(i) * 6.2831853f / static_cast<float>(Motes);
-                glm::vec3 at;
-                float size;
-                if (flash.rising) {
-                    // A spiral up round the body.
-                    const float turn = angle + t * 7.0f;
-                    at = flash.position + glm::vec3(std::cos(turn) * flash.radius, 0.2f + t * 2.0f + 0.15f * static_cast<float>(i % 3), std::sin(turn) * flash.radius);
-                    size = 1.1f * (1.0f - t * 0.6f);
-                } else {
-                    // Out to the edge of its reach, quickly at first.
-                    const float out = flash.radius * (1.0f - (1.0f - t) * (1.0f - t));
-                    at = flash.position + glm::vec3(std::cos(angle) * out, 0.3f * std::sin(angle * 3.0f + t * 9.0f), std::sin(angle) * out);
-                    size = (1.2f + flash.radius * 0.25f) * (1.0f - t * 0.7f);
+                const float angle = static_cast<float>(i) * pi2 / static_cast<float>(count);
+                const float share = static_cast<float>(i) / static_cast<float>(std::max(count - 1, 1));
+                glm::vec3 at = flash.position;
+                float size = 1.0f;
+                switch (flash.style) {
+                    case SpellLooks::Ring: {
+                        // Out to the edge of its reach, quickly at first.
+                        const float out = flash.radius * (1.0f - (1.0f - t) * (1.0f - t));
+                        at += glm::vec3(std::cos(angle) * out, 0.3f * std::sin(angle * 3.0f + t * 9.0f), std::sin(angle) * out);
+                        size = (1.2f + flash.radius * 0.25f) * (1.0f - t * 0.7f);
+                        break;
+                    }
+                    case SpellLooks::Nova:
+                        // Flat along the ground round the caster.
+                        at += glm::vec3(std::cos(angle) * novaOut, 0.15f, std::sin(angle) * novaOut);
+                        size = 1.3f * (1.0f - t * 0.6f);
+                        break;
+                    case SpellLooks::Spiral: {
+                        const float turn = angle + t * look.turn;
+                        at += glm::vec3(std::cos(turn) * flash.radius, 0.2f + t * 2.0f + 0.15f * static_cast<float>(i % 3), std::sin(turn) * flash.radius);
+                        size = 1.1f * (1.0f - t * 0.6f);
+                        break;
+                    }
+                    case SpellLooks::Orbit: {
+                        // Circling at its height, closing in on the body as it settles.
+                        const float turn = angle + t * look.turn;
+                        const float out = flash.radius * (1.6f - 1.1f * t);
+                        at += glm::vec3(std::cos(turn) * out, look.height + 0.08f * std::sin(turn * 2.0f), std::sin(turn) * out);
+                        size = 1.0f * (1.0f - t * 0.5f);
+                        break;
+                    }
+                    case SpellLooks::Fall: {
+                        // Drifting down, swaying, from over the head.
+                        const float sway = std::sin(t * 9.0f + angle * 2.0f) * 0.25f;
+                        const float out = flash.radius * (0.5f + 0.5f * share);
+                        at += glm::vec3(std::cos(angle) * out + sway, 2.6f - 2.3f * t - 0.2f * share, std::sin(angle) * out - sway);
+                        size = 0.9f;
+                        break;
+                    }
+                    case SpellLooks::Beam: {
+                        // A narrow column: up and away where it leaves, down where it arrives.
+                        const float rise = flash.arrive ? (1.0f - t) * 7.0f : t * 7.0f;
+                        at += glm::vec3(std::cos(angle * 3.0f + t * 12.0f) * 0.3f, rise + share * 1.8f, std::sin(angle * 3.0f + t * 12.0f) * 0.3f);
+                        size = 1.1f * (1.0f - t * 0.4f);
+                        break;
+                    }
+                    case SpellLooks::Poof: {
+                        // In to nothing where it leaves, out of nothing where it arrives.
+                        const float out = (flash.arrive ? t : 1.0f - t) * 0.9f;
+                        at += glm::vec3(std::cos(angle) * out, 0.9f + 0.6f * std::sin(angle * 2.0f) * out, std::sin(angle) * out);
+                        size = 0.9f;
+                        break;
+                    }
+                    default: {
+                        // Lightning: along the leap, jumping a little aside every frame.
+                        const glm::vec3 along = flash.position - flash.from;
+                        const float jag = 0.35f * std::sin(share * 3.14159265f);
+                        at = flash.from + along * share + glm::vec3(unit(random) - 0.5f, unit(random) - 0.5f, unit(random) - 0.5f) * (2.0f * jag);
+                        size = 0.55f * (1.0f - t * 0.5f);
+                        break;
+                    }
                 }
                 mote->transform = Tomulo::Transform(at, glm::vec3(flash.age * 540.0f + angle * 57.0f, flash.age * 780.0f, 0.0f), glm::vec3(size));
                 mote->snap();
                 mote->visible = true;
-                // The first one lights what is around, fading out.
+                // The first one lights what is around, fading out (lightning flickers): over a burst its middle, else it
+                // goes with the motes.
                 if (i == 0) {
-                    mote->transform.position = flash.rising ? at : flash.position;
-                    mote->snap();
-                    mote->lightRadius = std::max(5.0f, flash.radius * 3.0f);
-                    mote->lightColor = boltLight(flash.colour) * (1.0f - t);
+                    if (flash.style == SpellLooks::Ring) {
+                        mote->transform.position = flash.position;
+                        mote->snap();
+                    }
+                    const float reach = flash.style == SpellLooks::Ring || flash.style == SpellLooks::Nova ? std::max(5.0f, flash.radius * 3.0f) : look.lightRadius;
+                    mote->lightRadius = flash.style == SpellLooks::Lightning ? reach * (0.5f + 0.5f * unit(random)) : reach;
+                    mote->lightColor = light;
+                }
+            }
+            ++it;
+        }
+        // The ones a fire or a frost spell struck: flames on them while they burn, frost puffs off them while chilled.
+        const double now = glfwGetTime();
+        const float dt = deltaTime;
+        for (auto it = spellMarks.begin(); it != spellMarks.end();) {
+            SpellMark& mark = it->second;
+            if (now >= mark.until) {
+                it = spellMarks.erase(it);
+                continue;
+            }
+            // Where its feet are now, and how tall it is: a player's body, an animal's (else where it was struck).
+            glm::vec3 feet = mark.last;
+            float height = Tomulo::World::PlayerHeight;
+            const bool ownBody = net != nullptr && it->first == net->getPlayerId();
+            const Tomulo::GameObject* body = nullptr;
+            if (ownBody) {
+                body = ownPlayerObject();
+            } else if (auto found = netObjects.find(it->first); found != netObjects.end()) {
+                body = scene->findById(found->second);
+            }
+            glm::vec3 middle;
+            if (body != nullptr) {
+                feet = body->transform.position;
+                if (ownBody && cameraMode == CameraMode::FirstPerson) {
+                    // (Not over our own eyes.)
+                    height = 1.0f;
+                }
+            } else if (chickenView != nullptr && chickenView->aimPoint(it->first, middle)) {
+                height = Tomulo::Chickens::bodyHeight(chickenView->speciesOf(it->first));
+                feet = middle - glm::vec3(0.0f, height * 0.5f, 0.0f);
+            } else {
+                // Gone, or dead.
+                it = spellMarks.erase(it);
+                continue;
+            }
+            mark.last = feet;
+            if (mark.fire) {
+                digEffects->flames(it->first, feet, height, 0.75f, dt, 0.32f);
+            } else {
+                mark.due += 5.0f * dt;
+                for (; mark.due >= 1.0f; mark.due -= 1.0f) {
+                    digEffects->steam(feet + glm::vec3(0.0f, height * 0.4f, 0.0f), 1);
                 }
             }
             ++it;

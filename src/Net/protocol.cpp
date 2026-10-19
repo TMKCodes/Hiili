@@ -1412,6 +1412,7 @@ namespace Tomulo {
             w.u8(message.spell);
             w.u8(message.kind);
             w.vec3(message.position);
+            w.vec3(message.from);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, SpellEffectMessage& message) {
@@ -1421,8 +1422,10 @@ namespace Tomulo {
             message.spell = r.u8();
             message.kind = r.u8();
             message.position = r.vec3();
+            message.from = r.vec3();
             return finish(r) && message.spell < Tomulo::Sorcery::SpellCount && message.kind <= SpellEffectMessage::Arrive && std::isfinite(message.position.x)
-                   && std::isfinite(message.position.y) && std::isfinite(message.position.z);
+                   && std::isfinite(message.position.y) && std::isfinite(message.position.z) && std::isfinite(message.from.x) && std::isfinite(message.from.y)
+                   && std::isfinite(message.from.z);
         }
         std::vector<uint8_t> encode(const HitSplatMessage& message) {
             Writer w = begin(MessageType::HitSplat);
@@ -1441,7 +1444,7 @@ namespace Tomulo {
             message.amount = static_cast<uint16_t>(std::min<uint32_t>(amount, 65535));
             message.kind = r.u8();
             return finish(r) && std::isfinite(message.position.x) && std::isfinite(message.position.y) && std::isfinite(message.position.z)
-                   && message.kind < HitSplatMessage::FirstSpell + Tomulo::Terrain::GemKinds;
+                   && message.kind < HitSplatMessage::FirstSpell + Tomulo::Sorcery::SpellCount;
         }
         std::vector<uint8_t> encode(const ArrowMessage& message) {
             Writer w = begin(MessageType::Arrow);

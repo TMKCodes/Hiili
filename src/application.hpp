@@ -541,17 +541,36 @@ namespace Tomulo {
             void openSpellbook(bool open);
             // A spell seen near (Net::SpellEffectMessage): its flash, its sound, and for our own cast its cooldown.
             void applySpellEffect(const Net::SpellEffectMessage& message);
-            // A flash of a spell: motes of its gem flying out from where it burst (a ring as wide as its reach), or rising
-            // round the one it was cast on, and its light; gone after Seconds.
+            // A flash of a spell, as its look has it (SpellLooks in application.cpp): motes of its gem flying out where it
+            // burst, along the ground, round the caster, up a teleport's column or along a leap of lightning, and its light,
+            // flames and frost; gone after life seconds.
             struct SpellFlash {
+                int spell = 0;
+                // SpellLooks::Flash; a teleport's arrival (its column comes down).
+                int style = 0;
+                bool arrive = false;
                 glm::vec3 position{0.0f};
-                int colour = 0;
+                // Where a leap or a teleport came from; under a burst, the ground its flames stand on.
+                glm::vec3 from{0.0f};
                 float radius = 1.0f;
-                bool rising = false;
                 float age = 0.0f;
+                float life = 0.7f;
+                // Frost puffs owed (fractions carry over), and the first key of its flames (DigEffects::flames).
+                float due = 0.0f;
+                uint32_t key = 0;
                 std::vector<uint32_t> motes;
             };
             std::vector<SpellFlash> spellFlashes;
+            uint32_t nextFlashKey = 0;
+            // The ones a fire spell struck burn (each tick of the burn keeps the flames going), the ones a frost spell
+            // struck give off frost while chilled, following them as they move; by their id.
+            struct SpellMark {
+                bool fire = false;
+                double until = 0.0;
+                float due = 0.0f;
+                glm::vec3 last{0.0f};
+            };
+            std::map<uint32_t, SpellMark> spellMarks;
             void updateSpellFlashes(float deltaTime);
             void plantHeld(const glm::vec3& origin, const glm::vec3& direction);
             void applyFish(const Tomulo::Net::FishMessage& message);
@@ -959,6 +978,8 @@ namespace Tomulo {
                 bool flying = true;
                 float age = 0.0f;
                 uint32_t objectId = 0;
+                // A spell's trail owed (frost puffs; fractions carry over).
+                float trailDue = 0.0f;
             };
             std::map<uint32_t, ShownArrow> shownArrows;
             // Our own shots shown before the server's Arrow message for them arrives (keys from OwnArrowBase on).

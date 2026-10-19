@@ -2746,9 +2746,9 @@ namespace {
     }
 
     namespace {
-        // What struck, for a hit's splat (Net::HitSplatMessage::Kind; a spell's by the gem it looks like).
+        // What struck, for a hit's splat (Net::HitSplatMessage::Kind).
         uint8_t splatKind(bool arrow, uint8_t spell) {
-            return spell != 0 ? static_cast<uint8_t>(Net::HitSplatMessage::FirstSpell + Sorcery::spell(spell - 1).colour) : arrow ? Net::HitSplatMessage::Arrow : Net::HitSplatMessage::Melee;
+            return spell != 0 ? static_cast<uint8_t>(Net::HitSplatMessage::FirstSpell + spell - 1) : arrow ? Net::HitSplatMessage::Arrow : Net::HitSplatMessage::Melee;
         }
     }
     bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
@@ -3120,15 +3120,16 @@ namespace {
         }
         sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Cast, from);
         teleport(player, body, to);
-        sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Arrive, to);
+        sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Arrive, to, from);
         return true;
     }
-    void Server::sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at) {
+    void Server::sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at, const glm::vec3& from) {
         Net::SpellEffectMessage message;
         message.caster = caster;
         message.spell = static_cast<uint8_t>(spell);
         message.kind = kind;
         message.position = at;
+        message.from = from;
         sendNear(at, Net::encode(message));
     }
     void Server::startEffect(Player& player, int effect, int tier, float seconds) {
@@ -3283,7 +3284,7 @@ namespace {
             if (next == 0) {
                 break;
             }
-            sendSpellEffect(caster.id, spell, Net::SpellEffectMessage::Burst, nextAt);
+            sendSpellEffect(caster.id, spell, Net::SpellEffectMessage::Burst, nextAt, at);
             float took = 0.0f;
             if (spellHit(caster, spell, damage, at, next, &took)) {
                 xp += took;

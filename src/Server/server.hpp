@@ -607,8 +607,10 @@ namespace Tomulo {
             void spellChain(Player& caster, int spell, float damage, glm::vec3 at, uint32_t first, bool peaceful);
             // Why a spell was not cast, in the chat (at most every couple of seconds).
             void sorceryNotice(Player& player, const std::string& text);
-            // Tells everyone near a spell was cast, burst or arrived (Net::SpellEffectMessage).
-            void sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at);
+            // Tells everyone near a spell was cast, burst or arrived (Net::SpellEffectMessage; from: where a leap or a
+            // teleport came from).
+            void sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at, const glm::vec3& from);
+            void sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at) { sendSpellEffect(caster, spell, kind, at, at); }
             // An effect on a player for a while (Herblore's: a ward, a chill), told to its client: tier as its number (a
             // stronger one on already is not weakened).
             void startEffect(Player& player, int effect, int tier, float seconds);

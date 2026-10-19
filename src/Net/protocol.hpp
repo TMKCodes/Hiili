@@ -656,7 +656,7 @@ namespace Tomulo {
         };
         // A blow, an arrow or a spell landed (Server::strikePlayer, strikeAnimal): what it took, in hit points (Skills::hitpoints;
         // 0 for one that took nothing), shown flying off the one struck at position, marked by what struck (kind: Melee, an
-        // Arrow, or a spell: FirstSpell + its gem). To everyone near.
+        // Arrow, or a spell: FirstSpell + its Sorcery::SpellId; its burn's ticks too). To everyone near.
         struct HitSplatMessage {
             enum Kind : uint8_t { Melee = 0, Arrow = 1, FirstSpell = 2 };
             uint32_t target = 0;
@@ -665,13 +665,15 @@ namespace Tomulo {
             uint8_t kind = Melee;
         };
         // A spell seen (Game/sorcery.hpp), to everyone near: cast (at the caster: it is cast, and for the caster its
-        // cooldown starts), bursting or leaping on (where it strikes), or a teleport arriving (where the caster is now).
+        // cooldown starts), bursting or leaping on (where it strikes; a leap from from), or a teleport arriving (where the
+        // caster is now; from: where it left).
         struct SpellEffectMessage {
             enum Kind : uint8_t { Cast = 0, Burst = 1, Arrive = 2 };
             uint32_t caster = 0;
             uint8_t spell = 0;
             uint8_t kind = Cast;
             glm::vec3 position{0.0f};
+            glm::vec3 from{0.0f};
         };
         // Someone used a skill (to everyone near, for the looks and sounds; to the user: the cooldown starts).
         struct SkillMessage {
