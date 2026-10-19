@@ -56,7 +56,7 @@ namespace Tomulo {
         // 1, iron 15, silver 20, steel 30, gold 40, mithril 50, adamant 70, rune 85; an item: its metal's bar level and a
         // little more for the bigger pieces, up to 99); whittling arrows, the bows, the wooden shield, the fishing rod and the
         // wooden tools is Fletching (arrows 1, the plain bow 5 and the better woods' up to redwood 90, the wooden shield 27,
-        // the rest 1); everything else is Crafting, from level 1.
+        // the rest 1); everything else is Crafting, from level 1 (a staff by its gem: Sorcery::staffLevel).
         struct Training {
             Tomulo::Skills::Skill skill = Tomulo::Skills::Crafting;
             int level = 1;

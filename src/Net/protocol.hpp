@@ -629,8 +629,10 @@ namespace Tomulo {
             // The bow held (Combat::bowItem of its tier).
             Tomulo::Terrain::ItemKind bow = 0;
         };
-        // Casts the spell of the cut gem held (Game/sorcery.hpp; the gem in the bag) toward direction (from the eye).
+        // Casts the spell of the cut gem or staff held (Game/sorcery.hpp; it in the bag) toward direction (from the eye). A
+        // cut gem is used up by it, a staff is not.
         struct CastRequestMessage {
+            // The cut gem's item kind, or the staff's (Sorcery::staffItem).
             Tomulo::Terrain::ItemKind gem = 0;
             glm::vec3 direction{1.0f, 0.0f, 0.0f};
         };

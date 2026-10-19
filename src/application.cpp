@@ -110,6 +110,9 @@ namespace Tomulo {
         return lights[std::clamp(gem, 0, 9)];
     }
     static const char* UncutGemModelPrefix = "primitive:uncut_gem_";
+    // "primitive:staff_0" to 9: a staff with that gem at its head (Game/sorcery.hpp).
+    static const std::string StaffModelPrefix = "primitive:staff_";
+    static std::string staffModel(int gem) { return StaffModelPrefix + std::to_string(std::clamp(gem, 0, Tomulo::Sorcery::SpellCount - 1)); }
     // Herblore (Game/herblore.hpp): "primitive:herb_0" to 4 the herbs and 5 the poultice, "primitive:vial_0" the empty vial
     // and 1 to 5 the potions.
     static const char* HerbModelPrefix = "primitive:herb_";
@@ -320,6 +323,11 @@ namespace Tomulo {
         }
         if (int type = 0, weaponMaterial = 0; Tomulo::Combat::weaponOf(kind, type, weaponMaterial)) {
             model = weaponModel(type, weaponMaterial);
+            material = ItemsMaterial;
+            return;
+        }
+        if (const int gem = Tomulo::Sorcery::staffGemOf(kind); gem >= 0) {
+            model = staffModel(gem);
             material = ItemsMaterial;
             return;
         }
@@ -826,6 +834,10 @@ namespace Tomulo {
             Tomulo::Primitives::arrow(name == ArrowIconModel, vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
+        if (name.rfind(StaffModelPrefix, 0) == 0) {
+            Tomulo::Primitives::staff(std::atoi(name.c_str() + StaffModelPrefix.size()), vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         if (name.rfind(WeaponModelPrefix, 0) == 0) {
             // "primitive:weapon_<type>_<material>"
             int type = 0, material = 0;
@@ -1280,8 +1292,8 @@ namespace Tomulo {
                                 const int cutGem = Tomulo::Gems::cutGemOf(kind);
                                 const bool cut = cutGem >= 0 && event.inventory.loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(cutGem))]
                                                                     < inventory.loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(cutGem))];
-                                // (Crafted: what comes before the gems, the bars, swords and armour after them, the bows and the
-                                // later weapons.)
+                                // (Crafted: what comes before the gems, the bars, swords and armour after them, the bows, the
+                                // later weapons and the staffs.)
                                 const bool made = (kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot)
                                                   || (kind >= Tomulo::Terrain::FirstNewWeaponLoot && kind < Tomulo::Terrain::LootKinds)
                                                   || (kind >= Tomulo::Terrain::FirstBarLoot && kind < Tomulo::Terrain::FirstUncutGemLoot)
@@ -2520,7 +2532,8 @@ namespace Tomulo {
                 const bool chisel = kind == Tomulo::Items::Kind::Chisel;
                 const bool rod = kind == Tomulo::Items::Kind::FishingRod;
                 const bool bow = kind == Tomulo::Items::Kind::Bow;
-                const bool known = shovel || bucket || chisel || rod || bow || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe
+                const bool staff = kind == Tomulo::Items::Kind::Staff;
+                const bool known = shovel || bucket || chisel || rod || bow || staff || kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe
                                    || kind == Tomulo::Items::Kind::Sword;
                 if (known && otherHandValid && swimming01 < 0.5f) {
                     // (A bow says how far it is drawn where a weapon says its material, and its tier where a weapon its kind.)
@@ -2528,17 +2541,23 @@ namespace Tomulo {
                     const int bowTier = held != heldKinds.end() ? std::min((held->second >> 8) & 15, Tomulo::Combat::BowTiers - 1) : 0;
                     // (A bucket says it is iron in bit 4 and what it holds in bits 5 and 6.)
                     const int bucketBits = held != heldKinds.end() ? (held->second >> 4) & 15 : 0;
+                    // (A staff says its gem + 1 there.)
+                    const int staffGem = held != heldKinds.end() ? ((held->second >> 4) & 15) - 1 : 0;
                     const std::string model = bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? FishingRodModel
                                               : bow ? BowModelPrefix + std::to_string(bowStep) + (bowTier > 0 ? "_" + std::to_string(bowTier) : std::string())
+                                              : staff ? staffModel(staffGem)
                                               : kind == Tomulo::Items::Kind::Sword ? weaponModel(weaponType, weaponMaterial) : shovel ? (kind == Tomulo::Items::Kind::Leveller ? LevellerModel : ShovelModel) : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
                     if (tool->modelName != model) {
                         tool->modelName = model;
                         tool->model = resolveModel(model);
                     }
                     // The same pose and swing as our own tool (updateFeel).
-                    const float rest = bucket || bow ? 0.0f : shovel ? 30.0f : chisel ? 160.0f : rod ? -50.0f : -55.0f;
+                    const float rest = bucket || bow ? 0.0f : shovel ? 30.0f : chisel ? 160.0f : rod ? -50.0f : staff ? -12.0f : -55.0f;
                     float angle = rest;
-                    if (rig.swingAge < 0.35f && !chisel && !rod && !bow) {
+                    if (staff && rig.swingAge < 0.45f) {
+                        const float t = rig.swingAge / 0.45f;
+                        angle = t < 0.3f ? glm::mix(rest, -55.0f, t / 0.3f) : glm::mix(-55.0f, rest, (t - 0.3f) / 0.7f);
+                    } else if (rig.swingAge < 0.35f && !chisel && !rod && !bow && !staff) {
                         const float t = rig.swingAge / 0.35f;
                         if (bucket) {
                             angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -2552,7 +2571,7 @@ namespace Tomulo {
                         angle = glm::mix(angle, 70.0f, rig.pourTip);
                     }
                     const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
-                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow ? 0.0f : -0.12f, 0.0f);
+                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
                     const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)), 0.0f));
                     tool->transform = Tomulo::Transform(otherHand + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
@@ -3333,7 +3352,7 @@ namespace Tomulo {
             }
             leftPressed = false;
         }
-        // A cut gem in hand (Game/sorcery.hpp): a left click casts its spell where the view aims (and strikes nothing).
+        // A cut gem or a staff in hand (Game/sorcery.hpp): a left click casts its spell where the view aims (and strikes nothing).
         if (leftPressed && heldGem() >= 0 && net != nullptr && net->ownPose() == 0 && !overHotbar) {
             glm::vec3 castOrigin, castDirection;
             if (aimRay(castOrigin, castDirection)) {
@@ -4657,15 +4676,21 @@ namespace Tomulo {
         return 0;
     }
 
-    int Application::heldGem() const {
+    Tomulo::Terrain::ItemKind Application::heldFocus() const {
         const size_t at = hotbar.getSelectedIndex();
-        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4) {
-            return Tomulo::Sorcery::gemOfItem(barCells[at].material);
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Sorcery::spellOfItem(barCells[at].material) >= 0) {
+            return barCells[at].material;
         }
-        return -1;
+        return 0;
+    }
+
+    int Application::heldGem() const {
+        const Tomulo::Terrain::ItemKind focus = heldFocus();
+        return focus != 0 ? Tomulo::Sorcery::spellOfItem(focus) : -1;
     }
 
     void Application::castHeld(const glm::vec3& origin, const glm::vec3& direction) {
+        const Tomulo::Terrain::ItemKind focus = heldFocus();
         const int gem = heldGem();
         const double now = glfwGetTime();
         if (gem < 0 || now < castReadyTime) {
@@ -4705,9 +4730,10 @@ namespace Tomulo {
                 }
             }
         }
-        net->sendCast(Tomulo::Sorcery::gemItem(gem), aim);
+        net->sendCast(focus, aim);
         castReadyTime = now + Tomulo::Sorcery::CastSeconds;
-        // The bolt comes with the server's Arrow message; the mana it took with its Vitals.
+        // The bolt comes with the server's Arrow message; the mana it took with its Vitals, and a gem used up with the
+        // Inventory.
         swingAge = 0.0;
         Tomulo::Audio::playUi(Tomulo::Sfx::Hiss, 0.45f, 1.6f + 0.05f * static_cast<float>(gem));
     }
@@ -5477,6 +5503,8 @@ namespace Tomulo {
                 id = "sword";
             } else if (barCells[at].type == 4 && Tomulo::Combat::bowTier(barCells[at].material) >= 0) {
                 id = "bow";
+            } else if (barCells[at].type == 4 && Tomulo::Sorcery::staffGemOf(barCells[at].material) >= 0) {
+                id = "staff";
             }
             if (id != nullptr) {
                 if (const Tomulo::Items::Item* found = Tomulo::Items::find(id)) {
@@ -8496,12 +8524,21 @@ namespace Tomulo {
                         break;
                     }
                 }
+            } else if (const int gem = heldGem(); gem >= 0) {
+                // The spell, and what casting it takes: a gem in the hand goes with each cast, a staff stays.
+                std::string spell = Tomulo::Sorcery::spellName(gem);
+                std::transform(spell.begin(), spell.end(), spell.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                if (heldItem().kind == Tomulo::Items::Kind::Staff) {
+                    bag << "STAFF: " << spell << "   LEFT: CAST";
+                } else {
+                    bag << spell << "   LEFT: CAST (USES A GEM, " << carried().items(heldFocus()) << " LEFT)";
+                }
             } else if (selectedMaterial != 0) {
                 std::string name = Tomulo::Terrain::materialName(selectedMaterial);
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
             }
-            if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword && heldItem().kind != Tomulo::Items::Kind::Bow) {
+            if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword && heldItem().kind != Tomulo::Items::Kind::Bow && heldGem() < 0) {
                 bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY   U: SKILLS";
             }
             // The inventory covers this part of the screen: its own hint is there instead.
@@ -8833,7 +8870,8 @@ namespace Tomulo {
         const Tomulo::Items::Item& item = heldItem();
         const size_t slot = hotbar.getSelectedIndex();
         std::string name = item.displayName;
-        if (item.kind == Tomulo::Items::Kind::Hand && slot < barCells.size() && (barCells[slot].type == 4 || barCells[slot].type == 7) && barCells[slot].count > 0) {
+        if ((item.kind == Tomulo::Items::Kind::Hand || item.kind == Tomulo::Items::Kind::Staff) && slot < barCells.size() && (barCells[slot].type == 4 || barCells[slot].type == 7)
+            && barCells[slot].count > 0) {
             name = cellName(barCells[slot]);
         }
         title << baseTitle << " | " << (slot + 1) << ": " << name;
@@ -9629,6 +9667,18 @@ namespace Tomulo {
             // The hand is drawn over the scene from the eye: the line starts where the tip shows.
             rodTip = camera->getPosition() + view * (itemCenter + itemTurn * (glm::vec3(0.0f, 0.42f, 0.0f) * scale));
             rodTipValid = true;
+        } else if (kind == Tomulo::Items::Kind::Staff) {
+            // Upright in the fist, leaning forward and a little toward the middle of the view, the gem at its head in sight
+            // above the hand; a cast pushes it forward with the arm.
+            model = staffModel(heldGem());
+            material = ItemsMaterial;
+            const float scale = 2.4f * armScale * 0.8f;
+            size = glm::vec3(scale);
+            const glm::vec3 y = glm::normalize(glm::vec3(0.35f, 0.9f, -0.22f));
+            const glm::vec3 back = glm::vec3(-1.0f, 0.0f, 0.2f);
+            const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
+            itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
+            itemCenter = hand;
         } else if (!handIconModel.empty() && handIconModel != HandModel) {
             model = handIconModel;
             material = handIconMaterial;
@@ -11318,6 +11368,7 @@ namespace Tomulo {
         // (A melee weapon says its material in the high bits: Items::Kind in the low four, material + 1 above, its kind in bits 8 to 11.)
         // (A bow says how far it is drawn there, in steps, and its tier in bits 8 to 11.)
         // (A bucket says it is iron in bit 4 and what it holds, Primitives::bucket's contents, in bits 5 and 6.)
+        // (A staff says its gem + 1 in bits 4 to 7.)
         const int bowStep = item.kind == Tomulo::Items::Kind::Bow ? static_cast<int>(std::lround(bowDraw() * BowDrawSteps)) : 0;
         int bucketBits = 0;
         if (item.kind == Tomulo::Items::Kind::Bucket) {
@@ -11326,8 +11377,9 @@ namespace Tomulo {
         const int bowTier = item.kind == Tomulo::Items::Kind::Bow ? std::max(0, Tomulo::Combat::bowTier(heldBow())) : 0;
         int weaponType = 0, weaponMaterial = 0;
         const bool melee = item.kind == Tomulo::Items::Kind::Sword && Net::meleeOf(heldWeapon(), weaponType, weaponMaterial);
+        const int staffGem = item.kind == Tomulo::Items::Kind::Staff ? std::max(0, heldGem()) : -1;
         const int heldCode = static_cast<int>(item.kind) | (melee ? ((weaponMaterial + 1) << 4) | (weaponType << 8) : 0) | (bowStep << 4)
-                             | (bucketBits << 4) | (bowTier << 8);
+                             | (bucketBits << 4) | (bowTier << 8) | ((staffGem + 1) << 4);
         if (net != nullptr && sentHeldKind != heldCode) {
             sentHeldKind = heldCode;
             net->sendHeld(static_cast<uint16_t>(heldCode));
@@ -11335,7 +11387,7 @@ namespace Tomulo {
         Tomulo::GameObject* player = ownPlayerObject();
         bool holds = item.kind == Tomulo::Items::Kind::Shovel || item.kind == Tomulo::Items::Kind::Leveller || item.kind == Tomulo::Items::Kind::Pickaxe || item.kind == Tomulo::Items::Kind::Axe
                      || item.kind == Tomulo::Items::Kind::Bucket || item.kind == Tomulo::Items::Kind::Chisel || item.kind == Tomulo::Items::Kind::FishingRod
-                     || item.kind == Tomulo::Items::Kind::Sword || item.kind == Tomulo::Items::Kind::Bow;
+                     || item.kind == Tomulo::Items::Kind::Sword || item.kind == Tomulo::Items::Kind::Bow || item.kind == Tomulo::Items::Kind::Staff;
         Tomulo::GameObject* held = heldToolId != 0 ? scene->findById(heldToolId) : nullptr;
         if (held == nullptr) {
             held = &scene->addObject("held tool", nullptr, renderer->getAssets()->loadMaterial(ItemsMaterial));
@@ -11348,8 +11400,10 @@ namespace Tomulo {
             const bool chisel = item.kind == Tomulo::Items::Kind::Chisel;
             const bool rod = item.kind == Tomulo::Items::Kind::FishingRod;
             const bool bow = item.kind == Tomulo::Items::Kind::Bow;
+            const bool staff = item.kind == Tomulo::Items::Kind::Staff;
             std::string model = bucket ? heldBucketModel(hotbar.selected().id == "iron_bucket", bucketContents())
                               : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? FishingRodModel : bow ? heldBowModel(bowStep)
+                              : staff ? staffModel(staffGem)
                               : item.kind == Tomulo::Items::Kind::Sword ? weaponModel(heldWeapon())
                               : item.kind == Tomulo::Items::Kind::Leveller ? LevellerModel
                               : item.kind == Tomulo::Items::Kind::Shovel ? ShovelModel
@@ -11362,18 +11416,22 @@ namespace Tomulo {
             // Angle around the body's side axis (local Z): positive tips the top backwards.
             // Shovel: blade forward and down, a stab then a scoop. Pickaxe: raised, then a strike.
             // Bucket: hangs from the hand, tips forward to scoop or pour and swings back.
-            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket && !chisel && !rod && !bow;
+            bool pickaxe = item.kind != Tomulo::Items::Kind::Shovel && !bucket && !chisel && !rod && !bow && !staff;
             // The chisel stands up in the fist, its blade (the model's -y end) up and a little forward. The rod points
-            // forward and up, flicked forward when cast.
-            float rest = bucket || bow ? 0.0f : pickaxe ? -55.0f : chisel ? 160.0f : rod ? -50.0f : 30.0f;
+            // forward and up, flicked forward when cast. The staff stands nearly upright, the gem a little forward, and is
+            // thrust forward at the aim when it casts.
+            float rest = bucket || bow ? 0.0f : pickaxe ? -55.0f : chisel ? 160.0f : rod ? -50.0f : staff ? -12.0f : 30.0f;
             float angle = rest;
-            if (rod && fishState == 4) {
+            if (staff && swingAge < 0.45) {
+                const float t = static_cast<float>(swingAge / 0.45);
+                angle = t < 0.3f ? glm::mix(rest, -55.0f, t / 0.3f) : glm::mix(-55.0f, rest, (t - 0.3f) / 0.7f);
+            } else if (rod && fishState == 4) {
                 // Fighting a fish: the rod rises as the line tightens, rocking gently while the reel turns.
                 angle = rest + 30.0f * std::min(fightTension, 1.0f) + (fightReeling ? 3.0f * std::sin(reelPhase) : 0.0f);
             } else if (rod && swingAge < 0.4) {
                 const float t = static_cast<float>(swingAge / 0.4);
                 angle = t < 0.35f ? glm::mix(rest, 15.0f, t / 0.35f) : glm::mix(15.0f, rest - 10.0f, std::min(1.0f, (t - 0.35f) / 0.3f));
-            } else if (swingAge < 0.35 && !chisel && !rod && !bow) {
+            } else if (swingAge < 0.35 && !chisel && !rod && !bow && !staff) {
                 float t = static_cast<float>(swingAge / 0.35);
                 if (bucket) {
                     angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -11389,7 +11447,7 @@ namespace Tomulo {
             }
             float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
-            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : rod ? -0.07f : bow ? 0.0f : 0.1f, 0.0f);
+            glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : 0.1f, 0.0f);
             float yaw = ownYaw;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));

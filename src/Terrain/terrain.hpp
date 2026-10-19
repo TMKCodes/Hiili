@@ -324,7 +324,10 @@ namespace Tomulo {
         // daggers, spears and warhammers (201 to 230), ten of each: the metals in Combat::Metal order, stone last.
         constexpr int FirstNewWeaponLoot = FirstFourthSeedLoot + FourthHerbKinds;
         constexpr int NewWeaponKinds = 1 + 3 * 10;
-        constexpr int LootKinds = FirstNewWeaponLoot + NewWeaponKinds;
+        // Then Sorcery's staffs (Game/sorcery.hpp), one with each cut gem at its head (231 to 240, in Gems::Gem order).
+        constexpr int FirstStaffLoot = FirstNewWeaponLoot + NewWeaponKinds;
+        constexpr int StaffKinds = 10;
+        constexpr int LootKinds = FirstStaffLoot + StaffKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -347,6 +350,7 @@ namespace Tomulo {
         // onyx and zenyte (57 to 66). Cut with the chisel from the uncut ones mining finds (FirstUncutGemLoot). They are the loot that sits at item kinds from GemItemBase
         // (lootItem), since the numbers from LaterLootBase up to the statues are used up.
         constexpr int GemKinds = 10;
+        static_assert(StaffKinds == GemKinds, "a staff for every gem");
         constexpr int FirstGemLoot = 57;
         // Bars smelted at a crafting table from the new ores (Game/crafting.hpp): bronze, steel, silver, mithril, adamant and
         // rune (67 to 72). Their item kinds follow the gems'.

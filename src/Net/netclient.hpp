@@ -186,7 +186,8 @@ namespace Tomulo {
             void sendSkill(const Net::SkillRequestMessage& message);
             // Looses an arrow (Net::ShootRequestMessage); every client near gets an Arrow event when it flies.
             void sendShoot(float draw, const glm::vec3& direction, Tomulo::Terrain::ItemKind bow);
-            // Casts the spell of a cut gem we carry (Net::CastRequestMessage, Game/sorcery.hpp); the bolt comes as an Arrow event.
+            // Casts the spell of a cut gem (used up) or a staff (kept) we carry (Net::CastRequestMessage, Game/sorcery.hpp); the
+            // bolt comes as an Arrow event.
             void sendCast(Tomulo::Terrain::ItemKind gem, const glm::vec3& direction);
             // Puts armour on or takes it off (Net::EquipMessage); the Inventory event shows what is worn.
             void sendEquip(const Net::EquipMessage& message);

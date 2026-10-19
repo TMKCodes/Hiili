@@ -84,6 +84,9 @@ namespace Tomulo {
             // and the business end up along +Y: a sword about 0.48 tall, a dagger 0.3, a spear 0.66 (its shaft also below the
             // hand), a warhammer 0.44 with its head across, along X.
             static void weapon(int type, int material, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Sorcery (Game/sorcery.hpp), on the item atlas: a staff with a cut gem (as Primitives::gem's kinds) at its head, held
+            // in gold prongs. About 0.74 tall: the grip at the origin, the shaft 0.3 down and up along +Y, the gem at the top.
+            static void staff(int gem, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Archery (Game/combat.hpp), on the item atlas. A bow drawn this far (0 to 1), about 0.52 tall: the grip at the
             // origin, the limbs up and down along Y, bent back toward -X (the archer), the string behind them pulled back
             // along -X as it is drawn, with an arrow on it (drawn above 0) pointing along +X; the limbs in the colour of its

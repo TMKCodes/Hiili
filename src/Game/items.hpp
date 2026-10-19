@@ -48,6 +48,9 @@ namespace Tomulo {
             // Leveller: hold the left button on the ground to flatten it toward the height first aimed at: what is above
             // goes into the bag, what is below is filled from it (Terrain::Field::level). Made at a crafting table.
             Leveller,
+            // A staff (a stack of a Sorcery::staffItem on the hotbar): the left button casts the spell of the gem at its head,
+            // as the gem itself does, without using a gem up (Game/sorcery.hpp).
+            Staff,
             // Later: scripted tools.
         };
 

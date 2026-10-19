@@ -16,6 +16,7 @@ namespace Tomulo {
                 {"sword", "Sword", Kind::Sword, ""},
                 {"bow", "Bow", Kind::Bow, ""},
                 {"leveller", "Leveller", Kind::Leveller, ""},
+                {"staff", "Staff", Kind::Staff, ""},
             };
             return items;
         }

@@ -2909,7 +2909,8 @@ namespace {
         endPotion(player, Herblore::SanctuaryPotion);
         Tomulo::GameObject* self = scene.findById(player.id);
         const double now = steadySeconds();
-        const int gem = Sorcery::gemOfItem(request.gem);
+        // A cut gem or a staff (Sorcery::spellOfItem): a gem is used up by the cast, a staff is kept.
+        const int gem = Sorcery::spellOfItem(request.gem);
         if (self == nullptr || gem < 0 || player.blocking || player.inventory.items(request.gem) < 1 || now - player.lastCast < Sorcery::CastSeconds * 0.8) {
             return;
         }
@@ -2932,6 +2933,11 @@ namespace {
         player.mana -= Sorcery::manaCost(gem);
         sendVitals(player, 0);
         player.sentMana = std::clamp(static_cast<int>(std::lround(player.mana * 255.0f)), 0, 255);
+        if (Sorcery::gemOfItem(request.gem) >= 0) {
+            player.inventory.loot[static_cast<size_t>(Terrain::lootOf(request.gem))] -= 1;
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+        }
         const glm::vec3 direction = glm::normalize(request.direction);
         const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
         FlyingArrow bolt;

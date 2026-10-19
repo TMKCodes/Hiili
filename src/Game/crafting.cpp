@@ -1,6 +1,7 @@
 #include "crafting.hpp"
 #include "Game/combat.hpp"
 #include "Game/herblore.hpp"
+#include "Game/sorcery.hpp"
 
 #include <algorithm>
 #include <map>
@@ -302,6 +303,18 @@ namespace Tomulo {
                 {"magic_bow", "Magic bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(7))}, {'L', Leather}}, {Tomulo::Combat::bowItem(7), 1}},
                 {"redwood_bow", "Redwood bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(8))}, {'L', Leather}}, {Tomulo::Combat::bowItem(8), 1}},
                 {"bow", "Bow", {" WL", "W L", " WL"}, {{'W', AnyWood}, {'L', Leather}}, {Tomulo::Combat::bowItem(), 1}},
+                // Staffs (Game/sorcery.hpp): a cut gem set at the head of a staff of two pieces of wood. It casts the gem's spell
+                // without using the gem up.
+                {"opal_staff", "Opal staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(0)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(0), 1}},
+                {"jade_staff", "Jade staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(1)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(1), 1}},
+                {"red_topaz_staff", "Red topaz staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(2)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(2), 1}},
+                {"sapphire_staff", "Sapphire staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(3)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(3), 1}},
+                {"emerald_staff", "Emerald staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(4)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(4), 1}},
+                {"ruby_staff", "Ruby staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(5)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(5), 1}},
+                {"diamond_staff", "Diamond staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(6)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(6), 1}},
+                {"dragonstone_staff", "Dragonstone staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(7)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(7), 1}},
+                {"onyx_staff", "Onyx staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(8)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(8), 1}},
+                {"zenyte_staff", "Zenyte staff", {"G", "W", "W"}, {{'G', Tomulo::Sorcery::gemItem(9)}, {'W', AnyWood}}, {Tomulo::Sorcery::staffItem(9), 1}},
                 // Shields: planks round an iron boss, or iron plates on a wooden grip.
                 {"wooden_shield", "Wooden shield", {"WWW", "WIW", "WWW"}, {{'W', AnyWood}, {'I', IronIngot}}, {Tomulo::Combat::shieldItem(0), 1}},
                 {"iron_shield", "Iron shield", {"III", "IWI", "III"}, {{'W', AnyWood}, {'I', IronIngot}}, {Tomulo::Combat::shieldItem(1), 1}},
@@ -466,6 +479,10 @@ namespace Tomulo {
                         made = {Tomulo::Skills::Herblore, 8, 20.0f};
                     } else if (id == "vial") {
                         made = {Tomulo::Skills::Crafting, 1, 12.0f};
+                    }
+                    // A staff: Crafting, by its gem (Sorcery::staffLevel, staffXp).
+                    if (const int gem = Tomulo::Sorcery::staffGemOf(recipe.output.kind); gem >= 0) {
+                        made = {Tomulo::Skills::Crafting, Tomulo::Sorcery::staffLevel(gem), Tomulo::Sorcery::staffXp(gem)};
                     }
                     const size_t split = id.find('_');
                     for (const Metal& metal : metals) {

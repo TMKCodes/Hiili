@@ -9,7 +9,9 @@
 namespace Tomulo {
     // Sorcery (Skills::Magic): a cut gem on the hotbar is a focus, and the left button casts its spell toward where one
     // aims, paid for in mana. Every gem has its own spell, from the opal's spark (Sorcery 1) to the zenyte's storm (90): the
-    // rarer the gem (Gems::weight), the higher the spell. The gem is not used up; the mana is, and it comes back on its own.
+    // rarer the gem (Gems::weight), the higher the spell. A cast from a gem in the hand uses that gem up, one a spell. A staff
+    // (made at a crafting table, the gem set in its head) casts the spell of its gem as often as the mana lets and keeps it.
+    // The mana comes back on its own.
     // A spell flies as a bolt, straight (no fall, unlike an arrow), and strikes as an arrow does: Sorcery against the
     // target's Defence (Skills::hitShare), harder with the level (Skills::damageFactor), a raised shield in front taking it.
     // No rendering or networking code: the server and the client share these numbers.
@@ -51,5 +53,25 @@ namespace Tomulo {
             return Terrain::isLoot(kind) ? Gems::cutGemOf(Terrain::lootOf(kind)) : -1;
         }
         inline Terrain::ItemKind gemItem(int gem) { return Terrain::lootItem(Gems::loot(gem)); }
+
+        // Staffs: a staff of wood with a cut gem at its head, one for each gem (Terrain::FirstStaffLoot on).
+        inline Terrain::ItemKind staffItem(int gem) { return Terrain::lootItem(Terrain::FirstStaffLoot + std::clamp(gem, 0, SpellCount - 1)); }
+        // The gem at the head of a staff item, or -1 for any other item.
+        inline int staffGemOf(Terrain::ItemKind kind) {
+            if (!Terrain::isLoot(kind)) {
+                return -1;
+            }
+            const int loot = Terrain::lootOf(kind);
+            return loot >= Terrain::FirstStaffLoot && loot < Terrain::FirstStaffLoot + Terrain::StaffKinds ? loot - Terrain::FirstStaffLoot : -1;
+        }
+        // The spell an item casts (its gem): a cut gem's, used up by the cast, or a staff's, kept; -1 for anything else.
+        inline int spellOfItem(Terrain::ItemKind kind) {
+            const int gem = gemOfItem(kind);
+            return gem >= 0 ? gem : staffGemOf(kind);
+        }
+        // Making a staff is Crafting, a little above cutting its gem (Gems::cutLevel; the zenyte's 94), and gives twice the
+        // xp the cut did.
+        constexpr int staffLevel(int gem) { return std::min(Skills::MaxLevel, Gems::cutLevel(gem) + 5); }
+        constexpr float staffXp(int gem) { return 2.0f * Gems::cutXp(gem); }
     }
 }

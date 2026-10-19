@@ -509,8 +509,10 @@ namespace Tomulo {
             void removeFarmSeed(uint64_t key);
             // The seed selected on the hotbar (its item kind), 0 for none. A left click on soil within reach plants it.
             Tomulo::Terrain::ItemKind heldSeed() const;
-            // The cut gem held on the hotbar (its spell, Game/sorcery.hpp), -1 for none; a left click casts it toward where the
-            // view aims (castHeld), at most every Sorcery::CastSeconds (castReadyTime).
+            // The cut gem or staff held on the hotbar (its item kind, 0 for none) and its spell (Game/sorcery.hpp; -1 for none);
+            // a left click casts it toward where the view aims (castHeld), at most every Sorcery::CastSeconds (castReadyTime).
+            // A cast from a gem uses that gem up, one from a staff does not.
+            Tomulo::Terrain::ItemKind heldFocus() const;
             int heldGem() const;
             void castHeld(const glm::vec3& origin, const glm::vec3& direction);
             double castReadyTime = 0.0;

@@ -609,16 +609,22 @@ namespace Tomulo {
             addBox(vertices, indices, {shift, y + 0.04f, 0.0f}, {0.24f, 0.03f, 0.09f}, white, nullptr, spread, top);
         }
     }
+    namespace {
+        // A cut gem's colour (Primitives::gem's kinds).
+        glm::vec3 gemTint(int kind) {
+            static const glm::vec3 tints[10] = {
+                glm::vec3(0.86f, 0.90f, 0.94f), glm::vec3(0.22f, 0.68f, 0.38f), glm::vec3(0.84f, 0.26f, 0.20f), glm::vec3(0.16f, 0.32f, 0.86f),
+                glm::vec3(0.10f, 0.74f, 0.30f), glm::vec3(0.84f, 0.10f, 0.16f), glm::vec3(0.88f, 0.96f, 1.00f), glm::vec3(0.60f, 0.26f, 0.76f),
+                glm::vec3(0.12f, 0.12f, 0.15f), glm::vec3(0.94f, 0.58f, 0.16f)};
+            return tints[kind < 0 ? 0 : kind > 9 ? 9 : kind];
+        }
+    }
     void Primitives::gem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
         vertices.clear();
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
-        const glm::vec3 tints[10] = {
-            glm::vec3(0.86f, 0.90f, 0.94f), glm::vec3(0.22f, 0.68f, 0.38f), glm::vec3(0.84f, 0.26f, 0.20f), glm::vec3(0.16f, 0.32f, 0.86f),
-            glm::vec3(0.10f, 0.74f, 0.30f), glm::vec3(0.84f, 0.10f, 0.16f), glm::vec3(0.88f, 0.96f, 1.00f), glm::vec3(0.60f, 0.26f, 0.76f),
-            glm::vec3(0.12f, 0.12f, 0.15f), glm::vec3(0.94f, 0.58f, 0.16f)};
-        const glm::vec3 base = tints[kind < 0 ? 0 : kind > 9 ? 9 : kind];
+        const glm::vec3 base = gemTint(kind);
         // A cut stone seen on its side: a narrow girdle in the middle, a table above and a point below, each step a little
         // narrower and in a darker or lighter shade of the stone, then a glint on the upper left.
         addBox(vertices, indices, {0.0f, -0.12f, 0.0f}, {0.06f, 0.05f, 0.06f}, white, nullptr, spread, base * 0.7f);
@@ -627,6 +633,31 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.18f, 0.06f, 0.18f}, white, nullptr, spread, base * 1.1f);
         addBox(vertices, indices, {0.0f, 0.095f, 0.0f}, {0.11f, 0.05f, 0.11f}, white, nullptr, spread, base * 1.2f);
         addBox(vertices, indices, {-0.05f, 0.05f, 0.1f}, {0.03f, 0.08f, 0.03f}, white, nullptr, spread, glm::vec3(1.0f));
+    }
+    void Primitives::staff(int gem, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // The gem on the plain metal texture, brighter than its colour (the metal is grey); the prongs and the collar gold.
+        const glm::vec3 stone = glm::min(gemTint(gem) * 1.35f, glm::vec3(1.0f));
+        const glm::vec3 gold = metalTint(2);
+        // A long wooden shaft with a leather wrap where the hand holds it and an iron foot.
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.03f, 0.6f, 0.03f}, WoodUV);
+        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.036f, 0.12f, 0.036f}, SleeveUV, nullptr, 0.1f, glm::vec3(0.75f, 0.5f, 0.32f));
+        addBox(vertices, indices, {0.0f, -0.3f, 0.0f}, {0.038f, 0.03f, 0.038f}, MetalUV, nullptr, 0.1f, metalTint(1) * 0.8f);
+        // A gold collar at the top, four prongs rising from it round the stone.
+        addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.05f, 0.03f, 0.05f}, MetalUV, nullptr, 0.1f, gold * 0.85f);
+        for (int side = 0; side < 4; side++) {
+            const float x = side == 0 ? 0.034f : side == 1 ? -0.034f : 0.0f;
+            const float z = side == 2 ? 0.034f : side == 3 ? -0.034f : 0.0f;
+            addBox(vertices, indices, {x, 0.36f, z}, {0.012f, 0.08f, 0.012f}, MetalUV, nullptr, 0.1f, gold);
+        }
+        // The stone, cut as Primitives::gem's (a point below, the girdle, a table above), and a glint.
+        addBox(vertices, indices, {0.0f, 0.34f, 0.0f}, {0.03f, 0.02f, 0.03f}, MetalUV, nullptr, 0.06f, stone * 0.7f);
+        addBox(vertices, indices, {0.0f, 0.36f, 0.0f}, {0.055f, 0.025f, 0.055f}, MetalUV, nullptr, 0.06f, stone * 0.85f);
+        addBox(vertices, indices, {0.0f, 0.385f, 0.0f}, {0.07f, 0.03f, 0.07f}, MetalUV, nullptr, 0.06f, stone);
+        addBox(vertices, indices, {0.0f, 0.41f, 0.0f}, {0.055f, 0.025f, 0.055f}, MetalUV, nullptr, 0.06f, stone * 1.1f);
+        addBox(vertices, indices, {0.0f, 0.43f, 0.0f}, {0.034f, 0.018f, 0.034f}, MetalUV, nullptr, 0.06f, stone * 1.2f);
+        addBox(vertices, indices, {-0.016f, 0.41f, 0.03f}, {0.01f, 0.025f, 0.01f}, MetalUV, nullptr, 0.06f, glm::vec3(1.0f));
     }
     void Primitives::herb(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
         vertices.clear();

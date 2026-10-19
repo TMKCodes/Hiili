@@ -1197,7 +1197,8 @@ namespace Tomulo {
                                                     "stone sword",
                                                     "copper dagger", "iron dagger", "gold dagger", "bronze dagger", "steel dagger", "silver dagger", "mithril dagger", "adamant dagger", "rune dagger", "stone dagger",
                                                     "copper spear", "iron spear", "gold spear", "bronze spear", "steel spear", "silver spear", "mithril spear", "adamant spear", "rune spear", "stone spear",
-                                                    "copper warhammer", "iron warhammer", "gold warhammer", "bronze warhammer", "steel warhammer", "silver warhammer", "mithril warhammer", "adamant warhammer", "rune warhammer", "stone warhammer"};
+                                                    "copper warhammer", "iron warhammer", "gold warhammer", "bronze warhammer", "steel warhammer", "silver warhammer", "mithril warhammer", "adamant warhammer", "rune warhammer", "stone warhammer",
+                                                    "opal staff", "jade staff", "red topaz staff", "sapphire staff", "emerald staff", "ruby staff", "diamond staff", "dragonstone staff", "onyx staff", "zenyte staff"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {
