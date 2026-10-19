@@ -1189,6 +1189,23 @@ namespace Tomulo {
             }
         }
     }
+    void Primitives::slotHint(int slot, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        // The pictures of an iron piece, the iron shield and a plain silver ring and necklace.
+        if (slot < 4) {
+            armourIcon(1, slot, vertices, indices);
+        } else if (slot == 4) {
+            shield(1, true, vertices, indices);
+        } else {
+            jewellery(0, slot == 5 ? 0 : 1, -1, false, vertices, indices);
+        }
+        // One grey a little lighter than the slot, every face on the white of the player texture (the shield's are on the
+        // item atlas), so only the shape shows.
+        const glm::vec3 grey(0.42f, 0.46f, 0.55f);
+        for (Vertex& vertex : vertices) {
+            vertex.color = grey;
+            vertex.texCoord = glm::vec2(0.375f, 0.125f);
+        }
+    }
     void Primitives::bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

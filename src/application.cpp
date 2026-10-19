@@ -121,6 +121,8 @@ namespace Tomulo {
     // "primitive:jewellery_<worn>_<metal>_<type>_<gem + 1>": a ring or a necklace (Game/jewellery.hpp), its picture (worn 0)
     // or as worn on the body (1), on the player texture.
     static const std::string JewelleryModelPrefix = "primitive:jewellery_";
+    // "primitive:slothint_<slot>": the faint picture of what goes in an empty equip slot (Primitives::slotHint).
+    static const std::string SlotHintModelPrefix = "primitive:slothint_";
     static std::string jewelleryModel(bool worn, int metal, int type, int gem) {
         return JewelleryModelPrefix + (worn ? "1_" : "0_") + std::to_string(metal) + "_" + std::to_string(type) + "_" + std::to_string(gem + 1);
     }
@@ -848,6 +850,10 @@ namespace Tomulo {
         }
         if (name == ArrowModel || name == ArrowIconModel) {
             Tomulo::Primitives::arrow(name == ArrowIconModel, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(SlotHintModelPrefix, 0) == 0) {
+            Tomulo::Primitives::slotHint(std::atoi(name.c_str() + SlotHintModelPrefix.size()), vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
         if (name.rfind(JewelleryModelPrefix, 0) == 0) {
@@ -6522,16 +6528,23 @@ namespace Tomulo {
         const float digitWidth = slotSize * 0.2f;
         const float digitHeight = slotSize * 0.32f;
         // A stack in a slot (or on the mouse, `lift` meters nearer): the icon and the count.
-        auto drawCell = [&](const BagCell& cell, uint32_t iconId, const std::vector<uint32_t>& digitIds, const glm::vec3& spot, float lift) {
+        // hint: a model shown faintly while the cell is empty (an equip slot's Primitives::slotHint).
+        auto drawCell = [&](const BagCell& cell, uint32_t iconId, const std::vector<uint32_t>& digitIds, const glm::vec3& spot, float lift,
+                            const std::string& hint = std::string()) {
             const bool filled = cell.type != 0;
             if (Tomulo::GameObject* icon = scene->findById(iconId)) {
-                icon->visible = filled;
-                if (filled) {
+                icon->visible = filled || !hint.empty();
+                if (icon->visible) {
                     std::string model = "models/cube.obj";
                     std::string material;
                     glm::vec3 fit(slotSize * 0.46f);
                     float lower = slotSize * 0.1f;
-                    if (cell.type == 1) {
+                    if (!filled) {
+                        model = hint;
+                        material = PlayerMaterial;
+                        fit = glm::vec3(slotSize * 0.62f / 0.36f);
+                        lower = 0.0f;
+                    } else if (cell.type == 1) {
                         glm::vec3 itemScale(1.0f);
                         const Tomulo::Items::Item* item = Tomulo::Items::find(cell.tool);
                         if (item != nullptr) {
@@ -6607,7 +6620,7 @@ namespace Tomulo {
                 worn.material = wornKind;
                 worn.count = std::max<uint32_t>(1, left * 100u / std::max<uint16_t>(full, 1));
             }
-            drawCell(worn, slot.iconId, slot.digitIds, armourSpots[static_cast<size_t>(i)], 0.0f);
+            drawCell(worn, slot.iconId, slot.digitIds, armourSpots[static_cast<size_t>(i)], 0.0f, SlotHintModelPrefix + std::to_string(i));
             if (i >= Tomulo::Jewellery::RingSlot) {
                 // (Jewellery does not wear out: no share of hits under it.)
                 for (uint32_t id : slot.digitIds) {

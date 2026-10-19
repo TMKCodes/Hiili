@@ -104,6 +104,9 @@ namespace Tomulo {
             // over the body part it is on (Primitives::PlayerPart's origins): the necklace round the torso's neck, a pendant
             // on the chest, and the ring round an arm's hand, its stone toward +X.
             static void jewellery(int metal, int type, int gem, bool worn, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // What goes in an empty equip slot, drawn faintly in it (slot as Net::EquipMessage::piece: helmet, chestplate,
+            // leggings, boots, shield, ring, necklace): the piece's picture in one flat grey, on the player texture.
+            static void slotHint(int slot, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void bobber(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void fishingLine(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // One strand of a stream of water poured from a bucket: a quad one unit wide (x, -0.5 to 0.5) and one long (y, 0
