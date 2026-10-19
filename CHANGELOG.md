@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Game
+- Roof boards fill a square between them, as on a village house's gable: hold a roof board flipped over (T, pitch 180, turned the same way as the board below) and aim at a placed board's slope, and it goes into the empty half of that board's place, slope against slope. Before, it went on top of the board with a gap under it. With that half filled, the next board goes on top as before, so the gable end can be built up course by course.
+
 ## 0.33.0 (19.10.2026)
 
 Network protocol 119: clients and servers of 0.32.0 do not talk to this one (more kinds of weapon, spells, staffs and jewellery, and the spell book).

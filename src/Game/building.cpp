@@ -3122,6 +3122,43 @@ namespace Tomulo {
             rotation = snapRotation(below.rotation);
             return true;
         }
+        // A roof board is a wedge: the solid half of its box lies under the slope (local y / height <= local z / depth). A
+        // board whose up and climb are the opposite of another's is the other half of that box: the two make a square of
+        // roof between them, slope to slope (the gable fill of a town's houses).
+        static bool otherRoofHalf(const glm::mat3& board, const glm::mat3& mine) {
+            return glm::distance(mine[1], -board[1]) < 1e-3f && glm::distance(mine[2], -board[2]) < 1e-3f;
+        }
+        // A roof board turned to be the other half of the roof board the aim hit (T flips it), aimed at that board's open
+        // side (its slope, or the air over it): it goes into the same box. False when that half is already filled.
+        static bool fillRoofHalf(const PlacedObjects& world, const PlacedObject& aimed, const Asset& aimedAsset, const Asset& asset, const RayHit& hit,
+                                 const glm::vec3& playerTurn, glm::vec3& rotation, glm::vec3& position) {
+            if (aimedAsset.woodPiece != Tomulo::Terrain::PieceRoof || asset.woodPiece != Tomulo::Terrain::PieceRoof) {
+                return false;
+            }
+            const glm::vec3 turned = turnBeside(aimed, playerTurn);
+            const glm::mat3 axes = cleanAxes(aimed.rotation);
+            const glm::mat3 mine = cleanAxes(turned);
+            if (!otherRoofHalf(axes, mine)) {
+                return false;
+            }
+            const glm::vec3 local = glm::transpose(axes) * (hit.point - aimed.position);
+            if (local.y / aimedAsset.size.y < local.z / aimedAsset.size.z - 0.02f) {
+                return false;
+            }
+            for (const auto& entry : world.getObjects()) {
+                const PlacedObject& piece = entry.second;
+                if (&piece == &aimed || glm::distance(piece.position, aimed.position) > 0.01f) {
+                    continue;
+                }
+                const Asset* pieceAsset = findAsset(piece.asset);
+                if (pieceAsset != nullptr && pieceAsset->woodPiece == Tomulo::Terrain::PieceRoof && otherRoofHalf(axes, cleanAxes(piece.rotation))) {
+                    return false;
+                }
+            }
+            position = aimed.position;
+            rotation = turned;
+            return true;
+        }
         static float distanceToSegment(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& a, const glm::vec3& b, float& along);
         // Where a ray enters a turned box, false when it misses or starts inside.
         static bool rayEntersBox(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& center, const glm::mat3& axes, const glm::vec3& half, float& t) {
@@ -3418,6 +3455,15 @@ namespace Tomulo {
                         rotation = stairTurn;
                         return true;
                     }
+                }
+            }
+            // A flipped roof board aimed at a roof board's slope: the other half of its box.
+            if (aimed != nullptr && aimsAtBox) {
+                glm::vec3 halfTurn, halfPosition;
+                if (fillRoofHalf(world, *aimed, *aimedAsset, asset, *hit, rotation, halfTurn, halfPosition) && world.canPlace(asset.id, halfPosition, halfTurn) == Result::Ok) {
+                    position = halfPosition;
+                    rotation = halfTurn;
+                    return true;
                 }
             }
             // 2. On top of a high box (flat pieces): aiming at its top face, or at the upper part of a side.
