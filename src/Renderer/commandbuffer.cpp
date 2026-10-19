@@ -223,6 +223,8 @@ namespace Tomulo {
                 if (object.overlay) {
                     instance.normal[3][3] = 2.0f;
                 }
+                // (The normal matrix's last column is otherwise 0 0 0 1: shader.vert takes this from it.)
+                instance.normal[3][0] = object.fade;
                 const int pass = object.overlay ? 3 : object.veil ? 2 : object.transparent ? 1 : 0;
                 // Lit meshes share a draw. The font, the login form and nameplates have no normals and blend:
                 // sorting them draws the letters before the panel, and the sky clear shows through the edges.

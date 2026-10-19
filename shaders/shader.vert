@@ -37,6 +37,8 @@ layout(location = 5) out vec4 fragShadow;
 layout(location = 6) out vec3 fragWorld;
 // 1 for the HUD and the menus (they must not pick up torch light).
 layout(location = 7) out float fragOverlay;
+// GameObject::fade (in the normal matrix's last column, see CommandBuffers::record): shader.frag dithers the object in or out.
+layout(location = 8) out float fragFade;
 
 // The height of the waves on still water at p (meters, about +-10 cm, more in a storm): the sum whose slope shader.frag's
 // waveSlope is (each term there is the gradient of one here), so the normals there fit the surface moved here.
@@ -78,6 +80,7 @@ void main() {
         fragNormal = vec3(0.0);
         fragShadow = vec4(0.0);
         fragOverlay = 0.0;
+        fragFade = 0.0;
         return;
     }
     vec4 worldPosition = inModel * vec4(inPosition, 1.0);
@@ -97,6 +100,7 @@ void main() {
     // camera: far from the origin a world position is only exact to a millimeter, and the letters are a few millimeters wide.
     bool relative = inNormalMatrix[3][3] > 1.5;
     fragOverlay = relative ? 1.0 : 0.0;
+    fragFade = inNormalMatrix[3][0];
     vec4 viewPosition = relative ? vec4(mat3(ubo.view) * worldPosition.xyz, 1.0) : ubo.view * worldPosition;
     if (relative) {
         worldPosition.xyz += ubo.camera.xyz;

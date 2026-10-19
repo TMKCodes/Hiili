@@ -34,6 +34,7 @@ layout(location = 4) in vec3 fragDirection;
 layout(location = 5) in vec4 fragShadow;
 layout(location = 6) in vec3 fragWorld;
 layout(location = 7) in float fragOverlay;
+layout(location = 8) in float fragFade;
 
 layout(location = 0) out vec4 outColor;
 
@@ -392,6 +393,14 @@ vec3 pointLight(vec3 world, vec3 normal) {
 }
 
 void main() {
+    // Fading in or out (GameObject::fade): a fixed noise per screen pixel, so a mesh fading in and the one it replaces,
+    // at minus its share, cover each pixel between them exactly once.
+    if (fragFade != 0.0) {
+        float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (fragFade > 0.0 ? noise >= fragFade : noise < -fragFade) {
+            discard;
+        }
+    }
     // The wall around a land parcel (texture coordinate u marked above 8192, v from its foot to its top, see
     // Application::rebuildParcelWalls): the owner's shirt colour, see-through and dim, fading out going up, close to the
     // camera (walking through it) and into the fog. Slow bands drift up it.

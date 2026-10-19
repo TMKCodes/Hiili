@@ -1387,7 +1387,7 @@ namespace Tomulo {
         };
         void buildChunkMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
         // The same surface, coarser, for a chunk far from the camera (TerrainView's levels of detail): a cell is step voxels
-        // on a side (2 or 4: 1 or 2 m), the density averaged over it, so a hill keeps its height and only small things (a
+        // on a side (2 or 4: 1 or 2 m), the density averaged up and down over it, so a hill keeps its height and only small things (a
         // dug hole, a thin wall) go. A chunk's surface stops half a cell short of its high sides, a coarse one further than a
         // fine one: extendX and extendZ have it reach a cell on under the finer neighbour there, so no gap opens between
         // them. Step 1, and the chunks at the edges of the world, are buildChunkMesh.

@@ -46,7 +46,10 @@ namespace Tomulo {
             static constexpr int LodHalfChunks = 10;
             // Time per frame for handing what the rings moved over to the workers, in milliseconds (a column's grass is
             // asked about here, on the frame's thread): the centre moving brings hundreds of chunks and columns at once.
-            static constexpr double RedetailBudgetMs = 0.5;
+            static constexpr double RedetailBudgetMs = 1.0;
+            // How long a mesh takes to fade into the one that replaces it at another level of detail, seconds (dithered,
+            // GameObject::fade). An edit's new mesh shows at once.
+            static constexpr float FadeSeconds = 0.6f;
             // Time per frame for putting finished meshes on the GPU once the first view is built, in milliseconds: little,
             // for a frame at 180 Hz has 5.5 ms in all (at least one goes up each frame, so 180 a second or more).
             static constexpr double FrameBudgetMs = 1.0;
@@ -172,7 +175,7 @@ namespace Tomulo {
             // Columns whose trees are to be made: new in view, or changed (a tree fell or grew, the ground under them
             // changed; their old mesh stays until the new one is there).
             std::vector<int> treeQueue;
-            void plantTrees(const Tomulo::Terrain::Field& field, int column, bool urgent);
+            void plantTrees(const Tomulo::Terrain::Field& field, int column, bool urgent, bool detailOnly = false);
             void buildWaterColumn(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry);
             // The lake's sheet of a column built again (the old one dropped).
             void rebuildLake(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry);
@@ -242,7 +245,21 @@ namespace Tomulo {
             void scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz, int floorCy);
             void submit(const Tomulo::Terrain::Field& field, int chunk, bool urgent, bool detailOnly = false);
             void apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, int detail, bool detailOnly, double& uploadMs);
-            void applyTrees(int column, Made& made);
+            void applyTrees(int column, Made& made, bool detailOnly);
+            // A mesh being replaced by one at another level of detail: the old one in an object of its own, fading out, while
+            // the new one (in the chunk's or the column's object) fades in. By the id of that object.
+            struct Fade {
+                uint32_t outgoingId = 0;
+                Tomulo::Model* outgoing = nullptr;
+                float age = 0.0f;
+            };
+            std::unordered_map<uint32_t, Fade> fades;
+            // object now draws its new mesh: old fades out under it (a fade already going on it is ended first).
+            void startFade(Tomulo::GameObject& object, Tomulo::Model* old);
+            // The old mesh gone and the new one whole.
+            void endFade(uint32_t objectId);
+            // A replaced mesh: faded out when only the detail changed and both have something to draw, else gone at once.
+            void replaceMesh(Tomulo::GameObject& object, Tomulo::Model* old, bool detailOnly);
             void unload(std::unordered_map<int, Loaded>::iterator it);
             void buildWater(const Tomulo::Terrain::Field& field, int chunk, Loaded& entry);
     };

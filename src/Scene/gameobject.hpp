@@ -52,6 +52,10 @@ namespace Tomulo {
             // A see-through veil (the wall around a land parcel): drawn after the transparent things, from both sides, without
             // writing depth, so its near and far sides blend the same whichever is drawn first. Set transparent too.
             bool veil = false;
+            // Dithered in or out (a terrain mesh changing its level of detail, TerrainView): above 0 it is drawn on that share
+            // of the screen's pixels, under 0 on the rest of them (the old mesh, at minus the new one's share), so the two
+            // fade into each other without blending. 0 is drawn whole. Casts its shadow whole either way.
+            float fade = 0.0f;
             // Constant rotation speed in degrees per second around each axis.
             glm::vec3 spin = glm::vec3(0.0f);
             // A door standing open (Building::PlacedObjects::setDoorOpen): players walk through its opening.

@@ -425,7 +425,7 @@ namespace Tomulo {
     // mesh. Which trees stand there, and what only the game's field can say about the grass (water, placed things), are
     // worked out here; the ground at each spot (from the voxels around it, a few milliseconds a column) and the mesh on
     // the workers. applyTrees puts it in; a column already drawn keeps its old mesh until then.
-    void TerrainView::plantTrees(const Tomulo::Terrain::Field& field, int column, bool urgent) {
+    void TerrainView::plantTrees(const Tomulo::Terrain::Field& field, int column, bool urgent, bool detailOnly) {
         namespace Clutter = Tomulo::Terrain::Clutter;
         const int columnX = column % Tomulo::Terrain::ChunksX;
         const int columnZ = column / Tomulo::Terrain::ChunksX;
@@ -469,6 +469,7 @@ namespace Tomulo {
         planting[column] = stamp;
         Work& job = work[stamp];
         job.column = column;
+        job.detailOnly = detailOnly;
         job.made = std::make_shared<Made>();
         std::shared_ptr<Made> out = job.made;
         Tomulo::Assets* const models = assets;
@@ -495,17 +496,14 @@ namespace Tomulo {
         }, stamp, urgent);
     }
 
-    void TerrainView::applyTrees(int column, Made& made) {
+    void TerrainView::applyTrees(int column, Made& made, bool detailOnly) {
         auto found = treeColumns.find(column);
         if (found == treeColumns.end()) {
             return;
         }
         TreeColumn& entry = found->second;
         entry.planted = true;
-        if (entry.model != nullptr) {
-            assets->retireModel(entry.model);
-            entry.model = nullptr;
-        }
+        Tomulo::Model* old = entry.model;
         entry.model = made.adopt(assets);
         Tomulo::GameObject* object = entry.objectId != 0 ? scene->findById(entry.objectId) : nullptr;
         if (object == nullptr && entry.model != nullptr) {
@@ -517,6 +515,51 @@ namespace Tomulo {
         if (object != nullptr) {
             object->model = entry.model;
             object->visible = entry.model != nullptr;
+            replaceMesh(*object, old, detailOnly);
+        } else if (old != nullptr) {
+            assets->retireModel(old);
+        }
+    }
+
+    void TerrainView::startFade(Tomulo::GameObject& object, Tomulo::Model* old) {
+        endFade(object.id);
+        Tomulo::GameObject& outgoing = scene->addObject("fading:" + object.name, old, object.material);
+        outgoing.materialName = object.materialName;
+        outgoing.solid = false;
+        outgoing.transform = object.transform;
+        outgoing.snap();
+        Fade& fade = fades[object.id];
+        fade.outgoingId = outgoing.id;
+        fade.outgoing = old;
+        fade.age = 0.0f;
+        // (Not 0: that is whole.)
+        object.fade = 0.001f;
+        outgoing.fade = -0.001f;
+    }
+
+    void TerrainView::endFade(uint32_t objectId) {
+        auto found = fades.find(objectId);
+        if (found == fades.end()) {
+            return;
+        }
+        scene->removeObject(found->second.outgoingId);
+        if (found->second.outgoing != nullptr) {
+            assets->retireModel(found->second.outgoing);
+        }
+        if (Tomulo::GameObject* object = scene->findById(objectId)) {
+            object->fade = 0.0f;
+        }
+        fades.erase(found);
+    }
+
+    void TerrainView::replaceMesh(Tomulo::GameObject& object, Tomulo::Model* old, bool detailOnly) {
+        if (old != nullptr && detailOnly && object.model != nullptr) {
+            startFade(object, old);
+            return;
+        }
+        endFade(object.id);
+        if (old != nullptr) {
+            assets->retireModel(old);
         }
     }
 
@@ -689,6 +732,10 @@ namespace Tomulo {
             scene->removeObject(tree.objectId);
         }
         falling.clear();
+        // (unload and dropTreeColumn ended the fades of what they took out.)
+        while (!fades.empty()) {
+            endFade(fades.begin()->first);
+        }
         waiting.clear();
         workers->cancel();
         work.clear();
@@ -804,6 +851,24 @@ namespace Tomulo {
     }
 
     void TerrainView::update(float deltaTime) {
+        // Meshes changing their level of detail fade into each other.
+        std::vector<uint32_t> faded;
+        for (auto& entry : fades) {
+            Fade& fade = entry.second;
+            fade.age += deltaTime;
+            const float share = std::clamp(fade.age / FadeSeconds, 0.001f, 1.0f);
+            Tomulo::GameObject* object = scene->findById(entry.first);
+            Tomulo::GameObject* outgoing = scene->findById(fade.outgoingId);
+            if (share >= 1.0f || object == nullptr || outgoing == nullptr) {
+                faded.push_back(entry.first);
+                continue;
+            }
+            object->fade = share;
+            outgoing->fade = -share;
+        }
+        for (uint32_t id : faded) {
+            endFade(id);
+        }
         const float fallSeconds = 2.4f;
         const float lieSeconds = 30.0f;
         const float shrinkSeconds = 0.6f;
@@ -935,6 +1000,7 @@ namespace Tomulo {
         if (found == treeColumns.end()) {
             return;
         }
+        endFade(found->second.objectId);
         if (found->second.model != nullptr) {
             assets->retireModel(found->second.model);
         }
@@ -993,6 +1059,7 @@ namespace Tomulo {
     }
 
     void TerrainView::unload(std::unordered_map<int, Loaded>::iterator it) {
+        endFade(it->second.objectId);
         if (it->second.model != nullptr) {
             // Frames in flight may still draw it; Assets frees it later.
             assets->retireModel(it->second.model);
@@ -1164,10 +1231,7 @@ namespace Tomulo {
                 redetail.push_back({chunk, false});
             }
         }
-        if (entry.model != nullptr) {
-            assets->retireModel(entry.model);
-            entry.model = nullptr;
-        }
+        Tomulo::Model* old = entry.model;
         entry.model = made.adopt(assets);
         Tomulo::GameObject* object = entry.objectId != 0 ? scene->findById(entry.objectId) : nullptr;
         if (object == nullptr) {
@@ -1179,6 +1243,7 @@ namespace Tomulo {
         }
         object->model = entry.model;
         object->visible = entry.model != nullptr;
+        replaceMesh(*object, old, detailOnly);
         // (Built on this thread: not again when only the detail changed, which the ring moving does to hundreds at once.
         // Changed water meanwhile is marked and built in rebuild.)
         if (fresh || !detailOnly) {
@@ -1451,7 +1516,7 @@ namespace Tomulo {
                 auto found = treeColumns.find(next.id);
                 if (found != treeColumns.end() && columnChunks.count(next.id) != 0
                     && found->second.detail != stepOf(next.id % Tomulo::Terrain::ChunksX, next.id / Tomulo::Terrain::ChunksX)) {
-                    plantTrees(field, next.id, false);
+                    plantTrees(field, next.id, false, true);
                 }
             } else {
                 auto found = loaded.find(next.id);
@@ -1488,7 +1553,7 @@ namespace Tomulo {
                     continue;
                 }
                 planting.erase(wanted);
-                applyTrees(done.column, *done.made);
+                applyTrees(done.column, *done.made, done.detailOnly);
                 applied++;
             }
         }

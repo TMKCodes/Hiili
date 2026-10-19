@@ -6156,63 +6156,39 @@ namespace Tomulo {
                 base[a] = lo[a] - s;
                 count[a] = (ownHi[a] + s - base[a]) / s + 1;
             }
-            // The voxels the samples average over (half a cell around each), and two more up and down for the density.
-            int fineLo[3], fineCount[3];
-            for (int a = 0; a < 3; a++) {
-                fineLo[a] = base[a] - half;
-                fineCount[a] = (count[a] - 1) * s + 2 * half + 1;
-            }
-            const int readY = fineCount[1] + 4;
+            // Only the columns of the samples are read (a sixteenth of the voxels at 2 m cells): up each, the voxels its samples
+            // average over (half a cell up and down), and two more up and down for the density.
+            const int lowY = base[1] - half;
+            const int spanY = (count[1] - 1) * s + 2 * half + 1;
+            const int readY = spanY + 4;
             thread_local std::vector<uint8_t> occupancy;
-            thread_local std::vector<uint8_t> materials;
             thread_local std::vector<float> fills;
             thread_local std::vector<float> density;
             thread_local std::vector<int32_t> cellVertex;
-            occupancy.resize(static_cast<size_t>(fineCount[0]) * readY * fineCount[2]);
-            materials.resize(occupancy.size());
-            auto readSlot = [&](int x, int y, int z) {
-                return (static_cast<size_t>(z) * readY + y) * fineCount[0] + x;
-            };
-            for (int z = 0; z < fineCount[2]; z++) {
-                for (int y = 0; y < readY; y++) {
-                    for (int x = 0; x < fineCount[0]; x++) {
-                        const Voxel voxel = field.get(fineLo[0] + x, fineLo[1] - 2 + y, fineLo[2] + z);
-                        const size_t slot = readSlot(x, y, z);
-                        occupancy[slot] = voxel.fill;
-                        materials[slot] = voxel.material;
-                    }
-                }
-            }
-            fills.resize(static_cast<size_t>(fineCount[0]) * fineCount[1] * fineCount[2]);
-            for (int z = 0; z < fineCount[2]; z++) {
-                for (int y = 0; y < fineCount[1]; y++) {
-                    for (int x = 0; x < fineCount[0]; x++) {
-                        auto occ = [&](int dy) { return static_cast<int>(occupancy[readSlot(x, y + 2 + dy, z)]); };
-                        fills[(static_cast<size_t>(z) * fineCount[1] + y) * fineCount[0] + x] = columnDensity(occ(-2), occ(-1), occ(0), occ(1), occ(2));
-                    }
-                }
-            }
-            // Each sample is the density averaged over a box a cell wide around it (the voxels on its faces count half), so a
-            // surface crosses the iso level where it really is, not at the middle of a coarse edge (that would terrace the hills).
+            occupancy.resize(static_cast<size_t>(readY));
+            fills.resize(static_cast<size_t>(spanY));
             density.resize(static_cast<size_t>(count[0]) * count[1] * count[2]);
             bool anySolid = false;
             bool anyAir = false;
-            const float norm = 1.0f / static_cast<float>(s * s * s);
+            // Each sample is the density averaged over a cell's height around it (the voxels at its ends count half), so a
+            // surface crosses the iso level where it really is, not at the middle of a coarse edge (that would terrace the
+            // hills). Across, a sample is its own column: far off, a cliff's edge may move half a cell.
+            const float norm = 1.0f / static_cast<float>(s);
             for (int k = 0; k < count[2]; k++) {
-                for (int j = 0; j < count[1]; j++) {
-                    for (int i = 0; i < count[0]; i++) {
-                        const int fx = i * s + half, fy = j * s + half, fz = k * s + half;
-                        float sum = 0.0f;
-                        for (int dz = -half; dz <= half; dz++) {
-                            const float wz = (dz == -half || dz == half) ? 0.5f : 1.0f;
-                            for (int dy = -half; dy <= half; dy++) {
-                                const float wy = wz * ((dy == -half || dy == half) ? 0.5f : 1.0f);
-                                const size_t row = (static_cast<size_t>(fz + dz) * fineCount[1] + (fy + dy)) * fineCount[0];
-                                for (int dx = -half; dx <= half; dx++) {
-                                    const float w = wy * ((dx == -half || dx == half) ? 0.5f : 1.0f);
-                                    sum += w * fills[row + static_cast<size_t>(fx + dx)];
-                                }
-                            }
+                for (int i = 0; i < count[0]; i++) {
+                    const int x = base[0] + i * s, z = base[2] + k * s;
+                    for (int y = 0; y < readY; y++) {
+                        occupancy[static_cast<size_t>(y)] = field.get(x, lowY - 2 + y, z).fill;
+                    }
+                    for (int y = 0; y < spanY; y++) {
+                        const uint8_t* o = &occupancy[static_cast<size_t>(y) + 2];
+                        fills[static_cast<size_t>(y)] = columnDensity(o[-2], o[-1], o[0], o[1], o[2]);
+                    }
+                    for (int j = 0; j < count[1]; j++) {
+                        const int fy = j * s + half;
+                        float sum = 0.5f * (fills[static_cast<size_t>(fy - half)] + fills[static_cast<size_t>(fy + half)]);
+                        for (int dy = -half + 1; dy < half; dy++) {
+                            sum += fills[static_cast<size_t>(fy + dy)];
                         }
                         const float value = sum * norm;
                         density[(static_cast<size_t>(k) * count[1] + j) * count[0] + i] = value;
@@ -6223,13 +6199,8 @@ namespace Tomulo {
             if (!anySolid || !anyAir) {
                 return;
             }
-            // The voxel a point (in voxel units, a voxel's centre at its index) is in, from what was read when it is there.
+            // The voxel a point (in voxel units, a voxel's centre at its index) is in.
             auto voxelAt = [&](int x, int y, int z) {
-                const int rx = x - fineLo[0], ry = y - fineLo[1] + 2, rz = z - fineLo[2];
-                if (rx >= 0 && ry >= 0 && rz >= 0 && rx < fineCount[0] && ry < readY && rz < fineCount[2]) {
-                    const size_t slot = readSlot(rx, ry, rz);
-                    return Voxel{occupancy[slot], materials[slot]};
-                }
                 return field.get(x, y, z);
             };
             std::vector<uint8_t> grassy;
