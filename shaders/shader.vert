@@ -1,6 +1,8 @@
 #version 450
 
-// Set 0: per-frame camera data.
+// Set 0: per-frame camera data. Everything is drawn relative to the camera: the objects' matrices are moved so the camera
+// is at the origin (CommandBuffers::record) and view only turns. The world positions here (camera, lightViewProj,
+// fragWorld) are counted from the renderer's pattern origin (Renderer::patternOrigin), which is never far from the camera.
 layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
     mat4 proj;
@@ -68,10 +70,10 @@ void main() {
         vec3 world = base + right * (inTexCoord.x - 0.5) * 0.03 + vec3(0.0, inTexCoord.y * dropLength, 0.0);
         // Only as many drops as it rains hard.
         if (drops > ubo.water.z) {
-            world = vec3(0.0, -1.0e5, 0.0);
+            world = cam + vec3(0.0, -1.0e5, 0.0);
         }
         fragWorld = world;
-        vec4 viewPosition = ubo.view * vec4(world, 1.0);
+        vec4 viewPosition = ubo.view * vec4(world - cam, 1.0);
         gl_Position = ubo.proj * viewPosition;
         fragDistance = length(viewPosition.xyz);
         fragDirection = vec3(0.0);
@@ -83,7 +85,9 @@ void main() {
         fragFade = 0.0;
         return;
     }
-    vec4 worldPosition = inModel * vec4(inPosition, 1.0);
+    // Where the vertex is from the camera, and in the world (from the pattern origin, see the top).
+    vec3 relativePosition = (inModel * vec4(inPosition, 1.0)).xyz;
+    vec4 worldPosition = vec4(relativePosition + ubo.camera.xyz, 1.0);
     // Waves on lakes and ponds: the surface of water (green 2, blue 0: not a waterfall's sheet) moves up and down. The lake's
     // sheet (red 0) fully, poured water as it is deep (red: 0.3 + meters) and not where it runs (the normal's x and z are
     // its flow), so its shore and a stream stay on the ground. The 1.5 must match shader.frag (still water).
@@ -94,17 +98,14 @@ void main() {
             float speed = inNormal.y > 0.001 ? length(inNormal.xz) / inNormal.y : 0.0;
             amount = smoothstep(0.08, 0.5, inColor.r - 0.3) * (1.0 - smoothstep(0.03, 0.35, speed));
         }
-        worldPosition.y += waveHeight(worldPosition.xz, ubo.water.x) * 1.5 * (1.0 + 1.3 * ubo.water.z) * amount;
+        float wave = waveHeight(worldPosition.xz, ubo.water.x) * 1.5 * (1.0 + 1.3 * ubo.water.z) * amount;
+        worldPosition.y += wave;
+        relativePosition.y += wave;
     }
-    // The HUD and the menus (marked by the corner of the normal matrix, see CommandBuffers::record) are placed relative to the
-    // camera: far from the origin a world position is only exact to a millimeter, and the letters are a few millimeters wide.
-    bool relative = inNormalMatrix[3][3] > 1.5;
-    fragOverlay = relative ? 1.0 : 0.0;
+    // The HUD and the menus (marked by the corner of the normal matrix, see CommandBuffers::record).
+    fragOverlay = inNormalMatrix[3][3] > 1.5 ? 1.0 : 0.0;
     fragFade = inNormalMatrix[3][0];
-    vec4 viewPosition = relative ? vec4(mat3(ubo.view) * worldPosition.xyz, 1.0) : ubo.view * worldPosition;
-    if (relative) {
-        worldPosition.xyz += ubo.camera.xyz;
-    }
+    vec4 viewPosition = ubo.view * vec4(relativePosition, 1.0);
     fragWorld = worldPosition.xyz;
     gl_Position = ubo.proj * viewPosition;
     fragDistance = length(viewPosition.xyz);

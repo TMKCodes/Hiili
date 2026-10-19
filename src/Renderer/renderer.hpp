@@ -134,6 +134,13 @@ namespace Tomulo {
             float viewDistance = 160.0f;
             float viewFloor = 1.0e9f;
             float cloudDrift = 0.0f;
+            // Where the shaders' world is counted from (shader.frag's fragWorld, the camera, the torches and the shadow map
+            // in the frame uniform): a whole number of PatternStep from the world's origin, moved by a step when the camera
+            // gets far from it. Every pattern the shaders paint by world position (the clouds every 16384 m, the ground's
+            // texture every 10/3 m) repeats within a step, so moving it changes nothing on screen, and the numbers there stay
+            // small enough for float anywhere in the world.
+            static constexpr double PatternStep = 81920.0;
+            glm::dvec3 patternOrigin{0.0};
             Tomulo::Assets* assets;
             Tomulo::DescriptorPool* descriptorpool;
             Tomulo::DescriptorSets* descriptorsets;

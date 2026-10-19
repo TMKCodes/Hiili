@@ -30,9 +30,12 @@ namespace Tomulo {
             // captureBuffer, unless null, gets a copy of the scene image (a video frame, see Renderer::requestCapture), readable
             // by the CPU once the frame is done: with the HUD and the menus (GameObject::overlay) when captureOverlays, else
             // copied before they are drawn (they still are, for the screen).
-            // viewProj is the camera projection times the view (the same matrices written into the frame uniform),
-            // used to skip objects outside the view.
-            void record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, const glm::mat4& viewProj, bool shadowsEnabled, VkBuffer captureBuffer = VK_NULL_HANDLE, bool captureOverlays = true);
+            // Everything is drawn relative to the camera (eye, in the world): each object's matrix is moved by -eye, worked
+            // out in double, so a far corner of the world draws as exactly as the middle; the GPU only sees the few
+            // kilometers around the camera. viewProj is the camera projection times its turn (Camera::getTurn, the
+            // same matrices written into the frame uniform), used to skip objects outside the view. lightViewProj takes
+            // a point relative to the camera to the shadow map.
+            void record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, const glm::mat4& viewProj, const glm::dvec3& eye, bool shadowsEnabled, VkBuffer captureBuffer = VK_NULL_HANDLE, bool captureOverlays = true);
         private:
             Tomulo::Device* device;
             Tomulo::Renderpass* renderpass;

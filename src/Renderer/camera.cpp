@@ -9,6 +9,9 @@ namespace Tomulo {
     glm::mat4 Camera::getView() const {
         return glm::lookAt(position, position + getFront(), worldUp);
     }
+    glm::mat4 Camera::getTurn() const {
+        return glm::lookAt(glm::vec3(0.0f), getFront(), worldUp);
+    }
     glm::mat4 Camera::getProjection(float aspect) const {
         glm::mat4 proj = glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
         // GLM targets OpenGL clip space, Vulkan's Y axis points down.

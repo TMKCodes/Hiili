@@ -10,6 +10,9 @@ namespace Tomulo {
         public:
             Camera(glm::vec3 position, float yaw = -90.0f, float pitch = 0.0f);
             glm::mat4 getView() const;
+            // The view turned only, as if the camera stood at the origin: what the renderer draws with, since it places
+            // everything relative to the camera (see CommandBuffers::record).
+            glm::mat4 getTurn() const;
             glm::mat4 getProjection(float aspect) const;
             glm::vec3 getPosition() const;
             glm::vec3 getFront() const;

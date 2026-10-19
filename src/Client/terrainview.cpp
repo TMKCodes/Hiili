@@ -12,6 +12,32 @@
 #include <thread>
 
 namespace Tomulo {
+    namespace {
+        // The meshes here are built around the low corner of their chunk or column and drawn moved there: the renderer
+        // draws relative to the camera (CommandBuffers::record), which only stays exact far out if the vertices are small.
+        glm::vec3 chunkCorner(int chunk) {
+            int cx, cy, cz;
+            Tomulo::Terrain::Field::chunkCoords(chunk, cx, cy, cz);
+            constexpr float Size = Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
+            return glm::vec3(Tomulo::Terrain::OriginX + static_cast<float>(cx) * Size, Tomulo::Terrain::OriginY + static_cast<float>(cy) * Size,
+                             Tomulo::Terrain::OriginZ + static_cast<float>(cz) * Size);
+        }
+        glm::vec3 columnCorner(int column) {
+            constexpr float Size = Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
+            return glm::vec3(Tomulo::Terrain::OriginX + static_cast<float>(column % Tomulo::Terrain::ChunksX) * Size, 0.0f,
+                             Tomulo::Terrain::OriginZ + static_cast<float>(column / Tomulo::Terrain::ChunksX) * Size);
+        }
+        void moveFrom(std::vector<Tomulo::Vertex>& vertices, const glm::vec3& corner) {
+            for (Tomulo::Vertex& vertex : vertices) {
+                vertex.pos -= corner;
+            }
+        }
+        void placeAt(Tomulo::GameObject& object, const glm::vec3& corner) {
+            object.transform = Tomulo::Transform(corner);
+            object.snap();
+        }
+    }
+
     void TerrainView::Stats::add(const Stats& other) {
         rebuilds += other.rebuilds;
         chunks += other.chunks;
@@ -473,7 +499,8 @@ namespace Tomulo {
         job.made = std::make_shared<Made>();
         std::shared_ptr<Made> out = job.made;
         Tomulo::Assets* const models = assets;
-        workers->submit(field, chunks, [out, models, trees, spots, minX, minZ, sizeMm, lake, lodStep](const Tomulo::Terrain::Field& own) {
+        const glm::vec3 corner = columnCorner(column);
+        workers->submit(field, chunks, [out, models, trees, spots, minX, minZ, sizeMm, lake, lodStep, corner](const Tomulo::Terrain::Field& own) {
             std::vector<Tomulo::Vertex> vertices;
             std::vector<uint32_t> indices;
             for (const Tomulo::Terrain::Trees::Tree& tree : *trees) {
@@ -490,6 +517,7 @@ namespace Tomulo {
             if (lodStep < 4) {
                 appendGrass(vertices, indices, own, minX, minZ, sizeMm, lake, grows, lodStep);
             }
+            moveFrom(vertices, corner);
             if (!indices.empty()) {
                 out->model = models->makeModel(vertices, indices, out->upload);
             }
@@ -510,6 +538,7 @@ namespace Tomulo {
             object = &scene->addObject("trees:" + std::to_string(column), entry.model, treeMaterial);
             object->materialName = TreeMaterial;
             object->solid = false;
+            placeAt(*object, columnCorner(column));
             entry.objectId = object->id;
         }
         if (object != nullptr) {
@@ -634,11 +663,13 @@ namespace Tomulo {
         if (waterIndices.empty()) {
             return;
         }
+        moveFrom(waterVertices, columnCorner(column));
         entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
         Tomulo::GameObject& object = scene->addObject("water:" + std::to_string(column), entry.waterModel, material);
         object.materialName = Material;
         object.solid = false;
         object.transparent = true;
+        placeAt(object, columnCorner(column));
         entry.waterObjectId = object.id;
     }
 
@@ -1205,8 +1236,9 @@ namespace Tomulo {
             Tomulo::Terrain::buildCoarseChunkMesh(own, chunk, detail & 15, (detail & 16) != 0, (detail & 32) != 0, (detail >> 6) & 15, mesh, indices);
             if (!indices.empty()) {
                 std::vector<Tomulo::Vertex> vertices(mesh.size());
+                const glm::vec3 corner = chunkCorner(chunk);
                 for (size_t i = 0; i < mesh.size(); i++) {
-                    vertices[i] = Tomulo::Vertex{mesh[i].position, mesh[i].color, mesh[i].uv, mesh[i].normal};
+                    vertices[i] = Tomulo::Vertex{mesh[i].position - corner, mesh[i].color, mesh[i].uv, mesh[i].normal};
                 }
                 out->model = models->makeModel(vertices, indices, out->upload);
             }
@@ -1251,6 +1283,7 @@ namespace Tomulo {
             object->materialName = Material;
             // Raycasts use the voxel field itself, not the mesh.
             object->solid = false;
+            placeAt(*object, chunkCorner(chunk));
             entry.objectId = object->id;
         }
         object->model = entry.model;
@@ -1277,8 +1310,9 @@ namespace Tomulo {
         Tomulo::GameObject* object = entry.waterObjectId != 0 ? scene->findById(entry.waterObjectId) : nullptr;
         if (!waterIndices.empty()) {
             std::vector<Tomulo::Vertex> waterVertices(source.size());
+            const glm::vec3 corner = chunkCorner(chunk);
             for (size_t i = 0; i < source.size(); i++) {
-                waterVertices[i] = Tomulo::Vertex{source[i].position, source[i].color, source[i].uv, source[i].normal};
+                waterVertices[i] = Tomulo::Vertex{source[i].position - corner, source[i].color, source[i].uv, source[i].normal};
             }
             entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
             if (object == nullptr) {
@@ -1286,6 +1320,7 @@ namespace Tomulo {
                 object->materialName = Material;
                 object->solid = false;
                 object->transparent = true;
+                placeAt(*object, chunkCorner(chunk));
                 entry.waterObjectId = object->id;
             }
         }
