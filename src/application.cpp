@@ -8848,7 +8848,7 @@ namespace Tomulo {
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateNpcPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
-            updateSpellbook(front * distance + up * (halfHeight * 0.06f), right, up, front, glyphWidth, halfHeight);
+            updateSpellbook(front * distance + up * (halfHeight * 0.33f), right, up, front, glyphWidth, halfHeight);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
         {
@@ -10969,8 +10969,8 @@ namespace Tomulo {
         constexpr size_t EntryRows = (Tomulo::Sorcery::SpellCount + 2) / 2;
         constexpr size_t FirstEntryRow = 2;
         constexpr size_t Rows = FirstEntryRow + EntryRows + 6;
-        // As big as fits: the panel takes most of the height of the view.
-        const float lineHeight = halfHeight * 1.55f / static_cast<float>(Rows + 2);
+        // The upper part of the view: it ends above the health, mana and breath bars and the line over the hotbar.
+        const float lineHeight = halfHeight * 1.18f / static_cast<float>(Rows + 2);
         const float glyphHeight = lineHeight / 1.3f;
         glyphWidth = std::min(glyphWidth, glyphHeight * 0.75f);
         if (spellbookPanelId == 0) {
