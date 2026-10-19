@@ -80,9 +80,14 @@ namespace Tomulo {
         if (vsync) {
             return VK_PRESENT_MODE_FIFO_KHR;
         }
-        for(const auto &availablePresentMode : availablePresentModes) {
-            if(availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR) {
-                return availablePresentMode;
+        // Off: as fast as the GPU draws. Mailbox replaces a waiting frame with a newer one, so nothing tears; immediate shows
+        // a frame at once (it may tear). AMD's drivers have no mailbox, and falling back to FIFO there kept vsync on (the frame
+        // rate held at the display's refresh rate with the option off).
+        for (VkPresentModeKHR wanted : {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR}) {
+            for (const auto &availablePresentMode : availablePresentModes) {
+                if (availablePresentMode == wanted) {
+                    return availablePresentMode;
+                }
             }
         }
         return VK_PRESENT_MODE_FIFO_KHR;

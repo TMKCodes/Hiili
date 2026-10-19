@@ -147,7 +147,7 @@ namespace Tomulo {
             VkFormat depthFormat;
             uint32_t currentFrame = 0;
             uint64_t submittedFrames = 0;
-            // Off by default: mailbox (uncapped, low latency) when the driver has it, matching the game's
+            // Off by default: mailbox or immediate (uncapped, low latency) when the driver has one, matching the game's
             // original behaviour before the options menu could change this.
             bool vsyncEnabled = false;
             bool shadowsEnabled = true;

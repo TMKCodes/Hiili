@@ -16,8 +16,8 @@ namespace Tomulo {
     class SwapChain {
         public:
             // vsync caps the frame rate to the display's refresh rate (no tearing, a little more input
-            // lag); without it the swap chain presents as fast as it can (FIFO is the only present mode
-            // every Vulkan driver must support, so vsync off falls back to it where mailbox is missing).
+            // lag); without it the swap chain presents as fast as it can: mailbox, else immediate (it may tear),
+            // and FIFO (vsync after all, the only present mode every Vulkan driver must have) only where neither is.
             SwapChain(Tomulo::Window* window, Tomulo::Device* device, VkSurfaceKHR& surface, bool vsync);
             ~SwapChain();
             VkSwapchainKHR get();
