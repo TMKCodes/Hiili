@@ -11230,7 +11230,9 @@ namespace Tomulo {
                     showMessage(std::string("You need Sorcery level ") + std::to_string(Tomulo::Sorcery::level(spell)) + " to cast " + Tomulo::Sorcery::spellName(spell), 2.0);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
                 } else {
+                    // Chosen: the book closes (the panel goes with the next frame).
                     bookSpell = spell;
+                    spellbookOpen = false;
                     showMessage(spell < 0 ? std::string("A staff casts its own gem's bolt") : std::string("A staff casts ") + Tomulo::Sorcery::spellName(spell), 2.0);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.4f);
                 }
