@@ -1219,12 +1219,18 @@ namespace Tomulo {
         auto start = Clock::now();
         const bool fresh = loaded.count(chunk) == 0;
         if (fresh) {
-            // The first chunk of a column that is drawn brings its trees.
+            // The first chunk of a column that is drawn brings its trees, and its lake's sheet at once (with the ground, not
+            // waiting for the trees: after a teleport they come a while after it).
             int cx, cy, cz;
             Tomulo::Terrain::Field::chunkCoords(chunk, cx, cy, cz);
             int column = cz * Tomulo::Terrain::ChunksX + cx;
             if (columnChunks[column]++ == 0) {
                 treeQueue.push_back(column);
+                if (treeColumns.count(column) == 0) {
+                    TreeColumn& trees = treeColumns[column];
+                    trees.detail = stepOf(cx, cz);
+                    buildWaterColumn(field, column, trees);
+                }
             }
         }
         Loaded& entry = loaded[chunk];
@@ -1492,6 +1498,30 @@ namespace Tomulo {
                 waterPending.erase(queued.second);
             }
         }
+        // Trees of the columns whose ground is drawn and of changed ones (sooner: urgent), nearest first, to the workers
+        // like the chunks and ahead of the new ones: after a teleport hundreds of chunks wait, and trees asked for after
+        // them all came only once the whole view was there.
+        if (!treeQueue.empty()) {
+            auto distance = [&](int column) {
+                const int x = column % Tomulo::Terrain::ChunksX - cx;
+                const int z = column / Tomulo::Terrain::ChunksX - cz;
+                return x * x + z * z;
+            };
+            // Farthest first, so the nearest is at the back (and each column once).
+            std::sort(treeQueue.begin(), treeQueue.end(), [&](int a, int b) {
+                const int da = distance(a), db = distance(b);
+                return da > db || (da == db && a > b);
+            });
+            treeQueue.erase(std::unique(treeQueue.begin(), treeQueue.end()), treeQueue.end());
+        }
+        while (!treeQueue.empty() && workers->pending() + finished.size() < ahead) {
+            int column = treeQueue.back();
+            treeQueue.pop_back();
+            if (columnChunks.count(column) != 0) {
+                auto found = treeColumns.find(column);
+                plantTrees(field, column, found != treeColumns.end() && found->second.planted);
+            }
+        }
         // New chunks, nearest first, only a few ahead of the workers: the nearest are then the ones meshed next even as
         // the camera moves on (scan sorts them again).
         while (!waiting.empty() && workers->pending() + finished.size() < ahead) {
@@ -1502,15 +1532,6 @@ namespace Tomulo {
             }
             submit(field, chunk, false);
         }
-        // Trees of the columns that came into view (nearest chunks were built first) and of changed ones (sooner), to
-        // the workers like the chunks.
-        while (!treeQueue.empty() && workers->pending() + finished.size() < ahead) {
-            int column = treeQueue.back();
-            treeQueue.pop_back();
-            if (columnChunks.count(column) != 0) {
-                plantTrees(field, column, treeColumns.count(column) != 0);
-            }
-        }
         // What the rings of detail moved over, nearest first, when the workers have room after the new chunks and trees, for no
         // more than RedetailBudgetMs a frame.
         const auto redetailBegin = Clock::now();
@@ -1520,7 +1541,8 @@ namespace Tomulo {
             redetail.pop_back();
             if (next.column) {
                 auto found = treeColumns.find(next.id);
-                if (found != treeColumns.end() && columnChunks.count(next.id) != 0
+                // (One whose trees were not asked for yet gets them at the detail of when they are: treeQueue.)
+                if (found != treeColumns.end() && columnChunks.count(next.id) != 0 && (found->second.planted || planting.count(next.id) != 0)
                     && found->second.detail != stepOf(next.id % Tomulo::Terrain::ChunksX, next.id / Tomulo::Terrain::ChunksX)) {
                     plantTrees(field, next.id, false, true);
                 }
@@ -1606,9 +1628,14 @@ namespace Tomulo {
 
     float TerrainView::buildProgress() const {
         // A column's trees count as much as a chunk (they are made the same way, on the workers).
-        const size_t columnsDone = treeColumns.size() > planting.size() ? treeColumns.size() - planting.size() : 0;
+        // (A column is there with its lake's sheet before its trees are: those in view without them yet are still to do.)
+        size_t columnsDone = 0;
+        for (const auto& entry : columnChunks) {
+            auto found = treeColumns.find(entry.first);
+            columnsDone += found != treeColumns.end() && found->second.planted ? 1 : 0;
+        }
         const size_t done = loaded.size() + columnsDone;
-        const size_t total = done + waiting.size() + meshing.size() + treeQueue.size() + planting.size();
+        const size_t total = done + waiting.size() + meshing.size() + (columnChunks.size() - columnsDone);
         return total > 0 ? static_cast<float>(done) / static_cast<float>(total) : 0.0f;
     }
 
