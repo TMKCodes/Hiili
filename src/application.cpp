@@ -2732,7 +2732,7 @@ namespace Tomulo {
         beginConfirmedTerrain();
         const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         if (rowing) {
-            Tomulo::World::rowBoat(predicted, input, deltaTime, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
+            Tomulo::World::rowBoat(predicted, input, deltaTime, terrain, Tomulo::World::boatSpeed(net->ownBoat(), skills.level(Tomulo::Skills::Sailing)));
         } else if (mount != Tomulo::World::Mount::None) {
             const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
             const std::vector<glm::vec3> others = remotePositions();
@@ -2808,7 +2808,15 @@ namespace Tomulo {
         const bool rowing = net->ownBoat() >= 0;
         if (net->ownPose() != shownPose) {
             if (rowing) {
-                showMessage("In the boat: W, A, S, D row it, the fishing rod fishes from it, E or Space gets out", 5.0);
+                // Its wood and how fast it goes for us (World::boatSpeed), and when our Seafaring holds the wood back.
+                const int wood = net->ownBoat();
+                const int sailing = skills.level(Tomulo::Skills::Sailing);
+                const int needed = wood < Tomulo::Terrain::WoodKinds ? Tomulo::Terrain::Trees::levelNeeded(static_cast<uint8_t>(wood)) : 1;
+                std::ostringstream speed;
+                speed << std::fixed << std::setprecision(1) << Tomulo::World::boatSpeed(wood, sailing);
+                showMessage(std::string("In the ") + Tomulo::Terrain::woodName(wood) + " boat (" + speed.str() + "x speed"
+                                + (sailing < needed ? ", all of it at Seafaring " + std::to_string(needed) : std::string())
+                                + "): W, A, S, D row it, the fishing rod fishes from it, E or Space gets out", 6.0);
             } else if (net->ownPassenger()) {
                 showMessage("In the boat, in front: the rower rows, the fishing rod fishes from here, E or Space gets out", 5.0);
             } else if (net->ownPose() != 0) {
@@ -2840,7 +2848,7 @@ namespace Tomulo {
         const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         for (const PendingInput& pending : pendingInputs) {
             if (rowing) {
-                Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain, Tomulo::Skills::growthFactor(skills.level(Tomulo::Skills::Sailing)));
+                Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain, Tomulo::World::boatSpeed(net->ownBoat(), skills.level(Tomulo::Skills::Sailing)));
             } else if (mount != Tomulo::World::Mount::None) {
                 Tomulo::World::ride(replayed, replayedVerticalSpeed, pending.input, stepSeconds, mount, &terrain, &colliders, &others, &replayedPush, &animals);
             } else {

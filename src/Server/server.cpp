@@ -1791,7 +1791,7 @@ namespace {
                         leaveBoat(player, *object);
                         updateColliderGrid();
                     } else {
-                        Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain, Skills::growthFactor(player.experience.level(Skills::Sailing)));
+                        Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain, Tomulo::World::boatSpeed(player.boatWood, player.experience.level(Skills::Sailing)));
                         // Sailing xp: once a second while actually under way (the oars moving it, not just sitting in it).
                         constexpr uint8_t Rowing = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right;
                         const double now = steadySeconds();

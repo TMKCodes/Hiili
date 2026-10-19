@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "Game/skills.hpp"
 #include "Terrain/clutter.hpp"
 
 #include <algorithm>
@@ -565,6 +566,18 @@ namespace Tomulo {
             return Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) <= 600;
         }
 
+        float boatWoodSpeed(int wood) {
+            // By Trees::Kind: oak, pine, birch, maple, cherry, willow, mahogany, yew, magic, redwood.
+            static const float speeds[Tomulo::Terrain::WoodKinds] = {1.25f, 1.0f, 1.0f, 1.75f, 1.55f, 1.45f, 1.9f, 2.1f, 2.4f, 2.7f};
+            return wood >= 0 && wood < Tomulo::Terrain::WoodKinds ? speeds[wood] : 1.0f;
+        }
+        float boatSpeed(int wood, int sailingLevel) {
+            const int needed = wood >= 0 && wood < Tomulo::Terrain::WoodKinds ? Tomulo::Terrain::Trees::levelNeeded(static_cast<uint8_t>(wood)) : 1;
+            const float mastery = std::min(1.0f, static_cast<float>(std::max(sailingLevel, 1)) / static_cast<float>(std::max(needed, 1)));
+            const float woodFactor = 1.0f + (boatWoodSpeed(wood) - 1.0f) * mastery;
+            return woodFactor * (1.0f + Tomulo::Skills::levelShare(sailingLevel));
+        }
+
         void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier) {
             const float yaw = glm::radians(input.yaw);
             const glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
@@ -580,7 +593,9 @@ namespace Tomulo {
                 // The boat turns toward where it goes (Transform yaw: forward is (cos, 0, -sin)), at most so fast.
                 const float wanted = -glm::degrees(std::atan2(direction.z, direction.x));
                 const float turn = std::fmod(wanted - player.rotation.y + 540.0f, 360.0f) - 180.0f;
-                player.rotation.y += std::clamp(turn, -BoatTurnSpeed * speedMultiplier * deltaTime, BoatTurnSpeed * speedMultiplier * deltaTime);
+                // (A fast boat turns a little faster, not as much faster as it goes: it would spin round.)
+                const float turnSpeed = BoatTurnSpeed * std::min(speedMultiplier, 1.5f);
+                player.rotation.y += std::clamp(turn, -turnSpeed * deltaTime, turnSpeed * deltaTime);
                 // On along the way it goes; where that leaves the water, along x or z alone (sliding along the shore).
                 const glm::vec3 step = direction * (BoatSpeed * speedMultiplier * deltaTime);
                 for (const glm::vec3& tryStep : {step, glm::vec3(step.x, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, step.z)}) {

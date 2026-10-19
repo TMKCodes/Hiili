@@ -170,10 +170,17 @@ namespace Tomulo {
         constexpr float BoatBodyOffset = BoatSeat - 0.76f;
         // Is there water for a boat at x, z (a lake, pond or river, deep enough, not frozen)? surface: the water's top.
         bool boatWater(const Tomulo::Terrain::Field& terrain, float x, float z, float& surface);
+        // How much faster than BoatSpeed a boat goes, by its wood (Terrain::woodName) and the rower's Seafaring
+        // (Skills::Sailing) level: the wood's own (pine and birch 1, oak 1.25, willow 1.45, cherry 1.55, maple 1.75, mahogany
+        // 1.9, yew 2.1, magic 2.4, redwood 2.7; boatWoodSpeed) times the level's (1 at level 1 to 2 at 99). The wood gives
+        // all of its own only to a rower whose Seafaring reaches the level it takes to fell its tree (Trees::levelNeeded:
+        // redwood 90), and that share of it below: a redwood boat at Seafaring 45 goes half its extra. Fastest, a redwood boat
+        // at 99: 5.4 times BoatSpeed, 14 m/s.
+        float boatWoodSpeed(int wood);
+        float boatSpeed(int wood, int sailingLevel);
         // One step of a player rowing a boat (player: its transform, as the server holds it; facing: Transform yaw).
-        // speedMultiplier scales BoatSpeed and BoatTurnSpeed (a higher Sailing level rows faster): the server and the client
-        // (predicting its own boat) must agree, so both pass the rower's own Sailing level through the same formula
-        // (Skills::growthFactor).
+        // speedMultiplier scales BoatSpeed (boatSpeed of the boat's wood and the rower's Seafaring level), and BoatTurnSpeed
+        // up to 1.5 times: the server and the client (predicting its own boat) must agree, so both pass the same boatSpeed.
         void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier = 1.0f);
         // Riding a horse, a unicorn, a cow or a pig (Chickens::rideable: E at one gets on, E gets off). The rider's
         // transform is the mount's: its feet on the ground, its yaw the way the animal faces. The movement keys walk it
