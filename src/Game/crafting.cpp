@@ -314,8 +314,8 @@ namespace Tomulo {
                 {"maple_bow", "Maple bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(4))}, {'L', Leather}}, {Tomulo::Combat::bowItem(4), 1}},
                 {"mahogany_bow", "Mahogany bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(5))}, {'L', Leather}}, {Tomulo::Combat::bowItem(5), 1}},
                 {"yew_bow", "Yew bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(6))}, {'L', Leather}}, {Tomulo::Combat::bowItem(6), 1}},
-                {"magic_bow", "Magic bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(7))}, {'L', Leather}}, {Tomulo::Combat::bowItem(7), 1}},
-                {"redwood_bow", "Redwood bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(8))}, {'L', Leather}}, {Tomulo::Combat::bowItem(8), 1}},
+                {"aetherwood_bow", "Aetherwood bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(7))}, {'L', Leather}}, {Tomulo::Combat::bowItem(7), 1}},
+                {"giant_cedar_bow", "Giant cedar bow", {" WL", "W L", " WL"}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Combat::bowWood(8))}, {'L', Leather}}, {Tomulo::Combat::bowItem(8), 1}},
                 {"bow", "Bow", {" WL", "W L", " WL"}, {{'W', AnyWood}, {'L', Leather}}, {Tomulo::Combat::bowItem(), 1}},
                 // Staffs (Game/sorcery.hpp): a cut gem set at the head of a staff of two pieces of wood. It casts the gem's spell
                 // without using the gem up.
@@ -491,7 +491,7 @@ namespace Tomulo {
                                                {"dagger", 1}, {"spear", 5},  {"warhammer", 9}};
                 // Fletching, as in OSRS where it has them: four arrows the shafts, the headless arrows and the tips of four
                 // bronze arrows (level 1), a bow a shortbow of its logs cut and strung (plain 5, oak 20, willow 35, maple 50,
-                // yew 65, magic 80; cherry, mahogany and redwood, which OSRS makes no bow of, between them and above), the
+                // yew 65, aetherwood 80; cherry, mahogany and giant cedar, which OSRS makes no bow of, between them and above), the
                 // wooden shield an oak shield (27). The fishing rod and the wooden tools, which OSRS does not fletch, from
                 // level 1 at 2 xp a piece of wood.
                 struct Fletch {
@@ -501,8 +501,8 @@ namespace Tomulo {
                 };
                 static const Fletch fletches[] = {{"arrows", 1, 10.5f}, {"bow", 5, 10.0f},    {"oak_bow", 20, 33.0f},
                                                   {"willow_bow", 35, 66.5f}, {"cherry_bow", 40, 75.0f}, {"maple_bow", 50, 100.0f},
-                                                  {"mahogany_bow", 55, 110.0f}, {"yew_bow", 65, 135.0f}, {"magic_bow", 80, 166.5f},
-                                                  {"redwood_bow", 90, 200.0f}, {"wooden_shield", 27, 50.0f},
+                                                  {"mahogany_bow", 55, 110.0f}, {"yew_bow", 65, 135.0f}, {"aetherwood_bow", 80, 166.5f},
+                                                  {"giant_cedar_bow", 90, 200.0f}, {"wooden_shield", 27, 50.0f},
                                                   {"fishing_rod", 1, 6.0f}, {"pickaxe", 1, 10.0f}, {"axe", 1, 8.0f},
                                                   {"chisel", 1, 4.0f}};
                 std::vector<Training> result;
@@ -671,7 +671,7 @@ namespace Tomulo {
                 return Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(kind));
             }
             if (isWood(kind)) {
-                return std::string(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(kind))) + " wood";
+                return Tomulo::Terrain::woodItemName(Tomulo::Terrain::woodOfItem(kind));
             }
             return Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(kind));
         }

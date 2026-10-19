@@ -255,7 +255,7 @@ namespace Tomulo {
         constexpr int MaterialItemEnd = 13;
         constexpr int MaterialCountBeforeSnow = 11;
         // The kinds of wood, one per tree species (Trees::Kind): oak, pine, birch, maple, cherry, willow, then the rare woods
-        // of Old School RuneScape's higher Woodcutting levels: mahogany, yew, magic and redwood. As an item kind (trades, bag)
+        // of Old School RuneScape's higher Woodcutting levels: mahogany, yew, aetherwood and giant cedar. As an item kind (trades, bag)
         // one of the first EarlyWoodKinds is MaterialItemEnd + its number; the item kinds after them are all taken (loot,
         // tools, pieces count on from there and saves hold those numbers), so the later woods are item kinds from
         // LaterWoodItemBase, and the pieces made of them from LaterWoodPieceBase.
@@ -278,7 +278,13 @@ namespace Tomulo {
             return kind >= MaterialItemEnd && kind < MaterialItemEnd + EarlyWoodKinds ? kind - MaterialItemEnd
                  : kind >= LaterWoodItemBase && kind < LaterWoodItemBase + LaterWoodKinds ? EarlyWoodKinds + (kind - LaterWoodItemBase) : -1;
         }
+        // A wood's name for the player ("oak", "giant cedar"), the one it has in asset ids and texture files ("oak",
+        // "giant_cedar": no spaces), and what a piece of it is called in the bag ("oak wood"; "aetherwood" as it is).
         const char* woodName(int wood);
+        const char* woodId(int wood);
+        std::string woodItemName(int wood);
+        // An asset id saved before the woods were renamed (magic: aetherwood, redwood: giant cedar), as it is called now.
+        std::string renamedWoodAsset(const std::string& id);
         // What animals drop: raw chicken (0), feathers (1), raw beef (2) and leather (3), and what is made at a crafting table
         // (Game/crafting.hpp): brick (4), glass (5), iron, copper and gold ingots (6, 7, 8), torches (9), and the old
         // untyped crate (10) and pillar (11). A crate or pillar made now is a wood piece (woodPieceItem), one per species.
@@ -373,8 +379,8 @@ namespace Tomulo {
         // The same gems uncut, as mining turns them up (103 to 112, item kinds after the new armour's): the chisel cuts them
         // into the gems above (Game/gems.hpp).
         constexpr int FirstUncutGemLoot = 103;
-        // Bows of the better woods (113 to 120; Game/combat.hpp's bowItem): oak, willow, cherry, maple, mahogany, yew, magic
-        // and redwood. The plain bow (BowLoot) is of pine or birch.
+        // Bows of the better woods (113 to 120; Game/combat.hpp's bowItem): oak, willow, cherry, maple, mahogany, yew, aetherwood
+        // and giant cedar. The plain bow (BowLoot) is of pine or birch.
         constexpr int FirstWoodBowLoot = 113;
         constexpr int ArmourPieces = 4;
         constexpr int FirstLaterLoot = 12;

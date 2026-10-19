@@ -184,7 +184,7 @@ namespace Tomulo {
         // until someone walks over it (back in the bag) or ArrowStuckSeconds pass. ----
         // Bows by their wood, as OSRS's by their logs: the plain bow (tier 0, of pine or birch, the plain trees, or of
         // mixed woods), then one of every other wood in the order of the Woodcutting levels of its trees: oak, willow,
-        // cherry, maple, mahogany, yew, magic and redwood (tiers 1 to 8). A better bow shoots harder (bowDamage), takes a
+        // cherry, maple, mahogany, yew, aetherwood and giant cedar (tiers 1 to 8). A better bow shoots harder (bowDamage), takes a
         // Ranged level to shoot (bowLevel) and a Fletching level to make (Crafting::training).
         constexpr int BowTiers = 9;
         inline Tomulo::Terrain::ItemKind bowItem(int tier = 0) {
@@ -202,14 +202,14 @@ namespace Tomulo {
         // The wood of a tier (Terrain::Trees::Kind; the plain bow's: pine).
         inline int bowWood(int tier) {
             using namespace Tomulo::Terrain::Trees;
-            static const int woods[BowTiers] = {Pine, Oak, Willow, Cherry, Maple, Mahogany, Yew, Magic, Redwood};
+            static const int woods[BowTiers] = {Pine, Oak, Willow, Cherry, Maple, Mahogany, Yew, Aetherwood, GiantCedar};
             return woods[std::clamp(tier, 0, BowTiers - 1)];
         }
-        // How much harder its arrows strike than the plain bow's: 1 up to 1.8 (redwood), as the swords go from copper to
+        // How much harder its arrows strike than the plain bow's: 1 up to 1.8 (giant cedar), as the swords go from copper to
         // astralite.
         inline float bowDamage(int tier) { return 1.0f + 0.1f * static_cast<float>(std::clamp(tier, 0, BowTiers - 1)); }
         // The Ranged level it takes to shoot: OSRS's shortbows where it has them (plain 1, oak 5, willow 20, maple 30, yew
-        // 40, magic 50), the woods it has none of between them, and redwood above magic.
+        // 40, aetherwood 50), the woods it has none of between them, and giant cedar above aetherwood.
         inline int bowLevel(int tier) {
             static const int levels[BowTiers] = {1, 5, 20, 25, 30, 35, 40, 50, 60};
             return levels[std::clamp(tier, 0, BowTiers - 1)];

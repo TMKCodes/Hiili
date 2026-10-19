@@ -11,10 +11,12 @@
 #include <queue>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <map>
 #include <unordered_map>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -1178,10 +1180,10 @@ namespace Tomulo {
                                                     "bronze sword", "steel sword", "silver sword", "mithril sword", "tungstenite sword", "astralite sword",
                                                     "bronze helmet", "bronze chestplate", "bronze leggings", "bronze boots", "steel helmet", "steel chestplate", "steel leggings", "steel boots", "silver helmet", "silver chestplate", "silver leggings", "silver boots", "mithril helmet", "mithril chestplate", "mithril leggings", "mithril boots", "tungstenite helmet", "tungstenite chestplate", "tungstenite leggings", "tungstenite boots", "astralite helmet", "astralite chestplate", "astralite leggings", "astralite boots",
                                                     "uncut opal", "uncut jade", "uncut red topaz", "uncut sapphire", "uncut emerald", "uncut ruby", "uncut diamond", "uncut amethyst", "uncut obsidian", "uncut sunstone",
-                                                    "oak bow", "willow bow", "cherry bow", "maple bow", "mahogany bow", "yew bow", "magic bow", "redwood bow",
+                                                    "oak bow", "willow bow", "cherry bow", "maple bow", "mahogany bow", "yew bow", "aetherwood bow", "giant cedar bow",
                                                     "guam leaf", "marrentill", "tarromin", "ranarr weed", "snapdragon", "vial",
                                                     "melee potion", "swimming potion", "might potion", "toughness potion", "fire resistance potion", "herbal poultice",
-                                                    "oak seed", "pine seed", "birch seed", "maple seed", "cherry seed", "willow seed", "mahogany seed", "yew seed", "magic seed", "redwood seed",
+                                                    "oak seed", "pine seed", "birch seed", "maple seed", "cherry seed", "willow seed", "mahogany seed", "yew seed", "aetherwood seed", "giant cedar seed",
                                                     "guam seed", "marrentill seed", "tarromin seed", "ranarr seed", "snapdragon seed",
                                                     "sunpetal", "heartroot", "skyreed", "emberleaf",
                                                     "healing potion", "regeneration potion", "archery potion", "featherfall potion",
@@ -1239,8 +1241,26 @@ namespace Tomulo {
             return true;
         }
         const char* woodName(int wood) {
-            static const char* names[WoodKinds] = {"oak", "pine", "birch", "maple", "cherry", "willow", "mahogany", "yew", "magic", "redwood"};
+            static const char* names[WoodKinds] = {"oak", "pine", "birch", "maple", "cherry", "willow", "mahogany", "yew", "aetherwood", "giant cedar"};
             return wood >= 0 && wood < WoodKinds ? names[wood] : "wood";
+        }
+        const char* woodId(int wood) {
+            static const char* ids[WoodKinds] = {"oak", "pine", "birch", "maple", "cherry", "willow", "mahogany", "yew", "aetherwood", "giant_cedar"};
+            return wood >= 0 && wood < WoodKinds ? ids[wood] : "wood";
+        }
+        std::string woodItemName(int wood) {
+            const std::string name = woodName(wood);
+            return name.size() >= 4 && name.compare(name.size() - 4, 4, "wood") == 0 ? name : name + " wood";
+        }
+        std::string renamedWoodAsset(const std::string& id) {
+            static const std::pair<const char*, const char*> renamed[] = {{"_magic", "_aetherwood"}, {"_redwood", "_giant_cedar"}};
+            for (const auto& [before, now] : renamed) {
+                const size_t length = std::strlen(before);
+                if (id.size() > length && id.compare(id.size() - length, length, before) == 0) {
+                    return id.substr(0, id.size() - length) + now;
+                }
+            }
+            return id;
         }
         uint32_t Inventory::slotsUsed() const {
             uint32_t slots = 0;

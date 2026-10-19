@@ -29,15 +29,15 @@ namespace Tomulo {
                 }
                 // The species that grows on a spot: pines high up, willows in the low wet land, otherwise a mix of birch, oak,
                 // maple and the odd cherry, with pines among them. pick is 0 to 99. rare (0 to 999, a roll of its own) makes
-                // the odd one a rare tree: a giant redwood among the pines (about one in 80), else a magic tree (one in 125),
+                // the odd one a rare tree: a giant giant cedar among the pines (about one in 80), else an aetherwood tree (one in 125),
                 // a yew (one in 30), or mahogany in the low land (one in 16 there).
                 uint8_t speciesFor(int32_t surface, uint32_t pick, int32_t cold, uint32_t rare) {
                     // Snowy woods in the cold north are pines.
                     if (surface > 30000 || cold > 500) {
-                        return rare < 12 ? Redwood : Pine;
+                        return rare < 12 ? GiantCedar : Pine;
                     }
                     if (rare < 8) {
-                        return Magic;
+                        return Aetherwood;
                     }
                     if (rare < 41) {
                         return Yew;
@@ -60,9 +60,9 @@ namespace Tomulo {
                         case Willow: return 3000 + spread * 12 / 10;
                         case Mahogany: return 3800 + spread * 16 / 10;
                         case Yew: return 3000 + spread * 14 / 10;
-                        case Magic: return 3600 + spread * 14 / 10;
-                        // A redwood towers over the pines around it.
-                        case Redwood: return 9000 + spread * 40 / 10;
+                        case Aetherwood: return 3600 + spread * 14 / 10;
+                        // A giant cedar towers over the pines around it.
+                        case GiantCedar: return 9000 + spread * 40 / 10;
                         default: return 5000 + spread * 26 / 10;
                     }
                 }
@@ -343,13 +343,13 @@ namespace Tomulo {
                 return ageSeconds < GoneSeconds ? 0 : ageSeconds < YoungSeconds ? 1 : ageSeconds < AdultSeconds ? 2 : ageSeconds < FullGrownSeconds ? 3 : 4;
             }
             int hitsFor(const Tree& tree) {
-                // The rare trees stand longer: half again as many hits for mahogany, up to three times for a redwood.
+                // The rare trees stand longer: half again as many hits for mahogany, up to three times for a giant cedar.
                 int grown = ChopHits;
                 switch (tree.kind) {
                     case Mahogany: grown = 6; break;
                     case Yew: grown = 8; break;
-                    case Magic: grown = 10; break;
-                    case Redwood: grown = 12; break;
+                    case Aetherwood: grown = 10; break;
+                    case GiantCedar: grown = 12; break;
                     default: break;
                 }
                 return std::clamp(static_cast<int>(std::lround(static_cast<float>(grown) * tree.scale)), 1, grown);
@@ -362,8 +362,8 @@ namespace Tomulo {
                     case Maple: return 45;
                     case Mahogany: return 50;
                     case Yew: return 60;
-                    case Magic: return 75;
-                    case Redwood: return 90;
+                    case Aetherwood: return 75;
+                    case GiantCedar: return 90;
                     default: return 1;
                 }
             }
@@ -375,8 +375,8 @@ namespace Tomulo {
                     case Maple: return 8.0f;
                     case Mahogany: return 10.0f;
                     case Yew: return 14.0f;
-                    case Magic: return 20.0f;
-                    case Redwood: return 30.4f;
+                    case Aetherwood: return 20.0f;
+                    case GiantCedar: return 30.4f;
                     default: return 2.0f;
                 }
             }

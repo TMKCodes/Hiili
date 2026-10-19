@@ -6,7 +6,7 @@ textures/wood_beam.png    256x256 a squared log with vertical grain.
 textures/pillar.png       256x256 a fluted column: base, shaft and capital (the crafted pillar).
 textures/crafting_table.png 256x256 an atlas for the workbench: oak boards on the left, brushed steel on the right.
 textures/wood_<kind>.png  128x128 boards of each kind of wood the trees give (oak, pine, birch, maple, cherry, willow,
-                          mahogany, yew, magic, redwood):
+                          mahogany, yew, aetherwood, giant cedar):
                           the items in the bag and trades.
 Pure Python, no dependencies. Run: python3 tools/generate_wood_textures.py
 """
@@ -160,8 +160,8 @@ KINDS = {
     "willow": (148, 140, 100),
     "mahogany": (120, 50, 34),
     "yew": (178, 96, 58),
-    "magic": (132, 170, 176),
-    "redwood": (170, 70, 48),
+    "aetherwood": (132, 170, 176),
+    "giant_cedar": (170, 70, 48),
 }
 
 

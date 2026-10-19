@@ -5581,7 +5581,7 @@ namespace {
         const std::string owner = player.boatOwner.empty() ? player.name : player.boatOwner;
         player.boatWood = -1;
         player.boatOwner.clear();
-        const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceBoat)) + "_" + Terrain::woodName(wood);
+        const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceBoat)) + "_" + Terrain::woodId(wood);
         const Building::Asset* asset = Building::findAsset(assetId);
         // The boat's middle, in front of the rower.
         const glm::vec3 here = body.transform.position + Tomulo::World::boatAhead(body.transform.rotation.y) * Tomulo::World::BoatSeatBack;
@@ -5906,7 +5906,7 @@ namespace {
             if (player.peer != nullptr) {
                 Net::ChatMessage chat;
                 chat.name = "Lumbering";
-                chat.text = "You need Lumbering level " + std::to_string(levelNeeded) + " to chop a " + Terrain::woodName(tree.kind) + " tree";
+                chat.text = "You need Lumbering level " + std::to_string(levelNeeded) + " to chop " + (std::strchr("aeiou", Terrain::woodName(tree.kind)[0]) != nullptr ? "an " : "a ") + Terrain::woodName(tree.kind) + " tree";
                 send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
             }
             reject(player, request.requestId, Building::Result::NeedLevel);
@@ -5952,7 +5952,7 @@ namespace {
             Net::TreeFelledMessage message;
             message.animate = 1;
             message.trees.push_back({tree.xMm, tree.zMm, glm::degrees(std::atan2(trunk.z - eye.z, trunk.x - eye.x))});
-            std::cout << "[server] " << player.name << " felled a " << Terrain::woodName(tree.kind) << " tree, now " << player.inventory.items(woodKind) << " " << Terrain::woodName(tree.kind) << " wood" << std::endl;
+            std::cout << "[server] " << player.name << " felled a " << Terrain::woodName(tree.kind) << " tree, now " << player.inventory.items(woodKind) << " " << Terrain::woodItemName(tree.kind) << std::endl;
             broadcast(Net::encode(message), Net::ReliableChannel, true);
             if (clustered()) {
                 const std::vector<uint8_t> felled = Cluster::wrap(Cluster::Type::TreesFelled, Net::encode(message));
@@ -6160,7 +6160,7 @@ namespace {
         const uint32_t turn = static_cast<uint32_t>(simulation.getTick() % LootTurns);
         static std::mt19937 random{std::random_device{}()};
         auto uniform = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
-        const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceChest)) + "_" + Terrain::woodName(0);
+        const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceChest)) + "_" + Terrain::woodId(0);
         const Building::Asset* asset = Building::findAsset(assetId);
         if (asset == nullptr) {
             return;

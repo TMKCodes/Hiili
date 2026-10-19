@@ -172,9 +172,9 @@ namespace Tomulo {
         bool boatWater(const Tomulo::Terrain::Field& terrain, float x, float z, float& surface);
         // How much faster than BoatSpeed a boat goes, by its wood (Terrain::woodName) and the rower's Seafaring
         // (Skills::Sailing) level: the wood's own (pine and birch 1, oak 1.25, willow 1.45, cherry 1.55, maple 1.75, mahogany
-        // 1.9, yew 2.1, magic 2.4, redwood 2.7; boatWoodSpeed) times the level's (1 at level 1 to 2 at 99). The wood gives
+        // 1.9, yew 2.1, aetherwood 2.4, giant cedar 2.7; boatWoodSpeed) times the level's (1 at level 1 to 2 at 99). The wood gives
         // all of its own only to a rower whose Seafaring reaches the level it takes to fell its tree (Trees::levelNeeded:
-        // redwood 90), and that share of it below: a redwood boat at Seafaring 45 goes half its extra. Fastest, a redwood boat
+        // giant cedar 90), and that share of it below: a giant cedar boat at Seafaring 45 goes half its extra. Fastest, a giant cedar boat
         // at 99: 5.4 times BoatSpeed, 14 m/s.
         float boatWoodSpeed(int wood);
         float boatSpeed(int wood, int sailingLevel);

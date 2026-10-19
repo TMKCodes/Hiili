@@ -231,7 +231,7 @@ namespace Tomulo {
     // The planks texture of a kind of wood (Terrain::woodItem(kind) as an item kind, or the number of the wood).
     static std::string woodTexture(Tomulo::Terrain::ItemKind kind) {
         const int wood = Tomulo::Terrain::isWoodItem(kind) ? Tomulo::Terrain::woodOfItem(kind) : kind;
-        return std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
+        return std::string("textures/wood_") + Tomulo::Terrain::woodId(wood) + ".png";
     }
     // Chips from an axe: the piece's own wood when it has one, otherwise the old plank picture.
     static const char* chopTexture(const std::string& assetId) {
@@ -5982,7 +5982,7 @@ namespace Tomulo {
             auto found = list.find(cell.material - Tomulo::Terrain::StatueItemBase);
             return found != list.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
         }
-        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(cell.material))) + " WOOD" : std::string();
+        return cell.type == 3 ? upperCase(Tomulo::Terrain::woodItemName(Tomulo::Terrain::woodOfItem(cell.material))) : std::string();
     }
 
     std::string Application::hotbarName(size_t slot) const {
@@ -6752,7 +6752,7 @@ namespace Tomulo {
             return upperCase(Tomulo::Crafting::kindName(kind));
         }
         return Tomulo::Terrain::isMaterialItem(kind) ? upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(kind)))
-                                                     : upperCase(Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfItem(kind))) + " WOOD";
+                                                     : upperCase(Tomulo::Terrain::woodItemName(Tomulo::Terrain::woodOfItem(kind)));
     }
 
     void Application::createTrade() {
@@ -9515,7 +9515,7 @@ namespace Tomulo {
         // Each kind of tree takes its Woodcutting level (the server checks it too).
         const int levelNeeded = Tomulo::Terrain::Trees::levelNeeded(tree.kind);
         if (skills.level(Tomulo::Skills::Woodcutting) < levelNeeded) {
-            showMessage("You need Lumbering level " + std::to_string(levelNeeded) + " to chop a " + Tomulo::Terrain::woodName(tree.kind) + " tree");
+            showMessage("You need Lumbering level " + std::to_string(levelNeeded) + " to chop " + (std::strchr("aeiou", Tomulo::Terrain::woodName(tree.kind)[0]) != nullptr ? "an " : "a ") + Tomulo::Terrain::woodName(tree.kind) + " tree");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             return;
         }
@@ -10941,7 +10941,7 @@ namespace Tomulo {
         for (const auto& entry : rowing) {
             auto found = netObjects.find(entry.first);
             const Tomulo::GameObject* body = found != netObjects.end() ? scene->findById(found->second) : nullptr;
-            const std::string assetId = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceBoat)) + "_" + Tomulo::Terrain::woodName(entry.second);
+            const std::string assetId = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceBoat)) + "_" + Tomulo::Terrain::woodId(entry.second);
             const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(assetId);
             if (body == nullptr || asset == nullptr) {
                 continue;

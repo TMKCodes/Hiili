@@ -567,7 +567,7 @@ namespace Tomulo {
         }
 
         float boatWoodSpeed(int wood) {
-            // By Trees::Kind: oak, pine, birch, maple, cherry, willow, mahogany, yew, magic, redwood.
+            // By Trees::Kind: oak, pine, birch, maple, cherry, willow, mahogany, yew, aetherwood, giant cedar.
             static const float speeds[Tomulo::Terrain::WoodKinds] = {1.25f, 1.0f, 1.0f, 1.75f, 1.55f, 1.45f, 1.9f, 2.1f, 2.4f, 2.7f};
             return wood >= 0 && wood < Tomulo::Terrain::WoodKinds ? speeds[wood] : 1.0f;
         }

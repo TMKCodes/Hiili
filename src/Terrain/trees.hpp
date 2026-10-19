@@ -13,17 +13,17 @@ namespace Tomulo {
         // collides with their trunks (Game/world.cpp).
         namespace Trees {
             // The number of a kind is also the number of the wood it gives (Terrain::woodName). The rare kinds of Old School
-            // RuneScape's higher Woodcutting levels came after the first six: mahogany in the warm lowlands, yew and magic
-            // trees here and there in any wood, and the giant redwoods in the cold pine forests.
-            enum Kind : uint8_t { Oak = 0, Pine = 1, Birch = 2, Maple = 3, Cherry = 4, Willow = 5, Mahogany = 6, Yew = 7, Magic = 8, Redwood = 9 };
+            // RuneScape's higher Woodcutting levels came after the first six: mahogany in the warm lowlands, yew and aetherwood
+            // trees here and there in any wood, and the giant giant cedars in the cold pine forests.
+            enum Kind : uint8_t { Oak = 0, Pine = 1, Birch = 2, Maple = 3, Cherry = 4, Willow = 5, Mahogany = 6, Yew = 7, Aetherwood = 8, GiantCedar = 9 };
             constexpr int KindCount = 10;
             static_assert(KindCount == WoodKinds, "every kind of tree gives its own wood");
             // The Woodcutting level (Game/skills.hpp) it takes to chop a kind, as in Old School RuneScape: pine and birch at 1
-            // (its plain trees), oak 15, willow 30, cherry 35 (where teak is), maple 45, mahogany 50, yew 60, magic 75 and
-            // redwood 90.
+            // (its plain trees), oak 15, willow 30, cherry 35 (where teak is), maple 45, mahogany 50, yew 60, aetherwood 75 and
+            // giant cedar 90.
             int levelNeeded(uint8_t kind);
             // Woodcutting xp for each piece of its wood: the old school ratios between the logs (a plain log 25 xp, a
-            // redwood log 380), scaled to the pieces of wood a tree here gives (2 a piece for pine and birch).
+            // giant cedar log 380), scaled to the pieces of wood a tree here gives (2 a piece for pine and birch).
             float xpPerPiece(uint8_t kind);
             struct Tree {
                 // World position of the trunk, in millimeters (x and z), and where it starts (a little
@@ -39,9 +39,9 @@ namespace Tomulo {
                 float scale = 1.0f;
             };
             constexpr float TrunkWidth = 0.55f;
-            // The trunk a player bumps into and aims the axe at: TrunkWidth, and a redwood's is nearly twice as wide.
-            constexpr float RedwoodTrunkWidth = 1.0f;
-            inline float trunkWidth(uint8_t kind) { return kind == Redwood ? RedwoodTrunkWidth : TrunkWidth; }
+            // The trunk a player bumps into and aims the axe at: TrunkWidth, and a giant cedar's is nearly twice as wide.
+            constexpr float GiantCedarTrunkWidth = 1.0f;
+            inline float trunkWidth(uint8_t kind) { return kind == GiantCedar ? GiantCedarTrunkWidth : TrunkWidth; }
             // Axe hits that fell a grown tree of the common kinds, and the wood it gives in all (about 2 pieces per meter of
             // trunk, at least 6), shared out over the hits. The rare kinds stand longer (hitsFor): up to three times as many.
             constexpr int ChopHits = 4;

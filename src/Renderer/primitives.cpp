@@ -988,7 +988,7 @@ namespace Tomulo {
         indices.clear();
         draw = std::clamp(draw, 0.0f, 1.0f);
         // The limbs' colour by the wood (Terrain::Trees::Kind order): oak, pine, birch, maple, cherry, willow, mahogany, yew,
-        // magic (a green sheen, as OSRS's magic logs) and redwood.
+        // aetherwood (a green sheen) and giant cedar.
         static const glm::vec3 woods[] = {{0.78f, 0.58f, 0.36f}, {0.85f, 0.62f, 0.42f}, {0.95f, 0.85f, 0.68f}, {0.95f, 0.74f, 0.5f},  {0.86f, 0.46f, 0.36f},
                                           {0.9f, 0.82f, 0.56f},  {0.58f, 0.3f, 0.22f},  {0.78f, 0.5f, 0.26f},  {0.48f, 0.82f, 0.68f}, {0.92f, 0.38f, 0.28f}};
         const glm::vec3 limb = woods[std::clamp(wood, 0, static_cast<int>(std::size(woods)) - 1)];
@@ -1466,7 +1466,7 @@ namespace Tomulo {
     // The door (Building: a wall-sized frame around a DoorOpeningHeight opening, DoorPostWidth posts, a DoorLeafThickness
     // leaf), all in its unit cube; the grain repeats once per meter across and per 2 m up, as on the other pieces.
     static glm::vec3 doorSizeMeters() {
-        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceDoor)) + "_" + Tomulo::Terrain::woodName(0));
+        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceDoor)) + "_" + Tomulo::Terrain::woodId(0));
         return asset != nullptr ? asset->size : glm::vec3(1.0f, Tomulo::Building::StoreyHeight, 0.16f);
     }
     static const glm::vec3 DoorUv(1.0f, Tomulo::Building::StoreyHeight / 2.0f, 1.0f);

@@ -50,7 +50,7 @@ namespace Tomulo {
     }
 
     // Adds one tree to a mesh, as boxes (a trunk and blocky leaves) with the bark and leaves atlas:
-    // oak and birch with layered crowns, pines and redwoods with tiers. Positions are relative to origin. A tree
+    // oak and birch with layered crowns, pines and giant cedars with tiers. Positions are relative to origin. A tree
     // that is still growing is the same shape, smaller (tree.scale).
     static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& origin, bool snowy = false) {
         // The atlas has 2 x 3 cells (tools/generate_tree_texture.py); these are their middles.
@@ -77,24 +77,24 @@ namespace Tomulo {
             Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(cx, cy, cz) - origin, glm::vec3(sx, sy, sz), uv, spread, tint);
         };
         auto shade = [&](float low, float high, glm::vec3 color) { return color * (low + (high - low) * random()); };
-        if (tree.kind == Tomulo::Terrain::Trees::Pine || tree.kind == Tomulo::Terrain::Trees::Redwood) {
-            // A redwood is a pine grown huge: a thick red trunk, bare most of the way up, under more and wider tiers.
-            const bool redwood = tree.kind == Tomulo::Terrain::Trees::Redwood;
-            const float trunkWidth = (redwood ? Tomulo::Terrain::Trees::RedwoodTrunkWidth : 0.5f) * thick;
-            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, bark, shade(0.85f, 1.0f, redwood ? glm::vec3(1.25f, 0.68f, 0.52f) : glm::vec3(1.0f)));
-            // Tiers from a third of the way up (a redwood's from over half), each smaller than the one below.
+        if (tree.kind == Tomulo::Terrain::Trees::Pine || tree.kind == Tomulo::Terrain::Trees::GiantCedar) {
+            // A giant cedar is a pine grown huge: a thick red trunk, bare most of the way up, under more and wider tiers.
+            const bool giantCedar = tree.kind == Tomulo::Terrain::Trees::GiantCedar;
+            const float trunkWidth = (giantCedar ? Tomulo::Terrain::Trees::GiantCedarTrunkWidth : 0.5f) * thick;
+            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, bark, shade(0.85f, 1.0f, giantCedar ? glm::vec3(1.25f, 0.68f, 0.52f) : glm::vec3(1.0f)));
+            // Tiers from a third of the way up (a giant cedar's from over half), each smaller than the one below.
             const float pineWidths[7] = {3.6f, 3.0f, 2.4f, 1.8f, 1.2f, 0.7f, 0.0f};
-            const float redwoodWidths[7] = {5.2f, 4.6f, 4.0f, 3.3f, 2.6f, 1.8f, 1.0f};
-            const int tiers = redwood ? 7 : 6;
-            const float step = (redwood ? 1.15f : 0.85f) * s;
-            const glm::vec3 needleTint = snowy ? glm::vec3(0.85f, 0.9f, 0.95f) : redwood ? glm::vec3(0.8f, 0.95f, 0.85f) : glm::vec3(1.0f);
+            const float giantCedarWidths[7] = {5.2f, 4.6f, 4.0f, 3.3f, 2.6f, 1.8f, 1.0f};
+            const int tiers = giantCedar ? 7 : 6;
+            const float step = (giantCedar ? 1.15f : 0.85f) * s;
+            const glm::vec3 needleTint = snowy ? glm::vec3(0.85f, 0.9f, 0.95f) : giantCedar ? glm::vec3(0.8f, 0.95f, 0.85f) : glm::vec3(1.0f);
             for (int tier = 0; tier < tiers; tier++) {
-                float width = (redwood ? redwoodWidths[tier] : pineWidths[tier]) * s * (0.9f + 0.2f * random());
-                const float tierY = base + trunk * (redwood ? 0.55f : 0.35f) + static_cast<float>(tier) * step;
-                box(x, tierY, z, width, (redwood ? 1.25f : 0.95f) * s, width, needles, shade(0.8f, 1.1f, needleTint));
+                float width = (giantCedar ? giantCedarWidths[tier] : pineWidths[tier]) * s * (0.9f + 0.2f * random());
+                const float tierY = base + trunk * (giantCedar ? 0.55f : 0.35f) + static_cast<float>(tier) * step;
+                box(x, tierY, z, width, (giantCedar ? 1.25f : 0.95f) * s, width, needles, shade(0.8f, 1.1f, needleTint));
                 if (snowy) {
                     // Snow lying on the tier: a pale slab (the birch bark cell, tinted white) over its top.
-                    box(x, tierY + (redwood ? 0.57f : 0.42f) * s, z, width * 0.92f, 0.16f * s, width * 0.92f, birchBark, glm::vec3(1.3f, 1.35f, 1.4f));
+                    box(x, tierY + (giantCedar ? 0.57f : 0.42f) * s, z, width * 0.92f, 0.16f * s, width * 0.92f, birchBark, glm::vec3(1.3f, 1.35f, 1.4f));
                 }
             }
         } else {
@@ -105,16 +105,16 @@ namespace Tomulo {
             const bool willow = tree.kind == Trees::Willow;
             const bool mahogany = tree.kind == Trees::Mahogany;
             const bool yew = tree.kind == Trees::Yew;
-            const bool magic = tree.kind == Trees::Magic;
-            const glm::vec2 leaves = maple || cherry || magic ? paleLeaves : greenLeaves;
-            const float trunkWidth = (birch ? 0.4f : cherry ? 0.45f : magic ? 0.5f : willow ? 0.65f : mahogany ? 0.62f : yew ? 0.75f : 0.55f) * thick;
-            // Bark: birch is pale, cherry reddish, willow dark and thick, mahogany a deep red brown, yew red and flaky, a magic
+            const bool aetherwood = tree.kind == Trees::Aetherwood;
+            const glm::vec2 leaves = maple || cherry || aetherwood ? paleLeaves : greenLeaves;
+            const float trunkWidth = (birch ? 0.4f : cherry ? 0.45f : aetherwood ? 0.5f : willow ? 0.65f : mahogany ? 0.62f : yew ? 0.75f : 0.55f) * thick;
+            // Bark: birch is pale, cherry reddish, willow dark and thick, mahogany a deep red brown, yew red and flaky, an aetherwood
             // tree's pale and silvery blue, the others brown.
             const glm::vec3 barkTint = cherry ? glm::vec3(1.1f, 0.75f, 0.7f) : willow ? glm::vec3(0.6f, 0.6f, 0.55f) : mahogany ? glm::vec3(0.85f, 0.52f, 0.42f)
-                                     : yew ? glm::vec3(1.0f, 0.62f, 0.5f) : magic ? glm::vec3(0.72f, 0.84f, 1.05f) : glm::vec3(1.0f);
-            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, birch || magic ? birchBark : bark, shade(0.9f, 1.0f, barkTint));
+                                     : yew ? glm::vec3(1.0f, 0.62f, 0.5f) : aetherwood ? glm::vec3(0.72f, 0.84f, 1.05f) : glm::vec3(1.0f);
+            box(x, base + trunk * 0.5f, z, trunkWidth, trunk, trunkWidth, birch || aetherwood ? birchBark : bark, shade(0.9f, 1.0f, barkTint));
             // Leaves: maple turns red, orange or gold (each tree its own), cherry blossoms pink, willow is a pale yellow green,
-            // mahogany a rich deep green, yew nearly black green, and a magic tree glows turquoise.
+            // mahogany a rich deep green, yew nearly black green, and an aetherwood tree glows turquoise.
             // (Vertex colors stay under 1.5: the shader takes red above it for the sky, green for water and blue above 2.5 for rain.)
             glm::vec3 tint(1.0f);
             if (birch) {
@@ -129,7 +129,7 @@ namespace Tomulo {
                 tint = glm::vec3(0.7f, 0.95f, 0.55f);
             } else if (yew) {
                 tint = glm::vec3(0.4f, 0.6f, 0.42f);
-            } else if (magic) {
+            } else if (aetherwood) {
                 tint = glm::vec3(0.5f, 1.2f, 1.35f) * (0.92f + 0.16f * random());
             }
             const float size = (birch ? 0.8f : cherry ? 1.15f : willow ? 1.2f : mahogany ? 1.25f : yew ? 1.15f : 1.0f) * s;
@@ -154,7 +154,7 @@ namespace Tomulo {
                     box(x + std::cos(angle) * reach, top + 0.4f * s - length * 0.5f, z + std::sin(angle) * reach, 0.28f * s, length, 0.28f * s, leaves, shade(0.9f, 1.15f, tint));
                 }
             }
-            if (magic) {
+            if (aetherwood) {
                 // Specks of light hanging about the crown.
                 for (int speck = 0; speck < 10; speck++) {
                     const float angle = random() * 6.2832f;

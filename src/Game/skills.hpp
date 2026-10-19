@@ -108,7 +108,7 @@ namespace Tomulo {
         constexpr float MeleeXpPerDamage = 10.0f;
         // Ranged: landing a shot arrow, by the health it took (same scale as MeleeXpPerDamage). Shooting without a pause at a
         // target of one's own level, full draws one after another (short ones as fast as allowed): about 15k (26k) xp an
-        // hour at level 1 with the plain bow, 45k (75k) at 50 with a magic bow and 67k (113k) at 99 with a redwood one.
+        // hour at level 1 with the plain bow, 45k (75k) at 50 with an aetherwood bow and 67k (113k) at 99 with a giant cedar one.
         constexpr float RangedXpPerDamage = 10.0f;
         // Sorcery: landing a spell, by the health it took (same scale again). Mana, not ammunition, sets the pace
         // (Sorcery::manaCost, Sorcery::manaPerSecond).
@@ -140,7 +140,7 @@ namespace Tomulo {
         // not dig for ore (soil, clay, sand, gravel, snow: no xp).
         float miningXpPerUnit(Tomulo::Terrain::Material material);
         // Woodcutting: wood gained from one axe hit, per piece, by the kind of tree (Terrain::Trees::xpPerPiece: 2 for pine
-        // and birch, up to about 30 for redwood), which also says the level each kind takes (Trees::levelNeeded).
+        // and birch, up to about 30 for giant cedar), which also says the level each kind takes (Trees::levelNeeded).
         // Fishing: landing a fish, by its rarity (Fishing::Rarity, passed as an int to avoid a dependency on
         // Game/fishing.hpp here). With the rarer fish biting more often at a higher level (Fishing::fishFor), a catch
         // comes to about 43 xp on average at level 1 and 114 at 99: some 12k xp an hour at level 1, 26k at 50 and 42k at
@@ -153,8 +153,8 @@ namespace Tomulo {
         // Construction: placing a built wood piece into the world, by the wood that went into it (woodUsed pieces, as its
         // recipe takes them) and the Woodcutting xp a piece of that wood gives (Terrain::Trees::xpPerPiece): one and a
         // half times what chopping it gave, as OSRS's planks give about that over their logs. A pine wall (3 pieces) is 9
-        // xp, a yew one 63, a redwood one 137: some 30k xp an hour putting up pine walls, 200k with yew, 500k with
-        // redwood. A piece the player took down gives none when put up again (Server::piecesTakenDown).
+        // xp, a yew one 63, a giant cedar one 137: some 30k xp an hour putting up pine walls, 200k with yew, 500k with
+        // giant cedar. A piece the player took down gives none when put up again (Server::piecesTakenDown).
         inline float constructionXpFor(float woodUsed, float woodcuttingXpPerPiece) { return 1.5f * woodUsed * woodcuttingXpPerPiece; }
         // Sailing: granted once a second while actually rowing a boat under way, more the higher the level (the boat goes
         // faster too): 3 xp a second at level 1 up to 25 at 99, about 11k xp an hour to 90k, under OSRS's charting at low

@@ -90,10 +90,10 @@ namespace Tomulo {
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
                     Asset asset;
-                    asset.id = std::string(Tomulo::Terrain::woodPieceName(piece)) + "_" + Tomulo::Terrain::woodName(wood);
+                    asset.id = std::string(Tomulo::Terrain::woodPieceName(piece)) + "_" + Tomulo::Terrain::woodId(wood);
                     asset.displayName = std::string(Tomulo::Terrain::woodName(wood)) + " " + Tomulo::Terrain::woodPieceName(piece);
                     asset.model = std::string("primitive:wood_") + Tomulo::Terrain::woodPieceName(piece);
-                    asset.material = std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
+                    asset.material = std::string("textures/wood_") + Tomulo::Terrain::woodId(wood) + ".png";
                     asset.size = shapeSize[piece];
                     asset.woodPiece = piece;
                     asset.wood = wood;
@@ -110,9 +110,9 @@ namespace Tomulo {
             // Gable boards from older villages. They are not placed any more. A hamlet saved with them still draws
             // until it is built again. The roof itself is the crafted roof board, with the other wood pieces above.
             for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
-                const std::string material = std::string("textures/wood_") + Tomulo::Terrain::woodName(wood) + ".png";
+                const std::string material = std::string("textures/wood_") + Tomulo::Terrain::woodId(wood) + ".png";
                 Asset gable;
-                gable.id = std::string("gable_") + Tomulo::Terrain::woodName(wood);
+                gable.id = std::string("gable_") + Tomulo::Terrain::woodId(wood);
                 gable.displayName = std::string(Tomulo::Terrain::woodName(wood)) + " gable";
                 gable.model = "primitive:gable";
                 gable.material = material;
@@ -122,7 +122,7 @@ namespace Tomulo {
                 for (int width : {3, 11}) {
                     const int courses = (width + 1) / 2;
                     Asset end;
-                    end.id = "gable" + std::to_string(width) + "_" + Tomulo::Terrain::woodName(wood);
+                    end.id = "gable" + std::to_string(width) + "_" + Tomulo::Terrain::woodId(wood);
                     end.displayName = std::string(Tomulo::Terrain::woodName(wood)) + " gable";
                     end.model = "primitive:gable" + std::to_string(width);
                     end.material = material;
@@ -176,7 +176,7 @@ namespace Tomulo {
                 return findAsset("crafting_table");
             }
             if (Tomulo::Terrain::isWoodPiece(kind)) {
-                const std::string id = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::woodPieceOf(kind))) + "_" + Tomulo::Terrain::woodName(Tomulo::Terrain::woodOfPiece(kind));
+                const std::string id = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::woodPieceOf(kind))) + "_" + Tomulo::Terrain::woodId(Tomulo::Terrain::woodOfPiece(kind));
                 return findAsset(id);
             }
             if (!Tomulo::Terrain::isLoot(kind)) {
@@ -1425,7 +1425,7 @@ namespace Tomulo {
         //   object <uid> <asset id> <x> <y> <z> <yaw> <pitch> <roll> <owner, rest of the line>  (degrees)
         //   inventory <soil> <clay> <stone> <oak wood> <player name, rest of the line>  (no wood before version 5)
         //   wood <kind 1 to 9> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow, mahogany,
-        //                                               yew, magic, redwood)
+        //                                               yew, aetherwood, giant cedar)
         //   built <piece 0 to 20> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
@@ -1529,6 +1529,8 @@ namespace Tomulo {
                 PlacedObject object;
                 float yaw = 0.0f, pitch = 0.0f, roll = 0.0f;
                 in >> object.uid >> object.asset >> object.position.x >> object.position.y >> object.position.z >> yaw;
+                // (A piece of magic wood or redwood saved before the woods were renamed is one of aetherwood or giant cedar.)
+                object.asset = Tomulo::Terrain::renamedWoodAsset(object.asset);
                 if (reading.fileVersion >= 3) {
                     in >> pitch >> roll;
                 }
