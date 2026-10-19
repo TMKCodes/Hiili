@@ -534,8 +534,8 @@ namespace Tomulo {
                     }
             };
 
-            uint32_t columnIndex(int x, int z) {
-                return static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
+            ColumnIndex columnIndex(int x, int z) {
+                return static_cast<ColumnIndex>(z) * SizeX + static_cast<ColumnIndex>(x);
             }
             int localIndex(int x, int y, int z) {
                 return ((y % ChunkVoxels) * ChunkVoxels + (z % ChunkVoxels)) * ChunkVoxels + (x % ChunkVoxels);
@@ -1470,7 +1470,7 @@ namespace Tomulo {
             const Tile* tile = nullptr;
             int tileX = -1;
             int tileZ = -1;
-            int chunkId = -1;
+            ChunkIndex chunkId = -1;
             const Chunk* chunk = nullptr;
             // Bricks copied out of the shared table, by the low bits of their key.
             static constexpr size_t Slots = 8;
@@ -1528,7 +1528,7 @@ namespace Tomulo {
             }
         }
 
-        Field::Field(uint32_t seed) {
+        Field::Field(uint32_t seed) : areaPages(new std::atomic<uint32_t*>[static_cast<size_t>(AreasX / AreaPage) * (AreasZ / AreaPage)]()) {
             generate(seed);
         }
         Field::~Field() = default;
@@ -1750,7 +1750,7 @@ namespace Tomulo {
             }
             tileEpoch++;
         }
-        const Field::Chunk* Field::chunkPtr(int chunk) const {
+        const Field::Chunk* Field::chunkPtr(ChunkIndex chunk) const {
             Local& mine = local();
             if (chunk != mine.chunkId) {
                 auto found = chunks.find(chunk);
@@ -1826,7 +1826,7 @@ namespace Tomulo {
                 touch(*mine.tile);
                 return *mine.tile;
             }
-            const int key = tileZ * ChunksX + tileX;
+            const TileIndex key = tileZ * ChunksX + tileX;
             {
                 std::shared_lock<std::shared_mutex> lock(tileMutex);
                 auto found = tiles.find(key);
@@ -1861,10 +1861,10 @@ namespace Tomulo {
             uint32_t seed = 0;
             std::mutex mutex;
             std::condition_variable wake;
-            std::deque<int> wanted;
+            std::deque<TileIndex> wanted;
             // Asked for and not taken in yet (so a tile is not asked for twice).
-            std::unordered_set<int> pending;
-            std::vector<std::pair<int, std::unique_ptr<Tile>>> done;
+            std::unordered_set<TileIndex> pending;
+            std::vector<std::pair<TileIndex, std::unique_ptr<Tile>>> done;
             bool stopping = false;
             std::vector<std::thread> threads;
 
@@ -1890,7 +1890,7 @@ namespace Tomulo {
             void run() {
                 std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
                 while (true) {
-                    int key = 0;
+                    TileIndex key = 0;
                     {
                         std::unique_lock<std::mutex> lock(mutex);
                         wake.wait(lock, [this] { return stopping || !wanted.empty(); });
@@ -1901,7 +1901,7 @@ namespace Tomulo {
                         wanted.pop_front();
                     }
                     auto tile = std::make_unique<Tile>();
-                    buildTile(*tile, key % ChunksX, key / ChunksX, seed, dungeons);
+                    buildTile(*tile, static_cast<int>(key % ChunksX), static_cast<int>(key / ChunksX), seed, dungeons);
                     // The dungeons of a few cells are enough to keep (a tile reads the 3 x 3 cells around it).
                     if (dungeons.size() > 256) {
                         dungeons.clear();
@@ -1923,14 +1923,14 @@ namespace Tomulo {
                 return;
             }
             const int x0 = std::max(0, static_cast<int>(std::floor((x - radius - OriginX) / (VoxelSize * ChunkVoxels))));
-            const int x1 = std::min(ChunksX - 1, static_cast<int>(std::floor((x + radius - OriginX) / (VoxelSize * ChunkVoxels))));
+            const int x1 = std::min<int>(ChunksX - 1, static_cast<int>(std::floor((x + radius - OriginX) / (VoxelSize * ChunkVoxels))));
             const int z0 = std::max(0, static_cast<int>(std::floor((z - radius - OriginZ) / (VoxelSize * ChunkVoxels))));
-            const int z1 = std::min(ChunksZ - 1, static_cast<int>(std::floor((z + radius - OriginZ) / (VoxelSize * ChunkVoxels))));
-            std::vector<int> missing;
+            const int z1 = std::min<int>(ChunksZ - 1, static_cast<int>(std::floor((z + radius - OriginZ) / (VoxelSize * ChunkVoxels))));
+            std::vector<TileIndex> missing;
             std::shared_lock<std::shared_mutex> tilesLock(tileMutex);
             for (int tz = z0; tz <= z1; tz++) {
                 for (int tx = x0; tx <= x1; tx++) {
-                    const int key = tz * ChunksX + tx;
+                    const TileIndex key = tz * ChunksX + tx;
                     if (tiles.count(key) == 0) {
                         missing.push_back(key);
                     }
@@ -1943,7 +1943,7 @@ namespace Tomulo {
             bool any = false;
             {
                 std::lock_guard<std::mutex> lock(preparer->mutex);
-                for (int key : missing) {
+                for (TileIndex key : missing) {
                     if (preparer->pending.insert(key).second) {
                         preparer->wanted.push_back(key);
                         any = true;
@@ -1956,9 +1956,9 @@ namespace Tomulo {
         }
         bool Field::tilesReady(float x, float z, float radius) const {
             const int x0 = std::max(0, static_cast<int>(std::floor((x - radius - OriginX) / (VoxelSize * ChunkVoxels))));
-            const int x1 = std::min(ChunksX - 1, static_cast<int>(std::floor((x + radius - OriginX) / (VoxelSize * ChunkVoxels))));
+            const int x1 = std::min<int>(ChunksX - 1, static_cast<int>(std::floor((x + radius - OriginX) / (VoxelSize * ChunkVoxels))));
             const int z0 = std::max(0, static_cast<int>(std::floor((z - radius - OriginZ) / (VoxelSize * ChunkVoxels))));
-            const int z1 = std::min(ChunksZ - 1, static_cast<int>(std::floor((z + radius - OriginZ) / (VoxelSize * ChunkVoxels))));
+            const int z1 = std::min<int>(ChunksZ - 1, static_cast<int>(std::floor((z + radius - OriginZ) / (VoxelSize * ChunkVoxels))));
             std::shared_lock<std::shared_mutex> lock(tileMutex);
             for (int tz = z0; tz <= z1; tz++) {
                 for (int tx = x0; tx <= x1; tx++) {
@@ -1973,7 +1973,7 @@ namespace Tomulo {
             if (!preparer) {
                 return 0;
             }
-            std::vector<std::pair<int, std::unique_ptr<Tile>>> finished;
+            std::vector<std::pair<TileIndex, std::unique_ptr<Tile>>> finished;
             {
                 std::lock_guard<std::mutex> lock(preparer->mutex);
                 finished.swap(preparer->done);
@@ -2339,7 +2339,7 @@ namespace Tomulo {
             coords(voxelIndex, x, y, z);
             return read(x, y, z);
         }
-        Field::Chunk& Field::materialize(int chunk) {
+        Field::Chunk& Field::materialize(ChunkIndex chunk) {
             std::unique_ptr<Chunk>& slot = chunks[chunk];
             if (!slot) {
                 chunkEpoch++;
@@ -2362,7 +2362,7 @@ namespace Tomulo {
         void Field::write(VoxelIndex voxelIndex, Voxel voxel) {
             int x, y, z;
             coords(voxelIndex, x, y, z);
-            int chunk = chunkOf(x, y, z);
+            ChunkIndex chunk = chunkOf(x, y, z);
             groundChanged(x, y, z);
             if (chunkPtr(chunk) == nullptr && voxel == generated(x, y, z)) {
                 // Same as the generated ground: nothing to store.
@@ -2372,12 +2372,12 @@ namespace Tomulo {
             forgetModified(chunk);
             touchArea(x, z);
         }
-        void Field::chunkCoords(int chunk, int& cx, int& cy, int& cz) {
-            cx = chunk % ChunksX;
-            cz = (chunk / ChunksX) % ChunksZ;
-            cy = chunk / (ChunksX * ChunksZ);
+        void Field::chunkCoords(ChunkIndex chunk, int& cx, int& cy, int& cz) {
+            cx = static_cast<int>(chunk % ChunksX);
+            cz = static_cast<int>((chunk / ChunksX) % ChunksZ);
+            cy = static_cast<int>(chunk / (ChunksX * ChunksZ));
         }
-        glm::vec3 Field::chunkCenter(int chunk) {
+        glm::vec3 Field::chunkCenter(ChunkIndex chunk) {
             int cx, cy, cz;
             chunkCoords(chunk, cx, cy, cz);
             return glm::vec3(OriginX + (cx + 0.5f) * ChunkVoxels * VoxelSize, OriginY + (cy + 0.5f) * ChunkVoxels * VoxelSize, OriginZ + (cz + 0.5f) * ChunkVoxels * VoxelSize);
@@ -2385,7 +2385,7 @@ namespace Tomulo {
         size_t Field::editedChunkCount() const {
             return chunks.size();
         }
-        bool Field::chunkHasSurface(int chunk) const {
+        bool Field::chunkHasSurface(ChunkIndex chunk) const {
             int cx, cy, cz;
             chunkCoords(chunk, cx, cy, cz);
             std::vector<bool> has;
@@ -2452,7 +2452,7 @@ namespace Tomulo {
             z = static_cast<int>((voxelIndex / SizeX) % SizeZ);
             y = static_cast<int>(voxelIndex / (static_cast<VoxelIndex>(SizeX) * SizeZ));
         }
-        int Field::chunkOf(int x, int y, int z) {
+        ChunkIndex Field::chunkOf(int x, int y, int z) {
             return ((y / ChunkVoxels) * ChunksZ + (z / ChunkVoxels)) * ChunksX + (x / ChunkVoxels);
         }
         glm::vec3 Field::voxelCenter(int x, int y, int z) {
@@ -2470,8 +2470,8 @@ namespace Tomulo {
             if (y >= SizeY) {
                 return Voxel{};
             }
-            x = std::clamp(x, 0, SizeX - 1);
-            z = std::clamp(z, 0, SizeZ - 1);
+            x = std::clamp<int>(x, 0, SizeX - 1);
+            z = std::clamp<int>(z, 0, SizeZ - 1);
             return read(x, y, z);
         }
         Voxel Field::at(VoxelIndex voxelIndex) const {
@@ -2492,7 +2492,7 @@ namespace Tomulo {
                 set(change.index, Voxel{change.fill, change.fill == 0 ? static_cast<uint8_t>(Air) : change.material});
             }
         }
-        bool Field::copyEdits(int chunk, std::vector<Voxel>& voxels) const {
+        bool Field::copyEdits(ChunkIndex chunk, std::vector<Voxel>& voxels) const {
             auto found = chunks.find(chunk);
             if (found == chunks.end()) {
                 return false;
@@ -2500,7 +2500,7 @@ namespace Tomulo {
             voxels.assign(found->second->voxels.begin(), found->second->voxels.end());
             return true;
         }
-        void Field::setEdits(int chunk, const std::vector<Voxel>& voxels) {
+        void Field::setEdits(ChunkIndex chunk, const std::vector<Voxel>& voxels) {
             std::unique_ptr<Chunk>& slot = chunks[chunk];
             if (!slot) {
                 slot = std::make_unique<Chunk>();
@@ -2524,7 +2524,7 @@ namespace Tomulo {
             chunkEpoch++;
             forgetEditCaches();
         }
-        void Field::chunkAdded(int chunk) {
+        void Field::chunkAdded(ChunkIndex chunk) {
             int cx, cy, cz;
             chunkCoords(chunk, cx, cy, cz);
             int& top = topEditedChunk.try_emplace(cz * ChunksX + cx, cy).first->second;
@@ -2823,8 +2823,8 @@ namespace Tomulo {
                 int z0 = static_cast<int>(std::floor((center.z - radius - OriginZ) / VoxelSize));
                 int z1 = static_cast<int>(std::floor((center.z + radius - OriginZ) / VoxelSize));
                 for (int y = std::max(y0, 1); y <= std::min(y1, SizeY - 1); y++) {
-                    for (int z = std::max(z0, 0); z <= std::min(z1, SizeZ - 1); z++) {
-                        for (int x = std::max(x0, 0); x <= std::min(x1, SizeX - 1); x++) {
+                    for (int z = std::max(z0, 0); z <= std::min<int>(z1, SizeZ - 1); z++) {
+                        for (int x = std::max(x0, 0); x <= std::min<int>(x1, SizeX - 1); x++) {
                             float d = glm::distance(Field::voxelCenter(x, y, z), center);
                             const glm::vec3 corner(OriginX + x * VoxelSize, OriginY + y * VoxelSize, OriginZ + z * VoxelSize);
                             int inside = 0;
@@ -2907,18 +2907,17 @@ namespace Tomulo {
             float depthMeters(int units) {
                 return static_cast<float>(units) / FinePerVoxel * VoxelSize;
             }
-            // (2^32 of them: the count itself needs 64 bits, every index fits in 32.)
             constexpr uint64_t ColumnCount = static_cast<uint64_t>(SizeX) * static_cast<uint64_t>(SizeZ);
             // The width of the world up to 0.31 (16 km, voxels), centered on the origin as this one: the files of then
             // are moved into this grid on loading (Field::load, Field::loadLakes).
             constexpr uint32_t LegacyWidth = 32768;
             // A column of a centered grid width voxels across, at its place in this grid.
-            uint32_t widenColumn(uint64_t column, uint32_t width) {
-                const uint32_t shift = (static_cast<uint32_t>(SizeX) - width) / 2;
-                return static_cast<uint32_t>(column / width + shift) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(column % width + shift);
+            ColumnIndex widenColumn(uint64_t column, uint64_t width) {
+                const uint64_t shift = (static_cast<uint64_t>(SizeX) - width) / 2;
+                return (column / width + shift) * static_cast<uint64_t>(SizeX) + column % width + shift;
             }
-            uint32_t columnOf(int x, int z) {
-                return static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
+            ColumnIndex columnOf(int x, int z) {
+                return static_cast<ColumnIndex>(z) * SizeX + static_cast<ColumnIndex>(x);
             }
             bool columnInside(int x, int z) {
                 return x >= 0 && z >= 0 && x < SizeX && z < SizeZ;
@@ -2936,7 +2935,7 @@ namespace Tomulo {
             if (!waterFlow || !columnInside(x, z)) {
                 return;
             }
-            const uint32_t column = columnOf(x, z);
+            const ColumnIndex column = columnOf(x, z);
             if (waterQueued.insert(column).second) {
                 waterQueue.push_back(column);
             }
@@ -2948,16 +2947,16 @@ namespace Tomulo {
             seedLake();
         }
         void Field::seedLake() {
-            std::vector<uint32_t> dug(dugColumns.begin(), dugColumns.end());
+            std::vector<ColumnIndex> dug(dugColumns.begin(), dugColumns.end());
             std::sort(dug.begin(), dug.end());
-            for (uint32_t column : dug) {
+            for (ColumnIndex column : dug) {
                 wakeColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX));
             }
         }
         size_t Field::activeWater() const {
             return waterQueue.size();
         }
-        bool Field::isEdited(int chunk) const {
+        bool Field::isEdited(ChunkIndex chunk) const {
             return chunkPtr(chunk) != nullptr;
         }
         bool Field::recalledGrowth(int32_t xMm, int32_t zMm, float& ground) const {
@@ -2966,7 +2965,7 @@ namespace Tomulo {
             if (!columnInside(x, z)) {
                 return false;
             }
-            const uint32_t column = columnOf(x, z);
+            const ColumnIndex column = columnOf(x, z);
             GrowthShard& shard = growthShards[column % GrowthShards];
             std::lock_guard<std::mutex> lock(shard.mutex);
             auto found = shard.columns.find(column);
@@ -2983,7 +2982,7 @@ namespace Tomulo {
                 return;
             }
             // About 16 MB at most.
-            const uint32_t column = columnOf(x, z);
+            const ColumnIndex column = columnOf(x, z);
             GrowthShard& shard = growthShards[column % GrowthShards];
             std::lock_guard<std::mutex> lock(shard.mutex);
             if (shard.columns.size() >= 262144 / GrowthShards) {
@@ -2995,8 +2994,8 @@ namespace Tomulo {
         namespace {
             // Fine water units in a column 1 cm deep, and the 2 m squares across the grid.
             constexpr double FinePerCm = static_cast<double>(FullFill * WaterFine) / (static_cast<double>(VoxelSize) * 100.0);
-            constexpr int SquaresX = SizeX / 4;
-            constexpr int SquaresZ = SizeZ / 4;
+            constexpr int64_t SquaresX = SizeX / 4;
+            constexpr int64_t SquaresZ = SizeZ / 4;
             // How far (mm) a lake stands under the lakes' level when it has lost `drained` fine units: the columns of its
             // bed by how deep they lie (depthCm[c] columns c + 1 cm deep), the shallow ones running dry first. All of it
             // gone: under its deepest column.
@@ -3047,7 +3046,7 @@ namespace Tomulo {
             return static_cast<float>(lakeLevelMm - lakeDropMm(x, z)) * 0.001f;
         }
         Field::Lake* Field::lakeOf(int x, int z) {
-            const uint32_t square = static_cast<uint32_t>(z / 4) * static_cast<uint32_t>(SquaresX) + static_cast<uint32_t>(x / 4);
+            const uint64_t square = static_cast<uint64_t>(z / 4) * SquaresX + static_cast<uint64_t>(x / 4);
             for (Lake& lake : lakes) {
                 if (lake.region.has(x / 4, z / 4) || (lake.flooding && lake.seen.count(square) != 0)) {
                     return &lake;
@@ -3105,7 +3104,7 @@ namespace Tomulo {
             lake.deepestMm = std::numeric_limits<int32_t>::max();
             const int x = static_cast<int>(lake.seed % SizeX);
             const int z = static_cast<int>(lake.seed / SizeX);
-            const uint32_t square = static_cast<uint32_t>(z / 4) * static_cast<uint32_t>(SquaresX) + static_cast<uint32_t>(x / 4);
+            const uint64_t square = static_cast<uint64_t>(z / 4) * SquaresX + static_cast<uint64_t>(x / 4);
             lake.queue.push_back(square);
             lake.seen.insert(square);
         }
@@ -3137,7 +3136,7 @@ namespace Tomulo {
                             break;
                         }
                     }
-                    const uint32_t square = lake.queue[lake.head++];
+                    const uint64_t square = lake.queue[lake.head++];
                     const int sx = static_cast<int>(square % SquaresX);
                     const int sz = static_cast<int>(square / SquaresX);
                     const Tile& tile = tileAt(sx * 4 / ChunkVoxels, sz * 4 / ChunkVoxels);
@@ -3177,7 +3176,7 @@ namespace Tomulo {
                         if (nx < 0 || nz < 0 || nx >= SquaresX || nz >= SquaresZ) {
                             continue;
                         }
-                        const uint32_t next = static_cast<uint32_t>(nz) * static_cast<uint32_t>(SquaresX) + static_cast<uint32_t>(nx);
+                        const uint64_t next = static_cast<uint64_t>(nz) * SquaresX + static_cast<uint64_t>(nx);
                         if (lake.seen.insert(next).second) {
                             lake.queue.push_back(next);
                         }
@@ -3198,8 +3197,8 @@ namespace Tomulo {
                     gone.push_back(lake.id);
                     continue;
                 }
-                int minX = SquaresX, minZ = SquaresZ, maxX = -1, maxZ = -1;
-                for (uint32_t square : lake.wet) {
+                int minX = static_cast<int>(SquaresX), minZ = static_cast<int>(SquaresZ), maxX = -1, maxZ = -1;
+                for (uint64_t square : lake.wet) {
                     const int sx = static_cast<int>(square % SquaresX);
                     const int sz = static_cast<int>(square / SquaresX);
                     minX = std::min(minX, sx);
@@ -3215,7 +3214,7 @@ namespace Tomulo {
                 region.width = maxX - minX + 1;
                 region.height = maxZ - minZ + 1;
                 region.bits.assign((static_cast<size_t>(region.width) * static_cast<size_t>(region.height) + 7) / 8, 0);
-                for (uint32_t square : lake.wet) {
+                for (uint64_t square : lake.wet) {
                     const size_t bit = static_cast<size_t>(static_cast<int>(square / SquaresX) - minZ) * static_cast<size_t>(region.width) +
                                        static_cast<size_t>(static_cast<int>(square % SquaresX) - minX);
                     region.bits[bit / 8] = static_cast<uint8_t>(region.bits[bit / 8] | (1u << (bit % 8)));
@@ -3243,9 +3242,9 @@ namespace Tomulo {
                     }
                 }
                 // (The flood's working sets let go.)
-                std::vector<uint32_t>().swap(lake.queue);
-                std::unordered_set<uint32_t>().swap(lake.seen);
-                std::vector<uint32_t>().swap(lake.wet);
+                std::vector<ColumnIndex>().swap(lake.queue);
+                std::unordered_set<ColumnIndex>().swap(lake.seen);
+                std::vector<ColumnIndex>().swap(lake.wet);
                 lakesReshaped = true;
                 lakesMoved = true;
             }
@@ -3381,7 +3380,7 @@ namespace Tomulo {
                 std::string word;
                 in >> word >> width;
             }
-            if (width != static_cast<uint32_t>(SizeX) && width != LegacyWidth) {
+            if (width < LegacyWidth || width > SizeX || (SizeX - width) % 2 != 0) {
                 return;
             }
             uint32_t id = 0;
@@ -3500,7 +3499,7 @@ namespace Tomulo {
                 }
             }
         }
-        void Field::setDepth(uint32_t column, int depth, Edit* edit) {
+        void Field::setDepth(ColumnIndex column, int depth, Edit* edit) {
             // As deep as that over what the water of the column lies on (its own floor if it has water, else its ground).
             const int x = static_cast<int>(column % SizeX);
             const int z = static_cast<int>(column / SizeX);
@@ -3508,7 +3507,7 @@ namespace Tomulo {
             const int floor = surface > 0 ? floorUnits(x, z, surface) : heightUnits(columnSupport(x, z));
             setSurface(column, depth > 0 ? floor + depth : 0, edit);
         }
-        void Field::setSurface(uint32_t column, int surface, Edit* edit) {
+        void Field::setSurface(ColumnIndex column, int surface, Edit* edit) {
             surface = std::clamp(surface, 0, MaxDepth);
             auto found = water.find(column);
             const int old = found != water.end() ? static_cast<int>(found->second) : 0;
@@ -3517,7 +3516,7 @@ namespace Tomulo {
             }
             const int x = static_cast<int>(column % SizeX);
             const int z = static_cast<int>(column / SizeX);
-            const int tile = (z / ChunkVoxels) * ChunksX + x / ChunkVoxels;
+            const TileIndex tile = (z / ChunkVoxels) * ChunksX + x / ChunkVoxels;
             if (surface == 0) {
                 water.erase(found);
                 if (--waterTiles[tile] <= 0) {
@@ -3558,7 +3557,7 @@ namespace Tomulo {
             for (int dz = -GrowthReach; dz <= GrowthReach; dz++) {
                 for (int dx = -GrowthReach; dx <= GrowthReach; dx++) {
                     if (columnInside(x + dx, z + dz)) {
-                        const uint32_t column = columnOf(x + dx, z + dz);
+                        const ColumnIndex column = columnOf(x + dx, z + dz);
                         GrowthShard& shard = growthShards[column % GrowthShards];
                         std::lock_guard<std::mutex> lock(shard.mutex);
                         shard.columns.erase(column);
@@ -3584,7 +3583,7 @@ namespace Tomulo {
             int high = 0;
             for (int dz = -2; dz <= 2; dz++) {
                 for (int dx = -2; dx <= 2; dx++) {
-                    const int top = topVoxel(std::clamp(ux + dx, 0, SizeX - 1), std::clamp(wz + dz, 0, SizeZ - 1));
+                    const int top = topVoxel(std::clamp<int>(ux + dx, 0, SizeX - 1), std::clamp<int>(wz + dz, 0, SizeZ - 1));
                     low = std::min(low, top);
                     high = std::max(high, top);
                 }
@@ -3684,8 +3683,8 @@ namespace Tomulo {
             return best > -1.0e8f ? best : groundHeight(x, z, OriginY + static_cast<float>(high) * VoxelSize);
         }
         float Field::latticeGround(int i, int j) const {
-            i = std::clamp(i, 4, 4 * SizeX - 4);
-            j = std::clamp(j, 4, 4 * SizeZ - 4);
+            i = std::clamp<int>(i, 4, 4 * SizeX - 4);
+            j = std::clamp<int>(j, 4, 4 * SizeZ - 4);
             const uint64_t key = static_cast<uint64_t>(j) * static_cast<uint64_t>(4 * SizeX + 1) + static_cast<uint64_t>(i);
             {
                 std::lock_guard<std::mutex> lock(cacheMutex);
@@ -3854,16 +3853,16 @@ namespace Tomulo {
             }
             const auto stepStart = std::chrono::steady_clock::now();
             // The level of the lake a column is in (fine units).
-            auto lakeUnitsOf = [&](uint32_t column) { return heightUnits(lakeLevelAt(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX))); };
+            auto lakeUnitsOf = [&](ColumnIndex column) { return heightUnits(lakeLevelAt(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX))); };
             static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             // The columns at work this step: the woken ones, and any that water reaches on the way.
-            std::vector<uint32_t> cells;
-            std::unordered_set<uint32_t> inStep;
+            std::vector<ColumnIndex> cells;
+            std::unordered_set<ColumnIndex> inStep;
             // (As many as fit in FlowStepMs; the rest stay queued, in turn.)
             const size_t affordable = static_cast<size_t>(FlowStepMs / std::max(flowColumnMs, 1e-5));
             const size_t take = std::min(budget, std::max(FlowMinCells, affordable));
             while (!waterQueue.empty() && cells.size() < take) {
-                const uint32_t column = waterQueue.front();
+                const ColumnIndex column = waterQueue.front();
                 waterQueue.pop_front();
                 waterQueued.erase(column);
                 if (inStep.insert(column).second) {
@@ -3872,10 +3871,10 @@ namespace Tomulo {
             }
             const size_t taken = cells.size();
             // Depths as they go during the step (written back once at the end), ground under each column, lake columns.
-            std::unordered_map<uint32_t, int> depthNow;
-            std::unordered_map<uint32_t, int> groundNow;
-            std::unordered_map<uint32_t, bool> lakeNow;
-            auto depthOf = [&](uint32_t column) {
+            std::unordered_map<ColumnIndex, int> depthNow;
+            std::unordered_map<ColumnIndex, int> groundNow;
+            std::unordered_map<ColumnIndex, bool> lakeNow;
+            auto depthOf = [&](ColumnIndex column) {
                 auto found = depthNow.find(column);
                 if (found != depthNow.end()) {
                     return found->second;
@@ -3894,8 +3893,8 @@ namespace Tomulo {
             // bed is not the lake's, the bed is a roof over it; water reaching it fills it on its own (and water landing
             // on the bed is the lake's, see aboveRoof). The underside of that roof (fine units), or -1 (the column is the
             // lake's all the way down to its ground).
-            std::unordered_map<uint32_t, int> roofNow;
-            auto roofOf = [&](uint32_t column) {
+            std::unordered_map<ColumnIndex, int> roofNow;
+            auto roofOf = [&](ColumnIndex column) {
                 auto found = roofNow.find(column);
                 if (found != roofNow.end()) {
                     return found->second;
@@ -3923,7 +3922,7 @@ namespace Tomulo {
             };
             // What the water of a column lies on: its floor (the first ground under its surface), or for a dry column its
             // ground (the water running into it sets where it lands; under a lake's bed, the floor under the bed).
-            auto groundOf = [&](uint32_t column) {
+            auto groundOf = [&](ColumnIndex column) {
                 auto found = groundNow.find(column);
                 if (found != groundNow.end()) {
                     return found->second;
@@ -3941,8 +3940,8 @@ namespace Tomulo {
             // The roof over the water of a column (fine units): the underside of the first solid voxel over its floor,
             // looked for up to 2 m over its surface (it rises less than that in a step). Water never goes up into it: a
             // tunnel fills right up to its roof and no further. None: a very large number.
-            std::unordered_map<uint32_t, std::pair<int, int>> ceilingNow;
-            auto ceilingOf = [&](uint32_t column, int ground, int surface) {
+            std::unordered_map<ColumnIndex, std::pair<int, int>> ceilingNow;
+            auto ceilingOf = [&](ColumnIndex column, int ground, int surface) {
                 auto found = ceilingNow.find(column);
                 if (found != ceilingNow.end() && found->second.first == ground) {
                     return found->second.second;
@@ -3982,8 +3981,8 @@ namespace Tomulo {
                 side.open = openSide(nx, nz, floor, surface, side.landing);
                 return side;
             };
-            std::unordered_map<uint32_t, std::array<Side, 4>> sides;
-            auto lakeAt = [&](uint32_t column) {
+            std::unordered_map<ColumnIndex, std::array<Side, 4>> sides;
+            auto lakeAt = [&](ColumnIndex column) {
                 auto found = lakeNow.find(column);
                 if (found != lakeNow.end()) {
                     return found->second;
@@ -3993,7 +3992,7 @@ namespace Tomulo {
                 return lake;
             };
             // Water poured onto a lake column (older saves) is the lake's.
-            for (uint32_t column : cells) {
+            for (ColumnIndex column : cells) {
                 if (lakeAt(column) && depthOf(column) > 0) {
                     waterToLake += static_cast<uint64_t>(depthOf(column));
                     lakeGained(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX), static_cast<uint64_t>(depthOf(column)));
@@ -4001,10 +4000,10 @@ namespace Tomulo {
                 }
             }
             // How much moved through each column this step (it sleeps when nothing did and its flows are slow).
-            std::unordered_map<uint32_t, int> moved;
+            std::unordered_map<ColumnIndex, int> moved;
             const float dt = FlowInterval / static_cast<float>(FlowSubsteps);
             struct Out {
-                uint32_t to[4];
+                ColumnIndex to[4];
                 bool inside[4];
                 bool toLake[4];
                 float flux[4];
@@ -4012,24 +4011,24 @@ namespace Tomulo {
             };
             // Is the way into a neighbour the way into its lake: a lake column, or water landing on the bed over a space
             // under a lake (the lake's water is over the bed).
-            auto intoLake = [&](uint32_t next, int landing) { return lakeAt(next) || (roofOf(next) >= 0 && landing >= roofOf(next)); };
+            auto intoLake = [&](ColumnIndex next, int landing) { return lakeAt(next) || (roofOf(next) >= 0 && landing >= roofOf(next)); };
             std::vector<Out> outs;
             // Water moved: into or out of a column, where it lands there if the column was dry, and where it came from
             // (a column, or the lake of lake column `lake`): what does not fit under the roof goes back there.
             struct Delta {
-                uint32_t column;
+                ColumnIndex column;
                 int amount;
                 int landing;
-                uint32_t from;
-                uint32_t lake;
+                ColumnIndex from;
+                ColumnIndex lake;
             };
-            constexpr uint32_t NoColumn = std::numeric_limits<uint32_t>::max();
+            constexpr ColumnIndex NoColumn = std::numeric_limits<ColumnIndex>::max();
             std::vector<Delta> deltas;
             for (int sub = 0; sub < FlowSubsteps; sub++) {
                 outs.assign(cells.size(), Out{});
                 deltas.clear();
                 for (size_t i = 0; i < cells.size(); i++) {
-                    const uint32_t column = cells[i];
+                    const ColumnIndex column = cells[i];
                     const int x = static_cast<int>(column % SizeX);
                     const int z = static_cast<int>(column / SizeX);
                     Out& out = outs[i];
@@ -4088,7 +4087,7 @@ namespace Tomulo {
                             flux[k] = 0.0f;
                             continue;
                         }
-                        const uint32_t next = columnOf(nx, nz);
+                        const ColumnIndex next = columnOf(nx, nz);
                         out.to[k] = next;
                         out.landing[k] = open[static_cast<size_t>(k)].landing;
                         const bool lake = intoLake(next, out.landing[k]);
@@ -4162,7 +4161,7 @@ namespace Tomulo {
                 }
                 // Move the water: whole fine units (what rounds to nothing does not move, so still water stops).
                 for (size_t i = 0; i < cells.size(); i++) {
-                    const uint32_t column = cells[i];
+                    const ColumnIndex column = cells[i];
                     if (lakeAt(column)) {
                         continue;
                     }
@@ -4174,7 +4173,7 @@ namespace Tomulo {
                         if (amount == 0) {
                             continue;
                         }
-                        const uint32_t next = outs[i].to[k];
+                        const ColumnIndex next = outs[i].to[k];
                         if (amount > 0) {
                             deltas.push_back({column, -amount, -1, NoColumn, NoColumn});
                             if (outs[i].toLake[k]) {
@@ -4228,15 +4227,15 @@ namespace Tomulo {
             // fewer than SmallPuddle columns, none of them FlowWetMin deep or a lake? (Not a pond: it stays.) Each puddle
             // is looked at once a step.
             constexpr size_t SmallPuddle = 64;
-            std::unordered_map<uint32_t, bool> puddleOf;
+            std::unordered_map<ColumnIndex, bool> puddleOf;
             auto smallPuddle = [&](int px, int pz) {
-                const uint32_t start = columnOf(px, pz);
+                const ColumnIndex start = columnOf(px, pz);
                 auto known = puddleOf.find(start);
                 if (known != puddleOf.end()) {
                     return known->second;
                 }
-                std::vector<uint32_t> found{start};
-                std::unordered_set<uint32_t> seen{start};
+                std::vector<ColumnIndex> found{start};
+                std::unordered_set<ColumnIndex> seen{start};
                 bool small = true;
                 for (size_t n = 0; n < found.size() && small; n++) {
                     const int cx = static_cast<int>(found[n] % SizeX);
@@ -4247,7 +4246,7 @@ namespace Tomulo {
                         if (!columnInside(nx, nz)) {
                             continue;
                         }
-                        const uint32_t next = columnOf(nx, nz);
+                        const ColumnIndex next = columnOf(nx, nz);
                         if (seen.count(next) != 0) {
                             continue;
                         }
@@ -4267,7 +4266,7 @@ namespace Tomulo {
                         found.push_back(next);
                     }
                 }
-                for (uint32_t member : found) {
+                for (ColumnIndex member : found) {
                     puddleOf[member] = small;
                 }
                 return small;
@@ -4279,10 +4278,10 @@ namespace Tomulo {
                 int top;
                 bool lava;
             };
-            std::unordered_map<uint32_t, Support> supportNow;
+            std::unordered_map<ColumnIndex, Support> supportNow;
             supportNow.reserve(cells.size() * 2);
             auto supportOf = [&](int x, int z) {
-                const uint32_t column = columnOf(x, z);
+                const ColumnIndex column = columnOf(x, z);
                 auto found = supportNow.find(column);
                 if (found != supportNow.end()) {
                     return found->second;
@@ -4314,7 +4313,7 @@ namespace Tomulo {
             };
             glm::vec3 sum(0.0f);
             int count = 0;
-            for (uint32_t column : cells) {
+            for (ColumnIndex column : cells) {
                 if (lakeAt(column)) {
                     waterFlux.erase(column);
                     if (waterSurfaceUnits(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX)) > 0) {
@@ -4562,7 +4561,7 @@ namespace Tomulo {
             // The dome: each column within the radius (on about the same ground, not a lake's, not someone's parcel) as deep
             // as a ball's top over it, sqrt(r^2 - d^2); the column under the point always gets its share.
             struct Share {
-                uint32_t column;
+                ColumnIndex column;
                 float weight;
             };
             std::vector<Share> shares;
@@ -4608,7 +4607,7 @@ namespace Tomulo {
             uint32_t want = std::min<uint32_t>(capacity, static_cast<uint32_t>(liters / LitersPerVoxel * FullFill));
             struct Near {
                 float distance;
-                uint32_t column;
+                ColumnIndex column;
             };
             std::vector<Near> nearby;
             const int reach = static_cast<int>(std::ceil(radius / VoxelSize)) + 1;
@@ -4641,7 +4640,7 @@ namespace Tomulo {
             }
             const int remainder = taken % WaterFine;
             if (remainder > 0) {
-                const uint32_t first = nearby.front().column;
+                const ColumnIndex first = nearby.front().column;
                 setDepth(first, static_cast<int>(waterDepth(static_cast<int>(first % SizeX), static_cast<int>(first / SizeX))) + remainder, &edit);
             }
             return static_cast<uint32_t>(taken / WaterFine);
@@ -4912,7 +4911,7 @@ namespace Tomulo {
             if (x < 0 || z < 0 || x >= SizeX || z >= SizeZ) {
                 return;
             }
-            const uint32_t c = columnIndex(x, z);
+            const ColumnIndex c = columnIndex(x, z);
             if (markedSet.insert(c).second) {
                 markedColumns.push_back(c);
             }
@@ -5260,7 +5259,7 @@ namespace Tomulo {
                 }
             }
             for (size_t n = 0; n < budget && !markedColumns.empty(); n++) {
-                uint32_t c = markedColumns.front();
+                ColumnIndex c = markedColumns.front();
                 markedColumns.pop_front();
                 markedSet.erase(c);
                 int x = static_cast<int>(c % SizeX);
@@ -5359,11 +5358,11 @@ namespace Tomulo {
             edit.clear();
             edit.kind = EditKind::Slump;
             const int x0 = std::max(0, static_cast<int>(std::floor((at.x - radius - OriginX) / VoxelSize)));
-            const int x1 = std::min(SizeX - 1, static_cast<int>(std::floor((at.x + radius - OriginX) / VoxelSize)));
+            const int x1 = std::min<int>(SizeX - 1, static_cast<int>(std::floor((at.x + radius - OriginX) / VoxelSize)));
             const int y0 = std::max(1, static_cast<int>(std::floor((at.y - radius - OriginY) / VoxelSize)));
             const int y1 = std::min(SizeY - 1, static_cast<int>(std::floor((at.y + radius - OriginY) / VoxelSize)));
             const int z0 = std::max(0, static_cast<int>(std::floor((at.z - radius - OriginZ) / VoxelSize)));
-            const int z1 = std::min(SizeZ - 1, static_cast<int>(std::floor((at.z + radius - OriginZ) / VoxelSize)));
+            const int z1 = std::min<int>(SizeZ - 1, static_cast<int>(std::floor((at.z + radius - OriginZ) / VoxelSize)));
             // A lake drained from here is full again.
             refillLakesIn(x0, z0, x1, z1);
             for (int y = y0; y <= y1; y++) {
@@ -5396,7 +5395,7 @@ namespace Tomulo {
                     if (waterDepth(x, z) == 0 || dx * dx + dz * dz > radius * radius || std::fabs(columnSurface(x, z) - at.y) > radius) {
                         continue;
                     }
-                    const uint32_t column = columnOf(x, z);
+                    const ColumnIndex column = columnOf(x, z);
                     waterFlux.erase(column);
                     setDepth(column, 0, &edit);
                 }
@@ -5404,7 +5403,7 @@ namespace Tomulo {
             return edit.changes.size();
         }
 
-        void Field::forgetModified(int chunk) {
+        void Field::forgetModified(ChunkIndex chunk) {
             std::lock_guard<std::mutex> lock(modifiedMutex);
             modifiedChunks.erase(chunk);
         }
@@ -5412,7 +5411,7 @@ namespace Tomulo {
             std::lock_guard<std::mutex> lock(modifiedMutex);
             modifiedChunks.clear();
         }
-        const std::vector<VoxelChange>& Field::chunkModified(int chunk, const Chunk& data) const {
+        const std::vector<VoxelChange>& Field::chunkModified(ChunkIndex chunk, const Chunk& data) const {
             auto cached = modifiedChunks.find(chunk);
             if (cached != modifiedChunks.end()) {
                 return cached->second;
@@ -5445,13 +5444,24 @@ namespace Tomulo {
             return result;
         }
         void Field::touchArea(int x, int z) {
-            if (areaStamps.empty()) {
-                areaStamps.assign(static_cast<size_t>(AreasX) * AreasZ, 0);
+            const int areaX = x / AreaVoxels;
+            const int areaZ = z / AreaVoxels;
+            std::atomic<uint32_t*>& page = areaPages[static_cast<size_t>(areaZ / AreaPage) * (AreasX / AreaPage) + static_cast<size_t>(areaX / AreaPage)];
+            uint32_t* counts = page.load(std::memory_order_acquire);
+            if (counts == nullptr) {
+                std::lock_guard<std::mutex> lock(areaPageMutex);
+                counts = page.load(std::memory_order_acquire);
+                if (counts == nullptr) {
+                    areaPageStore.push_back(std::make_unique<uint32_t[]>(static_cast<size_t>(AreaPage) * AreaPage));
+                    counts = areaPageStore.back().get();
+                    page.store(counts, std::memory_order_release);
+                }
             }
-            areaStamps[areaOfColumn(x, z)]++;
+            counts[(areaZ % AreaPage) * AreaPage + areaX % AreaPage]++;
         }
         uint64_t Field::areaStamp(int areaX, int areaZ) const {
-            const uint32_t own = areaStamps.empty() ? 0 : areaStamps[areaKey(areaX, areaZ)];
+            const uint32_t* counts = areaPages[static_cast<size_t>(areaZ / AreaPage) * (AreasX / AreaPage) + static_cast<size_t>(areaX / AreaPage)].load(std::memory_order_acquire);
+            const uint32_t own = counts == nullptr ? 0 : counts[(areaZ % AreaPage) * AreaPage + areaX % AreaPage];
             return (areaEpoch << 32) | own;
         }
         std::vector<VoxelChange> Field::modifiedIn(int areaX, int areaZ) const {
@@ -5460,7 +5470,7 @@ namespace Tomulo {
             for (int cy = 0; cy < ChunksY; cy++) {
                 for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
                     for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
-                        const int chunk = (cy * ChunksZ + cz) * ChunksX + cx;
+                        const ChunkIndex chunk = (cy * ChunksZ + cz) * ChunksX + cx;
                         auto found = chunks.find(chunk);
                         if (found != chunks.end()) {
                             const std::vector<VoxelChange>& changes = chunkModified(chunk, *found->second);
@@ -5482,7 +5492,7 @@ namespace Tomulo {
                     }
                     for (int z = tz * ChunkVoxels; z < (tz + 1) * ChunkVoxels; z++) {
                         for (int x = tx * ChunkVoxels; x < (tx + 1) * ChunkVoxels; x++) {
-                            const uint32_t column = static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
+                            const ColumnIndex column = static_cast<ColumnIndex>(z) * SizeX + static_cast<ColumnIndex>(x);
                             auto found = water.find(column);
                             if (found != water.end()) {
                                 result.push_back({column, found->second});
@@ -5499,11 +5509,11 @@ namespace Tomulo {
             marks.clear();
             wet.clear();
             // The chunks of the area that hold edits go back to the generated ground (in place: a mesher may be reading them).
-            std::unordered_set<int> touched;
+            std::unordered_set<ChunkIndex> touched;
             for (int cy = 0; cy < ChunksY; cy++) {
                 for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
                     for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
-                        const int chunk = (cy * ChunksZ + cz) * ChunksX + cx;
+                        const ChunkIndex chunk = (cy * ChunksZ + cz) * ChunksX + cx;
                         auto found = chunks.find(chunk);
                         if (found == chunks.end()) {
                             continue;
@@ -5528,7 +5538,7 @@ namespace Tomulo {
                 }
                 int x, y, z;
                 coords(change.index, x, y, z);
-                const int chunk = chunkOf(x, y, z);
+                const ChunkIndex chunk = chunkOf(x, y, z);
                 const Voxel voxel{change.fill, change.fill == 0 ? static_cast<uint8_t>(Air) : change.material};
                 if (chunkPtr(chunk) == nullptr && voxel == generated(x, y, z)) {
                     continue;
@@ -5536,7 +5546,7 @@ namespace Tomulo {
                 materialize(chunk).voxels[static_cast<size_t>(localIndex(x, y, z))] = voxel;
                 touched.insert(chunk);
             }
-            for (int chunk : touched) {
+            for (ChunkIndex chunk : touched) {
                 forgetModified(chunk);
                 int cx, cy, cz;
                 chunkCoords(chunk, cx, cy, cz);
@@ -5550,7 +5560,7 @@ namespace Tomulo {
             }
             forgetEditCaches();
             // The water: the columns that are dry now, then the server's.
-            std::unordered_set<uint32_t> wetNow;
+            std::unordered_set<ColumnIndex> wetNow;
             for (const WaterChange& change : newWater) {
                 wetNow.insert(change.column);
             }
@@ -5584,6 +5594,8 @@ namespace Tomulo {
         // The eighth format (written now) is the fifth with the poured water as the height of its surface (WaterChange),
         // not its depth: water in a cave lies on the cave's floor, not on the roof over it.
         const char V8Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '8'};
+        // The ninth (written now) is the eighth with a water column in 64 bits: the world got too big for 32.
+        const char V9Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '9'};
             void put32(std::string& out, uint32_t value) {
                 for (int i = 0; i < 4; i++) {
                     out += static_cast<char>((value >> (8 * i)) & 0xFF);
@@ -5638,11 +5650,11 @@ namespace Tomulo {
         }
         std::string Field::encode() const {
             std::vector<VoxelChange> changes = modified();
-            std::string data(V8Magic, sizeof(V8Magic));
+            std::string data(V9Magic, sizeof(V9Magic));
             put32(data, seed);
-            put32(data, SizeX);
-            put32(data, SizeY);
-            put32(data, SizeZ);
+            put32(data, static_cast<uint32_t>(SizeX));
+            put32(data, static_cast<uint32_t>(SizeY));
+            put32(data, static_cast<uint32_t>(SizeZ));
             put32(data, static_cast<uint32_t>(changes.size()));
             for (const VoxelChange& change : changes) {
                 put64(data, change.index);
@@ -5659,7 +5671,7 @@ namespace Tomulo {
             const std::vector<WaterChange> poured = allWater();
             put32(data, static_cast<uint32_t>(poured.size()));
             for (const WaterChange& entry : poured) {
-                put32(data, entry.column);
+                put64(data, entry.column);
                 put32(data, entry.surface);
             }
             return data;
@@ -5678,7 +5690,8 @@ namespace Tomulo {
             const bool oldFormat = data.size() >= header && data.compare(0, sizeof(OldFileMagic), std::string(OldFileMagic, sizeof(OldFileMagic))) == 0;
             const bool secondFormat = data.size() >= header && data.compare(0, sizeof(V2Magic), std::string(V2Magic, sizeof(V2Magic))) == 0;
             const bool sixth = data.size() >= header && (data.compare(0, sizeof(V6Magic), std::string(V6Magic, sizeof(V6Magic))) == 0 || data.compare(0, sizeof(V7Magic), std::string(V7Magic, sizeof(V7Magic))) == 0);
-            const bool eighth = data.size() >= header && data.compare(0, sizeof(V8Magic), std::string(V8Magic, sizeof(V8Magic))) == 0;
+            const bool ninth = data.size() >= header && data.compare(0, sizeof(V9Magic), std::string(V9Magic, sizeof(V9Magic))) == 0;
+            const bool eighth = ninth || (data.size() >= header && data.compare(0, sizeof(V8Magic), std::string(V8Magic, sizeof(V8Magic))) == 0);
             const bool fifth = sixth || eighth || (data.size() >= header && data.compare(0, sizeof(FileMagic), std::string(FileMagic, sizeof(FileMagic))) == 0);
             const bool fourth = fifth || (data.size() >= header && data.compare(0, sizeof(V4Magic), std::string(V4Magic, sizeof(V4Magic))) == 0);
             const bool third = data.size() >= header && data.compare(0, sizeof(V3Magic), std::string(V3Magic, sizeof(V3Magic))) == 0;
@@ -5690,11 +5703,11 @@ namespace Tomulo {
             }
             const unsigned char* p = reinterpret_cast<const unsigned char*>(data.data()) + sizeof(FileMagic);
             uint32_t fileSeed = get32(p);
-            // The 16 x 16 km, 512 m tall world of up to 0.31 is centered on the same origin and its ground is generated the
-            // same: its edits are moved to their places in this grid (widen).
+            // A smaller world of an earlier version (16 x 16 km and 512 m tall up to 0.31, 32 x 32 km up to 0.33) is centered on
+            // the same origin and its ground is generated the same: its edits are moved to their places in this grid (widen).
             const uint32_t fileWidth = get32(p + 4);
             const uint32_t fileHeight = get32(p + 8);
-            const bool sameWidth = fileWidth == static_cast<uint32_t>(SizeX) || fileWidth == LegacyWidth;
+            const bool sameWidth = fileWidth >= LegacyWidth && fileWidth <= SizeX && (SizeX - fileWidth) % 2 == 0;
             if (oldFormat || !sameWidth || get32(p + 12) != fileWidth || fileHeight > static_cast<uint32_t>(SizeY)) {
                 // A smaller world from an earlier version: its edits belong to different ground, so
                 // keep the file under another name and start from freshly generated terrain.
@@ -5729,7 +5742,7 @@ namespace Tomulo {
             }
             // (A test build wrote the water as 6 bytes each: column u32, depth u16 in units of the bag.)
             const bool shortWater = fifth && !sixth && !eighth && data.size() == treesEnd + 4 + static_cast<size_t>(waterCount) * 6;
-            const size_t waterEntrySize = shortWater ? 6 : sixth ? 10 : 8;
+            const size_t waterEntrySize = shortWater ? 6 : sixth ? 10 : ninth ? 12 : 8;
             if (data.size() != treesEnd + (fifth ? 4 + static_cast<size_t>(waterCount) * waterEntrySize : 0)) {
                 error = path + " is truncated or has extra data";
                 return false;
@@ -5740,12 +5753,11 @@ namespace Tomulo {
             p += 20;
             const uint64_t fileColumns = static_cast<uint64_t>(fileWidth) * fileWidth;
             auto widen = [&](VoxelIndex index) {
-                const uint32_t column = widenColumn(index % fileColumns, fileWidth);
-                return static_cast<VoxelIndex>(column) + static_cast<VoxelIndex>(index / fileColumns) * ColumnCount;
+                return static_cast<VoxelIndex>(widenColumn(index % fileColumns, fileWidth)) + static_cast<VoxelIndex>(index / fileColumns) * ColumnCount;
             };
             size_t applied = 0;
             // Water of the older formats (voxels of the material Water): poured onto its column.
-            std::map<uint32_t, int> oldWater;
+            std::map<ColumnIndex, int> oldWater;
             for (uint32_t n = 0; n < count; n++, p += 10) {
                 VoxelIndex voxelIndex = get64(p);
                 uint8_t fill = p[8];
@@ -5757,7 +5769,7 @@ namespace Tomulo {
                 if (material == Water) {
                     int x, y, z;
                     coords(voxelIndex, x, y, z);
-                    oldWater[static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x)] += fill * WaterFine;
+                    oldWater[columnOf(x, z)] += fill * WaterFine;
                     fill = 0;
                 }
                 set(voxelIndex, Voxel{fill, fill == 0 ? static_cast<uint8_t>(Air) : material});
@@ -5768,10 +5780,11 @@ namespace Tomulo {
             }
             if (fifth && !sixth) {
                 const unsigned char* poured = reinterpret_cast<const unsigned char*>(data.data()) + treesEnd + 4;
-                for (uint32_t n = 0; n < waterCount; n++, poured += shortWater ? 6 : 8) {
-                    const uint64_t fileColumn = get32(poured);
-                    const uint32_t column = widenColumn(fileColumn, fileWidth);
-                    const uint32_t value = shortWater ? static_cast<uint32_t>(poured[4] | (poured[5] << 8)) * WaterFine : get32(poured + 4);
+                for (uint32_t n = 0; n < waterCount; n++, poured += waterEntrySize) {
+                    const uint64_t fileColumn = ninth ? get64(poured) : get32(poured);
+                    const unsigned char* after = poured + (ninth ? 8 : 4);
+                    const ColumnIndex column = widenColumn(fileColumn, fileWidth);
+                    const uint32_t value = shortWater ? static_cast<uint32_t>(after[0] | (after[1] << 8)) * WaterFine : get32(after);
                     if (fileColumn < fileColumns) {
                         // (The fifth format saved a depth: on the ground of the column, as it lay then.)
                         if (eighth) {
@@ -5905,15 +5918,15 @@ namespace Tomulo {
             }
         }
 
-        void buildChunkMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+        void buildChunkMesh(const Field& field, ChunkIndex chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
             vertices.clear();
             indices.clear();
             meshRims.clear();
             // Parallel to vertices: untouched soil, which becomes grass once the face normal points up.
             std::vector<uint8_t> grassy;
-            int cx = chunk % ChunksX;
-            int cz = (chunk / ChunksX) % ChunksZ;
-            int cy = chunk / (ChunksX * ChunksZ);
+            int cx = static_cast<int>(chunk % ChunksX);
+            int cz = static_cast<int>((chunk / ChunksX) % ChunksZ);
+            int cy = static_cast<int>(chunk / (ChunksX * ChunksZ));
             int lo[3], hi[3];
             cellRange(cx, ChunksX, SizeX, false, lo[0], hi[0]);
             cellRange(cy, ChunksY, SizeY, true, lo[1], hi[1]);
@@ -6197,7 +6210,7 @@ namespace Tomulo {
             }
         }
 
-        void buildCoarseChunkMesh(const Field& field, int chunk, int step, bool extendX, bool extendZ, int skirts, std::vector<MeshVertex>& vertices,
+        void buildCoarseChunkMesh(const Field& field, ChunkIndex chunk, int step, bool extendX, bool extendZ, int skirts, std::vector<MeshVertex>& vertices,
                                   std::vector<uint32_t>& indices) {
             int cx, cy, cz;
             Field::chunkCoords(chunk, cx, cy, cz);
@@ -6470,7 +6483,7 @@ namespace Tomulo {
             addSkirts(vertices, indices, skirts, skirtDepth);
         }
 
-        void buildWaterMesh(const Field& field, int chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+        void buildWaterMesh(const Field& field, ChunkIndex chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
             vertices.clear();
             indices.clear();
             int cx, cy, cz;
@@ -6977,19 +6990,19 @@ namespace Tomulo {
             }
         }
 
-        void chunksTouching(VoxelIndex voxelIndex, std::vector<int>& chunks) {
+        void chunksTouching(VoxelIndex voxelIndex, std::vector<ChunkIndex>& chunks) {
             int x, y, z;
             Field::coords(voxelIndex, x, y, z);
             int cxs[3], cys[3], czs[3];
             for (int k = 0; k < 3; k++) {
-                cxs[k] = std::clamp(x - 1 + k, 0, SizeX - 1) / ChunkVoxels;
+                cxs[k] = std::clamp<int>(x - 1 + k, 0, SizeX - 1) / ChunkVoxels;
                 cys[k] = std::clamp(y - 1 + k, 0, SizeY - 1) / ChunkVoxels;
-                czs[k] = std::clamp(z - 1 + k, 0, SizeZ - 1) / ChunkVoxels;
+                czs[k] = std::clamp<int>(z - 1 + k, 0, SizeZ - 1) / ChunkVoxels;
             }
             for (int a = 0; a < 3; a++) {
                 for (int b = 0; b < 3; b++) {
                     for (int c = 0; c < 3; c++) {
-                        int chunk = (cys[b] * ChunksZ + czs[c]) * ChunksX + cxs[a];
+                        ChunkIndex chunk = (cys[b] * ChunksZ + czs[c]) * ChunksX + cxs[a];
                         if (std::find(chunks.begin(), chunks.end(), chunk) == chunks.end()) {
                             chunks.push_back(chunk);
                         }

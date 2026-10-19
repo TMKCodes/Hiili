@@ -2282,7 +2282,7 @@ namespace {
                 message.changes.push_back(edit.changes[i]);
             }
         }
-        std::map<uint32_t, uint32_t> water;
+        std::map<Terrain::ColumnIndex, uint32_t> water;
         for (const Terrain::WaterChange& change : edit.water) {
             water[change.column] = change.surface;
         }
@@ -6989,8 +6989,8 @@ namespace {
                         int vz1 = static_cast<int>(std::floor((maxZ - Tomulo::Terrain::OriginZ) / voxel));
                         vx0 = std::max(0, vx0);
                         vz0 = std::max(0, vz0);
-                        vx1 = std::min(Tomulo::Terrain::SizeX - 1, vx1);
-                        vz1 = std::min(Tomulo::Terrain::SizeZ - 1, vz1);
+                        vx1 = std::min<int>(Tomulo::Terrain::SizeX - 1, vx1);
+                        vz1 = std::min<int>(Tomulo::Terrain::SizeZ - 1, vz1);
                         struct Job {
                             int x;
                             int z;

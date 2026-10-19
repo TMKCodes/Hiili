@@ -314,7 +314,7 @@ namespace Tomulo {
                     Field::coords(change.index, x, y, z);
                     for (int dz = -2; dz <= 2; dz += 4) {
                         for (int dx = -2; dx <= 2; dx += 4) {
-                            columns.insert({std::clamp(x + dx, 0, SizeX - 1) / ChunkVoxels, std::clamp(z + dz, 0, SizeZ - 1) / ChunkVoxels});
+                            columns.insert({std::clamp<int>(x + dx, 0, SizeX - 1) / ChunkVoxels, std::clamp<int>(z + dz, 0, SizeZ - 1) / ChunkVoxels});
                         }
                     }
                 }

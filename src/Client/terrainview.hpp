@@ -20,6 +20,8 @@ namespace Tomulo {
     // in or next to it change. Client only.
     class TerrainView {
         public:
+            using ChunkIndex = Tomulo::Terrain::ChunkIndex;
+            using TileIndex = Tomulo::Terrain::TileIndex;
             struct Stats {
                 // Frames that rebuilt at least one chunk, and the chunks rebuilt.
                 uint64_t rebuilds = 0;
@@ -137,22 +139,23 @@ namespace Tomulo {
             int stepOf(int cx, int cz) const;
             // A chunk's step, whether its mesh reaches on under a finer neighbour on its +x side (16) and its +z side (32), and
             // its skirts (Terrain::SkirtLowX..., shifted up by 6): the sides where the neighbour is at another step.
-            int detailOf(int chunk) const;
+            int detailOf(ChunkIndex chunk) const;
             // Chunks and tree columns to build again at a new detail (the centre moved), farthest first: the old mesh stays
             // until then.
             struct Redetail {
-                int id = 0;
+                // A chunk, or a column of chunks (column).
+                int64_t id = 0;
                 bool column = false;
             };
             std::vector<Redetail> redetail;
             // Finds what is to be built again since the centre moved.
             void queueRedetail();
             // Chunks whose water is to be built again (rebuild works through them, a few a frame).
-            std::unordered_set<int> waterPending;
-            void markWaterDirty(int chunk, Loaded& entry);
+            std::unordered_set<ChunkIndex> waterPending;
+            void markWaterDirty(ChunkIndex chunk, Loaded& entry);
             // Water columns that changed (markWater), up to waterColumnsDone already looked at: the chunks that draw columns
             // begin to end of them, and of the wet columns around them, have their water built again.
-            std::vector<uint32_t> waterColumns;
+            std::vector<Tomulo::Terrain::ColumnIndex> waterColumns;
             size_t waterColumnsDone = 0;
             void findWaterChunks(const Tomulo::Terrain::Field& field, size_t begin, size_t end);
             Tomulo::Assets* assets;
@@ -171,23 +174,23 @@ namespace Tomulo {
                 int detail = 0;
                 bool planted = false;
             };
-            std::unordered_map<int, TreeColumn> treeColumns;
-            std::unordered_map<int, int> columnChunks;
+            std::unordered_map<TileIndex, TreeColumn> treeColumns;
+            std::unordered_map<TileIndex, int> columnChunks;
             // Columns whose trees are to be made: new in view, or changed (a tree fell or grew, the ground under them
             // changed; their old mesh stays until the new one is there).
-            std::vector<int> treeQueue;
-            void plantTrees(const Tomulo::Terrain::Field& field, int column, bool urgent, bool detailOnly = false);
-            void buildWaterColumn(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry);
+            std::vector<TileIndex> treeQueue;
+            void plantTrees(const Tomulo::Terrain::Field& field, TileIndex column, bool urgent, bool detailOnly = false);
+            void buildWaterColumn(const Tomulo::Terrain::Field& field, TileIndex column, TreeColumn& entry);
             // The lake's sheet of a column built again (the old one dropped).
-            void rebuildLake(const Tomulo::Terrain::Field& field, int column, TreeColumn& entry);
+            void rebuildLake(const Tomulo::Terrain::Field& field, TileIndex column, TreeColumn& entry);
             // Columns whose lake's sheet is to be built again (rebuild works through them, nearest first, a few a frame): the
             // ground was edited (a bank dug down under the level is left out of it), or the lake rose, fell or drained.
-            std::unordered_set<int> lakeDirty;
+            std::unordered_set<TileIndex> lakeDirty;
             // The level (Terrain::LakeRegion::dropMm) each drained lake's sheets were last built at: they are built again
             // once it has gone LakeRedrawMm from there.
             static constexpr int32_t LakeRedrawMm = 5;
             std::unordered_map<uint32_t, int32_t> drawnDrops;
-            void dropTreeColumn(int column);
+            void dropTreeColumn(TileIndex column);
             struct FallingTree {
                 uint32_t objectId = 0;
                 Tomulo::Model* model = nullptr;
@@ -198,16 +201,16 @@ namespace Tomulo {
                 float endAngle = 90.0f;
             };
             std::vector<FallingTree> falling;
-            std::unordered_map<int, Loaded> loaded;
+            std::unordered_map<ChunkIndex, Loaded> loaded;
             // Chunks to load, farthest first (the nearest is taken from the back).
-            std::vector<int> waiting;
+            std::vector<ChunkIndex> waiting;
             int viewChunks = DefaultViewChunks;
-            int centerChunk = -1;
+            ChunkIndex centerChunk = -1;
             // The chunk layer of the ground under the camera, and the bottom of the view in meters (getViewFloor).
             int centerFloor = -1;
             float viewFloor = 0.0f;
             bool rescan = true;
-            std::vector<int> touched;
+            std::vector<ChunkIndex> touched;
             std::unique_ptr<Tomulo::TerrainWorkers> workers;
             // What the workers make: a chunk's mesh, or a column's trees, grass and things lying about, already in a model of
             // its own (Assets::makeModel; null when there is nothing to draw). One that never goes into the view is freed
@@ -225,8 +228,8 @@ namespace Tomulo {
             };
             struct Work {
                 // The chunk meshed, or (-1) the column whose trees were made.
-                int chunk = -1;
-                int column = -1;
+                ChunkIndex chunk = -1;
+                TileIndex column = -1;
                 // The chunk's detail (detailOf) it was meshed at, and whether only that changed (its water stays as it is).
                 int detail = 0;
                 bool detailOnly = false;
@@ -237,16 +240,16 @@ namespace Tomulo {
             uint64_t nextStamp = 0;
             // Chunks being meshed and columns whose trees are being made, with the stamp of the work they wait for: work
             // with another stamp is old (the chunk changed since, or went out of view) and is dropped.
-            std::unordered_map<int, uint64_t> meshing;
-            std::unordered_map<int, uint64_t> planting;
+            std::unordered_map<ChunkIndex, uint64_t> meshing;
+            std::unordered_map<TileIndex, uint64_t> planting;
             // Work back from the workers, not on the GPU yet.
             std::vector<uint64_t> finished;
             Stats second;
             Stats total;
             void scan(const Tomulo::Terrain::Field& field, int centerCx, int centerCy, int centerCz, int floorCy);
-            void submit(const Tomulo::Terrain::Field& field, int chunk, bool urgent, bool detailOnly = false);
-            void apply(const Tomulo::Terrain::Field& field, int chunk, Made& made, int detail, bool detailOnly, double& uploadMs);
-            void applyTrees(int column, Made& made, bool detailOnly);
+            void submit(const Tomulo::Terrain::Field& field, ChunkIndex chunk, bool urgent, bool detailOnly = false);
+            void apply(const Tomulo::Terrain::Field& field, ChunkIndex chunk, Made& made, int detail, bool detailOnly, double& uploadMs);
+            void applyTrees(TileIndex column, Made& made, bool detailOnly);
             // A mesh being replaced by one at another level of detail: the old one in an object of its own, fading out, while
             // the new one (in the chunk's or the column's object) fades in. By the id of that object.
             struct Fade {
@@ -261,7 +264,7 @@ namespace Tomulo {
             void endFade(uint32_t objectId);
             // A replaced mesh: faded out when only the detail changed and both have something to draw, else gone at once.
             void replaceMesh(Tomulo::GameObject& object, Tomulo::Model* old, bool detailOnly);
-            void unload(std::unordered_map<int, Loaded>::iterator it);
-            void buildWater(const Tomulo::Terrain::Field& field, int chunk, Loaded& entry);
+            void unload(std::unordered_map<ChunkIndex, Loaded>::iterator it);
+            void buildWater(const Tomulo::Terrain::Field& field, ChunkIndex chunk, Loaded& entry);
     };
 }

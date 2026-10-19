@@ -691,10 +691,10 @@ namespace Tomulo {
                 }
                 water.resize(kept);
                 w.var(static_cast<uint32_t>(water.size()));
-                uint32_t column = 0;
+                Tomulo::Terrain::ColumnIndex column = 0;
                 uint32_t surface = 0;
                 for (const Tomulo::Terrain::WaterChange& change : water) {
-                    w.var(change.column - column);
+                    w.var64(change.column - column);
                     w.zigzag(static_cast<int32_t>(change.surface - surface));
                     column = change.column;
                     surface = change.surface;
@@ -704,10 +704,10 @@ namespace Tomulo {
                 const uint32_t count = r.var();
                 if (!r.ok() || count > r.left()) return false;
                 water.resize(count);
-                uint32_t column = 0;
+                Tomulo::Terrain::ColumnIndex column = 0;
                 uint32_t surface = 0;
                 for (uint32_t i = 0; i < count; i++) {
-                    const uint32_t step = r.var();
+                    const uint64_t step = r.var64();
                     column += step;
                     surface += static_cast<uint32_t>(r.zigzag());
                     water[i] = {column, surface};
@@ -809,8 +809,8 @@ namespace Tomulo {
             writeVoxels(w, changes);
             std::vector<Tomulo::Terrain::WaterChange> water = message.water;
             for (Tomulo::Terrain::WaterChange& change : water) {
-                const uint32_t x = change.column % static_cast<uint32_t>(Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
-                const uint32_t z = change.column / static_cast<uint32_t>(Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
+                const uint32_t x = static_cast<uint32_t>(change.column % Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
+                const uint32_t z = static_cast<uint32_t>(change.column / Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
                 change.column = x + static_cast<uint32_t>(Tomulo::Terrain::AreaVoxels) * z;
             }
             writeWater(w, water);
@@ -858,9 +858,9 @@ namespace Tomulo {
             }
             if (!readWater(r, side * side, message.water)) return false;
             for (Tomulo::Terrain::WaterChange& change : message.water) {
-                const uint32_t x = change.column % static_cast<uint32_t>(side) + static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
-                const uint32_t z = change.column / static_cast<uint32_t>(side) + static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
-                change.column = z * static_cast<uint32_t>(Tomulo::Terrain::SizeX) + x;
+                const uint32_t x = static_cast<uint32_t>(change.column % side) + static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
+                const uint32_t z = static_cast<uint32_t>(change.column / side) + static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
+                change.column = static_cast<Tomulo::Terrain::ColumnIndex>(z) * Tomulo::Terrain::SizeX + x;
             }
             return finish(r);
         }

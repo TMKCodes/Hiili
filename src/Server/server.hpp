@@ -873,7 +873,7 @@ namespace Tomulo {
                 bool syncing = false;
                 std::unordered_set<uint64_t> syncUids;
                 std::unordered_set<Terrain::VoxelIndex> syncVoxels;
-                std::unordered_set<uint32_t> syncWater;
+                std::unordered_set<Tomulo::Terrain::ColumnIndex> syncWater;
                 std::vector<Terrain::VoxelChange> voxelsBefore;
                 std::vector<Terrain::WaterChange> waterBefore;
                 // Players whose records changed here and are still to be told to it.
