@@ -114,6 +114,10 @@ namespace Tomulo {
     // "primitive:staff_0" to 9: a staff with that gem at its head (Game/sorcery.hpp).
     static const std::string StaffModelPrefix = "primitive:staff_";
     static std::string staffModel(int gem) { return StaffModelPrefix + std::to_string(std::clamp(gem, 0, Tomulo::Sorcery::SpellCount - 1)); }
+    // A staff in the hand (third person): the arm held this far forward (degrees) while it is carried, and the staff this
+    // far outside the fist (the body's frame: +Z is the right side), so the shaft is not inside the forearm (0.12 across).
+    static constexpr float StaffHoldDegrees = 30.0f;
+    static const glm::vec3 StaffBeside(0.0f, 0.0f, 0.07f);
     // "primitive:jewellery_<worn>_<metal>_<type>_<gem + 1>": a ring or a necklace (Game/jewellery.hpp), its picture (worn 0)
     // or as worn on the body (1), on the player texture.
     static const std::string JewelleryModelPrefix = "primitive:jewellery_";
@@ -2446,13 +2450,20 @@ namespace Tomulo {
             if (pouring > 0.0f && swimming01 < 0.5f) {
                 armR = glm::mix(armR, 55.0f, pouring);
             }
-            // A bow is held out in front, raised level to aim while it is drawn.
+            // A bow is held out in front, raised level to aim while it is drawn. A staff is held steady a little in front (the
+            // arm swinging with the steps went through its shaft), and a cast thrusts it forward and up.
             {
                 auto held = heldKinds.find(entry.first);
-                const int code = own ? (heldItem().kind == Tomulo::Items::Kind::Bow ? static_cast<int>(Tomulo::Items::Kind::Bow) | (bowDraw() > 0.0f ? 16 : 0) : 0)
+                const Tomulo::Items::Kind ownKind = own ? heldItem().kind : Tomulo::Items::Kind::Hand;
+                const int code = own ? (ownKind == Tomulo::Items::Kind::Bow ? static_cast<int>(Tomulo::Items::Kind::Bow) | (bowDraw() > 0.0f ? 16 : 0)
+                                        : ownKind == Tomulo::Items::Kind::Staff ? static_cast<int>(Tomulo::Items::Kind::Staff) : 0)
                                      : held != heldKinds.end() ? held->second : 0;
                 if ((code & 15) == static_cast<int>(Tomulo::Items::Kind::Bow) && swimming01 < 0.5f) {
                     armR = glm::mix(armR, ((code >> 4) & 15) != 0 ? 84.0f : 28.0f, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
+                }
+                if ((code & 15) == static_cast<int>(Tomulo::Items::Kind::Staff) && swimming01 < 0.5f) {
+                    const float hold = armSwingAge < 0.35f ? StaffHoldDegrees + 45.0f * std::sin(pi * armSwingAge / 0.35f) : StaffHoldDegrees;
+                    armR = glm::mix(armR, hold, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
                 }
             }
             // A shield worn on the left arm, raised in front of the body to block.
@@ -2630,7 +2641,7 @@ namespace Tomulo {
                     const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
                     const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
-                    const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)), 0.0f));
+                    const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)) + (staff ? StaffBeside : glm::vec3(0.0f)), 0.0f));
                     tool->transform = Tomulo::Transform(otherHand + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
                     tool->snap();
                     tool->visible = true;
@@ -3410,9 +3421,12 @@ namespace Tomulo {
             leftPressed = false;
         }
         // A cut gem or a staff in hand (Game/sorcery.hpp): a left click casts its spell where the view aims (and strikes nothing).
+        // In first person it is aimed at the middle of the screen (the crosshair), wherever the cursor is.
         if (leftPressed && heldGem() >= 0 && net != nullptr && net->ownPose() == 0 && !overHotbar) {
             glm::vec3 castOrigin, castDirection;
-            if (aimRay(castOrigin, castDirection)) {
+            int width = 0, height = 0;
+            glfwGetWindowSize(renderer->getWindow(), &width, &height);
+            if (cameraMode == CameraMode::FirstPerson ? rayThrough(width * 0.5, height * 0.5, castOrigin, castDirection) : aimRay(castOrigin, castDirection)) {
                 castHeld(castOrigin, castDirection);
             }
             leftPressed = false;
@@ -8701,8 +8715,10 @@ namespace Tomulo {
             layoutHudBar(bossBarIds, hudHidden ? std::vector<HudBarPiece>() : bossBarPieces, center + up * (bagHeight + glyphHeight * 4.2f), right, up, front, "hud:boss bar");
             updateFishMeters(center + up * (bagHeight + glyphHeight * 5.2f), right, up, front, slotSize);
             {
-                // The bow's crosshair: while looking around (the right button held) the aim is the middle of the screen.
-                const bool cross = heldItem().kind == Tomulo::Items::Kind::Bow && cameraController->isLooking() && !inventoryOpen && !tradeOpen && !craftOpen;
+                // The bow's crosshair: while looking around (the right button held) the aim is the middle of the screen. A
+                // spell's in first person, where it is always aimed there.
+                const bool cross = ((heldItem().kind == Tomulo::Items::Kind::Bow && cameraController->isLooking()) || (heldGem() >= 0 && cameraMode == CameraMode::FirstPerson))
+                                   && !inventoryOpen && !tradeOpen && !craftOpen;
                 const glm::mat3 facing(right, up, -front);
                 for (int i = 0; i < 2; i++) {
                     Tomulo::GameObject* bar = crosshairIds[i] != 0 ? scene->findById(crosshairIds[i]) : nullptr;
@@ -11554,7 +11570,8 @@ namespace Tomulo {
             float yaw = ownYaw;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
-            glm::vec3 offset = glm::vec3(body * glm::vec4(glm::vec3(tool * glm::vec4(-grip * scale, 0.0f)), 0.0f));
+            // (A staff stands just outside the fist, so the shaft passes beside the forearm, not through it.)
+            glm::vec3 offset = glm::vec3(body * glm::vec4(glm::vec3(tool * glm::vec4(-grip * scale, 0.0f)) + (staff ? StaffBeside : glm::vec3(0.0f)), 0.0f));
             held->transform = Tomulo::Transform(ownHandWorld + offset, glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
             held->snap();
             held->visible = true;
