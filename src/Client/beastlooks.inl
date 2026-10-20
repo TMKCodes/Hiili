@@ -1223,6 +1223,22 @@
             {{-0.425f, 0.03f, 0.134f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, -1},
             {{-0.425f, 0.03f, -0.134f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, 1},
         };
+        // The coyote: lean tan dog, big ears, grey bushy tail.
+        const Part BeastParts_coyote[] = {
+            {{0.0f, 0.51f, 0.0f}, {0.7f, 0.3f, 0.22f}, "textures/beast_tan.png", false, 0},
+            {{0.0f, 0.396f, 0.0f}, {0.56f, 0.075f, 0.224f}, "textures/beast_cream.png", false, 0},
+            {{0.427f, 0.68f, 0.0f}, {0.22f, 0.17f, 0.16f}, "textures/beast_tan.png", true, 0},
+            {{0.597f, 0.649f, 0.0f}, {0.14f, 0.08f, 0.08f}, "textures/beast_sand.png", true, 0},
+            {{0.525f, 0.711f, 0.048f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.525f, 0.711f, -0.048f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.394f, 0.815f, 0.051f}, {0.05f, 0.12f, 0.03f}, "textures/beast_tan.png", true, 0},
+            {{0.394f, 0.815f, -0.051f}, {0.05f, 0.12f, 0.03f}, "textures/beast_tan.png", true, 0},
+            {{-0.505f, 0.49f, 0.0f}, {0.35f, 0.1f, 0.1f}, "textures/beast_grey.png", false, 0},
+            {{0.238f, 0.225f, 0.07f}, {0.07f, 0.45f, 0.07f}, "textures/beast_sand.png", false, 1},
+            {{0.238f, 0.225f, -0.07f}, {0.07f, 0.45f, 0.07f}, "textures/beast_sand.png", false, -1},
+            {{-0.238f, 0.225f, 0.07f}, {0.07f, 0.45f, 0.07f}, "textures/beast_sand.png", false, -1},
+            {{-0.238f, 0.225f, -0.07f}, {0.07f, 0.45f, 0.07f}, "textures/beast_sand.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1287,6 +1303,7 @@
             {BeastParts_reindeer, sizeof(BeastParts_reindeer) / sizeof(BeastParts_reindeer[0]), 0.85f, 0.2f, 0.46f, 0.125f, 0.21f, 0.84f, 0.42f, 0.9f, 0.655f},
             {BeastParts_alpaca, sizeof(BeastParts_alpaca) / sizeof(BeastParts_alpaca[0]), 0.8f, 0.21f, 0.5f, 0.105f, 0.193f, 0.77f, 0.36f, 0.85f, 0.518f},
             {BeastParts_zebra, sizeof(BeastParts_zebra) / sizeof(BeastParts_zebra[0]), 0.995f, 0.21f, 0.5f, 0.155f, 0.252f, 1.008f, 0.54f, 1.045f, 0.738f},
+            {BeastParts_coyote, sizeof(BeastParts_coyote) / sizeof(BeastParts_coyote[0]), 0.51f, 0.11f, 0.216f, 0.105f, 0.126f, 0.504f, 0.48f, 0.56f, 0.435f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
