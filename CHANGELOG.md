@@ -1,10 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.34.0 (20.10.2026)
 
-Network protocol 120: clients and servers of 0.33.0 do not talk to this one (positions are sent in full precision).
+Network protocol 130: clients and servers of 0.33.0 do not talk to this one. A world saved by 0.34.0 (its taller grid) cannot be opened by an older server, which moves it aside as world.terrain.old-size: back it up before going back. Older worlds load with everything at the same heights.
 
 ### Game
+- 106 new land animals and chimeras, levels 1 to 600, from the hedgehog and the rabbit to the Worldspine: each lives in hotspots on its own kind of land (grass, forest, heights, snow, hot ground, lowland or caves) and comes in herds or packs. The higher its level, the further from the spawn it lives. They fight back, defend their herd and drop what they are made of (meat, leather, feathers or wool, bones) and, by their level, uncut gems, bars, arrows, healing potions and now and then a weapon.
+- Two new bows: the wyrmbone bow (x1.9, Ranged 70), dropped now and then by the beasts of level 300 and over, and the Krikken talon bow (x2.0, Ranged 80), from Krikkenkakkelkookel's hoard.
+- Krikkenkakkelkookel is level 1000: a fight for a group of the highest levels. It still sleeps in the deepest room of every dungeon.
+- Coins: beasts and monsters drop gold coins by their level, and they can be bought with HTN in the wallet like parcels (optional). Coins go in a purse: they take no bag or chest slot, have no stack limit and are never lost to a full bag.
+- The wallet asks your date of birth (once, for an existing account) and is only open from age 18.
+- Sculpture blueprints and a cloning machine: lifting a sculpture off its table also gives its blueprint, a tradeable item with its design, behaviours and bill of materials. A cloning machine (a crafted wood piece) makes a copy of the sculpture from a blueprint, taking the materials from your bag, or draws the blueprint of a sculpture. The bill shows in the bag.
+- A dismantler (a crafted wood piece) takes things apart again: a sculpture into its materials, a crafted item into the ingredients of its recipe.
+- The chisel's J, K, P and L keys show on the screen at a sculpture.
+- The world is 9280 m tall: you can build up to 6079.5 m (was 319.5) and dig down to 3200 m (was 320).
+- Admins: /tp <animal or monster> [max radius] goes to the nearest one, or the nearest place it lives; /tp krikkenkakkelkookel to the lair of the nearest dungeon; /tp beasts lists them all with their levels.
 - The world is 1024 x 1024 km, 1024 times the ground of the 32 km world (about the size of Egypt). The ground there is generated as before, centered on the same spot, and a saved world loads with its edits, water and drained lakes in their places. Positions are kept in double precision and everything is drawn relative to the camera, so far out (500 km from the middle) bodies, ground and trees are as steady and exact as at the middle; with floats they would have jumped by centimeters. A new player still starts at a random place anywhere in the world.
 - Roof boards fill a square between them, as on a village house's gable: hold a roof board flipped over (T, pitch 180, turned the same way as the board below) and aim at a placed board's slope, and it goes into the empty half of that board's place, slope against slope. Before, it went on top of the board with a gap under it. With that half filled, the next board goes on top as before, so the gable end can be built up course by course.
 
