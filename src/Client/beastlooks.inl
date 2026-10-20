@@ -1546,6 +1546,26 @@
             {{-0.476f, 0.208f, 0.352f}, {0.2f, 0.415f, 0.2f}, "textures/beast_darkgrey.png", false, -1},
             {{-0.476f, 0.208f, -0.352f}, {0.2f, 0.415f, 0.2f}, "textures/beast_darkgrey.png", false, 1},
         };
+        // The Carapox: musk ox + crab carapace and claws.
+        const Part BeastParts_carapox[] = {
+            {{0.0f, 0.85f, 0.0f}, {1.4f, 0.8f, 0.75f}, "textures/beast_shaggy.png", false, 0},
+            {{0.826f, 0.99f, 0.0f}, {0.36f, 0.34f, 0.32f}, "textures/beast_shaggy.png", true, 0},
+            {{1.036f, 0.929f, 0.0f}, {0.08f, 0.16f, 0.18f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.994f, 1.051f, 0.096f}, {0.03f, 0.041f, 0.041f}, "textures/boss_eye.png", true, 0},
+            {{0.994f, 1.051f, -0.096f}, {0.03f, 0.041f, 0.041f}, "textures/boss_eye.png", true, 0},
+            {{0.0f, 1.25f, 0.0f}, {1.5f, 0.3f, 0.9f}, "textures/beast_chitin.png", false, 0},
+            {{1.206f, 0.64f, 0.32f}, {0.45f, 0.18f, 0.16f}, "textures/beast_chitin.png", true, 0},
+            {{1.206f, 0.64f, -0.32f}, {0.45f, 0.18f, 0.16f}, "textures/beast_chitin.png", true, 0},
+            {{0.806f, 1.16f, 0.0f}, {0.18f, 0.07f, 0.42f}, "textures/beast_ivory.png", true, 0},
+            {{0.476f, 0.345f, 0.24f}, {0.15f, 0.69f, 0.15f}, "textures/beast_chitin.png", false, 1},
+            {{0.476f, 0.345f, -0.24f}, {0.15f, 0.69f, 0.15f}, "textures/beast_chitin.png", false, -1},
+            {{-0.476f, 0.345f, 0.24f}, {0.15f, 0.69f, 0.15f}, "textures/beast_chitin.png", false, -1},
+            {{-0.476f, 0.345f, -0.24f}, {0.15f, 0.69f, 0.15f}, "textures/beast_chitin.png", false, 1},
+            {{0.476f, 0.03f, 0.24f}, {0.162f, 0.06f, 0.162f}, "textures/beast_chitin.png", false, 1},
+            {{0.476f, 0.03f, -0.24f}, {0.162f, 0.06f, 0.162f}, "textures/beast_chitin.png", false, -1},
+            {{-0.476f, 0.03f, 0.24f}, {0.162f, 0.06f, 0.162f}, "textures/beast_chitin.png", false, -1},
+            {{-0.476f, 0.03f, -0.24f}, {0.162f, 0.06f, 0.162f}, "textures/beast_chitin.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1627,6 +1647,7 @@
             {BeastParts_panda, sizeof(BeastParts_panda) / sizeof(BeastParts_panda[0]), 0.825f, 0.35f, 0.27f, 0.15f, 0.158f, 0.63f, 0.3f, 0.875f, 0.765f},
             {BeastParts_plumecat, sizeof(BeastParts_plumecat) / sizeof(BeastParts_plumecat[0]), 1.08f, 0.14f, 0.5f, 0.105f, 0.315f, 1.26f, 0.48f, 1.13f, 0.6f},
             {BeastParts_tortoise, sizeof(BeastParts_tortoise) / sizeof(BeastParts_tortoise[0]), 0.525f, 0.55f, 0.17f, 0.113f, 0.087f, 0.35f, 0.18f, 0.575f, 0.82f},
+            {BeastParts_carapox, sizeof(BeastParts_carapox) / sizeof(BeastParts_carapox[0]), 0.85f, 0.375f, 0.27f, 0.14f, 0.158f, 0.63f, 0.33f, 0.9f, 0.82f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
