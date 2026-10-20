@@ -1911,6 +1911,26 @@
             {{-0.884f, 0.03f, 0.416f}, {0.432f, 0.06f, 0.432f}, "textures/beast_bark.png", false, -1},
             {{-0.884f, 0.03f, -0.416f}, {0.432f, 0.06f, 0.432f}, "textures/beast_bark.png", false, 1},
         };
+        // The Fenrisk: huge frost wolf with three heads.
+        const Part BeastParts_fenrisk[] = {
+            {{0.0f, 0.875f, 0.0f}, {1.3f, 0.55f, 0.45f}, "textures/beast_frost.png", false, 0},
+            {{0.63f, 0.985f, 0.0f}, {0.18f, 0.605f, 0.495f}, "textures/beast_white.png", false, 0},
+            {{0.762f, 1.12f, 0.0f}, {0.32f, 0.28f, 0.26f}, "textures/beast_frost.png", true, 0},
+            {{1.002f, 1.07f, 0.0f}, {0.18f, 0.13f, 0.14f}, "textures/beast_grey.png", true, 0},
+            {{0.91f, 1.17f, 0.078f}, {0.03f, 0.034f, 0.034f}, "textures/boss_eye.png", true, 0},
+            {{0.91f, 1.17f, -0.078f}, {0.03f, 0.034f, 0.034f}, "textures/boss_eye.png", true, 0},
+            {{0.714f, 1.32f, 0.083f}, {0.06f, 0.14f, 0.04f}, "textures/beast_frost.png", true, 0},
+            {{0.714f, 1.32f, -0.083f}, {0.06f, 0.14f, 0.04f}, "textures/beast_frost.png", true, 0},
+            {{0.722f, 1.17f, 0.32f}, {0.3f, 0.2f, 0.2f}, "textures/beast_frost.png", true, 0},
+            {{0.722f, 1.17f, -0.32f}, {0.3f, 0.2f, 0.2f}, "textures/beast_frost.png", true, 0},
+            {{0.872f, 1.17f, 0.4f}, {0.12f, 0.08f, 0.1f}, "textures/beast_grey.png", true, 0},
+            {{0.872f, 1.17f, -0.4f}, {0.12f, 0.08f, 0.1f}, "textures/beast_grey.png", true, 0},
+            {{-0.88f, 1.035f, 0.0f}, {0.5f, 0.12f, 0.12f}, "textures/beast_frost.png", false, 0},
+            {{0.442f, 0.383f, 0.144f}, {0.13f, 0.765f, 0.13f}, "textures/beast_grey.png", false, 1},
+            {{0.442f, 0.383f, -0.144f}, {0.13f, 0.765f, 0.13f}, "textures/beast_grey.png", false, -1},
+            {{-0.442f, 0.383f, 0.144f}, {0.13f, 0.765f, 0.13f}, "textures/beast_grey.png", false, -1},
+            {{-0.442f, 0.383f, -0.144f}, {0.13f, 0.765f, 0.13f}, "textures/beast_grey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2010,6 +2030,7 @@
             {BeastParts_gloomstalker, sizeof(BeastParts_gloomstalker) / sizeof(BeastParts_gloomstalker[0]), 0.875f, 0.375f, 0.3f, 0.155f, 0.175f, 0.7f, 0.36f, 0.925f, 0.875f},
             {BeastParts_hornasp, sizeof(BeastParts_hornasp) / sizeof(BeastParts_hornasp[0]), 1.075f, 0.45f, 0.48f, 0.175f, 0.21f, 0.84f, 0.33f, 1.125f, 1.26f},
             {BeastParts_thundertusk, sizeof(BeastParts_thundertusk) / sizeof(BeastParts_thundertusk[0]), 1.9f, 0.65f, 0.5f, 0.25f, 0.42f, 1.68f, 0.36f, 1.95f, 1.48f},
+            {BeastParts_fenrisk, sizeof(BeastParts_fenrisk) / sizeof(BeastParts_fenrisk[0]), 0.875f, 0.225f, 0.36f, 0.13f, 0.21f, 0.84f, 0.48f, 0.925f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
