@@ -46,7 +46,7 @@ namespace Tomulo {
         // Her character. The same on every client, so nobody has to be told it.
         Tomulo::Appearance::Look look();
         // Her feet on the ground as it is now (digging the spot lowers her; client and server read the same terrain).
-        glm::vec3 feet(const Tomulo::Terrain::Field& terrain);
+        glm::dvec3 feet(const Tomulo::Terrain::Field& terrain);
 
         enum class Result { Ok, NeedItems, BagFull, Already };
         // Takes the payment and gives the reward, all of it or none (the bag is unchanged on failure).

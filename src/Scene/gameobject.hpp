@@ -23,7 +23,8 @@ namespace Tomulo {
             // Makes the renderer jump straight to the current transform instead of interpolating
             // from the previous step. Use after teleporting an object.
             void snap();
-            // Model matrix of transform, kept until transform changes. Filled on use: not saved, not networked.
+            // Transform::local of transform (rotation and scale, no position), kept until they change. Filled on use: not
+            // saved, not networked.
             const glm::mat4& poseModelMatrix() const;
             const glm::mat4& poseNormalMatrix() const;
             // Rotation only. The columns are the object's own axes in world space.
@@ -68,7 +69,6 @@ namespace Tomulo {
         private:
             void refreshPose() const;
             // Filled by refreshPose from transform. Not saved and not sent on the network.
-            mutable glm::vec3 posePosition{0.0f};
             mutable glm::vec3 poseRotation{0.0f};
             mutable glm::vec3 poseScale{0.0f};
             mutable glm::mat4 poseModel{1.0f};

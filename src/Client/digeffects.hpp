@@ -21,21 +21,21 @@ namespace Tomulo {
             DigEffects(Tomulo::Assets* assets, Tomulo::Scene* scene);
             // material: Terrain::Material. strength 1 = a shovel load.
             // texture: chips of this texture instead of the material's (wood chips from an axe).
-            void burst(const glm::vec3& center, const glm::vec3& normal, uint8_t material, int count, float strength, const char* texture = nullptr);
+            void burst(const glm::dvec3& center, const glm::vec3& normal, uint8_t material, int count, float strength, const char* texture = nullptr);
             // Someone on fire (a player in lava): tongues of flame lick up a body standing with its feet at feet, up to height
             // metres, for this frame. key: whose flames (each body keeps its own pace). strength 0 to 1: how hard it burns
             // (fewer and smaller flames as it dies down).
             // radius: how wide the body is (metres from its middle).
-            void flames(uint32_t key, const glm::vec3& feet, float height, float strength, float deltaTime, float radius = 0.28f);
+            void flames(uint32_t key, const glm::dvec3& feet, float height, float strength, float deltaTime, float radius = 0.28f);
             // Steam off water boiling on lava (or lava cooling in it): pale puffs that rise, swell and thin out.
-            void steam(const glm::vec3& at, int count);
+            void steam(const glm::dvec3& at, int count);
             // Moves the particles by real frame time; they land on the terrain.
             void update(const Tomulo::Terrain::Field& field, float deltaTime);
             static const char* materialTexture(uint8_t material);
         private:
             struct Particle {
                 uint32_t id = 0;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 glm::vec3 velocity = glm::vec3(0.0f);
                 glm::vec3 rotation = glm::vec3(0.0f);
                 glm::vec3 spin = glm::vec3(0.0f);

@@ -95,7 +95,7 @@ struct Bot {
     struct Step {
         uint32_t sequence = 0;
         Tomulo::PlayerInput input;
-        glm::vec3 position = glm::vec3(0.0f);
+        glm::dvec3 position = glm::dvec3(0.0);
     };
     std::deque<Step> steps;
 };

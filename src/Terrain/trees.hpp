@@ -62,7 +62,7 @@ namespace Tomulo {
             int hitsFor(const Tree& tree);
             uint32_t woodFor(const Tree& tree);
             // The tree the ray hits first (its trunk, a box), if within maxDistance. direction must be normalized.
-            bool raycast(const Field& field, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tree& tree, float& distance);
+            bool raycast(const Field& field, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, Tree& tree, float& distance);
             // Identifies a tree for good (its position never changes): used for the trees that fell.
             inline uint64_t keyOf(int32_t xMm, int32_t zMm) {
                 return (static_cast<uint64_t>(static_cast<uint32_t>(xMm)) << 32) | static_cast<uint32_t>(zMm);
@@ -74,7 +74,7 @@ namespace Tomulo {
             // Trees whose trunk stands in the rectangle [min, max) (world millimeters).
             std::vector<Tree> inRect(const Field& field, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm);
             // Trees whose trunk is within radius meters of a point.
-            std::vector<Tree> around(const Field& field, float x, float z, float radius);
+            std::vector<Tree> around(const Field& field, double x, double z, float radius);
             // A tree stands as long as the ground under its trunk is still there. Cut it away (dig,
             // slump) and the tree falls.
             bool supported(const Field& field, const Tree& tree);

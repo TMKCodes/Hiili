@@ -134,7 +134,7 @@ namespace Tomulo {
                 stream.device = device;
             }
         }
-        void build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, float shadowRadius, bool shadowsEnabled, uint32_t frame);
+        void build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled, uint32_t frame);
         VkBuffer colorBuffer = VK_NULL_HANDLE;
         VkBuffer shadowBuffer = VK_NULL_HANDLE;
         std::vector<ColorDraw> opaqueDraws;
@@ -149,7 +149,7 @@ namespace Tomulo {
         InstanceStream shadowStream[MAX_FRAMES_IN_FLIGHT];
     };
 
-    void DrawGather::build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, float shadowRadius, bool shadowsEnabled, uint32_t frame) {
+    void DrawGather::build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled, uint32_t frame) {
         for (auto& entry : batches) {
             entry.second.clear();
         }
@@ -184,13 +184,15 @@ namespace Tomulo {
             }
             const glm::vec3 boundsCenter = object.model->boundsCenter();
             const float reach = columnScale * (object.model->boundsRadius() + std::fabs(boundsCenter.x) + std::fabs(boundsCenter.y) + std::fabs(boundsCenter.z));
-            glm::vec3 delta = object.previous.position - object.transform.position;
+            const glm::vec3 delta(object.previous.position - object.transform.position);
             const float cover = reach + std::fabs(delta.x) + std::fabs(delta.y) + std::fabs(delta.z);
-            const bool keepColor = object.material != nullptr && (object.overlay || frustum.contains(object.transform.position, cover + 0.5f) || object.modelName == "primitive:rain");
+            // Where the object is from the camera (the HUD and the menus are placed so already).
+            const glm::vec3 near(object.overlay ? object.transform.position : object.transform.position - eye);
+            const bool keepColor = object.material != nullptr && (object.overlay || frustum.contains(near, cover + 0.5f) || object.modelName == "primitive:rain");
             if (!keepColor) {
                 bool keepShadow = shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.model->isLit();
                 if (keepShadow) {
-                    const glm::vec4 clip = lightViewProj * glm::vec4(object.transform.position, 1.0f);
+                    const glm::vec4 clip = lightViewProj * glm::vec4(near, 1.0f);
                     const float limit = 1.0f + cover / shadowRadius;
                     keepShadow = std::fabs(clip.x) <= limit && std::fabs(clip.y) <= limit;
                 }
@@ -207,6 +209,10 @@ namespace Tomulo {
             } else {
                 Transform::storeLerp(object.previous, object.transform, alpha, instance.model, instance.normal);
             }
+            // The matrices turn and scale only: the translation is where the object is from the camera, from its position in
+            // double (the HUD and the menus are placed relative to the camera already).
+            const glm::dvec3 at = still ? object.transform.position : Transform::lerpPosition(object.previous, object.transform, alpha);
+            instance.model[3] = glm::vec4(glm::vec3(object.overlay ? at : at - eye), 1.0f);
             const glm::vec3 center = glm::vec3(instance.model * glm::vec4(boundsCenter, 1.0f));
             const float colorRadius = object.model->boundsRadius() * columnScale + 0.5f;
             const bool inColor = keepColor && (object.overlay || frustum.contains(center, colorRadius) || object.modelName == "primitive:rain");
@@ -323,9 +329,9 @@ namespace Tomulo {
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
-    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, const glm::mat4& viewProj, bool shadowsEnabled, VkBuffer captureBuffer, bool captureOverlays) {
+    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, const glm::mat4& viewProj, const glm::dvec3& eye, bool shadowsEnabled, VkBuffer captureBuffer, bool captureOverlays) {
         const bool drawShadows = shadowsEnabled && shadows != nullptr;
-        gather->build(scene, alpha, viewProj, lightViewProj, drawShadows ? shadows->getRadius() : 0.0f, drawShadows, currentFrame);
+        gather->build(scene, alpha, viewProj, lightViewProj, eye, drawShadows ? shadows->getRadius() : 0.0f, drawShadows, currentFrame);
 
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;

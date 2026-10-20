@@ -33,8 +33,8 @@ namespace Tomulo {
     namespace World {
         constexpr int PlayerColors = 4;
         constexpr float PlayerSpeed = 4.0f;
-        // Players stay inside the terrain area (16 x 16 km), 1 m from its edges.
-        constexpr float PlayerAreaHalfSize = -Tomulo::Terrain::OriginX - 1.0f;
+        // Players stay inside the terrain area, 1 m from its edges.
+        constexpr double PlayerAreaHalfSize = -static_cast<double>(Tomulo::Terrain::OriginX) - 1.0;
         // The player collides with the terrain as a box: PlayerRadius to each side, PlayerHeight
         // tall. It walks up steps of at most MaxStepUp and follows the ground down at most
         // MaxStepDown while walking (more than that: it falls).
@@ -49,7 +49,7 @@ namespace Tomulo {
         constexpr float BlockSpeed = 0.55f;
         // A round solid body standing on the ground: the feet, the radius and the height (an animal).
         struct Body {
-            glm::vec3 feet = glm::vec3(0.0f);
+            glm::dvec3 feet = glm::dvec3(0.0);
             float radius = 0.3f;
             float height = 1.0f;
         };
@@ -73,7 +73,7 @@ namespace Tomulo {
         // A box obstacle (a crate, a placed object): center, half size along its own axes, and the
         // axes themselves (columns of its rotation, local X, Y and Z in world space).
         struct Box {
-            glm::vec3 center;
+            glm::dvec3 center;
             glm::vec3 half;
             glm::mat3 axes;
         };
@@ -102,17 +102,17 @@ namespace Tomulo {
         Box doorLeafBox(const Tomulo::Transform& door);
         // Distance along the ray (unit direction) to the nearest box within maxDistance; false if none is hit.
         // A ray that starts inside a box ignores that box. For keeping the camera out of objects.
-        bool raycastBoxes(const std::vector<Box>& boxes, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, float& distance);
+        bool raycastBoxes(const std::vector<Box>& boxes, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, float& distance);
         // Is there ground (terrain or a box) within reach below the feet? For animation: whether a
         // body stands or is in the air.
-        bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::vec3& feet, float reach = 0.12f);
+        bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::dvec3& feet, float reach = 0.12f);
         // How far the ground would push a body standing at the feet out of it (material put onto the player): 0 if the body
         // is free. Terrain only. applyInput moves a buried player out; the server hurts it by this distance.
-        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::vec3& feet);
+        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::dvec3& feet);
         // Does a standing body fit at the feet (nothing of the terrain or the boxes in it)?
-        bool bodyFits(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::vec3& feet);
+        bool bodyFits(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::dvec3& feet);
         // The feet if the body fits there, else the nearest spot within 3 m where it does (the feet if there is none).
-        glm::vec3 freeSpotNear(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::vec3& feet);
+        glm::dvec3 freeSpotNear(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::dvec3& feet);
         // Adds a player object (colored body) at the spawn point for the slot, on the terrain.
         Tomulo::GameObject& spawnPlayer(Tomulo::Scene& scene, const std::string& name, int colorIndex, int spawnSlot, const Tomulo::Terrain::Field* terrain);
         // Moves a player for one step on the terrain and turns its body to the input's look
@@ -139,13 +139,13 @@ namespace Tomulo {
         // (so no wall lies between); the body fits there, crouched as claimed and only so where standing does not fit, the
         // feet on something, room to have stepped up. True: applyInput can end there (where it does end is checked now
         // and then by stepping it).
-        bool plausibleStep(const glm::vec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
-                           const glm::vec3& push, const glm::vec3& claimed, bool claimedCrouched);
+        bool plausibleStep(const glm::dvec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
+                           const glm::vec3& push, const glm::dvec3& claimed, bool claimedCrouched);
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
-                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
+                        const std::vector<glm::dvec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
                         bool* crouched = nullptr);
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
-                        const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
+                        const std::vector<glm::dvec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
                         bool* crouched = nullptr);
         // Boats (the wood piece Terrain::PieceBoat): a player sitting in one rows it on lakes, ponds and rivers. The boat goes
         // where the movement keys say (as walking does, relative to the look), at BoatSpeed, turning to where it goes, and only
@@ -169,7 +169,7 @@ namespace Tomulo {
         // The player's origin over the surface while sitting in a boat (the hips on the seat; Building::HipHeight is 0.76).
         constexpr float BoatBodyOffset = BoatSeat - 0.76f;
         // Is there water for a boat at x, z (a lake, pond or river, deep enough, not frozen)? surface: the water's top.
-        bool boatWater(const Tomulo::Terrain::Field& terrain, float x, float z, float& surface);
+        bool boatWater(const Tomulo::Terrain::Field& terrain, double x, double z, float& surface);
         // How much faster than BoatSpeed a boat goes, by its wood (Terrain::woodName) and the rower's Seafaring
         // (Skills::Sailing) level: the wood's own (pine and birch 1, oak 1.25, willow 1.45, cherry 1.55, maple 1.75, mahogany
         // 1.9, yew 2.1, aetherwood 2.4, giant cedar 2.7; boatWoodSpeed) times the level's (1 at level 1 to 2 at 99). The wood gives
@@ -217,7 +217,7 @@ namespace Tomulo {
         }
         inline int coatOf(uint8_t packed) { return packed >> 4; }
         void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
-                  const std::vector<Box>* boxes = nullptr, const std::vector<glm::vec3>* others = nullptr, glm::vec3* push = nullptr,
+                  const std::vector<Box>* boxes = nullptr, const std::vector<glm::dvec3>* others = nullptr, glm::vec3* push = nullptr,
                   const std::vector<Body>* animals = nullptr);
         // How fast a shove fades (per second), and the fastest one.
         constexpr float PushDecay = 5.0f;

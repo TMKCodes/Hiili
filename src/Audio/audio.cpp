@@ -698,7 +698,7 @@ namespace Tomulo {
             bool audible = false;
             bool muted = false;
             bool listenerSet = false;
-            glm::vec3 listener = glm::vec3(0.0f);
+            glm::dvec3 listener = glm::dvec3(0.0);
             glm::vec3 listenerForward = glm::vec3(0.0f, 0.0f, -1.0f);
             glm::vec3 listenerRight = glm::vec3(1.0f, 0.0f, 0.0f);
             float clock = 0.0f;
@@ -1655,13 +1655,13 @@ namespace Tomulo {
             }
 
             // Ears in the world. No listener yet: the sound stays centred and full volume (the UI, and tests).
-            void place(Sfx sfx, const glm::vec3& position, float volume, float pitch) {
+            void place(Sfx sfx, const glm::dvec3& position, float volume, float pitch) {
                 float gain = volume;
                 float pan = 0.0f;
                 float air = 1.0f;
                 float sendAdd = 0.0f;
                 if (listenerSet) {
-                    glm::vec3 offset = position - listener;
+                    glm::vec3 offset(position - listener);
                     float distance = glm::length(offset);
                     if (distance > MaxDistance) {
                         return;
@@ -2426,7 +2426,7 @@ namespace Tomulo {
         mixer().close();
     }
 
-    void Audio::setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& right) {
+    void Audio::setListener(const glm::dvec3& position, const glm::vec3& forward, const glm::vec3& right) {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
         mix.listener = position;
@@ -2514,7 +2514,7 @@ namespace Tomulo {
         return mix.natureOn;
     }
 
-    void Audio::play(Sfx sfx, const glm::vec3& position, float volume, float pitch) {
+    void Audio::play(Sfx sfx, const glm::dvec3& position, float volume, float pitch) {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
         mix.place(sfx, position, volume, pitch);

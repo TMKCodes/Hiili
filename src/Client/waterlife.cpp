@@ -30,13 +30,13 @@ namespace Tomulo {
             return static_cast<float>(nextRandom(state) & 0xFFFFu) / 65535.0f;
         }
         // The voxel column under a point (false outside the grid).
-        bool columnOf(const glm::vec3& point, int& x, int& z) {
+        bool columnOf(const glm::dvec3& point, int& x, int& z) {
             x = static_cast<int>(std::floor((point.x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
             z = static_cast<int>(std::floor((point.z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
             return x >= 0 && z >= 0 && x < Tomulo::Terrain::SizeX && z < Tomulo::Terrain::SizeZ;
         }
         // How deep the lake is over the generated ground at a point (metres; 0 or less: no lake there).
-        float lakeDepth(const Tomulo::Terrain::Field& field, const glm::vec3& point, float& ground) {
+        float lakeDepth(const Tomulo::Terrain::Field& field, const glm::dvec3& point, float& ground) {
             int x = 0, z = 0;
             int32_t surface = 0, rock = 0;
             if (!columnOf(point, x, z) || !field.isLakeColumn(x, z) || !field.columnAt(x, z, surface, rock)) {
@@ -47,12 +47,12 @@ namespace Tomulo {
             return field.lakeLevelAt(x, z) - ground;
         }
         // The level of the lake at a point (its own: a drained lake stands lower), or the lakes' level off the grid.
-        float lakeAt(const Tomulo::Terrain::Field& field, const glm::vec3& point) {
+        float lakeAt(const Tomulo::Terrain::Field& field, const glm::dvec3& point) {
             int x = 0, z = 0;
             return columnOf(point, x, z) ? field.lakeLevelAt(x, z) : field.lakeLevel();
         }
-        bool frozen(const Tomulo::Terrain::Field& field, const glm::vec3& point) {
-            return Tomulo::Terrain::coldness(static_cast<int32_t>(point.x * 1000.0f), static_cast<int32_t>(point.z * 1000.0f), field.getSeed()) > 600;
+        bool frozen(const Tomulo::Terrain::Field& field, const glm::dvec3& point) {
+            return Tomulo::Terrain::coldness(static_cast<int32_t>(point.x * 1000.0), static_cast<int32_t>(point.z * 1000.0), field.getSeed()) > 600;
         }
         glm::vec3 headingOf(float yaw) {
             const float radians = glm::radians(yaw);
@@ -99,7 +99,7 @@ namespace Tomulo {
         return object.id;
     }
 
-    void WaterLife::splash(const glm::vec3& at, int count, float strength, float volume) {
+    void WaterLife::splash(const glm::dvec3& at, int count, float strength, float volume) {
         if (effects != nullptr) {
             effects->burst(at, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, count, strength);
         }
@@ -109,16 +109,16 @@ namespace Tomulo {
     void WaterLife::fill(const Tomulo::Terrain::Field& field, int32_t cx, int32_t cz, Cell& cell) {
         const uint32_t seed = field.getSeed() ^ 0x5EAF15Du;
         uint32_t random = Tomulo::Terrain::cellHash(cx, cz, seed) | 1u;
-        const glm::vec3 corner(static_cast<float>(cx) * CellSize, 0.0f, static_cast<float>(cz) * CellSize);
+        const glm::dvec3 corner(static_cast<double>(cx) * CellSize, 0.0, static_cast<double>(cz) * CellSize);
         // Frozen water (the cold north) has none.
-        if (frozen(field, corner + glm::vec3(CellSize * 0.5f, 0.0f, CellSize * 0.5f))) {
+        if (frozen(field, corner + glm::dvec3(CellSize * 0.5f, 0.0f, CellSize * 0.5f))) {
             return;
         }
         const float lake = field.lakeLevel();
         int pads = 0, reeds = 0;
         // A few spots in the cell, each tried for what fits its water.
         for (int spot = 0; spot < 10; spot++) {
-            glm::vec3 at = corner + glm::vec3(unit(random) * CellSize, 0.0f, unit(random) * CellSize);
+            const glm::dvec3 at = corner + glm::dvec3(unit(random) * CellSize, 0.0f, unit(random) * CellSize);
             const float roll = unit(random);
             float ground = 0.0f;
             const float depth = lakeDepth(field, at, ground);
@@ -126,7 +126,7 @@ namespace Tomulo {
                 // A lily pad on shallow water (now and then with a flower), sometimes a second one by it.
                 for (int i = 0; i < (roll < 0.05f ? 2 : 1) && pads < 2; i++, pads++) {
                     Pad pad;
-                    pad.position = at + glm::vec3(unit(random) - 0.5f, 0.0f, unit(random) - 0.5f) * 0.6f * static_cast<float>(i);
+                    pad.position = at + glm::dvec3(glm::vec3(unit(random) - 0.5f, 0.0f, unit(random) - 0.5f) * 0.6f * static_cast<float>(i));
                     pad.yaw = unit(random) * 360.0f;
                     const uint32_t what = nextRandom(random) % 12;
                     pad.object = addThing("lily pad", what < 3 ? "water:lily_flower" : "water:lily");
@@ -148,11 +148,11 @@ namespace Tomulo {
                 Tomulo::GameObject& object = scene->addObject("reeds", model("water:reeds_" + std::to_string(variant)), material);
                 object.materialName = LifeMaterial;
                 object.solid = false;
-                object.transform = Tomulo::Transform(glm::vec3(at.x, height - 0.05f, at.z), glm::vec3(0.0f, unit(random) * 360.0f, 0.0f), glm::vec3(1.0f));
+                object.transform = Tomulo::Transform(glm::dvec3(at.x, height - 0.05f, at.z), glm::vec3(0.0f, unit(random) * 360.0f, 0.0f), glm::vec3(1.0f));
                 object.snap();
                 cell.reeds.push_back(object.id);
                 // Round the reeds: a dragonfly by day (one clump in two), a few fireflies at night.
-                const glm::vec3 home(at.x, std::max(height, lake) + 0.7f, at.z);
+                const glm::dvec3 home(at.x, std::max(height, lake) + 0.7f, at.z);
                 if (nextRandom(random) % 2 == 0) {
                     Flyer fly;
                     fly.object = addThing("dragonfly", "water:dragonfly_" + std::to_string(nextRandom(random) % 3));
@@ -165,7 +165,7 @@ namespace Tomulo {
                     Flyer fly;
                     fly.object = addThing("firefly", "water:firefly");
                     fly.firefly = true;
-                    fly.home = home + glm::vec3(unit(random) - 0.5f, unit(random) * 0.6f - 0.3f, unit(random) - 0.5f) * 2.0f;
+                    fly.home = home + glm::dvec3(glm::vec3(unit(random) - 0.5f, unit(random) * 0.6f - 0.3f, unit(random) - 0.5f) * 2.0f);
                     fly.position = fly.target = fly.home;
                     fly.phase = unit(random) * 2.0f * Pi;
                     fly.random = nextRandom(random) | 1u;
@@ -188,12 +188,12 @@ namespace Tomulo {
         cell = Cell();
     }
 
-    void WaterLife::spawnSchool(const Tomulo::Terrain::Field& field, const glm::vec3& center, bool night) {
+    void WaterLife::spawnSchool(const Tomulo::Terrain::Field& field, const glm::dvec3& center, bool night) {
         // A few random spots round the player; the first deep enough gets a school.
         for (int attempt = 0; attempt < 12; attempt++) {
             const float angle = unit(random) * 2.0f * Pi;
             const float distance = FishNear + std::sqrt(unit(random)) * (FishFar - FishNear);
-            const glm::vec3 at = center + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * distance;
+            const glm::dvec3 at = center + glm::dvec3(glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * distance);
             float ground = 0.0f;
             const float depth = lakeDepth(field, at, ground);
             if (depth <= FishDepth + 0.1f) {
@@ -217,7 +217,7 @@ namespace Tomulo {
                 Fish one;
                 one.kind = kind;
                 one.random = nextRandom(random) | 1u;
-                one.position = at + glm::vec3(unit(random) - 0.5f, 0.0f, unit(random) - 0.5f) * 0.8f;
+                one.position = at + glm::dvec3(glm::vec3(unit(random) - 0.5f, 0.0f, unit(random) - 0.5f) * 0.8f);
                 one.level = 0.3f + unit(random) * 0.5f;
                 one.position.y = ground + FishMargin + (depth - 2.0f * FishMargin) * one.level;
                 one.yaw = heading + (unit(random) - 0.5f) * 40.0f;
@@ -239,7 +239,7 @@ namespace Tomulo {
             if (fish.leap >= LeapSeconds) {
                 fish.leap = -1.0f;
                 fish.position.y = lakeAt(field, fish.position) - 0.15f;
-                splash(glm::vec3(fish.position.x, lakeAt(field, fish.position), fish.position.z), 6, 0.45f, 0.35f);
+                splash(glm::dvec3(fish.position.x, lakeAt(field, fish.position), fish.position.z), 6, 0.45f, 0.35f);
             }
             return;
         }
@@ -251,10 +251,10 @@ namespace Tomulo {
             fish.level = std::clamp(fish.level + (unit(fish.random) - 0.5f) * 0.4f, 0.15f, 0.85f);
         }
         const glm::vec3 ahead = headingOf(fish.yaw);
-        glm::vec3 next = fish.position + ahead * (fish.speed * deltaTime);
+        glm::dvec3 next = fish.position + glm::dvec3(ahead * (fish.speed * deltaTime));
         // Not into the shore: shallow water ahead turns it round (a bit to one side).
         float ground = 0.0f;
-        const float depth = lakeDepth(field, next + ahead * 0.3f, ground);
+        const float depth = lakeDepth(field, next + glm::dvec3(ahead * 0.3f), ground);
         if (depth < FishDepth) {
             fish.yaw += 150.0f + unit(fish.random) * 60.0f;
             fish.turnIn = 1.0f + unit(fish.random) * 2.0f;
@@ -262,13 +262,15 @@ namespace Tomulo {
         }
         // Up or down gently toward the depth it likes, never out of the water or into the bottom.
         const float wanted = ground + FishMargin + (depth - 2.0f * FishMargin) * fish.level;
-        next.y = fish.position.y + std::clamp(wanted - fish.position.y, -0.15f * deltaTime, 0.15f * deltaTime);
-        next.y = std::clamp(next.y, ground + FishMargin, lakeAt(field, next) - FishMargin);
+        // (Heights are small numbers: float.)
+        const float height = static_cast<float>(fish.position.y);
+        next.y = height + std::clamp(wanted - height, -0.15f * deltaTime, 0.15f * deltaTime);
+        next.y = std::clamp(static_cast<float>(next.y), ground + FishMargin, lakeAt(field, next) - FishMargin);
         fish.position = next;
         fish.phase += deltaTime * (6.0f + fish.speed * 8.0f);
     }
 
-    void WaterLife::update(const Tomulo::Terrain::Field& field, const glm::vec3& center, bool night, float deltaTime) {
+    void WaterLife::update(const Tomulo::Terrain::Field& field, const glm::dvec3& center, bool night, float deltaTime) {
         deltaTime = std::min(deltaTime, 0.1f);
         // The cells in reach, and the ones gone out of it.
         const int32_t reachCells = static_cast<int32_t>(std::ceil(Reach / CellSize));
@@ -306,7 +308,7 @@ namespace Tomulo {
                         float ground = 0.0f;
                         const bool wet = lakeDepth(field, pad.position, ground) > 0.0f;
                         const float level = lakeAt(field, pad.position);
-                        object->transform = Tomulo::Transform(glm::vec3(pad.position.x, level + 0.012f, pad.position.z), glm::vec3(0.0f, pad.yaw, 0.0f), glm::vec3(1.0f));
+                        object->transform = Tomulo::Transform(glm::dvec3(pad.position.x, level + 0.012f, pad.position.z), glm::vec3(0.0f, pad.yaw, 0.0f), glm::vec3(1.0f));
                         object->visible = wet;
                         object->snap();
                     }
@@ -325,17 +327,17 @@ namespace Tomulo {
                 fly.phase += deltaTime;
                 fly.wait -= deltaTime;
                 if (fly.wait <= 0.0f) {
-                    fly.target = fly.home + glm::vec3(unit(fly.random) - 0.5f, (unit(fly.random) - 0.5f) * 0.5f, unit(fly.random) - 0.5f) * (fly.firefly ? 1.2f : 3.0f);
-                    fly.target.y = std::max(fly.target.y, lake + 0.25f);
+                    fly.target = fly.home + glm::dvec3(glm::vec3(unit(fly.random) - 0.5f, (unit(fly.random) - 0.5f) * 0.5f, unit(fly.random) - 0.5f) * (fly.firefly ? 1.2f : 3.0f));
+                    fly.target.y = std::max(fly.target.y, static_cast<double>(lake) + 0.25);
                     fly.wait = fly.firefly ? 1.5f + 2.0f * unit(fly.random) : 0.6f + 2.0f * unit(fly.random);
                 }
-                const glm::vec3 toward = fly.target - fly.position;
+                const glm::vec3 toward(fly.target - fly.position);
                 const float speed = fly.firefly ? 0.3f : 3.5f;
                 const float far = glm::length(toward);
                 if (far > 1e-3f) {
                     fly.position += toward / far * std::min(far, speed * deltaTime);
                 }
-                glm::vec3 at = fly.position;
+                glm::dvec3 at = fly.position;
                 float yaw = far > 1e-3f ? glm::degrees(std::atan2(-toward.z, toward.x)) : object->transform.rotation.y;
                 if (fly.firefly) {
                     at.y += 0.08f * std::sin(fly.phase * 1.7f);
@@ -350,7 +352,7 @@ namespace Tomulo {
         }
         // Fish far behind go; new schools come while there is room, a few times a second (quickly when the water is new).
         for (auto it = fish.begin(); it != fish.end();) {
-            const glm::vec2 offset(it->position.x - center.x, it->position.z - center.z);
+            const glm::vec2 offset(static_cast<float>(it->position.x - center.x), static_cast<float>(it->position.z - center.z));
             if (glm::dot(offset, offset) > FishGone * FishGone) {
                 scene->removeObject(it->object);
                 it = fish.erase(it);
@@ -372,10 +374,10 @@ namespace Tomulo {
             if (!fish.empty()) {
                 Fish& one = fish[nextRandom(random) % fish.size()];
                 float ground = 0.0f;
-                if (one.leap < 0.0f && lakeDepth(field, one.position + headingOf(one.yaw) * 1.2f, ground) > FishDepth
-                    && glm::length(glm::vec2(one.position.x - center.x, one.position.z - center.z)) < 22.0f) {
+                if (one.leap < 0.0f && lakeDepth(field, one.position + glm::dvec3(headingOf(one.yaw) * 1.2f), ground) > FishDepth
+                    && glm::length(glm::dvec2(one.position.x - center.x, one.position.z - center.z)) < 22.0) {
                     one.leap = 0.0f;
-                    splash(glm::vec3(one.position.x, lakeAt(field, one.position), one.position.z), 5, 0.4f, 0.3f);
+                    splash(glm::dvec3(one.position.x, lakeAt(field, one.position), one.position.z), 5, 0.4f, 0.3f);
                 }
             }
         }
@@ -384,7 +386,7 @@ namespace Tomulo {
             if (Tomulo::GameObject* object = scene->findById(one.object)) {
                 if (one.leap >= 0.0f) {
                     const float t = one.leap / LeapSeconds;
-                    const glm::vec3 at(one.position.x, lakeAt(field, one.position) - 0.1f + std::sin(t * Pi) * 0.55f, one.position.z);
+                    const glm::dvec3 at(one.position.x, lakeAt(field, one.position) - 0.1f + std::sin(t * Pi) * 0.55f, one.position.z);
                     // Nose up going out, nose down coming back in.
                     object->transform = Tomulo::Transform(at, glm::vec3(0.0f, one.yaw, 50.0f - 100.0f * t), glm::vec3(1.0f));
                 } else {

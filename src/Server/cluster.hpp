@@ -134,7 +134,7 @@ namespace Tomulo {
         // A message for the clients within range of a point (chat, a swing, a sword skill, an arrow): the players' ids in it
         // are the sender's.
         struct NearMessage {
-            glm::vec3 at = glm::vec3(0.0f);
+            glm::dvec3 at = glm::dvec3(0.0);
             float range = 0.0f;
             std::vector<uint8_t> message;
         };
@@ -145,7 +145,7 @@ namespace Tomulo {
             uint32_t victim = 0;
             uint32_t striker = 0;
             std::string by;
-            glm::vec3 from = glm::vec3(0.0f);
+            glm::dvec3 from = glm::dvec3(0.0);
             float damage = 0.0f;
             float throwSpeed = 0.0f;
             float lift = 0.0f;
@@ -190,7 +190,7 @@ namespace Tomulo {
         struct AnimalHitMessage {
             uint32_t animal = 0;
             uint32_t attacker = 0;
-            glm::vec3 from = glm::vec3(0.0f);
+            glm::dvec3 from = glm::dvec3(0.0);
             float damage = 0.0f;
             uint8_t arrow = 0;
         };

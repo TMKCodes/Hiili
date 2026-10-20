@@ -88,13 +88,23 @@ namespace Tomulo {
         void Writer::raw(const uint8_t* data, size_t count) {
             bytes.insert(bytes.end(), data, data + count);
         }
+        void Writer::f64(double value) {
+            uint64_t bits;
+            std::memcpy(&bits, &value, sizeof(bits));
+            u64(bits);
+        }
         void Writer::vec3(const glm::vec3& value) {
             f32(value.x);
             f32(value.y);
             f32(value.z);
         }
+        void Writer::dvec3(const glm::dvec3& value) {
+            f64(value.x);
+            f64(value.y);
+            f64(value.z);
+        }
         void Writer::transform(const Tomulo::Transform& value) {
-            vec3(value.position);
+            dvec3(value.position);
             vec3(value.rotation);
             vec3(value.scale);
         }
@@ -199,14 +209,30 @@ namespace Tomulo {
             position += count;
             return true;
         }
+        double Reader::f64() {
+            const uint64_t bits = u64();
+            double value;
+            std::memcpy(&value, &bits, sizeof(value));
+            if (!std::isfinite(value)) {
+                failed = true;
+                return 0.0;
+            }
+            return value;
+        }
         glm::vec3 Reader::vec3() {
             float x = f32();
             float y = f32();
             float z = f32();
             return glm::vec3(x, y, z);
         }
+        glm::dvec3 Reader::dvec3() {
+            const double x = f64();
+            const double y = f64();
+            const double z = f64();
+            return glm::dvec3(x, y, z);
+        }
         Tomulo::Transform Reader::transform() {
-            glm::vec3 position = vec3();
+            glm::dvec3 position = dvec3();
             glm::vec3 rotation = vec3();
             glm::vec3 scale = vec3();
             return Tomulo::Transform(position, rotation, scale);
@@ -290,7 +316,7 @@ namespace Tomulo {
             }
             w.u8(static_cast<uint8_t>((message.hasClaim ? 1 : 0) | (message.hasClaim && message.claim.crouched ? 2 : 0)));
             if (message.hasClaim) {
-                w.vec3(message.claim.position);
+                w.dvec3(message.claim.position);
                 w.f32(message.claim.verticalSpeed);
             }
             return w.data();
@@ -347,7 +373,7 @@ namespace Tomulo {
             message.hasClaim = (claim & 1) != 0;
             message.claim = Net::MoveClaim();
             if (message.hasClaim) {
-                message.claim.position = r.vec3();
+                message.claim.position = r.dvec3();
                 message.claim.verticalSpeed = r.f32();
                 message.claim.crouched = (claim & 2) != 0;
                 if (!std::isfinite(message.claim.position.x) || !std::isfinite(message.claim.position.y) || !std::isfinite(message.claim.position.z)
@@ -438,7 +464,7 @@ namespace Tomulo {
             w.u32(message.tick);
             const size_t count = std::min<size_t>(message.entities.size(), MaxSnapshotEntities);
             w.u8(static_cast<uint8_t>(count));
-            const glm::vec3 base = count > 0 ? message.entities[0].transform.position : glm::vec3(0.0f);
+            const glm::dvec3 base = count > 0 ? message.entities[0].transform.position : glm::dvec3(0.0);
             for (size_t i = 0; i < count; i++) {
                 const EntityState& state = message.entities[i];
                 w.var(state.id);
@@ -447,7 +473,7 @@ namespace Tomulo {
                     const bool pushed = state.pushX != 0.0f || state.pushZ != 0.0f;
                     w.u8(static_cast<uint8_t>((falling ? 1 : 0) | (pushed ? 2 : 0)));
                     w.u32(state.inputAck);
-                    w.vec3(state.transform.position);
+                    w.dvec3(state.transform.position);
                     if (falling) {
                         w.f32(state.verticalSpeed);
                     }
@@ -456,7 +482,7 @@ namespace Tomulo {
                         w.f32(state.pushZ);
                     }
                 } else {
-                    writeOffset(w, state.transform.position - base);
+                    writeOffset(w, glm::vec3(state.transform.position - base));
                 }
                 writeBody(w, state, i == 0);
             }
@@ -471,7 +497,7 @@ namespace Tomulo {
                 const ChickenEntry& chicken = message.chickens[i];
                 w.var(chicken.id - ChickenIdBase);
                 w.u8(chicken.species);
-                writeOffset(w, chicken.position - base);
+                writeOffset(w, glm::vec3(chicken.position - base));
                 w.u16(packAngle(chicken.yaw));
                 w.u8(chicken.state);
                 w.u8(chicken.health);
@@ -485,14 +511,14 @@ namespace Tomulo {
             const uint8_t count = r.u8();
             message.entities.clear();
             message.entities.reserve(count);
-            glm::vec3 base(0.0f);
+            glm::dvec3 base(0.0);
             for (uint8_t i = 0; i < count && r.ok(); i++) {
                 EntityState state;
                 state.id = r.var();
                 if (i == 0) {
                     const uint8_t moving = r.u8();
                     state.inputAck = r.u32();
-                    state.transform.position = r.vec3();
+                    state.transform.position = r.dvec3();
                     if ((moving & 1) != 0) {
                         state.verticalSpeed = r.f32();
                     }
@@ -502,7 +528,7 @@ namespace Tomulo {
                     }
                     base = state.transform.position;
                 } else {
-                    state.transform.position = base + readOffset(r);
+                    state.transform.position = base + glm::dvec3(readOffset(r));
                 }
                 readBody(r, state, i == 0);
                 message.entities.push_back(state);
@@ -521,7 +547,7 @@ namespace Tomulo {
                 const uint32_t number = r.var();
                 chicken.id = ChickenIdBase + number;
                 chicken.species = r.u8();
-                chicken.position = base + readOffset(r);
+                chicken.position = base + glm::dvec3(readOffset(r));
                 chicken.yaw = unpackAngle(r.u16());
                 chicken.state = r.u8();
                 chicken.health = r.u8();
@@ -536,7 +562,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::ObjectAdd);
             w.u32(message.id);
             w.str(message.asset);
-            w.vec3(message.position);
+            w.dvec3(message.position);
             w.vec3(message.rotation);
             w.str(message.owner);
             return w.data();
@@ -550,7 +576,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::PlaceRequest);
             w.u32(message.requestId);
             w.str(message.asset);
-            w.vec3(message.position);
+            w.dvec3(message.position);
             w.vec3(message.rotation);
             return w.data();
         }
@@ -571,7 +597,7 @@ namespace Tomulo {
             if (!expect(r, MessageType::ObjectAdd)) return false;
             message.id = r.u32();
             message.asset = r.str();
-            message.position = r.vec3();
+            message.position = r.dvec3();
             message.rotation = r.vec3();
             message.owner = r.str();
             return finish(r) && message.id != 0;
@@ -587,7 +613,7 @@ namespace Tomulo {
             if (!expect(r, MessageType::PlaceRequest)) return false;
             message.requestId = r.u32();
             message.asset = r.str();
-            message.position = r.vec3();
+            message.position = r.dvec3();
             message.rotation = r.vec3();
             return finish(r);
         }
@@ -612,7 +638,7 @@ namespace Tomulo {
             w.u8(message.action);
             w.u8(message.tool);
             w.u8(message.material);
-            w.vec3(message.point);
+            w.dvec3(message.point);
             w.vec3(message.normal);
             w.u8(message.dumpTenths);
             w.f32(message.level);
@@ -625,7 +651,7 @@ namespace Tomulo {
             message.action = r.u8();
             message.tool = r.u8();
             message.material = r.u8();
-            message.point = r.vec3();
+            message.point = r.dvec3();
             message.normal = r.vec3();
             message.dumpTenths = r.u8();
             message.level = r.f32();
@@ -694,10 +720,10 @@ namespace Tomulo {
                 }
                 water.resize(kept);
                 w.var(static_cast<uint32_t>(water.size()));
-                uint32_t column = 0;
+                Tomulo::Terrain::ColumnIndex column = 0;
                 uint32_t surface = 0;
                 for (const Tomulo::Terrain::WaterChange& change : water) {
-                    w.var(change.column - column);
+                    w.var64(change.column - column);
                     w.zigzag(static_cast<int32_t>(change.surface - surface));
                     column = change.column;
                     surface = change.surface;
@@ -707,10 +733,10 @@ namespace Tomulo {
                 const uint32_t count = r.var();
                 if (!r.ok() || count > r.left()) return false;
                 water.resize(count);
-                uint32_t column = 0;
+                Tomulo::Terrain::ColumnIndex column = 0;
                 uint32_t surface = 0;
                 for (uint32_t i = 0; i < count; i++) {
-                    const uint32_t step = r.var();
+                    const uint64_t step = r.var64();
                     column += step;
                     surface += static_cast<uint32_t>(r.zigzag());
                     water[i] = {column, surface};
@@ -725,7 +751,7 @@ namespace Tomulo {
             w.u32(message.playerId);
             w.u8(message.kind);
             w.u8(message.material);
-            w.vec3(message.center);
+            w.dvec3(message.center);
             writeVoxels(w, message.changes);
             writeWater(w, message.water);
             return w.data();
@@ -737,7 +763,7 @@ namespace Tomulo {
             message.playerId = r.u32();
             message.kind = r.u8();
             message.material = r.u8();
-            message.center = r.vec3();
+            message.center = r.dvec3();
             if (!readVoxels(r, Tomulo::Terrain::VoxelCount, message.changes)) return false;
             if (!readWater(r, static_cast<uint64_t>(Tomulo::Terrain::SizeX) * static_cast<uint64_t>(Tomulo::Terrain::SizeZ), message.water)) return false;
             return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow);
@@ -800,7 +826,7 @@ namespace Tomulo {
                 w.var(owners[object->owner]);
                 const uint8_t rotation = rotationCode(object->rotation);
                 w.u8(static_cast<uint8_t>((object->open ? 1 : 0) | (rotation << 1)));
-                w.vec3(object->position);
+                w.dvec3(object->position);
                 if (rotation == 0) {
                     w.vec3(object->rotation);
                 }
@@ -812,8 +838,8 @@ namespace Tomulo {
             writeVoxels(w, changes);
             std::vector<Tomulo::Terrain::WaterChange> water = message.water;
             for (Tomulo::Terrain::WaterChange& change : water) {
-                const uint32_t x = change.column % static_cast<uint32_t>(Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
-                const uint32_t z = change.column / static_cast<uint32_t>(Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
+                const uint32_t x = static_cast<uint32_t>(change.column % Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
+                const uint32_t z = static_cast<uint32_t>(change.column / Tomulo::Terrain::SizeX) - static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
                 change.column = x + static_cast<uint32_t>(Tomulo::Terrain::AreaVoxels) * z;
             }
             writeWater(w, water);
@@ -842,7 +868,7 @@ namespace Tomulo {
                 const uint32_t asset = r.var();
                 const uint32_t owner = r.var();
                 const uint8_t flags = r.u8();
-                object.position = r.vec3();
+                object.position = r.dvec3();
                 const uint8_t rotation = static_cast<uint8_t>(flags >> 1);
                 object.rotation = rotation == 0 ? r.vec3() : glm::vec3(0.0f, static_cast<float>((rotation - 4) * 90), 0.0f);
                 object.open = (flags & 1) != 0;
@@ -861,9 +887,9 @@ namespace Tomulo {
             }
             if (!readWater(r, side * side, message.water)) return false;
             for (Tomulo::Terrain::WaterChange& change : message.water) {
-                const uint32_t x = change.column % static_cast<uint32_t>(side) + static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
-                const uint32_t z = change.column / static_cast<uint32_t>(side) + static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
-                change.column = z * static_cast<uint32_t>(Tomulo::Terrain::SizeX) + x;
+                const uint32_t x = static_cast<uint32_t>(change.column % side) + static_cast<uint32_t>(message.areaX * Tomulo::Terrain::AreaVoxels);
+                const uint32_t z = static_cast<uint32_t>(change.column / side) + static_cast<uint32_t>(message.areaZ * Tomulo::Terrain::AreaVoxels);
+                change.column = static_cast<Tomulo::Terrain::ColumnIndex>(z) * Tomulo::Terrain::SizeX + x;
             }
             return finish(r);
         }
@@ -1293,7 +1319,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const FishMessage& message) {
             Writer w = begin(MessageType::Fish);
             w.u8(message.action);
-            w.vec3(message.point);
+            w.dvec3(message.point);
             w.f32(message.seconds);
             w.u8(message.kind);
             return w.data();
@@ -1302,7 +1328,7 @@ namespace Tomulo {
             Reader r(data, size);
             if (!expect(r, MessageType::Fish)) return false;
             message.action = r.u8();
-            message.point = r.vec3();
+            message.point = r.dvec3();
             message.seconds = r.f32();
             message.kind = r.u8();
             return finish(r) && message.action <= FishMessage::Land && std::isfinite(message.point.x) && std::isfinite(message.point.y)
@@ -1453,8 +1479,8 @@ namespace Tomulo {
             w.u32(message.caster);
             w.u8(message.spell);
             w.u8(message.kind);
-            w.vec3(message.position);
-            w.vec3(message.from);
+            w.dvec3(message.position);
+            w.dvec3(message.from);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, SpellEffectMessage& message) {
@@ -1463,8 +1489,8 @@ namespace Tomulo {
             message.caster = r.u32();
             message.spell = r.u8();
             message.kind = r.u8();
-            message.position = r.vec3();
-            message.from = r.vec3();
+            message.position = r.dvec3();
+            message.from = r.dvec3();
             return finish(r) && message.spell < Tomulo::Sorcery::SpellCount && message.kind <= SpellEffectMessage::Arrive && std::isfinite(message.position.x)
                    && std::isfinite(message.position.y) && std::isfinite(message.position.z) && std::isfinite(message.from.x) && std::isfinite(message.from.y)
                    && std::isfinite(message.from.z);
@@ -1472,7 +1498,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const HitSplatMessage& message) {
             Writer w = begin(MessageType::HitSplat);
             w.var(message.target);
-            w.vec3(message.position);
+            w.dvec3(message.position);
             w.var(message.amount);
             w.u8(message.kind);
             return w.data();
@@ -1481,7 +1507,7 @@ namespace Tomulo {
             Reader r(data, size);
             if (!expect(r, MessageType::HitSplat)) return false;
             message.target = r.var();
-            message.position = r.vec3();
+            message.position = r.dvec3();
             const uint32_t amount = r.var();
             message.amount = static_cast<uint16_t>(std::min<uint32_t>(amount, 65535));
             message.kind = r.u8();
@@ -1493,7 +1519,7 @@ namespace Tomulo {
             w.u32(message.id);
             w.u32(message.shooter);
             w.u8(message.state);
-            w.vec3(message.position);
+            w.dvec3(message.position);
             w.vec3(message.velocity);
             w.u8(message.spell);
             return w.data();
@@ -1504,7 +1530,7 @@ namespace Tomulo {
             message.id = r.u32();
             message.shooter = r.u32();
             message.state = r.u8();
-            message.position = r.vec3();
+            message.position = r.dvec3();
             message.velocity = r.vec3();
             message.spell = r.u8();
             return finish(r) && message.state <= ArrowMessage::Gone && message.spell <= Tomulo::Sorcery::SpellCount;

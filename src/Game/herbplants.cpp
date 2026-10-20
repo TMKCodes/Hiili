@@ -89,7 +89,7 @@ namespace Tomulo {
                         return false;
                     }
                     const float low = Terrain::OriginY + static_cast<float>(top) * Terrain::VoxelSize;
-                    const float drawn = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
+                    const float drawn = field.drawnGround(x * 0.001, z * 0.001);
                     ground = std::clamp(drawn, low, low + 2.0f * Terrain::VoxelSize);
                     return true;
                 }

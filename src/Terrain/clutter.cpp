@@ -17,7 +17,7 @@ namespace Tomulo {
                 // ground drawn there is at the voxel surface, not steep, and the soil around it is untouched.
                 bool groundGrows(const Field& field, int32_t x, int32_t z, int32_t vx, int32_t vz, int32_t surface, float& ground) {
                     const int32_t originY = static_cast<int32_t>(OriginY * 1000.0f);
-                    ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
+                    ground = field.drawnGround(x * 0.001, z * 0.001);
                     if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 150.0f) {
                         return false;
                     }
@@ -154,23 +154,23 @@ namespace Tomulo {
                 const bool hay = item.kind >= LooseHay;
                 const float scale = (hay ? 0.9f : 0.65f) + (hay ? 0.25f : 0.8f) * random(state);
                 const float sine = std::sin(yaw), cosine = std::cos(yaw);
-                const glm::vec3 foot(static_cast<float>(item.xMm) * 0.001f, item.ground, static_cast<float>(item.zMm) * 0.001f);
+                const glm::dvec3 foot(item.xMm * 0.001, item.ground, item.zMm * 0.001);
                 for (const Part& part : parts) {
                     // TerrainView: a box at foot + offset, its bottom 3 cm in the ground, then turned and scaled about the foot.
                     const glm::vec3 d = part.offset + glm::vec3(0.0f, part.size.y * 0.5f - 0.03f, 0.0f);
                     Solid solid;
-                    solid.center = foot + glm::vec3(d.x * cosine - d.z * sine, d.y, d.x * sine + d.z * cosine) * scale;
+                    solid.center = foot + glm::dvec3(glm::vec3(d.x * cosine - d.z * sine, d.y, d.x * sine + d.z * cosine) * scale);
                     solid.half = part.size * 0.5f * scale;
                     solid.yaw = yaw;
                     solids.push_back(solid);
                 }
             }
 
-            void solidsAround(const Field& field, float x, float z, float radius, std::vector<Solid>& solids) {
-                const int32_t x0 = static_cast<int32_t>(std::floor((x - radius) * 1000.0f));
-                const int32_t x1 = static_cast<int32_t>(std::floor((x + radius) * 1000.0f));
-                const int32_t z0 = static_cast<int32_t>(std::floor((z - radius) * 1000.0f));
-                const int32_t z1 = static_cast<int32_t>(std::floor((z + radius) * 1000.0f));
+            void solidsAround(const Field& field, double x, double z, float radius, std::vector<Solid>& solids) {
+                const int32_t x0 = static_cast<int32_t>(std::floor((x - radius) * 1000.0));
+                const int32_t x1 = static_cast<int32_t>(std::floor((x + radius) * 1000.0));
+                const int32_t z0 = static_cast<int32_t>(std::floor((z - radius) * 1000.0));
+                const int32_t z1 = static_cast<int32_t>(std::floor((z + radius) * 1000.0));
                 for (int32_t iz = floorDiv(z0, ItemCellMm); iz <= floorDiv(z1, ItemCellMm); iz++) {
                     for (int32_t ix = floorDiv(x0, ItemCellMm); ix <= floorDiv(x1, ItemCellMm); ix++) {
                         Item item;

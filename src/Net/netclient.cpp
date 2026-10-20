@@ -709,7 +709,7 @@ namespace Tomulo {
         }
         return sequence;
     }
-    uint32_t NetClient::sendPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) {
+    uint32_t NetClient::sendPlace(const std::string& asset, const glm::dvec3& position, const glm::vec3& rotation) {
         Net::PlaceRequestMessage message;
         message.requestId = ++requestSequence;
         message.asset = asset;
@@ -830,7 +830,7 @@ namespace Tomulo {
     void NetClient::sendNpc(const Net::NpcRequestMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendFish(uint8_t action, const glm::vec3& point) {
+    void NetClient::sendFish(uint8_t action, const glm::dvec3& point) {
         Net::FishMessage message;
         message.action = action;
         message.point = point;
@@ -960,7 +960,7 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
         return message.requestId;
     }
-    uint32_t NetClient::sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths, float level) {
+    uint32_t NetClient::sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::dvec3& point, const glm::vec3& normal, uint8_t dumpTenths, float level) {
         Net::TerrainRequestMessage message;
         message.level = level;
         message.requestId = ++requestSequence;

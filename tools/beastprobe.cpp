@@ -52,8 +52,8 @@ int main(int argc, char** argv) {
         static const char* lands[] = {"grass", "forest", "mountain", "snow", "hot", "lowland", "cave"};
         Chickens::Flock flock(*terrain);
         flock.setNight(night);
-        glm::vec3 home(0.0f);
-        if (!flock.beastHome(species, glm::vec3(fromX, 0.0f, fromZ), 24000.0f, home)) {
+        glm::dvec3 home(0.0);
+        if (!flock.beastHome(species, glm::dvec3(fromX, 0.0f, fromZ), 24000.0f, home)) {
             std::printf("%-22s %5d %-9s %10s %10s %7s %6s %6s NO HOME\n", beast.name, beast.level, lands[beast.land], "-", "-", "-", "-", "-");
             failed++;
             continue;
@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
             rams.clear();
             size_t here = 0;
             for (const Chickens::Chicken& c : flock.all()) {
-                if (c.species == species && !c.dead && glm::distance(glm::vec2(c.position.x, c.position.z), glm::vec2(home.x, home.z)) < 90.0f) here++;
+                if (c.species == species && !c.dead && glm::distance(glm::dvec2(c.position.x, c.position.z), glm::dvec2(home.x, home.z)) < 90.0f) here++;
             }
             if (here > 0 && first < 0.0f) first = t;
             most = std::max(most, here);

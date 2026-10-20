@@ -259,14 +259,14 @@ namespace Tomulo {
 
             bool supported(const Field& field, const Tree& tree) {
                 // Ground 0.3 m below where the trunk meets it, in the middle and at four corners of the trunk.
-                const float x = static_cast<float>(tree.xMm) * 0.001f;
-                const float z = static_cast<float>(tree.zMm) * 0.001f;
-                const float y = static_cast<float>(tree.baseMm + 250 - 300) * 0.001f;
-                const float r = TrunkWidth * 0.5f;
-                const float offsets[5][2] = {{0.0f, 0.0f}, {r, r}, {r, -r}, {-r, r}, {-r, -r}};
+                const double x = tree.xMm * 0.001;
+                const double z = tree.zMm * 0.001;
+                const double y = (tree.baseMm + 250 - 300) * 0.001;
+                const double r = TrunkWidth * 0.5;
+                const double offsets[5][2] = {{0.0, 0.0}, {r, r}, {r, -r}, {-r, r}, {-r, -r}};
                 float sum = 0.0f;
                 for (const auto& offset : offsets) {
-                    sum += field.sample(glm::vec3(x + offset[0], y, z + offset[1]));
+                    sum += field.sample(glm::dvec3(x + offset[0], y, z + offset[1]));
                 }
                 return sum / 5.0f >= 0.55f;
             }
@@ -281,7 +281,7 @@ namespace Tomulo {
                 for (const VoxelChange& change : edit.changes) {
                     int x, y, z;
                     Field::coords(change.index, x, y, z);
-                    radius = std::max(radius, glm::distance(Field::voxelCenter(x, y, z), edit.center) + 1.0f);
+                    radius = std::max(radius, static_cast<float>(glm::distance(Field::voxelCenter(x, y, z), edit.center)) + 1.0f);
                 }
                 radius = std::min(radius, 20.0f);
                 for (const Tree& tree : around(field, edit.center.x, edit.center.z, radius)) {
@@ -291,8 +291,8 @@ namespace Tomulo {
                     Fall fall;
                     fall.tree = tree;
                     // Towards the hole: the side with no ground left under it is where it tips.
-                    float dx = edit.center.x - static_cast<float>(tree.xMm) * 0.001f;
-                    float dz = edit.center.z - static_cast<float>(tree.zMm) * 0.001f;
+                    float dx = static_cast<float>(edit.center.x - tree.xMm * 0.001);
+                    float dz = static_cast<float>(edit.center.z - tree.zMm * 0.001);
                     if (dx * dx + dz * dz < 0.01f) {
                         // Cut right under it: any way, picked by the tree.
                         float angle = static_cast<float>(tree.variant % 360u);
@@ -314,7 +314,7 @@ namespace Tomulo {
                     Field::coords(change.index, x, y, z);
                     for (int dz = -2; dz <= 2; dz += 4) {
                         for (int dx = -2; dx <= 2; dx += 4) {
-                            columns.insert({std::clamp(x + dx, 0, SizeX - 1) / ChunkVoxels, std::clamp(z + dz, 0, SizeZ - 1) / ChunkVoxels});
+                            columns.insert({std::clamp<int>(x + dx, 0, SizeX - 1) / ChunkVoxels, std::clamp<int>(z + dz, 0, SizeZ - 1) / ChunkVoxels});
                         }
                     }
                 }
@@ -381,24 +381,25 @@ namespace Tomulo {
                 }
             }
 
-            bool raycast(const Field& field, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tree& tree, float& distance) {
-                glm::vec3 middle = origin + direction * (maxDistance * 0.5f);
+            bool raycast(const Field& field, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, Tree& tree, float& distance) {
+                const glm::dvec3 middle = origin + glm::dvec3(direction * (maxDistance * 0.5f));
                 float best = maxDistance;
                 bool found = false;
                 for (const Tree& candidate : around(field, middle.x, middle.z, maxDistance * 0.5f + 1.0f)) {
                     // A bit wider than the trunk to aim at.
                     const float half = trunkWidth(candidate.kind) * 0.5f + 0.1f;
-                    const glm::vec3 low(static_cast<float>(candidate.xMm) * 0.001f - half, static_cast<float>(candidate.baseMm) * 0.001f, static_cast<float>(candidate.zMm) * 0.001f - half);
+                    // The trunk's box from the ray's origin.
+                    const glm::vec3 low(glm::dvec3(candidate.xMm * 0.001 - half, candidate.baseMm * 0.001, candidate.zMm * 0.001 - half) - origin);
                     const glm::vec3 high(low.x + 2.0f * half, low.y + static_cast<float>(candidate.trunkMm) * 0.001f, low.z + 2.0f * half);
                     float tMin = 0.0f, tMax = best;
                     bool miss = false;
                     for (int axis = 0; axis < 3 && !miss; axis++) {
                         if (std::fabs(direction[axis]) < 1e-8f) {
-                            miss = origin[axis] < low[axis] || origin[axis] > high[axis];
+                            miss = 0.0f < low[axis] || 0.0f > high[axis];
                             continue;
                         }
-                        float t1 = (low[axis] - origin[axis]) / direction[axis];
-                        float t2 = (high[axis] - origin[axis]) / direction[axis];
+                        float t1 = low[axis] / direction[axis];
+                        float t2 = high[axis] / direction[axis];
                         if (t1 > t2) std::swap(t1, t2);
                         tMin = std::max(tMin, t1);
                         tMax = std::min(tMax, t2);
@@ -414,11 +415,11 @@ namespace Tomulo {
                 return found;
             }
 
-            std::vector<Tree> around(const Field& field, float x, float z, float radius) {
-                int32_t minX = static_cast<int32_t>(std::floor((x - radius) * 1000.0f));
-                int32_t maxX = static_cast<int32_t>(std::ceil((x + radius) * 1000.0f));
-                int32_t minZ = static_cast<int32_t>(std::floor((z - radius) * 1000.0f));
-                int32_t maxZ = static_cast<int32_t>(std::ceil((z + radius) * 1000.0f));
+            std::vector<Tree> around(const Field& field, double x, double z, float radius) {
+                int32_t minX = static_cast<int32_t>(std::floor((x - radius) * 1000.0));
+                int32_t maxX = static_cast<int32_t>(std::ceil((x + radius) * 1000.0));
+                int32_t minZ = static_cast<int32_t>(std::floor((z - radius) * 1000.0));
+                int32_t maxZ = static_cast<int32_t>(std::ceil((z + radius) * 1000.0));
                 return inRect(field, minX, minZ, maxX, maxZ);
             }
         }

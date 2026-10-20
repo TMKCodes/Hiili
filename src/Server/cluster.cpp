@@ -153,7 +153,7 @@ namespace Tomulo {
             w.var(static_cast<uint32_t>(message.players.size()));
             for (const PlayerState& player : message.players) {
                 w.var(player.id);
-                w.vec3(player.state.transform.position);
+                w.dvec3(player.state.transform.position);
                 Net::writeBody(w, player.state, false);
                 float turn = std::fmod(player.yaw, 360.0f);
                 if (turn < 0.0f) turn += 360.0f;
@@ -172,7 +172,7 @@ namespace Tomulo {
             for (uint32_t i = 0; i < count && r.ok(); i++) {
                 PlayerState player;
                 player.id = r.var();
-                player.state.transform.position = r.vec3();
+                player.state.transform.position = r.dvec3();
                 Net::readBody(r, player.state, false);
                 player.yaw = r.u16() * (360.0f / 65536.0f);
                 message.players.push_back(player);
@@ -211,7 +211,7 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const NearMessage& message) {
             Writer w = begin(Type::Near);
-            w.vec3(message.at);
+            w.dvec3(message.at);
             w.f32(message.range);
             writeBytes(w, message.message);
             return w.data();
@@ -219,7 +219,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, NearMessage& message) {
             Reader r(data, size);
             if (!expect(r, Type::Near)) return false;
-            message.at = r.vec3();
+            message.at = r.dvec3();
             message.range = r.f32();
             message.message = readBytes(r);
             return finish(r) && !message.message.empty();
@@ -229,7 +229,7 @@ namespace Tomulo {
             w.var(message.victim);
             w.var(message.striker);
             w.str(message.by);
-            w.vec3(message.from);
+            w.dvec3(message.from);
             w.f32(message.damage);
             w.f32(message.throwSpeed);
             w.f32(message.lift);
@@ -243,7 +243,7 @@ namespace Tomulo {
             message.victim = r.var();
             message.striker = r.var();
             message.by = r.str();
-            message.from = r.vec3();
+            message.from = r.dvec3();
             message.damage = r.f32();
             message.throwSpeed = r.f32();
             message.lift = r.f32();
@@ -336,7 +336,7 @@ namespace Tomulo {
             for (const Net::ChickenEntry& animal : message.animals) {
                 w.u32(animal.id);
                 w.u8(animal.species);
-                w.vec3(animal.position);
+                w.dvec3(animal.position);
                 w.f32(animal.yaw);
                 w.u8(animal.state);
                 w.u8(animal.health);
@@ -353,7 +353,7 @@ namespace Tomulo {
                 Net::ChickenEntry animal;
                 animal.id = r.u32();
                 animal.species = r.u8();
-                animal.position = r.vec3();
+                animal.position = r.dvec3();
                 animal.yaw = r.f32();
                 animal.state = r.u8();
                 animal.health = r.u8();
@@ -365,7 +365,7 @@ namespace Tomulo {
             Writer w = begin(Type::AnimalHit);
             w.u32(message.animal);
             w.var(message.attacker);
-            w.vec3(message.from);
+            w.dvec3(message.from);
             w.f32(message.damage);
             w.u8(message.arrow);
             return w.data();
@@ -375,7 +375,7 @@ namespace Tomulo {
             if (!expect(r, Type::AnimalHit)) return false;
             message.animal = r.u32();
             message.attacker = r.var();
-            message.from = r.vec3();
+            message.from = r.dvec3();
             message.damage = r.f32();
             message.arrow = r.u8();
             return finish(r) && std::isfinite(message.damage);

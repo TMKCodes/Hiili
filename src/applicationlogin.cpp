@@ -95,8 +95,8 @@ namespace Tomulo {
         sky.solid = false;
         bindRenderResources(sky);
         const float height = terrain.groundHeight(0.0f, 0.0f, 30.0f) + 22.0f;
-        camera->setPosition(glm::vec3(0.0f, height, 0.0f));
-        camera->lookAt(glm::vec3(30.0f, height - 5.0f, 12.0f));
+        camera->setPosition(glm::dvec3(0.0, height, 0.0));
+        camera->lookAt(glm::dvec3(30.0, height - 5.0f, 12.0));
 
         // The form is flat shapes and text in a plane in front of the camera, like the HUD. Positions are in
         // screen units: y from -1 to 1 (up), x reaching the aspect ratio sideways.
@@ -199,8 +199,8 @@ namespace Tomulo {
             terrainView->clear();
             delete terrainView;
             terrainView = nullptr;
-            camera->setPosition(glm::vec3(4.0f, 2.5f, 6.0f));
-            camera->lookAt(glm::vec3(0.0f, 0.0f, 0.0f));
+            camera->setPosition(glm::dvec3(4.0, 2.5, 6.0));
+            camera->lookAt(glm::dvec3(0.0));
         };
 
         // Keys pressed before the screen was up do not count.
@@ -312,7 +312,7 @@ namespace Tomulo {
             const glm::vec3 turn = glm::degrees(glm::vec3(pitch, yaw, roll));
             auto place = [&](GameObject* object, float x, float y, float w, float h, float depth) {
                 // A point of the form lies at distance depth along the view; sizes grow with it to keep the same size on screen.
-                glm::vec3 center = camera->getPosition() + front * depth + right * (x * halfHeight * depth) + up * (y * halfHeight * depth);
+                const glm::dvec3 center = camera->getPosition() + glm::dvec3(front * depth + right * (x * halfHeight * depth) + up * (y * halfHeight * depth));
                 object->transform = Transform(center, turn, glm::vec3(w * halfHeight * depth, h * halfHeight * depth, 1.0f));
                 object->snap();
             };
@@ -433,14 +433,14 @@ namespace Tomulo {
                     const float depth = 0.9f;
                     const float unit = halfHeight * depth;
                     const float k = unit * 0.43f;
-                    const glm::vec3 feet = camera->getPosition() + front * depth + right * (-0.47f * unit) + up * (-0.52f * unit);
+                    const glm::dvec3 feet = camera->getPosition() + glm::dvec3(front * depth + right * (-0.47f * unit) + up * (-0.52f * unit));
                     glm::vec2 toCamera(-front.x, -front.z);
                     toCamera = glm::length(toCamera) > 1e-4f ? glm::normalize(toCamera) : glm::vec2(1.0f, 0.0f);
                     const float bodyYaw = glm::degrees(std::atan2(-toCamera.y, toCamera.x)) + 38.0f * std::sin(static_cast<float>(now) * 0.9f);
                     const glm::mat4 turnBody = glm::rotate(glm::mat4(1.0f), glm::radians(bodyYaw), glm::vec3(0.0f, 1.0f, 0.0f));
                     const glm::vec3 pivots[6] = {{0.0f, 1.40f, 0.0f}, {0.0f, 0.76f, 0.0f}, {0.0f, 1.30f, -0.30f}, {0.0f, 1.30f, 0.30f}, {0.0f, 0.76f, -0.115f}, {0.0f, 0.76f, 0.115f}};
                     for (size_t i = 0; i < 6; i++) {
-                        bodyParts[i]->transform = Transform(feet + glm::vec3(turnBody * glm::vec4(pivots[i] * k, 0.0f)), glm::vec3(0.0f, bodyYaw, 0.0f), glm::vec3(k));
+                        bodyParts[i]->transform = Transform(feet + glm::dvec3(glm::vec3(turnBody * glm::vec4(pivots[i] * k, 0.0f))), glm::vec3(0.0f, bodyYaw, 0.0f), glm::vec3(k));
                         bodyParts[i]->snap();
                     }
                 }
@@ -550,8 +550,8 @@ namespace Tomulo {
 
         // The screen is flat shapes and text in front of the camera, like the login. The camera waits high above
         // the world, so no ground comes between it and the screen.
-        const glm::vec3 cameraWas = camera->getPosition();
-        camera->setPosition(cameraWas + glm::vec3(0.0f, 3000.0f, 0.0f));
+        const glm::dvec3 cameraWas = camera->getPosition();
+        camera->setPosition(cameraWas + glm::dvec3(0.0, 3000.0, 0.0));
         auto makeObject = [&](const char* model, const char* material) {
             GameObject& object = scene->addObject("loading", nullptr, nullptr);
             object.modelName = model;
@@ -585,7 +585,7 @@ namespace Tomulo {
             const glm::vec3 turn = glm::degrees(glm::vec3(pitch, yaw, roll));
             // Screen units: y from -1 to 1 (up), x reaching the aspect ratio sideways; depth along the view.
             auto place = [&](GameObject* object, float x, float y, float w, float h, float depth) {
-                glm::vec3 center = camera->getPosition() + front * depth + right * (x * halfHeight * depth) + up * (y * halfHeight * depth);
+                const glm::dvec3 center = camera->getPosition() + glm::dvec3(front * depth + right * (x * halfHeight * depth) + up * (y * halfHeight * depth));
                 object->transform = Transform(center, turn, glm::vec3(w * halfHeight * depth, h * halfHeight * depth, 1.0f));
                 object->snap();
             };
@@ -622,7 +622,7 @@ namespace Tomulo {
             renderer->drawFrame(*camera, *scene, 0.0f);
         };
 
-        glm::vec3 around(0.0f, terrain.groundHeight(0.0f, 7.0f, 20.0f), 7.0f);
+        glm::dvec3 around(0.0, terrain.groundHeight(0.0, 7.0, 20.0f), 7.0);
         // Until the server has said where we stand, and the whole view there is built: the chunks, then each column's
         // trees, grass and lake sheet (made after the chunks: leaving with only the chunks showed bare lake beds with the
         // fish over them) and the rings of detail (TerrainView::settled).

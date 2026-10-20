@@ -7,7 +7,8 @@
 
 namespace Tomulo {
     namespace {
-        void gatherPointLights(Tomulo::Scene& scene, const glm::vec3& camera, float time, UniformBuffers::UniformBufferObject& ubo) {
+        // The torches nearest the camera, written into the uniform from origin (Renderer::patternOrigin).
+        void gatherPointLights(Tomulo::Scene& scene, const glm::dvec3& camera, const glm::dvec3& origin, float time, UniformBuffers::UniformBufferObject& ubo) {
             struct Candidate {
                 float distance;
                 glm::vec4 pos;
@@ -22,14 +23,15 @@ namespace Tomulo {
                 if (object.overlay || object.lightRadius <= 0.0f) {
                     continue;
                 }
-                const glm::vec3 pos = object.transform.position + glm::mat3_cast(object.transform.orientation()) * object.lightOffset;
-                const float distance = glm::distance(pos, camera);
+                const glm::dvec3 pos = object.transform.position + glm::dvec3(glm::mat3_cast(object.transform.orientation()) * object.lightOffset);
+                const float distance = static_cast<float>(glm::distance(pos, camera));
                 if (distance > object.lightRadius + 48.0f) {
                     continue;
                 }
-                const float phase = pos.x * 0.37f + pos.z * 0.21f;
+                // (The flicker's phase from where it is, the world's middle out to a few km: no more is told apart anyway.)
+                const float phase = static_cast<float>(std::fmod(pos.x * 0.37 + pos.z * 0.21, 6283.185307179586));
                 const float flick = 0.86f + 0.14f * std::sin(time * 11.0f + phase);
-                found.push_back({distance, glm::vec4(pos, object.lightRadius), glm::vec4(object.lightColor * flick, 0.0f)});
+                found.push_back({distance, glm::vec4(glm::vec3(pos - origin), object.lightRadius), glm::vec4(object.lightColor * flick, 0.0f)});
             }
             std::sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
             const int count = std::min(static_cast<int>(found.size()), UniformBuffers::UniformBufferObject::MaxPointLights);
@@ -421,12 +423,21 @@ namespace Tomulo {
         }
         VkExtent2D extent = swapchain->getSwapchainExtent();
         Tomulo::UniformBuffers::UniformBufferObject ubo{};
-        ubo.view = camera.getView();
+        // Drawn relative to the camera (CommandBuffers::record): the view only turns. The shaders' world positions are
+        // counted from patternOrigin, a step away at most.
+        const glm::dvec3 eye = camera.getPosition();
+        for (int axis : {0, 2}) {
+            if (std::fabs(eye[axis] - patternOrigin[axis]) > PatternStep * 0.55) {
+                patternOrigin[axis] = std::round(eye[axis] / PatternStep) * PatternStep;
+            }
+        }
+        const glm::vec3 eyeInPattern(eye - patternOrigin);
+        ubo.view = camera.getTurn();
         ubo.proj = camera.getProjection(extent.width / static_cast<float>(extent.height));
         ubo.sun = sun;
-        ubo.camera = glm::vec4(camera.getPosition(), viewFloor);
+        ubo.camera = glm::vec4(eyeInPattern, viewFloor);
         ubo.water = glm::vec4(glm::vec3(waterState), cloudDrift);
-        gatherPointLights(scene, camera.getPosition(), waterState.x, ubo);
+        gatherPointLights(scene, camera.getPosition(), patternOrigin, waterState.x, ubo);
         // Spare components of pointCount (shaders/shader.frag reads them the same way): y is whether shadows
         // are on, z the shadow map's texel size (1 / its resolution) for the frag shader's PCF offsets.
         ubo.pointCount.y = shadowsEnabled ? 1.0f : 0.0f;
@@ -437,8 +448,10 @@ namespace Tomulo {
         // by the moon (opposite to it) by night.
         glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));
         glm::vec3 lightDirection = sunDirection.y > -0.03f ? sunDirection : -sunDirection;
-        glm::mat4 lightViewProj = shadows->fit(lightDirection, camera.getPosition() + camera.getFront() * 30.0f);
+        glm::mat4 lightViewProj = shadows->fit(lightDirection, eyeInPattern + camera.getFront() * 30.0f);
         ubo.lightViewProj = lightViewProj;
+        // The shadow pass and the culling place things relative to the camera.
+        lightViewProj = lightViewProj * glm::translate(glm::mat4(1.0f), eyeInPattern);
         uniformbuffers->UpdateUniformBuffer(ubo, currentFrame);
         vkResetFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame]);
 
@@ -469,7 +482,7 @@ namespace Tomulo {
             captureBuffer = slot.buffer->getBuffer();
         }
         const glm::mat4 viewProj = ubo.proj * ubo.view;
-        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, viewProj, shadowsEnabled, captureBuffer, captureOverlays);
+        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, viewProj, eye, shadowsEnabled, captureBuffer, captureOverlays);
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

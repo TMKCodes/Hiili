@@ -24,7 +24,7 @@ namespace Tomulo {
             ~WaterLife();
             // Fills the cells within Reach of the center (the camera), empties the ones that fell out of it, and moves
             // everything. night: fireflies instead of dragonflies.
-            void update(const Tomulo::Terrain::Field& field, const glm::vec3& center, bool night, float deltaTime);
+            void update(const Tomulo::Terrain::Field& field, const glm::dvec3& center, bool night, float deltaTime);
             static constexpr float CellSize = 8.0f;
             static constexpr float Reach = 56.0f;
             // Fish: schools come at random in water from FishNear to FishFar metres of the player (while fewer than MaxFish
@@ -37,7 +37,7 @@ namespace Tomulo {
             struct Fish {
                 uint32_t object = 0;
                 int kind = 0;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 float yaw = 0.0f;
                 float speed = 0.5f;
                 float phase = 0.0f;
@@ -50,15 +50,15 @@ namespace Tomulo {
             };
             struct Pad {
                 uint32_t object = 0;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 float yaw = 0.0f;
             };
             struct Flyer {
                 uint32_t object = 0;
                 // Where it hovers round (the reeds), where it is, where it darts to, and how long it stays there.
-                glm::vec3 home = glm::vec3(0.0f);
-                glm::vec3 position = glm::vec3(0.0f);
-                glm::vec3 target = glm::vec3(0.0f);
+                glm::dvec3 home = glm::dvec3(0.0);
+                glm::dvec3 position = glm::dvec3(0.0);
+                glm::dvec3 target = glm::dvec3(0.0);
                 float wait = 0.0f;
                 float phase = 0.0f;
                 bool firefly = false;
@@ -84,8 +84,8 @@ namespace Tomulo {
             uint32_t addThing(const char* what, const std::string& modelName);
             void fill(const Tomulo::Terrain::Field& field, int32_t cx, int32_t cz, Cell& cell);
             void empty(Cell& cell);
-            void spawnSchool(const Tomulo::Terrain::Field& field, const glm::vec3& center, bool night);
+            void spawnSchool(const Tomulo::Terrain::Field& field, const glm::dvec3& center, bool night);
             void swim(const Tomulo::Terrain::Field& field, Fish& fish, float deltaTime);
-            void splash(const glm::vec3& at, int count, float strength, float volume);
+            void splash(const glm::dvec3& at, int count, float strength, float volume);
     };
 }

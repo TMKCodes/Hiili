@@ -24,7 +24,7 @@ namespace Tomulo {
             glm::decompose(matrix, scale, rotation, translation, skew, perspective);
             float yaw, pitch, roll;
             glm::extractEulerAngleYXZ(glm::mat4_cast(rotation), yaw, pitch, roll);
-            out.position = translation;
+            out.position = glm::dvec3(translation);
             out.rotation = glm::degrees(glm::vec3(pitch, yaw, roll));
             out.scale = scale;
         }
@@ -83,7 +83,8 @@ namespace Tomulo {
         }
         std::vector<GltfLocalTransform> local = asset.sampleLocalTransforms(animationIndex, time);
         std::vector<glm::mat4> world = asset.worldTransforms(local);
-        glm::mat4 rootMatrix = root.matrix();
+        // (Turned and scaled as the root; its place is added in double.)
+        glm::mat4 rootMatrix = root.local();
 
         for (Part& part : parts) {
             Tomulo::GameObject* object = scene->findById(part.objectId);
@@ -111,6 +112,7 @@ namespace Tomulo {
                 object->transform = root;
             } else {
                 decomposeToTransform(rootMatrix * world[static_cast<size_t>(part.node)], object->transform);
+                object->transform.position += root.position;
             }
         }
     }

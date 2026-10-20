@@ -906,7 +906,7 @@ namespace Tomulo {
             return people[i];
         }
 
-        void placeResident(const Tomulo::Terrain::TownSite& site, int index, double seconds, const Tomulo::Terrain::Field& terrain, glm::vec3& feet, float& yaw, bool& walking) {
+        void placeResident(const Tomulo::Terrain::TownSite& site, int index, double seconds, const Tomulo::Terrain::Field& terrain, glm::dvec3& feet, float& yaw, bool& walking) {
             const int who = ((index % ResidentCount) + ResidentCount) % ResidentCount;
             const Yard yard = yardFor(terrain.getSeed(), site.cellX, site.cellZ, who);
             // A fresh set of spots every two minutes. The last bit of each stretch is spent walking to where the
@@ -973,9 +973,9 @@ namespace Tomulo {
             float ox = 0.0f;
             float oz = 0.0f;
             localToWorld(site.yaw, at.x, at.y, ox, oz);
-            const float x = site.x + ox;
-            const float z = site.z + oz;
-            feet = glm::vec3(x, terrain.groundHeight(x, z, site.ground + 3.0f), z);
+            const double x = site.x + ox;
+            const double z = site.z + oz;
+            feet = glm::dvec3(x, terrain.groundHeight(x, z, site.ground + 3.0f), z);
             float dx = 0.0f;
             float dz = 0.0f;
             localToWorld(site.yaw, dir.x, dir.y, dx, dz);
@@ -1012,7 +1012,7 @@ namespace Tomulo {
             return TradePool[chosen[slot]];
         }
 
-        bool residentWithin(uint32_t seed, int index, float x, float y, float z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, Tomulo::Terrain::TownSite& site, glm::vec3& feet) {
+        bool residentWithin(uint32_t seed, int index, double x, float y, double z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, Tomulo::Terrain::TownSite& site, glm::dvec3& feet) {
             if (reach <= 0.0f) {
                 return false;
             }
@@ -1027,11 +1027,11 @@ namespace Tomulo {
                     if (!Tomulo::Terrain::townSite(cx + dx, cz + dz, seed, plot)) {
                         continue;
                     }
-                    glm::vec3 at;
+                    glm::dvec3 at;
                     float yaw = 0.0f;
                     bool walking = false;
                     placeResident(plot, who, seconds, terrain, at, yaw, walking);
-                    const float across = glm::length(glm::vec2(x - at.x, z - at.z));
+                    const float across = static_cast<float>(glm::length(glm::dvec2(x - at.x, z - at.z)));
                     if (across <= best && std::fabs(y - at.y) <= vertical) {
                         best = across;
                         site = plot;
@@ -1043,16 +1043,16 @@ namespace Tomulo {
             return found;
         }
 
-        bool nearestResident(uint32_t seed, float x, float y, float z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, int& index, Tomulo::Terrain::TownSite& site, glm::vec3& feet) {
+        bool nearestResident(uint32_t seed, double x, float y, double z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, int& index, Tomulo::Terrain::TownSite& site, glm::dvec3& feet) {
             bool found = false;
             float best = reach;
             for (int who = 0; who < ResidentCount; who++) {
                 Tomulo::Terrain::TownSite plot;
-                glm::vec3 at;
+                glm::dvec3 at;
                 if (!residentWithin(seed, who, x, y, z, seconds, terrain, best, vertical, plot, at)) {
                     continue;
                 }
-                const float across = glm::length(glm::vec2(x - at.x, z - at.z));
+                const float across = static_cast<float>(glm::length(glm::dvec2(x - at.x, z - at.z)));
                 if (across <= best) {
                     best = across;
                     index = who;
@@ -1064,7 +1064,7 @@ namespace Tomulo {
             return found;
         }
 
-        bool nearestSite(uint32_t seed, float x, float z, float within, Tomulo::Terrain::TownSite& site) {
+        bool nearestSite(uint32_t seed, double x, double z, float within, Tomulo::Terrain::TownSite& site) {
             if (within <= 0.0f) {
                 return false;
             }
@@ -1079,8 +1079,8 @@ namespace Tomulo {
                     if (!Tomulo::Terrain::townSite(cx + dx, cz + dz, seed, candidate)) {
                         continue;
                     }
-                    const float ddx = candidate.x - x;
-                    const float ddz = candidate.z - z;
+                    const float ddx = static_cast<float>(candidate.x - x);
+                    const float ddz = static_cast<float>(candidate.z - z);
                     const float distance = std::sqrt(ddx * ddx + ddz * ddz);
                     if (distance <= best) {
                         best = distance;

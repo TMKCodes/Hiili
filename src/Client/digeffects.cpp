@@ -32,7 +32,7 @@ namespace Tomulo {
         }
     }
 
-    void DigEffects::burst(const glm::vec3& center, const glm::vec3& normal, uint8_t material, int count, float strength, const char* textureName) {
+    void DigEffects::burst(const glm::dvec3& center, const glm::vec3& normal, uint8_t material, int count, float strength, const char* textureName) {
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
         std::uniform_real_distribution<float> signedUnit(-1.0f, 1.0f);
         Tomulo::Model* model = assets->loadModel("models/cube.obj");
@@ -45,7 +45,7 @@ namespace Tomulo {
             // Mostly along the surface normal and upwards, spread out sideways.
             glm::vec3 direction = glm::normalize(up * 1.2f + glm::vec3(0.0f, 0.8f, 0.0f) + glm::vec3(signedUnit(random), signedUnit(random) * 0.3f, signedUnit(random)) * 0.9f);
             float speed = (rock ? 2.6f : 2.0f) * (0.6f + 0.6f * unit(random)) * std::sqrt(strength);
-            particle.position = center + glm::vec3(signedUnit(random), 0.3f * unit(random), signedUnit(random)) * 0.15f;
+            particle.position = center + glm::dvec3(glm::vec3(signedUnit(random), 0.3f * unit(random), signedUnit(random)) * 0.15f);
             particle.velocity = direction * speed;
             particle.size = (rock ? 0.05f : 0.06f) + (rock ? 0.06f : 0.08f) * unit(random);
             particle.life = 1.1f + 0.6f * unit(random);
@@ -66,7 +66,7 @@ namespace Tomulo {
         }
     }
 
-    void DigEffects::flames(uint32_t key, const glm::vec3& feet, float height, float strength, float deltaTime, float radius) {
+    void DigEffects::flames(uint32_t key, const glm::dvec3& feet, float height, float strength, float deltaTime, float radius) {
         if (flameModel == nullptr) {
             std::vector<Tomulo::Vertex> vertices;
             std::vector<uint32_t> indices;
@@ -88,7 +88,7 @@ namespace Tomulo {
             const float angle = 2.0f * pi * unit(random);
             const float out = radius * (0.43f + 0.57f * unit(random));
             const float up = height * std::pow(unit(random), 1.6f);
-            particle.position = feet + glm::vec3(std::cos(angle) * out, up, std::sin(angle) * out);
+            particle.position = feet + glm::dvec3(std::cos(angle) * out, up, std::sin(angle) * out);
             particle.velocity = glm::vec3(signedUnit(random) * 0.25f, 1.0f + 0.9f * unit(random), signedUnit(random) * 0.25f);
             particle.size = (0.09f + 0.09f * unit(random)) * (0.55f + 0.45f * strength);
             particle.life = 0.35f + 0.3f * unit(random);
@@ -101,7 +101,7 @@ namespace Tomulo {
         }
     }
 
-    void DigEffects::steam(const glm::vec3& at, int count) {
+    void DigEffects::steam(const glm::dvec3& at, int count) {
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
         std::uniform_real_distribution<float> signedUnit(-1.0f, 1.0f);
         Tomulo::Model* model = assets->loadModel("models/cube.obj");
@@ -111,7 +111,7 @@ namespace Tomulo {
             makeRoom();
             Particle particle;
             particle.steam = true;
-            particle.position = at + glm::vec3(signedUnit(random) * 0.3f, 0.05f + 0.1f * unit(random), signedUnit(random) * 0.3f);
+            particle.position = at + glm::dvec3(signedUnit(random) * 0.3f, 0.05f + 0.1f * unit(random), signedUnit(random) * 0.3f);
             particle.velocity = glm::vec3(signedUnit(random) * 0.3f, 0.8f + 0.9f * unit(random), signedUnit(random) * 0.3f);
             particle.size = 0.12f + 0.12f * unit(random);
             particle.life = 0.9f + 0.8f * unit(random);
@@ -164,7 +164,7 @@ namespace Tomulo {
             }
             if (!particle.resting) {
                 particle.velocity.y -= gravity * deltaTime;
-                glm::vec3 next = particle.position + particle.velocity * deltaTime;
+                const glm::dvec3 next = particle.position + glm::dvec3(particle.velocity * deltaTime);
                 if (field.sample(next) >= 0.5f) {
                     // Landed: a small bounce first, then it stays put.
                     if (particle.velocity.y < -1.5f) {
@@ -172,7 +172,7 @@ namespace Tomulo {
                     } else {
                         particle.resting = true;
                         particle.velocity = glm::vec3(0.0f);
-                        particle.position.y = field.groundHeight(particle.position.x, particle.position.z, particle.position.y) + particle.size * 0.4f;
+                        particle.position.y = field.groundHeight(particle.position.x, particle.position.z, static_cast<float>(particle.position.y)) + particle.size * 0.4f;
                     }
                 } else {
                     particle.position = next;

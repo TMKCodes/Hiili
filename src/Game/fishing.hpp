@@ -23,7 +23,7 @@ namespace Tomulo {
         // Extra time the server gives a click for the trip over the network.
         constexpr float ReelSlack = 0.4f;
         // Water this deep (meters) at least, and not frozen (the cold north): false elsewhere. surface: the water's top.
-        bool waterAt(const Tomulo::Terrain::Field& field, const glm::vec3& point, float& surface);
+        bool waterAt(const Tomulo::Terrain::Field& field, const glm::dvec3& point, float& surface);
         // What can be caught (Terrain::FirstFishLoot + its number): the common roach, perch, bream and carp, the pike
         // of deeper water, trout (more in the rain), eels (mostly at night), the rare catfish (deep, at night), golden
         // carp and pearls, the legendary sturgeon of the deepest water, and now and then an old boot.

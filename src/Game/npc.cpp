@@ -49,8 +49,8 @@ namespace Tomulo {
             return hers;
         }
 
-        glm::vec3 feet(const Tomulo::Terrain::Field& terrain) {
-            return glm::vec3(SpotX, terrain.groundHeight(SpotX, SpotZ, 30.0f), SpotZ);
+        glm::dvec3 feet(const Tomulo::Terrain::Field& terrain) {
+            return glm::dvec3(SpotX, terrain.groundHeight(SpotX, SpotZ, 30.0f), SpotZ);
         }
 
         Result exchange(Tomulo::Terrain::Inventory& bag, const Deal& deal) {

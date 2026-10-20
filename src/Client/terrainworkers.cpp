@@ -38,13 +38,13 @@ namespace Tomulo {
         return static_cast<int>(pool.size());
     }
 
-    void TerrainWorkers::submit(const Tomulo::Terrain::Field& field, const std::vector<int>& chunks, std::function<void(const Tomulo::Terrain::Field&)> run,
+    void TerrainWorkers::submit(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::ChunkIndex>& chunks, std::function<void(const Tomulo::Terrain::Field&)> run,
                                 uint64_t stamp, bool urgent) {
         Job job;
         job.stamp = stamp;
         job.seed = field.getSeed();
         job.run = std::move(run);
-        for (int chunk : chunks) {
+        for (Tomulo::Terrain::ChunkIndex chunk : chunks) {
             if (field.copyEdits(chunk, copy)) {
                 job.edits.emplace_back(chunk, std::make_shared<const std::vector<Tomulo::Terrain::Voxel>>(copy));
             }

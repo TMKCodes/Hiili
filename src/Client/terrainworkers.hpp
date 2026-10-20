@@ -27,7 +27,7 @@ namespace Tomulo {
             // the chunks listed (as they are now) and of no others, so it may read the voxels of those chunks and the
             // generated ground anywhere, nothing else that changes. It keeps what it makes itself; take hands back the
             // stamp once it has run. Urgent work goes before the rest.
-            void submit(const Tomulo::Terrain::Field& field, const std::vector<int>& chunks, std::function<void(const Tomulo::Terrain::Field&)> run,
+            void submit(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::ChunkIndex>& chunks, std::function<void(const Tomulo::Terrain::Field&)> run,
                         uint64_t stamp, bool urgent);
             // The stamps of the work that ran since the last call, in the order it finished.
             void take(std::vector<uint64_t>& stamps);
@@ -40,7 +40,7 @@ namespace Tomulo {
             struct Job {
                 uint64_t stamp = 0;
                 uint32_t seed = 0;
-                std::vector<std::pair<int, std::shared_ptr<const std::vector<Tomulo::Terrain::Voxel>>>> edits;
+                std::vector<std::pair<Tomulo::Terrain::ChunkIndex, std::shared_ptr<const std::vector<Tomulo::Terrain::Voxel>>>> edits;
                 std::function<void(const Tomulo::Terrain::Field&)> run;
             };
             mutable std::mutex mutex;
