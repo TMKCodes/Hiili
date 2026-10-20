@@ -167,6 +167,25 @@
             {{-0.221f, 0.202f, 0.064f}, {0.06f, 0.404f, 0.06f}, "textures/beast_tan.png", false, -1},
             {{-0.221f, 0.202f, -0.064f}, {0.06f, 0.404f, 0.06f}, "textures/beast_tan.png", false, 1},
         };
+        // The Thornlop: hare + stag antlers + porcupine quills.
+        const Part BeastParts_thornlop[] = {
+            {{0.0f, 0.23f, 0.0f}, {0.42f, 0.26f, 0.22f}, "textures/beast_rust.png", false, 0},
+            {{0.269f, 0.388f, 0.0f}, {0.17f, 0.16f, 0.14f}, "textures/beast_rust.png", true, 0},
+            {{0.342f, 0.417f, 0.042f}, {0.03f, 0.025f, 0.025f}, "textures/boss_eye.png", true, 0},
+            {{0.342f, 0.417f, -0.042f}, {0.03f, 0.025f, 0.025f}, "textures/boss_eye.png", true, 0},
+            {{0.244f, 0.538f, 0.045f}, {0.04f, 0.16f, 0.03f}, "textures/beast_rust.png", true, 0},
+            {{0.244f, 0.538f, -0.045f}, {0.04f, 0.16f, 0.03f}, "textures/beast_rust.png", true, 0},
+            {{-0.05f, 0.37f, 0.0f}, {0.36f, 0.14f, 0.26f}, "textures/beast_quill.png", false, 0},
+            {{0.239f, 0.518f, 0.05f}, {0.025f, 0.14f, 0.025f}, "textures/boss_antler.png", true, 0},
+            {{0.239f, 0.518f, -0.05f}, {0.025f, 0.14f, 0.025f}, "textures/boss_antler.png", true, 0},
+            {{0.239f, 0.588f, 0.09f}, {0.025f, 0.025f, 0.1f}, "textures/boss_antler.png", true, 0},
+            {{0.239f, 0.588f, -0.09f}, {0.025f, 0.025f, 0.1f}, "textures/boss_antler.png", true, 0},
+            {{-0.22f, 0.302f, 0.0f}, {0.06f, 0.07f, 0.07f}, "textures/beast_white.png", false, 0},
+            {{0.143f, 0.089f, 0.07f}, {0.07f, 0.178f, 0.07f}, "textures/beast_rust.png", false, 1},
+            {{0.143f, 0.089f, -0.07f}, {0.07f, 0.178f, 0.07f}, "textures/beast_rust.png", false, -1},
+            {{-0.143f, 0.089f, 0.07f}, {0.07f, 0.178f, 0.07f}, "textures/beast_rust.png", false, -1},
+            {{-0.143f, 0.089f, -0.07f}, {0.07f, 0.178f, 0.07f}, "textures/beast_rust.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -178,6 +197,7 @@
             {BeastParts_peacock, sizeof(BeastParts_peacock) / sizeof(BeastParts_peacock[0]), 0.5f, 0.125f, 0.31f, 0.073f, 0.122f, 0.49f, 0.36f, 0.55f, 0.298f},
             {BeastParts_tarpan, sizeof(BeastParts_tarpan) / sizeof(BeastParts_tarpan[0]), 1.025f, 0.225f, 0.5f, 0.155f, 0.262f, 1.05f, 0.6f, 1.075f, 0.765f},
             {BeastParts_jackal, sizeof(BeastParts_jackal) / sizeof(BeastParts_jackal[0]), 0.46f, 0.1f, 0.192f, 0.1f, 0.112f, 0.448f, 0.48f, 0.51f, 0.408f},
+            {BeastParts_thornlop, sizeof(BeastParts_thornlop) / sizeof(BeastParts_thornlop[0]), 0.23f, 0.11f, 0.06f, 0.092f, 0.04f, 0.2f, 0.36f, 0.28f, 0.281f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
