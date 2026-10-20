@@ -5320,6 +5320,17 @@ namespace {
             sendInventory(player);
             return;
         }
+        // The better meats need a Cooking level (Cooking::MeatLadder); the client says so first.
+        if (const int need = Cooking::cookLevel(Terrain::lootOf(request.kind)); player.experience.level(Skills::Cooking) < need) {
+            if (player.peer != nullptr) {
+                Net::ChatMessage chat;
+                chat.name = "Cooking";
+                chat.text = "You need Cooking level " + std::to_string(need) + " to cook " + Crafting::kindName(request.kind);
+                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+            }
+            reject(player, 0, Building::Result::NothingToCook);
+            return;
+        }
         if (player.digTokens < 1.0) {
             reject(player, 0, Building::Result::RateLimited);
             return;
@@ -5361,6 +5372,18 @@ namespace {
         if (steadySeconds() < player.cookDoneAt) {
             return;
         }
+        // It may burn: less often the higher the Cooking level over what it needs (Cooking::burnChance).
+        {
+            static std::mt19937 burnRandom{std::random_device{}()};
+            const float chance = Cooking::burnChance(Terrain::lootOf(player.cookKind), player.experience.level(Skills::Cooking));
+            if (chance > 0.0f && std::uniform_real_distribution<float>(0.0f, 1.0f)(burnRandom) < chance && Cooking::burnOne(player.inventory, player.cookKind)) {
+                world.setInventory(player.name, player.inventory);
+                sendInventory(player);
+                std::cout << "[server] " << player.name << " burned " << Crafting::kindName(player.cookKind) << std::endl;
+                endCooking(player, Net::CookMessage::Burned);
+                return;
+            }
+        }
         if (!Cooking::cookOne(player.inventory, player.cookKind)) {
             reject(player, 0, Building::Result::NoRoom);
             endCooking(player, Net::CookMessage::Cancelled);
@@ -5368,7 +5391,7 @@ namespace {
         }
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
-        grantXp(player, Skills::Cooking, Skills::cookingXpFor(Cooking::healthOf(Cooking::cookedOf(Terrain::lootOf(player.cookKind)))));
+        grantXp(player, Skills::Cooking, Cooking::cookXp(Terrain::lootOf(player.cookKind)));
         std::cout << "[server] " << player.name << " cooked " << Crafting::kindName(player.cookKind) << std::endl;
         endCooking(player, Net::CookMessage::Done);
     }

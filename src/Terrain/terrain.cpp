@@ -1309,7 +1309,8 @@ namespace Tomulo {
                                                     "opal silver necklace", "jade silver necklace", "red topaz silver necklace", "sapphire silver necklace", "emerald silver necklace", "ruby silver necklace", "diamond silver necklace", "amethyst silver necklace", "obsidian silver necklace", "sunstone silver necklace",
                                                     "opal gold ring", "jade gold ring", "red topaz gold ring", "sapphire gold ring", "emerald gold ring", "ruby gold ring", "diamond gold ring", "amethyst gold ring", "obsidian gold ring", "sunstone gold ring",
                                                     "opal gold necklace", "jade gold necklace", "red topaz gold necklace", "sapphire gold necklace", "emerald gold necklace", "ruby gold necklace", "diamond gold necklace", "amethyst gold necklace", "obsidian gold necklace", "sunstone gold necklace",
-                                                    "wyrmbone bow", "Krikken talon bow", "coin"};
+                                                    "wyrmbone bow", "Krikken talon bow", "coin",
+                                                    "raw game meat", "cooked game meat", "raw venison", "cooked venison", "raw wild steak", "cooked wild steak", "raw hunter's loin", "cooked hunter's loin", "raw bear haunch", "cooked bear haunch", "raw mammoth rib", "cooked mammoth rib", "raw beastflank", "cooked beastflank", "raw chimera cutlet", "cooked chimera cutlet", "raw titan roast", "cooked titan roast", "raw wyrm steak", "cooked wyrm steak", "raw behemoth brisket", "cooked behemoth brisket", "raw dread steak", "cooked dread steak", "raw worldspine fillet", "cooked worldspine fillet"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

@@ -2,12 +2,16 @@
 
 ## Unreleased
 
-Network protocol 132: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 133: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
 - A world map: M opens it over the whole screen (Shift+M now turns the sound on and off). The server draws it from the world's seed (relief shading, the land by its kind, water by its depth, snow and ice) in tiles from 1 km to 1 m a pixel, each when first asked for, and keeps them; edits show at the closest zooms. The wheel zooms around the pointer, dragging moves the map. It shows you and which way you look, villages, dungeon entrances (zoomed in) and your own parcels.
 - A new spell, Map teleport (Sorcery 52): with the world map open, Shift+click a point up to 5 km away and you go there, onto the ground. A ring on the map shows how far it reaches. It costs 40% mana only (a staff that channels it (diamond or better) in your bag); it can be cast again after 5 s, not within 10 s of being struck, and the mana is only taken when you get there. The server refuses water, someone else's parcel, past 5 km and (with --map-fog 1) squares you have not explored; it never lands you under the ground (dungeons, lairs). Chosen in the spell book (G), or cast with the left button while it is chosen, it opens the map in teleport mode, where a plain click teleports (M or Esc cancels); when it cannot be cast now the reason is said instead. Refusals, the client's and the server's, show on the map.
 - Waypoints: click the map to set one, right click to clear it. It stands in the world as a tall beacon, and the screen says how far it is and which way to turn; it clears when you get there.
+
+- Thirteen new meats, from the beasts by their level: a beast of level 5 and over drops the meat of its band instead of plain raw meat (Krikkenkakkelkookel a few of the best). Each takes a Cooking level and heals more, for a player of up to 990 hit points: game meat (beasts 5+, Cooking 5, heals 40), venison (20+, 12, 55), wild steak (40+, 20, 70), hunter's loin (60+, 28, 85), bear haunch (90+, 36, 100), mammoth rib (120+, 44, 115), beastflank (160+, 52, 130), chimera cutlet (200+, 60, 145), titan roast (250+, 67, 160), wyrm steak (300+, 74, 175), behemoth brisket (380+, 81, 190), dread steak (460+, 88, 210) and worldspine fillet (540+, 95, 240). Cooking xp from 150 to 800 a piece.
+- Food can burn on the fire: 40% at the level it needs, less with every level, none 30 levels above it (by level 99 + 6 for the best). A burned piece is gone and gives no xp. The bag shows what food heals and, for raw food, the Cooking level it needs or how likely it burns.
+- The first foods are the low rungs of the same ladder: frog legs heal 15, cooked chicken 20, duck 25, beef 30, cooked meat 35, cooked fish 50 (they healed 20 to 70). Their cooking xp is unchanged.
 
 ### Servers
 - Fog of war on the map, off by default (the whole map is shown): run the server with --map-fog 1 and each player's map is dark where they have not been (squares of 256 m within 384 m of them), kept in <world>.explored.

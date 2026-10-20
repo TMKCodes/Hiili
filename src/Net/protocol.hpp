@@ -202,7 +202,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 132;
+        constexpr uint16_t ProtocolVersion = 133;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -1099,6 +1099,8 @@ namespace Tomulo {
             static constexpr uint8_t Cancelled = 3;
             // Client -> server only: take our own piece off the fire on purpose.
             static constexpr uint8_t Stop = 4;
+            // Server -> client: the piece burned (Cooking::burnChance); it is gone.
+            static constexpr uint8_t Burned = 5;
             uint8_t state = Start;
             // The campfire (placed object id), the player cooking, and the raw piece on the fire (Terrain::lootItem).
             uint32_t fire = 0;

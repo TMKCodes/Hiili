@@ -34,5 +34,46 @@ namespace Tomulo {
         // Turns one raw piece of that kind in the bag into its cooked food. False (the bag unchanged) when there is none of
         // it, it does not cook, or the cooked piece has no room (the raw one is taken out first, so its slot counts).
         bool cookOne(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind raw);
+        // Burns one raw piece of that kind in the bag (it is gone, nothing comes of it). False when there is none.
+        bool burnOne(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind raw);
+
+        // The meats of the beasts (Terrain::rawMeatLoot): a ladder of MeatTiers by the beast's level, as OSRS's fish and meats
+        // go, each needing a Cooking level, giving more xp and healing more (up to 240 of a level 99's 990 hit points).
+        struct MeatTier {
+            // The least beast level that drops it (Game/beasts.hpp: a beast of level 5 and over drops the meat of its band
+            // instead of plain raw meat).
+            int beastLevel;
+            int cookLevel;
+            // Hit points (as shown: Skills::hitpoints) a cooked piece gives back.
+            int heals;
+            float xp;
+        };
+        inline constexpr MeatTier MeatLadder[Tomulo::Terrain::MeatTiers] = {
+            {5, 5, 40, 150.0f}, // game meat
+            {20, 12, 55, 190.0f}, // venison
+            {40, 20, 70, 230.0f}, // wild steak
+            {60, 28, 85, 275.0f}, // hunter's loin
+            {90, 36, 100, 320.0f}, // bear haunch
+            {120, 44, 115, 370.0f}, // mammoth rib
+            {160, 52, 130, 420.0f}, // beastflank
+            {200, 60, 145, 475.0f}, // chimera cutlet
+            {250, 67, 160, 530.0f}, // titan roast
+            {300, 74, 175, 590.0f}, // wyrm steak
+            {380, 81, 190, 650.0f}, // behemoth brisket
+            {460, 88, 210, 720.0f}, // dread steak
+            {540, 95, 240, 800.0f}, // worldspine fillet
+        };
+        // The tier of meat a beast of this level drops, -1 under the first band (plain raw meat).
+        int meatTierFor(int beastLevel);
+        // The Cooking level a raw loot needs on the fire (1 for the first foods and fish).
+        int cookLevel(int loot);
+        // The Cooking xp of cooking one raw loot.
+        float cookXp(int loot);
+        // The chance (0 to 1) of burning a raw loot at this Cooking level: BurnAtLevel at its level, falling to none
+        // BurnLevels levels above it (at most at level 99 + BurnPast).
+        constexpr float BurnAtLevel = 0.4f;
+        constexpr int BurnLevels = 30;
+        constexpr int BurnPast = 6;
+        float burnChance(int loot, int cookingLevel);
     }
 }

@@ -305,6 +305,12 @@ namespace Tomulo {
         if (Tomulo::Farming::seedOfItem(static_cast<Tomulo::Terrain::ItemKind>(kind)) >= 0) {
             return "primitive:herbplant_99";
         }
+        // The meats of the beasts (Cooking::MeatLadder): a steak or a chunk on the bone by tier, raw or browned.
+        if (const int loot = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)); loot >= Tomulo::Terrain::FirstMeatLoot && loot < Tomulo::Terrain::LootKinds) {
+            const int at = loot - Tomulo::Terrain::FirstMeatLoot;
+            const bool cooked = at % 2 == 1;
+            return (at / 2) % 2 == 0 ? (cooked ? CookedMeatModel : MeatModel) : (cooked ? CookedSteakModel : SteakModel);
+        }
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
             case 1: return FeatherModel;
             case 2: return SteakModel;
@@ -1505,7 +1511,7 @@ namespace Tomulo {
                                 // (Crafted: what comes before the gems, the bars, swords and armour after them, the bows, the
                                 // later weapons and the staffs.)
                                 const bool made = (kind >= Tomulo::Crafting::FirstCraftedLoot && kind < Tomulo::Terrain::FirstGemLoot)
-                                                  || (kind >= Tomulo::Terrain::FirstNewWeaponLoot && kind < Tomulo::Terrain::LootKinds)
+                                                  || (kind >= Tomulo::Terrain::FirstNewWeaponLoot && kind < Tomulo::Terrain::FirstMeatLoot)
                                                   || (kind >= Tomulo::Terrain::FirstBarLoot && kind < Tomulo::Terrain::FirstUncutGemLoot)
                                                   || (kind >= Tomulo::Terrain::FirstWoodBowLoot && kind < Tomulo::Herblore::FirstHerbLoot)
                                                   || (kind >= Tomulo::Herblore::VialLoot && kind <= Tomulo::Herblore::PoulticeLoot)
@@ -5248,6 +5254,11 @@ namespace Tomulo {
             showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
             return;
         }
+        if (const int need = Tomulo::Cooking::cookLevel(Tomulo::Terrain::lootOf(raw)); skills.level(Tomulo::Skills::Cooking) < need) {
+            showMessage("You need Cooking level " + std::to_string(need) + " to cook " + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(raw)), 3.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
+            return;
+        }
         net->sendCook(fire, raw);
     }
 
@@ -5277,6 +5288,9 @@ namespace Tomulo {
         if (message.state == Net::CookMessage::Done && cooked >= 0) {
             showMessage(std::string("Cooked: 1 ") + Tomulo::Terrain::lootName(cooked), 3.0);
             Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f);
+        } else if (message.state == Net::CookMessage::Burned) {
+            showMessage(std::string("You burned the ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(message.kind)), 3.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
         } else if (message.state == Net::CookMessage::Cancelled) {
             // Taken off uncooked, on purpose (E at it) or not (walked away, the piece or the fire is gone).
             showMessage(std::string("Took the ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(message.kind)) + " off the fire, uncooked", 3.0);
@@ -6300,7 +6314,18 @@ namespace Tomulo {
             return text.str();
         }
         if (cell.type == 4) {
-            return upperCase(Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(cell.material)));
+            // Food says what it heals, a raw piece what Cooking level it takes (and how likely it burns now).
+            const int loot = Tomulo::Terrain::lootOf(cell.material);
+            std::string name = upperCase(Tomulo::Terrain::lootName(loot));
+            if (Tomulo::Cooking::edible(cell.material) && loot != Tomulo::Herblore::PoulticeLoot) {
+                name += "  HEALS " + std::to_string(static_cast<int>(std::lround(Tomulo::Skills::hitpoints(Tomulo::Cooking::healthOf(loot)))));
+            } else if (Tomulo::Cooking::cooks(cell.material)) {
+                const int need = Tomulo::Cooking::cookLevel(loot);
+                const int level = skills.level(Tomulo::Skills::Cooking);
+                name += level < need ? "  COOKING " + std::to_string(need) + " NEEDED"
+                                     : "  BURNS " + std::to_string(static_cast<int>(std::lround(Tomulo::Cooking::burnChance(loot, level) * 100.0f))) + "%";
+            }
+            return name;
         }
         if (cell.type == 5 && Tomulo::Terrain::isTool(cell.material)) {
             return upperCase(Tomulo::Crafting::kindName(cell.material));
