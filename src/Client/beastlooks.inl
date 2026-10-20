@@ -590,6 +590,26 @@
             {{-0.578f, 0.03f, 0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
             {{-0.578f, 0.03f, -0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Hootmaw: owl head and wings + bear body + badger stripe.
+        const Part BeastParts_hootmaw[] = {
+            {{0.0f, 0.825f, 0.0f}, {1.3f, 0.75f, 0.7f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.0f, 0.54f, 0.0f}, {1.04f, 0.188f, 0.714f}, "textures/beast_grey.png", false, 0},
+            {{0.807f, 1.1f, 0.0f}, {0.45f, 0.45f, 0.48f}, "textures/eagle_feather.png", true, 0},
+            {{1.062f, 1.019f, 0.0f}, {0.08f, 0.1f, 0.1f}, "textures/eagle_beak.png", true, 0},
+            {{1.02f, 1.181f, 0.144f}, {0.03f, 0.054f, 0.054f}, "textures/boss_eye.png", true, 0},
+            {{1.02f, 1.181f, -0.144f}, {0.03f, 0.054f, 0.054f}, "textures/boss_eye.png", true, 0},
+            {{0.74f, 1.385f, 0.154f}, {0.08f, 0.14f, 0.06f}, "textures/eagle_feather.png", true, 0},
+            {{0.74f, 1.385f, -0.154f}, {0.08f, 0.14f, 0.06f}, "textures/eagle_feather.png", true, 0},
+            {{1.002f, 1.17f, 0.11f}, {0.03f, 0.14f, 0.14f}, "textures/beast_ivory.png", true, 0},
+            {{1.002f, 1.17f, -0.11f}, {0.03f, 0.14f, 0.14f}, "textures/beast_ivory.png", true, 0},
+            {{0.0f, 1.185f, 0.0f}, {1.0f, 0.06f, 0.2f}, "textures/beast_white.png", false, 0},
+            {{0.1f, 0.825f, 0.36f}, {0.6f, 0.5f, 0.04f}, "textures/eagle_feather.png", false, 0},
+            {{0.1f, 0.825f, -0.36f}, {0.6f, 0.5f, 0.04f}, "textures/eagle_feather.png", false, 0},
+            {{0.442f, 0.338f, 0.224f}, {0.2f, 0.675f, 0.2f}, "textures/beast_darkbrown.png", false, 1},
+            {{0.442f, 0.338f, -0.224f}, {0.2f, 0.675f, 0.2f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.442f, 0.338f, 0.224f}, {0.2f, 0.675f, 0.2f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.442f, 0.338f, -0.224f}, {0.2f, 0.675f, 0.2f}, "textures/beast_darkbrown.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -622,6 +642,7 @@
             {BeastParts_muskox, sizeof(BeastParts_muskox) / sizeof(BeastParts_muskox[0]), 0.85f, 0.35f, 0.27f, 0.14f, 0.158f, 0.63f, 0.33f, 0.9f, 0.765f},
             {BeastParts_moose, sizeof(BeastParts_moose) / sizeof(BeastParts_moose[0]), 1.425f, 0.275f, 0.5f, 0.175f, 0.367f, 1.47f, 0.42f, 1.475f, 0.93f},
             {BeastParts_bison, sizeof(BeastParts_bison) / sizeof(BeastParts_bison[0]), 1.05f, 0.35f, 0.39f, 0.155f, 0.227f, 0.91f, 0.39f, 1.1f, 0.985f},
+            {BeastParts_hootmaw, sizeof(BeastParts_hootmaw) / sizeof(BeastParts_hootmaw[0]), 0.825f, 0.35f, 0.27f, 0.163f, 0.158f, 0.63f, 0.33f, 0.875f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
