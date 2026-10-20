@@ -831,6 +831,23 @@
             {{-0.51f, 0.383f, 0.147f}, {0.15f, 0.765f, 0.15f}, "textures/beast_golden.png", false, -1},
             {{-0.51f, 0.383f, -0.147f}, {0.15f, 0.765f, 0.15f}, "textures/beast_golden.png", false, 1},
         };
+        // The polar bear: huge cream-white bear, long neck.
+        const Part BeastParts_polarbear[] = {
+            {{0.0f, 1.05f, 0.0f}, {1.9f, 0.9f, 0.85f}, "textures/beast_ivory.png", false, 0},
+            {{1.055f, 1.185f, 0.0f}, {0.37f, 0.405f, 0.383f}, "textures/beast_ivory.png", false, 0},
+            {{1.354f, 1.27f, 0.0f}, {0.44f, 0.36f, 0.38f}, "textures/beast_ivory.png", true, 0},
+            {{1.654f, 1.205f, 0.0f}, {0.18f, 0.16f, 0.2f}, "textures/beast_ivory.png", true, 0},
+            {{1.562f, 1.335f, 0.114f}, {0.03f, 0.043f, 0.043f}, "textures/wolf_eye.png", true, 0},
+            {{1.562f, 1.335f, -0.114f}, {0.03f, 0.043f, 0.043f}, "textures/wolf_eye.png", true, 0},
+            {{1.288f, 1.475f, 0.122f}, {0.07f, 0.07f, 0.05f}, "textures/beast_ivory.png", true, 0},
+            {{1.288f, 1.475f, -0.122f}, {0.07f, 0.07f, 0.05f}, "textures/beast_ivory.png", true, 0},
+            {{1.744f, 1.17f, 0.0f}, {0.04f, 0.06f, 0.08f}, "textures/beast_black.png", true, 0},
+            {{-0.98f, 1.23f, 0.0f}, {0.1f, 0.1f, 0.1f}, "textures/beast_ivory.png", false, 0},
+            {{0.646f, 0.435f, 0.272f}, {0.25f, 0.87f, 0.25f}, "textures/beast_ivory.png", false, 1},
+            {{0.646f, 0.435f, -0.272f}, {0.25f, 0.87f, 0.25f}, "textures/beast_ivory.png", false, -1},
+            {{-0.646f, 0.435f, 0.272f}, {0.25f, 0.87f, 0.25f}, "textures/beast_ivory.png", false, -1},
+            {{-0.646f, 0.435f, -0.272f}, {0.25f, 0.87f, 0.25f}, "textures/beast_ivory.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -876,6 +893,7 @@
             {BeastParts_lion, sizeof(BeastParts_lion) / sizeof(BeastParts_lion[0]), 0.875f, 0.225f, 0.36f, 0.14f, 0.21f, 0.84f, 0.42f, 0.925f, 0.875f},
             {BeastParts_tiger, sizeof(BeastParts_tiger) / sizeof(BeastParts_tiger[0]), 0.88f, 0.25f, 0.348f, 0.145f, 0.203f, 0.812f, 0.42f, 0.93f, 0.985f},
             {BeastParts_ramlion, sizeof(BeastParts_ramlion) / sizeof(BeastParts_ramlion[0]), 0.875f, 0.23f, 0.36f, 0.135f, 0.21f, 0.84f, 0.42f, 0.925f, 0.875f},
+            {BeastParts_polarbear, sizeof(BeastParts_polarbear) / sizeof(BeastParts_polarbear[0]), 1.05f, 0.425f, 0.36f, 0.16f, 0.21f, 0.84f, 0.36f, 1.1f, 1.095f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
