@@ -443,9 +443,12 @@ namespace Tomulo {
             PieceRoof = 20,
             // A cloning machine: E with a sculpture's blueprint on the hotbar makes a copy of the sculpture from the
             // materials of its bill; E with a sculpture draws its blueprint (Server::handleClone). Kinds 276 to 285.
-            PieceCloner = 21
+            PieceCloner = 21,
+            // A dismantler: E with a sculpture or a crafted item on the hotbar takes it apart again (Server::handleDismantle):
+            // a sculpture into its materials, an item into the ingredients of its recipe. Kinds 286 to 295.
+            PieceDismantler = 22
         };
-        constexpr int WoodPieceCount = 22;
+        constexpr int WoodPieceCount = 23;
         constexpr int FirstLaterPiece = 19;
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
@@ -494,7 +497,7 @@ namespace Tomulo {
         static_assert(TableItem == 34 && WoodPieceBase == 35, "item kinds moved: saved bags and chests would change");
         // The notice board is the first later piece. Its item kinds stay where they were (the last early wood is still
         // 261). The roof board is the next one, kinds 266 to 275.
-        static_assert(WoodPieceCount - FirstLaterPiece == 3 && woodPieceItem(FirstLaterPiece, EarlyWoodKinds - 1) == 261, "item kinds moved");
+        static_assert(WoodPieceCount - FirstLaterPiece == 4 && woodPieceItem(FirstLaterPiece, EarlyWoodKinds - 1) == 261, "item kinds moved");
 
         // Tools added later: the chisel and the bucket became real (tradeable, craftable) items instead of always
         // sitting on the hotbar, and the pickaxe and axe gained tiers above the one they always had. That one keeps

@@ -91,6 +91,25 @@ namespace Tomulo {
             // The grid is not any recipe.
             NoRecipe = 3
         };
+        // Taking a crafted item apart (the dismantler, Terrain::PieceDismantler): the ingredients of the cheapest recipe
+        // making it (fewest filled cells per item made; ties the first), for a full output stack of it. A wood piece gives
+        // back its own wood, any other "any wood" cell oak (the plainest). Dug materials (soil, stone, sand, ...) are not
+        // given back: a part used item counts as a whole one in a craft, so giving them would make material from nothing.
+        // A piece of armour or a shield with hits used up on it (Inventory::wear, shieldWear) gives back the share it has
+        // left (rounded down) and the wear goes with it.
+        struct Reversal {
+            int recipe = -1;
+            // How many of the item it takes (the recipe's output count).
+            uint32_t taken = 0;
+            std::vector<Stack> back;
+            // The share of the ingredients (1 unless worn), and whether dug materials were left out.
+            float share = 1.0f;
+            bool keptMaterials = false;
+        };
+        // What taking this kind apart would give from this bag; false with why (for the player) if it cannot be.
+        bool reversal(const Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind kind, Reversal& result, std::string& why);
+        // Does it: the inventory is unchanged unless the result is Ok (NoRoom: what comes back does not fit).
+        Outcome dismantle(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind kind, Reversal& result, std::string& why);
         // Whether the grid can be crafted from the inventory.
         Outcome canCraft(const Tomulo::Terrain::Inventory& inventory, const Grid& grid);
         // Takes one item per filled cell out and puts the product in; the inventory is unchanged unless the result is Ok.

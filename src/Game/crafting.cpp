@@ -5,6 +5,7 @@
 #include "Game/sorcery.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 
 namespace Tomulo {
@@ -382,6 +383,8 @@ namespace Tomulo {
                 // A board on two posts, and a feather (a quill) to write the notices with.
                 // A cloning machine: a wooden cabinet, iron works and a glass chamber (Terrain::PieceCloner).
                 {"cloning_machine", "Cloning machine", {"IGI", "GWG", "WIW"}, {{'W', AnyWood}, {'I', IronIngot}, {'G', Glass}}, {0, 1}, Tomulo::Terrain::PieceCloner},
+                // A dismantler: a workbench with iron jaws and a saw (Terrain::PieceDismantler).
+                {"dismantler", "Dismantler", {"I I", "IWI", "WWW"}, {{'W', AnyWood}, {'I', IronIngot}}, {0, 1}, Tomulo::Terrain::PieceDismantler},
                 {"noticeboard", "Notice board", {"WWW", "WFW", "W W"}, {{'W', AnyWood}, {'F', Feather}}, {0, 1}, Tomulo::Terrain::PieceNoticeBoard},
                 // A hull: two sides on a bottom (a shelf upside down). One kind of wood.
                 {"boat", "Boat", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBoat},
@@ -714,6 +717,104 @@ namespace Tomulo {
             if (made != nullptr) {
                 *made = index;
             }
+            return Outcome::Ok;
+        }
+
+        bool reversal(const Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind kind, Reversal& result, std::string& why) {
+            result = Reversal();
+            const std::vector<Recipe>& all = recipes();
+            const bool piece = Tomulo::Terrain::isWoodPiece(kind);
+            float bestCost = 0.0f;
+            for (size_t i = 0; i < all.size(); i++) {
+                const Recipe& recipe = all[i];
+                if (recipe.output.items == 0) {
+                    continue;
+                }
+                const bool makes = recipe.woodPiece >= 0 ? piece && Tomulo::Terrain::woodPieceOf(kind) == recipe.woodPiece : recipe.output.kind == kind;
+                if (!makes) {
+                    continue;
+                }
+                int cells = 0;
+                for (const std::string& row : recipe.pattern) {
+                    for (char symbol : row) {
+                        cells += wanted(recipe, symbol) != 0 ? 1 : 0;
+                    }
+                }
+                const float cost = static_cast<float>(cells) / static_cast<float>(recipe.output.items);
+                if (result.recipe < 0 || cost < bestCost) {
+                    result.recipe = static_cast<int>(i);
+                    bestCost = cost;
+                }
+            }
+            if (result.recipe < 0) {
+                why = "nothing makes " + kindName(kind) + " at a crafting table, so it does not come apart";
+                return false;
+            }
+            const Recipe& recipe = all[static_cast<size_t>(result.recipe)];
+            result.taken = recipe.output.items;
+            if (held(inventory, kind) < result.taken) {
+                why = "a " + recipe.displayName + " recipe makes " + std::to_string(result.taken) + " at once: it takes " + std::to_string(result.taken)
+                    + " " + kindName(kind) + " to take apart";
+                return false;
+            }
+            // Worn armour or a shield: the share of its hits still left.
+            int metal = 0, part = 0;
+            if (Tomulo::Combat::armourOf(kind, metal, part)) {
+                const uint16_t used = inventory.wear[static_cast<size_t>(metal * Tomulo::Terrain::ArmourPieces + part)];
+                const uint16_t full = std::max<uint16_t>(1, Tomulo::Combat::durability(metal));
+                result.share = used > 0 ? std::max(0.0f, 1.0f - static_cast<float>(used) / static_cast<float>(full)) : 1.0f;
+            } else if (const int shield = Tomulo::Combat::shieldKind(kind); shield >= 0) {
+                const uint16_t used = inventory.shieldWear[static_cast<size_t>(shield)];
+                const uint16_t full = std::max<uint16_t>(1, Tomulo::Combat::shieldDurability(shield));
+                result.share = used > 0 ? std::max(0.0f, 1.0f - static_cast<float>(used) / static_cast<float>(full)) : 1.0f;
+            }
+            std::map<Tomulo::Terrain::ItemKind, uint32_t> counts;
+            for (const std::string& row : recipe.pattern) {
+                for (char symbol : row) {
+                    Tomulo::Terrain::ItemKind need = wanted(recipe, symbol);
+                    if (need == 0) {
+                        continue;
+                    }
+                    if (need == AnyWood) {
+                        need = Tomulo::Terrain::woodItem(piece ? Tomulo::Terrain::woodOfPiece(kind) : 0);
+                    }
+                    if (Tomulo::Terrain::isMaterialItem(need)) {
+                        result.keptMaterials = true;
+                        continue;
+                    }
+                    counts[need]++;
+                }
+            }
+            for (const auto& entry : counts) {
+                const uint32_t items = static_cast<uint32_t>(std::floor(static_cast<float>(entry.second) * result.share + 1e-4f));
+                if (items > 0) {
+                    result.back.push_back({entry.first, items});
+                }
+            }
+            return true;
+        }
+
+        Outcome dismantle(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind kind, Reversal& result, std::string& why) {
+            if (!reversal(inventory, kind, result, why)) {
+                return Outcome::NoRecipe;
+            }
+            Tomulo::Terrain::Inventory after = inventory;
+            take(after, kind, result.taken);
+            // The wear went with the piece taken apart.
+            int metal = 0, part = 0;
+            if (Tomulo::Combat::armourOf(kind, metal, part)) {
+                after.wear[static_cast<size_t>(metal * Tomulo::Terrain::ArmourPieces + part)] = 0;
+            } else if (const int shield = Tomulo::Combat::shieldKind(kind); shield >= 0) {
+                after.shieldWear[static_cast<size_t>(shield)] = 0;
+            }
+            for (const Stack& stack : result.back) {
+                if (roomFor(after, stack) < stack.items) {
+                    why = "what comes back does not fit in the bag";
+                    return Outcome::NoRoom;
+                }
+                give(after, stack);
+            }
+            inventory = after;
             return Outcome::Ok;
         }
     }

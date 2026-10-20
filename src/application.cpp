@@ -3417,6 +3417,8 @@ namespace Tomulo {
                 openBoard(aimedId);
             } else if (aimed == Aimed::Cloner) {
                 useCloner(aimedId);
+            } else if (aimed == Aimed::Dismantler) {
+                useDismantler(aimedId);
             } else if (steed != 0) {
                 net->sendMount(steed);
             } else if (const uint32_t rower = rowedBoatNear(); rower != 0) {
@@ -7487,6 +7489,50 @@ namespace Tomulo {
         net->sendClone(machine, static_cast<uint8_t>(place));
     }
 
+    Tomulo::Terrain::ItemKind Application::selectedKind() const {
+        const size_t at = hotbar.getSelectedIndex();
+        return at < barCells.size() && barCells[at].type != 0 ? barCells[at].material : static_cast<Tomulo::Terrain::ItemKind>(0);
+    }
+
+    void Application::useDismantler(uint32_t machine) {
+        const Tomulo::Terrain::ItemKind kind = selectedKind();
+        if (kind == 0) {
+            showMessage("Dismantler: select a sculpture or a crafted item on the hotbar, then E takes it apart", 3.5);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+            return;
+        }
+        if (Tomulo::Terrain::isStatueItem(kind)) {
+            auto found = CarriedStatues.find(kind - Tomulo::Terrain::StatueItemBase);
+            if (found == CarriedStatues.end()) {
+                return;
+            }
+            if (found->second.blueprint) {
+                showMessage("A blueprint has no material in it to give back", 3.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+                return;
+            }
+            showMessage("Taking " + (found->second.name.empty() ? std::string("the sculpture") : found->second.name) + " apart: "
+                            + Tomulo::Sculpt::billText(found->second.block), 3.0);
+        } else {
+            Tomulo::Crafting::Reversal reversal;
+            std::string why;
+            if (!Tomulo::Crafting::reversal(carried(), kind, reversal, why)) {
+                showMessage("The dismantler cannot: " + why, 3.5);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+                return;
+            }
+            std::string text;
+            for (const Tomulo::Crafting::Stack& stack : reversal.back) {
+                text += (text.empty() ? "" : ", ") + std::to_string(stack.items) + " " + Tomulo::Crafting::kindName(stack.kind);
+            }
+            showMessage("Taking " + std::to_string(reversal.taken) + " " + Tomulo::Crafting::kindName(kind) + " apart: " + (text.empty() ? std::string("nothing comes back") : text)
+                            + (reversal.share < 1.0f ? " (worn: " + std::to_string(static_cast<int>(reversal.share * 100.0f)) + "% left)" : std::string()),
+                        3.0);
+        }
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        net->sendDismantle(machine, kind);
+    }
+
     Application::Aimed Application::interactAimed(uint32_t& id) {
         id = 0;
         glm::vec3 origin, direction;
@@ -7515,6 +7561,10 @@ namespace Tomulo {
                 } else if (const Tomulo::Building::Asset* machine = Tomulo::Building::findAsset(object->asset);
                            machine != nullptr && machine->woodPiece == Tomulo::Terrain::PieceCloner && reach <= Tomulo::Sculpt::Reach) {
                     kind = Aimed::Cloner;
+                    id = object->id;
+                } else if (const Tomulo::Building::Asset* machine = Tomulo::Building::findAsset(object->asset);
+                           machine != nullptr && machine->woodPiece == Tomulo::Terrain::PieceDismantler && reach <= Tomulo::Sculpt::Reach) {
+                    kind = Aimed::Dismantler;
                     id = object->id;
                 } else if (object->asset == Tomulo::Crafting::TableAsset && reach <= Tomulo::Crafting::TableReach) {
                     kind = Aimed::Table;
@@ -9054,6 +9104,16 @@ namespace Tomulo {
             }
             if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword && heldItem().kind != Tomulo::Items::Kind::Bow && heldGem() < 0) {
                 bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY   U: SKILLS";
+            }
+            // Aiming at a cloning machine or a dismantler: what E does there.
+            if (!inventoryOpen && !tradeOpen) {
+                uint32_t machine = 0;
+                const Aimed aimedMachine = interactAimed(machine);
+                if (aimedMachine == Aimed::Cloner) {
+                    bag << "   CLONING MACHINE  E: CLONE THE BLUEPRINT SELECTED (OR DRAW A SCULPTURE'S BLUEPRINT)";
+                } else if (aimedMachine == Aimed::Dismantler) {
+                    bag << "   DISMANTLER  E: TAKE THE SELECTED SCULPTURE OR CRAFTED ITEM APART";
+                }
             }
             // The inventory covers this part of the screen: its own hint is there instead.
             layoutLine(bagGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bag.str(), bagHeight);

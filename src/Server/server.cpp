@@ -1204,6 +1204,19 @@ namespace {
                 handleStatueName(it->second, message);
                 break;
             }
+            case Net::MessageType::Dismantle: {
+                Net::DismantleMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleDismantle(it->second, message);
+                break;
+            }
             case Net::MessageType::Clone: {
                 Net::CloneMessage message;
                 auto it = players.find(id);
@@ -5921,6 +5934,84 @@ namespace {
                                             : "The cloning machine drew the blueprint of " + name + " (" + Sculpt::billText(source.block) + ")");
         std::cout << "[server] " << player.name << (source.blueprint ? " cloned the sculpture " : " drew the blueprint of ") << name << " at machine "
                   << machine->id << " into place " << place << std::endl;
+    }
+
+    void Server::handleDismantle(Player& player, const Net::DismantleMessage& request) {
+        const Building::PlacedObject* machine = world.find(request.machine);
+        const Building::Asset* asset = machine != nullptr ? Building::findAsset(machine->asset) : nullptr;
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (asset == nullptr || asset->woodPiece != Terrain::PieceDismantler || self == nullptr
+            || glm::distance(self->transform.position, machine->position) > Sculpt::Reach + 2.5f) {
+            reject(player, 0, Building::Result::OutOfReach);
+            return;
+        }
+        if (!takeBuildToken(player, 1.0)) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        const Terrain::ItemKind kind = static_cast<Terrain::ItemKind>(request.kind);
+        if (Terrain::isStatueItem(kind)) {
+            // A sculpture: back into exactly what its cells cost (Sculpt::bill, the carving refund), the sculpture gone.
+            int place = kind - Terrain::StatueItemBase;
+            const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name);
+            auto found = mine != nullptr ? mine->find(place) : std::map<int, Sculpt::Carried>::const_iterator();
+            if (mine == nullptr || found == mine->end()) {
+                reject(player, 0, Building::Result::NeedIngredients);
+                sendAllStatues(player);
+                return;
+            }
+            if (found->second.blueprint) {
+                tellPlayer(player, "A blueprint has no material in it to give back: destroy it, or keep it for the cloning machine");
+                reject(player, 0, Building::Result::BadRequest);
+                return;
+            }
+            const std::array<uint32_t, Terrain::MaterialCount> bill = Sculpt::bill(found->second.block);
+            Terrain::Inventory after = player.inventory;
+            after.statues[static_cast<size_t>(place)] = 0;
+            for (int m = 1; m < Terrain::MaterialCount; m++) {
+                const uint32_t units = bill[static_cast<size_t>(m)];
+                if (units == 0) {
+                    continue;
+                }
+                if (after.roomFor(Terrain::materialItem(static_cast<uint8_t>(m))) < units) {
+                    tellPlayer(player, "The dismantler would give back " + Sculpt::billText(found->second.block) + ", but that does not fit in your bag");
+                    reject(player, 0, Building::Result::InventoryFull);
+                    return;
+                }
+                after.units[static_cast<size_t>(m)] += units;
+            }
+            const std::string text = Sculpt::billText(found->second.block);
+            Sculpt::Carried gone;
+            if (!world.takeStatue(player.name, place, gone)) {
+                reject(player, 0, Building::Result::NeedIngredients);
+                return;
+            }
+            player.inventory = after;
+            world.setInventory(player.name, player.inventory);
+            sendStatueInfo(player, place);
+            sendInventory(player);
+            sendStatues(player);
+            tellPlayer(player, "The dismantler took \"" + (gone.name.empty() ? std::string("the sculpture") : gone.name) + "\" apart: " + text);
+            std::cout << "[server] " << player.name << " dismantled the sculpture \"" << gone.name << "\" into " << text << std::endl;
+            return;
+        }
+        Crafting::Reversal reversal;
+        std::string why;
+        const Crafting::Outcome outcome = Crafting::dismantle(player.inventory, kind, reversal, why);
+        if (outcome != Crafting::Outcome::Ok) {
+            tellPlayer(player, "The dismantler cannot: " + why);
+            reject(player, 0, outcome == Crafting::Outcome::NoRoom ? Building::Result::InventoryFull : Building::Result::NeedIngredients);
+            return;
+        }
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        std::string text;
+        for (const Crafting::Stack& stack : reversal.back) {
+            text += (text.empty() ? "" : ", ") + std::to_string(stack.items) + " " + Crafting::kindName(stack.kind);
+        }
+        tellPlayer(player, "The dismantler took " + std::to_string(reversal.taken) + " " + Crafting::kindName(kind) + " apart: "
+                               + (text.empty() ? std::string("nothing was left of it") : text) + (reversal.keptMaterials ? " (dug materials are not given back)" : ""));
+        std::cout << "[server] " << player.name << " dismantled " << reversal.taken << " " << Crafting::kindName(kind) << " into " << text << std::endl;
     }
 
     void Server::handleSeat(Player& player, const Net::SeatMessage& request) {

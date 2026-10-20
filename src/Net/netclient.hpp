@@ -205,6 +205,8 @@ namespace Tomulo {
             void sendStatuePack(uint32_t table);
             // E at a cloning machine with the sculpture or blueprint in that place (Net::CloneMessage).
             void sendClone(uint32_t machine, uint8_t place);
+            // E at a dismantler with that item kind on the hotbar (Net::DismantleMessage).
+            void sendDismantle(uint32_t machine, uint16_t kind);
             // Names the sculpture we carry in that place (Terrain::StatueItemBase + place).
             void sendStatueName(uint8_t place, const std::string& name);
             // Our own pose in the newest snapshot: 0 standing, 1 sitting, 2 lying (Building::SeatPose), and where the server

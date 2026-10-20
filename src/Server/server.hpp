@@ -707,6 +707,8 @@ namespace Tomulo {
             void handleStatuePack(Player& player, const Net::StatuePackMessage& request);
             // E at a cloning machine: a blueprint and the materials of its bill make a sculpture; a sculpture draws its blueprint.
             void handleClone(Player& player, const Net::CloneMessage& request);
+            // E at a dismantler: a sculpture back into its materials, a crafted item into its recipe's ingredients.
+            void handleDismantle(Player& player, const Net::DismantleMessage& request);
             // Tells the player how many sculptures it carries.
             void sendStatues(const Player& player);
             // Tells the player what is in a place of its sculptures (or that it is empty now).

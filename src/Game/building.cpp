@@ -88,6 +88,8 @@ namespace Tomulo {
                 glm::vec3(1.0f, StairRise, 1.0f),
                 // The cloning machine: a cabinet a little taller than a sculpting table, with a glass chamber on top.
                 glm::vec3(1.0f, 1.4f, 1.0f),
+                // The dismantler: a low, wide workbench with a hopper and a saw.
+                glm::vec3(1.2f, 1.1f, 0.9f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -222,6 +224,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceLantern:
                 case Tomulo::Terrain::PieceSculptTable:
                 case Tomulo::Terrain::PieceCloner:
+                case Tomulo::Terrain::PieceDismantler:
                     return true;
                 default:
                     return asset.model == TableModel || asset.model == CampfireModel;

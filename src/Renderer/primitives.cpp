@@ -1987,6 +1987,24 @@ namespace Tomulo {
                 box({0.0f, 0.48f, 0.0f}, {1.0f, 0.06f, 1.0f});
                 break;
             }
+            case Tomulo::Terrain::PieceDismantler: {
+                // A workbench on four legs, an iron hopper on top, a round saw blade at its front and two iron jaws.
+                const glm::vec3 metal(0.5f, 0.52f, 0.56f);
+                box({0.0f, -0.02f, 0.0f}, {1.0f, 0.14f, 1.0f});
+                for (float sideX : {-1.0f, 1.0f}) {
+                    for (float sideZ : {-1.0f, 1.0f}) {
+                        box({sideX * 0.44f, -0.28f, sideZ * 0.42f}, {0.1f, 0.44f, 0.12f});
+                    }
+                }
+                tinted({-0.18f, 0.22f, -0.05f}, {0.42f, 0.32f, 0.6f}, metal);
+                tinted({-0.18f, 0.4f, -0.05f}, {0.52f, 0.05f, 0.72f}, metal);
+                tinted({0.28f, 0.2f, 0.1f}, {0.36f, 0.3f, 0.03f}, glm::vec3(0.78f, 0.8f, 0.84f));
+                tinted({0.28f, 0.2f, 0.1f}, {0.26f, 0.38f, 0.035f}, glm::vec3(0.78f, 0.8f, 0.84f));
+                for (float side : {-1.0f, 1.0f}) {
+                    tinted({0.28f + side * 0.2f, 0.1f, -0.3f}, {0.06f, 0.12f, 0.2f}, glm::vec3(0.35f, 0.36f, 0.4f));
+                }
+                break;
+            }
             case Tomulo::Terrain::PieceLantern:
                 // A wooden base and roof on four corner posts, an iron cap with a ring, and a flame inside (the glass is clear).
                 box({0.0f, -0.44f, 0.0f}, {1.0f, 0.12f, 1.0f});

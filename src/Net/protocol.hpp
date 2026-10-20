@@ -115,6 +115,9 @@ namespace Tomulo {
     //   Clone          client -> server  reliable    machine u32, place u8: E at a cloning machine (Terrain::PieceCloner) with the
     //                                                sculpture or blueprint in that place: a blueprint makes a sculpture from its
     //                                                bill's materials, a sculpture draws its blueprint
+    //   Dismantle      client -> server  reliable    machine u32, kind u16: E at a dismantler (Terrain::PieceDismantler) with that
+    //                                                item kind on the hotbar: a sculpture back into its materials, a crafted
+    //                                                item into its recipe's ingredients (Crafting::dismantle)
     //   Destroy        client -> server  reliable    kind u8 (item kind), items u32: destroys that many of what we carry (not the crafting table)
     //   SkillRequest   client -> server  reliable    skill u8 (Combat::Skill), weapon u8 (the sword held), yaw f32: a sword skill (F1 to F4)
     //   Skill          server -> client  reliable    id u32, skill u8: someone used one (to those near; to the user: its cooldown runs)
@@ -195,7 +198,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 122;
+        constexpr uint16_t ProtocolVersion = 123;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -319,7 +322,8 @@ namespace Tomulo {
             CastRequest = 75,
             HitSplat = 76,
             SpellEffect = 77,
-            Clone = 78
+            Clone = 78,
+            Dismantle = 79
         };
 
         // Sent as ENet disconnect data.
@@ -1004,6 +1008,10 @@ namespace Tomulo {
             std::vector<std::pair<uint16_t, uint8_t>> runs;
             bool blueprint = false;
         };
+        struct DismantleMessage {
+            uint32_t machine = 0;
+            uint16_t kind = 0;
+        };
         struct CloneMessage {
             uint32_t machine = 0;
             uint8_t place = 0;
@@ -1316,6 +1324,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
         std::vector<uint8_t> encode(const CloneMessage& message);
+        std::vector<uint8_t> encode(const DismantleMessage& message);
         std::vector<uint8_t> encode(const StatuesMessage& message);
         std::vector<uint8_t> encode(const SculptConfigMessage& message);
         std::vector<uint8_t> encode(const SculptUseMessage& message);
@@ -1387,6 +1396,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);
         bool decode(const uint8_t* data, size_t size, CloneMessage& message);
+        bool decode(const uint8_t* data, size_t size, DismantleMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuesMessage& message);
         bool decode(const uint8_t* data, size_t size, SculptConfigMessage& message);
         bool decode(const uint8_t* data, size_t size, SculptUseMessage& message);
