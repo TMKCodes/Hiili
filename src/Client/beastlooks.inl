@@ -1736,6 +1736,25 @@
             {{-0.612f, 0.03f, 0.24f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, -1},
             {{-0.612f, 0.03f, -0.24f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Burrowmaw: star-nosed mole + centipede legs and plates.
+        const Part BeastParts_burrowmaw[] = {
+            {{0.0f, 0.475f, 0.0f}, {1.8f, 0.55f, 0.6f}, "textures/beast_darkgrey.png", false, 0},
+            {{1.04f, 0.72f, 0.0f}, {0.4f, 0.35f, 0.4f}, "textures/beast_pink.png", true, 0},
+            {{1.305f, 0.657f, 0.0f}, {0.15f, 0.2f, 0.24f}, "textures/beast_pink.png", true, 0},
+            {{1.228f, 0.783f, 0.12f}, {0.03f, 0.042f, 0.042f}, "textures/boss_eye.png", true, 0},
+            {{1.228f, 0.783f, -0.12f}, {0.03f, 0.042f, 0.042f}, "textures/boss_eye.png", true, 0},
+            {{1.28f, 0.72f, 0.12f}, {0.06f, 0.06f, 0.3f}, "textures/beast_pink.png", true, 0},
+            {{1.28f, 0.72f, -0.12f}, {0.06f, 0.06f, 0.3f}, "textures/beast_pink.png", true, 0},
+            {{-0.55f, 0.255f, 0.34f}, {0.08f, 0.2f, 0.08f}, "textures/beast_chitin.png", false, 0},
+            {{-0.55f, 0.255f, -0.34f}, {0.08f, 0.2f, 0.08f}, "textures/beast_chitin.png", false, 0},
+            {{0.55f, 0.255f, 0.34f}, {0.08f, 0.2f, 0.08f}, "textures/beast_chitin.png", false, 0},
+            {{0.55f, 0.255f, -0.34f}, {0.08f, 0.2f, 0.08f}, "textures/beast_chitin.png", false, 0},
+            {{0.0f, 0.725f, 0.0f}, {1.7f, 0.1f, 0.45f}, "textures/beast_chitin.png", false, 0},
+            {{0.612f, 0.182f, 0.192f}, {0.12f, 0.365f, 0.12f}, "textures/beast_chitin.png", false, 1},
+            {{0.612f, 0.182f, -0.192f}, {0.12f, 0.365f, 0.12f}, "textures/beast_chitin.png", false, -1},
+            {{-0.612f, 0.182f, 0.192f}, {0.12f, 0.365f, 0.12f}, "textures/beast_chitin.png", false, -1},
+            {{-0.612f, 0.182f, -0.192f}, {0.12f, 0.365f, 0.12f}, "textures/beast_chitin.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1826,6 +1845,7 @@
             {BeastParts_basiliskunk, sizeof(BeastParts_basiliskunk) / sizeof(BeastParts_basiliskunk[0]), 0.475f, 0.275f, 0.15f, 0.125f, 0.087f, 0.35f, 0.36f, 0.525f, 0.93f},
             {BeastParts_antlerwyrm, sizeof(BeastParts_antlerwyrm) / sizeof(BeastParts_antlerwyrm[0]), 1.35f, 0.275f, 0.5f, 0.175f, 0.35f, 1.4f, 0.36f, 1.4f, 0.6f},
             {BeastParts_gorgox, sizeof(BeastParts_gorgox) / sizeof(BeastParts_gorgox[0]), 1.075f, 0.375f, 0.39f, 0.16f, 0.227f, 0.91f, 0.36f, 1.125f, 1.04f},
+            {BeastParts_burrowmaw, sizeof(BeastParts_burrowmaw) / sizeof(BeastParts_burrowmaw[0]), 0.475f, 0.3f, 0.12f, 0.15f, 0.07f, 0.28f, 0.33f, 0.525f, 1.04f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

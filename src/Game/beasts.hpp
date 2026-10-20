@@ -257,6 +257,8 @@ namespace Tomulo {
             {"Antlerwyrm", true, 380, 29.25f, 0.26f, 0.75f, 1.91f, 0.6f, 5.8f, Temper::Aggressive, 22.0f, 1.7f, 1.46f, 1, 1, Land::Lowland, 450.0f, 0.78f, 1, Voice::Low, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}}},
             // bison + a gorgon's mane of serpents (chimera)
             {"Gorgox", true, 392, 29.48f, 0.26f, 1.15f, 1.55f, 0.6f, 5.8f, Temper::Aggressive, 22.0f, 2.02f, 1.6f, 1, 1, Land::Grass, 450.0f, 0.78f, 1, Voice::Low, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}}},
+            // star-nosed mole + centipede legs and plates (chimera)
+            {"Burrowmaw", true, 404, 29.72f, 0.26f, 1.15f, 0.95f, 0.55f, 5.6f, Temper::Aggressive, 22.0f, 2.02f, 1.6f, 1, 2, Land::Cave, 450.0f, 0.78f, 2, Voice::Growl, {{54, 5, 6, 100}, {3, 4, 5, 100}, {53, 1, 3, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
