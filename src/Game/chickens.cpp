@@ -205,12 +205,16 @@ namespace Tomulo {
             const float edge = -Tomulo::Terrain::OriginX - 10.0f;
             // Ring by ring outward (as nearestHotspot), so the first good point is about the nearest.
             const float step = std::max(beast->cell / 10.0f, 25.0f);
-            for (float r = 0.0f; r <= maxRadius; r += step) {
+            const float near = Tomulo::Beasts::nearestFromSpawn(beast->level);
+            // (The rings that lie wholly inside that are skipped.)
+            const float skip = std::max(0.0f, near - std::sqrt(from.x * from.x + from.z * from.z) - step);
+            for (float r = std::floor(skip / step) * step; r <= maxRadius; r += step) {
                 const int steps = r <= 0.0f ? 1 : std::max(8, static_cast<int>(2.0f * 3.14159265f * r / step));
                 for (int i = 0; i < steps; i++) {
                     const float angle = (2.0f * 3.14159265f * static_cast<float>(i)) / static_cast<float>(steps);
                     const float x = from.x + r * std::cos(angle), z = from.z + r * std::sin(angle);
-                    if (std::fabs(x) > edge || std::fabs(z) > edge || habitat(species, x, z, seed) < 0.3f) {
+                    // (Out of spawn far enough for its level first: the ground nearer in is not looked at, nor made.)
+                    if (std::fabs(x) > edge || std::fabs(z) > edge || x * x + z * z < near * near || habitat(species, x, z, seed) < 0.3f) {
                         continue;
                     }
                     float ground = terrain.groundHeight(x, z, top);
@@ -290,7 +294,7 @@ namespace Tomulo {
                 if (!beastSpot(beast, species, x, z, player.y, ground) || !placeAnimal(species, x, z, ground)) {
                     continue;
                 }
-                const int herd = beastsCrowded ? beast.herdLow : beast.herdLow + static_cast<int>(uniform(0.0f, static_cast<float>(beast.herdHigh - beast.herdLow) + 0.999f));
+                const int herd = beastsCrowded ? 1 : beast.herdLow + static_cast<int>(uniform(0.0f, static_cast<float>(beast.herdHigh - beast.herdLow) + 0.999f));
                 for (int member = 1, tries = 0; member < herd && tries < herd * 4; tries++) {
                     const float around = uniform(0.0f, 6.2831853f);
                     const float apart = uniform(2.0f + beast.radius * 2.0f, 4.0f + beast.radius * 3.0f + static_cast<float>(herd) * 0.4f);
@@ -1131,7 +1135,8 @@ namespace Tomulo {
             // player there. The places take turns at being first, so each gets its animals in time.
             spawnClock += deltaTime;
             spawnTime += deltaTime;
-            if (spawnClock < 1.5f || chickens.size() >= MaxChickens) {
+            // (Every 1.5 s; a beast of a hotspot none of which is about, every 0.75 s.)
+            if (spawnClock < 0.75f || chickens.size() >= MaxChickens) {
                 return;
             }
             std::vector<const Target*> places;
@@ -1190,12 +1195,12 @@ namespace Tomulo {
                         missing[kinds++] = species;
                     }
                 }
-                if (kinds > 0) {
+                if (kinds > 0 && (first >= 0 || spawnClock >= 1.5f)) {
                     spawnClock = 0.0f;
                     spawnTurn = index + 1;
-                    const bool beastFirst = first >= 0 && uniform(0.0f, 1.0f) < 0.75f;
+                    const bool beastFirst = first >= 0;
                     const uint8_t chosen = beastFirst ? static_cast<uint8_t>(first) : missing[static_cast<int>(uniform(0.0f, static_cast<float>(kinds) - 0.001f))];
-                    // (Over MaxBeastsNear, a herd as small as its kind comes.)
+                    // (Over MaxBeastsNear, one alone comes: where many hotspots overlap each kind gets its place.)
                     beastsCrowded = beastsNear >= MaxBeastsNear;
                     if (!spawnNear(player.position, chosen)) {
                         beastFailed[chosen] = spawnTime;

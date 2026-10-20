@@ -336,7 +336,7 @@ namespace Tomulo {
                 // every player (and neither fighting nor fleeing) sleeps: it is not moved until someone comes near again.
                 static constexpr size_t MaxBeastsNear = 14;
                 // Over it, room for the first herd of a kind none of which is about (the one of the hotspot a player came to).
-                static constexpr size_t BeastsReserved = 10;
+                static constexpr size_t BeastsReserved = 12;
                 static constexpr float BeastSleepRadius = 64.0f;
                 static constexpr float NearRadius = 90.0f;
                 // Players this close together share the animals around them: only one of them has the new ones come near
