@@ -1258,6 +1258,22 @@
             {{-0.238f, 0.21f, 0.102f}, {0.1f, 0.42f, 0.1f}, "textures/beast_tan.png", false, -1},
             {{-0.238f, 0.21f, -0.102f}, {0.1f, 0.42f, 0.1f}, "textures/beast_tan.png", false, 1},
         };
+        // The snow leopard: smoky grey rosettes, very long thick tail.
+        const Part BeastParts_snowleopard[] = {
+            {{0.0f, 0.59f, 0.0f}, {1.0f, 0.38f, 0.3f}, "textures/beast_snowleo.png", false, 0},
+            {{0.0f, 0.446f, 0.0f}, {0.8f, 0.095f, 0.306f}, "textures/beast_white.png", false, 0},
+            {{0.588f, 0.784f, 0.0f}, {0.25f, 0.21f, 0.21f}, "textures/beast_snowleo.png", true, 0},
+            {{0.738f, 0.746f, 0.0f}, {0.07f, 0.08f, 0.1f}, "textures/beast_white.png", true, 0},
+            {{0.701f, 0.822f, 0.063f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.701f, 0.822f, -0.063f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.55f, 0.904f, 0.067f}, {0.04f, 0.05f, 0.03f}, "textures/beast_snowleo.png", true, 0},
+            {{0.55f, 0.904f, -0.067f}, {0.04f, 0.05f, 0.03f}, "textures/beast_snowleo.png", true, 0},
+            {{-0.98f, 0.766f, 0.0f}, {1.0f, 0.12f, 0.12f}, "textures/beast_snowleo.png", false, 0},
+            {{0.34f, 0.257f, 0.096f}, {0.11f, 0.514f, 0.11f}, "textures/beast_snowleo.png", false, 1},
+            {{0.34f, 0.257f, -0.096f}, {0.11f, 0.514f, 0.11f}, "textures/beast_snowleo.png", false, -1},
+            {{-0.34f, 0.257f, 0.096f}, {0.11f, 0.514f, 0.11f}, "textures/beast_snowleo.png", false, -1},
+            {{-0.34f, 0.257f, -0.096f}, {0.11f, 0.514f, 0.11f}, "textures/beast_snowleo.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1324,6 +1340,7 @@
             {BeastParts_zebra, sizeof(BeastParts_zebra) / sizeof(BeastParts_zebra[0]), 0.995f, 0.21f, 0.5f, 0.155f, 0.252f, 1.008f, 0.54f, 1.045f, 0.738f},
             {BeastParts_coyote, sizeof(BeastParts_coyote) / sizeof(BeastParts_coyote[0]), 0.51f, 0.11f, 0.216f, 0.105f, 0.126f, 0.504f, 0.48f, 0.56f, 0.435f},
             {BeastParts_gorehare, sizeof(BeastParts_gorehare) / sizeof(BeastParts_gorehare[0]), 0.5f, 0.16f, 0.18f, 0.115f, 0.105f, 0.42f, 0.42f, 0.55f, 0.435f},
+            {BeastParts_snowleopard, sizeof(BeastParts_snowleopard) / sizeof(BeastParts_snowleopard[0]), 0.59f, 0.15f, 0.24f, 0.113f, 0.14f, 0.56f, 0.42f, 0.64f, 0.6f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

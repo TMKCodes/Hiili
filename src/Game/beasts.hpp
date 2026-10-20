@@ -209,6 +209,8 @@ namespace Tomulo {
             {"coyote", false, 87, 6.39f, 0.2f, 0.53f, 0.81f, 0.8f, 5.9f, Temper::Aggressive, 12.5f, 1.52f, 1.39f, 2, 4, Land::Grass, 380.0f, 0.6f, 4, Voice::Howl, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
             // jackrabbit + boar head and tusks, wolf jaws (chimera)
             {"Gorehare", true, 99, 9.4f, 0.26f, 0.55f, 0.87f, 0.7f, 6.0f, Temper::Aggressive, 17.0f, 1.54f, 1.39f, 2, 3, Land::Grass, 380.0f, 0.64f, 3, Voice::Growl, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
+            // smoky grey rosettes, very long thick tail (animal)
+            {"snow leopard", false, 111, 8.07f, 0.2f, 0.66f, 0.94f, 0.7f, 6.0f, Temper::Aggressive, 13.4f, 1.63f, 1.43f, 1, 1, Land::Snow, 450.0f, 0.66f, 1, Voice::Growl, {{54, 2, 3, 100}, {3, 1, 2, 100}, {53, 1, 1, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
