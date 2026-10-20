@@ -1042,6 +1042,30 @@
             {{-0.612f, 0.03f, 0.24f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, -1},
             {{-0.612f, 0.03f, -0.24f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Mammothrax: mammoth + crocodile jaws + scorpion tail.
+        const Part BeastParts_mammothrax[] = {
+            {{0.0f, 1.9f, 0.0f}, {2.8f, 1.4f, 1.3f}, "textures/beast_shaggy.png", false, 0},
+            {{1.68f, 2.22f, 0.0f}, {0.8f, 0.8f, 0.8f}, "textures/beast_shaggy.png", true, 0},
+            {{2.32f, 2.076f, 0.0f}, {0.5f, 0.25f, 0.4f}, "textures/beast_scales.png", true, 0},
+            {{2.068f, 2.364f, 0.24f}, {0.03f, 0.096f, 0.096f}, "textures/boss_eye.png", true, 0},
+            {{2.068f, 2.364f, -0.24f}, {0.03f, 0.096f, 0.096f}, "textures/boss_eye.png", true, 0},
+            {{1.58f, 2.22f, 0.55f}, {0.08f, 0.8f, 0.6f}, "textures/beast_shaggy.png", true, 0},
+            {{1.58f, 2.22f, -0.55f}, {0.08f, 0.8f, 0.6f}, "textures/beast_shaggy.png", true, 0},
+            {{2.38f, 1.82f, 0.22f}, {0.6f, 0.08f, 0.08f}, "textures/beast_ivory.png", true, 0},
+            {{2.38f, 1.82f, -0.22f}, {0.6f, 0.08f, 0.08f}, "textures/beast_ivory.png", true, 0},
+            {{-1.6f, 2.2f, 0.0f}, {0.5f, 0.25f, 0.25f}, "textures/beast_chitin.png", false, 0},
+            {{-1.85f, 2.75f, 0.0f}, {0.25f, 0.9f, 0.25f}, "textures/beast_chitin.png", false, 0},
+            {{-1.5f, 3.25f, 0.0f}, {0.6f, 0.22f, 0.22f}, "textures/beast_chitin.png", false, 0},
+            {{-1.15f, 3.1f, 0.0f}, {0.15f, 0.3f, 0.1f}, "textures/boss_quill.png", false, 0},
+            {{0.952f, 0.81f, 0.416f}, {0.42f, 1.62f, 0.42f}, "textures/beast_shaggy.png", false, 1},
+            {{0.952f, 0.81f, -0.416f}, {0.42f, 1.62f, 0.42f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.952f, 0.81f, 0.416f}, {0.42f, 1.62f, 0.42f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.952f, 0.81f, -0.416f}, {0.42f, 1.62f, 0.42f}, "textures/beast_shaggy.png", false, 1},
+            {{0.952f, 0.03f, 0.416f}, {0.454f, 0.06f, 0.454f}, "textures/beast_bark.png", false, 1},
+            {{0.952f, 0.03f, -0.416f}, {0.454f, 0.06f, 0.454f}, "textures/beast_bark.png", false, -1},
+            {{-0.952f, 0.03f, 0.416f}, {0.454f, 0.06f, 0.454f}, "textures/beast_bark.png", false, -1},
+            {{-0.952f, 0.03f, -0.416f}, {0.454f, 0.06f, 0.454f}, "textures/beast_bark.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1097,6 +1121,7 @@
             {BeastParts_beakhart, sizeof(BeastParts_beakhart) / sizeof(BeastParts_beakhart[0]), 1.15f, 0.24f, 0.5f, 0.13f, 0.297f, 1.19f, 0.48f, 1.2f, 0.765f},
             {BeastParts_frostmaw, sizeof(BeastParts_frostmaw) / sizeof(BeastParts_frostmaw[0]), 1.075f, 0.45f, 0.36f, 0.17f, 0.21f, 0.84f, 0.36f, 1.125f, 1.15f},
             {BeastParts_hydrabison, sizeof(BeastParts_hydrabison) / sizeof(BeastParts_hydrabison[0]), 1.075f, 0.375f, 0.39f, 0.155f, 0.227f, 0.91f, 0.36f, 1.125f, 1.04f},
+            {BeastParts_mammothrax, sizeof(BeastParts_mammothrax) / sizeof(BeastParts_mammothrax[0]), 1.9f, 0.65f, 0.5f, 0.25f, 0.42f, 1.68f, 0.33f, 1.95f, 1.59f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

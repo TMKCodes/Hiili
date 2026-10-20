@@ -187,6 +187,8 @@ namespace Tomulo {
             {"Frostmaw", true, 210, 19.5f, 0.26f, 1.25f, 1.6f, 0.6f, 6.0f, Temper::Aggressive, 21.4f, 2.1f, 1.64f, 1, 1, Land::Snow, 450.0f, 0.76f, 1, Voice::Growl, {{3, 4, 5, 100}, {54, 5, 7, 100}, {53, 3, 4, 100}, {106, 1, 2, 20}, {109, 1, 1, 8}}},
             // bison + two serpent necks and heads (chimera)
             {"Hydrabison", true, 230, 21.32f, 0.26f, 1.15f, 1.55f, 0.6f, 6.0f, Temper::Aggressive, 22.0f, 2.02f, 1.6f, 1, 1, Land::Grass, 450.0f, 0.76f, 1, Voice::Growl, {{54, 5, 8, 100}, {3, 4, 5, 100}, {53, 3, 5, 100}, {107, 1, 2, 20}, {72, 1, 1, 5}}},
+            // mammoth + crocodile jaws + scorpion tail (chimera)
+            {"Mammothrax", true, 260, 24.05f, 0.26f, 1.65f, 2.67f, 0.55f, 5.8f, Temper::Aggressive, 22.0f, 2.42f, 1.78f, 1, 1, Land::Hot, 450.0f, 0.76f, 1, Voice::Low, {{54, 7, 10, 100}, {3, 4, 6, 100}, {53, 4, 6, 100}, {108, 1, 2, 25}, {109, 1, 1, 12}, {72, 1, 1, 10}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
