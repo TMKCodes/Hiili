@@ -1137,6 +1137,24 @@
             {{-0.17f, 0.114f, 0.077f}, {0.06f, 0.228f, 0.06f}, "textures/beast_black.png", false, -1},
             {{-0.17f, 0.114f, -0.077f}, {0.06f, 0.228f, 0.06f}, "textures/beast_black.png", false, 1},
         };
+        // The capybara: barrel-shaped russet rodent, blunt square head.
+        const Part BeastParts_capybara[] = {
+            {{0.0f, 0.405f, 0.0f}, {0.8f, 0.45f, 0.42f}, "textures/beast_rust.png", false, 0},
+            {{0.505f, 0.49f, 0.0f}, {0.3f, 0.24f, 0.22f}, "textures/beast_rust.png", true, 0},
+            {{0.685f, 0.447f, 0.0f}, {0.08f, 0.16f, 0.18f}, "textures/beast_darkbrown.png", true, 0},
+            {{0.643f, 0.533f, 0.066f}, {0.03f, 0.029f, 0.029f}, "textures/wolf_eye.png", true, 0},
+            {{0.643f, 0.533f, -0.066f}, {0.03f, 0.029f, 0.029f}, "textures/wolf_eye.png", true, 0},
+            {{0.46f, 0.62f, 0.07f}, {0.03f, 0.04f, 0.03f}, "textures/beast_rust.png", true, 0},
+            {{0.46f, 0.62f, -0.07f}, {0.03f, 0.04f, 0.03f}, "textures/beast_rust.png", true, 0},
+            {{0.272f, 0.158f, 0.134f}, {0.09f, 0.315f, 0.09f}, "textures/beast_rust.png", false, 1},
+            {{0.272f, 0.158f, -0.134f}, {0.09f, 0.315f, 0.09f}, "textures/beast_rust.png", false, -1},
+            {{-0.272f, 0.158f, 0.134f}, {0.09f, 0.315f, 0.09f}, "textures/beast_rust.png", false, -1},
+            {{-0.272f, 0.158f, -0.134f}, {0.09f, 0.315f, 0.09f}, "textures/beast_rust.png", false, 1},
+            {{0.272f, 0.03f, 0.134f}, {0.097f, 0.06f, 0.097f}, "textures/beast_darkbrown.png", false, 1},
+            {{0.272f, 0.03f, -0.134f}, {0.097f, 0.06f, 0.097f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.272f, 0.03f, 0.134f}, {0.097f, 0.06f, 0.097f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.272f, 0.03f, -0.134f}, {0.097f, 0.06f, 0.097f}, "textures/beast_darkbrown.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1197,6 +1215,7 @@
             {BeastParts_hedgehog, sizeof(BeastParts_hedgehog) / sizeof(BeastParts_hedgehog[0]), 0.115f, 0.09f, 0.024f, 0.075f, 0.04f, 0.2f, 0.21f, 0.165f, 0.25f},
             {BeastParts_meerkat, sizeof(BeastParts_meerkat) / sizeof(BeastParts_meerkat[0]), 0.27f, 0.07f, 0.12f, 0.075f, 0.042f, 0.2f, 0.3f, 0.32f, 0.25f},
             {BeastParts_raccoon, sizeof(BeastParts_raccoon) / sizeof(BeastParts_raccoon[0]), 0.28f, 0.12f, 0.09f, 0.092f, 0.052f, 0.21f, 0.3f, 0.33f, 0.325f},
+            {BeastParts_capybara, sizeof(BeastParts_capybara) / sizeof(BeastParts_capybara[0]), 0.405f, 0.21f, 0.108f, 0.125f, 0.063f, 0.252f, 0.27f, 0.455f, 0.49f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
