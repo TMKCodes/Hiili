@@ -536,10 +536,6 @@ std::string Application::mapTeleportProblem(Tomulo::Terrain::ItemKind& staff) {
         if (bag.items(Tomulo::Sorcery::staffItem(gem)) > 0) staff = Tomulo::Sorcery::staffItem(gem);
     }
     if (staff == 0) return std::string(cast.name) + " needs the " + Tomulo::Crafting::kindName(Tomulo::Sorcery::staffItem(Tomulo::Sorcery::focusGem(id))) + " or better in your bag";
-    const Tomulo::Terrain::ItemKind reagent = Tomulo::Sorcery::reagentItem(id);
-    if (bag.items(reagent) < static_cast<uint32_t>(Tomulo::Sorcery::reagentCount(id))) {
-        return std::string(cast.name) + " takes " + std::to_string(Tomulo::Sorcery::reagentCount(id)) + " " + Tomulo::Crafting::kindName(reagent);
-    }
     const double now = glfwGetTime();
     if (now < spellReadyAt[static_cast<size_t>(id)] || now < castReadyTime) {
         return std::string(cast.name) + " is ready again in " + std::to_string(static_cast<int>(std::ceil(std::max(spellReadyAt[static_cast<size_t>(id)], castReadyTime) - now))) + " s";

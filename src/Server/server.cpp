@@ -3061,24 +3061,12 @@ namespace {
             // (The client knows its mana and does not ask; this is for one a little ahead of the server's count.)
             return;
         }
-        // A reagent (Map teleport's cut jade): there before the cast, used up only when the cast works.
-        const Terrain::ItemKind reagent = Sorcery::reagentItem(spell);
-        const int reagents = Sorcery::reagentCount(spell);
-        if (reagents > 0 && player.inventory.items(reagent) < static_cast<uint32_t>(reagents)) {
-            sorceryNotice(player, std::string(cast.name) + " takes " + std::to_string(reagents) + " " + Crafting::kindName(reagent));
-            return;
-        }
         const glm::dvec2 target(request.targetX, request.targetZ);
         if (Sorcery::strikes(spell)) {
             // Attacking anything ends a sanctuary potion.
             endPotion(player, Herblore::SanctuaryPotion);
         } else if (!castOnSelf(player, *self, spell, glm::normalize(request.direction), request.hasTarget != 0 ? &target : nullptr)) {
             return;
-        }
-        if (reagents > 0) {
-            player.inventory.loot[static_cast<size_t>(Terrain::lootOf(reagent))] -= static_cast<uint32_t>(reagents);
-            world.setInventory(player.name, player.inventory);
-            sendInventory(player);
         }
         player.lastCast = now;
         player.spellReady[static_cast<size_t>(spell)] = now + cast.cooldown;
