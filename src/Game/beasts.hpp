@@ -85,6 +85,8 @@ namespace Tomulo {
             {"wild turkey", false, 3, 0.51f, 0.104f, 0.34f, 0.92f, 0.6f, 4.0f, Temper::Skittish, 9.1f, 1.37f, 1.32f, 3, 5, Land::Forest, 380.0f, 0.55f, 5, Voice::Bird, {{1, 2, 4, 100}, {0, 1, 2, 100}}},
             // white hare, black ear tips (animal)
             {"arctic hare", false, 4, 0.58f, 0.105f, 0.26f, 0.41f, 0.55f, 6.0f, Temper::Skittish, 9.2f, 1.31f, 1.29f, 1, 3, Land::Snow, 380.0f, 0.55f, 3, Voice::Small, {{54, 1, 1, 100}, {3, 1, 1, 50}}},
+            // banded grey shell, pink snout (animal)
+            {"armadillo", false, 5, 0.65f, 0.107f, 0.33f, 0.43f, 0.4f, 3.0f, Temper::Skittish, 9.2f, 1.36f, 1.32f, 1, 2, Land::Hot, 450.0f, 0.55f, 2, Voice::Small, {{54, 1, 1, 100}, {3, 1, 2, 60}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
