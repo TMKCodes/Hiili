@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Network protocol 134: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 135: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
 - A world map: M opens it over the whole screen (Shift+M now turns the sound on and off). The server draws it from the world's seed (relief shading, the land by its kind, water by its depth, snow and ice) in tiles from 1 km to 1 m a pixel, each when first asked for, and keeps them; edits show at the closest zooms. The wheel zooms around the pointer, dragging moves the map. It shows you and which way you look, villages, dungeon entrances (zoomed in) and your own parcels.
@@ -12,6 +12,8 @@ Network protocol 134: clients and servers of 0.34.0 do not talk to this one.
 - Thirteen new meats, from the beasts by their level: a beast of level 5 and over drops the meat of its band instead of plain raw meat (Krikkenkakkelkookel a few of the best). Each takes a Cooking level and heals more, for a player of up to 990 hit points: game meat (beasts 5+, Cooking 5, heals 40), venison (20+, 12, 55), wild steak (40+, 20, 70), hunter's loin (60+, 28, 85), bear haunch (90+, 36, 100), mammoth rib (120+, 44, 115), beastflank (160+, 52, 130), chimera cutlet (200+, 60, 145), titan roast (250+, 67, 160), wyrm steak (300+, 74, 175), behemoth brisket (380+, 81, 190), dread steak (460+, 88, 210) and worldspine fillet (540+, 95, 240). Cooking xp from 150 to 800 a piece.
 - Twelve more meats, each from its own beasts whatever their level: hare meat (Rabbit, arctic hare: Cooking 1, heals 25); hedgehog meat (Hedgehog, armadillo, porcupine, meerkat: Cooking 3, heals 30); boar loin (Wild boar, warthog: Cooking 16, heals 62); goat shank (Mountain goat, ibex, takin: Cooking 24, heals 78); elk roast (Moose, reindeer, red stag, Pincerelk: Cooking 32, heals 92); bison hump (Bison, yak, musk ox, water buffalo, gaur: Cooking 40, heals 108); big cat fillet (Lion, tiger, leopard, jaguar, cheetah, snow leopard, lynx: Cooking 48, heals 122); rhino rump (Rhinoceros, hippo, elephant, giraffe: Cooking 56, heals 138); hydrabison heart (Hydrabison (rare beast): Cooking 64, heals 158); Behemoroth marrow (Behemoroth: Cooking 78, heals 192); Thundertusk steak (Thundertusk: Cooking 91, heals 228); Krikken drumstick (Krikkenkakkelkookel (boss): Cooking 99, heals 260). The last three and the hydrabison heart heal a little more than the meat of their band.
 - Every meat's picture has its tier's own tint, so the tiers can be told apart in the bag.
+- A stove: made at a crafting table from iron ingots, a log and stone (I I / IWI / SSS), and put down from the bag like a campfire, on a house's floor or anywhere. A cast-iron range with a hob, a stove pipe and a fire glowing behind its door, lighting the room a little. Raw food is cooked on it as on a campfire (raw meat or fish on the hotbar, left click it; same Cooking levels and xp) and burns only two thirds as often. An axe takes it down again.
+- Cooking sitting down: on a bench or a chair by a campfire or a stove, a left click with raw food cooks it, and you stay seated.
 - Food can burn on the fire: 40% at the level it needs, less with every level, none 30 levels above it (by level 99 + 6 for the best). A burned piece is gone and gives no xp. The bag shows what food heals and, for raw food, the Cooking level it needs or how likely it burns.
 - The first foods are the low rungs of the same ladder: frog legs heal 15, cooked chicken 20, duck 25, beef 30, cooked meat 35, cooked fish 50 (they healed 20 to 70). Their cooking xp is unchanged.
 

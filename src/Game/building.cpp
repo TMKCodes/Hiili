@@ -34,6 +34,8 @@ namespace Tomulo {
         static const char* StatueModel = "primitive:statue";
         // The campfire mesh fills the unit cube (Primitives::campfire), like the workbench.
         static const char* CampfireModel = "primitive:campfire";
+        // The stove mesh fills the unit cube (Primitives::stove).
+        static const char* StoveModel = "primitive:stove";
 
         static std::vector<Asset> makePalette() {
             std::vector<Asset> assets = {
@@ -51,6 +53,10 @@ namespace Tomulo {
                 // (Game/cooking.hpp). It lights up further than a torch, a little redder.
                 {Tomulo::Cooking::CampfireAsset, "campfire", CampfireModel, "textures/player_base.png", glm::vec3(0.9f, 0.5f, 0.9f), 0, Tomulo::Terrain::CampfireLoot, 1,
                  true, 14.0f, glm::vec3(1.2f, 0.55f, 0.2f), glm::vec3(0.0f, 0.05f, 0.0f)},
+                // A stove from the bag (made at a crafting table): a cast-iron range with a hob and a stove pipe, a fire glowing
+                // behind its door. Cooks as the campfire does (Game/cooking.hpp), indoors; a soft light from the door.
+                {Tomulo::Cooking::StoveAsset, "stove", StoveModel, "textures/player_base.png", glm::vec3(0.9f, 1.3f, 0.7f), 0, Tomulo::Terrain::StoveLoot, 1,
+                 true, 7.0f, glm::vec3(1.1f, 0.5f, 0.18f), glm::vec3(0.0f, -0.35f, 0.3f)},
             };
             // Same order as Terrain::WoodPiece. The mesh fills the unit cube; size is the placed box.
             const glm::vec3 shapeSize[Tomulo::Terrain::WoodPieceCount] = {

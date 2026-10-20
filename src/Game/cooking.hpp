@@ -14,12 +14,18 @@ namespace Tomulo {
     // server checks with the same rules the client uses to show them. No rendering or networking code.
     namespace Cooking {
         constexpr const char* CampfireAsset = "campfire";
+        // A stove (Terrain::StoveLoot, made at a crafting table): put down indoors like furniture, it cooks as a campfire
+        // does, and food burns on it StoveBurnShare as often (as OSRS's range against a fire).
+        constexpr const char* StoveAsset = "stove";
+        constexpr float StoveBurnShare = 2.0f / 3.0f;
+        bool isStove(const std::string& assetId);
         // How close (meters) a player must be to the middle of a campfire to cook on it, and to stay while it cooks; the
         // server allows a little more.
         constexpr float Reach = 4.0f;
         // How long the left button is held to eat one piece. The server takes at most one about this often.
         constexpr float EatSeconds = 0.4f;
 
+        // A fire to cook on: a campfire or a stove.
         bool isCampfire(const std::string& assetId);
         // The cooked loot (Terrain loot kind) a raw loot turns into on the fire, -1 for what does not cook. Every fish cooks
         // into cooked fish; the old boot and the pearl do not.

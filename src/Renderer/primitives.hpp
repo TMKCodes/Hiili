@@ -159,6 +159,9 @@ namespace Tomulo {
             // A campfire filling the unit cube (Game/cooking.hpp): a ring of stones, logs leaning in over the ashes and a flame,
             // on the white cell of the player atlas with vertex colours.
             static void campfire(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A stove filling the unit cube: a dark iron body on short legs, a hob with two rings on top, a stove pipe at the
+            // back and a fire glowing behind the door's grate (front, +Z).
+            static void stove(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A workbench filling the unit cube: a thick top, legs, a shelf and a vise. The asset scales it by
             // (1, 0.9, 0.6), so the depth of each piece is already fatter here and comes out square.
             // UVs expect textures/crafting_table.png: oak planks on the left, brushed steel on the right.

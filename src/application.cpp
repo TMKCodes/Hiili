@@ -80,6 +80,7 @@ namespace Tomulo {
     static const char* CookedMeatModel = "primitive:meat_cooked";
     static const char* UnicornHornModel = "primitive:unicorn_horn";
     static const char* CampfireModel = "primitive:campfire";
+    static const char* StoveModel = "primitive:stove";
     static const char* BrickModel = "primitive:brick";
     static const char* GlassModel = "primitive:glass";
     static const char* TorchModel = "primitive:torch";
@@ -356,6 +357,7 @@ namespace Tomulo {
             case 112: return "primitive:uncut_gem_9";
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
             case Tomulo::Terrain::CampfireLoot: return CampfireModel;
+            case Tomulo::Terrain::StoveLoot: return StoveModel;
             case Tomulo::Terrain::CookedChickenLoot:
             case Tomulo::Terrain::CookedDuckLoot:
             case Tomulo::Terrain::CookedFrogLegsLoot: return CookedDrumstickModel;
@@ -550,7 +552,7 @@ namespace Tomulo {
     }
     // A model that fills the unit cube, so a slot draws it at the size of a block and not of a tool picture.
     static bool fillsSlot(const std::string& model) {
-        return model == "models/cube.obj" || model.rfind(StatueIconPrefix, 0) == 0 || model == CraftingTableModel || model == CampfireModel
+        return model == "models/cube.obj" || model.rfind(StatueIconPrefix, 0) == 0 || model == CraftingTableModel || model == CampfireModel || model == StoveModel
                || model.rfind("primitive:wood_", 0) == 0;
     }
     // How long the body takes to turn round in a whirlwind (Combat::Whirlwind).
@@ -972,6 +974,10 @@ namespace Tomulo {
             } else {
                 Tomulo::Primitives::meat(vertices, indices, name == CookedMeatModel);
             }
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name == StoveModel) {
+            Tomulo::Primitives::stove(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
         if (name == CookedDrumstickModel || name == CookedSteakModel || name == CookedFishModel || name == CampfireModel) {
@@ -3356,6 +3362,7 @@ namespace Tomulo {
         if (cameraController->keyPressed(GLFW_KEY_E) && !tradeOpen && net != nullptr) {
             uint32_t aimedId = 0;
             const Aimed aimed = !craftOpen && !storageOpen && net->ownPose() == 0 ? interactAimed(aimedId) : Aimed::Nothing;
+            // (Seated, E gets up; cooking from the seat is the left click with raw food.)
             // A sculpture under the crosshair whose behaviours use E.
             uint32_t sculpture = 0;
             if (aimed == Aimed::Nothing || aimed == Aimed::Seat) {
@@ -3461,7 +3468,7 @@ namespace Tomulo {
                 if (net != nullptr && mine != cookViews.end() && mine->second.fire == aimedId) {
                     net->sendCookCancel();
                 } else {
-                    showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
+                    showMessage("Select raw meat or fish on the hotbar and left click the fire to cook it (a stove burns less)", 3.0);
                 }
             } else if (aimed == Aimed::Seat) {
                 net->sendSeat(aimedId);
@@ -3717,8 +3724,9 @@ namespace Tomulo {
             }
             leftPressed = false;
         }
-        // Raw meat or fish in hand: a left click on a campfire within reach puts one on the fire (and strikes nothing).
-        if (leftPressed && heldRaw() != 0 && net != nullptr && net->ownPose() == 0) {
+        // Raw meat or fish in hand: a left click on a campfire or a stove within reach puts one on the fire (and strikes
+        // nothing). Sitting on a bench or a chair by it works too (the cook stays seated; the server measures from the seat).
+        if (leftPressed && heldRaw() != 0 && net != nullptr && (net->ownPose() == 0 || net->ownPose() == 1)) {
             uint32_t fire = 0;
             if (interactAimed(fire) == Aimed::Campfire) {
                 cookAt(fire);
@@ -5279,7 +5287,7 @@ namespace Tomulo {
         }
         const Tomulo::Terrain::ItemKind raw = heldRaw();
         if (raw == 0) {
-            showMessage("Select raw meat or fish on the hotbar and left click the campfire to cook it", 3.0);
+            showMessage("Select raw meat or fish on the hotbar and left click a campfire or a stove to cook it", 3.0);
             return;
         }
         if (const int need = Tomulo::Cooking::cookLevel(Tomulo::Terrain::lootOf(raw)); skills.level(Tomulo::Skills::Cooking) < need) {

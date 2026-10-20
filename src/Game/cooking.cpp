@@ -7,7 +7,11 @@
 namespace Tomulo {
     namespace Cooking {
         bool isCampfire(const std::string& assetId) {
-            return assetId == CampfireAsset;
+            return assetId == CampfireAsset || assetId == StoveAsset;
+        }
+
+        bool isStove(const std::string& assetId) {
+            return assetId == StoveAsset;
         }
 
         int cookedOf(int loot) {

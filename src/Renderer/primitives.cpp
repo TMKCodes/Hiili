@@ -831,6 +831,35 @@ namespace Tomulo {
         addBox(vertices, indices, {-0.01f, 0.02f, 0.02f}, {0.11f, 0.16f, 0.11f}, white, nullptr, spread, glm::vec3(1.46f, 0.88f, 0.40f));
         addBox(vertices, indices, {0.0f, 0.16f, 0.0f}, {0.05f, 0.12f, 0.05f}, white, nullptr, spread, glm::vec3(1.46f, 0.97f, 0.70f));
     }
+    void Primitives::stove(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.04f;
+        const glm::vec3 iron(0.20f, 0.20f, 0.22f), dark(0.10f, 0.10f, 0.11f), steel(0.45f, 0.45f, 0.48f), brass(0.72f, 0.55f, 0.25f);
+        // Legs, the body (about two thirds of the height), a rim round the hob.
+        for (int i = 0; i < 4; i++) {
+            const float x = i % 2 == 0 ? -0.42f : 0.42f, z = i < 2 ? -0.40f : 0.40f;
+            addBox(vertices, indices, {x, -0.46f, z}, {0.08f, 0.08f, 0.08f}, white, nullptr, spread, dark);
+        }
+        addBox(vertices, indices, {0.0f, -0.12f, 0.0f}, {1.0f, 0.60f, 0.92f}, white, nullptr, spread, iron);
+        addBox(vertices, indices, {0.0f, 0.19f, 0.0f}, {1.0f, 0.04f, 0.94f}, white, nullptr, spread, steel);
+        // Two hob rings.
+        addBox(vertices, indices, {-0.22f, 0.22f, 0.12f}, {0.28f, 0.02f, 0.28f}, white, nullptr, spread, dark);
+        addBox(vertices, indices, {0.24f, 0.22f, 0.12f}, {0.22f, 0.02f, 0.22f}, white, nullptr, spread, dark);
+        // The stove pipe at the back, up to the top of the cube.
+        addBox(vertices, indices, {0.30f, 0.36f, -0.34f}, {0.14f, 0.28f, 0.14f}, white, nullptr, spread, dark);
+        // The fire door on the front: a frame, the glowing fire behind a grate (red in (1.42, 1.5) glows, as in the torch),
+        // and a brass handle.
+        addBox(vertices, indices, {0.0f, -0.18f, 0.465f}, {0.52f, 0.34f, 0.02f}, white, nullptr, spread, dark);
+        addBox(vertices, indices, {0.0f, -0.20f, 0.47f}, {0.40f, 0.24f, 0.02f}, white, nullptr, spread, glm::vec3(1.46f, 0.45f, 0.08f));
+        for (int i = 0; i < 4; i++) {
+            addBox(vertices, indices, {-0.15f + 0.1f * static_cast<float>(i), -0.20f, 0.485f}, {0.025f, 0.26f, 0.02f}, white, nullptr, spread, dark);
+        }
+        addBox(vertices, indices, {0.30f, -0.18f, 0.49f}, {0.08f, 0.03f, 0.03f}, white, nullptr, spread, brass);
+        // The oven door's line under the hob.
+        addBox(vertices, indices, {0.0f, 0.08f, 0.465f}, {0.90f, 0.02f, 0.02f}, white, nullptr, spread, steel);
+    }
     void Primitives::axe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

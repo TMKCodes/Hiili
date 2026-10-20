@@ -5375,7 +5375,7 @@ namespace {
         // It may burn: less often the higher the Cooking level over what it needs (Cooking::burnChance).
         {
             static std::mt19937 burnRandom{std::random_device{}()};
-            const float chance = Cooking::burnChance(Terrain::lootOf(player.cookKind), player.experience.level(Skills::Cooking));
+            const float chance = Cooking::burnChance(Terrain::lootOf(player.cookKind), player.experience.level(Skills::Cooking)) * (Cooking::isStove(fire->asset) ? Cooking::StoveBurnShare : 1.0f);
             if (chance > 0.0f && std::uniform_real_distribution<float>(0.0f, 1.0f)(burnRandom) < chance && Cooking::burnOne(player.inventory, player.cookKind)) {
                 world.setInventory(player.name, player.inventory);
                 sendInventory(player);

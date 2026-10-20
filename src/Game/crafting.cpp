@@ -21,6 +21,7 @@ namespace Tomulo {
             const Tomulo::Terrain::ItemKind Leather = Tomulo::Terrain::lootItem(3);
             const Tomulo::Terrain::ItemKind FishingRod = Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot);
             const Tomulo::Terrain::ItemKind Campfire = Tomulo::Terrain::lootItem(Tomulo::Terrain::CampfireLoot);
+            const Tomulo::Terrain::ItemKind Stove = Tomulo::Terrain::lootItem(Tomulo::Terrain::StoveLoot);
             const Tomulo::Terrain::ItemKind SilverBar = Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 2);
 
             bool isWood(Tomulo::Terrain::ItemKind kind) {
@@ -392,6 +393,8 @@ namespace Tomulo {
                 {"lantern", "Lantern", {" I ", "GTG", " W "}, {{'I', IronIngot}, {'G', Glass}, {'T', Torch}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceLantern},
                 // A campfire: logs stacked on a ring of stones, any wood. Raw meat and fish cook on it (Game/cooking.hpp).
                 {"campfire", "Campfire", {" W ", "WWW", "SSS"}, {{'W', AnyWood}, {'S', Tomulo::Terrain::Rock}}, {Campfire, 1}},
+                // A stove: iron plates round a firebox of stone, a log for the fire (Game/cooking.hpp: burns less than a campfire).
+                {"stove", "Stove", {"I I", "IWI", "SSS"}, {{'I', IronIngot}, {'W', AnyWood}, {'S', Tomulo::Terrain::Rock}}, {Stove, 1}},
                 // A crafting table: six boards. The very first one does not need a table nearby (Server::handleCraft
                 // lets only this one recipe through from anywhere); every other recipe needs one.
                 {"crafting_table", "Crafting table", {"WWW", "WWW"}, {{'W', AnyWood}}, {Tomulo::Terrain::TableItem, 1}},
