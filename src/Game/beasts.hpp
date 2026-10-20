@@ -79,6 +79,8 @@ namespace Tomulo {
         constexpr uint8_t FirstSpecies = 21;
         // (The last, empty one only ends the list.)
         inline constexpr Beast List[] = {
+            // grey rabbit, long ears, white scut (animal)
+            {"rabbit", false, 2, 0.44f, 0.103f, 0.21f, 0.34f, 0.5f, 5.5f, Temper::Skittish, 9.1f, 1.27f, 1.27f, 2, 4, Land::Grass, 380.0f, 0.55f, 4, Voice::Small, {{54, 1, 1, 100}, {3, 1, 1, 40}, {53, 1, 1, 20}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

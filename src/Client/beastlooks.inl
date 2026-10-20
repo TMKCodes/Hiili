@@ -1,6 +1,21 @@
 // The beasts' looks (Game/beasts.hpp), included by chickenview.cpp inside its unnamed namespace: the boxes of each standing
 // facing +X (as the other animals' Parts), and its SpeciesLook, in the order of Beasts::List. (The last, empty one ends the list.)
+        // The rabbit: grey rabbit, long ears, white scut.
+        const Part BeastParts_rabbit[] = {
+            {{0.0f, 0.15f, 0.0f}, {0.28f, 0.18f, 0.16f}, "textures/beast_grey.png", false, 0},
+            {{0.185f, 0.224f, 0.0f}, {0.13f, 0.13f, 0.11f}, "textures/beast_grey.png", true, 0},
+            {{0.238f, 0.247f, 0.033f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.238f, 0.247f, -0.033f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.166f, 0.349f, 0.035f}, {0.04f, 0.14f, 0.03f}, "textures/beast_grey.png", true, 0},
+            {{0.166f, 0.349f, -0.035f}, {0.04f, 0.14f, 0.03f}, "textures/beast_grey.png", true, 0},
+            {{-0.145f, 0.206f, 0.0f}, {0.05f, 0.06f, 0.06f}, "textures/beast_white.png", false, 0},
+            {{0.095f, 0.057f, 0.051f}, {0.05f, 0.114f, 0.05f}, "textures/beast_grey.png", false, 1},
+            {{0.095f, 0.057f, -0.051f}, {0.05f, 0.114f, 0.05f}, "textures/beast_grey.png", false, -1},
+            {{-0.095f, 0.057f, 0.051f}, {0.05f, 0.114f, 0.05f}, "textures/beast_grey.png", false, -1},
+            {{-0.095f, 0.057f, -0.051f}, {0.05f, 0.114f, 0.05f}, "textures/beast_grey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
+            {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
