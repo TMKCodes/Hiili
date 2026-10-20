@@ -139,6 +139,8 @@ namespace Tomulo {
             {"musk ox", false, 58, 4.36f, 0.177f, 0.87f, 1.3f, 0.55f, 5.0f, Temper::Neutral, 11.3f, 1.8f, 1.5f, 3, 6, Land::Snow, 380.0f, 0.6f, 6, Voice::Low, {{54, 3, 4, 100}, {52, 2, 4, 100}, {3, 1, 2, 100}, {53, 1, 2, 100}}},
             // tall dark moose, pale legs, palmate antlers, bell (animal)
             {"moose", false, 62, 4.64f, 0.18f, 1.05f, 2.0f, 0.7f, 6.0f, Temper::Neutral, 11.5f, 1.94f, 1.57f, 1, 2, Land::Lowland, 450.0f, 0.6f, 2, Voice::Low, {{54, 4, 6, 100}, {3, 2, 3, 100}, {53, 2, 2, 100}}},
+            // humped shaggy front, short black horns, herds (animal)
+            {"bison", false, 66, 4.92f, 0.18f, 1.1f, 1.5f, 0.65f, 5.5f, Temper::Neutral, 11.6f, 1.98f, 1.58f, 4, 8, Land::Grass, 380.0f, 0.6f, 8, Voice::Low, {{54, 4, 6, 100}, {3, 2, 3, 100}, {53, 2, 2, 100}, {52, 1, 2, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

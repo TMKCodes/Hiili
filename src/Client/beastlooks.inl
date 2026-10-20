@@ -568,6 +568,28 @@
             {{-0.544f, 0.03f, 0.176f}, {0.151f, 0.06f, 0.151f}, "textures/beast_hoof.png", false, -1},
             {{-0.544f, 0.03f, -0.176f}, {0.151f, 0.06f, 0.151f}, "textures/beast_hoof.png", false, 1},
         };
+        // The bison: humped shaggy front, short black horns, herds.
+        const Part BeastParts_bison[] = {
+            {{0.0f, 1.05f, 0.0f}, {1.7f, 0.8f, 0.7f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.83f, 1.21f, 0.0f}, {0.18f, 0.88f, 0.77f}, "textures/beast_shaggy.png", false, 0},
+            {{0.35f, 1.625f, 0.0f}, {0.8f, 0.35f, 0.49f}, "textures/beast_shaggy.png", false, 0},
+            {{0.997f, 1.14f, 0.0f}, {0.42f, 0.4f, 0.38f}, "textures/beast_darkbrown.png", true, 0},
+            {{1.247f, 1.068f, 0.0f}, {0.1f, 0.2f, 0.22f}, "textures/beast_black.png", true, 0},
+            {{1.195f, 1.212f, 0.114f}, {0.03f, 0.048f, 0.048f}, "textures/wolf_eye.png", true, 0},
+            {{1.195f, 1.212f, -0.114f}, {0.03f, 0.048f, 0.048f}, "textures/wolf_eye.png", true, 0},
+            {{0.947f, 1.32f, 0.24f}, {0.06f, 0.12f, 0.06f}, "textures/beast_black.png", true, 0},
+            {{0.947f, 1.32f, -0.24f}, {0.06f, 0.12f, 0.06f}, "textures/beast_black.png", true, 0},
+            {{1.157f, 0.84f, 0.0f}, {0.1f, 0.2f, 0.14f}, "textures/beast_shaggy.png", true, 0},
+            {{-0.88f, 1.06f, 0.0f}, {0.1f, 0.4f, 0.1f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.578f, 0.445f, 0.224f}, {0.17f, 0.89f, 0.17f}, "textures/beast_darkbrown.png", false, 1},
+            {{0.578f, 0.445f, -0.224f}, {0.17f, 0.89f, 0.17f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.578f, 0.445f, 0.224f}, {0.17f, 0.89f, 0.17f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.578f, 0.445f, -0.224f}, {0.17f, 0.89f, 0.17f}, "textures/beast_darkbrown.png", false, 1},
+            {{0.578f, 0.03f, 0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
+            {{0.578f, 0.03f, -0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
+            {{-0.578f, 0.03f, 0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
+            {{-0.578f, 0.03f, -0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -599,6 +621,7 @@
             {BeastParts_yak, sizeof(BeastParts_yak) / sizeof(BeastParts_yak[0]), 0.975f, 0.325f, 0.36f, 0.145f, 0.21f, 0.84f, 0.36f, 1.025f, 0.82f},
             {BeastParts_muskox, sizeof(BeastParts_muskox) / sizeof(BeastParts_muskox[0]), 0.85f, 0.35f, 0.27f, 0.14f, 0.158f, 0.63f, 0.33f, 0.9f, 0.765f},
             {BeastParts_moose, sizeof(BeastParts_moose) / sizeof(BeastParts_moose[0]), 1.425f, 0.275f, 0.5f, 0.175f, 0.367f, 1.47f, 0.42f, 1.475f, 0.93f},
+            {BeastParts_bison, sizeof(BeastParts_bison) / sizeof(BeastParts_bison[0]), 1.05f, 0.35f, 0.39f, 0.155f, 0.227f, 0.91f, 0.39f, 1.1f, 0.985f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
