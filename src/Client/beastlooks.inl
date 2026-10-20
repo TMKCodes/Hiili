@@ -1629,6 +1629,29 @@
             {{-0.612f, 0.41f, 0.272f}, {0.24f, 0.82f, 0.24f}, "textures/beast_tiger.png", false, -1},
             {{-0.612f, 0.41f, -0.272f}, {0.24f, 0.82f, 0.24f}, "textures/beast_tiger.png", false, 1},
         };
+        // The Armadhorn: rhino + armadillo bands + club tail.
+        const Part BeastParts_armadhorn[] = {
+            {{0.0f, 1.025f, 0.0f}, {2.2f, 0.95f, 0.95f}, "textures/beast_bark.png", false, 0},
+            {{0.0f, 0.664f, 0.0f}, {1.76f, 0.237f, 0.969f}, "textures/beast_pink.png", false, 0},
+            {{1.292f, 1.06f, 0.0f}, {0.55f, 0.4f, 0.42f}, "textures/beast_bark.png", true, 0},
+            {{1.657f, 0.988f, 0.0f}, {0.2f, 0.28f, 0.34f}, "textures/beast_bark.png", true, 0},
+            {{1.555f, 1.132f, 0.126f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{1.555f, 1.132f, -0.126f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{0.0f, 1.475f, 0.0f}, {2.0f, 0.2f, 1.05f}, "textures/beast_grey.png", false, 0},
+            {{-0.5f, 1.525f, 0.0f}, {0.25f, 0.25f, 1.08f}, "textures/beast_bark.png", false, 0},
+            {{0.5f, 1.525f, 0.0f}, {0.25f, 0.25f, 1.08f}, "textures/beast_bark.png", false, 0},
+            {{1.717f, 1.26f, 0.0f}, {0.12f, 0.45f, 0.12f}, "textures/beast_ivory.png", true, 0},
+            {{-2.15f, 1.325f, 0.0f}, {0.35f, 0.35f, 0.5f}, "textures/beast_ivory.png", false, 0},
+            {{-1.58f, 1.115f, 0.0f}, {1.0f, 0.3f, 0.3f}, "textures/beast_bark.png", false, 0},
+            {{0.748f, 0.417f, 0.304f}, {0.28f, 0.835f, 0.28f}, "textures/beast_bark.png", false, 1},
+            {{0.748f, 0.417f, -0.304f}, {0.28f, 0.835f, 0.28f}, "textures/beast_bark.png", false, -1},
+            {{-0.748f, 0.417f, 0.304f}, {0.28f, 0.835f, 0.28f}, "textures/beast_bark.png", false, -1},
+            {{-0.748f, 0.417f, -0.304f}, {0.28f, 0.835f, 0.28f}, "textures/beast_bark.png", false, 1},
+            {{0.748f, 0.03f, 0.304f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.748f, 0.03f, -0.304f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.748f, 0.03f, 0.304f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.748f, 0.03f, -0.304f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1714,6 +1737,7 @@
             {BeastParts_wyrmibex, sizeof(BeastParts_wyrmibex) / sizeof(BeastParts_wyrmibex[0]), 0.75f, 0.2f, 0.4f, 0.12f, 0.175f, 0.7f, 0.39f, 0.8f, 0.655f},
             {BeastParts_aurochs, sizeof(BeastParts_aurochs) / sizeof(BeastParts_aurochs[0]), 1.175f, 0.35f, 0.45f, 0.155f, 0.262f, 1.05f, 0.36f, 1.225f, 1.095f},
             {BeastParts_tigrizzly, sizeof(BeastParts_tigrizzly) / sizeof(BeastParts_tigrizzly[0]), 1.0f, 0.425f, 0.33f, 0.165f, 0.193f, 0.77f, 0.36f, 1.05f, 1.04f},
+            {BeastParts_armadhorn, sizeof(BeastParts_armadhorn) / sizeof(BeastParts_armadhorn[0]), 1.025f, 0.475f, 0.33f, 0.188f, 0.193f, 0.77f, 0.27f, 1.075f, 1.26f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
