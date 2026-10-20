@@ -3852,7 +3852,7 @@ namespace Tomulo {
         if (strikeTarget == 0 && weapon != 255 && aiming && net != nullptr && !overHotbar && chickenView != nullptr) {
             // No player there: a chicken, maybe.
             if (const Tomulo::GameObject* self = ownPlayerObject()) {
-                strikeTarget = chickenView->aliveUnderRay(origin, direction, self->transform.position, hasHit ? hit.distance : 1.0e9f, strikeReach);
+                strikeTarget = chickenView->aliveUnderRay(origin, direction, self->transform.position, hasHit ? hit.distance : 1.0e9f, strikeReach, false, true);
             }
         }
 

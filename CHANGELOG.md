@@ -14,6 +14,7 @@ Network protocol 135: clients and servers of 0.34.0 do not talk to this one.
 - Every meat's picture has its tier's own tint, so the tiers can be told apart in the bag.
 - A stove: made at a crafting table from iron ingots, a log and stone (I I / IWI / SSS), and put down from the bag like a campfire, on a house's floor or anywhere. A cast-iron range with a hob, a stove pipe and a fire glowing behind its door, lighting the room a little. Raw food is cooked on it as on a campfire (raw meat or fish on the hotbar, left click it; same Cooking levels and xp) and burns only two thirds as often. An axe takes it down again.
 - Cooking sitting down: on a bench or a chair by a campfire or a stove, a left click with raw food cooks it, and you stay seated.
+- Melee is easier to land on animals: a blow takes the nearest animal within reach that the view's ray passes within half a metre of (or within 35 degrees of its middle), and a small one right at your feet counts too, so a chicken close below the crosshair is no longer missed. The server allows that reach. Arrows and spells aim as before.
 - Food can burn on the fire: 40% at the level it needs, less with every level, none 30 levels above it (by level 99 + 6 for the best). A burned piece is gone and gives no xp. The bag shows what food heals and, for raw food, the Cooking level it needs or how likely it burns.
 - The first foods are the low rungs of the same ladder: frog legs heal 15, cooked chicken 20, duck 25, beef 30, cooked meat 35, cooked fish 50 (they healed 20 to 70). Their cooking xp is unchanged.
 

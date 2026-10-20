@@ -27,9 +27,10 @@ namespace Tomulo {
             // Follows the latest list from the server, by real frame time (positions are eased towards the told ones).
             void update(const std::vector<Net::ChickenEntry>& told, float deltaTime);
             // The living chicken a ray passes closest to (within Net::MeleeReach of the player at from), 0 if none. A bird in the
-            // air only with flying (a spell reaches it, a blade does not).
+            // air only with flying (a spell reaches it, a blade does not). forgiving (a melee blow): a wider aim (Net::MeleeMinRadius,
+            // MeleeConeDegrees, and a small one close by at the feet), and of all it takes the nearest to the player.
             uint32_t aliveUnderRay(const glm::dvec3& origin, const glm::vec3& direction, const glm::dvec3& from, float blockedAt, float reach = Net::MeleeReach,
-                                   bool flying = false) const;
+                                   bool flying = false, bool forgiving = false) const;
             // The middle of a living animal's body, where a ray aims at it (false if there is none by that id).
             bool aimPoint(uint32_t id, glm::dvec3& point) const;
             // The living animals as they are drawn this frame (the feet; a sea animal's the bottom of its body), with what is

@@ -2718,7 +2718,8 @@ namespace {
             // One of another server's: the reach and the pace are checked here, the hit is done there.
             const bool boss = remote->species == Net::Species::Krikkenkakkelkookel;
             const bool flying = !boss && remote->state == Net::ChickenState::Flying;
-            const float bulk = boss ? Tomulo::Chickens::bodyRadius(remote->species) : 0.0f;
+            // (The client's aim forgives a little: Net::MeleeSlack, and a big body's side.)
+            const float bulk = Tomulo::Chickens::bodyRadius(remote->species) + Net::MeleeSlack;
             const double now = steadySeconds();
             const uint8_t held = ownedWeapon(player.inventory, request.weapon);
             if (remote->state == Net::ChickenState::Dead || flying || now - player.lastStrike < Net::weaponSeconds(held) * 0.8
@@ -2738,7 +2739,8 @@ namespace {
         }
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         // (The boss is big: its middle is further away when the blade reaches it.)
-        const float bulk = chicken->species == Net::Species::Krikkenkakkelkookel ? Tomulo::Chickens::bodyRadius(chicken->species) : 0.0f;
+        // (Every body's side, and the client's forgiving aim: Net::MeleeSlack.)
+        const float bulk = Tomulo::Chickens::bodyRadius(chicken->species) + Net::MeleeSlack;
         const uint8_t held = ownedWeapon(player.inventory, request.weapon);
         if (now - player.lastStrike < Net::weaponSeconds(held) * 0.8 || glm::distance(self->transform.position, chicken->position) > Net::weaponReach(held) + 1.0f + bulk) {
             return;

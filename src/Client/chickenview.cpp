@@ -840,25 +840,49 @@ namespace Tomulo {
         }
     }
 
-    uint32_t ChickenView::aliveUnderRay(const glm::dvec3& origin, const glm::vec3& direction, const glm::dvec3& from, float blockedAt, float meleeReach, bool flying) const {
+    uint32_t ChickenView::aliveUnderRay(const glm::dvec3& origin, const glm::vec3& direction, const glm::dvec3& from, float blockedAt, float meleeReach, bool flying,
+                                        bool forgiving) const {
         uint32_t best = 0;
-        float bestAlong = 1.0e9f;
+        float bestScore = 1.0e9f;
+        const float coneCos = std::cos(glm::radians(Net::MeleeConeDegrees));
+        const float underCos = std::cos(glm::radians(Net::MeleeUnderDegrees));
+        glm::vec2 flat(direction.x, direction.z);
+        flat = glm::length(flat) > 1.0e-4f ? glm::normalize(flat) : glm::vec2(0.0f);
         for (const auto& entry : chickens) {
             const View& view = entry.second;
             const SpeciesLook& look = lookOf(view.species);
             // (A cow is big: its middle is further from the player when they touch. The boss is bigger still.)
-            const float reach = meleeReach + bulkOf(view.species);
-            if (view.state == Net::ChickenState::Dead || (view.state == Net::ChickenState::Flying && !flying) || glm::distance(view.position, from) > reach) {
+            const float reach = meleeReach + bulkOf(view.species) + (forgiving ? Net::MeleeSlack : 0.0f);
+            const float away = static_cast<float>(glm::distance(view.position, from));
+            if (view.state == Net::ChickenState::Dead || (view.state == Net::ChickenState::Flying && !flying) || away > reach) {
                 continue;
             }
             // (From the ray's origin.)
             const glm::vec3 center(view.position + glm::dvec3(0.0, look.aimHeight, 0.0) - origin);
             const float along = glm::dot(center, direction);
-            if (along < 0.0f || along >= blockedAt + 0.5f || along >= bestAlong) {
+            if (!forgiving) {
+                if (along < 0.0f || along >= blockedAt + 0.5f || along >= bestScore) {
+                    continue;
+                }
+                if (glm::length(direction * along - center) <= look.aimRadius) {
+                    bestScore = along;
+                    best = entry.first;
+                }
                 continue;
             }
-            if (glm::length(direction * along - center) <= look.aimRadius) {
-                bestAlong = along;
+            // A blow: on the ray's line (a body at least MeleeMinRadius wide), in the cone, or close by at the feet a little
+            // to the side; not behind a wall. The nearest to the player wins.
+            if (along >= blockedAt + 0.5f) {
+                continue;
+            }
+            const float length = glm::length(center);
+            const bool onLine = along > 0.0f && glm::length(direction * along - center) <= std::max(look.aimRadius, Net::MeleeMinRadius);
+            const bool inCone = length > 1.0e-4f && glm::dot(center / length, direction) >= coneCos;
+            glm::vec2 toward(static_cast<float>(view.position.x - from.x), static_cast<float>(view.position.z - from.z));
+            const float flatAway = glm::length(toward);
+            const bool atFeet = flatAway <= Net::MeleeUnderReach && (flatAway < 0.3f || glm::dot(toward / std::max(flatAway, 1.0e-4f), flat) >= underCos);
+            if ((onLine || inCone || atFeet) && away < bestScore) {
+                bestScore = away;
                 best = entry.first;
             }
         }

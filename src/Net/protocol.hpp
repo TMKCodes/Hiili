@@ -709,6 +709,14 @@ namespace Tomulo {
         // Reach of a strike in meters (the server allows a little more), and seconds between strikes, with a tool or the
         // fist; a melee weapon has its own (weaponReach, weaponSeconds).
         constexpr float MeleeReach = 3.0f;
+        // A blade's forgiving aim at an animal (ChickenView::aliveUnderRay with forgiving): the ray may pass this far beside
+        // the body (at least), or within MeleeConeDegrees of its middle, or (a small one at the feet) MeleeUnderDegrees to the
+        // side within MeleeUnderReach; the reach grows by MeleeSlack. The server allows that reach and more.
+        constexpr float MeleeMinRadius = 0.5f;
+        constexpr float MeleeConeDegrees = 35.0f;
+        constexpr float MeleeUnderReach = 1.8f;
+        constexpr float MeleeUnderDegrees = 50.0f;
+        constexpr float MeleeSlack = 0.5f;
         constexpr double MeleeSeconds = 0.5;
         inline float weaponReach(uint8_t weapon) {
             int type = 0, material = 0;
