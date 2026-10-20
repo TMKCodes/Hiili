@@ -1673,6 +1673,23 @@
             {{-0.748f, 0.03f, 0.304f}, {0.324f, 0.06f, 0.324f}, "textures/beast_darkgrey.png", false, -1},
             {{-0.748f, 0.03f, -0.304f}, {0.324f, 0.06f, 0.324f}, "textures/beast_darkgrey.png", false, 1},
         };
+        // The Basiliskunk: skunk head and plume tail + basilisk body.
+        const Part BeastParts_basiliskunk[] = {
+            {{0.0f, 0.475f, 0.0f}, {1.6f, 0.45f, 0.55f}, "textures/beast_scales.png", false, 0},
+            {{0.905f, 0.69f, 0.0f}, {0.3f, 0.26f, 0.28f}, "textures/beast_black.png", true, 0},
+            {{1.105f, 0.643f, 0.0f}, {0.12f, 0.1f, 0.14f}, "textures/beast_black.png", true, 0},
+            {{1.043f, 0.737f, 0.084f}, {0.03f, 0.031f, 0.031f}, "textures/boss_eye.png", true, 0},
+            {{1.043f, 0.737f, -0.084f}, {0.03f, 0.031f, 0.031f}, "textures/boss_eye.png", true, 0},
+            {{0.86f, 0.835f, 0.09f}, {0.04f, 0.05f, 0.03f}, "textures/beast_black.png", true, 0},
+            {{0.86f, 0.835f, -0.09f}, {0.04f, 0.05f, 0.03f}, "textures/beast_black.png", true, 0},
+            {{0.0f, 0.715f, 0.0f}, {1.6f, 0.06f, 0.2f}, "textures/beast_white.png", false, 0},
+            {{-1.6f, 1.125f, 0.0f}, {0.6f, 0.1f, 0.2f}, "textures/beast_white.png", false, 0},
+            {{-1.28f, 0.965f, 0.0f}, {1.0f, 0.7f, 0.5f}, "textures/beast_black.png", false, 0},
+            {{0.544f, 0.193f, 0.176f}, {0.15f, 0.385f, 0.15f}, "textures/beast_scales.png", false, 1},
+            {{0.544f, 0.193f, -0.176f}, {0.15f, 0.385f, 0.15f}, "textures/beast_scales.png", false, -1},
+            {{-0.544f, 0.193f, 0.176f}, {0.15f, 0.385f, 0.15f}, "textures/beast_scales.png", false, -1},
+            {{-0.544f, 0.193f, -0.176f}, {0.15f, 0.385f, 0.15f}, "textures/beast_scales.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1760,6 +1777,7 @@
             {BeastParts_tigrizzly, sizeof(BeastParts_tigrizzly) / sizeof(BeastParts_tigrizzly[0]), 1.0f, 0.425f, 0.33f, 0.165f, 0.193f, 0.77f, 0.36f, 1.05f, 1.04f},
             {BeastParts_armadhorn, sizeof(BeastParts_armadhorn) / sizeof(BeastParts_armadhorn[0]), 1.025f, 0.475f, 0.33f, 0.188f, 0.193f, 0.77f, 0.27f, 1.075f, 1.26f},
             {BeastParts_woollyrhino, sizeof(BeastParts_woollyrhino) / sizeof(BeastParts_woollyrhino[0]), 1.05f, 0.475f, 0.33f, 0.2f, 0.193f, 0.77f, 0.33f, 1.1f, 1.26f},
+            {BeastParts_basiliskunk, sizeof(BeastParts_basiliskunk) / sizeof(BeastParts_basiliskunk[0]), 0.475f, 0.275f, 0.15f, 0.125f, 0.087f, 0.35f, 0.36f, 0.525f, 0.93f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
