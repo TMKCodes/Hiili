@@ -175,6 +175,8 @@ namespace Tomulo {
             {"Mandrillisk", true, 130, 12.22f, 0.26f, 0.93f, 0.85f, 0.6f, 5.8f, Temper::Aggressive, 18.2f, 1.84f, 1.53f, 2, 3, Land::Hot, 380.0f, 0.7f, 3, Voice::Growl, {{3, 3, 3, 100}, {54, 2, 3, 100}, {53, 2, 2, 100}, {104, 1, 2, 15}}},
             // grey armoured hide, two horns (animal)
             {"rhinoceros", false, 136, 9.82f, 0.18f, 1.35f, 1.6f, 0.55f, 5.8f, Temper::Neutral, 14.4f, 2.18f, 1.67f, 1, 2, Land::Hot, 450.0f, 0.66f, 2, Voice::Low, {{54, 5, 7, 100}, {3, 3, 5, 100}, {53, 2, 3, 100}, {111, 1, 1, 10}}},
+            // grey giant, fan ears, trunk, ivory tusks (animal)
+            {"elephant", false, 145, 10.45f, 0.18f, 1.55f, 2.77f, 0.6f, 5.5f, Temper::Neutral, 14.8f, 2.34f, 1.74f, 3, 6, Land::Grass, 380.0f, 0.66f, 6, Voice::Low, {{54, 6, 9, 100}, {3, 3, 5, 100}, {53, 3, 5, 100}, {109, 1, 1, 5}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
