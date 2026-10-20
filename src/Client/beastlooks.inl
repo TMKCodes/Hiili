@@ -335,6 +335,31 @@
             {{-0.204f, 0.212f, 0.096f}, {0.08f, 0.425f, 0.08f}, "textures/beast_olive.png", false, -1},
             {{-0.204f, 0.212f, -0.096f}, {0.08f, 0.425f, 0.08f}, "textures/beast_olive.png", false, 1},
         };
+        // The ibex: tan goat, great swept-back ridged horns.
+        const Part BeastParts_ibex[] = {
+            {{0.0f, 0.72f, 0.0f}, {0.9f, 0.48f, 0.38f}, "textures/beast_tan.png", false, 0},
+            {{0.0f, 0.538f, 0.0f}, {0.72f, 0.12f, 0.388f}, "textures/beast_cream.png", false, 0},
+            {{0.48f, 0.867f, 0.0f}, {0.22f, 0.366f, 0.171f}, "textures/beast_tan.png", false, 0},
+            {{0.641f, 1.094f, 0.0f}, {0.26f, 0.22f, 0.2f}, "textures/beast_tan.png", true, 0},
+            {{0.796f, 1.054f, 0.0f}, {0.07f, 0.12f, 0.12f}, "textures/beast_tan.png", true, 0},
+            {{0.759f, 1.134f, 0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.759f, 1.134f, -0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.602f, 1.229f, 0.064f}, {0.04f, 0.07f, 0.05f}, "textures/beast_tan.png", true, 0},
+            {{0.602f, 1.229f, -0.064f}, {0.04f, 0.07f, 0.05f}, "textures/beast_tan.png", true, 0},
+            {{0.621f, 1.264f, 0.07f}, {0.06f, 0.18f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{0.621f, 1.264f, -0.07f}, {0.06f, 0.18f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{0.461f, 1.374f, 0.07f}, {0.36f, 0.06f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{0.461f, 1.374f, -0.07f}, {0.36f, 0.06f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{-0.46f, 0.866f, 0.0f}, {0.06f, 0.08f, 0.08f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.306f, 0.312f, 0.122f}, {0.09f, 0.624f, 0.09f}, "textures/beast_tan.png", false, 1},
+            {{0.306f, 0.312f, -0.122f}, {0.09f, 0.624f, 0.09f}, "textures/beast_tan.png", false, -1},
+            {{-0.306f, 0.312f, 0.122f}, {0.09f, 0.624f, 0.09f}, "textures/beast_tan.png", false, -1},
+            {{-0.306f, 0.312f, -0.122f}, {0.09f, 0.624f, 0.09f}, "textures/beast_tan.png", false, 1},
+            {{0.306f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, 1},
+            {{0.306f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, -1},
+            {{-0.306f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, -1},
+            {{-0.306f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -355,6 +380,7 @@
             {BeastParts_mountaingoat, sizeof(BeastParts_mountaingoat) / sizeof(BeastParts_mountaingoat[0]), 0.69f, 0.19f, 0.33f, 0.115f, 0.158f, 0.63f, 0.36f, 0.74f, 0.518f},
             {BeastParts_boar, sizeof(BeastParts_boar) / sizeof(BeastParts_boar[0]), 0.55f, 0.21f, 0.18f, 0.14f, 0.105f, 0.42f, 0.36f, 0.6f, 0.573f},
             {BeastParts_baboon, sizeof(BeastParts_baboon) / sizeof(BeastParts_baboon[0]), 0.495f, 0.15f, 0.224f, 0.1f, 0.112f, 0.448f, 0.42f, 0.545f, 0.38f},
+            {BeastParts_ibex, sizeof(BeastParts_ibex) / sizeof(BeastParts_ibex[0]), 0.72f, 0.19f, 0.348f, 0.115f, 0.168f, 0.672f, 0.36f, 0.77f, 0.545f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
