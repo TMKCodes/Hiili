@@ -161,6 +161,8 @@ namespace Tomulo {
             {"komodo dragon", false, 98, 7.16f, 0.2f, 0.99f, 0.5f, 0.45f, 5.2f, Temper::Aggressive, 12.9f, 1.89f, 1.55f, 1, 2, Land::Hot, 450.0f, 0.6f, 2, Voice::Growl, {{3, 2, 3, 100}, {54, 2, 3, 100}, {53, 1, 2, 100}, {107, 1, 1, 10}}},
             // elk + crab shell and great claws (chimera)
             {"Pincerelk", true, 100, 9.49f, 0.26f, 0.9f, 1.85f, 0.7f, 5.8f, Temper::Aggressive, 17.0f, 1.82f, 1.51f, 1, 2, Land::Lowland, 450.0f, 0.7f, 2, Voice::Low, {{54, 3, 4, 100}, {3, 2, 2, 100}, {53, 2, 3, 100}, {24, 1, 2, 25}, {106, 1, 1, 10}}},
+            // golden, russet mane, tufted tail, prides (animal)
+            {"lion", false, 105, 7.65f, 0.2f, 0.98f, 1.33f, 0.7f, 6.0f, Temper::Aggressive, 13.2f, 1.88f, 1.54f, 2, 5, Land::Grass, 380.0f, 0.66f, 5, Voice::Growl, {{3, 2, 3, 100}, {54, 2, 4, 100}, {53, 2, 2, 100}, {112, 1, 1, 5}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

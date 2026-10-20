@@ -774,6 +774,25 @@
             {{-0.442f, 0.03f, 0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_red.png", false, -1},
             {{-0.442f, 0.03f, -0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_red.png", false, 1},
         };
+        // The lion: golden, russet mane, tufted tail, prides.
+        const Part BeastParts_lion[] = {
+            {{0.0f, 0.875f, 0.0f}, {1.5f, 0.55f, 0.45f}, "textures/beast_golden.png", false, 0},
+            {{0.0f, 0.666f, 0.0f}, {1.2f, 0.138f, 0.459f}, "textures/beast_cream.png", false, 0},
+            {{0.73f, 0.985f, 0.0f}, {0.18f, 0.605f, 0.495f}, "textures/beast_rust.png", false, 0},
+            {{0.876f, 1.12f, 0.0f}, {0.36f, 0.32f, 0.32f}, "textures/beast_golden.png", true, 0},
+            {{1.096f, 1.062f, 0.0f}, {0.1f, 0.14f, 0.17f}, "textures/beast_cream.png", true, 0},
+            {{1.044f, 1.178f, 0.096f}, {0.03f, 0.038f, 0.038f}, "textures/wolf_eye.png", true, 0},
+            {{1.044f, 1.178f, -0.096f}, {0.03f, 0.038f, 0.038f}, "textures/wolf_eye.png", true, 0},
+            {{0.822f, 1.305f, 0.102f}, {0.06f, 0.07f, 0.04f}, "textures/beast_golden.png", true, 0},
+            {{0.822f, 1.305f, -0.102f}, {0.06f, 0.07f, 0.04f}, "textures/beast_golden.png", true, 0},
+            {{0.796f, 1.12f, 0.0f}, {0.24f, 0.6f, 0.62f}, "textures/beast_rust.png", true, 0},
+            {{-1.55f, 1.005f, 0.0f}, {0.12f, 0.14f, 0.14f}, "textures/beast_rust.png", false, 0},
+            {{-1.13f, 1.035f, 0.0f}, {0.8f, 0.07f, 0.07f}, "textures/beast_golden.png", false, 0},
+            {{0.51f, 0.383f, 0.144f}, {0.15f, 0.765f, 0.15f}, "textures/beast_golden.png", false, 1},
+            {{0.51f, 0.383f, -0.144f}, {0.15f, 0.765f, 0.15f}, "textures/beast_golden.png", false, -1},
+            {{-0.51f, 0.383f, 0.144f}, {0.15f, 0.765f, 0.15f}, "textures/beast_golden.png", false, -1},
+            {{-0.51f, 0.383f, -0.144f}, {0.15f, 0.765f, 0.15f}, "textures/beast_golden.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -816,6 +835,7 @@
             {BeastParts_brownbear, sizeof(BeastParts_brownbear) / sizeof(BeastParts_brownbear[0]), 0.9f, 0.375f, 0.3f, 0.155f, 0.175f, 0.7f, 0.36f, 0.95f, 0.875f},
             {BeastParts_komodo, sizeof(BeastParts_komodo) / sizeof(BeastParts_komodo[0]), 0.3f, 0.2f, 0.09f, 0.138f, 0.052f, 0.21f, 0.27f, 0.35f, 0.875f},
             {BeastParts_pincerelk, sizeof(BeastParts_pincerelk) / sizeof(BeastParts_pincerelk[0]), 1.1f, 0.25f, 0.5f, 0.15f, 0.28f, 1.12f, 0.42f, 1.15f, 0.765f},
+            {BeastParts_lion, sizeof(BeastParts_lion) / sizeof(BeastParts_lion[0]), 0.875f, 0.225f, 0.36f, 0.14f, 0.21f, 0.84f, 0.42f, 0.925f, 0.875f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
