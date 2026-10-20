@@ -928,6 +928,26 @@
             {{-0.884f, 0.03f, 0.416f}, {0.432f, 0.06f, 0.432f}, "textures/beast_bark.png", false, -1},
             {{-0.884f, 0.03f, -0.416f}, {0.432f, 0.06f, 0.432f}, "textures/beast_bark.png", false, 1},
         };
+        // The Shellhorn: rhino + mossy tortoise shell.
+        const Part BeastParts_shellhorn[] = {
+            {{0.0f, 0.8f, 0.0f}, {2.0f, 0.7f, 1.1f}, "textures/beast_bark.png", false, 0},
+            {{1.192f, 0.76f, 0.0f}, {0.55f, 0.4f, 0.42f}, "textures/beast_bark.png", true, 0},
+            {{1.557f, 0.688f, 0.0f}, {0.2f, 0.28f, 0.34f}, "textures/beast_bark.png", true, 0},
+            {{1.455f, 0.832f, 0.126f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{1.455f, 0.832f, -0.126f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{0.0f, 1.25f, 0.0f}, {2.1f, 0.5f, 1.25f}, "textures/beast_moss.png", false, 0},
+            {{0.0f, 1.55f, 0.0f}, {1.4f, 0.25f, 0.9f}, "textures/boss_scales.png", false, 0},
+            {{1.617f, 0.96f, 0.0f}, {0.1f, 0.4f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{-1.08f, 0.84f, 0.0f}, {0.2f, 0.15f, 0.15f}, "textures/beast_bark.png", false, 0},
+            {{0.68f, 0.33f, 0.352f}, {0.3f, 0.66f, 0.3f}, "textures/beast_bark.png", false, 1},
+            {{0.68f, 0.33f, -0.352f}, {0.3f, 0.66f, 0.3f}, "textures/beast_bark.png", false, -1},
+            {{-0.68f, 0.33f, 0.352f}, {0.3f, 0.66f, 0.3f}, "textures/beast_bark.png", false, -1},
+            {{-0.68f, 0.33f, -0.352f}, {0.3f, 0.66f, 0.3f}, "textures/beast_bark.png", false, 1},
+            {{0.68f, 0.03f, 0.352f}, {0.324f, 0.06f, 0.324f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.68f, 0.03f, -0.352f}, {0.324f, 0.06f, 0.324f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.68f, 0.03f, 0.352f}, {0.324f, 0.06f, 0.324f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.68f, 0.03f, -0.352f}, {0.324f, 0.06f, 0.324f}, "textures/beast_darkgrey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -978,6 +998,7 @@
             {BeastParts_mandrillisk, sizeof(BeastParts_mandrillisk) / sizeof(BeastParts_mandrillisk[0]), 0.45f, 0.25f, 0.15f, 0.125f, 0.087f, 0.35f, 0.36f, 0.5f, 0.82f},
             {BeastParts_rhino, sizeof(BeastParts_rhino) / sizeof(BeastParts_rhino[0]), 1.075f, 0.45f, 0.36f, 0.2f, 0.21f, 0.84f, 0.33f, 1.125f, 1.26f},
             {BeastParts_elephant, sizeof(BeastParts_elephant) / sizeof(BeastParts_elephant[0]), 2.0f, 0.65f, 0.5f, 0.25f, 0.455f, 1.82f, 0.36f, 2.05f, 1.48f},
+            {BeastParts_shellhorn, sizeof(BeastParts_shellhorn) / sizeof(BeastParts_shellhorn[0]), 0.8f, 0.55f, 0.27f, 0.188f, 0.158f, 0.63f, 0.24f, 0.85f, 1.15f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
