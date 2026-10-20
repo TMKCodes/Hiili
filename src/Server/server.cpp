@@ -8326,7 +8326,7 @@ namespace {
                 for (int i = 0; i < Tomulo::Beasts::Count; i++) {
                     all += (all.empty() ? "" : ", ") + std::string(Tomulo::Beasts::List[i].name) + " " + std::to_string(Tomulo::Beasts::List[i].level);
                 }
-                tellPlayer(player, "unicorn, " + all);
+                tellPlayer(player, "unicorn, Krikkenkakkelkookel 1000 (every dungeon), " + all);
                 return;
             }
             if (!args.empty() && !number(args[0], x) && !(args.size() == 1 && findOnline(args[0]) != nullptr)) {
@@ -8343,6 +8343,46 @@ namespace {
                 std::string wanted;
                 for (size_t i = 0; i < words; i++) {
                     wanted += squash(args[i]);
+                }
+                // Krikkenkakkelkookel (or the start of its name, "krikken"): the nearest one awake, else the lair of the nearest
+                // dungeon. It is in every dungeon, in its deepest room, and comes when a player is in that room (Flock::visitLairs).
+                if (wanted.size() >= 4 && std::string("krikkenkakkelkookel").compare(0, wanted.size(), wanted) == 0) {
+                    const glm::dvec3 at = body->transform.position;
+                    const Tomulo::Chickens::Chicken* nearest = nullptr;
+                    for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
+                        if (animal.species == Net::Species::Krikkenkakkelkookel && !animal.dead && glm::distance(animal.position, at) <= maxRadius
+                            && (nearest == nullptr || glm::distance(animal.position, at) < glm::distance(nearest->position, at))) {
+                            nearest = &animal;
+                        }
+                    }
+                    Terrain::Lair lair;
+                    if (nearest != nullptr) {
+                        lair = nearest->lair;
+                    } else if (!terrain.nearestLair(at.x, at.z, maxRadius, lair)) {
+                        tellPlayer(player, "No dungeon within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                        return;
+                    }
+                    // In its room, halfway to a wall, clear of the pillars (it sleeps in the middle).
+                    to = glm::dvec3(lair.center.x, lair.floor, lair.center.y);
+                    const glm::dvec2 ways[] = {{0.6, 0.0}, {-0.6, 0.0}, {0.0, 0.6}, {0.0, -0.6}, {0.4, 0.4}, {-0.4, -0.4}};
+                    for (const glm::dvec2& way : ways) {
+                        const double px = lair.center.x + way.x * lair.half.x, pz = lair.center.y + way.y * lair.half.y;
+                        bool free = true;
+                        for (const glm::dvec4& pillar : lair.pillars) {
+                            free = free && !(px > pillar.x - 1.0 && px < pillar.z + 1.0 && pz > pillar.y - 1.0 && pz < pillar.w + 1.0);
+                        }
+                        const float ground = terrain.groundHeight(px, pz, lair.floor + 2.0f);
+                        if (free && ground > -1000.0f && std::fabs(ground - lair.floor) < 1.0f) {
+                            to = glm::dvec3(px, ground, pz);
+                            break;
+                        }
+                    }
+                    teleport(player, *body, to);
+                    std::ostringstream out;
+                    out << std::fixed << std::setprecision(1) << "Teleported to " << (nearest != nullptr ? "Krikkenkakkelkookel" : "the lair of Krikkenkakkelkookel in the nearest dungeon")
+                        << " (level 1000) at x " << to.x << ", y " << to.y << ", z " << to.z;
+                    tellPlayer(player, out.str());
+                    return;
                 }
                 int species = -1;
                 std::vector<int> close;

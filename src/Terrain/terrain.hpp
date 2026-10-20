@@ -969,6 +969,8 @@ namespace Tomulo {
                 bool nearestDungeon(double x, double z, double& entranceX, double& entranceZ) const;
                 // The lairs whose rooms come within reach meters (along the ground) of (x, z).
                 void lairsNear(double x, double z, float reach, std::vector<Lair>& lairs) const;
+                // The lair nearest (x, z) (the middle of its room) within maxRadius meters (up to 64 dungeon cells, 16 km), if any.
+                bool nearestLair(double x, double z, float maxRadius, Lair& lair) const;
 
                 // Trees that fell (see Terrain/trees.hpp), by Trees::keyOf. Part of the terrain's state: saved
                 // with it, dropped by generate().
@@ -1215,6 +1217,8 @@ namespace Tomulo {
                 // The highest of those in each column of chunks (tile key tileZ * ChunksX + tileX): topVoxel looks for the
                 // top no higher than that and the generated ground (in one lookup, not one per chunk up the column).
                 std::unordered_map<TileIndex, int> topEditedChunk;
+                // The lair of the dungeon of a 256 m cell, if it has one.
+                bool lairOfCell(int32_t cx, int32_t cz, Lair& lair) const;
                 // And all of them in each column of chunks, lowest first: the loops over a column's or an area's edited chunks
                 // go through these, not up all ChunksY of the column.
                 std::unordered_map<TileIndex, std::vector<int>> editedLevels;

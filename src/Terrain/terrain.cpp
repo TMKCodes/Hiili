@@ -2047,41 +2047,79 @@ namespace Tomulo {
             return any;
         }
 
+        bool Field::lairOfCell(int32_t cx, int32_t cz, Lair& lair) const {
+            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+            auto found = dungeons.find(key);
+            if (found == dungeons.end()) {
+                found = dungeons.emplace(key, buildDungeon(cx, cz, seed)).first;
+            }
+            if (!found->second || found->second->lairShape < 0) {
+                return false;
+            }
+            const Dungeon& dungeon = *found->second;
+            const Shape& room = dungeon.shapes[static_cast<size_t>(dungeon.lairShape)];
+            lair = Lair();
+            lair.key = key;
+            lair.center = glm::dvec2(static_cast<double>(room.x0 + room.x1) * 0.0005, static_cast<double>(room.z0 + room.z1) * 0.0005);
+            lair.half = glm::vec2(static_cast<float>(room.x1 - room.x0) * 0.0005f, static_cast<float>(room.z1 - room.z0) * 0.0005f);
+            lair.floor = static_cast<float>(room.y0) * 0.001f;
+            lair.height = static_cast<float>(room.y1 - room.y0) * 0.001f;
+            for (int p = 1; p <= dungeon.lairPillars; p++) {
+                const Shape& pillar = dungeon.shapes[static_cast<size_t>(dungeon.lairShape + p)];
+                lair.pillars.push_back(glm::dvec4(pillar.x0, pillar.z0, pillar.x1, pillar.z1) * 0.001);
+            }
+            return true;
+        }
+
         void Field::lairsNear(double x, double z, float reach, std::vector<Lair>& lairs) const {
             lairs.clear();
             // A dungeon's rooms reach up to about 250 m from its entrance, which is in its own cell: two cells round cover it.
             const int32_t cellX = floorDiv(static_cast<int32_t>(std::floor(x * 1000.0)), DungeonCellMm);
             const int32_t cellZ = floorDiv(static_cast<int32_t>(std::floor(z * 1000.0)), DungeonCellMm);
+            Lair lair;
             for (int32_t cz = cellZ - 2; cz <= cellZ + 2; cz++) {
                 for (int32_t cx = cellX - 2; cx <= cellX + 2; cx++) {
-                    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
-                    auto found = dungeons.find(key);
-                    if (found == dungeons.end()) {
-                        found = dungeons.emplace(key, buildDungeon(cx, cz, seed)).first;
-                    }
-                    if (!found->second || found->second->lairShape < 0) {
+                    if (!lairOfCell(cx, cz, lair)) {
                         continue;
                     }
-                    const Dungeon& dungeon = *found->second;
-                    const Shape& room = dungeon.shapes[static_cast<size_t>(dungeon.lairShape)];
-                    Lair lair;
-                    lair.key = key;
-                    lair.center = glm::dvec2(static_cast<double>(room.x0 + room.x1) * 0.0005, static_cast<double>(room.z0 + room.z1) * 0.0005);
-                    lair.half = glm::vec2(static_cast<float>(room.x1 - room.x0) * 0.0005f, static_cast<float>(room.z1 - room.z0) * 0.0005f);
-                    lair.floor = static_cast<float>(room.y0) * 0.001f;
-                    lair.height = static_cast<float>(room.y1 - room.y0) * 0.001f;
                     const float outX = std::max(0.0f, static_cast<float>(std::fabs(x - lair.center.x)) - lair.half.x);
                     const float outZ = std::max(0.0f, static_cast<float>(std::fabs(z - lair.center.y)) - lair.half.y);
                     if (outX * outX + outZ * outZ > reach * reach) {
                         continue;
                     }
-                    for (int p = 1; p <= dungeon.lairPillars; p++) {
-                        const Shape& pillar = dungeon.shapes[static_cast<size_t>(dungeon.lairShape + p)];
-                        lair.pillars.push_back(glm::dvec4(pillar.x0, pillar.z0, pillar.x1, pillar.z1) * 0.001);
-                    }
                     lairs.push_back(lair);
                 }
             }
+        }
+
+        bool Field::nearestLair(double x, double z, float maxRadius, Lair& nearest) const {
+            // Ring by ring of the 256 m cells round (x, z), until a ring can hold none nearer than the nearest found. (About
+            // one cell in three has a dungeon, none within 150 m of spawn: the first rings find one.)
+            const int32_t cellX = floorDiv(static_cast<int32_t>(std::floor(x * 1000.0)), DungeonCellMm);
+            const int32_t cellZ = floorDiv(static_cast<int32_t>(std::floor(z * 1000.0)), DungeonCellMm);
+            const double cell = DungeonCellMm * 0.001;
+            const int rings = std::min(64, static_cast<int>(maxRadius / cell) + 2);
+            double best = -1.0;
+            Lair lair;
+            for (int r = 0; r <= rings; r++) {
+                // (A lair's room lies within a cell of its own: a ring r out is at least (r - 2) cells away.)
+                if (best >= 0.0 && (r - 2) * cell > best) {
+                    break;
+                }
+                for (int32_t cz = cellZ - r; cz <= cellZ + r; cz++) {
+                    for (int32_t cx = cellX - r; cx <= cellX + r; cx++) {
+                        if (std::max(std::abs(cx - cellX), std::abs(cz - cellZ)) != r || !lairOfCell(cx, cz, lair)) {
+                            continue;
+                        }
+                        const double distance = glm::distance(glm::dvec2(x, z), lair.center);
+                        if (distance <= maxRadius && (best < 0.0 || distance < best)) {
+                            best = distance;
+                            nearest = lair;
+                        }
+                    }
+                }
+            }
+            return best >= 0.0;
         }
 
         float Field::waterLevelAt(double x, double z) const {
