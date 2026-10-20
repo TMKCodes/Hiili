@@ -180,6 +180,10 @@ else()
   target_link_libraries(hiili_loadtest Threads::Threads)
 endif()
 
+# Beast probe: where /tp takes a player to each beast's hotspot, and whether its herd comes there. See tools/beastprobe.cpp.
+add_executable(hiili_beastprobe tools/beastprobe.cpp)
+target_link_libraries(hiili_beastprobe HiiliShared)
+
 # Cluster test: two players on two servers of a cluster checking that they play one world. See tools/clustertest.cpp.
 add_executable(hiili_clustertest tools/clustertest.cpp)
 target_link_libraries(hiili_clustertest HiiliShared)

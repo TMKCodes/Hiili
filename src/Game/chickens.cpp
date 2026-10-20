@@ -135,7 +135,8 @@ namespace Tomulo {
                 if (here <= 0.0f || !beastGround(*beast, at.x, at.z, at.y)) {
                     return 0;
                 }
-                return static_cast<size_t>(std::lround(static_cast<float>(beast->wanted) * here));
+                // (At least one anywhere in it: a lone one's hotspot edge rounded to none, so /tp found none come.)
+                return std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(beast->wanted) * here)));
             }
             switch (species) {
                 case Net::Species::Chicken: return WantedChickens;
@@ -212,36 +213,84 @@ namespace Tomulo {
                     if (std::fabs(x) > edge || std::fabs(z) > edge || habitat(species, x, z, seed) < 0.3f) {
                         continue;
                     }
-                    const float ground = terrain.groundHeight(x, z, top);
+                    float ground = terrain.groundHeight(x, z, top);
                     if (ground < -1000.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f) {
                         continue;
                     }
-                    if (cave ? std::sqrt(x * x + z * z) >= Tomulo::Beasts::nearestFromSpawn(beast->level) : beastGround(*beast, x, z, ground)) {
-                        found = glm::vec3(x, ground, z);
-                        return true;
+                    if (cave) {
+                        // Down into a cave under it: the floor of a dark room a player stands in.
+                        if (std::sqrt(x * x + z * z) < Tomulo::Beasts::nearestFromSpawn(beast->level)) {
+                            continue;
+                        }
+                        bool room = false;
+                        for (float y = ground - 4.0f; y > Tomulo::Terrain::OriginY + 3.0f && !room; y -= 1.0f) {
+                            if (terrain.sample(glm::vec3(x, y, z)) >= 0.5f || terrain.sample(glm::vec3(x, y + 1.0f, z)) >= 0.5f) {
+                                continue;
+                            }
+                            const float floor = terrain.groundHeight(x, z, y);
+                            if (floor > -1000.0f && floor < y && floor > y - 3.0f && terrain.waterTopAt(x, floor + 0.05f, z) <= floor + 0.12f
+                                && !terrain.lavaAt(glm::vec3(x, floor, z)) && beastGround(*beast, x, z, floor) && roomFor(*beast, species, x, z, floor)) {
+                                ground = floor;
+                                room = true;
+                            }
+                            if (floor > -1000.0f) {
+                                y = std::min(y, floor);
+                            }
+                        }
+                        if (!room) {
+                            continue;
+                        }
+                    } else if (!beastGround(*beast, x, z, ground) || !roomFor(*beast, species, x, z, ground)) {
+                        continue;
                     }
+                    found = glm::vec3(x, ground, z);
+                    return true;
                 }
             }
             return false;
         }
 
+        bool Flock::beastSpot(const Tomulo::Beasts::Beast& beast, uint8_t species, float x, float z, float fromY, float& ground) const {
+            const bool cave = beast.land == Tomulo::Beasts::Land::Cave;
+            if (habitat(species, x, z, terrain.getSeed()) < (cave ? 0.05f : 0.25f)) {
+                return false;
+            }
+            ground = terrain.groundHeight(x, z, fromY + (cave ? 1.5f : 40.0f));
+            return ground > -1000.0f && std::fabs(ground - fromY) <= (cave ? 6.0f : 25.0f) && beastGround(beast, x, z, ground);
+        }
+
+        bool Flock::roomFor(const Tomulo::Beasts::Beast& beast, uint8_t species, float x, float z, float ground) const {
+            // Enough of the ring spawnBeasts brings a herd into (out of sight, on its land) round a player standing here.
+            const bool cave = beast.land == Tomulo::Beasts::Land::Cave;
+            int good = 0;
+            for (int i = 0; i < 24 && good < 6; i++) {
+                const float angle = 6.2831853f * static_cast<float>(i) / 24.0f;
+                const float distance = cave ? (i % 2 == 0 ? 10.0f : 20.0f) : (i % 3 == 0 ? 28.0f : i % 3 == 1 ? 45.0f : 65.0f);
+                float at = 0.0f;
+                const float px = x + std::cos(angle) * distance, pz = z + std::sin(angle) * distance;
+                float placed = 0.0f;
+                if (beastSpot(beast, species, px, pz, ground, at) && fits(species, px, pz, at, placed)) {
+                    good++;
+                }
+            }
+            return good >= 6;
+        }
+
         bool Flock::spawnBeasts(const glm::vec3& player, uint8_t species) {
             const Tomulo::Beasts::Beast& beast = *Tomulo::Beasts::of(species);
             const bool cave = beast.land == Tomulo::Beasts::Land::Cave;
-            const uint32_t seed = terrain.getSeed();
-            for (int attempt = 0; attempt < 12; attempt++) {
+            for (int attempt = 0; attempt < 48; attempt++) {
+                // Out of sight first; then nearer (a small hotspot, a narrow ridge or cave), behind the player's back.
                 const float angle = uniform(0.0f, 6.2831853f);
-                const float distance = cave ? uniform(12.0f, 30.0f) : uniform(35.0f, 75.0f);
+                const bool far = attempt < 32;
+                const float distance = cave ? (far ? uniform(12.0f, 30.0f) : uniform(6.0f, 12.0f)) : (far ? uniform(35.0f, 75.0f) : uniform(22.0f, 35.0f));
                 const float x = player.x + std::cos(angle) * distance;
                 const float z = player.z + std::sin(angle) * distance;
-                if (habitat(species, x, z, seed) < (cave ? 0.05f : 0.25f)) {
+                float ground = 0.0f;
+                if (!beastSpot(beast, species, x, z, player.y, ground) || !placeAnimal(species, x, z, ground)) {
                     continue;
                 }
-                const float ground = terrain.groundHeight(x, z, player.y + (cave ? 3.0f : 40.0f));
-                if (ground < -1000.0f || std::fabs(ground - player.y) > (cave ? 6.0f : 25.0f) || !beastGround(beast, x, z, ground) || !placeAnimal(species, x, z, ground)) {
-                    continue;
-                }
-                const int herd = beast.herdLow + static_cast<int>(uniform(0.0f, static_cast<float>(beast.herdHigh - beast.herdLow) + 0.999f));
+                const int herd = beastsCrowded ? beast.herdLow : beast.herdLow + static_cast<int>(uniform(0.0f, static_cast<float>(beast.herdHigh - beast.herdLow) + 0.999f));
                 for (int member = 1, tries = 0; member < herd && tries < herd * 4; tries++) {
                     const float around = uniform(0.0f, 6.2831853f);
                     const float apart = uniform(2.0f + beast.radius * 2.0f, 4.0f + beast.radius * 3.0f + static_cast<float>(herd) * 0.4f);
@@ -255,10 +304,27 @@ namespace Tomulo {
         }
 
         bool Flock::placeAnimal(uint8_t species, float x, float z, float fromY) {
+            float ground = 0.0f;
+            if (!fits(species, x, z, fromY, ground)) {
+                return false;
+            }
+            Chicken animal;
+            animal.id = newId();
+            animal.species = species;
+            animal.position = glm::vec3(x, ground, z);
+            animal.yaw = uniform(0.0f, 360.0f);
+            animal.health = Net::maxHealth(species);
+            animal.rest = uniform(0.5f, 4.0f);
+            return placeFitted(animal);
+        }
+
+        bool Flock::fits(uint8_t species, float x, float z, float fromY, float& ground) const {
             if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f) {
                 return false;
             }
-            const float ground = terrain.groundHeight(x, z, fromY + 4.0f);
+            // (A cave beast's from just over its floor: the rock over it would be found as the ground.)
+            const Tomulo::Beasts::Beast* placed = Tomulo::Beasts::of(species);
+            ground = terrain.groundHeight(x, z, fromY + (placed != nullptr && placed->land == Tomulo::Beasts::Land::Cave ? 1.5f : 4.0f));
             // (The beasts of the heights go higher.)
             if (ground < -1.0f || ground > (Tomulo::Beasts::of(species) != nullptr ? 400.0f : 90.0f) || std::fabs(ground - fromY) > 4.0f) {
                 return false;
@@ -278,13 +344,10 @@ namespace Tomulo {
             if (hunter(species) && inLight(glm::vec3(x, ground + 1.0f, z))) {
                 return false;
             }
-            Chicken animal;
-            animal.id = newId();
-            animal.species = species;
-            animal.position = glm::vec3(x, ground, z);
-            animal.yaw = uniform(0.0f, 360.0f);
-            animal.health = Net::maxHealth(species);
-            animal.rest = uniform(0.5f, 4.0f);
+            return true;
+        }
+
+        bool Flock::placeFitted(Chicken& animal) {
             chickens.push_back(animal);
             return true;
         }
@@ -1067,6 +1130,7 @@ namespace Tomulo {
             // together (ShareRadius) count as one place, which gets one turn: a crowd does not bring more animals than one
             // player there. The places take turns at being first, so each gets its animals in time.
             spawnClock += deltaTime;
+            spawnTime += deltaTime;
             if (spawnClock < 1.5f || chickens.size() >= MaxChickens) {
                 return;
             }
@@ -1104,18 +1168,38 @@ namespace Tomulo {
                 // One of the kinds that are short here, picked at random (ducks and frogs only come where there is water,
                 // so a try for one of them may find no place; the others still get their turns). The animals of the
                 // hotspots are wanted only in theirs, and by the time of day (wantedNear).
+                // A beast whose hotspot this is and none of which are about comes first, most times (else a rare one
+                // waited behind the common animals); there is room kept for it over MaxBeastsNear.
                 uint8_t missing[Net::Species::Count];
                 int kinds = 0;
+                int first = -1;
+                float firstStrength = 0.0f;
                 for (uint8_t species = 0; species < Net::Species::Count; species++) {
-                    if (species != Net::Species::Krikkenkakkelkookel && (beastsNear < MaxBeastsNear || Tomulo::Beasts::of(species) == nullptr)
+                    const bool beast = Tomulo::Beasts::of(species) != nullptr;
+                    const bool none = near[species] == 0;
+                    if (species != Net::Species::Krikkenkakkelkookel && (!beast || beastsNear < MaxBeastsNear || (none && beastsNear < MaxBeastsNear + BeastsReserved))
                         && near[species] < wantedNear(species, player.position)) {
+                        // (One of them at random, so where hotspots overlap each kind gets in; not one whose herd found no spot
+                        // here lately: it would keep the others out.)
+                        if (beast && none && spawnTime - beastFailed[species] > BeastRetrySeconds) {
+                            firstStrength += 1.0f;
+                            if (uniform(0.0f, firstStrength) < 1.0f) {
+                                first = species;
+                            }
+                        }
                         missing[kinds++] = species;
                     }
                 }
                 if (kinds > 0) {
                     spawnClock = 0.0f;
                     spawnTurn = index + 1;
-                    spawnNear(player.position, missing[static_cast<int>(uniform(0.0f, static_cast<float>(kinds) - 0.001f))]);
+                    const bool beastFirst = first >= 0 && uniform(0.0f, 1.0f) < 0.75f;
+                    const uint8_t chosen = beastFirst ? static_cast<uint8_t>(first) : missing[static_cast<int>(uniform(0.0f, static_cast<float>(kinds) - 0.001f))];
+                    // (Over MaxBeastsNear, a herd as small as its kind comes.)
+                    beastsCrowded = beastsNear >= MaxBeastsNear;
+                    if (!spawnNear(player.position, chosen)) {
+                        beastFailed[chosen] = spawnTime;
+                    }
                     return;
                 }
             }

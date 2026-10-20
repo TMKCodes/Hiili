@@ -335,6 +335,8 @@ namespace Tomulo {
                 // The beasts (Game/beasts.hpp): at most this many of them near one place, and one farther than BeastSleepRadius from
                 // every player (and neither fighting nor fleeing) sleeps: it is not moved until someone comes near again.
                 static constexpr size_t MaxBeastsNear = 14;
+                // Over it, room for the first herd of a kind none of which is about (the one of the hotspot a player came to).
+                static constexpr size_t BeastsReserved = 10;
                 static constexpr float BeastSleepRadius = 64.0f;
                 static constexpr float NearRadius = 90.0f;
                 // Players this close together share the animals around them: only one of them has the new ones come near
@@ -403,6 +405,10 @@ namespace Tomulo {
                 uint32_t newId();
                 // Puts one animal of a species down at x, z (a spot spawnNear found), true if it fits there.
                 bool placeAnimal(uint8_t species, float x, float z, float fromY);
+                // Whether one fits there (placeAnimal's checks: its ground near fromY, gentle, dry, no trunk, no camp light
+                // for a hunter), and its ground; and puts one that fits in the flock.
+                bool fits(uint8_t species, float x, float z, float fromY, float& ground) const;
+                bool placeFitted(Chicken& animal);
                 // How many of a species may be near a player there now (by its habitat and the time of day).
                 size_t wantedNear(uint8_t species, const glm::vec3& at) const;
                 // Whether a beast's kind of land (Beasts::Land) is at x, z with its ground at that height, far enough out of spawn
@@ -410,11 +416,22 @@ namespace Tomulo {
                 bool beastGround(const Tomulo::Beasts::Beast& beast, float x, float z, float ground) const;
                 // A herd (a pack, a lone one) of a beast comes into its hotspot near a player, out of sight (a cave one: in the dark near him).
                 bool spawnBeasts(const glm::vec3& player, uint8_t species);
+                // Whether a beast's herd may come at x, z near a player standing at fromY (its hotspot, its land, not far up
+                // or down from him), and the ground there.
+                bool beastSpot(const Tomulo::Beasts::Beast& beast, uint8_t species, float x, float z, float fromY, float& ground) const;
+                // Whether a player standing there has enough of such spots round him for spawnBeasts to find (for beastHome).
+                bool roomFor(const Tomulo::Beasts::Beast& beast, uint8_t species, float x, float z, float ground) const;
                 const Tomulo::Terrain::Field& terrain;
                 std::vector<Chicken> chickens;
                 std::mt19937 random{std::random_device{}()};
                 uint32_t nextId = 0;
                 float spawnClock = 0.0f;
+                // Seconds of spawning, and when each kind last found no spot (a beast is not first in line again for a while).
+                static constexpr float BeastRetrySeconds = 6.0f;
+                // (Starting past BeastRetrySeconds: none failed yet.)
+                float spawnTime = 100.0f;
+                bool beastsCrowded = false;
+                float beastFailed[256] = {};
                 // Which of the places with players (update's spawn turns) is first in line for the next new animal.
                 size_t spawnTurn = 0;
                 float uniform(float low, float high);
