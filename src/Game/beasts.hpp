@@ -193,6 +193,8 @@ namespace Tomulo {
             {"Behemoroth", true, 300, 27.69f, 0.26f, 1.55f, 1.75f, 0.5f, 6.0f, Temper::Aggressive, 22.0f, 2.34f, 1.74f, 1, 1, Land::Lowland, 450.0f, 0.76f, 1, Voice::Growl, {{54, 8, 12, 100}, {3, 5, 7, 100}, {53, 5, 7, 100}, {112, 1, 2, 30}, {109, 1, 2, 20}, {72, 1, 2, 15}}},
             // small, banded spines, pale face (animal)
             {"hedgehog", false, 1, 0.37f, 0.101f, 0.19f, 0.33f, 0.35f, 2.5f, Temper::Skittish, 9.0f, 1.25f, 1.27f, 1, 2, Land::Forest, 450.0f, 0.55f, 2, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
+            // upright sandy lookout, dark eye patches (animal)
+            {"meerkat", false, 13, 1.21f, 0.117f, 0.18f, 0.66f, 0.5f, 5.0f, Temper::Skittish, 9.5f, 1.24f, 1.26f, 3, 6, Land::Hot, 380.0f, 0.55f, 6, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
