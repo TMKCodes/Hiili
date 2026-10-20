@@ -227,6 +227,8 @@ namespace Tomulo {
             {"sloth bear", false, 197, 14.09f, 0.2f, 0.9f, 1.3f, 0.55f, 5.6f, Temper::Aggressive, 16.9f, 1.82f, 1.51f, 1, 1, Land::Forest, 450.0f, 0.66f, 1, Voice::Growl, {{54, 2, 3, 100}, {3, 1, 2, 100}, {53, 1, 2, 100}}},
             // stocky golden goat-ox, dark roman nose (animal)
             {"takin", false, 209, 14.93f, 0.18f, 0.95f, 1.3f, 0.55f, 5.5f, Temper::Neutral, 17.4f, 1.86f, 1.53f, 3, 5, Land::Mountain, 380.0f, 0.72f, 5, Voice::Low, {{54, 3, 4, 100}, {52, 2, 3, 100}, {53, 1, 2, 100}}},
+            // tapir + elephant tusks + boar mane (chimera)
+            {"Tuskapir", true, 221, 20.5f, 0.24f, 1.0f, 1.2f, 0.5f, 5.2f, Temper::Neutral, 21.8f, 1.9f, 1.55f, 1, 2, Land::Lowland, 450.0f, 0.76f, 2, Voice::Grunt, {{54, 3, 4, 100}, {3, 2, 3, 100}, {53, 1, 2, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
