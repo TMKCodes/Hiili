@@ -445,12 +445,13 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# (whatever enabled says: that one is for parcels).\n"
            "coins-enabled 1\n"
            "# The packs on sale: coins in each (1 to 6 packs, increasing).\n"
-           "coin-packs 100 500 2500\n"
+           "coin-packs 10000 50000 250000\n"
            "# With follow-price 1: price of one coin in US dollars (0: use htn-per-coin even then). A pack costs its coins times\n"
            "# this in HTN, rounded up to price-digits significant digits.\n"
-           "usd-per-coin 0.01\n"
-           "# With follow-price 0 (or usd-per-coin 0): price of one coin in HTN; a pack costs exactly its coins times this.\n"
-           "htn-per-coin 700\n";
+           "usd-per-coin 0\n"
+           "# With follow-price 0 (or usd-per-coin 0, the default): price of one coin in HTN; a pack costs exactly its coins times\n"
+           "# this (1: a 10000 coin pack costs 10000 HTN).\n"
+           "htn-per-coin 1\n";
     out.flush();
     if (!out) {
         error = "failed writing " + file;

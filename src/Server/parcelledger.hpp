@@ -62,9 +62,9 @@ namespace Tomulo {
         // Coins (Terrain::CoinLoot) for sale, paid the same way: coin packs (coins in a pack, up to Net::MaxCoinPacks), the
         // price of a coin in US dollars (with follow-price, like usd-per-m2; rounded up to price-digits) or fixed in HTN.
         bool coinsEnabled = true;
-        std::vector<uint32_t> coinPacks{100, 500, 2500};
-        double usdPerCoin = 0.01;
-        uint64_t sompiPerCoin = 700ull * Parcels::SompiPerHtn;
+        std::vector<uint32_t> coinPacks{10000, 50000, 250000};
+        double usdPerCoin = 0.0;
+        uint64_t sompiPerCoin = 1ull * Parcels::SompiPerHtn;
         bool usdCoinPricing() const { return usdPricing() && usdPerCoin > 0.0; }
         // count coins at perCoin sompi, rounded up to priceDigits significant digits in whole HTN when significant; 0: out of range.
         uint64_t coinPrice(uint32_t count, uint64_t perCoin, bool significant) const;

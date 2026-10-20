@@ -8282,7 +8282,9 @@ namespace Tomulo {
             } else if (menuPage == 7) {
                 menuPage = 2;
             } else if (menuPage == 8) {
-                menuPage = 7;
+                menuPage = parcelChoice >= static_cast<int>(Net::CoinTierBase) ? 12 : 7;
+            } else if (menuPage == 12) {
+                menuPage = 2;
             } else if (menuPage == 9) {
                 menuPage = 0;
             } else if (menuPage == 10) {

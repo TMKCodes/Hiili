@@ -299,9 +299,20 @@ void Application::updateWalletMenu() {
         }
     };
 
+    // 250000 -> 250,000 (like Parcels::formatHtn writes HTN).
+    auto grouped = [](const std::string& number) {
+        const size_t end = std::min(number.find('.'), number.size());
+        std::string out;
+        for (size_t i = 0; i < number.size(); i++) {
+            if (i > 0 && i < end && (end - i) % 3 == 0) out += ',';
+            out += number[i];
+        }
+        return out;
+    };
+
     // The server says this account may not use the wallet (under 18, or no date of birth given yet): every wallet page is
     // this one instead (the server refuses the wallet's requests anyway).
-    const bool walletBlocked = parcelOfferKnown && parcelOffer.walletAge != Net::WalletAllowed && menuPage >= 2 && menuPage <= 8;
+    const bool walletBlocked = parcelOfferKnown && parcelOffer.walletAge != Net::WalletAllowed && ((menuPage >= 2 && menuPage <= 8) || menuPage == 12);
     const bool askBirth = walletBlocked && parcelOffer.walletAge == Net::WalletNeedsBirth;
     std::string* field = nullptr;
     if (askBirth) field = &walletBirth;
@@ -528,29 +539,7 @@ void Application::updateWalletMenu() {
                 y -= 0.115f;
             }
         }
-        if (parcelOfferKnown && !parcelOffer.coinPacks.empty()) {
-            // Coins (the game's money; beasts and monsters drop them too), bought the same way, also where parcels are not
-            // sold: one row of packs.
-            label(0.0f, y + 0.035f, 0.024f, "COINS FOR YOUR PURSE", true);
-            y -= 0.04f;
-            const size_t packs = parcelOffer.coinPacks.size();
-            const float width = 1.45f / static_cast<float>(packs);
-            for (size_t i = 0; i < packs; i++) {
-                const Net::CoinPackInfo& pack = parcelOffer.coinPacks[i];
-                const float x = -0.725f + width * (static_cast<float>(i) + 0.5f);
-                const std::string text = std::to_string(pack.coins) + " COINS: " + Tomulo::Parcels::formatHtn(pack.price) + " HTN";
-                if (button(x, y, width - 0.02f, 0.085f, text, packs > 3 ? 0.02f : 0.026f)) {
-                    mouseActed = true;
-                    if (!htnWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
-                    else {
-                        parcelChoice = static_cast<int>(Net::CoinTierBase) + static_cast<int>(i);
-                        menuPage = 8;
-                    }
-                }
-            }
-            y -= 0.105f;
-        }
-        if (parcelOfferKnown && (parcelOffer.enabled || !parcelOffer.coinPacks.empty()) && !htnWallet.unlocked()) {
+        if (parcelOfferKnown && parcelOffer.enabled && !htnWallet.unlocked()) {
             label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
             y -= 0.04f;
         }
@@ -605,14 +594,53 @@ void Application::updateWalletMenu() {
             menuPage = 2;
         }
         label(0.0f, -0.60f, 0.026f, "ESC: BACK", true);
+    } else if (menuPage == 12) {
+        // Coins (the game's money; beasts and monsters drop them too), bought with HTN on their own page: it works where
+        // parcels are not sold too.
+        label(0.0f, 0.74f, 0.06f, "BUY COINS", true);
+        label(0.0f, 0.65f, 0.026f, "COINS FOR YOUR PURSE. BEASTS AND MONSTERS DROP THEM TOO", true);
+        float y = 0.50f;
+        if (!parcelOfferKnown) {
+            label(0.0f, y, 0.032f, "WAITING FOR THE SERVER", true);
+            y -= 0.12f;
+        } else if (parcelOffer.coinPacks.empty()) {
+            label(0.0f, y, 0.03f, "COINS ARE NOT SOLD HERE", true);
+            y -= 0.12f;
+        } else {
+            label(0.0f, y + 0.035f, 0.024f, "PAID FROM THIS WALLET. BUYING COINS IS OPTIONAL", true);
+            y -= 0.05f;
+            for (size_t i = 0; i < parcelOffer.coinPacks.size(); i++) {
+                const Net::CoinPackInfo& pack = parcelOffer.coinPacks[i];
+                const std::string text = grouped(std::to_string(pack.coins)) + " COINS: " + Tomulo::Parcels::formatHtn(pack.price) + " HTN"
+                                         + (parcelOffer.usdPicoPerHtn > 0 ? " (" + usdText(pack.price, parcelOffer.usdPicoPerHtn) + ")" : std::string());
+                if (button(0.0f, y, 1.45f, 0.095f, text, 0.032f)) {
+                    mouseActed = true;
+                    if (!htnWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
+                    else {
+                        parcelChoice = static_cast<int>(Net::CoinTierBase) + static_cast<int>(i);
+                        menuPage = 8;
+                    }
+                }
+                y -= 0.115f;
+            }
+            if (!htnWallet.unlocked()) {
+                label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
+                y -= 0.04f;
+            }
+        }
+        if (button(0.0f, -0.48f, 0.5f, 0.08f, "BACK", 0.04f)) {
+            mouseActed = true;
+            menuPage = 2;
+        }
+        label(0.0f, -0.60f, 0.026f, "ESC: BACK", true);
     } else if (menuPage == 8 && parcelChoice >= static_cast<int>(Net::CoinTierBase)) {
         const size_t index = static_cast<size_t>(parcelChoice - static_cast<int>(Net::CoinTierBase));
         if (index >= parcelOffer.coinPacks.size()) {
-            menuPage = 7;
+            menuPage = 12;
         } else {
             const Net::CoinPackInfo& pack = parcelOffer.coinPacks[index];
             label(0.0f, 0.72f, 0.06f, "BUY COINS", true);
-            label(0.0f, 0.56f, 0.04f, std::to_string(pack.coins) + " COINS", true);
+            label(0.0f, 0.56f, 0.04f, grouped(std::to_string(pack.coins)) + " COINS", true);
             label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatHtn(pack.price) + " HTN", true);
             if (parcelOffer.usdPicoPerHtn > 0) {
                 char rate[48];
@@ -630,11 +658,11 @@ void Application::updateWalletMenu() {
             if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY", 0.05f)) {
                 mouseActed = true;
                 buyParcel(parcelChoice);
-                menuPage = 7;
+                menuPage = 12;
             }
             if (button(0.38f, -0.28f, 0.6f, 0.1f, "CANCEL", 0.045f)) {
                 mouseActed = true;
-                menuPage = 7;
+                menuPage = 12;
             }
             label(0.0f, -0.58f, 0.026f, "ESC: BACK", true);
         }
@@ -704,7 +732,7 @@ void Application::updateWalletMenu() {
     } else {
         label(0.0f, 0.72f, 0.06f, "HOOSAT WALLET", true);
         label(0.0f, 0.60f, 0.028f, "KEYS STAY ON THIS COMPUTER", true);
-        label(0.0f, 0.54f, 0.028f, "THE GAME NEVER HOLDS THE COINS", true);
+        label(0.0f, 0.54f, 0.028f, "THE GAME NEVER HOLDS YOUR HTN", true);
         if (htnWallet.unlocked()) {
             const std::string balance = htnWallet.balanceKnown() ? htnWallet.balanceText() + " HTN" : "HTN ...";
             label(0.0f, 0.38f, 0.07f, balance, true);
@@ -736,9 +764,13 @@ void Application::updateWalletMenu() {
                     walletNextRefresh = now + 15.0;
                 }
             }
-            if (button(0.0f, -0.30f, 0.9f, 0.09f, "LAND PARCELS", 0.042f)) {
+            if (button(-0.38f, -0.30f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
                 mouseActed = true;
                 menuPage = 7;
+            }
+            if (button(0.38f, -0.30f, 0.55f, 0.09f, "COINS", 0.042f)) {
+                mouseActed = true;
+                menuPage = 12;
             }
             if (button(0.38f, -0.18f, 0.55f, 0.09f, "LOCK", 0.045f)) {
                 mouseActed = true;
@@ -759,9 +791,13 @@ void Application::updateWalletMenu() {
                 mouseActed = true;
                 beginUnlock();
             }
-            if (button(0.0f, -0.18f, 0.9f, 0.09f, "LAND PARCELS", 0.042f)) {
+            if (button(-0.38f, -0.18f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
                 mouseActed = true;
                 menuPage = 7;
+            }
+            if (button(0.38f, -0.18f, 0.55f, 0.09f, "COINS", 0.042f)) {
+                mouseActed = true;
+                menuPage = 12;
             }
         } else {
             if (button(0.0f, 0.22f, 0.9f, 0.11f, "CREATE WALLET", 0.05f)) {
@@ -785,9 +821,13 @@ void Application::updateWalletMenu() {
                 walletStatus.clear();
                 walletStatusError = false;
             }
-            if (button(0.0f, -0.14f, 0.9f, 0.09f, "LAND PARCELS", 0.042f)) {
+            if (button(-0.38f, -0.14f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
                 mouseActed = true;
                 menuPage = 7;
+            }
+            if (button(0.38f, -0.14f, 0.55f, 0.09f, "COINS", 0.042f)) {
+                mouseActed = true;
+                menuPage = 12;
             }
         }
         if (button(0.0f, -0.44f, 0.6f, 0.09f, "BACK", 0.045f)) {
