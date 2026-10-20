@@ -129,6 +129,27 @@
             {{0.0f, 0.22f, 0.055f}, {0.035f, 0.44f, 0.035f}, "textures/beast_grey.png", false, 1},
             {{0.0f, 0.22f, -0.055f}, {0.035f, 0.44f, 0.035f}, "textures/beast_grey.png", false, -1},
         };
+        // The tarpan: dun wild horse, dark mane, legs and tail.
+        const Part BeastParts_tarpan[] = {
+            {{0.0f, 1.025f, 0.0f}, {1.3f, 0.55f, 0.45f}, "textures/beast_tan.png", false, 0},
+            {{0.0f, 0.816f, 0.0f}, {1.04f, 0.138f, 0.459f}, "textures/beast_cream.png", false, 0},
+            {{0.78f, 1.282f, 0.0f}, {0.42f, 0.598f, 0.203f}, "textures/beast_darkbrown.png", false, 0},
+            {{1.097f, 1.59f, 0.0f}, {0.42f, 0.24f, 0.22f}, "textures/beast_tan.png", true, 0},
+            {{1.347f, 1.547f, 0.0f}, {0.1f, 0.16f, 0.18f}, "textures/beast_darkgrey.png", true, 0},
+            {{1.295f, 1.633f, 0.066f}, {0.03f, 0.029f, 0.029f}, "textures/wolf_eye.png", true, 0},
+            {{1.295f, 1.633f, -0.066f}, {0.03f, 0.029f, 0.029f}, "textures/wolf_eye.png", true, 0},
+            {{1.034f, 1.75f, 0.07f}, {0.05f, 0.1f, 0.04f}, "textures/beast_tan.png", true, 0},
+            {{1.034f, 1.75f, -0.07f}, {0.05f, 0.1f, 0.04f}, "textures/beast_tan.png", true, 0},
+            {{-0.69f, 0.985f, 0.0f}, {0.12f, 0.5f, 0.12f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.442f, 0.458f, 0.144f}, {0.12f, 0.915f, 0.12f}, "textures/beast_darkbrown.png", false, 1},
+            {{0.442f, 0.458f, -0.144f}, {0.12f, 0.915f, 0.12f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.442f, 0.458f, 0.144f}, {0.12f, 0.915f, 0.12f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.442f, 0.458f, -0.144f}, {0.12f, 0.915f, 0.12f}, "textures/beast_darkbrown.png", false, 1},
+            {{0.442f, 0.03f, 0.144f}, {0.13f, 0.06f, 0.13f}, "textures/beast_hoof.png", false, 1},
+            {{0.442f, 0.03f, -0.144f}, {0.13f, 0.06f, 0.13f}, "textures/beast_hoof.png", false, -1},
+            {{-0.442f, 0.03f, 0.144f}, {0.13f, 0.06f, 0.13f}, "textures/beast_hoof.png", false, -1},
+            {{-0.442f, 0.03f, -0.144f}, {0.13f, 0.06f, 0.13f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -138,6 +159,7 @@
             {BeastParts_roedeer, sizeof(BeastParts_roedeer) / sizeof(BeastParts_roedeer[0]), 0.69f, 0.15f, 0.4f, 0.105f, 0.175f, 0.7f, 0.42f, 0.74f, 0.518f},
             {BeastParts_porcupine, sizeof(BeastParts_porcupine) / sizeof(BeastParts_porcupine[0]), 0.22f, 0.15f, 0.048f, 0.087f, 0.04f, 0.2f, 0.24f, 0.27f, 0.325f},
             {BeastParts_peacock, sizeof(BeastParts_peacock) / sizeof(BeastParts_peacock[0]), 0.5f, 0.125f, 0.31f, 0.073f, 0.122f, 0.49f, 0.36f, 0.55f, 0.298f},
+            {BeastParts_tarpan, sizeof(BeastParts_tarpan) / sizeof(BeastParts_tarpan[0]), 1.025f, 0.225f, 0.5f, 0.155f, 0.262f, 1.05f, 0.6f, 1.075f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
