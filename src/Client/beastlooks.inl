@@ -240,6 +240,25 @@
             {{0.06f, 0.02f, 0.099f}, {0.132f, 0.04f, 0.084f}, "textures/beast_darkgrey.png", false, 1},
             {{0.06f, 0.02f, -0.099f}, {0.132f, 0.04f, 0.084f}, "textures/beast_darkgrey.png", false, -1},
         };
+        // The kangaroo: upright red body, big feet, thick tail.
+        const Part BeastParts_kangaroo[] = {
+            {{0.0f, 0.75f, 0.0f}, {0.5f, 0.6f, 0.35f}, "textures/beast_rust.png", false, 0},
+            {{0.0f, 0.522f, 0.0f}, {0.4f, 0.15f, 0.357f}, "textures/beast_cream.png", false, 0},
+            {{0.23f, 0.965f, 0.0f}, {0.22f, 0.52f, 0.158f}, "textures/beast_rust.png", false, 0},
+            {{0.327f, 1.26f, 0.0f}, {0.22f, 0.18f, 0.16f}, "textures/beast_rust.png", true, 0},
+            {{0.477f, 1.228f, 0.0f}, {0.1f, 0.09f, 0.09f}, "textures/beast_tan.png", true, 0},
+            {{0.425f, 1.292f, 0.048f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.425f, 1.292f, -0.048f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.294f, 1.415f, 0.051f}, {0.05f, 0.15f, 0.04f}, "textures/beast_rust.png", true, 0},
+            {{0.294f, 1.415f, -0.051f}, {0.05f, 0.15f, 0.04f}, "textures/beast_rust.png", true, 0},
+            {{0.2f, 0.85f, 0.12f}, {0.08f, 0.25f, 0.06f}, "textures/beast_rust.png", false, 0},
+            {{0.2f, 0.85f, -0.12f}, {0.08f, 0.25f, 0.06f}, "textures/beast_rust.png", false, 0},
+            {{-0.53f, 0.47f, 0.0f}, {0.6f, 0.12f, 0.12f}, "textures/beast_rust.png", false, 0},
+            {{0.0f, 0.315f, 0.077f}, {0.12f, 0.63f, 0.12f}, "textures/beast_rust.png", false, 1},
+            {{0.0f, 0.315f, -0.077f}, {0.12f, 0.63f, 0.12f}, "textures/beast_rust.png", false, -1},
+            {{0.06f, 0.02f, 0.077f}, {0.264f, 0.04f, 0.168f}, "textures/beast_rust.png", false, 1},
+            {{0.06f, 0.02f, -0.077f}, {0.264f, 0.04f, 0.168f}, "textures/beast_rust.png", false, -1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -255,6 +274,7 @@
             {BeastParts_warthog, sizeof(BeastParts_warthog) / sizeof(BeastParts_warthog[0]), 0.46f, 0.19f, 0.15f, 0.13f, 0.087f, 0.35f, 0.36f, 0.51f, 0.49f},
             {BeastParts_badger, sizeof(BeastParts_badger) / sizeof(BeastParts_badger[0]), 0.23f, 0.16f, 0.06f, 0.1f, 0.04f, 0.2f, 0.27f, 0.28f, 0.38f},
             {BeastParts_emu, sizeof(BeastParts_emu) / sizeof(BeastParts_emu[0]), 1.0f, 0.225f, 0.5f, 0.08f, 0.262f, 1.05f, 0.48f, 1.05f, 0.38f},
+            {BeastParts_kangaroo, sizeof(BeastParts_kangaroo) / sizeof(BeastParts_kangaroo[0]), 0.75f, 0.175f, 0.37f, 0.105f, 0.158f, 0.63f, 0.48f, 0.8f, 0.325f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

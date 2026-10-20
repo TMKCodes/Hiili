@@ -107,6 +107,8 @@ namespace Tomulo {
             {"badger", false, 18, 1.56f, 0.124f, 0.45f, 0.52f, 0.45f, 3.5f, Temper::Neutral, 9.7f, 1.46f, 1.36f, 1, 2, Land::Forest, 450.0f, 0.55f, 2, Voice::Grunt, {{54, 1, 1, 100}, {3, 1, 2, 100}, {53, 1, 1, 40}}},
             // shaggy brown bird on long grey legs (animal)
             {"emu", false, 20, 1.7f, 0.127f, 0.44f, 1.78f, 0.8f, 6.5f, Temper::Skittish, 9.8f, 1.45f, 1.35f, 2, 4, Land::Grass, 380.0f, 0.55f, 4, Voice::Bird, {{1, 3, 5, 100}, {54, 1, 2, 100}, {53, 1, 1, 30}}},
+            // upright red body, big feet, thick tail (animal)
+            {"kangaroo", false, 22, 1.84f, 0.129f, 0.41f, 1.4f, 0.8f, 6.0f, Temper::Neutral, 9.9f, 1.43f, 1.34f, 2, 5, Land::Grass, 380.0f, 0.55f, 5, Voice::Small, {{54, 2, 3, 100}, {3, 1, 2, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
