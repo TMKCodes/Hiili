@@ -162,7 +162,15 @@ namespace Tomulo {
             State state;
             // What the player called it (NameLength characters at most, letters, digits, spaces and a few marks).
             std::string name;
+            // A blueprint (Building's cloning machine): the design, behaviours and material bill of a sculpture, not the
+            // sculpture itself. It is carried, stored and traded like one, but it is not put down: a cloning machine makes
+            // a sculpture of it from the materials of the bill.
+            bool blueprint = false;
         };
+        // The materials a sculpture is made of: bag units (Terrain::Inventory::units) per material, UnitsPerCell a cell.
+        std::array<uint32_t, Tomulo::Terrain::MaterialCount> bill(const Block& block);
+        // The bill as text: "120 clay, 40 stone" (most first), or "nothing".
+        std::string billText(const Block& block);
         constexpr size_t NameLength = 32;
         // A name as it may be: unwanted characters dropped, spaces squeezed, cut to NameLength.
         std::string cleanName(const std::string& name);

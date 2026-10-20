@@ -11,6 +11,31 @@ namespace Tomulo {
             return std::all_of(cells.begin(), cells.end(), [](uint8_t cell) { return cell == 0; });
         }
 
+        std::array<uint32_t, Tomulo::Terrain::MaterialCount> bill(const Block& block) {
+            std::array<uint32_t, Tomulo::Terrain::MaterialCount> units{};
+            for (uint8_t cell : block.cells) {
+                if (cell != 0 && cell < Tomulo::Terrain::MaterialCount) {
+                    units[cell] += UnitsPerCell;
+                }
+            }
+            return units;
+        }
+        std::string billText(const Block& block) {
+            const std::array<uint32_t, Tomulo::Terrain::MaterialCount> units = bill(block);
+            std::vector<int> order;
+            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                if (units[static_cast<size_t>(m)] > 0) {
+                    order.push_back(m);
+                }
+            }
+            std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return units[static_cast<size_t>(a)] > units[static_cast<size_t>(b)]; });
+            std::string text;
+            for (int m : order) {
+                text += (text.empty() ? "" : ", ") + std::to_string(units[static_cast<size_t>(m)]) + " " + Tomulo::Terrain::carriedName(static_cast<uint8_t>(m));
+            }
+            return text.empty() ? std::string("nothing") : text;
+        }
+
         bool frameOf(const glm::vec3& tableSize, const glm::vec3& position, const glm::mat3& axes, Frame& frame) {
             if (axes[1].y < 0.99f) {
                 return false;

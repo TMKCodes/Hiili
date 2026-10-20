@@ -1725,6 +1725,7 @@ namespace Tomulo {
                         statue.name = event.statueInfo.name;
                         statue.state.behaviors[0] = event.statueInfo.behaviors[0];
                         statue.state.behaviors[1] = event.statueInfo.behaviors[1];
+                        statue.blueprint = event.statueInfo.blueprint;
                     } else {
                         list.erase(place);
                     }
@@ -3414,6 +3415,8 @@ namespace Tomulo {
                 net->sendSeat(aimedId);
             } else if (aimed == Aimed::Board) {
                 openBoard(aimedId);
+            } else if (aimed == Aimed::Cloner) {
+                useCloner(aimedId);
             } else if (steed != 0) {
                 net->sendMount(steed);
             } else if (const uint32_t rower = rowedBoatNear(); rower != 0) {
@@ -4133,6 +4136,14 @@ namespace Tomulo {
                 }
                 const size_t at = hotbar.getSelectedIndex();
                 const bool sculpture = at < barCells.size() && barCells[at].type == 8 && Tomulo::Terrain::isStatueItem(barCells[at].material);
+                if (sculpture) {
+                    auto plan = CarriedStatues.find(barCells[at].material - Tomulo::Terrain::StatueItemBase);
+                    if (plan != CarriedStatues.end() && plan->second.blueprint) {
+                        showMessage("A blueprint is not put down: E at a cloning machine makes its sculpture from the materials it lists", 3.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+                        return;
+                    }
+                }
                 requestPlace(sculpture ? std::string(Tomulo::Building::StatueAsset) + ":" + std::to_string(barCells[at].material - Tomulo::Terrain::StatueItemBase)
                                        : asset->id,
                              position, rotation);
@@ -4725,8 +4736,13 @@ namespace Tomulo {
                 }
                 // The first sculpture we carry (the one L puts down), as on the hotbar.
                 std::string ghostMaterial;
-                const Tomulo::Terrain::ItemKind first = CarriedStatues.empty() ? static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase)
-                                                             : static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase + CarriedStatues.begin()->first);
+                Tomulo::Terrain::ItemKind first = static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase);
+                for (const auto& entry : CarriedStatues) {
+                    if (!entry.second.blueprint) {
+                        first = static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::StatueItemBase + entry.first);
+                        break;
+                    }
+                }
                 itemKindVisual(first, ghost->modelName, ghostMaterial);
                 ghost->model = resolveModel(ghost->modelName);
                 ghost->material = renderer->getAssets()->loadMaterial(valid ? GhostValidMaterial : GhostInvalidMaterial);
@@ -6237,6 +6253,11 @@ namespace Tomulo {
         if (cell.type == 8 && Tomulo::Terrain::isStatueItem(cell.material)) {
             const std::map<int, Tomulo::Sculpt::Carried>& list = StatueLists[std::min<int>(cell.source, 2)];
             auto found = list.find(cell.material - Tomulo::Terrain::StatueItemBase);
+            if (found != list.end() && found->second.blueprint) {
+                // A blueprint: its sculpture's name and its bill.
+                return "BLUEPRINT: " + upperCase(found->second.name.empty() ? std::string("sculpture") : found->second.name) + " ("
+                     + upperCase(Tomulo::Sculpt::billText(found->second.block)) + ")";
+            }
             return found != list.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
         }
         return cell.type == 3 ? upperCase(Tomulo::Terrain::woodItemName(Tomulo::Terrain::woodOfItem(cell.material))) : std::string();
@@ -7422,6 +7443,50 @@ namespace Tomulo {
         size = fillsSlot(model) ? 0.09f : 1.0f / 3.0f;
     }
 
+    void Application::useCloner(uint32_t machine) {
+        // The sculpture or blueprint selected on the hotbar, else the first blueprint we carry.
+        const size_t at = hotbar.getSelectedIndex();
+        int place = at < barCells.size() && barCells[at].type == 8 && Tomulo::Terrain::isStatueItem(barCells[at].material)
+                        ? barCells[at].material - Tomulo::Terrain::StatueItemBase : -1;
+        if (place < 0) {
+            for (const auto& entry : CarriedStatues) {
+                if (entry.second.blueprint) {
+                    place = entry.first;
+                    break;
+                }
+            }
+        }
+        auto found = CarriedStatues.find(place);
+        if (found == CarriedStatues.end()) {
+            showMessage("Cloning machine: select a blueprint on the hotbar (with the materials it lists) to make its sculpture, or a sculpture to draw its blueprint", 4.0);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+            return;
+        }
+        const Tomulo::Sculpt::Carried& statue = found->second;
+        const std::string name = statue.name.empty() ? std::string("the sculpture") : statue.name;
+        if (statue.blueprint) {
+            const std::array<uint32_t, Tomulo::Terrain::MaterialCount> bill = Tomulo::Sculpt::bill(statue.block);
+            const Tomulo::Terrain::Inventory bag = carried();
+            std::string missing;
+            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                if (bill[static_cast<size_t>(m)] > bag.units[static_cast<size_t>(m)]) {
+                    missing += (missing.empty() ? "" : ", ") + std::to_string(bill[static_cast<size_t>(m)] - bag.units[static_cast<size_t>(m)]) + " "
+                             + Tomulo::Terrain::carriedName(static_cast<uint8_t>(m));
+                }
+            }
+            if (!missing.empty()) {
+                showMessage("Cloning " + name + " takes " + Tomulo::Sculpt::billText(statue.block) + ". Missing: " + missing, 5.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+                return;
+            }
+            showMessage("Cloning " + name + " from " + Tomulo::Sculpt::billText(statue.block), 3.0);
+        } else {
+            showMessage("Drawing the blueprint of " + name, 2.0);
+        }
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        net->sendClone(machine, static_cast<uint8_t>(place));
+    }
+
     Application::Aimed Application::interactAimed(uint32_t& id) {
         id = 0;
         glm::vec3 origin, direction;
@@ -7446,6 +7511,10 @@ namespace Tomulo {
                     id = object->id;
                 } else if (Tomulo::Notices::isBoard(object->asset) && reach <= Tomulo::Notices::Reach) {
                     kind = Aimed::Board;
+                    id = object->id;
+                } else if (const Tomulo::Building::Asset* machine = Tomulo::Building::findAsset(object->asset);
+                           machine != nullptr && machine->woodPiece == Tomulo::Terrain::PieceCloner && reach <= Tomulo::Sculpt::Reach) {
+                    kind = Aimed::Cloner;
                     id = object->id;
                 } else if (object->asset == Tomulo::Crafting::TableAsset && reach <= Tomulo::Crafting::TableReach) {
                     kind = Aimed::Table;

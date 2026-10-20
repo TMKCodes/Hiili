@@ -1184,6 +1184,19 @@ namespace Tomulo {
             message.table = r.u32();
             return finish(r);
         }
+        std::vector<uint8_t> encode(const CloneMessage& message) {
+            Writer w = begin(MessageType::Clone);
+            w.u32(message.machine);
+            w.u8(message.place);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, CloneMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Clone)) return false;
+            message.machine = r.u32();
+            message.place = r.u8();
+            return finish(r) && message.place < Tomulo::Terrain::StatueSlots;
+        }
         std::vector<uint8_t> encode(const StatuesMessage& message) {
             Writer w = begin(MessageType::Statues);
             w.u16(message.count);
@@ -1208,6 +1221,7 @@ namespace Tomulo {
                 w.u16(message.runs[i].first);
                 w.u8(message.runs[i].second);
             }
+            w.u8(message.blueprint ? 1 : 0);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message) {
@@ -1226,6 +1240,7 @@ namespace Tomulo {
                 const uint8_t second = r.u8();
                 message.runs.push_back({first, second});
             }
+            message.blueprint = r.u8() != 0;
             return finish(r) && message.source <= StatueInfoMessage::InPartnerOffer
                 && (message.place < Tomulo::Terrain::StatueSlots || message.place == StatueInfoMessage::ClearAll);
         }

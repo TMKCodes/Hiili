@@ -86,6 +86,8 @@ namespace Tomulo {
                 glm::vec3(1.4f, 2.0f, 0.3f),
                 // The roof board: one metre along the ridge, rising StairRise over the metre toward local +Z.
                 glm::vec3(1.0f, StairRise, 1.0f),
+                // The cloning machine: a cabinet a little taller than a sculpting table, with a glass chamber on top.
+                glm::vec3(1.0f, 1.4f, 1.0f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -219,6 +221,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceBarrel:
                 case Tomulo::Terrain::PieceLantern:
                 case Tomulo::Terrain::PieceSculptTable:
+                case Tomulo::Terrain::PieceCloner:
                     return true;
                 default:
                     return asset.model == TableModel || asset.model == CampfireModel;
@@ -1872,11 +1875,12 @@ namespace Tomulo {
                 if (!in.fail() && uid != 0 && open == 1) {
                     reading.openDoors.push_back(uid);
                 }
-            } else if (keyword == "carried-statue" || keyword == "statue-item") {
+            } else if (keyword == "carried-statue" || keyword == "statue-item" || keyword == "blueprint-item") {
                 // statue-item <place> <behaviour 1> <behaviour 2> <name, spaces as _> <runs> <player name>: a sculpture a
                 // player carries. (carried-statue <behaviour 1> <behaviour 2> <runs> <player name>: the same, from before
                 // sculptures were items; it goes in the first free place.)
-                const bool item = keyword == "statue-item";
+                // blueprint-item: the same layout as statue-item, a blueprint (Sculpt::Carried::blueprint).
+                const bool item = keyword == "statue-item" || keyword == "blueprint-item";
                 int place = -1, first = 0, second = 0;
                 std::string statueName, runs;
                 if (item) {
@@ -1906,8 +1910,9 @@ namespace Tomulo {
                 statue.state.behaviors[1] = static_cast<uint8_t>(second);
                 std::replace(statueName.begin(), statueName.end(), '_', ' ');
                 statue.name = statueName == "-" ? std::string() : Tomulo::Sculpt::cleanName(statueName);
+                statue.blueprint = keyword == "blueprint-item";
                 carried[name][place] = statue;
-            } else if (keyword == "chest-statue") {
+            } else if (keyword == "chest-statue" || keyword == "chest-blueprint") {
                 // chest-statue <chest uid> <place> <behaviour 1> <behaviour 2> <name, spaces as _> <runs>: a sculpture in a chest.
                 uint64_t uid = 0;
                 int place = -1, first = 0, second = 0;
@@ -1925,6 +1930,7 @@ namespace Tomulo {
                 statue.state.behaviors[1] = static_cast<uint8_t>(second);
                 std::replace(statueName.begin(), statueName.end(), '_', ' ');
                 statue.name = statueName == "-" ? std::string() : Tomulo::Sculpt::cleanName(statueName);
+                statue.blueprint = keyword == "chest-blueprint";
                 chestStatues[uid][place] = statue;
             } else if (keyword == "statue-name") {
                 // statue-name <uid> <name, spaces as _>: what a placed statue is called.
@@ -2372,11 +2378,11 @@ namespace Tomulo {
             file << "sculpt " << uid << " " << Tomulo::Sculpt::encode(block) << "\n";
         }
         void PlacedObjects::writeStatueItemLine(std::ostream& file, const std::string& name, int place, const Tomulo::Sculpt::Carried& statue) {
-            file << "statue-item " << place << " " << static_cast<int>(statue.state.behaviors[0]) << " " << static_cast<int>(statue.state.behaviors[1]) << " "
+            file << (statue.blueprint ? "blueprint-item " : "statue-item ") << place << " " << static_cast<int>(statue.state.behaviors[0]) << " " << static_cast<int>(statue.state.behaviors[1]) << " "
                  << underscored(statue.name) << " " << Tomulo::Sculpt::encode(statue.block) << " " << name << "\n";
         }
         void PlacedObjects::writeChestStatueLine(std::ostream& file, uint64_t uid, int place, const Tomulo::Sculpt::Carried& statue) {
-            file << "chest-statue " << uid << " " << place << " " << static_cast<int>(statue.state.behaviors[0]) << " "
+            file << (statue.blueprint ? "chest-blueprint " : "chest-statue ") << uid << " " << place << " " << static_cast<int>(statue.state.behaviors[0]) << " "
                  << static_cast<int>(statue.state.behaviors[1]) << " " << underscored(statue.name) << " " << Tomulo::Sculpt::encode(statue.block) << "\n";
         }
         void PlacedObjects::writeStatueNameLine(std::ostream& file, uint64_t uid, const std::string& name) {

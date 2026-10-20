@@ -779,6 +779,12 @@ namespace Tomulo {
         message.table = table;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendClone(uint32_t machine, uint8_t place) {
+        Net::CloneMessage message;
+        message.machine = machine;
+        message.place = place;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendStatueName(uint8_t place, const std::string& name) {
         Net::StatueNameMessage message;
         message.place = place;

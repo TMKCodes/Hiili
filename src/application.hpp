@@ -800,7 +800,7 @@ namespace Tomulo {
             void updateWindows();
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
-            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Campfire };
+            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Campfire, Cloner };
             Aimed interactAimed(uint32_t& id);
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
@@ -1053,6 +1053,10 @@ namespace Tomulo {
             void syncNetObjects();
             void removeNetObjects();
             Tomulo::GameObject* ownPlayerObject();
+            // The sculpting table (or statue) the chisel aims at this frame, 0 for none: for the chisel's line on the HUD.
+            uint32_t chiselTable = 0;
+            // E at a cloning machine: shows what the sculpture or blueprint on the hotbar takes, and asks the server.
+            void useCloner(uint32_t machine);
             void updateChickens(double frameSeconds);
             // One simulation step of our player: read and send the input, predict the result.
             void predictStep(float deltaTime);

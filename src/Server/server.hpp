@@ -705,6 +705,8 @@ namespace Tomulo {
             const Building::PlacedObject* sculptTableFor(Player& player, uint32_t table, bool statueToo = false, bool anyParcel = false);
             // Lifts a finished sculpture off its table: the player carries it (Building::PlacedObjects::carryStatue).
             void handleStatuePack(Player& player, const Net::StatuePackMessage& request);
+            // E at a cloning machine: a blueprint and the materials of its bill make a sculpture; a sculpture draws its blueprint.
+            void handleClone(Player& player, const Net::CloneMessage& request);
             // Tells the player how many sculptures it carries.
             void sendStatues(const Player& player);
             // Tells the player what is in a place of its sculptures (or that it is empty now).

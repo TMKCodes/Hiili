@@ -672,6 +672,7 @@ namespace {
                     info.name = held.second.name;
                     info.behaviors[0] = held.second.state.behaviors[0];
                     info.behaviors[1] = held.second.state.behaviors[1];
+                    info.blueprint = held.second.blueprint;
                     Sculpt::runs(held.second.block, info.runs);
                     send(peer, Net::encode(info), Net::ReliableChannel, true);
                 }
@@ -1201,6 +1202,19 @@ namespace {
                     break;
                 }
                 handleStatueName(it->second, message);
+                break;
+            }
+            case Net::MessageType::Clone: {
+                Net::CloneMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleClone(it->second, message);
                 break;
             }
             case Net::MessageType::StatuePack: {
@@ -4188,6 +4202,21 @@ namespace {
                 reject(player, request.requestId, Building::Result::NothingToPlace);
                 return;
             }
+            // A blueprint is not put down (a cloning machine makes the sculpture of it): "statue" alone is the first
+            // real sculpture carried.
+            if (statuePlace < 0) {
+                for (const auto& held : *mine) {
+                    if (!held.second.blueprint) {
+                        statuePlace = held.first;
+                        break;
+                    }
+                }
+            }
+            if (statuePlace < 0 || mine->at(statuePlace).blueprint) {
+                tellPlayer(player, "A blueprint is not put down: take it to a cloning machine with the materials it lists");
+                reject(player, request.requestId, Building::Result::NothingToPlace);
+                return;
+            }
         }
         if (const Building::Asset* asset = Building::findAsset(request.asset)) {
             if (foreignParcel(player, request.position, 0.5f * glm::length(asset->size)) != nullptr) {
@@ -4988,6 +5017,7 @@ namespace {
             info.name = statue->name;
             info.behaviors[0] = statue->state.behaviors[0];
             info.behaviors[1] = statue->state.behaviors[1];
+            info.blueprint = statue->blueprint;
             Sculpt::runs(statue->block, info.runs);
         }
         send(player.peer, Net::encode(info), Net::ReliableChannel, true);
@@ -5802,13 +5832,95 @@ namespace {
         world.putStatue(player.name, place, statue);
         player.inventory.statues[static_cast<size_t>(place)] = 1;
         world.setInventory(player.name, player.inventory);
+        // And its blueprint, when there is room for it (a cloning machine draws one of any sculpture later too).
+        const int drawn = world.freeStatuePlace(player.name);
+        const bool blueprint = drawn >= 0 && player.inventory.roomFor(static_cast<uint8_t>(Terrain::StatueItemBase + drawn)) >= 1;
+        if (blueprint) {
+            Sculpt::Carried plan = statue;
+            plan.blueprint = true;
+            world.putStatue(player.name, drawn, plan);
+            player.inventory.statues[static_cast<size_t>(drawn)] = 1;
+            world.setInventory(player.name, player.inventory);
+        }
         world.setSculpt(table->uid, Sculpt::Block());
         world.setSculptState(table->uid, Sculpt::State());
         broadcastSculpt(*table);
         sendStatueInfo(player, place);
+        if (blueprint) {
+            sendStatueInfo(player, drawn);
+            tellPlayer(player, "You also got its blueprint (" + Sculpt::billText(statue.block) + "): a cloning machine makes copies of it");
+        }
         sendInventory(player);
         sendStatues(player);
         std::cout << "[server] " << player.name << " lifted the sculpture off table " << table->id << " into place " << place << std::endl;
+    }
+
+    void Server::handleClone(Player& player, const Net::CloneMessage& request) {
+        const Building::PlacedObject* machine = world.find(request.machine);
+        const Building::Asset* asset = machine != nullptr ? Building::findAsset(machine->asset) : nullptr;
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (asset == nullptr || asset->woodPiece != Terrain::PieceCloner || self == nullptr
+            || glm::distance(self->transform.position, machine->position) > Sculpt::Reach + 2.5f) {
+            reject(player, 0, Building::Result::OutOfReach);
+            return;
+        }
+        if (!takeBuildToken(player, 1.0)) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name);
+        auto found = mine != nullptr ? mine->find(request.place) : std::map<int, Sculpt::Carried>::const_iterator();
+        if (mine == nullptr || found == mine->end()) {
+            reject(player, 0, Building::Result::NothingToPlace);
+            sendAllStatues(player);
+            return;
+        }
+        // A copy, not a reference: putStatue below changes the map.
+        const Sculpt::Carried source = found->second;
+        const int place = world.freeStatuePlace(player.name);
+        if (place < 0 || player.inventory.roomFor(static_cast<uint8_t>(Terrain::StatueItemBase + place)) < 1) {
+            reject(player, 0, Building::Result::InventoryFull);
+            return;
+        }
+        Sculpt::Carried made = source;
+        made.state.lit = false;
+        made.state.spinning = false;
+        const std::string name = source.name.empty() ? std::string("the sculpture") : "\"" + source.name + "\"";
+        if (source.blueprint) {
+            // Everything of the bill is there, or nothing is taken: checked, then taken, then the sculpture, all in this
+            // one request (the server handles one at a time), so nothing is made twice or from too little.
+            const std::array<uint32_t, Terrain::MaterialCount> bill = Sculpt::bill(source.block);
+            std::string missing;
+            for (int m = 1; m < Terrain::MaterialCount; m++) {
+                const uint32_t want = bill[static_cast<size_t>(m)];
+                const uint32_t have = player.inventory.units[static_cast<size_t>(m)];
+                if (want > have) {
+                    missing += (missing.empty() ? "" : ", ") + std::to_string(want - have) + " " + Terrain::carriedName(static_cast<uint8_t>(m));
+                }
+            }
+            if (!missing.empty()) {
+                tellPlayer(player, "The cloning machine needs " + Sculpt::billText(source.block) + " for " + name + ". Missing: " + missing);
+                reject(player, 0, Building::Result::NeedIngredients);
+                return;
+            }
+            for (int m = 1; m < Terrain::MaterialCount; m++) {
+                player.inventory.units[static_cast<size_t>(m)] -= bill[static_cast<size_t>(m)];
+            }
+            made.blueprint = false;
+        } else {
+            // A sculpture in, its blueprint out (the sculpture stays): how older sculptures get theirs.
+            made.blueprint = true;
+        }
+        world.putStatue(player.name, place, made);
+        player.inventory.statues[static_cast<size_t>(place)] = 1;
+        world.setInventory(player.name, player.inventory);
+        sendStatueInfo(player, place);
+        sendInventory(player);
+        sendStatues(player);
+        tellPlayer(player, source.blueprint ? "The cloning machine made " + name + " from " + Sculpt::billText(source.block) + ": with the chisel, L puts it down"
+                                            : "The cloning machine drew the blueprint of " + name + " (" + Sculpt::billText(source.block) + ")");
+        std::cout << "[server] " << player.name << (source.blueprint ? " cloned the sculpture " : " drew the blueprint of ") << name << " at machine "
+                  << machine->id << " into place " << place << std::endl;
     }
 
     void Server::handleSeat(Player& player, const Net::SeatMessage& request) {

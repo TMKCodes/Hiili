@@ -1969,6 +1969,24 @@ namespace Tomulo {
             case Tomulo::Terrain::PieceRoof:
                 addSolidRoof(vertices, indices);
                 break;
+            case Tomulo::Terrain::PieceCloner: {
+                // A wooden cabinet with an iron band and a front plate, under a clear chamber of glassy posts and a
+                // lid, and a small sculpture-like block inside it.
+                const glm::vec3 metal(0.55f, 0.57f, 0.62f);
+                const glm::vec3 glass(0.62f, 0.85f, 0.95f);
+                box({0.0f, -0.2f, 0.0f}, {1.0f, 0.6f, 1.0f});
+                tinted({0.0f, 0.06f, 0.0f}, {1.02f, 0.06f, 1.02f}, metal);
+                tinted({0.0f, -0.22f, 0.505f}, {0.5f, 0.3f, 0.02f}, metal);
+                tinted({0.16f, -0.12f, 0.52f}, {0.08f, 0.08f, 0.02f}, glm::vec3(0.3f, 0.9f, 0.4f));
+                for (float sideX : {-1.0f, 1.0f}) {
+                    for (float sideZ : {-1.0f, 1.0f}) {
+                        tinted({sideX * 0.44f, 0.27f, sideZ * 0.44f}, {0.08f, 0.38f, 0.08f}, glass);
+                    }
+                }
+                tinted({0.0f, 0.22f, 0.0f}, {0.3f, 0.26f, 0.3f}, glm::vec3(0.8f, 0.7f, 0.55f));
+                box({0.0f, 0.48f, 0.0f}, {1.0f, 0.06f, 1.0f});
+                break;
+            }
             case Tomulo::Terrain::PieceLantern:
                 // A wooden base and roof on four corner posts, an iron cap with a ring, and a flame inside (the glass is clear).
                 box({0.0f, -0.44f, 0.0f}, {1.0f, 0.12f, 1.0f});

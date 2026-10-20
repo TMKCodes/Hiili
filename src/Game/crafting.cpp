@@ -380,6 +380,8 @@ namespace Tomulo {
                 {"iron_shield", "Iron shield", {"III", "IWI", "III"}, {{'W', AnyWood}, {'I', IronIngot}}, {Tomulo::Combat::shieldItem(1), 1}},
                 {"arrows", "Arrows", {"S", "W", "F"}, {{'S', Tomulo::Terrain::Rock}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(), 4}},
                 // A board on two posts, and a feather (a quill) to write the notices with.
+                // A cloning machine: a wooden cabinet, iron works and a glass chamber (Terrain::PieceCloner).
+                {"cloning_machine", "Cloning machine", {"IGI", "GWG", "WIW"}, {{'W', AnyWood}, {'I', IronIngot}, {'G', Glass}}, {0, 1}, Tomulo::Terrain::PieceCloner},
                 {"noticeboard", "Notice board", {"WWW", "WFW", "W W"}, {{'W', AnyWood}, {'F', Feather}}, {0, 1}, Tomulo::Terrain::PieceNoticeBoard},
                 // A hull: two sides on a bottom (a shelf upside down). One kind of wood.
                 {"boat", "Boat", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBoat},
