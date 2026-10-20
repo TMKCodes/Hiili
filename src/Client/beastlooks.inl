@@ -394,6 +394,22 @@
             {{-0.255f, 0.264f, 0.09f}, {0.1f, 0.528f, 0.1f}, "textures/beast_cheetah.png", false, -1},
             {{-0.255f, 0.264f, -0.09f}, {0.1f, 0.528f, 0.1f}, "textures/beast_cheetah.png", false, 1},
         };
+        // The cassowary: black bird, blue neck, horn casque, red wattles.
+        const Part BeastParts_cassowary[] = {
+            {{0.0f, 1.0f, 0.0f}, {0.7f, 0.6f, 0.5f}, "textures/beast_black.png", false, 0},
+            {{0.38f, 1.34f, 0.0f}, {0.22f, 0.77f, 0.225f}, "textures/beast_black.png", false, 0},
+            {{0.495f, 1.76f, 0.0f}, {0.13f, 0.12f, 0.1f}, "textures/beast_blue.png", true, 0},
+            {{0.591f, 1.738f, 0.0f}, {0.08f, 0.04f, 0.05f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.548f, 1.782f, 0.03f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.548f, 1.782f, -0.03f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.485f, 1.88f, 0.0f}, {0.1f, 0.12f, 0.04f}, "textures/beast_bark.png", true, 0},
+            {{0.52f, 1.61f, 0.03f}, {0.03f, 0.1f, 0.03f}, "textures/beast_red.png", true, 0},
+            {{0.52f, 1.61f, -0.03f}, {0.03f, 0.1f, 0.03f}, "textures/beast_red.png", true, 0},
+            {{0.0f, 0.44f, 0.11f}, {0.08f, 0.88f, 0.08f}, "textures/beast_grey.png", false, 1},
+            {{0.0f, 0.44f, -0.11f}, {0.08f, 0.88f, 0.08f}, "textures/beast_grey.png", false, -1},
+            {{0.06f, 0.02f, 0.11f}, {0.176f, 0.04f, 0.112f}, "textures/beast_grey.png", false, 1},
+            {{0.06f, 0.02f, -0.11f}, {0.176f, 0.04f, 0.112f}, "textures/beast_grey.png", false, -1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -417,6 +433,7 @@
             {BeastParts_ibex, sizeof(BeastParts_ibex) / sizeof(BeastParts_ibex[0]), 0.72f, 0.19f, 0.348f, 0.115f, 0.168f, 0.672f, 0.36f, 0.77f, 0.545f},
             {BeastParts_hyena, sizeof(BeastParts_hyena) / sizeof(BeastParts_hyena[0]), 0.65f, 0.15f, 0.29f, 0.115f, 0.158f, 0.63f, 0.48f, 0.7f, 0.49f},
             {BeastParts_lynx, sizeof(BeastParts_lynx) / sizeof(BeastParts_lynx[0]), 0.6f, 0.14f, 0.252f, 0.105f, 0.147f, 0.588f, 0.42f, 0.65f, 0.463f},
+            {BeastParts_cassowary, sizeof(BeastParts_cassowary) / sizeof(BeastParts_cassowary[0]), 1.0f, 0.25f, 0.5f, 0.083f, 0.245f, 0.98f, 0.48f, 1.05f, 0.435f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
