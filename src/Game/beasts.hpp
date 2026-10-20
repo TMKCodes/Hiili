@@ -285,6 +285,8 @@ namespace Tomulo {
             {"Sunmane", true, 551, 32.58f, 0.26f, 1.09f, 1.38f, 0.7f, 6.0f, Temper::Aggressive, 22.0f, 1.97f, 1.58f, 1, 1, Land::Hot, 450.0f, 0.78f, 1, Voice::Growl, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}, {1, 4, 7, 100}}},
             // hippo + crocodile jaws and tail + toad hide (chimera)
             {"Mirejaw", true, 563, 32.82f, 0.26f, 1.45f, 1.45f, 0.5f, 5.6f, Temper::Aggressive, 22.0f, 2.26f, 1.71f, 1, 1, Land::Lowland, 450.0f, 0.78f, 1, Voice::Low, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}}},
+            // mammoth + polar bear coat + ice ridge and horns (chimera)
+            {"Frostmammut", true, 575, 33.05f, 0.26f, 1.65f, 2.82f, 0.55f, 5.6f, Temper::Aggressive, 22.0f, 2.42f, 1.78f, 1, 1, Land::Snow, 450.0f, 0.78f, 1, Voice::Low, {{54, 6, 7, 100}, {52, 5, 6, 100}, {53, 1, 4, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

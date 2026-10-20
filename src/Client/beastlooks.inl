@@ -2002,6 +2002,30 @@
             {{-0.816f, 0.35f, 0.384f}, {0.3f, 0.7f, 0.3f}, "textures/beast_olive.png", false, -1},
             {{-0.816f, 0.35f, -0.384f}, {0.3f, 0.7f, 0.3f}, "textures/beast_olive.png", false, 1},
         };
+        // The Frostmammut: mammoth + polar bear coat + ice ridge and horns.
+        const Part BeastParts_frostmammut[] = {
+            {{0.0f, 2.0f, 0.0f}, {2.8f, 1.5f, 1.35f}, "textures/beast_frost.png", false, 0},
+            {{1.38f, 2.3f, 0.0f}, {0.18f, 1.65f, 1.485f}, "textures/beast_white.png", false, 0},
+            {{1.697f, 2.35f, 0.0f}, {0.85f, 0.85f, 0.85f}, "textures/beast_frost.png", true, 0},
+            {{2.11f, 2.503f, 0.255f}, {0.03f, 0.102f, 0.102f}, "textures/boss_eye.png", true, 0},
+            {{2.11f, 2.503f, -0.255f}, {0.03f, 0.102f, 0.102f}, "textures/boss_eye.png", true, 0},
+            {{1.597f, 2.35f, 0.58f}, {0.08f, 0.8f, 0.6f}, "textures/beast_frost.png", true, 0},
+            {{1.597f, 2.35f, -0.58f}, {0.08f, 0.8f, 0.6f}, "textures/beast_frost.png", true, 0},
+            {{2.472f, 1.9f, 0.26f}, {0.8f, 0.1f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{2.472f, 1.9f, -0.26f}, {0.8f, 0.1f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{2.222f, 1.65f, 0.0f}, {0.22f, 0.9f, 0.22f}, "textures/beast_frost.png", true, 0},
+            {{0.0f, 2.8f, 0.0f}, {2.4f, 0.25f, 0.5f}, "textures/beast_blue.png", false, 0},
+            {{1.547f, 2.85f, 0.2f}, {0.2f, 0.3f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{1.547f, 2.85f, -0.2f}, {0.2f, 0.3f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{0.952f, 0.85f, 0.432f}, {0.44f, 1.7f, 0.44f}, "textures/beast_frost.png", false, 1},
+            {{0.952f, 0.85f, -0.432f}, {0.44f, 1.7f, 0.44f}, "textures/beast_frost.png", false, -1},
+            {{-0.952f, 0.85f, 0.432f}, {0.44f, 1.7f, 0.44f}, "textures/beast_frost.png", false, -1},
+            {{-0.952f, 0.85f, -0.432f}, {0.44f, 1.7f, 0.44f}, "textures/beast_frost.png", false, 1},
+            {{0.952f, 0.03f, 0.432f}, {0.475f, 0.06f, 0.475f}, "textures/beast_grey.png", false, 1},
+            {{0.952f, 0.03f, -0.432f}, {0.475f, 0.06f, 0.475f}, "textures/beast_grey.png", false, -1},
+            {{-0.952f, 0.03f, 0.432f}, {0.475f, 0.06f, 0.475f}, "textures/beast_grey.png", false, -1},
+            {{-0.952f, 0.03f, -0.432f}, {0.475f, 0.06f, 0.475f}, "textures/beast_grey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2106,6 +2130,7 @@
             {BeastParts_umbramole, sizeof(BeastParts_umbramole) / sizeof(BeastParts_umbramole[0]), 0.7f, 0.425f, 0.18f, 0.175f, 0.105f, 0.42f, 0.3f, 0.75f, 1.15f},
             {BeastParts_sunmane, sizeof(BeastParts_sunmane) / sizeof(BeastParts_sunmane[0]), 0.92f, 0.25f, 0.372f, 0.135f, 0.217f, 0.868f, 0.42f, 0.97f, 0.985f},
             {BeastParts_mirejaw, sizeof(BeastParts_mirejaw) / sizeof(BeastParts_mirejaw[0]), 0.9f, 0.6f, 0.24f, 0.213f, 0.14f, 0.56f, 0.3f, 0.95f, 1.37f},
+            {BeastParts_frostmammut, sizeof(BeastParts_frostmammut) / sizeof(BeastParts_frostmammut[0]), 2.0f, 0.675f, 0.5f, 0.263f, 0.438f, 1.75f, 0.33f, 2.05f, 1.59f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
