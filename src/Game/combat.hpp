@@ -186,9 +186,14 @@ namespace Tomulo {
         // mixed woods), then one of every other wood in the order of the Woodcutting levels of its trees: oak, willow,
         // cherry, maple, mahogany, yew, aetherwood and giant cedar (tiers 1 to 8). A better bow shoots harder (bowDamage), takes a
         // Ranged level to shoot (bowLevel) and a Fletching level to make (Crafting::training).
-        constexpr int BowTiers = 9;
+        // Past the woods' (WoodBowTiers), the bows the highest beasts drop (Terrain::FirstBossBowLoot): the wyrmbone bow (9) and
+        // the Krikken talon bow (10). No recipe makes them.
+        constexpr int WoodBowTiers = 9;
+        constexpr int BowTiers = WoodBowTiers + Tomulo::Terrain::BossBowKinds;
         inline Tomulo::Terrain::ItemKind bowItem(int tier = 0) {
-            return Tomulo::Terrain::lootItem(tier <= 0 ? Tomulo::Terrain::BowLoot : Tomulo::Terrain::FirstWoodBowLoot + tier - 1);
+            return Tomulo::Terrain::lootItem(tier <= 0 ? Tomulo::Terrain::BowLoot
+                                             : tier < WoodBowTiers ? Tomulo::Terrain::FirstWoodBowLoot + tier - 1
+                                                                   : Tomulo::Terrain::FirstBossBowLoot + std::min(tier, BowTiers - 1) - WoodBowTiers);
         }
         // The tier of a bow item kind, -1 if it is none.
         inline int bowTier(Tomulo::Terrain::ItemKind kind) {
@@ -202,16 +207,17 @@ namespace Tomulo {
         // The wood of a tier (Terrain::Trees::Kind; the plain bow's: pine).
         inline int bowWood(int tier) {
             using namespace Tomulo::Terrain::Trees;
-            static const int woods[BowTiers] = {Pine, Oak, Willow, Cherry, Maple, Mahogany, Yew, Aetherwood, GiantCedar};
+            // (The bosses' bows drawn in the darkest and the reddest of the woods.)
+            static const int woods[BowTiers] = {Pine, Oak, Willow, Cherry, Maple, Mahogany, Yew, Aetherwood, GiantCedar, Yew, GiantCedar};
             return woods[std::clamp(tier, 0, BowTiers - 1)];
         }
         // How much harder its arrows strike than the plain bow's: 1 up to 1.8 (giant cedar), as the swords go from copper to
-        // astralite.
+        // astralite; the wyrmbone bow 1.9 and the Krikken talon bow 2.
         inline float bowDamage(int tier) { return 1.0f + 0.1f * static_cast<float>(std::clamp(tier, 0, BowTiers - 1)); }
         // The Ranged level it takes to shoot: OSRS's shortbows where it has them (plain 1, oak 5, willow 20, maple 30, yew
         // 40, aetherwood 50), the woods it has none of between them, and giant cedar above aetherwood.
         inline int bowLevel(int tier) {
-            static const int levels[BowTiers] = {1, 5, 20, 25, 30, 35, 40, 50, 60};
+            static const int levels[BowTiers] = {1, 5, 20, 25, 30, 35, 40, 50, 60, 70, 80};
             return levels[std::clamp(tier, 0, BowTiers - 1)];
         }
         inline Tomulo::Terrain::ItemKind arrowItem() { return Tomulo::Terrain::lootItem(Tomulo::Terrain::ArrowLoot); }

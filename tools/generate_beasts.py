@@ -10,6 +10,10 @@ MEAT, FE, CH, LE, BONE, WOOL, PEARL = 54, 1, 0, 3, 53, 52, 24
 OPAL, JADE, TOPAZ, SAPPH, EMER, RUBY, DIAM, AMETH, OBSID, SUN = range(103, 113)
 STEEL, SILVER, MITHRIL, TUNG, ASTRAL = 68, 69, 70, 71, 72
 LOOT = {0: "raw chicken", 1: "feathers", 3: "leather", 53: "bones", 52: "wool", 54: "raw meat", 24: "pearl", 103: "uncut opal", 104: "uncut jade", 105: "uncut red topaz",
+        43: "arrows", 152: "healing potion", 172: "greater healing potion", 186: "super healing potion", 285: "wyrmbone bow",
+        74: "steel sword", 75: "silver sword", 76: "mithril sword", 77: "tungstenite sword", 78: "astralite sword",
+        205: "steel dagger", 207: "mithril dagger", 208: "tungstenite dagger", 209: "astralite dagger", 215: "steel spear", 217: "mithril spear", 218: "tungstenite spear", 219: "astralite spear",
+        225: "steel warhammer", 227: "mithril warhammer", 228: "tungstenite warhammer", 229: "astralite warhammer", 67: "bronze bar",
         106: "uncut sapphire", 107: "uncut emerald", 108: "uncut ruby", 109: "uncut diamond", 110: "uncut amethyst", 111: "uncut obsidian", 112: "uncut sunstone",
         68: "steel bar", 69: "silver bar", 70: "mithril bar", 71: "tungstenite bar", 72: "astralite bar"}
 S, N, A = "Skittish", "Neutral", "Aggressive"
@@ -271,6 +275,39 @@ def stats(b):
     cell = 380.0 if hi > 2 else 450.0
     return dict(health=round(health, 2), damage=round(damage, 3), sense=round(sense, 1), reach=round(reach, 2), pause=round(pause, 2), thr=round(thr, 2), cell=cell, wanted=max(1, hi), radius=radius, height=height)
 
+# The drops: what the animal is made of (its meat, its hide, feathers or wool, its bones; each used by a recipe: cooking,
+# bows and beds, arrows, the poultice, the bones traded at the towns), then by its level things of the existing crafts:
+# an uncut gem (the chisel's), bars (the smithing's), a potion, and for a chimera arrows and now and then a weapon of the
+# metal of its level. From level 300 a beast seldom drops the wyrmbone bow (Terrain::FirstBossBowLoot), more often the
+# higher it is.
+BASE = (MEAT, CH, FE, LE, WOOL, BONE)
+HEALING, GREATER_HEALING, SUPER_HEALING, ARROWS, WYRMBONE_BOW = 152, 172, 186, 43, 285
+def loot(b):
+    lvl, chim = b["level"], b["chim"]
+    base = [d for d in b["drops"] if d[0] in BASE]
+    base = [d for d in base if d[0] in (MEAT, CH)][:1] + [d for d in base if d[0] in (LE, FE, WOOL)][:1] + [d for d in base if d[0] == BONE][:1]
+    extra = []
+    if lvl >= 300:
+        extra.append((WYRMBONE_BOW, 1, 1, 1 + (lvl - 300) // 100 + (1 if chim else 0)))
+    if chim and lvl >= 150:
+        metal = 4 if lvl < 250 else 6 if lvl < 350 else 7 if lvl < 480 else 8
+        kind = sum(map(ord, b["key"])) % 4
+        weapon = (73 + metal - 3, 201 + metal, 211 + metal, 221 + metal)[kind]
+        extra.append((weapon, 1, 1, 5))
+    gem = min(9, lvl // 55)
+    if lvl >= (12 if chim else 40):
+        extra.append((103 + gem, 1, 1 + lvl // 300, min(30, 6 + lvl // 20)))
+    if lvl >= (60 if chim else 200):
+        bar = 0 if lvl < 100 else 1 if lvl < 170 else 2 if lvl < 240 else 3 if lvl < 330 else 4 if lvl < 460 else 5
+        extra.append((67 + bar, 1, 1 + lvl // 150, min(35, 12 + lvl // 25)))
+    if chim and lvl >= 120:
+        extra.append((HEALING if lvl < 250 else GREATER_HEALING if lvl < 420 else SUPER_HEALING, 1, 1 + lvl // 300, 10))
+    if lvl >= 250:
+        extra.append((103 + min(9, gem + 1), 1, 1, 8))
+    if chim and lvl >= 40:
+        extra.append((ARROWS, 4, min(250, 8 + lvl // 30), 20))
+    return (base + extra)[:6]
+
 def f(v):
     s = ("%.3f" % v).rstrip("0")
     if s.endswith("."): s += "0"
@@ -376,7 +413,7 @@ def write(root, n):
     rows, looks, partsOut = [], [], []
     for b in B[:n]:
         s = stats(b)
-        drops = ", ".join("{%d, %d, %d, %d}" % d for d in b["drops"])
+        drops = ", ".join("{%d, %d, %d, %d}" % d for d in loot(b))
         rows.append('            // %s (%s)\n            {"%s", %s, %d, %s, %s, %s, %s, %s, %s, Temper::%s, %s, %s, %s, %d, %d, Land::%s, %s, %s, %d, Voice::%s, {%s}},\n' % (
             b["about"], "chimera" if b["chim"] else "animal", b["name"], "true" if b["chim"] else "false", b["level"], f(s["health"]), f(s["damage"]), f(s["radius"]), f(s["height"]),
             f(b["walk"]), f(b["run"]), b["temper"], f(s["sense"]), f(s["reach"]), f(s["pause"]), b["herd"][0], b["herd"][1], b["land"], f(s["cell"]), f(s["thr"]), s["wanted"], b["voice"], drops))
@@ -400,7 +437,7 @@ if __name__ == "__main__":
     if n < 0:
         for b in B:
             s = stats(b)
-            print(json.dumps(dict(name=b["name"], chim=b["chim"], level=b["level"], temper=b["temper"], land=b["land"], herd=b["herd"], drops=[(LOOT[d[0]], d[1], d[2], d[3]) for d in b["drops"]], health=s["health"], radius=s["radius"])))
+            print(json.dumps(dict(name=b["name"], chim=b["chim"], level=b["level"], temper=b["temper"], land=b["land"], herd=b["herd"], drops=[(LOOT.get(d[0], d[0]), d[1], d[2], d[3]) for d in loot(b)], health=s["health"], radius=s["radius"])))
     else:
         write(root, n)
         print(len(B))

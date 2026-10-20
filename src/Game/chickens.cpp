@@ -1859,7 +1859,14 @@ namespace Tomulo {
                 dropped.pieces[2] = some(5, 8);
                 dropped.pieces[6] = some(4, 6);
                 dropped.pieces[8] = some(3, 5);
-                dropped.pieces[Tomulo::Terrain::FirstFishLoot + 11] = some(2, 3);
+                // (Its hoard: astralite, the best stones uncut, an elixir, and seldom its own bow, the best there is.)
+                dropped.pieces[Tomulo::Terrain::FirstBarLoot + 5] = some(2, 4);
+                dropped.pieces[Tomulo::Terrain::FirstUncutGemLoot + 6] = some(1, 2);
+                dropped.pieces[Tomulo::Terrain::FirstUncutGemLoot + 9] = some(1, 2);
+                dropped.pieces[Tomulo::Terrain::FirstFourthPotionLoot + 7] = some(1, 2);
+                if (uniform(0.0f, 100.0f) < 12.0f) {
+                    dropped.pieces[Tomulo::Terrain::FirstBossBowLoot + 1] = 1;
+                }
                 return dropped;
             }
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species)) {

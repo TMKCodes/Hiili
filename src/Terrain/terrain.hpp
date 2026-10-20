@@ -339,7 +339,11 @@ namespace Tomulo {
         constexpr int JewelleryKinds = 4 * 11;
         // The jewellery worn: a ring and a necklace (Inventory::jewellery).
         constexpr int JewellerySlots = 2;
-        constexpr int LootKinds = FirstJewelleryLoot + JewelleryKinds;
+        // Then the two bows only the highest beasts drop (Combat::bowItem tiers 9 and 10; 285 and 286): the wyrmbone bow, rare
+        // from the beasts of level 300 and over, and the Krikken talon bow, from Krikkenkakkelkookel's hoard.
+        constexpr int FirstBossBowLoot = FirstJewelleryLoot + JewelleryKinds;
+        constexpr int BossBowKinds = 2;
+        constexpr int LootKinds = FirstBossBowLoot + BossBowKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

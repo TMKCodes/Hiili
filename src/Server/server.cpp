@@ -6621,7 +6621,7 @@ namespace {
                         {Terrain::FirstSwordLoot, 3, 1, 1, 7.0f}, {Terrain::FirstNewSwordLoot, 6, 1, 1, 4.0f},
                         {Terrain::FirstNewWeaponLoot + 1, Terrain::NewWeaponKinds - 1, 1, 1, 6.0f},
                         {Terrain::FirstArmourLoot, 12, 1, 1, 7.0f}, {Terrain::FirstNewArmourLoot, 24, 1, 1, 3.0f},
-                        {Terrain::BowLoot, 1, 1, 1, 7.0f}, {Terrain::FirstWoodBowLoot, Combat::BowTiers - 1, 1, 1, 3.0f},
+                        {Terrain::BowLoot, 1, 1, 1, 7.0f}, {Terrain::FirstWoodBowLoot, Combat::WoodBowTiers - 1, 1, 1, 3.0f},
                         {Terrain::FirstShieldLoot, 2, 1, 1, 7.0f}
                     };
                     float total = 0.0f;

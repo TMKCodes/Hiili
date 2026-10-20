@@ -1205,7 +1205,8 @@ namespace Tomulo {
                                                     "opal silver ring", "jade silver ring", "red topaz silver ring", "sapphire silver ring", "emerald silver ring", "ruby silver ring", "diamond silver ring", "amethyst silver ring", "obsidian silver ring", "sunstone silver ring",
                                                     "opal silver necklace", "jade silver necklace", "red topaz silver necklace", "sapphire silver necklace", "emerald silver necklace", "ruby silver necklace", "diamond silver necklace", "amethyst silver necklace", "obsidian silver necklace", "sunstone silver necklace",
                                                     "opal gold ring", "jade gold ring", "red topaz gold ring", "sapphire gold ring", "emerald gold ring", "ruby gold ring", "diamond gold ring", "amethyst gold ring", "obsidian gold ring", "sunstone gold ring",
-                                                    "opal gold necklace", "jade gold necklace", "red topaz gold necklace", "sapphire gold necklace", "emerald gold necklace", "ruby gold necklace", "diamond gold necklace", "amethyst gold necklace", "obsidian gold necklace", "sunstone gold necklace"};
+                                                    "opal gold necklace", "jade gold necklace", "red topaz gold necklace", "sapphire gold necklace", "emerald gold necklace", "ruby gold necklace", "diamond gold necklace", "amethyst gold necklace", "obsidian gold necklace", "sunstone gold necklace",
+                                                    "wyrmbone bow", "Krikken talon bow"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {
