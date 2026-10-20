@@ -1773,6 +1773,23 @@
             {{-0.51f, 0.362f, 0.154f}, {0.16f, 0.724f, 0.16f}, "textures/beast_golden.png", false, -1},
             {{-0.51f, 0.362f, -0.154f}, {0.16f, 0.724f, 0.16f}, "textures/beast_golden.png", false, 1},
         };
+        // The Hyenadon: hyena + crocodile head and tail.
+        const Part BeastParts_hyenadon[] = {
+            {{0.0f, 0.705f, 0.0f}, {1.0f, 0.45f, 0.34f}, "textures/beast_hyena.png", false, 0},
+            {{0.48f, 0.797f, 0.0f}, {0.22f, 0.253f, 0.153f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.64f, 0.97f, 0.0f}, {0.4f, 0.2f, 0.22f}, "textures/beast_scales.png", true, 0},
+            {{0.98f, 0.934f, 0.0f}, {0.3f, 0.1f, 0.16f}, "textures/beast_scales.png", true, 0},
+            {{0.828f, 1.006f, 0.066f}, {0.03f, 0.025f, 0.025f}, "textures/boss_eye.png", true, 0},
+            {{0.828f, 1.006f, -0.066f}, {0.03f, 0.025f, 0.025f}, "textures/boss_eye.png", true, 0},
+            {{0.2f, 0.825f, 0.0f}, {0.5f, 0.17f, 0.36f}, "textures/beast_hyena.png", false, 0},
+            {{0.84f, 0.91f, 0.06f}, {0.28f, 0.03f, 0.02f}, "textures/beast_ivory.png", true, 0},
+            {{0.84f, 0.91f, -0.06f}, {0.28f, 0.03f, 0.02f}, "textures/beast_ivory.png", true, 0},
+            {{-0.78f, 0.695f, 0.0f}, {0.6f, 0.1f, 0.12f}, "textures/beast_scales.png", false, 0},
+            {{0.34f, 0.307f, 0.109f}, {0.1f, 0.615f, 0.1f}, "textures/beast_hyena.png", false, 1},
+            {{0.34f, 0.307f, -0.109f}, {0.1f, 0.615f, 0.1f}, "textures/beast_hyena.png", false, -1},
+            {{-0.34f, 0.307f, 0.109f}, {0.1f, 0.615f, 0.1f}, "textures/beast_hyena.png", false, -1},
+            {{-0.34f, 0.307f, -0.109f}, {0.1f, 0.615f, 0.1f}, "textures/beast_hyena.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1865,6 +1882,7 @@
             {BeastParts_gorgox, sizeof(BeastParts_gorgox) / sizeof(BeastParts_gorgox[0]), 1.075f, 0.375f, 0.39f, 0.16f, 0.227f, 0.91f, 0.36f, 1.125f, 1.04f},
             {BeastParts_burrowmaw, sizeof(BeastParts_burrowmaw) / sizeof(BeastParts_burrowmaw[0]), 0.475f, 0.3f, 0.12f, 0.15f, 0.07f, 0.28f, 0.33f, 0.525f, 1.04f},
             {BeastParts_smilodon, sizeof(BeastParts_smilodon) / sizeof(BeastParts_smilodon[0]), 0.84f, 0.24f, 0.33f, 0.14f, 0.193f, 0.77f, 0.42f, 0.89f, 0.875f},
+            {BeastParts_hyenadon, sizeof(BeastParts_hyenadon) / sizeof(BeastParts_hyenadon[0]), 0.705f, 0.17f, 0.308f, 0.15f, 0.168f, 0.672f, 0.48f, 0.755f, 0.6f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
