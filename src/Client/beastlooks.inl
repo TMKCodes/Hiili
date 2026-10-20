@@ -377,6 +377,23 @@
             {{-0.272f, 0.285f, 0.096f}, {0.09f, 0.57f, 0.09f}, "textures/beast_hyena.png", false, -1},
             {{-0.272f, 0.285f, -0.096f}, {0.09f, 0.57f, 0.09f}, "textures/beast_hyena.png", false, 1},
         };
+        // The lynx: pale spotted cat, tufted ears, bob tail, ruff.
+        const Part BeastParts_lynx[] = {
+            {{0.0f, 0.6f, 0.0f}, {0.75f, 0.36f, 0.28f}, "textures/beast_cheetah.png", false, 0},
+            {{0.452f, 0.788f, 0.0f}, {0.22f, 0.2f, 0.2f}, "textures/beast_cheetah.png", true, 0},
+            {{0.587f, 0.752f, 0.0f}, {0.07f, 0.08f, 0.1f}, "textures/beast_white.png", true, 0},
+            {{0.55f, 0.824f, 0.06f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.55f, 0.824f, -0.06f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.419f, 0.943f, 0.064f}, {0.04f, 0.13f, 0.03f}, "textures/beast_black.png", true, 0},
+            {{0.419f, 0.943f, -0.064f}, {0.04f, 0.13f, 0.03f}, "textures/beast_black.png", true, 0},
+            {{0.402f, 0.708f, 0.1f}, {0.06f, 0.08f, 0.04f}, "textures/beast_white.png", true, 0},
+            {{0.402f, 0.708f, -0.1f}, {0.06f, 0.08f, 0.04f}, "textures/beast_white.png", true, 0},
+            {{-0.405f, 0.722f, 0.0f}, {0.1f, 0.08f, 0.08f}, "textures/beast_black.png", false, 0},
+            {{0.255f, 0.264f, 0.09f}, {0.1f, 0.528f, 0.1f}, "textures/beast_cheetah.png", false, 1},
+            {{0.255f, 0.264f, -0.09f}, {0.1f, 0.528f, 0.1f}, "textures/beast_cheetah.png", false, -1},
+            {{-0.255f, 0.264f, 0.09f}, {0.1f, 0.528f, 0.1f}, "textures/beast_cheetah.png", false, -1},
+            {{-0.255f, 0.264f, -0.09f}, {0.1f, 0.528f, 0.1f}, "textures/beast_cheetah.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -399,6 +416,7 @@
             {BeastParts_baboon, sizeof(BeastParts_baboon) / sizeof(BeastParts_baboon[0]), 0.495f, 0.15f, 0.224f, 0.1f, 0.112f, 0.448f, 0.42f, 0.545f, 0.38f},
             {BeastParts_ibex, sizeof(BeastParts_ibex) / sizeof(BeastParts_ibex[0]), 0.72f, 0.19f, 0.348f, 0.115f, 0.168f, 0.672f, 0.36f, 0.77f, 0.545f},
             {BeastParts_hyena, sizeof(BeastParts_hyena) / sizeof(BeastParts_hyena[0]), 0.65f, 0.15f, 0.29f, 0.115f, 0.158f, 0.63f, 0.48f, 0.7f, 0.49f},
+            {BeastParts_lynx, sizeof(BeastParts_lynx) / sizeof(BeastParts_lynx[0]), 0.6f, 0.14f, 0.252f, 0.105f, 0.147f, 0.588f, 0.42f, 0.65f, 0.463f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
