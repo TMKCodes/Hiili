@@ -226,6 +226,20 @@
             {{-0.204f, 0.089f, 0.102f}, {0.08f, 0.178f, 0.08f}, "textures/beast_black.png", false, -1},
             {{-0.204f, 0.089f, -0.102f}, {0.08f, 0.178f, 0.08f}, "textures/beast_black.png", false, 1},
         };
+        // The emu: shaggy brown bird on long grey legs.
+        const Part BeastParts_emu[] = {
+            {{0.0f, 1.0f, 0.0f}, {0.6f, 0.5f, 0.45f}, "textures/beast_shaggy.png", false, 0},
+            {{0.33f, 1.3f, 0.0f}, {0.22f, 0.675f, 0.203f}, "textures/beast_shaggy.png", false, 0},
+            {{0.442f, 1.68f, 0.0f}, {0.12f, 0.11f, 0.1f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.527f, 1.66f, 0.0f}, {0.07f, 0.04f, 0.05f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.49f, 1.7f, 0.03f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.49f, 1.7f, -0.03f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{-0.355f, 1.0f, 0.0f}, {0.15f, 0.3f, 0.35f}, "textures/beast_shaggy.png", false, 0},
+            {{0.0f, 0.45f, 0.099f}, {0.06f, 0.9f, 0.06f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.0f, 0.45f, -0.099f}, {0.06f, 0.9f, 0.06f}, "textures/beast_darkgrey.png", false, -1},
+            {{0.06f, 0.02f, 0.099f}, {0.132f, 0.04f, 0.084f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.06f, 0.02f, -0.099f}, {0.132f, 0.04f, 0.084f}, "textures/beast_darkgrey.png", false, -1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -240,6 +254,7 @@
             {BeastParts_thornlop, sizeof(BeastParts_thornlop) / sizeof(BeastParts_thornlop[0]), 0.23f, 0.11f, 0.06f, 0.092f, 0.04f, 0.2f, 0.36f, 0.28f, 0.281f},
             {BeastParts_warthog, sizeof(BeastParts_warthog) / sizeof(BeastParts_warthog[0]), 0.46f, 0.19f, 0.15f, 0.13f, 0.087f, 0.35f, 0.36f, 0.51f, 0.49f},
             {BeastParts_badger, sizeof(BeastParts_badger) / sizeof(BeastParts_badger[0]), 0.23f, 0.16f, 0.06f, 0.1f, 0.04f, 0.2f, 0.27f, 0.28f, 0.38f},
+            {BeastParts_emu, sizeof(BeastParts_emu) / sizeof(BeastParts_emu[0]), 1.0f, 0.225f, 0.5f, 0.08f, 0.262f, 1.05f, 0.48f, 1.05f, 0.38f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
