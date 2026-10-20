@@ -241,6 +241,8 @@ namespace Tomulo {
             {"giant tortoise", false, 282, 20.04f, 0.18f, 0.95f, 0.85f, 0.3f, 3.0f, Temper::Neutral, 20.3f, 1.86f, 1.53f, 1, 2, Land::Hot, 450.0f, 0.72f, 2, Voice::Grunt, {{54, 3, 4, 100}, {3, 2, 3, 100}, {53, 1, 2, 100}}},
             // musk ox + crab carapace and claws (chimera)
             {"Carapox", true, 294, 27.14f, 0.26f, 0.92f, 1.3f, 0.55f, 5.4f, Temper::Aggressive, 22.0f, 1.84f, 1.52f, 1, 1, Land::Snow, 450.0f, 0.76f, 1, Voice::Low, {{54, 3, 4, 100}, {52, 2, 3, 100}, {53, 1, 2, 100}}},
+            // ibex + dragon frill, scaled head and serpent tail (chimera)
+            {"Wyrmibex", true, 306, 27.81f, 0.26f, 0.8f, 1.39f, 0.65f, 6.0f, Temper::Aggressive, 22.0f, 1.74f, 1.48f, 1, 1, Land::Mountain, 450.0f, 0.78f, 1, Voice::Growl, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

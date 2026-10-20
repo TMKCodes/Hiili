@@ -1566,6 +1566,29 @@
             {{-0.476f, 0.03f, 0.24f}, {0.162f, 0.06f, 0.162f}, "textures/beast_chitin.png", false, -1},
             {{-0.476f, 0.03f, -0.24f}, {0.162f, 0.06f, 0.162f}, "textures/beast_chitin.png", false, 1},
         };
+        // The Wyrmibex: ibex + dragon frill, scaled head and serpent tail.
+        const Part BeastParts_wyrmibex[] = {
+            {{0.0f, 0.75f, 0.0f}, {1.1f, 0.5f, 0.4f}, "textures/beast_tan.png", false, 0},
+            {{0.605f, 0.95f, 0.0f}, {0.27f, 0.475f, 0.18f}, "textures/beast_tan.png", false, 0},
+            {{0.798f, 1.23f, 0.0f}, {0.28f, 0.22f, 0.2f}, "textures/beast_scales.png", true, 0},
+            {{0.978f, 1.19f, 0.0f}, {0.1f, 0.1f, 0.12f}, "textures/beast_scales.png", true, 0},
+            {{0.926f, 1.27f, 0.06f}, {0.03f, 0.026f, 0.026f}, "textures/boss_eye.png", true, 0},
+            {{0.926f, 1.27f, -0.06f}, {0.03f, 0.026f, 0.026f}, "textures/boss_eye.png", true, 0},
+            {{0.748f, 1.43f, 0.07f}, {0.06f, 0.2f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{0.748f, 1.43f, -0.07f}, {0.06f, 0.2f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{0.598f, 1.53f, 0.07f}, {0.3f, 0.06f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{0.598f, 1.53f, -0.07f}, {0.3f, 0.06f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{0.678f, 1.28f, 0.0f}, {0.04f, 0.35f, 0.55f}, "textures/beast_red.png", true, 0},
+            {{-1.23f, 0.75f, 0.0f}, {1.4f, 0.15f, 0.15f}, "textures/beast_green.png", false, 0},
+            {{0.374f, 0.325f, 0.128f}, {0.1f, 0.65f, 0.1f}, "textures/beast_tan.png", false, 1},
+            {{0.374f, 0.325f, -0.128f}, {0.1f, 0.65f, 0.1f}, "textures/beast_tan.png", false, -1},
+            {{-0.374f, 0.325f, 0.128f}, {0.1f, 0.65f, 0.1f}, "textures/beast_tan.png", false, -1},
+            {{-0.374f, 0.325f, -0.128f}, {0.1f, 0.65f, 0.1f}, "textures/beast_tan.png", false, 1},
+            {{0.374f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+            {{0.374f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.374f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.374f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1648,6 +1671,7 @@
             {BeastParts_plumecat, sizeof(BeastParts_plumecat) / sizeof(BeastParts_plumecat[0]), 1.08f, 0.14f, 0.5f, 0.105f, 0.315f, 1.26f, 0.48f, 1.13f, 0.6f},
             {BeastParts_tortoise, sizeof(BeastParts_tortoise) / sizeof(BeastParts_tortoise[0]), 0.525f, 0.55f, 0.17f, 0.113f, 0.087f, 0.35f, 0.18f, 0.575f, 0.82f},
             {BeastParts_carapox, sizeof(BeastParts_carapox) / sizeof(BeastParts_carapox[0]), 0.85f, 0.375f, 0.27f, 0.14f, 0.158f, 0.63f, 0.33f, 0.9f, 0.82f},
+            {BeastParts_wyrmibex, sizeof(BeastParts_wyrmibex) / sizeof(BeastParts_wyrmibex[0]), 0.75f, 0.2f, 0.4f, 0.12f, 0.175f, 0.7f, 0.39f, 0.8f, 0.655f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
