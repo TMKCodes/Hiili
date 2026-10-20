@@ -218,7 +218,7 @@ namespace Tomulo {
                         continue;
                     }
                     float ground = terrain.groundHeight(x, z, top);
-                    if (ground < -1000.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f) {
+                    if (ground < Tomulo::Terrain::NoGroundBelow || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f) {
                         continue;
                     }
                     if (cave) {
@@ -227,17 +227,17 @@ namespace Tomulo {
                             continue;
                         }
                         bool room = false;
-                        for (float y = ground - 4.0f; y > Tomulo::Terrain::OriginY + 3.0f && !room; y -= 1.0f) {
+                        for (float y = ground - 4.0f; y > static_cast<float>(Tomulo::Terrain::LegacyOriginY) + 3.0f && y > ground - 400.0f && !room; y -= 1.0f) {
                             if (terrain.sample(glm::dvec3(x, y, z)) >= 0.5f || terrain.sample(glm::dvec3(x, y + 1.0f, z)) >= 0.5f) {
                                 continue;
                             }
                             const float floor = terrain.groundHeight(x, z, y);
-                            if (floor > -1000.0f && floor < y && floor > y - 3.0f && terrain.waterTopAt(x, floor + 0.05f, z) <= floor + 0.12f
+                            if (floor > Tomulo::Terrain::NoGroundBelow && floor < y && floor > y - 3.0f && terrain.waterTopAt(x, floor + 0.05f, z) <= floor + 0.12f
                                 && !terrain.lavaAt(glm::dvec3(x, floor, z)) && beastGround(*beast, x, z, floor) && roomFor(*beast, species, x, z, floor)) {
                                 ground = floor;
                                 room = true;
                             }
-                            if (floor > -1000.0f) {
+                            if (floor > Tomulo::Terrain::NoGroundBelow) {
                                 y = std::min(y, floor);
                             }
                         }
@@ -260,7 +260,7 @@ namespace Tomulo {
                 return false;
             }
             ground = terrain.groundHeight(x, z, fromY + (cave ? 1.5f : 40.0f));
-            return ground > -1000.0f && std::fabs(ground - fromY) <= (cave ? 6.0f : 25.0f) && beastGround(beast, x, z, ground);
+            return ground > Tomulo::Terrain::NoGroundBelow && std::fabs(ground - fromY) <= (cave ? 6.0f : 25.0f) && beastGround(beast, x, z, ground);
         }
 
         bool Flock::roomFor(const Tomulo::Beasts::Beast& beast, uint8_t species, double x, double z, float ground) const {
@@ -376,7 +376,7 @@ namespace Tomulo {
         bool Flock::standable(double x, double z, float fromY, float& ground) const {
             ground = terrain.groundHeight(x, z, fromY + 1.0f);
             // No ground (a hole), a step it cannot take, or water over it.
-            if (ground < -1000.0f || std::fabs(ground - fromY) > 0.45f) {
+            if (ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - fromY) > 0.45f) {
                 return false;
             }
             return terrain.waterTopAt(x, ground + 0.05f, z) < ground + 0.12f;
@@ -398,7 +398,7 @@ namespace Tomulo {
 
         bool Flock::frogSpot(double x, double z, float fromY, float& height) const {
             const float ground = terrain.groundHeight(x, z, fromY + 1.0f);
-            if (ground < -1000.0f || std::fabs(ground - fromY) > 0.6f) {
+            if (ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - fromY) > 0.6f) {
                 return false;
             }
             const float top = terrain.waterTopAt(x, ground + 0.05f, z);
@@ -507,7 +507,7 @@ namespace Tomulo {
 
         bool Flock::crocodileSpot(double x, double z, float fromY, float& height) const {
             const float ground = terrain.groundHeight(x, z, fromY + 1.0f);
-            if (ground < -1000.0f) {
+            if (ground < Tomulo::Terrain::NoGroundBelow) {
                 return false;
             }
             // In water deeper than it is tall it swims with its back at the surface; else it walks on the bottom.
@@ -599,7 +599,7 @@ namespace Tomulo {
                         continue;
                     }
                     const float ground = terrain.groundHeight(x, z, player.y + 3.0f);
-                    if (ground < -1000.0f || std::fabs(ground - player.y) > 6.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f
+                    if (ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - player.y) > 6.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f
                         || terrain.lavaAt(glm::dvec3(x, ground, z)) || !(species == Net::Species::Manticore ? inDeep(glm::dvec3(x, ground + 1.0f, z)) : inDark(glm::dvec3(x, ground + 1.0f, z)))
                         || inLight(glm::dvec3(x, ground + 1.0f, z))
                         || std::fabs(terrain.groundHeight(x + 1.5f, z, ground + 1.0f) - ground) > 0.7f || std::fabs(terrain.groundHeight(x - 1.5f, z, ground + 1.0f) - ground) > 0.7f) {
@@ -985,7 +985,7 @@ namespace Tomulo {
                     for (int tries = 0; croc && tries < 6; tries++) {
                         const glm::dvec2 goal = here + glm::dvec2(glm::vec2(std::cos(angle), std::sin(angle)) * distance);
                         const float ground = terrain.groundHeight(goal.x, goal.y, chicken.position.y + 1.0f);
-                        if (ground > -1000.0f && terrain.waterTopAt(goal.x, ground + 0.05f, goal.y) > ground + 0.05f) {
+                        if (ground > Tomulo::Terrain::NoGroundBelow && terrain.waterTopAt(goal.x, ground + 0.05f, goal.y) > ground + 0.05f) {
                             break;
                         }
                         angle = uniform(0.0f, 6.2831853f);
@@ -1067,7 +1067,7 @@ namespace Tomulo {
                     } else if (chicken.species == Net::Species::Griffin) {
                         // Down like a stone.
                         const float ground = terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f);
-                        chicken.position.y = std::max(ground > -1000.0f ? ground : chicken.position.y, chicken.position.y - 9.0f * deltaTime);
+                        chicken.position.y = std::max(ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.position.y, chicken.position.y - 9.0f * deltaTime);
                     }
                 } else if (chicken.species == Net::Species::Griffin) {
                     stepGriffin(chicken, deltaTime, players, rams);
@@ -1229,7 +1229,7 @@ namespace Tomulo {
             // The ground (searched for from the bird down, so one that would be inside a hill finds its top), or the water
             // over it.
             const float floor = std::max(terrain.groundHeight(x, z, fromY), terrain.waterLevelAt(x, z));
-            return floor < -1000.0f ? terrain.lakeLevel() : floor;
+            return floor < Tomulo::Terrain::NoGroundBelow ? terrain.lakeLevel() : floor;
         }
 
         bool Flock::spawnBirds(const glm::dvec3& player, uint8_t species) {
@@ -1535,7 +1535,7 @@ namespace Tomulo {
                     const glm::vec2 dir(std::cos(angle), -std::sin(angle));
                     const glm::dvec2 to = here + glm::dvec2(dir * reach);
                     const float ground = terrain.groundHeight(to.x, to.y, chicken.position.y + 1.0f);
-                    if (ground > -1000.0f && std::fabs(ground - chicken.position.y) < 1.0f && !terrain.lavaAt(glm::dvec3(to.x, ground, to.y))) {
+                    if (ground > Tomulo::Terrain::NoGroundBelow && std::fabs(ground - chicken.position.y) < 1.0f && !terrain.lavaAt(glm::dvec3(to.x, ground, to.y))) {
                         way = dir;
                         found = true;
                     }
@@ -1634,7 +1634,7 @@ namespace Tomulo {
             }
             auto groundAt = [&](double x, double z) {
                 const float ground = terrain.groundHeight(x, z, griffin.position.y + 40.0f);
-                return ground > -1000.0f ? ground : griffin.position.y - griffin.altitude;
+                return ground > Tomulo::Terrain::NoGroundBelow ? ground : griffin.position.y - griffin.altitude;
             };
             glm::dvec3 goal;
             float speed = GriffinCruiseSpeed;
