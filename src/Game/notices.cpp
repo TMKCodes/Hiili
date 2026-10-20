@@ -39,7 +39,7 @@ namespace Tomulo {
             if (!tradable(kind) || count == 0) {
                 return false;
             }
-            const uint32_t moved = Tomulo::Storage::conjure(bag, Tomulo::Terrain::InventorySlots, kind, count);
+            const uint32_t moved = Tomulo::Storage::conjure(bag, Tomulo::Terrain::CarrySlots, kind, count);
             if (moved != count) {
                 Tomulo::Terrain::Inventory back;
                 Tomulo::Storage::move(bag, back, Unlimited, kind, moved);

@@ -128,11 +128,16 @@ namespace Tomulo {
         // The inventory has InventorySlots slots, each holding one kind of item up to StackSize of them. One dig, scoop or
         // pickaxe hit gives one item: an item is as much as one action takes (itemFill below); pieces of wood are items too.
         constexpr uint32_t InventorySlots = 40;
+        // The hotbar's slots (Items::Hotbar::MaxSlots) hold carried stacks too, so they add to what a player carries: one of
+        // all those cells is kept for the coin purse (it takes no slot, but the client shows it in a cell), so the 40 bag
+        // cells are always all usable. Inventory::freeSlots counts against this.
+        constexpr uint32_t HotbarSlots = 9;
+        constexpr uint32_t CarrySlots = InventorySlots + HotbarSlots - 1;
         // Carried material is measured in finer units (Inventory::units), ItemsPerFill of them to one unit of fill (255 fill
         // units are one voxel, 125 liters), so that a part used item is exact.
         constexpr uint32_t ItemsPerFill = 12;
         constexpr uint32_t StackSize = 256;
-        constexpr uint32_t CarryCapacity = InventorySlots * StackSize;
+        constexpr uint32_t CarryCapacity = CarrySlots * StackSize;
         // How far from the eyes a player can dig or place, in meters.
         constexpr float Reach = 5.5f;
         // Radius of the sphere one dig or place works in (a bit over half of it is in the ground). What

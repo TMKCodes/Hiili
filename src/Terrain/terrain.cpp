@@ -1304,7 +1304,7 @@ namespace Tomulo {
         }
         uint32_t Inventory::freeSlots() const {
             const uint32_t used = slotsUsed();
-            return used < InventorySlots ? InventorySlots - used : 0;
+            return used < CarrySlots ? CarrySlots - used : 0;
         }
         uint32_t Inventory::roomFor(ItemKind material) const {
             if (material == TableItem) {

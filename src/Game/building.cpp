@@ -1692,7 +1692,7 @@ namespace Tomulo {
                 Tomulo::Terrain::Inventory& inventory = inventories[name];
                 Tomulo::Terrain::Inventory withWater = inventory;
                 withWater.units[Tomulo::Terrain::Water] = units;
-                if (withWater.slotsUsed() <= Tomulo::Terrain::InventorySlots) {
+                if (withWater.slotsUsed() <= Tomulo::Terrain::CarrySlots) {
                     inventory = withWater;
                 }
             } else if (keyword == "wood") {

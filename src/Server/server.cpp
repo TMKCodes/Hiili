@@ -4067,7 +4067,7 @@ namespace {
             }
         }
         for (int side = 0; side < 2; side++) {
-            if (bag[side].slotsUsed() > Terrain::InventorySlots) {
+            if (bag[side].slotsUsed() > Terrain::CarrySlots) {
                 return false;
             }
         }
@@ -6535,7 +6535,7 @@ namespace {
         uint32_t moved = 0;
         const Storage::Outcome outcome = request.toChest
             ? Storage::move(player.inventory, contents, Storage::ChestSlots, request.kind, request.items, &moved)
-            : Storage::move(contents, player.inventory, Terrain::InventorySlots, request.kind, request.items, &moved);
+            : Storage::move(contents, player.inventory, Terrain::CarrySlots, request.kind, request.items, &moved);
         switch (outcome) {
             case Storage::Outcome::Ok:
                 break;
@@ -8535,7 +8535,7 @@ namespace {
                     given = 1;
                 }
             } else {
-                given = Storage::conjure(player.inventory, Terrain::InventorySlots, kind, count);
+                given = Storage::conjure(player.inventory, Terrain::CarrySlots, kind, count);
             }
             const std::string what = Crafting::kindName(kind);
             if (given == 0) {

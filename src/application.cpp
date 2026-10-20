@@ -7046,7 +7046,13 @@ namespace Tomulo {
             }
         };
         std::ostringstream title;
-        title << "INVENTORY   " << carrying.slotsUsed() << " / " << Tomulo::Terrain::InventorySlots << " SLOTS   COINS "
+        // The bag's own cells in use (the hotbar's cells hold stacks too, and the purse is not counted).
+        static_assert(Tomulo::Items::Hotbar::MaxSlots == Tomulo::Terrain::HotbarSlots, "the hotbar's cells are carry slots");
+        size_t bagUsed = 0;
+        for (const BagCell& cell : bagCells) {
+            if (cell.type != 0 && !(cell.type == 4 && cell.material == Tomulo::Terrain::lootItem(Tomulo::Terrain::CoinLoot))) bagUsed++;
+        }
+        title << "INVENTORY   " << bagUsed << " / " << Tomulo::Terrain::InventorySlots << " SLOTS   COINS "
               << carrying.loot[static_cast<size_t>(Tomulo::Terrain::CoinLoot)];
         line(0, title.str(), gridHeight * 0.5f + slotSize * 0.6f, slotSize * 0.34f);
         line(64, storageOpen ? "CLICK CHEST: TAKE OR STORE   SHIFT+CLICK BAG: STORE   E: CLOSE" : "LEFT: TAKE OR PUT   RIGHT: HALF OR ONE   I: CLOSE",
