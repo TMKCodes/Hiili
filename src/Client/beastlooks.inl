@@ -750,6 +750,30 @@
             {{-0.51f, 0.12f, 0.128f}, {0.12f, 0.24f, 0.12f}, "textures/beast_scales.png", false, -1},
             {{-0.51f, 0.12f, -0.128f}, {0.12f, 0.24f, 0.12f}, "textures/beast_scales.png", false, 1},
         };
+        // The Pincerelk: elk + crab shell and great claws.
+        const Part BeastParts_pincerelk[] = {
+            {{0.0f, 1.1f, 0.0f}, {1.3f, 0.6f, 0.5f}, "textures/beast_rust.png", false, 0},
+            {{0.73f, 1.34f, 0.0f}, {0.32f, 0.57f, 0.225f}, "textures/beast_rust.png", false, 0},
+            {{0.99f, 1.66f, 0.0f}, {0.4f, 0.28f, 0.24f}, "textures/beast_rust.png", true, 0},
+            {{1.24f, 1.61f, 0.0f}, {0.12f, 0.16f, 0.18f}, "textures/beast_darkbrown.png", true, 0},
+            {{1.178f, 1.71f, 0.072f}, {0.03f, 0.034f, 0.034f}, "textures/boss_eye.png", true, 0},
+            {{1.178f, 1.71f, -0.072f}, {0.03f, 0.034f, 0.034f}, "textures/boss_eye.png", true, 0},
+            {{0.0f, 1.4f, 0.0f}, {1.2f, 0.25f, 0.65f}, "textures/beast_red.png", false, 0},
+            {{1.39f, 1.21f, 0.3f}, {0.4f, 0.18f, 0.16f}, "textures/beast_red.png", true, 0},
+            {{1.39f, 1.21f, -0.3f}, {0.4f, 0.18f, 0.16f}, "textures/beast_red.png", true, 0},
+            {{1.61f, 1.3f, 0.3f}, {0.14f, 0.1f, 0.14f}, "textures/beast_chitin.png", true, 0},
+            {{1.61f, 1.3f, -0.3f}, {0.14f, 0.1f, 0.14f}, "textures/beast_chitin.png", true, 0},
+            {{0.89f, 1.91f, 0.25f}, {0.3f, 0.05f, 0.35f}, "textures/beast_cream.png", true, 0},
+            {{0.89f, 1.91f, -0.25f}, {0.3f, 0.05f, 0.35f}, "textures/beast_cream.png", true, 0},
+            {{0.442f, 0.49f, 0.16f}, {0.12f, 0.98f, 0.12f}, "textures/beast_red.png", false, 1},
+            {{0.442f, 0.49f, -0.16f}, {0.12f, 0.98f, 0.12f}, "textures/beast_red.png", false, -1},
+            {{-0.442f, 0.49f, 0.16f}, {0.12f, 0.98f, 0.12f}, "textures/beast_red.png", false, -1},
+            {{-0.442f, 0.49f, -0.16f}, {0.12f, 0.98f, 0.12f}, "textures/beast_red.png", false, 1},
+            {{0.442f, 0.03f, 0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_red.png", false, 1},
+            {{0.442f, 0.03f, -0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_red.png", false, -1},
+            {{-0.442f, 0.03f, 0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_red.png", false, -1},
+            {{-0.442f, 0.03f, -0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_red.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -791,6 +815,7 @@
             {BeastParts_gorilla, sizeof(BeastParts_gorilla) / sizeof(BeastParts_gorilla[0]), 0.825f, 0.35f, 0.28f, 0.13f, 0.14f, 0.56f, 0.3f, 0.875f, 0.49f},
             {BeastParts_brownbear, sizeof(BeastParts_brownbear) / sizeof(BeastParts_brownbear[0]), 0.9f, 0.375f, 0.3f, 0.155f, 0.175f, 0.7f, 0.36f, 0.95f, 0.875f},
             {BeastParts_komodo, sizeof(BeastParts_komodo) / sizeof(BeastParts_komodo[0]), 0.3f, 0.2f, 0.09f, 0.138f, 0.052f, 0.21f, 0.27f, 0.35f, 0.875f},
+            {BeastParts_pincerelk, sizeof(BeastParts_pincerelk) / sizeof(BeastParts_pincerelk[0]), 1.1f, 0.25f, 0.5f, 0.15f, 0.28f, 1.12f, 0.42f, 1.15f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
