@@ -115,6 +115,20 @@
             {{-0.17f, 0.082f, 0.096f}, {0.07f, 0.164f, 0.07f}, "textures/beast_darkbrown.png", false, -1},
             {{-0.17f, 0.082f, -0.096f}, {0.07f, 0.164f, 0.07f}, "textures/beast_darkbrown.png", false, 1},
         };
+        // The peacock: blue body, crest, green train and teal fan.
+        const Part BeastParts_peacock[] = {
+            {{0.0f, 0.5f, 0.0f}, {0.45f, 0.3f, 0.25f}, "textures/beast_blue.png", false, 0},
+            {{0.23f, 0.67f, 0.0f}, {0.22f, 0.385f, 0.113f}, "textures/beast_blue.png", false, 0},
+            {{0.306f, 0.92f, 0.0f}, {0.09f, 0.09f, 0.08f}, "textures/beast_blue.png", true, 0},
+            {{0.366f, 0.904f, 0.0f}, {0.05f, 0.03f, 0.03f}, "textures/eagle_beak.png", true, 0},
+            {{0.339f, 0.936f, 0.024f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.339f, 0.936f, -0.024f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.306f, 1.01f, 0.0f}, {0.02f, 0.08f, 0.04f}, "textures/beast_blue.png", true, 0},
+            {{-0.6f, 0.42f, 0.0f}, {0.8f, 0.05f, 0.4f}, "textures/beast_green.png", false, 0},
+            {{-0.32f, 0.82f, 0.0f}, {0.06f, 0.6f, 0.75f}, "textures/beast_teal.png", false, 0},
+            {{0.0f, 0.22f, 0.055f}, {0.035f, 0.44f, 0.035f}, "textures/beast_grey.png", false, 1},
+            {{0.0f, 0.22f, -0.055f}, {0.035f, 0.44f, 0.035f}, "textures/beast_grey.png", false, -1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -123,6 +137,7 @@
             {BeastParts_fox, sizeof(BeastParts_fox) / sizeof(BeastParts_fox[0]), 0.35f, 0.1f, 0.132f, 0.095f, 0.077f, 0.308f, 0.42f, 0.4f, 0.353f},
             {BeastParts_roedeer, sizeof(BeastParts_roedeer) / sizeof(BeastParts_roedeer[0]), 0.69f, 0.15f, 0.4f, 0.105f, 0.175f, 0.7f, 0.42f, 0.74f, 0.518f},
             {BeastParts_porcupine, sizeof(BeastParts_porcupine) / sizeof(BeastParts_porcupine[0]), 0.22f, 0.15f, 0.048f, 0.087f, 0.04f, 0.2f, 0.24f, 0.27f, 0.325f},
+            {BeastParts_peacock, sizeof(BeastParts_peacock) / sizeof(BeastParts_peacock[0]), 0.5f, 0.125f, 0.31f, 0.073f, 0.122f, 0.49f, 0.36f, 0.55f, 0.298f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
