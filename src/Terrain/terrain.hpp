@@ -35,7 +35,7 @@ namespace Tomulo {
         // A voxel's x, y and z each fit an int (and a world position in millimeters an int32_t, with room to spare: half the
         // width is 524 288 000 mm).
         constexpr int64_t ChunksX = 65536;
-        constexpr int ChunksY = 40;
+        constexpr int ChunksY = 400;
         constexpr int64_t ChunksZ = 65536;
         constexpr int64_t SizeX = ChunksX * ChunkVoxels;
         constexpr int SizeY = ChunksY * ChunkVoxels;
@@ -50,10 +50,12 @@ namespace Tomulo {
         // Position of a voxel in the whole grid, counted x first, then z, then y.
         using VoxelIndex = uint64_t;
         constexpr uint64_t VoxelCount = static_cast<uint64_t>(SizeX) * SizeY * SizeZ;
-        // World position of the grid's minimum corner: 1024 x 1024 km around the origin and 640 m tall.
+        // World position of the grid's minimum corner: 1024 x 1024 km around the origin and 6400 m tall.
         // The flat build area around spawn is at y = -0.5 (a voxel boundary), so there are 320 m to
         // dig down (rock under a few meters of soil, the bottom voxel layer is unbreakable bedrock)
-        // and 320 m up (to y = 319.5): mountains reach about 190 m, the rest is room to build.
+        // and 6080 m up (to y = 6079.5): mountains reach about 190 m, the rest is room to build. (Up to 0.34 it went
+        // up to 319.5 m: the bottom is where it was, so a voxel's index and a water height are what they were, and a
+        // file of then loads as it is. Only the edited chunks are stored, so the height costs nothing until used.)
         // (Up to 0.31 the world was 16 x 16 km and 512 m tall, up to 0.33 32 x 32 km: the ground is generated from world
         // positions, so it is the same, and Field::load moves the edits of a file from then to their places in this grid.)
         constexpr float OriginX = -524288.0f;
@@ -1159,6 +1161,8 @@ namespace Tomulo {
                 uint64_t areaStamp(int areaX, int areaZ) const;
                 // The area's voxels that differ from the generated ground (by index), and its poured water (by column).
                 std::vector<VoxelChange> modifiedIn(int areaX, int areaZ) const;
+                // The chunk levels (cy) of the edited chunks in a column of chunks, lowest first (none: empty).
+                const std::vector<int>& editedChunkLevels(int tileX, int tileZ) const;
                 std::vector<WaterChange> waterIn(int areaX, int areaZ) const;
                 // A client taking an area as the server has it: every voxel of it as generated but the changes, its water as
                 // in water (dry elsewhere). The edits it had are written over in place, in one go, the caches forgotten once.
@@ -1211,6 +1215,9 @@ namespace Tomulo {
                 // The highest of those in each column of chunks (tile key tileZ * ChunksX + tileX): topVoxel looks for the
                 // top no higher than that and the generated ground (in one lookup, not one per chunk up the column).
                 std::unordered_map<TileIndex, int> topEditedChunk;
+                // And all of them in each column of chunks, lowest first: the loops over a column's or an area's edited chunks
+                // go through these, not up all ChunksY of the column.
+                std::unordered_map<TileIndex, std::vector<int>> editedLevels;
                 void chunkAdded(ChunkIndex chunk);
                 // Generated surface of every 32 x 32 columns, made when first needed and dropped
                 // again (oldest first) when too many pile up: it is cheap to make again. Shared by the threads
@@ -1384,6 +1391,9 @@ namespace Tomulo {
                 void seedLake();
             private:
                 int topVoxel(int x, int z) const;
+                // The highest voxel of a column that can have any ground (the generated top, its edited chunks, a dungeon):
+                // only air over it.
+                int topBound(int x, int z) const;
                 bool settleColumn(int x, int z, Edit& edit);
                 // Is (x, y, z) the lakes' water: a voxel of a lake column whose bottom is below the lake's level, not ground?
                 bool lakeWaterAt(int x, int y, int z) const;

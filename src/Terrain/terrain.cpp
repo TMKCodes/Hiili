@@ -1552,6 +1552,7 @@ namespace Tomulo {
             forgetAllModified();
             areaEpoch++;
             topEditedChunk.clear();
+            editedLevels.clear();
             chunkEpoch++;
             tiles.clear();
             tileEpoch++;
@@ -2529,6 +2530,7 @@ namespace Tomulo {
             forgetAllModified();
             areaEpoch++;
             topEditedChunk.clear();
+            editedLevels.clear();
             chunkEpoch++;
             forgetEditCaches();
         }
@@ -2537,6 +2539,13 @@ namespace Tomulo {
             chunkCoords(chunk, cx, cy, cz);
             int& top = topEditedChunk.try_emplace(cz * ChunksX + cx, cy).first->second;
             top = std::max(top, cy);
+            std::vector<int>& levels = editedLevels[cz * ChunksX + cx];
+            levels.insert(std::lower_bound(levels.begin(), levels.end(), cy), cy);
+        }
+        const std::vector<int>& Field::editedChunkLevels(int tileX, int tileZ) const {
+            static const std::vector<int> none;
+            auto found = editedLevels.find(static_cast<TileIndex>(tileZ) * ChunksX + tileX);
+            return found != editedLevels.end() ? found->second : none;
         }
         void Field::forgetEditCaches() {
             // (write() forgets only what is around the voxel it changes.)
@@ -2666,6 +2675,17 @@ namespace Tomulo {
             auto centerY = [](int y) { return OriginY + (y + 0.5f) * VoxelSize; };
             int start = static_cast<int>(std::floor((fromY + 1.0f - OriginY) / VoxelSize - 0.5f)) + 1;
             start = std::clamp(start, 1, SizeY - 1);
+            // Over the highest voxel that can have ground in the four columns there is only air: start no higher (the
+            // world is 6.4 km tall). (Where it started higher, the scan down to there found nothing either.)
+            {
+                int ceiling = 1;
+                for (int dz = 0; dz <= 1; dz++) {
+                    for (int dx = 0; dx <= 1; dx++) {
+                        ceiling = std::max(ceiling, topBound(std::clamp<int>(x0 + dx, 0, static_cast<int>(SizeX) - 1), std::clamp<int>(z0 + dz, 0, static_cast<int>(SizeZ) - 1)) + 3);
+                    }
+                }
+                start = std::min(start, std::min(ceiling, SizeY - 1));
+            }
             float above = layer(start);
             if (above >= 0.5f) {
                 // Starting inside the ground: find the surface above.
@@ -4951,6 +4971,21 @@ namespace Tomulo {
             markedColumns.clear();
             markedSet.clear();
         }
+        int Field::topBound(int x, int z) const {
+            const int tileX = x / ChunkVoxels;
+            const int tileZ = z / ChunkVoxels;
+            const Tile& tile = tileAt(tileX, tileZ);
+            const Column& column = tile.columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
+            int top = std::clamp((column.surface - OriginYMm) / VoxelMm + 2, 0, SizeY - 1);
+            auto edited = topEditedChunk.find(static_cast<TileIndex>(tileZ) * ChunksX + tileX);
+            if (edited != topEditedChunk.end()) {
+                top = std::max(top, edited->second * ChunkVoxels + ChunkVoxels - 1);
+            }
+            if (!tile.shapes.empty()) {
+                top = std::max(top, std::clamp((tile.shapeMaxY - OriginYMm) / VoxelMm + 1, 0, SizeY - 1));
+            }
+            return std::min(top, SizeY - 1);
+        }
         int Field::topVoxel(int x, int z) const {
             const int tileX = x / ChunkVoxels;
             const int tileZ = z / ChunkVoxels;
@@ -4960,10 +4995,14 @@ namespace Tomulo {
             int generatedTop = std::clamp((column.surface - OriginYMm) / VoxelMm, 0, SizeY - 1);
             // (Over both the highest edited chunk of the column and the generated top, an untouched chunk has nothing in
             // it: the scan starts under them.)
-            int startCy = ChunksY - 1;
-            if (tile.shapes.empty()) {
+            int startCy = generatedTop / ChunkVoxels;
+            {
                 auto edited = topEditedChunk.find(tileZ * ChunksX + tileX);
-                startCy = std::max(generatedTop / ChunkVoxels, edited != topEditedChunk.end() ? edited->second : -1);
+                startCy = std::max(startCy, edited != topEditedChunk.end() ? edited->second : -1);
+            }
+            if (!tile.shapes.empty()) {
+                // (A dungeon's surfaces are under its top: the scan starts over that too, not at the top of the world.)
+                startCy = std::max(startCy, std::clamp((tile.shapeMaxY - OriginYMm) / VoxelMm + 1, 0, SizeY - 1) / ChunkVoxels);
             }
             for (int cy = startCy; cy >= 0; cy--) {
                 int low = cy * ChunkVoxels;
@@ -5153,7 +5192,9 @@ namespace Tomulo {
             // other materials that do not slump sideways fall only when the piece they belong to is
             // no longer joined to the ground (grounded): a dig chip, or a bridge cut from its ends.
             bool moved = false;
-            for (int cy = 0; cy < ChunksY; cy++) {
+            // (Copied: a fall can add a chunk under it.)
+            const std::vector<int> levels = editedChunkLevels(x / ChunkVoxels, z / ChunkVoxels);
+            for (int cy : levels) {
                 if (chunkPtr(chunkOf(x, cy * ChunkVoxels, z)) == nullptr) {
                     continue;
                 }
@@ -5484,9 +5525,9 @@ namespace Tomulo {
         std::vector<VoxelChange> Field::modifiedIn(int areaX, int areaZ) const {
             std::vector<VoxelChange> result;
             std::lock_guard<std::mutex> lock(modifiedMutex);
-            for (int cy = 0; cy < ChunksY; cy++) {
-                for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
-                    for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
+            for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
+                for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
+                    for (int cy : editedChunkLevels(cx, cz)) {
                         const ChunkIndex chunk = (cy * ChunksZ + cz) * ChunksX + cx;
                         auto found = chunks.find(chunk);
                         if (found != chunks.end()) {
@@ -5527,9 +5568,9 @@ namespace Tomulo {
             wet.clear();
             // The chunks of the area that hold edits go back to the generated ground (in place: a mesher may be reading them).
             std::unordered_set<ChunkIndex> touched;
-            for (int cy = 0; cy < ChunksY; cy++) {
-                for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
-                    for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
+            for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
+                for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
+                    for (int cy : editedChunkLevels(cx, cz)) {
                         const ChunkIndex chunk = (cy * ChunksZ + cz) * ChunksX + cx;
                         auto found = chunks.find(chunk);
                         if (found == chunks.end()) {
