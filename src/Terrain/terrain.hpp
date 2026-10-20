@@ -400,6 +400,11 @@ namespace Tomulo {
         constexpr ItemKind lootItem(int loot) {
             return loot >= FirstSeedLoot ? static_cast<ItemKind>(SeedItemBase + loot - FirstSeedLoot) : loot >= FirstGemLoot ? static_cast<ItemKind>(GemItemBase + loot - FirstGemLoot) : loot < FirstLaterLoot ? static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + loot) : static_cast<ItemKind>(LaterLootBase + loot - FirstLaterLoot);
         }
+        // Coins are a purse, not stacks: any number of them is one stack and takes no bag or chest slot (Inventory::slotsUsed),
+        // so there is always room for them (roomFor) and none are ever lost to a full bag.
+        constexpr ItemKind CoinItem = lootItem(CoinLoot);
+        constexpr uint32_t CoinPurseLimit = 0xffffffffu;
+        constexpr uint32_t stackLimit(ItemKind kind) { return kind == CoinItem ? CoinPurseLimit : StackSize; }
         inline bool isLoot(ItemKind kind) {
             return (kind >= lootItem(0) && kind < lootItem(0) + FirstLaterLoot) || (kind >= LaterLootBase && kind < LaterLootBase + FirstGemLoot - FirstLaterLoot)
                    || (kind >= GemItemBase && kind < GemItemBase + FirstSeedLoot - FirstGemLoot) || (kind >= SeedItemBase && kind < SeedItemBase + (LootKinds - FirstSeedLoot));

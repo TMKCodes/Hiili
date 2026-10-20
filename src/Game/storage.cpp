@@ -74,7 +74,7 @@ namespace Tomulo {
         }
 
         bool empty(const Inventory& contents) {
-            return contents.slotsUsed() == 0;
+            return contents.slotsUsed() == 0 && contents.loot[static_cast<size_t>(Tomulo::Terrain::CoinLoot)] == 0;
         }
 
         Outcome move(Inventory& from, Inventory& to, uint32_t toSlots, Tomulo::Terrain::ItemKind kind, uint32_t items, uint32_t* moved) {

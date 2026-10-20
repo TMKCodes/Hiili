@@ -1268,8 +1268,9 @@ namespace Tomulo {
             for (uint32_t pieces : woods) {
                 slots += stacksOf(pieces);
             }
-            for (uint32_t pieces : loot) {
-                slots += stacksOf(pieces);
+            for (size_t k = 0; k < loot.size(); k++) {
+                // (Coins: the purse, no slot.)
+                slots += k == static_cast<size_t>(CoinLoot) ? 0u : stacksOf(loot[k]);
             }
             for (uint32_t count : tools) {
                 slots += stacksOf(count);
@@ -1311,6 +1312,9 @@ namespace Tomulo {
             }
             if (isStatueItem(material)) {
                 return items(material) > 0 || freeSlots() == 0 ? 0u : 1u;
+            }
+            if (material == CoinItem) {
+                return CoinPurseLimit - loot[static_cast<size_t>(CoinLoot)];
             }
             const uint32_t count = items(material);
             const uint32_t slack = count % StackSize == 0 ? 0 : StackSize - count % StackSize;

@@ -1429,7 +1429,7 @@ namespace Tomulo {
         void PlacedObjects::setChest(uint64_t uid, const Tomulo::Terrain::Inventory& given) {
             Tomulo::Terrain::Inventory contents = given;
             contents.statues.fill(0);
-            if (contents.slotsUsed() == 0) {
+            if (contents.slotsUsed() == 0 && contents.loot[static_cast<size_t>(Tomulo::Terrain::CoinLoot)] == 0) {
                 chests.erase(uid);
             } else {
                 chests[uid] = contents;

@@ -441,7 +441,8 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# 1: parcels only with accounts (--no-accounts lets anyone use any name, so anyone could claim as anyone).\n"
            "require-accounts 1\n"
            "#\n"
-           "# Coins (the game's money, also dropped by beasts and monsters) bought the same way, from the wallet. 1 to sell them.\n"
+           "# Coins (the game's money, also dropped by beasts and monsters) bought the same way, from the wallet. 1 to sell them\n"
+           "# (whatever enabled says: that one is for parcels).\n"
            "coins-enabled 1\n"
            "# The packs on sale: coins in each (1 to 6 packs, increasing).\n"
            "coin-packs 100 500 2500\n"
@@ -463,7 +464,9 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
 ParcelLedger::ParcelLedger(const ParcelConfig& config, const std::string& path) : config(config), path(path) {
     std::string error;
     if (!Htn::addressScript(config.address, paymentScript, paymentVersion, error)) {
+        paymentScript.clear();
         this->config.enabled = false;
+        this->config.coinsEnabled = false;
     }
 }
 
@@ -697,11 +700,12 @@ std::string ParcelLedger::linked(const std::string& owner) const {
 
 bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa, double daaAge, int64_t now, Net::ParcelInvoiceMessage& out,
                            std::string& error) {
-    if (!config.enabled) {
-        error = "parcels are not sold on this server";
+    const bool coinPack = Net::isCoinTier(tier);
+    // Parcels and coins are switched on and off apart (enabled, coins-enabled).
+    if (coinPack ? !config.coinsEnabled : !config.enabled) {
+        error = coinPack ? "coins are not sold on this server" : "parcels are not sold on this server";
         return false;
     }
-    const bool coinPack = Net::isCoinTier(tier);
     if (coinPack ? (!config.coinsEnabled || tier - Net::CoinTierBase >= config.coinPacks.size()) : tier >= config.radii.size()) {
         error = coinPack ? "no such coin pack" : "no such parcel size";
         return false;
@@ -769,13 +773,13 @@ bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa,
 }
 
 bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage& message, int64_t now, std::string& error) {
-    if (!config.enabled) {
-        error = "parcels are not sold on this server";
-        return false;
-    }
     auto found = std::find_if(invoices.begin(), invoices.end(), [&](const Invoice& invoice) { return invoice.id == message.invoice; });
     if (found == invoices.end() || found->owner != owner) {
         error = "that purchase is unknown (start again)";
+        return false;
+    }
+    if (found->coins > 0 ? !config.coinsEnabled : !config.enabled) {
+        error = found->coins > 0 ? "coins are not sold on this server" : "parcels are not sold on this server";
         return false;
     }
     if (found->expires <= now) {
@@ -1167,7 +1171,7 @@ std::vector<Net::CoinPackInfo> ParcelLedger::coinPacks(int64_t now) const {
     std::vector<Net::CoinPackInfo> list;
     uint64_t perCoin = 0;
     std::string error;
-    if (!config.enabled || !config.coinsEnabled || !sompiPerCoin(now, perCoin, error)) return list;
+    if (!config.coinsEnabled || !payable() || !sompiPerCoin(now, perCoin, error)) return list;
     for (uint32_t count : config.coinPacks) {
         Net::CoinPackInfo pack;
         pack.coins = count;

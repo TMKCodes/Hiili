@@ -179,6 +179,8 @@ namespace Tomulo {
 
             ParcelLedger(const ParcelConfig& config, const std::string& path);
             const ParcelConfig& settings() const { return config; }
+            // The payment address can be paid (parcels and coins both need it; config.enabled is the parcels' switch).
+            bool payable() const { return !paymentScript.empty(); }
             // path empty: memory only. A missing file is fine.
             bool load(std::string& error);
             bool dirty() const { return changed; }

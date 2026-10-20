@@ -727,19 +727,12 @@ namespace {
             if (grant.owner != player.name || world.coinsDelivered(player.name, grant.txid)) {
                 continue;
             }
-            if (player.inventory.roomFor(coin) < grant.coins) {
-                // All of it or nothing: it waits (saved in the ledger) until the bag has room.
-                if (coinsWaitTold.insert(grant.txid).second) {
-                    tellPlayer(player, "Your " + std::to_string(grant.coins) + " coins are waiting: make room in your bag for them");
-                }
-                continue;
-            }
-            player.inventory.loot[static_cast<size_t>(Terrain::CoinLoot)] += grant.coins;
+            // The purse takes any number (up to its 32-bit limit, which no purchase gets near).
+            player.inventory.loot[static_cast<size_t>(Terrain::CoinLoot)] += std::min(grant.coins, player.inventory.roomFor(coin));
             // The bag and the mark go into the same world save (and the same player record): given once.
             world.markCoinsDelivered(player.name, grant.txid);
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
-            coinsWaitTold.erase(grant.txid);
             tellPlayer(player, std::to_string(grant.coins) + " coins were put in your bag");
             std::cout << "[server] parcels: " << player.name << " got " << grant.coins << " bought coins (payment " << grant.txid << ")" << std::endl;
         }
@@ -8050,11 +8043,13 @@ namespace {
         terrain.setColumnParcel([this](int column, int row) { return parcelMap.columnParcel(column, row); });
         if (!worldClock()) {
             parcelsOff = "parcels are sold on the cluster's first server";
+            coinsOff = "coins are sold on the cluster's first server";
             std::cout << "[server] parcels: off (" << parcelsOff << "; the parcels come from it)" << std::endl;
             return;
         }
         if (config.worldPath == "none") {
             parcelsOff = "this server keeps no world file";
+            coinsOff = parcelsOff;
             std::cout << "[server] parcels: off (" << parcelsOff << ")" << std::endl;
             return;
         }
@@ -8102,11 +8097,18 @@ namespace {
         } else if (parcelConfig.requireAccounts && !config.requireAccounts) {
             parcelsOff = "parcels need accounts (this server runs without them)";
         }
-        if (parcelsOff.empty() || ledger->claimCount() > 0) {
+        if (!parcelConfig.coinsEnabled) {
+            coinsOff = "coins are not sold on this server";
+        } else if (!ledger->payable()) {
+            coinsOff = "the payment address in the settings can't be paid";
+        } else if (parcelConfig.requireAccounts && !config.requireAccounts) {
+            coinsOff = "coins need accounts (this server runs without them)";
+        }
+        if (parcelsOff.empty() || coinsOff.empty() || ledger->claimCount() > 0) {
             // Payments being checked are checked to the end even when sales are off now.
             chainWorker.reset(new Chain::Worker(Chain::makeRestBackend(parcelConfig.api)));
         }
-        if (parcelsOff.empty() && parcelConfig.usdPricing()) {
+        if ((parcelsOff.empty() && parcelConfig.usdPricing()) || (coinsOff.empty() && parcelConfig.usdCoinPricing())) {
             priceWorker.reset(new Prices::Worker(parcelConfig.priceSources, Prices::httpFetch()));
             std::string why;
             pricesUsable = !ledger->tiers(static_cast<int64_t>(std::time(nullptr)), why).empty();
@@ -8118,6 +8120,7 @@ namespace {
             std::cout << "[server] parcels: price following off: fixed " << Parcels::formatHtn(parcelConfig.sompiPerSquareMeter)
                       << " HTN per m2, no price fetching" << std::endl;
         }
+        std::cout << "[server] coins: " << (coinsOff.empty() ? "on" : "off (" + coinsOff + ")") << std::endl;
         std::cout << "[server] parcels: " << (parcelsOff.empty() ? "on" : "off (" + parcelsOff + ")") << ", " << ledger->records().size()
                   << " owned, " << parcelMap.all().size() << " active, " << ledger->claimCount() << " payment(s) being checked; "
                   << Parcels::formatHtn(parcelConfig.sompiPerSquareMeter) << " HTN per m2 to " << parcelConfig.address << " (" << configPath
@@ -8795,7 +8798,9 @@ namespace {
             std::string why;
             uint64_t perSquareMeter = 0;
             offer.tiers = ledger->tiers(now, why);
-            offer.coinPacks = ledger->coinPacks(now);
+            if (coinsOff.empty()) {
+                offer.coinPacks = ledger->coinPacks(now);
+            }
             if (ledger->sompiPerSquareMeter(now, perSquareMeter, why)) {
                 offer.sompiPerSquareMeter = perSquareMeter;
             }
@@ -8861,7 +8866,7 @@ namespace {
     }
 
     void Server::handleWalletLink(Player& player, const Net::WalletLinkMessage& message) {
-        if (!ledger || !parcelsOff.empty()) {
+        if (!ledger || (!parcelsOff.empty() && !coinsOff.empty())) {
             sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff);
             return;
         }
@@ -8891,8 +8896,9 @@ namespace {
             send(player.peer, Net::encode(none), Net::ReliableChannel, true);
             sendParcelStatus(player, Net::ParcelStatusMessage::BuyRefused, why);
         };
-        if (!ledger || !parcelsOff.empty()) {
-            refuse(parcelsOff.empty() ? "parcels are not sold here" : parcelsOff);
+        const std::string& off = Net::isCoinTier(message.tier) ? coinsOff : parcelsOff;
+        if (!ledger || !off.empty()) {
+            refuse(off.empty() ? "not sold here" : off);
             return;
         }
         if (!parcelRequestAllowed(player)) {
@@ -8913,7 +8919,8 @@ namespace {
     }
 
     void Server::handleParcelClaim(Player& player, const Net::ParcelClaimMessage& message) {
-        if (!ledger || !parcelsOff.empty()) {
+        // (The ledger refuses a claim for whichever of parcels and coins is off.)
+        if (!ledger || (!parcelsOff.empty() && !coinsOff.empty())) {
             sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff, message.invoice);
             return;
         }
@@ -9121,17 +9128,19 @@ namespace {
                 std::cout << "[server] saving the parcels failed: " << error << std::endl;
             }
         }
-        // Bought coins into bags, only once the ledger that records them is saved: right after a purchase, and now and
-        // then for anyone whose bag was full.
+        // Bought coins into purses right after the purchase, once the ledger that records them is saved (if that save
+        // failed: on the next pass, or when the buyer joins).
         bool coinsBought = false;
         for (const ParcelLedger::Notice& notice : notices) {
             coinsBought = coinsBought || notice.coins > 0;
         }
-        if (!ledger->dirty() && (coinsBought || clock >= nextCoinDelivery)) {
-            nextCoinDelivery = clock + 10.0;
+        if (!ledger->dirty() && (coinsBought || coinsUndelivered)) {
+            coinsUndelivered = false;
             for (auto& entry : players) {
                 deliverCoins(entry.second);
             }
+        } else if (coinsBought) {
+            coinsUndelivered = true;
         }
     }
 }

@@ -6020,7 +6020,8 @@ namespace Tomulo {
                     type = 0;
                 }
                 const bool valid = file && type >= 1 && type <= 8 && (type != 1 || Tomulo::Items::find(cell.tool) != nullptr)
-                    && (type != 2 || (material > 0 && material < Tomulo::Terrain::ItemKindEnd && Tomulo::Terrain::isMaterialItem(static_cast<Tomulo::Terrain::ItemKind>(material)))) && count > 0 && count <= Tomulo::Terrain::StackSize;
+                    && (type != 2 || (material > 0 && material < Tomulo::Terrain::ItemKindEnd && Tomulo::Terrain::isMaterialItem(static_cast<Tomulo::Terrain::ItemKind>(material)))) && count > 0
+                    && count <= Tomulo::Terrain::stackLimit(static_cast<Tomulo::Terrain::ItemKind>(material));
                 if (valid && (type == 5 || type == 6)) {
                     bagHadGear = true;
                 }
@@ -6160,9 +6161,24 @@ namespace Tomulo {
                 : Tomulo::Terrain::isTool(kind) ? 5
                 : Tomulo::Terrain::isMaterialItem(kind) ? 2
                 : Tomulo::Terrain::isWoodItem(kind) ? 3 : 4;
-            const uint32_t limit = kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(kind) ? 1u : StackSize;
+            const uint32_t limit = kind == Tomulo::Terrain::TableItem || Tomulo::Terrain::isStatueItem(kind) ? 1u : Tomulo::Terrain::stackLimit(kind);
             const uint32_t wanted = carrying.items(kind);
             auto matches = [&](const BagCell& c) { return c.type == type && c.material == kind; };
+            if (limit == Tomulo::Terrain::CoinPurseLimit) {
+                // The purse is one stack: coins laid out in several (older layouts, stacks of 256) join the first.
+                BagCell* first = nullptr;
+                for (std::vector<BagCell>* cells : {&barCells, &bagCells}) {
+                    for (BagCell& c : *cells) {
+                        if (!matches(c)) continue;
+                        if (first == nullptr) {
+                            first = &c;
+                        } else {
+                            first->count += c.count;
+                            c = BagCell();
+                        }
+                    }
+                }
+            }
             uint32_t have = 0;
             for (const BagCell& c : bagCells) {
                 if (matches(c)) have += c.count;
@@ -6542,7 +6558,7 @@ namespace Tomulo {
                     cell.type = bagCellType(kind);
                     cell.material = kind;
                     cell.source = 1;
-                    cell.count = std::min(left, Tomulo::Terrain::StackSize);
+                    cell.count = std::min(left, Tomulo::Terrain::stackLimit(kind));
                     left -= cell.count;
                 }
             }
@@ -6711,7 +6727,8 @@ namespace Tomulo {
             };
             BagCell target = getCell();
             // The crafting table is one item. Everything else stacks.
-            const uint32_t stack = (heldCell.type == 6 || target.type == 6) ? 1u : Tomulo::Terrain::StackSize;
+            const uint32_t stack = (heldCell.type == 6 || target.type == 6) ? 1u
+                                   : (heldCell.type == 0 ? Tomulo::Terrain::stackLimit(target.material) : Tomulo::Terrain::stackLimit(heldCell.material));
             bool done = true;
             if (heldCell.type == 0) {
                 if (target.type == 0) {
@@ -6954,6 +6971,9 @@ namespace Tomulo {
             chestTitle << upperCase(chestAsset != nullptr ? chestAsset->displayName : std::string("chest")) << "   ";
             if (storageReceived) {
                 chestTitle << storageContents.slotsUsed() << " / " << Tomulo::Storage::ChestSlots << " SLOTS";
+                if (const uint32_t coins = storageContents.loot[static_cast<size_t>(Tomulo::Terrain::CoinLoot)]; coins > 0) {
+                    chestTitle << "   " << coins << " COINS";
+                }
             } else {
                 chestTitle << "OPENING...";
             }
@@ -7003,7 +7023,8 @@ namespace Tomulo {
             }
         };
         std::ostringstream title;
-        title << "INVENTORY   " << carrying.slotsUsed() << " / " << Tomulo::Terrain::InventorySlots << " SLOTS";
+        title << "INVENTORY   " << carrying.slotsUsed() << " / " << Tomulo::Terrain::InventorySlots << " SLOTS   COINS "
+              << carrying.loot[static_cast<size_t>(Tomulo::Terrain::CoinLoot)];
         line(0, title.str(), gridHeight * 0.5f + slotSize * 0.6f, slotSize * 0.34f);
         line(64, storageOpen ? "CLICK CHEST: TAKE OR STORE   SHIFT+CLICK BAG: STORE   E: CLOSE" : "LEFT: TAKE OR PUT   RIGHT: HALF OR ONE   I: CLOSE",
              -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.24f);

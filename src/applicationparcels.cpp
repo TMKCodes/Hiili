@@ -240,12 +240,12 @@ void Application::parcelWalletEvent(HtnWallet::Event event) {
 }
 
 void Application::buyParcel(int tier) {
-    if (!parcelOfferKnown || !parcelOffer.enabled) {
+    // Tiers from Net::CoinTierBase are the offer's coin packs (sold even when parcels are not).
+    const bool coinPack = tier >= static_cast<int>(Net::CoinTierBase);
+    if (!parcelOfferKnown || (!coinPack && !parcelOffer.enabled)) {
         noteParcel(parcelOffer.reason.empty() ? "parcels are not sold here" : parcelOffer.reason, true, true);
         return;
     }
-    // Tiers from Net::CoinTierBase are the offer's coin packs.
-    const bool coinPack = tier >= static_cast<int>(Net::CoinTierBase);
     const size_t pack = coinPack ? static_cast<size_t>(tier - static_cast<int>(Net::CoinTierBase)) : 0;
     if (coinPack ? pack >= parcelOffer.coinPacks.size() : (tier < 0 || tier >= static_cast<int>(parcelOffer.tiers.size()))) {
         return;
@@ -352,7 +352,7 @@ void Application::parcelTick() {
         parcelLinkAddress = htnWallet.address();
         parcelLinkTries = 0;
     }
-    if (wanted && parcelOfferKnown && parcelOffer.enabled && htnWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
+    if (wanted && parcelOfferKnown && (parcelOffer.enabled || !parcelOffer.coinPacks.empty()) && htnWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
         && parcelLinked != htnWallet.address()) {
         Net::WalletLinkMessage link;
         const std::string error = htnWallet.signLink(parcelOffer.challenge.data(), me, link.receive, link.change, link.receiveSignature.data(),

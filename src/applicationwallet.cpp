@@ -486,31 +486,32 @@ void Application::updateWalletMenu() {
                 }
                 y -= 0.115f;
             }
-            if (!parcelOffer.coinPacks.empty()) {
-                // Coins (the game's money; beasts and monsters drop them too), bought the same way: one row of packs.
-                label(0.0f, y + 0.035f, 0.024f, "COINS FOR YOUR BAG", true);
-                y -= 0.04f;
-                const size_t packs = parcelOffer.coinPacks.size();
-                const float width = 1.45f / static_cast<float>(packs);
-                for (size_t i = 0; i < packs; i++) {
-                    const Net::CoinPackInfo& pack = parcelOffer.coinPacks[i];
-                    const float x = -0.725f + width * (static_cast<float>(i) + 0.5f);
-                    const std::string text = std::to_string(pack.coins) + " COINS: " + Tomulo::Parcels::formatHtn(pack.price) + " HTN";
-                    if (button(x, y, width - 0.02f, 0.085f, text, packs > 3 ? 0.02f : 0.026f)) {
-                        mouseActed = true;
-                        if (!htnWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
-                        else {
-                            parcelChoice = static_cast<int>(Net::CoinTierBase) + static_cast<int>(i);
-                            menuPage = 8;
-                        }
+        }
+        if (parcelOfferKnown && !parcelOffer.coinPacks.empty()) {
+            // Coins (the game's money; beasts and monsters drop them too), bought the same way, also where parcels are not
+            // sold: one row of packs.
+            label(0.0f, y + 0.035f, 0.024f, "COINS FOR YOUR PURSE", true);
+            y -= 0.04f;
+            const size_t packs = parcelOffer.coinPacks.size();
+            const float width = 1.45f / static_cast<float>(packs);
+            for (size_t i = 0; i < packs; i++) {
+                const Net::CoinPackInfo& pack = parcelOffer.coinPacks[i];
+                const float x = -0.725f + width * (static_cast<float>(i) + 0.5f);
+                const std::string text = std::to_string(pack.coins) + " COINS: " + Tomulo::Parcels::formatHtn(pack.price) + " HTN";
+                if (button(x, y, width - 0.02f, 0.085f, text, packs > 3 ? 0.02f : 0.026f)) {
+                    mouseActed = true;
+                    if (!htnWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
+                    else {
+                        parcelChoice = static_cast<int>(Net::CoinTierBase) + static_cast<int>(i);
+                        menuPage = 8;
                     }
                 }
-                y -= 0.105f;
             }
-            if (!htnWallet.unlocked()) {
-                label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
-                y -= 0.04f;
-            }
+            y -= 0.105f;
+        }
+        if (parcelOfferKnown && (parcelOffer.enabled || !parcelOffer.coinPacks.empty()) && !htnWallet.unlocked()) {
+            label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
+            y -= 0.04f;
         }
         double land = 0.0;
         bool anyActive = false, anyUnused = false;
@@ -583,8 +584,8 @@ void Application::updateWalletMenu() {
             label(0.0f, 0.22f, 0.028f, first, true);
             label(0.0f, 0.15f, 0.028f, second, true);
             label(0.0f, 0.04f, 0.032f, htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() + " HTN" : "BALANCE ...", true);
-            label(0.0f, -0.06f, 0.024f, "THE COINS GO INTO YOUR BAG WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP", true);
-            label(0.0f, -0.12f, 0.024f, "(ALL AT ONCE: THEY WAIT UNTIL YOUR BAG HAS ROOM)", true);
+            label(0.0f, -0.06f, 0.024f, "THE COINS GO INTO YOUR PURSE WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP", true);
+            label(0.0f, -0.12f, 0.024f, "(THE PURSE TAKES NO BAG SLOT: A FULL BAG IS FINE)", true);
             if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY", 0.05f)) {
                 mouseActed = true;
                 buyParcel(parcelChoice);
