@@ -265,6 +265,8 @@ namespace Tomulo {
             {"Hyenadon", true, 429, 30.21f, 0.26f, 0.75f, 1.12f, 0.8f, 6.0f, Temper::Aggressive, 22.0f, 1.7f, 1.46f, 2, 3, Land::Hot, 380.0f, 0.78f, 3, Voice::Howl, {{54, 5, 6, 100}, {3, 4, 5, 100}, {53, 1, 3, 100}}},
             // white ape + goat horns + yak skirt (chimera)
             {"Yetigoat", true, 441, 30.44f, 0.26f, 0.66f, 1.62f, 0.55f, 5.6f, Temper::Aggressive, 22.0f, 1.63f, 1.43f, 1, 2, Land::Snow, 450.0f, 0.78f, 2, Voice::Growl, {{54, 5, 6, 100}, {52, 4, 5, 100}, {53, 1, 3, 100}}},
+            // giant shaggy ground sloth, hooked claws (animal)
+            {"megatherium", false, 453, 23.6f, 0.18f, 1.15f, 2.0f, 0.4f, 4.5f, Temper::Neutral, 22.0f, 2.02f, 1.6f, 1, 2, Land::Forest, 450.0f, 0.74f, 2, Voice::Low, {{54, 5, 6, 100}, {3, 4, 5, 100}, {53, 1, 4, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

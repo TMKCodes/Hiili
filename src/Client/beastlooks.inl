@@ -1808,6 +1808,24 @@
             {{-0.306f, 0.367f, 0.24f}, {0.22f, 0.735f, 0.22f}, "textures/beast_white.png", false, -1},
             {{-0.306f, 0.367f, -0.24f}, {0.22f, 0.735f, 0.22f}, "textures/beast_white.png", false, 1},
         };
+        // The megatherium: giant shaggy ground sloth, hooked claws.
+        const Part BeastParts_megatherium[] = {
+            {{0.0f, 1.1f, 0.0f}, {1.8f, 1.2f, 1.1f}, "textures/beast_shaggy.png", false, 0},
+            {{0.88f, 1.38f, 0.0f}, {0.22f, 0.74f, 0.495f}, "textures/beast_shaggy.png", false, 0},
+            {{1.058f, 1.74f, 0.0f}, {0.45f, 0.42f, 0.42f}, "textures/beast_shaggy.png", true, 0},
+            {{1.348f, 1.664f, 0.0f}, {0.15f, 0.2f, 0.24f}, "textures/beast_darkbrown.png", true, 0},
+            {{1.271f, 1.816f, 0.126f}, {0.03f, 0.05f, 0.05f}, "textures/wolf_eye.png", true, 0},
+            {{1.271f, 1.816f, -0.126f}, {0.03f, 0.05f, 0.05f}, "textures/wolf_eye.png", true, 0},
+            {{0.5f, 1.2f, 0.62f}, {0.28f, 1.0f, 0.28f}, "textures/beast_shaggy.png", false, 0},
+            {{0.5f, 1.2f, -0.62f}, {0.28f, 1.0f, 0.28f}, "textures/beast_shaggy.png", false, 0},
+            {{1.583f, 0.54f, 0.62f}, {0.05f, 0.1f, 0.2f}, "textures/beast_ivory.png", true, 0},
+            {{1.583f, 0.54f, -0.62f}, {0.05f, 0.1f, 0.2f}, "textures/beast_ivory.png", true, 0},
+            {{-1.28f, 1.04f, 0.0f}, {0.8f, 0.35f, 0.35f}, "textures/beast_shaggy.png", false, 0},
+            {{0.612f, 0.43f, 0.352f}, {0.32f, 0.86f, 0.32f}, "textures/beast_shaggy.png", false, 1},
+            {{0.612f, 0.43f, -0.352f}, {0.32f, 0.86f, 0.32f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.612f, 0.43f, 0.352f}, {0.32f, 0.86f, 0.32f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.612f, 0.43f, -0.352f}, {0.32f, 0.86f, 0.32f}, "textures/beast_shaggy.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1902,6 +1920,7 @@
             {BeastParts_smilodon, sizeof(BeastParts_smilodon) / sizeof(BeastParts_smilodon[0]), 0.84f, 0.24f, 0.33f, 0.14f, 0.193f, 0.77f, 0.42f, 0.89f, 0.875f},
             {BeastParts_hyenadon, sizeof(BeastParts_hyenadon) / sizeof(BeastParts_hyenadon[0]), 0.705f, 0.17f, 0.308f, 0.15f, 0.168f, 0.672f, 0.48f, 0.755f, 0.6f},
             {BeastParts_yetigoat, sizeof(BeastParts_yetigoat) / sizeof(BeastParts_yetigoat[0]), 0.925f, 0.375f, 0.31f, 0.135f, 0.158f, 0.63f, 0.33f, 0.975f, 0.545f},
+            {BeastParts_megatherium, sizeof(BeastParts_megatherium) / sizeof(BeastParts_megatherium[0]), 1.1f, 0.55f, 0.38f, 0.163f, 0.175f, 0.7f, 0.24f, 1.15f, 1.04f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
