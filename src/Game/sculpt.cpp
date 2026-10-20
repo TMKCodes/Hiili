@@ -12,13 +12,30 @@ namespace Tomulo {
         }
 
         std::array<uint32_t, Tomulo::Terrain::MaterialCount> bill(const Block& block) {
-            std::array<uint32_t, Tomulo::Terrain::MaterialCount> units{};
+            std::array<uint32_t, Tomulo::Terrain::MaterialCount> cells{};
             for (uint8_t cell : block.cells) {
                 if (cell != 0 && cell < Tomulo::Terrain::MaterialCount) {
-                    units[cell] += UnitsPerCell;
+                    cells[cell]++;
                 }
             }
+            std::array<uint32_t, Tomulo::Terrain::MaterialCount> units{};
+            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                units[static_cast<size_t>(m)] = cellCost(static_cast<uint8_t>(m), cells[static_cast<size_t>(m)]);
+            }
             return units;
+        }
+        std::string amountText(uint8_t material, uint32_t units) {
+            const uint32_t per = std::max<uint32_t>(1, Tomulo::Terrain::itemUnits(material));
+            std::ostringstream text;
+            if (units % per == 0) {
+                text << units / per;
+            } else {
+                // Two decimals, never shown as 0 when something is wanted.
+                const double items = std::max(0.01, std::floor(static_cast<double>(units) * 100.0 / per + 0.5) / 100.0);
+                text << items;
+            }
+            text << " " << Tomulo::Terrain::carriedName(material);
+            return text.str();
         }
         std::string billText(const Block& block) {
             const std::array<uint32_t, Tomulo::Terrain::MaterialCount> units = bill(block);
@@ -31,7 +48,7 @@ namespace Tomulo {
             std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return units[static_cast<size_t>(a)] > units[static_cast<size_t>(b)]; });
             std::string text;
             for (int m : order) {
-                text += (text.empty() ? "" : ", ") + std::to_string(units[static_cast<size_t>(m)]) + " " + Tomulo::Terrain::carriedName(static_cast<uint8_t>(m));
+                text += (text.empty() ? "" : ", ") + amountText(static_cast<uint8_t>(m), units[static_cast<size_t>(m)]);
             }
             return text.empty() ? std::string("nothing") : text;
         }
@@ -183,7 +200,7 @@ namespace Tomulo {
                 uint8_t& value = block.cells[static_cast<size_t>(cell)];
                 if (value != 0) {
                     if (value < Tomulo::Terrain::MaterialCount) {
-                        gained[value] += UnitsPerCell;
+                        gained[value] += cellCost(value, 1);
                     }
                     value = 0;
                     changes.push_back({static_cast<uint16_t>(cell), 0});

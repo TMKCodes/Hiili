@@ -28,6 +28,10 @@ namespace Tomulo {
         constexpr int MaxBrush = 4;
         // Bag units (Terrain::Inventory::units, 3060 a voxel of 125 litres) per cell: a cell is about 30 millilitres.
         constexpr uint32_t UnitsPerCell = 1;
+        // What the table charges (bag units of that material) for adding cells of it, and gives back for carving them:
+        // the one price of sculpting. Behaviours, turning and lifting cost nothing, so a sculpture's whole spend is the
+        // price of the cells it ends with (bill), and a blueprint's clone costs exactly that.
+        constexpr uint32_t cellCost(uint8_t /*material*/, uint32_t cells) { return cells * UnitsPerCell; }
         // Seconds between strokes while a button is held: under the server's 8 requests a second (Terrain::RequestsPerSecond).
         constexpr double StrokeSeconds = 0.15;
 
@@ -169,7 +173,9 @@ namespace Tomulo {
         };
         // The materials a sculpture is made of: bag units (Terrain::Inventory::units) per material, UnitsPerCell a cell.
         std::array<uint32_t, Tomulo::Terrain::MaterialCount> bill(const Block& block);
-        // The bill as text: "120 clay, 40 stone" (most first), or "nothing".
+        // An amount of bag units as the bag shows it: items of the material (Terrain::itemUnits), e.g. "1.25 clay".
+        std::string amountText(uint8_t material, uint32_t units);
+        // The bill as text: "1.25 clay, 0.4 stone" (most first), or "nothing".
         std::string billText(const Block& block);
         constexpr size_t NameLength = 32;
         // A name as it may be: unwanted characters dropped, spaces squeezed, cut to NameLength.

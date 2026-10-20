@@ -6256,7 +6256,7 @@ namespace Tomulo {
             auto found = list.find(cell.material - Tomulo::Terrain::StatueItemBase);
             if (found != list.end() && found->second.blueprint) {
                 // A blueprint: its sculpture's name and its bill.
-                return "BLUEPRINT: " + upperCase(found->second.name.empty() ? std::string("sculpture") : found->second.name) + " ("
+                return "BLUEPRINT: " + upperCase(found->second.name.empty() ? std::string("sculpture") : found->second.name) + " (COSTS "
                      + upperCase(Tomulo::Sculpt::billText(found->second.block)) + ")";
             }
             return found != list.end() && !found->second.name.empty() ? upperCase(found->second.name) : std::string("SCULPTURE");
@@ -7471,8 +7471,7 @@ namespace Tomulo {
             std::string missing;
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
                 if (bill[static_cast<size_t>(m)] > bag.units[static_cast<size_t>(m)]) {
-                    missing += (missing.empty() ? "" : ", ") + std::to_string(bill[static_cast<size_t>(m)] - bag.units[static_cast<size_t>(m)]) + " "
-                             + Tomulo::Terrain::carriedName(static_cast<uint8_t>(m));
+                    missing += (missing.empty() ? "" : ", ") + Tomulo::Sculpt::amountText(static_cast<uint8_t>(m), bill[static_cast<size_t>(m)] - bag.units[static_cast<size_t>(m)]);
                 }
             }
             if (!missing.empty()) {

@@ -4743,13 +4743,13 @@ namespace {
                 reject(player, 0, Building::Result::BadRequest);
                 return;
             }
-            const uint32_t have = player.inventory.units[request.material] / Sculpt::UnitsPerCell;
+            const uint32_t have = player.inventory.units[request.material] / Sculpt::cellCost(request.material, 1);
             if (have == 0) {
                 reject(player, 0, Building::Result::NothingToPlace);
                 return;
             }
             Sculpt::add(block, box, request.material, have, changes);
-            player.inventory.units[request.material] -= static_cast<uint32_t>(changes.size()) * Sculpt::UnitsPerCell;
+            player.inventory.units[request.material] -= Sculpt::cellCost(request.material, static_cast<uint32_t>(changes.size()));
         }
         if (changes.empty()) {
             return;
@@ -5895,7 +5895,7 @@ namespace {
                 const uint32_t want = bill[static_cast<size_t>(m)];
                 const uint32_t have = player.inventory.units[static_cast<size_t>(m)];
                 if (want > have) {
-                    missing += (missing.empty() ? "" : ", ") + std::to_string(want - have) + " " + Terrain::carriedName(static_cast<uint8_t>(m));
+                    missing += (missing.empty() ? "" : ", ") + Sculpt::amountText(static_cast<uint8_t>(m), want - have);
                 }
             }
             if (!missing.empty()) {
