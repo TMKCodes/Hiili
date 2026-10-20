@@ -275,6 +275,29 @@
             {{0.06f, 0.02f, 0.121f}, {0.154f, 0.04f, 0.098f}, "textures/beast_pink.png", false, 1},
             {{0.06f, 0.02f, -0.121f}, {0.154f, 0.04f, 0.098f}, "textures/beast_pink.png", false, -1},
         };
+        // The mountain goat: white goat, black dagger horns, beard.
+        const Part BeastParts_mountaingoat[] = {
+            {{0.0f, 0.69f, 0.0f}, {0.85f, 0.48f, 0.38f}, "textures/beast_white.png", false, 0},
+            {{0.445f, 0.837f, 0.0f}, {0.22f, 0.366f, 0.171f}, "textures/beast_white.png", false, 0},
+            {{0.596f, 1.064f, 0.0f}, {0.26f, 0.24f, 0.2f}, "textures/beast_white.png", true, 0},
+            {{0.756f, 1.021f, 0.0f}, {0.08f, 0.12f, 0.12f}, "textures/beast_white.png", true, 0},
+            {{0.714f, 1.107f, 0.06f}, {0.03f, 0.029f, 0.029f}, "textures/wolf_eye.png", true, 0},
+            {{0.714f, 1.107f, -0.06f}, {0.03f, 0.029f, 0.029f}, "textures/wolf_eye.png", true, 0},
+            {{0.557f, 1.204f, 0.064f}, {0.04f, 0.06f, 0.06f}, "textures/beast_white.png", true, 0},
+            {{0.557f, 1.204f, -0.064f}, {0.04f, 0.06f, 0.06f}, "textures/beast_white.png", true, 0},
+            {{0.546f, 1.244f, 0.06f}, {0.04f, 0.16f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{0.546f, 1.244f, -0.06f}, {0.04f, 0.16f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{0.706f, 0.884f, 0.0f}, {0.06f, 0.12f, 0.06f}, "textures/beast_white.png", true, 0},
+            {{-0.435f, 0.836f, 0.0f}, {0.06f, 0.08f, 0.08f}, "textures/beast_white.png", false, 0},
+            {{0.289f, 0.297f, 0.122f}, {0.09f, 0.594f, 0.09f}, "textures/beast_white.png", false, 1},
+            {{0.289f, 0.297f, -0.122f}, {0.09f, 0.594f, 0.09f}, "textures/beast_white.png", false, -1},
+            {{-0.289f, 0.297f, 0.122f}, {0.09f, 0.594f, 0.09f}, "textures/beast_white.png", false, -1},
+            {{-0.289f, 0.297f, -0.122f}, {0.09f, 0.594f, 0.09f}, "textures/beast_white.png", false, 1},
+            {{0.289f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_black.png", false, 1},
+            {{0.289f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_black.png", false, -1},
+            {{-0.289f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_black.png", false, -1},
+            {{-0.289f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_black.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -292,6 +315,7 @@
             {BeastParts_emu, sizeof(BeastParts_emu) / sizeof(BeastParts_emu[0]), 1.0f, 0.225f, 0.5f, 0.08f, 0.262f, 1.05f, 0.48f, 1.05f, 0.38f},
             {BeastParts_kangaroo, sizeof(BeastParts_kangaroo) / sizeof(BeastParts_kangaroo[0]), 0.75f, 0.175f, 0.37f, 0.105f, 0.158f, 0.63f, 0.48f, 0.8f, 0.325f},
             {BeastParts_ostrich, sizeof(BeastParts_ostrich) / sizeof(BeastParts_ostrich[0]), 1.225f, 0.275f, 0.5f, 0.08f, 0.332f, 1.33f, 0.54f, 1.275f, 0.463f},
+            {BeastParts_mountaingoat, sizeof(BeastParts_mountaingoat) / sizeof(BeastParts_mountaingoat[0]), 0.69f, 0.19f, 0.33f, 0.115f, 0.158f, 0.63f, 0.36f, 0.74f, 0.518f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
