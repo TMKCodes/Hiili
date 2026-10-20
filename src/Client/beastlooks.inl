@@ -1319,6 +1319,28 @@
             {{-0.578f, 0.03f, 0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
             {{-0.578f, 0.03f, -0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Cragmaw: mountain goat + crocodile head and tail.
+        const Part BeastParts_cragmaw[] = {
+            {{0.0f, 0.73f, 0.0f}, {1.0f, 0.5f, 0.4f}, "textures/beast_white.png", false, 0},
+            {{0.52f, 0.88f, 0.0f}, {0.22f, 0.375f, 0.18f}, "textures/beast_white.png", false, 0},
+            {{0.72f, 1.11f, 0.0f}, {0.4f, 0.2f, 0.22f}, "textures/beast_scales.png", true, 0},
+            {{1.06f, 1.074f, 0.0f}, {0.3f, 0.1f, 0.18f}, "textures/beast_scales.png", true, 0},
+            {{0.908f, 1.146f, 0.066f}, {0.03f, 0.025f, 0.025f}, "textures/boss_eye.png", true, 0},
+            {{0.908f, 1.146f, -0.066f}, {0.03f, 0.025f, 0.025f}, "textures/boss_eye.png", true, 0},
+            {{0.62f, 1.25f, 0.06f}, {0.04f, 0.18f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{0.62f, 1.25f, -0.06f}, {0.04f, 0.18f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{0.92f, 1.04f, 0.06f}, {0.28f, 0.03f, 0.02f}, "textures/beast_ivory.png", true, 0},
+            {{0.92f, 1.04f, -0.06f}, {0.28f, 0.03f, 0.02f}, "textures/beast_ivory.png", true, 0},
+            {{-0.78f, 0.73f, 0.0f}, {0.6f, 0.12f, 0.14f}, "textures/beast_scales.png", false, 0},
+            {{0.34f, 0.315f, 0.128f}, {0.1f, 0.63f, 0.1f}, "textures/beast_white.png", false, 1},
+            {{0.34f, 0.315f, -0.128f}, {0.1f, 0.63f, 0.1f}, "textures/beast_white.png", false, -1},
+            {{-0.34f, 0.315f, 0.128f}, {0.1f, 0.63f, 0.1f}, "textures/beast_white.png", false, -1},
+            {{-0.34f, 0.315f, -0.128f}, {0.1f, 0.63f, 0.1f}, "textures/beast_white.png", false, 1},
+            {{0.34f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_black.png", false, 1},
+            {{0.34f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_black.png", false, -1},
+            {{-0.34f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_black.png", false, -1},
+            {{-0.34f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_black.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1388,6 +1410,7 @@
             {BeastParts_snowleopard, sizeof(BeastParts_snowleopard) / sizeof(BeastParts_snowleopard[0]), 0.59f, 0.15f, 0.24f, 0.113f, 0.14f, 0.56f, 0.42f, 0.64f, 0.6f},
             {BeastParts_giraffe, sizeof(BeastParts_giraffe) / sizeof(BeastParts_giraffe[0]), 1.725f, 0.25f, 0.5f, 0.155f, 0.49f, 1.96f, 0.48f, 1.775f, 0.82f},
             {BeastParts_waterbuffalo, sizeof(BeastParts_waterbuffalo) / sizeof(BeastParts_waterbuffalo[0]), 0.975f, 0.35f, 0.36f, 0.155f, 0.21f, 0.84f, 0.36f, 1.025f, 0.985f},
+            {BeastParts_cragmaw, sizeof(BeastParts_cragmaw) / sizeof(BeastParts_cragmaw[0]), 0.73f, 0.2f, 0.348f, 0.15f, 0.168f, 0.672f, 0.36f, 0.78f, 0.6f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
