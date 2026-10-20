@@ -437,6 +437,30 @@
             {{-0.425f, 0.03f, 0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
             {{-0.425f, 0.03f, -0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Tuskscorp: boar + scorpion tail and pincers.
+        const Part BeastParts_tuskscorp[] = {
+            {{0.0f, 0.55f, 0.0f}, {1.0f, 0.5f, 0.45f}, "textures/beast_shaggy.png", false, 0},
+            {{0.626f, 0.65f, 0.0f}, {0.36f, 0.32f, 0.32f}, "textures/beast_shaggy.png", true, 0},
+            {{0.866f, 0.592f, 0.0f}, {0.14f, 0.14f, 0.16f}, "textures/pig_snout.png", true, 0},
+            {{0.794f, 0.708f, 0.096f}, {0.03f, 0.038f, 0.038f}, "textures/boss_eye.png", true, 0},
+            {{0.794f, 0.708f, -0.096f}, {0.03f, 0.038f, 0.038f}, "textures/boss_eye.png", true, 0},
+            {{0.846f, 0.62f, 0.11f}, {0.05f, 0.12f, 0.035f}, "textures/beast_ivory.png", true, 0},
+            {{0.846f, 0.62f, -0.11f}, {0.05f, 0.12f, 0.035f}, "textures/beast_ivory.png", true, 0},
+            {{-0.6f, 0.7f, 0.0f}, {0.3f, 0.12f, 0.12f}, "textures/beast_chitin.png", false, 0},
+            {{-0.75f, 0.97f, 0.0f}, {0.12f, 0.4f, 0.12f}, "textures/beast_chitin.png", false, 0},
+            {{-0.6f, 1.23f, 0.0f}, {0.32f, 0.11f, 0.11f}, "textures/beast_chitin.png", false, 0},
+            {{-0.42f, 1.17f, 0.0f}, {0.1f, 0.16f, 0.06f}, "textures/boss_quill.png", false, 0},
+            {{1.056f, 0.45f, 0.25f}, {0.32f, 0.1f, 0.12f}, "textures/beast_chitin.png", true, 0},
+            {{1.056f, 0.45f, -0.25f}, {0.32f, 0.1f, 0.12f}, "textures/beast_chitin.png", true, 0},
+            {{0.34f, 0.225f, 0.144f}, {0.1f, 0.45f, 0.1f}, "textures/beast_shaggy.png", false, 1},
+            {{0.34f, 0.225f, -0.144f}, {0.1f, 0.45f, 0.1f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.34f, 0.225f, 0.144f}, {0.1f, 0.45f, 0.1f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.34f, 0.225f, -0.144f}, {0.1f, 0.45f, 0.1f}, "textures/beast_shaggy.png", false, 1},
+            {{0.34f, 0.03f, 0.144f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+            {{0.34f, 0.03f, -0.144f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.34f, 0.03f, 0.144f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.34f, 0.03f, -0.144f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -462,6 +486,7 @@
             {BeastParts_lynx, sizeof(BeastParts_lynx) / sizeof(BeastParts_lynx[0]), 0.6f, 0.14f, 0.252f, 0.105f, 0.147f, 0.588f, 0.42f, 0.65f, 0.463f},
             {BeastParts_cassowary, sizeof(BeastParts_cassowary) / sizeof(BeastParts_cassowary[0]), 1.0f, 0.25f, 0.5f, 0.083f, 0.245f, 0.98f, 0.48f, 1.05f, 0.435f},
             {BeastParts_elk, sizeof(BeastParts_elk) / sizeof(BeastParts_elk[0]), 1.025f, 0.21f, 0.5f, 0.135f, 0.262f, 1.05f, 0.48f, 1.075f, 0.738f},
+            {BeastParts_tuskscorp, sizeof(BeastParts_tuskscorp) / sizeof(BeastParts_tuskscorp[0]), 0.55f, 0.225f, 0.18f, 0.14f, 0.105f, 0.42f, 0.36f, 0.6f, 0.6f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
