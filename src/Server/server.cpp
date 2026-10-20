@@ -3481,7 +3481,7 @@ namespace {
             arrow.age += deltaTime;
             const glm::vec3 step(to - from);
             const float length = glm::length(step);
-            if (arrow.age > (arrow.spell != 0 ? Sorcery::BoltFlightSeconds : Combat::ArrowFlightSeconds) || to.y < -500.0f || length < 1e-5f) {
+            if (arrow.age > (arrow.spell != 0 ? Sorcery::BoltFlightSeconds : Combat::ArrowFlightSeconds) || to.y < Tomulo::Terrain::OriginY || length < 1e-5f) {
                 // A Burst spell bursts where its flight ends.
                 auto shooter = players.find(arrow.shooter);
                 if (arrow.spell != 0 && Sorcery::spell(arrow.spell - 1).kind == Sorcery::Burst && shooter != players.end()) {
@@ -6301,7 +6301,7 @@ namespace {
                     const float ground = terrain.groundHeight(x, z, surface + 3.0f);
                     // A little over the ground (feet right on it count as in it): the body settles onto it.
                     const glm::dvec3 feet(x, ground + 0.1f, z);
-                    if (ground > -1000.0f && ground < surface + 1.5f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + wade
+                    if (ground > Tomulo::Terrain::NoGroundBelow && ground < surface + 1.5f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + wade
                         && Tomulo::World::bodyFits(terrain, colliders, feet)) {
                         spot = feet;
                         ashore = true;
@@ -6428,7 +6428,7 @@ namespace {
         for (const glm::vec3& side : {left, -left, -ahead}) {
             glm::dvec3 feet = at + glm::dvec3(side * out);
             const float ground = terrain.groundHeight(feet.x, feet.z, static_cast<float>(at.y) + 1.0f);
-            if (ground > -1000.0f && std::fabs(ground - at.y) < 1.0f) {
+            if (ground > Tomulo::Terrain::NoGroundBelow && std::fabs(ground - at.y) < 1.0f) {
                 feet.y = ground;
             }
             if (Tomulo::World::bodyFits(terrain, colliders, feet)) {
@@ -8372,7 +8372,7 @@ namespace {
                             free = free && !(px > pillar.x - 1.0 && px < pillar.z + 1.0 && pz > pillar.y - 1.0 && pz < pillar.w + 1.0);
                         }
                         const float ground = terrain.groundHeight(px, pz, lair.floor + 2.0f);
-                        if (free && ground > -1000.0f && std::fabs(ground - lair.floor) < 1.0f) {
+                        if (free && ground > Tomulo::Terrain::NoGroundBelow && std::fabs(ground - lair.floor) < 1.0f) {
                             to = glm::dvec3(px, ground, pz);
                             break;
                         }
@@ -8426,7 +8426,7 @@ namespace {
                         const float back = Tomulo::Chickens::bodyRadius(kind) + 2.5f;
                         const double bx = std::clamp(nearest->position.x - back, -edge, edge), bz = nearest->position.z;
                         const float ground = terrain.groundHeight(bx, bz, nearest->position.y + 4.0f);
-                        to = glm::dvec3(bx, ground > -1000.0f ? ground : nearest->position.y, bz);
+                        to = glm::dvec3(bx, ground > Tomulo::Terrain::NoGroundBelow ? ground : nearest->position.y, bz);
                         what = "the nearest " + name;
                     } else {
                         glm::dvec2 spot(0.0);

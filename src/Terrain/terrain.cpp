@@ -2970,11 +2970,18 @@ namespace Tomulo {
             // Heights in fine water units (255 * WaterFine per voxel) above the bottom of the grid.
             constexpr float FinePerVoxel = static_cast<float>(FullFill * WaterFine);
             constexpr int MaxDepth = 1 << 28;
+            // The old bottom (LegacyOriginY) in these units: heights are worked out from there, as they were when it was the
+            // bottom, so a water surface in meters is what it was to the last bit.
+            constexpr int LegacyUnits = LegacyShiftY * FullFill * WaterFine;
             int heightUnits(float meters) {
-                return static_cast<int>(std::lround((meters - OriginY) / VoxelSize * FinePerVoxel));
+                return static_cast<int>(std::lround((meters - LegacyOriginY) / VoxelSize * FinePerVoxel)) + LegacyUnits;
             }
             float depthMeters(int units) {
                 return static_cast<float>(units) / FinePerVoxel * VoxelSize;
+            }
+            // A height in these units, in meters.
+            float unitsMeters(int units) {
+                return LegacyOriginY + depthMeters(units - LegacyUnits);
             }
             constexpr uint64_t ColumnCount = static_cast<uint64_t>(SizeX) * static_cast<uint64_t>(SizeZ);
             // The width of the world up to 0.31 (16 km, voxels), centered on the origin as this one: the files of then
@@ -3533,7 +3540,7 @@ namespace Tomulo {
             if (surface == 0) {
                 return columnSupport(x, z);
             }
-            return OriginY + depthMeters(floorUnits(x, z, static_cast<int>(surface)));
+            return unitsMeters(floorUnits(x, z, static_cast<int>(surface)));
         }
         bool Field::waterColumn(int x, int z, uint32_t& surface, uint32_t& depth, float& floor) const {
             const uint32_t units = waterSurfaceUnits(x, z);
@@ -3543,11 +3550,11 @@ namespace Tomulo {
             const int under = floorUnits(x, z, static_cast<int>(units));
             surface = units;
             depth = static_cast<uint32_t>(std::max(0, static_cast<int>(units) - under));
-            floor = OriginY + depthMeters(under);
+            floor = unitsMeters(under);
             return true;
         }
         float Field::surfaceMeters(uint32_t units) {
-            return OriginY + depthMeters(static_cast<int>(units));
+            return unitsMeters(static_cast<int>(units));
         }
         bool Field::tileHasWater(int tileX, int tileZ) const {
             return waterTiles.count(tileZ * ChunksX + tileX) != 0;
@@ -4433,7 +4440,7 @@ namespace Tomulo {
                 const int after = depth > 0 ? ground + depth : 0;
                 if (after != static_cast<int>(waterSurfaceUnits(x, z))) {
                     setSurface(column, after, &edit);
-                    sum += glm::dvec3(OriginX + (x + 0.5) * VoxelSize, OriginY + depthMeters(ground + depth), OriginZ + (z + 0.5) * VoxelSize);
+                    sum += glm::dvec3(OriginX + (x + 0.5) * VoxelSize, unitsMeters(ground + depth), OriginZ + (z + 0.5) * VoxelSize);
                     count++;
                 }
                 // Still moving (or more to come: soaking, lava still boiling): back next step. At rest: asleep, its flows
@@ -4517,11 +4524,11 @@ namespace Tomulo {
             // Into the neighbour's water if it lands in it (a lake's at its level), else onto the ground where it lands.
             const uint32_t next = waterSurfaceUnits(nx, nz);
             if (isLakeColumn(nx, nz)) {
-                below = std::max(lakeLevelAt(nx, nz), OriginY + depthMeters(landing));
+                below = std::max(lakeLevelAt(nx, nz), unitsMeters(landing));
             } else if (next > 0 && landing <= static_cast<int>(next)) {
                 below = surfaceMeters(next);
             } else {
-                below = OriginY + depthMeters(landing);
+                below = unitsMeters(landing);
             }
             return true;
         }
@@ -4623,7 +4630,7 @@ namespace Tomulo {
             // It lands on the first ground under the point (in a cave, its floor), there and around.
             const int from = heightUnits(static_cast<float>(at.y) + 0.3f);
             const int landing = landingUnits(cx, cz, from);
-            const float ground = OriginY + depthMeters(landing);
+            const float ground = unitsMeters(landing);
             if (landing < 0 || ground > point.y + 0.6f || ground < point.y - 3.0f) {
                 // No ground near the point.
                 return false;
@@ -4646,7 +4653,7 @@ namespace Tomulo {
                 for (int x = cx - reach; x <= cx + reach; x++) {
                     const bool middle = x == cx && z == cz;
                     if (!middle && (!columnInside(x, z) || isLakeColumn(x, z) || !columnEditable(x, z) || landsOn(x, z) < 0
-                                    || std::fabs(OriginY + depthMeters(landsOn(x, z)) - ground) >= 1.0f)) {
+                                    || std::fabs(unitsMeters(landsOn(x, z)) - ground) >= 1.0f)) {
                         continue;
                     }
                     const float dx = static_cast<float>(OriginX + (x + 0.5) * VoxelSize - at.x);
@@ -5848,8 +5855,13 @@ namespace Tomulo {
             }
             p += 20;
             const uint64_t fileColumns = static_cast<uint64_t>(fileWidth) * fileWidth;
+            // A file of a world with its bottom 320 m down (640 m or 6400 m tall, before 0.35): its voxels and water go up by
+            // LegacyShiftY in this one, to the same heights.
+            const bool legacyBottom = fileHeight < static_cast<uint32_t>(SizeY);
+            const VoxelIndex lift = legacyBottom ? static_cast<VoxelIndex>(LegacyShiftY) : 0;
+            constexpr uint32_t LiftUnits = static_cast<uint32_t>(LegacyShiftY) * FullFill * WaterFine;
             auto widen = [&](VoxelIndex index) {
-                return static_cast<VoxelIndex>(widenColumn(index % fileColumns, fileWidth)) + static_cast<VoxelIndex>(index / fileColumns) * ColumnCount;
+                return static_cast<VoxelIndex>(widenColumn(index % fileColumns, fileWidth)) + (static_cast<VoxelIndex>(index / fileColumns) + lift) * ColumnCount;
             };
             size_t applied = 0;
             // Water of the older formats (voxels of the material Water): poured onto its column.
@@ -5884,7 +5896,7 @@ namespace Tomulo {
                     if (fileColumn < fileColumns) {
                         // (The fifth format saved a depth: on the ground of the column, as it lay then.)
                         if (eighth) {
-                            setSurface(column, static_cast<int>(std::min<uint32_t>(value, MaxDepth)), nullptr);
+                            setSurface(column, static_cast<int>(std::min<uint32_t>(value > 0 && legacyBottom ? value + LiftUnits : value, MaxDepth)), nullptr);
                         } else {
                             setDepth(column, static_cast<int>(std::min<uint32_t>(value, MaxDepth)), nullptr);
                         }

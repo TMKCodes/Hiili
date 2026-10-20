@@ -194,7 +194,7 @@ namespace Tomulo {
                             free = free && !(x > pillar.x - 1.0f && x < pillar.z + 1.0f && z > pillar.y - 1.0f && z < pillar.w + 1.0f);
                         }
                         const float ground = terrain.groundHeight(x, z, lair.floor + 2.0f);
-                        if (!free || ground < -1000.0f || std::fabs(ground - lair.floor) > 1.0f) {
+                        if (!free || ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - lair.floor) > 1.0f) {
                             continue;
                         }
                         Chicken guard;
