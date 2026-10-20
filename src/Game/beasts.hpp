@@ -1,0 +1,93 @@
+#pragma once
+
+#include <cstdint>
+
+namespace Tomulo {
+    // The beasts of the land: real animals of every size (a rabbit to an elephant) and chimeras (beasts fused of the parts of
+    // several animals), for every level from 2 to 300. Each kind is a Net::Species from FirstSpecies on, in the order of List
+    // (only ever appended: the numbers go over the network). They live on the server in Game/chickens.cpp as the other
+    // animals do, each kind in hotspots of its own (a noise of the world's seed, on its kind of land), in herds and packs,
+    // farther out of spawn the higher their level; the client draws them from Client/beastlooks.inl.
+    // Their health and their blows grow by their level as the other animals' do (Net::maxHealth, Skills::monsterDamageFactor),
+    // and so does the xp of a hit on one (Server::strikeAnimal).
+    namespace Beasts {
+        // How it takes a player: it runs from a blow, fights whoever hits it (its herd with it), or also goes for a player
+        // that comes near.
+        namespace Temper {
+            constexpr uint8_t Skittish = 0;
+            constexpr uint8_t Neutral = 1;
+            constexpr uint8_t Aggressive = 2;
+        }
+        // Where its hotspots are (Flock::beastGround): open grassland, the forest hotspots, the heights (30 m up), the snow,
+        // hot dry open ground, the lowland basins by the water, or the dark of the caves.
+        namespace Land {
+            constexpr uint8_t Grass = 0;
+            constexpr uint8_t Forest = 1;
+            constexpr uint8_t Mountain = 2;
+            constexpr uint8_t Snow = 3;
+            constexpr uint8_t Hot = 4;
+            constexpr uint8_t Lowland = 5;
+            constexpr uint8_t Cave = 6;
+        }
+        // Its voice (the client's sounds): a bird's, a bleat, a grunt, a low moo and bellow, a growl and roar, a neigh,
+        // a howl, a small one's squeak.
+        namespace Voice {
+            constexpr uint8_t Bird = 0;
+            constexpr uint8_t Bleat = 1;
+            constexpr uint8_t Grunt = 2;
+            constexpr uint8_t Low = 3;
+            constexpr uint8_t Growl = 4;
+            constexpr uint8_t Neigh = 5;
+            constexpr uint8_t Howl = 6;
+            constexpr uint8_t Small = 7;
+        }
+        // A drop: low to high pieces of a loot kind (Terrain::lootName), with this chance in a hundred.
+        struct Drop {
+            int16_t loot;
+            uint8_t low;
+            uint8_t high;
+            uint8_t percent;
+        };
+        struct Beast {
+            const char* name;
+            bool chimera;
+            int level;
+            // Health and the blow's damage before the level's scaling (as Net::baseHealth and the Fighting damage).
+            float health;
+            float damage;
+            // Its body (Chickens::bodyRadius, bodyHeight), its walk and its run (a charge is kept under a sprinting player's).
+            float radius;
+            float height;
+            float walk;
+            float run;
+            uint8_t temper;
+            // How near an aggressive one goes for a player, how close it strikes, and the pause between its blows.
+            float sense;
+            float reach;
+            float pause;
+            // How many come together, where, the hotspot noise's cell (meters) and threshold, and how many may be near a
+            // player in the middle of a hotspot.
+            uint8_t herdLow;
+            uint8_t herdHigh;
+            uint8_t land;
+            float cell;
+            float threshold;
+            uint8_t wanted;
+            uint8_t voice;
+            Drop drops[6];
+        };
+        constexpr uint8_t FirstSpecies = 21;
+        // (The last, empty one only ends the list.)
+        inline constexpr Beast List[] = {
+            {}
+        };
+        constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
+        inline const Beast* of(uint8_t species) {
+            return species >= FirstSpecies && species < FirstSpecies + Count ? &List[species - FirstSpecies] : nullptr;
+        }
+        // How far out of spawn (meters) a beast of this level lives: the low ones anywhere, a level 300 one 7 km out.
+        inline float nearestFromSpawn(int level) {
+            return level <= 8 ? 0.0f : static_cast<float>(level - 8) * 24.0f;
+        }
+    }
+}

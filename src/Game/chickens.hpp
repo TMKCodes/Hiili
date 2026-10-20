@@ -8,6 +8,7 @@
 
 #include <glm/glm.hpp>
 
+#include "Game/beasts.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -116,17 +117,26 @@ namespace Tomulo {
         // How big an animal is (by Net::Species): the radius of its round body (meters) and its height.
         inline float bodyRadius(uint8_t species) {
             static const float radii[] = {0.22f, 0.65f, 0.2f, 0.08f, 1.3f, 0.4f, 0.35f, 0.6f, 0.6f, 0.42f, 0.6f, 0.55f, 0.65f, 1.7f, 0.5f, 0.16f, 0.35f, 0.7f, 0.75f, 0.8f, 0.7f};
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
+                return beast->radius;
+            }
             return species < 21 ? radii[species] : 0.22f;
         }
         inline float bodyHeight(uint8_t species) {
             // (A sea animal's position is the bottom of its body in the water, see Flock::seaSpot.)
             static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f, 0.4f, 0.85f, 1.3f, 1.4f, 0.8f, 1.2f};
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
+                return beast->height;
+            }
             return species < 21 ? heights[species] : 0.65f;
         }
         // What it is called (for the log and for what killed a player).
         inline const char* speciesName(uint8_t species) {
             static const char* const names[] = {"chicken", "cow", "duck", "frog", "Krikkenkakkelkookel", "sheep", "wolf", "horse", "unicorn", "pig", "crocodile",
                                                 "dolphin", "shark", "whale", "octopus", "crow", "eagle", "chimera", "manticore", "Scylla", "griffin"};
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
+                return beast->name;
+            }
             return species < 21 ? names[species] : "animal";
         }
         // The birds (Net::Species::Crow and Eagle): they fly.
@@ -322,6 +332,10 @@ namespace Tomulo {
                 static constexpr float HuntDistance = 16.0f;
                 static constexpr float PackDistance = 25.0f;
                 static constexpr size_t MaxChickens = 120;
+                // The beasts (Game/beasts.hpp): at most this many of them near one place, and one farther than BeastSleepRadius from
+                // every player (and neither fighting nor fleeing) sleeps: it is not moved until someone comes near again.
+                static constexpr size_t MaxBeastsNear = 14;
+                static constexpr float BeastSleepRadius = 64.0f;
                 static constexpr float NearRadius = 90.0f;
                 // Players this close together share the animals around them: only one of them has the new ones come near
                 // it, so a crowd has as many about as one player alone.
@@ -386,6 +400,11 @@ namespace Tomulo {
                 bool placeAnimal(uint8_t species, float x, float z, float fromY);
                 // How many of a species may be near a player there now (by its habitat and the time of day).
                 size_t wantedNear(uint8_t species, const glm::vec3& at) const;
+                // Whether a beast's kind of land (Beasts::Land) is at x, z with its ground at that height, far enough out of spawn
+                // for its level (Beasts::nearestFromSpawn).
+                bool beastGround(const Tomulo::Beasts::Beast& beast, float x, float z, float ground) const;
+                // A herd (a pack, a lone one) of a beast comes into its hotspot near a player, out of sight (a cave one: in the dark near him).
+                bool spawnBeasts(const glm::vec3& player, uint8_t species);
                 const Tomulo::Terrain::Field& terrain;
                 std::vector<Chicken> chickens;
                 std::mt19937 random{std::random_device{}()};

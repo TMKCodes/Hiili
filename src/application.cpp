@@ -1811,9 +1811,12 @@ namespace Tomulo {
                     } else if (event.vitals.event == 8) {
                         const Tomulo::GameObject* self = ownPlayerObject();
                         const uint8_t attacker = chickenView != nullptr && self != nullptr ? chickenView->attackerNear(self->transform.position, 3.0f) : Tomulo::Net::Species::Count;
-                        showMessage(attacker == Tomulo::Net::Species::Griffin ? "A griffin clawed you!" : attacker == Tomulo::Net::Species::Scylla ? "Scylla bit you!" : attacker == Tomulo::Net::Species::Manticore ? "A manticore stung you!" : attacker == Tomulo::Net::Species::Chimera ? "A chimera mauled you!" : attacker == Tomulo::Net::Species::Wolf ? "A wolf bit you!" : attacker == Tomulo::Net::Species::Crocodile ? "A crocodile bit you!"
+                        const Tomulo::Beasts::Beast* beastAttacker = Tomulo::Beasts::of(attacker);
+                        const bool vowel = beastAttacker != nullptr && std::string("aeiouAEIOU").find(beastAttacker->name[0]) != std::string::npos;
+                        showMessage(beastAttacker != nullptr ? std::string(beastAttacker->chimera ? "The " : vowel ? "An " : "A ") + beastAttacker->name + " struck you!"
+                                    : std::string(attacker == Tomulo::Net::Species::Griffin ? "A griffin clawed you!" : attacker == Tomulo::Net::Species::Scylla ? "Scylla bit you!" : attacker == Tomulo::Net::Species::Manticore ? "A manticore stung you!" : attacker == Tomulo::Net::Species::Chimera ? "A chimera mauled you!" : attacker == Tomulo::Net::Species::Wolf ? "A wolf bit you!" : attacker == Tomulo::Net::Species::Crocodile ? "A crocodile bit you!"
                                     : attacker == Tomulo::Net::Species::Shark ? "A shark bit you!" : attacker == Tomulo::Net::Species::Whale ? "A whale's tail struck you!"
-                                    : attacker == Tomulo::Net::Species::Octopus ? "An octopus grabbed you!" : attacker == Tomulo::Net::Species::Krikkenkakkelkookel ? "Krikkenkakkelkookel struck you!" : "A cow rammed you!", 1.5);
+                                    : attacker == Tomulo::Net::Species::Octopus ? "An octopus grabbed you!" : attacker == Tomulo::Net::Species::Krikkenkakkelkookel ? "Krikkenkakkelkookel struck you!" : "A cow rammed you!"), 1.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Ram, 1.0f);
                         shakeAge = 0.0;
                         shakeStrength = 1.8f;
@@ -2098,6 +2101,25 @@ namespace Tomulo {
             if (call.species == Tomulo::Net::Species::Frog) {
                 // A ribbit; a squeak when hit.
                 playSound(hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Croak, call.position, false, hurt ? 0.35f : 0.4f, (hurt ? 1.9f : 1.0f) * call.voice);
+                continue;
+            }
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(call.species)) {
+                // A beast's voice (Beasts::Voice), deeper the bigger it is.
+                namespace Voice = Tomulo::Beasts::Voice;
+                const float pitch = std::clamp(0.9f / (0.45f + beast->radius), 0.45f, 1.7f) * call.voice;
+                const float loud = std::clamp(0.4f + beast->radius * 0.3f, 0.4f, 1.0f) + (hurt ? 0.2f : 0.0f);
+                Tomulo::Sfx sound = Tomulo::Sfx::Cluck;
+                switch (beast->voice) {
+                    case Voice::Bird: sound = hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Cluck; break;
+                    case Voice::Bleat: sound = Tomulo::Sfx::Bleat; break;
+                    case Voice::Grunt: sound = hurt ? Tomulo::Sfx::Squeal : Tomulo::Sfx::Oink; break;
+                    case Voice::Low: sound = hurt ? Tomulo::Sfx::Bellow : Tomulo::Sfx::Moo; break;
+                    case Voice::Growl: sound = hurt ? Tomulo::Sfx::Roar : Tomulo::Sfx::Growl; break;
+                    case Voice::Neigh: sound = Tomulo::Sfx::Neigh; break;
+                    case Voice::Howl: sound = hurt ? Tomulo::Sfx::Growl : Tomulo::Sfx::Howl; break;
+                    default: sound = hurt ? Tomulo::Sfx::Squawk : Tomulo::Sfx::Croak; break;
+                }
+                playSound(sound, call.position, false, std::min(loud, 1.0f), pitch);
                 continue;
             }
             // (A cow's voice is lower than a chicken's.)

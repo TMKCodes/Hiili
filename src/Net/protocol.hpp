@@ -7,6 +7,7 @@
 
 #include "Scene/transform.hpp"
 #include "Game/appearance.hpp"
+#include "Game/beasts.hpp"
 #include "Game/crafting.hpp"
 #include "Game/combat.hpp"
 #include "Game/notices.hpp"
@@ -190,7 +191,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 119;
+        constexpr uint16_t ProtocolVersion = 120;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -799,7 +800,10 @@ namespace Tomulo {
             // The fourth chimera, the griffin: an eagle's head, wings and forelegs on a lion's body. It soars over the high
             // ground (mountains), dives on players and on small animals, strikes and climbs away again.
             constexpr uint8_t Griffin = 20;
-            constexpr uint8_t Count = 21;
+            // Then the beasts of the land (Game/beasts.hpp), from Beasts::FirstSpecies (21) on: real animals and chimeras of
+            // every level, each in hotspots of its own.
+            constexpr uint8_t Count = Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count;
+            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count < 256, "the beasts follow the griffin");
         }
         inline int combatLevel(uint8_t species);
         // An animal's health as it was tuned before Hitpoints (baseHealth), and as it is: more by its level (Skills::combatScale
@@ -826,7 +830,10 @@ namespace Tomulo {
                 case Species::Manticore: return ManticoreHealth;
                 case Species::Scylla: return ScyllaHealth;
                 case Species::Griffin: return GriffinHealth;
-                default: return ChickenHealth;
+                default: {
+                    const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
+                    return beast != nullptr ? beast->health : ChickenHealth;
+                }
             }
         }
         inline float maxHealth(uint8_t species) {
@@ -853,7 +860,10 @@ namespace Tomulo {
                 case Species::Scylla: return 55;
                 case Species::Manticore: return 65;
                 case Species::Krikkenkakkelkookel: return 100;
-                default: return 1;
+                default: {
+                    const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
+                    return beast != nullptr ? beast->level : 1;
+                }
             }
         }
         namespace ChickenState {

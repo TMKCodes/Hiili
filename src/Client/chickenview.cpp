@@ -482,8 +482,13 @@ namespace Tomulo {
             {ScyllaParts, sizeof(ScyllaParts) / sizeof(ScyllaParts[0]), 0.30f, 0.30f, 0.0f, 0.0f, 0.15f, 1.5f, 1.0f, 0.4f, 0.8f},
             {GriffinParts, sizeof(GriffinParts) / sizeof(GriffinParts[0]), 0.80f, 0.22f, 0.30f, 0.10f, 0.30f, 1.2f, 0.6f, 0.9f, 0.8f}
         };
+        // The beasts' parts and looks (BeastLooks, by species from Beasts::FirstSpecies).
+#include "beastlooks.inl"
         const SpeciesLook& lookOf(uint8_t species) {
-            return Looks[species < Net::Species::Count ? species : 0];
+            if (species >= Tomulo::Beasts::FirstSpecies && species < Net::Species::Count) {
+                return BeastLooks[species - Tomulo::Beasts::FirstSpecies];
+            }
+            return Looks[species < Tomulo::Beasts::FirstSpecies ? species : 0];
         }
         // The picture of a part of this animal: its own coat, a black fleece.
         std::string partTexture(const Part& part, int coat, bool black) {
@@ -517,7 +522,7 @@ namespace Tomulo {
                 case Net::Species::Wolf: return 0.2f;
                 case Net::Species::Chimera: return 0.5f;
                 case Net::Species::Manticore: return 0.6f;
-                default: return 0.0f;
+                default: return Tomulo::Beasts::of(species) != nullptr ? std::max(0.0f, Tomulo::Beasts::of(species)->radius - 0.3f) : 0.0f;
             }
         }
         constexpr float Pi = 3.14159265f;
@@ -924,7 +929,8 @@ namespace Tomulo {
             const View& view = entry.second;
             const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Griffin || view.species == Net::Species::Scylla || view.species == Net::Species::Chimera || view.species == Net::Species::Manticore || view.species == Net::Species::Krikkenkakkelkookel
                                 || view.species == Net::Species::Crocodile || view.species == Net::Species::Shark || view.species == Net::Species::Whale
-                                || view.species == Net::Species::Octopus;
+                                || view.species == Net::Species::Octopus
+                                || (Tomulo::Beasts::of(view.species) != nullptr && Tomulo::Beasts::of(view.species)->temper != Tomulo::Beasts::Temper::Skittish);
             const float distance = glm::distance(view.position, position) - Tomulo::Chickens::bodyRadius(view.species);
             if (fights && view.state != Net::ChickenState::Dead && distance <= bestDistance) {
                 bestDistance = distance;

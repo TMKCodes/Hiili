@@ -29,7 +29,8 @@ namespace Tomulo {
                 return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * tz;
             }
             bool hotspotSpecies(uint8_t species) {
-                return species == Net::Species::Sheep || species == Net::Species::Wolf || species == Net::Species::Horse || species == Net::Species::Unicorn;
+                return species == Net::Species::Sheep || species == Net::Species::Wolf || species == Net::Species::Horse || species == Net::Species::Unicorn
+                       || Tomulo::Beasts::of(species) != nullptr;
             }
             // The noise cell size and threshold for a species' habitat: sheep graze in many meadows, horses roam fewer
             // plains, wolves have their woods, and the unicorns' glades are few and far between. False (left unset) for
@@ -40,7 +41,16 @@ namespace Tomulo {
                     case Net::Species::Wolf: cell = 380.0f; threshold = 0.58f; return true;
                     case Net::Species::Horse: cell = 420.0f; threshold = 0.6f; return true;
                     case Net::Species::Unicorn: cell = 260.0f; threshold = 0.84f; return true;
-                    default: return false;
+                    default: {
+                        // A beast's own (Game/beasts.hpp).
+                        const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
+                        if (beast == nullptr) {
+                            return false;
+                        }
+                        cell = beast->cell;
+                        threshold = beast->threshold;
+                        return true;
+                    }
                 }
             }
         }
@@ -53,7 +63,14 @@ namespace Tomulo {
             const float noise = valueNoise(x, z, cell, seed, 1000u + species);
             float strength = std::clamp((noise - threshold) / ((1.0f - threshold) * 0.6f), 0.0f, 1.0f);
             // Wolves keep out of the snow less than the rest: sheep, horses and unicorns stay out of it.
-            if (species != Net::Species::Wolf && Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), seed) > 600) {
+            const bool cold = Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), seed) > 600;
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
+                // A beast of the snow lives only in it; one of the heights or of the caves anywhere; the rest out of it.
+                namespace Land = Tomulo::Beasts::Land;
+                if (beast->land == Land::Snow ? !cold : cold && beast->land != Land::Mountain && beast->land != Land::Cave) {
+                    strength = 0.0f;
+                }
+            } else if (species != Net::Species::Wolf && cold) {
                 strength = 0.0f;
             }
             return strength;
@@ -112,6 +129,14 @@ namespace Tomulo {
         }
 
         size_t Flock::wantedNear(uint8_t species, const glm::vec3& at) const {
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
+                // In its hotspot, on its kind of land: as many as its herd, fewer toward the hotspot's edge.
+                const float here = habitat(species, at.x, at.z, terrain.getSeed());
+                if (here <= 0.0f || !beastGround(*beast, at.x, at.z, at.y)) {
+                    return 0;
+                }
+                return static_cast<size_t>(std::lround(static_cast<float>(beast->wanted) * here));
+            }
             switch (species) {
                 case Net::Species::Chicken: return WantedChickens;
                 case Net::Species::Cow: return WantedCows;
@@ -144,12 +169,66 @@ namespace Tomulo {
             return static_cast<size_t>(std::lround(static_cast<float>(most) * here));
         }
 
+        bool Flock::beastGround(const Tomulo::Beasts::Beast& beast, float x, float z, float ground) const {
+            namespace Land = Tomulo::Beasts::Land;
+            if (std::sqrt(x * x + z * z) < Tomulo::Beasts::nearestFromSpawn(beast.level)) {
+                return false;
+            }
+            const uint32_t seed = terrain.getSeed();
+            const int32_t xMm = static_cast<int32_t>(x * 1000.0f), zMm = static_cast<int32_t>(z * 1000.0f);
+            const float lake = terrain.lakeLevel();
+            const int32_t coldness = Tomulo::Terrain::coldness(xMm, zMm, seed);
+            const bool cold = coldness > 600;
+            const bool wood = Tomulo::Terrain::forestHotspot(xMm, zMm, seed) > 350;
+            switch (beast.land) {
+                case Land::Grass: return !cold && !wood && ground > lake + 0.5f && ground < 35.0f;
+                case Land::Forest: return !cold && wood && ground < 60.0f;
+                case Land::Mountain: return ground >= 30.0f;
+                case Land::Snow: return cold;
+                // Hot, dry ground: open land of the warm parts of the world, in the broad patches of a noise of its own.
+                case Land::Hot: return coldness < 150 && !wood && ground > lake + 0.5f && ground < 30.0f && valueNoise(x, z, 1400.0f, seed, 977u) > 0.5f;
+                case Land::Lowland: return !cold && ground > lake - 0.5f && ground < lake + 5.0f;
+                case Land::Cave: return inDark(glm::vec3(x, ground + 1.0f, z));
+                default: return false;
+            }
+        }
+
+        bool Flock::spawnBeasts(const glm::vec3& player, uint8_t species) {
+            const Tomulo::Beasts::Beast& beast = *Tomulo::Beasts::of(species);
+            const bool cave = beast.land == Tomulo::Beasts::Land::Cave;
+            const uint32_t seed = terrain.getSeed();
+            for (int attempt = 0; attempt < 12; attempt++) {
+                const float angle = uniform(0.0f, 6.2831853f);
+                const float distance = cave ? uniform(12.0f, 30.0f) : uniform(35.0f, 75.0f);
+                const float x = player.x + std::cos(angle) * distance;
+                const float z = player.z + std::sin(angle) * distance;
+                if (habitat(species, x, z, seed) < (cave ? 0.05f : 0.25f)) {
+                    continue;
+                }
+                const float ground = terrain.groundHeight(x, z, player.y + (cave ? 3.0f : 40.0f));
+                if (ground < -1000.0f || std::fabs(ground - player.y) > (cave ? 6.0f : 25.0f) || !beastGround(beast, x, z, ground) || !placeAnimal(species, x, z, ground)) {
+                    continue;
+                }
+                const int herd = beast.herdLow + static_cast<int>(uniform(0.0f, static_cast<float>(beast.herdHigh - beast.herdLow) + 0.999f));
+                for (int member = 1, tries = 0; member < herd && tries < herd * 4; tries++) {
+                    const float around = uniform(0.0f, 6.2831853f);
+                    const float apart = uniform(2.0f + beast.radius * 2.0f, 4.0f + beast.radius * 3.0f + static_cast<float>(herd) * 0.4f);
+                    if (placeAnimal(species, x + std::cos(around) * apart, z + std::sin(around) * apart, ground)) {
+                        member++;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+
         bool Flock::placeAnimal(uint8_t species, float x, float z, float fromY) {
             if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f) {
                 return false;
             }
             const float ground = terrain.groundHeight(x, z, fromY + 4.0f);
-            if (ground < -1.0f || ground > 90.0f || std::fabs(ground - fromY) > 4.0f) {
+            // (The beasts of the heights go higher.)
+            if (ground < -1.0f || ground > (Tomulo::Beasts::of(species) != nullptr ? 400.0f : 90.0f) || std::fabs(ground - fromY) > 4.0f) {
                 return false;
             }
             // Gentle ground, dry, and no trunk right there (a big animal needs more room).
@@ -233,6 +312,19 @@ namespace Tomulo {
         }
 
         Flock::Fighting const* Flock::fightingOf(uint8_t species) {
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
+                // A skittish beast runs; a neutral one fights whoever hits it; an aggressive one also goes for a player that comes close.
+                static const std::vector<Fighting> beasts = [] {
+                    std::vector<Fighting> table;
+                    for (int i = 0; i < Tomulo::Beasts::Count; i++) {
+                        const Tomulo::Beasts::Beast& b = Tomulo::Beasts::List[i];
+                        table.push_back({b.temper == Tomulo::Beasts::Temper::Aggressive ? b.sense : 0.0f, GiveUpDistance, std::min(b.run, 6.1f), b.reach, b.reach * 0.65f, b.pause,
+                                         0.5f, b.damage, 4.0f + b.radius * 5.0f, 1.0f + b.radius * 2.0f});
+                    }
+                    return table;
+                }();
+                return beast->temper == Tomulo::Beasts::Temper::Skittish ? nullptr : &beasts[static_cast<size_t>(species - Tomulo::Beasts::FirstSpecies)];
+            }
             // sense, giveUp, charge, reach, close, pause, backOff, damage, throwSpeed, lift.
             // A cow only fights whoever hit it; it rams (a big throw). A wolf bites (a small throw) and jumps back; it hunts
             // at night. A crocodile's jaws snap shut hard and it hardly lets go. A shark bites; a whale's slow tail slap knocks a
@@ -425,6 +517,9 @@ namespace Tomulo {
                     return true;
                 }
                 return false;
+            }
+            if (Tomulo::Beasts::of(species) != nullptr) {
+                return spawnBeasts(player, species);
             }
             if (hotspotSpecies(species)) {
                 // A herd (a pack) comes together, at a spot in the species' hotspot out of sight of the player.
@@ -771,7 +866,7 @@ namespace Tomulo {
                 away = glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec2(1.0f, 0.0f);
                 const float turn = (horse ? 0.3f : 0.8f) * std::sin(chicken.panic * 7.0f + static_cast<float>(chicken.id));
                 const float c = std::cos(turn), s = std::sin(turn);
-                const float fleeSpeed = duck ? DuckFleeSpeed : frog ? FrogFleeSpeed : sheep ? SheepFleeSpeed : pig ? PigFleeSpeed
+                const float fleeSpeed = Tomulo::Beasts::of(chicken.species) != nullptr ? std::min(Tomulo::Beasts::of(chicken.species)->run, 7.0f) : duck ? DuckFleeSpeed : frog ? FrogFleeSpeed : sheep ? SheepFleeSpeed : pig ? PigFleeSpeed
                                         : chicken.species == Net::Species::Dolphin ? DolphinFleeSpeed
                                         : chicken.species == Net::Species::Unicorn ? UnicornFleeSpeed : horse ? HorseFleeSpeed : RunSpeed;
                 if (!move(chicken, glm::vec2(away.x * c - away.y * s, away.x * s + away.y * c), fleeSpeed * deltaTime)) {
@@ -822,6 +917,9 @@ namespace Tomulo {
                 case Net::Species::Octopus: walkSpeed = OctopusCrawlSpeed; break;
                 default: break;
             }
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species)) {
+                walkSpeed = beast->walk;
+            }
             const float moved = std::min(left, walkSpeed * deltaTime);
             if (!move(chicken, toGoal, moved)) {
                 chicken.walking = false;
@@ -843,6 +941,19 @@ namespace Tomulo {
             solidPlayers = &players;
             clock += deltaTime;
             const float wholeStep = deltaTime;
+            // A beast far from every player that is not fighting or fleeing sleeps (it is not moved): many of them cost little.
+            auto asleep = [&](const Chicken& chicken) {
+                if (Tomulo::Beasts::of(chicken.species) == nullptr || chicken.rage > 0.0f || chicken.panic > 0.0f) {
+                    return false;
+                }
+                for (const Target& player : players) {
+                    const glm::vec2 apart(player.position.x - chicken.position.x, player.position.z - chicken.position.z);
+                    if (glm::dot(apart, apart) < BeastSleepRadius * BeastSleepRadius) {
+                        return false;
+                    }
+                }
+                return true;
+            };
             for (Chicken& chicken : chickens) {
                 // A chilled one lives at its slower pace (a dead one is past it).
                 deltaTime = wholeStep;
@@ -865,6 +976,8 @@ namespace Tomulo {
                     stepBoss(chicken, deltaTime, players, rams);
                 } else if (bird(chicken.species) && stepBird(chicken, deltaTime, players)) {
                     // (In the air, or just taking off.)
+                } else if (asleep(chicken)) {
+                    // (Asleep, far from everyone.)
                 } else if (!burnInLava(chicken, deltaTime) && !huntAnimals(chicken, deltaTime, players)) {
                     step(chicken, deltaTime, players, rams);
                 }
@@ -951,13 +1064,19 @@ namespace Tomulo {
                 if (others != nullptr) {
                     std::for_each(others->begin(), others->end(), count);
                 }
+                // (The beasts together are only so many near one place.)
+                size_t beastsNear = 0;
+                for (int species = Tomulo::Beasts::FirstSpecies; species < Net::Species::Count; species++) {
+                    beastsNear += near[species];
+                }
                 // One of the kinds that are short here, picked at random (ducks and frogs only come where there is water,
                 // so a try for one of them may find no place; the others still get their turns). The animals of the
                 // hotspots are wanted only in theirs, and by the time of day (wantedNear).
                 uint8_t missing[Net::Species::Count];
                 int kinds = 0;
                 for (uint8_t species = 0; species < Net::Species::Count; species++) {
-                    if (species != Net::Species::Krikkenkakkelkookel && near[species] < wantedNear(species, player.position)) {
+                    if (species != Net::Species::Krikkenkakkelkookel && (beastsNear < MaxBeastsNear || Tomulo::Beasts::of(species) == nullptr)
+                        && near[species] < wantedNear(species, player.position)) {
                         missing[kinds++] = species;
                     }
                 }
@@ -1578,10 +1697,10 @@ namespace Tomulo {
                 chicken.target = by.id;
                 chicken.rage = RageSeconds;
                 chicken.backOff = 0.0f;
-                if (chicken.species == Net::Species::Wolf) {
-                    // And its pack with it.
+                if (chicken.species == Net::Species::Wolf || Tomulo::Beasts::of(chicken.species) != nullptr) {
+                    // And its pack (its herd) with it.
                     for (Chicken& other : chickens) {
-                        if (other.species == Net::Species::Wolf && !other.dead && other.rage <= 0.0f
+                        if (other.species == chicken.species && !other.dead && other.rage <= 0.0f
                             && glm::distance(glm::vec2(other.position.x, other.position.z), glm::vec2(chicken.position.x, chicken.position.z)) < PackDistance) {
                             other.target = by.id;
                             other.rage = RageSeconds;
@@ -1592,6 +1711,16 @@ namespace Tomulo {
             } else {
                 chicken.panic = 3.0f;
                 chicken.awayFrom = glm::vec2(by.position.x, by.position.z);
+                if (Tomulo::Beasts::of(chicken.species) != nullptr) {
+                    // A skittish beast's herd bolts with it.
+                    for (Chicken& other : chickens) {
+                        if (other.species == chicken.species && !other.dead && other.panic <= 0.0f
+                            && glm::distance(glm::vec2(other.position.x, other.position.z), glm::vec2(chicken.position.x, chicken.position.z)) < PackDistance) {
+                            other.panic = 3.0f;
+                            other.awayFrom = chicken.awayFrom;
+                        }
+                    }
+                }
             }
             return false;
         }
@@ -1617,7 +1746,15 @@ namespace Tomulo {
                 dropped.pieces[Tomulo::Terrain::FirstFishLoot + 11] = some(2, 3);
                 return dropped;
             }
-            if (chicken.species == Net::Species::Cow) {
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species)) {
+                // Its drops (Beasts::Drop): each by its chance.
+                for (const Tomulo::Beasts::Drop& drop : beast->drops) {
+                    if (drop.high == 0 || drop.loot < 0 || drop.loot >= Tomulo::Terrain::LootKinds || uniform(0.0f, 100.0f) >= static_cast<float>(drop.percent)) {
+                        continue;
+                    }
+                    dropped.pieces[drop.loot] += drop.low + static_cast<uint32_t>(uniform(0.0f, static_cast<float>(drop.high - drop.low) + 0.999f));
+                }
+            } else if (chicken.species == Net::Species::Cow) {
                 dropped.pieces[2] = 2 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
                 dropped.pieces[3] = 1 + static_cast<uint32_t>(uniform(0.0f, 2.0f));
             } else if (chicken.species == Net::Species::Duck) {
