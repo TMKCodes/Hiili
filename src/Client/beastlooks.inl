@@ -461,6 +461,27 @@
             {{-0.34f, 0.03f, 0.144f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
             {{-0.34f, 0.03f, -0.144f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
         };
+        // The camel: sandy, one big hump, long neck and legs.
+        const Part BeastParts_camel[] = {
+            {{0.0f, 1.3f, 0.0f}, {1.3f, 0.6f, 0.5f}, "textures/beast_sand.png", false, 0},
+            {{0.83f, 1.59f, 0.0f}, {0.52f, 0.67f, 0.225f}, "textures/beast_sand.png", false, 0},
+            {{-0.05f, 1.775f, 0.0f}, {0.5f, 0.35f, 0.35f}, "textures/beast_sand.png", false, 0},
+            {{1.176f, 1.96f, 0.0f}, {0.36f, 0.22f, 0.2f}, "textures/beast_sand.png", true, 0},
+            {{1.396f, 1.92f, 0.0f}, {0.1f, 0.14f, 0.15f}, "textures/beast_tan.png", true, 0},
+            {{1.344f, 2.0f, 0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{1.344f, 2.0f, -0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{1.122f, 2.09f, 0.064f}, {0.04f, 0.06f, 0.04f}, "textures/beast_sand.png", true, 0},
+            {{1.122f, 2.09f, -0.064f}, {0.04f, 0.06f, 0.04f}, "textures/beast_sand.png", true, 0},
+            {{-0.66f, 1.27f, 0.0f}, {0.06f, 0.35f, 0.06f}, "textures/beast_tan.png", false, 0},
+            {{0.442f, 0.59f, 0.16f}, {0.12f, 1.18f, 0.12f}, "textures/beast_sand.png", false, 1},
+            {{0.442f, 0.59f, -0.16f}, {0.12f, 1.18f, 0.12f}, "textures/beast_sand.png", false, -1},
+            {{-0.442f, 0.59f, 0.16f}, {0.12f, 1.18f, 0.12f}, "textures/beast_sand.png", false, -1},
+            {{-0.442f, 0.59f, -0.16f}, {0.12f, 1.18f, 0.12f}, "textures/beast_sand.png", false, 1},
+            {{0.442f, 0.03f, 0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_tan.png", false, 1},
+            {{0.442f, 0.03f, -0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_tan.png", false, -1},
+            {{-0.442f, 0.03f, 0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_tan.png", false, -1},
+            {{-0.442f, 0.03f, -0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_tan.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -487,6 +508,7 @@
             {BeastParts_cassowary, sizeof(BeastParts_cassowary) / sizeof(BeastParts_cassowary[0]), 1.0f, 0.25f, 0.5f, 0.083f, 0.245f, 0.98f, 0.48f, 1.05f, 0.435f},
             {BeastParts_elk, sizeof(BeastParts_elk) / sizeof(BeastParts_elk[0]), 1.025f, 0.21f, 0.5f, 0.135f, 0.262f, 1.05f, 0.48f, 1.075f, 0.738f},
             {BeastParts_tuskscorp, sizeof(BeastParts_tuskscorp) / sizeof(BeastParts_tuskscorp[0]), 0.55f, 0.225f, 0.18f, 0.14f, 0.105f, 0.42f, 0.36f, 0.6f, 0.6f},
+            {BeastParts_camel, sizeof(BeastParts_camel) / sizeof(BeastParts_camel[0]), 1.3f, 0.25f, 0.5f, 0.14f, 0.35f, 1.4f, 0.42f, 1.35f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
