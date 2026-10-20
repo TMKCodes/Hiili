@@ -150,6 +150,23 @@
             {{-0.442f, 0.03f, 0.144f}, {0.13f, 0.06f, 0.13f}, "textures/beast_hoof.png", false, -1},
             {{-0.442f, 0.03f, -0.144f}, {0.13f, 0.06f, 0.13f}, "textures/beast_hoof.png", false, 1},
         };
+        // The jackal: sandy, big ears, dark saddle.
+        const Part BeastParts_jackal[] = {
+            {{0.0f, 0.46f, 0.0f}, {0.65f, 0.28f, 0.2f}, "textures/beast_sand.png", false, 0},
+            {{0.0f, 0.354f, 0.0f}, {0.52f, 0.07f, 0.204f}, "textures/beast_cream.png", false, 0},
+            {{0.395f, 0.624f, 0.0f}, {0.2f, 0.16f, 0.15f}, "textures/beast_sand.png", true, 0},
+            {{0.55f, 0.595f, 0.0f}, {0.13f, 0.07f, 0.08f}, "textures/beast_tan.png", true, 0},
+            {{0.483f, 0.653f, 0.045f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.483f, 0.653f, -0.045f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.365f, 0.759f, 0.048f}, {0.05f, 0.13f, 0.03f}, "textures/beast_tan.png", true, 0},
+            {{0.365f, 0.759f, -0.048f}, {0.05f, 0.13f, 0.03f}, "textures/beast_tan.png", true, 0},
+            {{0.0f, 0.61f, 0.0f}, {0.5f, 0.06f, 0.18f}, "textures/beast_darkgrey.png", false, 0},
+            {{-0.455f, 0.466f, 0.0f}, {0.3f, 0.08f, 0.08f}, "textures/beast_darkgrey.png", false, 0},
+            {{0.221f, 0.202f, 0.064f}, {0.06f, 0.404f, 0.06f}, "textures/beast_tan.png", false, 1},
+            {{0.221f, 0.202f, -0.064f}, {0.06f, 0.404f, 0.06f}, "textures/beast_tan.png", false, -1},
+            {{-0.221f, 0.202f, 0.064f}, {0.06f, 0.404f, 0.06f}, "textures/beast_tan.png", false, -1},
+            {{-0.221f, 0.202f, -0.064f}, {0.06f, 0.404f, 0.06f}, "textures/beast_tan.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -160,6 +177,7 @@
             {BeastParts_porcupine, sizeof(BeastParts_porcupine) / sizeof(BeastParts_porcupine[0]), 0.22f, 0.15f, 0.048f, 0.087f, 0.04f, 0.2f, 0.24f, 0.27f, 0.325f},
             {BeastParts_peacock, sizeof(BeastParts_peacock) / sizeof(BeastParts_peacock[0]), 0.5f, 0.125f, 0.31f, 0.073f, 0.122f, 0.49f, 0.36f, 0.55f, 0.298f},
             {BeastParts_tarpan, sizeof(BeastParts_tarpan) / sizeof(BeastParts_tarpan[0]), 1.025f, 0.225f, 0.5f, 0.155f, 0.262f, 1.05f, 0.6f, 1.075f, 0.765f},
+            {BeastParts_jackal, sizeof(BeastParts_jackal) / sizeof(BeastParts_jackal[0]), 0.46f, 0.1f, 0.192f, 0.1f, 0.112f, 0.448f, 0.48f, 0.51f, 0.408f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
