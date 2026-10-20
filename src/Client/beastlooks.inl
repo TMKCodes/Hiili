@@ -1476,6 +1476,23 @@
             {{-0.408f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
             {{-0.408f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Scalegrip: gorilla + pangolin scale armour and tail.
+        const Part BeastParts_scalegrip[] = {
+            {{0.0f, 0.825f, 0.0f}, {0.9f, 0.85f, 0.7f}, "textures/beast_bark.png", false, 0},
+            {{0.43f, 1.002f, 0.0f}, {0.22f, 0.483f, 0.315f}, "textures/beast_bark.png", false, 0},
+            {{0.562f, 1.26f, 0.0f}, {0.32f, 0.34f, 0.32f}, "textures/beast_bark.png", true, 0},
+            {{0.752f, 1.199f, 0.0f}, {0.08f, 0.16f, 0.2f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.71f, 1.321f, 0.096f}, {0.03f, 0.041f, 0.041f}, "textures/boss_eye.png", true, 0},
+            {{0.71f, 1.321f, -0.096f}, {0.03f, 0.041f, 0.041f}, "textures/boss_eye.png", true, 0},
+            {{0.3f, 0.825f, 0.42f}, {0.22f, 0.9f, 0.22f}, "textures/beast_bark.png", false, 0},
+            {{0.3f, 0.825f, -0.42f}, {0.22f, 0.9f, 0.22f}, "textures/beast_bark.png", false, 0},
+            {{-0.05f, 1.125f, 0.0f}, {0.95f, 0.3f, 0.78f}, "textures/beast_scales.png", false, 0},
+            {{-0.75f, 0.725f, 0.0f}, {0.7f, 0.25f, 0.3f}, "textures/beast_scales.png", false, 0},
+            {{0.306f, 0.328f, 0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_bark.png", false, 1},
+            {{0.306f, 0.328f, -0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_bark.png", false, -1},
+            {{-0.306f, 0.328f, 0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_bark.png", false, -1},
+            {{-0.306f, 0.328f, -0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_bark.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1553,6 +1570,7 @@
             {BeastParts_takin, sizeof(BeastParts_takin) / sizeof(BeastParts_takin[0]), 0.875f, 0.3f, 0.3f, 0.16f, 0.175f, 0.7f, 0.33f, 0.925f, 0.82f},
             {BeastParts_tuskapir, sizeof(BeastParts_tuskapir) / sizeof(BeastParts_tuskapir[0]), 0.8f, 0.3f, 0.27f, 0.145f, 0.158f, 0.63f, 0.3f, 0.85f, 0.875f},
             {BeastParts_oryx, sizeof(BeastParts_oryx) / sizeof(BeastParts_oryx[0]), 0.975f, 0.2f, 0.5f, 0.125f, 0.245f, 0.98f, 0.48f, 1.025f, 0.71f},
+            {BeastParts_scalegrip, sizeof(BeastParts_scalegrip) / sizeof(BeastParts_scalegrip[0]), 0.825f, 0.35f, 0.28f, 0.13f, 0.14f, 0.56f, 0.33f, 0.875f, 0.545f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
