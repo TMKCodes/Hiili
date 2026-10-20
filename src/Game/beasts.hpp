@@ -217,6 +217,8 @@ namespace Tomulo {
             {"water buffalo", false, 135, 9.75f, 0.18f, 1.1f, 1.4f, 0.6f, 5.5f, Temper::Neutral, 14.4f, 1.98f, 1.58f, 3, 6, Land::Lowland, 380.0f, 0.66f, 6, Voice::Low, {{54, 2, 3, 100}, {3, 1, 2, 100}, {53, 1, 1, 100}}},
             // mountain goat + crocodile head and tail (chimera)
             {"Cragmaw", true, 148, 13.86f, 0.26f, 0.75f, 1.26f, 0.6f, 5.8f, Temper::Aggressive, 18.9f, 1.7f, 1.46f, 1, 2, Land::Mountain, 450.0f, 0.7f, 2, Voice::Growl, {{54, 2, 3, 100}, {3, 1, 2, 100}, {53, 1, 1, 100}}},
+            // long tube snout, black and white shoulder stripe, flag tail (animal)
+            {"giant anteater", false, 160, 11.5f, 0.18f, 0.85f, 1.0f, 0.5f, 5.0f, Temper::Neutral, 15.4f, 1.78f, 1.5f, 1, 1, Land::Grass, 450.0f, 0.66f, 1, Voice::Grunt, {{54, 2, 3, 100}, {3, 1, 2, 100}, {53, 1, 2, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
