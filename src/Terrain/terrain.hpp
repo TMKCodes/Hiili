@@ -53,7 +53,7 @@ namespace Tomulo {
         // World position of the grid's minimum corner: 1024 x 1024 km around the origin and 9280 m tall.
         // The flat build area around spawn is at y = -0.5 (a voxel boundary), so there are 3200 m to
         // dig down (rock under a few meters of soil, the bottom voxel layer is unbreakable bedrock)
-        // and 6080 m up (to y = 6079.5): mountains reach about 190 m, the rest is room to build. Only the edited chunks
+        // and 6080 m up (to y = 6079.5): mountains reach about 480 m, in the rare high ranges about 1.5 km (the ground under 180 m is as it was before), the rest is room to build. Only the edited chunks
         // are stored, so the height costs nothing until used.
         // (Up to 0.34 the bottom was at LegacyOriginY, 320 m down: the voxels and the water heights of a file of then are
         // counted from there, and Field::load moves them up by LegacyShiftY voxels to the same heights in this grid.)

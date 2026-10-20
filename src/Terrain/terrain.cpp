@@ -123,8 +123,23 @@ namespace Tomulo {
             // Caves lie between the surface and this deep, under a roof this thick (except at their mouths).
             constexpr int32_t CaveMaxDepthMm = 45000;
             constexpr int32_t CaveRoofMm = 2500;
-            // The surface never gets closer than this to the top of the grid.
-            constexpr int64_t MaxSurfaceMm = 180000;
+            // Ground over this height (where it used to be cut flat) rises further: liftOverKnee. Under it nothing changed.
+            constexpr int64_t KneeMm = 180000;
+            // The surface never gets closer than this to the top of the grid (6079.5 m).
+            constexpr int64_t MaxSurfaceMm = 5000000;
+            // How much higher ground that reaches over KneeMm stands: the part over the knee is stretched by 1 + k, smoothly
+            // (excess^2 / (excess + 40 m) has no kink at the knee), k from 1 everywhere to 9 in the rare high ranges (a
+            // 12 km noise, about one place in eight). A massif that reached about 330 m now peaks at about 480 m, and up to
+            // about 1.5 km in a high range. Ground under the knee is not touched, so nothing built there moves.
+            int64_t liftOverKnee(int64_t surface, int32_t xMm, int32_t zMm, uint32_t seed) {
+                if (surface <= KneeMm) {
+                    return 0;
+                }
+                const int64_t excess = surface - KneeMm;
+                const int64_t high = smoothRamp(valueNoise(xMm, zMm, 12000000, seed + 950), 620, 820);
+                const int64_t stretch = 1024 + high * 8;
+                return excess * excess / (excess + 40000) * stretch / 1024;
+            }
             constexpr int VoxelsPerChunk = ChunkVoxels * ChunkVoxels * ChunkVoxels;
             // Generated ground of one column, in millimeters: the surface, the top of the rock, and
             // a clay band.
@@ -402,6 +417,17 @@ namespace Tomulo {
                 int64_t d2 = dx * dx + dz * dz;
                 if (d2 < 1600LL * 1600LL) {
                     rock = std::max<int64_t>(rock, -500 + 1300 - d2 / 1970);
+                }
+                // Over the old cut: higher still (liftOverKnee), with the soil thinning to bare rock the more it is lifted
+                // (a steep face) and the rock lifted with the ground.
+                {
+                    const int64_t top = std::max(surface, rock);
+                    const int64_t lift = liftOverKnee(top, xMm, zMm, seed);
+                    if (lift > 0) {
+                        const int64_t soil = std::max<int64_t>(150, (top - rock) * 20000 / (20000 + lift));
+                        surface = top + lift;
+                        rock = surface - soil;
+                    }
                 }
                 Column column;
                 column.surface = static_cast<int32_t>(std::min(std::max(surface, rock), MaxSurfaceMm));

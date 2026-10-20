@@ -1124,9 +1124,10 @@ namespace Tomulo {
         using Tomulo::Terrain::ChunksZ;
         const int radius = viewChunks;
         // The view is the chunks around the line from the camera's chunk down to floorCy (the ground under a camera high
-        // over it; the camera's own layer otherwise, a sphere): how far a layer is over or under that line.
+        // over it; the camera's own layer otherwise, a sphere): how far a layer is over or under that line. Upwards it reaches
+        // four times as far (a squashed sphere), so a mountain hundreds of meters over the camera shows to its peak.
         auto offLine = [&](int cy) {
-            return cy < floorCy ? floorCy - cy : cy > centerCy ? cy - centerCy : 0;
+            return cy < floorCy ? floorCy - cy : cy > centerCy ? (cy - centerCy + 3) / 4 : 0;
         };
         // Unload what drifted out of view (a little further than what loads, so walking back and
         // forth over the border doesn't rebuild chunks).
@@ -1170,7 +1171,7 @@ namespace Tomulo {
                     reach++;
                 }
                 const int low = std::max(floorCy - reach, 0);
-                const int high = std::min(centerCy + reach, ChunksY - 1);
+                const int high = std::min(centerCy + 4 * reach, ChunksY - 1);
                 bool any = false;
                 for (int cy = low; cy <= high && !any; cy++) {
                     const ChunkIndex chunk = (cy * ChunksZ + cz) * ChunksX + cx;

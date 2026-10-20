@@ -39,9 +39,9 @@ layout(location = 8) in float fragFade;
 layout(location = 0) out vec4 outColor;
 
 // The cloud layer: the clouds lie in the air between these heights (meters; the ground around spawn is at 0, the top of
-// the world at 319.5). Mountain tops reach into them, and above them there is room to build.
-const float cloudBase = 130.0;
-const float cloudTop = 172.0;
+// the world at 6079.5). Over the high mountains (about 1.5 km at most), so peaks stand under them.
+const float cloudBase = 2200.0;
+const float cloudTop = 2500.0;
 
 // How much light reaches this point: 1 in the light, 0 in a shadow. 3 x 3 compared lookups, each already
 // filtered by the hardware, make a soft edge. Outside the map and near its edge it fades to the value outside
@@ -139,11 +139,11 @@ float cloudCover(vec2 q) {
 // How far into a cloud a point of the pattern is: below 0 in the clear sky, 0 at a cloud's edge, more inside (where it is
 // thicker).
 float cloudExcess(vec2 q, float cover) {
-    vec2 p = q / 256.0;
-    float n = tiledNoise(p, 64.0, 11.0) * 0.5
-            + tiledNoise(p * 2.0, 128.0, 12.0) * 0.25
-            + tiledNoise(p * 4.0, 256.0, 13.0) * 0.125
-            + tiledNoise(p * 8.0, 512.0, 14.0) * 0.0625;
+    vec2 p = q / 1024.0;
+    float n = tiledNoise(p, 16.0, 11.0) * 0.5
+            + tiledNoise(p * 2.0, 32.0, 12.0) * 0.25
+            + tiledNoise(p * 4.0, 64.0, 13.0) * 0.125
+            + tiledNoise(p * 8.0, 128.0, 14.0) * 0.0625;
     return n / 0.9375 - (1.0 - cover);
 }
 
@@ -182,7 +182,7 @@ float cloudDensity(vec3 p, float cover, out float depth) {
     // Deep inside the lumps don't matter: only near the surface are they worth working out.
     if (inside < 0.15) {
         vec3 r = vec3(q.x, p.y, q.y);
-        float lumps = tiledNoise3(r / 16.0, 1024.0, 21.0) * 0.67 + tiledNoise3(r / 8.0, 2048.0, 22.0) * 0.33;
+        float lumps = tiledNoise3(r / 64.0, 256.0, 21.0) * 0.67 + tiledNoise3(r / 32.0, 512.0, 22.0) * 0.33;
         inside -= (lumps - 0.45) * 0.2;
     }
     return smoothstep(0.0, 0.07, inside);
@@ -200,7 +200,7 @@ vec3 cloudLight(float sunHeight) {
 vec4 clouds(vec3 origin, vec3 direction, float maxDistance, int steps) {
     const vec4 none = vec4(0.0, 0.0, 0.0, 1.0);
     // (Past this the clouds have faded into the horizon.)
-    const float far = 6000.0;
+    const float far = 24000.0;
     float t0, t1;
     if (abs(direction.y) < 1e-4) {
         if (origin.y < cloudBase || origin.y > cloudTop) {
@@ -218,7 +218,7 @@ vec4 clouds(vec3 origin, vec3 direction, float maxDistance, int steps) {
         return none;
     }
     // A ray that grazes the layer would cross kilometers of it: only the near part, the rest is haze by then.
-    t1 = min(t1, min(t0 + 900.0, far));
+    t1 = min(t1, min(t0 + 4000.0, far));
     vec3 sunDir = normalize(ubo.sun.xyz);
     vec3 light = cloudLight(sunDir.y);
     vec3 horizon = horizonColor(sunDir.y);
@@ -240,8 +240,8 @@ vec4 clouds(vec3 origin, vec3 direction, float maxDistance, int steps) {
         // Lit from above: bright on top, greyer the deeper under the top (the flat base of a thick cloud is darkest).
         vec3 color = light * mix(0.52, 1.0, exp(-depth * 3.0)) * lining;
         // Far off the air between hazes them into the horizon, and they thin out.
-        color = mix(color, horizon, smoothstep(400.0, far, t) * 0.75);
-        float a = 1.0 - exp(-density * (1.0 - smoothstep(1500.0, far, t)) * 0.12 * dt);
+        color = mix(color, horizon, smoothstep(3000.0, far, t) * 0.75);
+        float a = 1.0 - exp(-density * (1.0 - smoothstep(9000.0, far, t)) * 0.03 * dt);
         sum += transmit * a * color;
         transmit *= 1.0 - a;
         if (transmit < 0.02) {
