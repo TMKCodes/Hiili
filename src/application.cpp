@@ -17,6 +17,7 @@
 
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <set>
@@ -74,6 +75,8 @@ namespace Tomulo {
     static const char* WoolModel = "primitive:wool";
     static const char* BoneModel = "primitive:bone";
     static const char* MeatModel = "primitive:meat";
+    // The beasts' meats by tier (Cooking::MeatLadder): a chunk or a steak, raw or cooked, tinted with the tier's colour.
+    static const std::string MeatTierModelPrefix = "primitive:meattier_";
     static const char* CookedMeatModel = "primitive:meat_cooked";
     static const char* UnicornHornModel = "primitive:unicorn_horn";
     static const char* CampfireModel = "primitive:campfire";
@@ -307,9 +310,13 @@ namespace Tomulo {
         }
         // The meats of the beasts (Cooking::MeatLadder): a steak or a chunk on the bone by tier, raw or browned.
         if (const int loot = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)); loot >= Tomulo::Terrain::FirstMeatLoot && loot < Tomulo::Terrain::LootKinds) {
-            const int at = loot - Tomulo::Terrain::FirstMeatLoot;
-            const bool cooked = at % 2 == 1;
-            return (at / 2) % 2 == 0 ? (cooked ? CookedMeatModel : MeatModel) : (cooked ? CookedSteakModel : SteakModel);
+            // "primitive:meattier_<tier>_<0 raw, 1 cooked>": tinted by tier (resolveModel).
+            static const std::vector<std::string> names = [] {
+                std::vector<std::string> list;
+                for (int i = 0; i < 2 * Tomulo::Terrain::MeatTiers; i++) list.push_back(MeatTierModelPrefix + std::to_string(i / 2) + "_" + std::to_string(i % 2));
+                return list;
+            }();
+            return names[static_cast<size_t>(loot - Tomulo::Terrain::FirstMeatLoot)].c_str();
         }
         switch (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
             case 1: return FeatherModel;
@@ -931,6 +938,27 @@ namespace Tomulo {
                 Tomulo::Primitives::chisel(tier, vertices, indices);
             } else {
                 Tomulo::Primitives::pickaxe(tier, vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(MeatTierModelPrefix, 0) == 0) {
+            int tier = 0, cooked = 0;
+            if (std::sscanf(name.c_str() + MeatTierModelPrefix.size(), "%d_%d", &tier, &cooked) != 2) tier = 0;
+            // Even tiers a chunk on the bone, odd ones a steak; every tier its own tint (a hue mixed into the meat's own
+            // colour, never above 1: the shader takes colours over 1 as codes).
+            if (tier % 2 == 0) Tomulo::Primitives::meat(vertices, indices, cooked != 0);
+            else Tomulo::Primitives::steak(vertices, indices, cooked != 0);
+            static const glm::vec3 Hues[] = {
+                {1.0f, 0.55f, 0.55f}, {0.85f, 0.6f, 0.45f}, {1.0f, 0.75f, 0.5f}, {0.75f, 0.85f, 0.5f}, {0.6f, 0.5f, 0.4f},
+                {0.95f, 0.85f, 0.75f}, {0.7f, 0.55f, 0.85f}, {0.55f, 0.75f, 0.9f}, {0.9f, 0.85f, 0.45f}, {0.5f, 0.85f, 0.7f},
+                {0.85f, 0.45f, 0.65f}, {0.45f, 0.45f, 0.55f}, {1.0f, 0.95f, 0.6f},
+            };
+            const glm::vec3 hue = Hues[static_cast<size_t>(std::abs(tier) * 7) % (sizeof(Hues) / sizeof(Hues[0]))];
+            const float share = 0.5f;
+            for (Tomulo::Vertex& v : vertices) {
+                if (v.color.r <= 1.0f && v.color.g <= 1.0f && v.color.b <= 1.0f) {
+                    v.color = glm::clamp(v.color * glm::mix(glm::vec3(1.0f), hue, share), glm::vec3(0.0f), glm::vec3(1.0f));
+                }
             }
             return assets->createModel(name, vertices, indices);
         }

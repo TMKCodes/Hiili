@@ -69,9 +69,21 @@ namespace Tomulo {
         int meatTierFor(int beastLevel) {
             int tier = -1;
             for (int t = 0; t < Tomulo::Terrain::MeatTiers; t++) {
-                if (beastLevel >= MeatLadder[t].beastLevel) tier = t;
+                if (MeatLadder[t].from == nullptr && beastLevel >= MeatLadder[t].beastLevel) tier = t;
             }
             return tier;
+        }
+
+        int meatTierFor(const char* beastName, int beastLevel) {
+            if (beastName != nullptr) {
+                const std::string name(beastName);
+                for (int t = 0; t < Tomulo::Terrain::MeatTiers; t++) {
+                    if (MeatLadder[t].from == nullptr || MeatLadder[t].from[0] == 0) continue;
+                    const std::string list = std::string(",") + MeatLadder[t].from + ",";
+                    if (list.find("," + name + ",") != std::string::npos) return t;
+                }
+            }
+            return meatTierFor(beastLevel);
         }
 
         int cookLevel(int loot) {

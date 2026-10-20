@@ -47,6 +47,9 @@ namespace Tomulo {
             // Hit points (as shown: Skills::hitpoints) a cooked piece gives back.
             int heals;
             float xp;
+            // Only these beasts (Beasts::Beast::name, separated by commas) drop it, whatever their level; null: the band's
+            // meat of every other beast from beastLevel on; empty: no beast (a boss's own, Game/chickens.cpp).
+            const char* from = nullptr;
         };
         inline constexpr MeatTier MeatLadder[Tomulo::Terrain::MeatTiers] = {
             {5, 5, 40, 150.0f}, // game meat
@@ -62,9 +65,25 @@ namespace Tomulo {
             {380, 81, 190, 650.0f}, // behemoth brisket
             {460, 88, 210, 720.0f}, // dread steak
             {540, 95, 240, 800.0f}, // worldspine fillet
+            {1000, 1, 25, 60.0f, "rabbit,arctic hare"}, // hare meat
+            {1000, 3, 30, 90.0f, "hedgehog,armadillo,porcupine,meerkat"}, // hedgehog meat
+            {1000, 16, 62, 210.0f, "wild boar,warthog"}, // boar loin
+            {1000, 24, 78, 250.0f, "mountain goat,ibex,takin"}, // goat shank
+            {1000, 32, 92, 300.0f, "moose,reindeer,red stag,Pincerelk"}, // elk roast
+            {1000, 40, 108, 345.0f, "bison,yak,musk ox,water buffalo,gaur"}, // bison hump
+            {1000, 48, 122, 395.0f, "lion,tiger,leopard,jaguar,cheetah,snow leopard,lynx"}, // big cat fillet
+            {1000, 56, 138, 450.0f, "rhinoceros,hippopotamus,elephant,giraffe"}, // rhino rump
+            {1000, 64, 158, 520.0f, "Hydrabison"}, // hydrabison heart
+            {1000, 78, 192, 640.0f, "Behemoroth"}, // Behemoroth marrow
+            {1000, 91, 228, 770.0f, "Thundertusk"}, // Thundertusk steak
+            {1000, 99, 260, 900.0f, ""}, // Krikken drumstick
         };
         // The tier of meat a beast of this level drops, -1 under the first band (plain raw meat).
         int meatTierFor(int beastLevel);
+        // The tier of meat this beast drops: its own (MeatTier::from names it), else its level's band, -1 for plain raw meat.
+        int meatTierFor(const char* beastName, int beastLevel);
+        // Krikkenkakkelkookel's own.
+        constexpr int KrikkenMeatTier = 24;
         // The Cooking level a raw loot needs on the fire (1 for the first foods and fish).
         int cookLevel(int loot);
         // The Cooking xp of cooking one raw loot.

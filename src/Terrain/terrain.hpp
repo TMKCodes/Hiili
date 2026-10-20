@@ -367,9 +367,9 @@ namespace Tomulo {
         // Then the coin (287): money, dropped by beasts and monsters by their level (Flock::loot) and bought with HTN in
         // the wallet (Server/parcelledger.hpp's coin packs). A plain stackable item: carried, stored and traded like loot.
         constexpr int CoinLoot = FirstBossBowLoot + BossBowKinds;
-        // Then the meats of the beasts by their level (Game/cooking.hpp's MeatTiers; 288 to 313): each tier raw, then cooked.
+        // Then the meats of the beasts by their level (Game/cooking.hpp's MeatLadder; 288 to 337): each tier raw, then cooked.
         constexpr int FirstMeatLoot = CoinLoot + 1;
-        constexpr int MeatTiers = 13;
+        constexpr int MeatTiers = 25;
         constexpr int rawMeatLoot(int tier) { return FirstMeatLoot + 2 * tier; }
         constexpr int cookedMeatLoot(int tier) { return FirstMeatLoot + 2 * tier + 1; }
         constexpr int LootKinds = FirstMeatLoot + 2 * MeatTiers;

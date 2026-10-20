@@ -1900,7 +1900,7 @@ namespace Tomulo {
                 // Its hoard of coins: a big share for everyone who comes.
                 dropped.pieces[Tomulo::Terrain::CoinLoot] = some(1500, 2500);
                 // And the best meat there is.
-                dropped.pieces[Tomulo::Terrain::rawMeatLoot(Tomulo::Terrain::MeatTiers - 1)] = some(4, 6);
+                dropped.pieces[Tomulo::Terrain::rawMeatLoot(Tomulo::Cooking::KrikkenMeatTier)] = some(4, 6);
                 return dropped;
             }
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species)) {
@@ -1912,7 +1912,7 @@ namespace Tomulo {
                     dropped.pieces[drop.loot] += drop.low + static_cast<uint32_t>(uniform(0.0f, static_cast<float>(drop.high - drop.low) + 0.999f));
                 }
                 // Its meat is the meat of its level's band (Cooking::MeatLadder): from level 5 on, not plain raw meat.
-                if (const int tier = Tomulo::Cooking::meatTierFor(beast->level); tier >= 0) {
+                if (const int tier = Tomulo::Cooking::meatTierFor(beast->name, beast->level); tier >= 0) {
                     uint32_t& plain = dropped.pieces[Tomulo::Terrain::RawMeatLoot];
                     dropped.pieces[Tomulo::Terrain::rawMeatLoot(tier)] += plain;
                     plain = 0;
