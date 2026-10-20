@@ -42,7 +42,8 @@ namespace Tomulo {
             peer = nullptr;
         }
     }
-    void NetClient::connect(const std::string& hostName, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, double timeoutSeconds) {
+    void NetClient::connect(const std::string& hostName, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth,
+                            double timeoutSeconds) {
         ENetAddress serverAddress;
         if (enet_address_set_host(&serverAddress, hostName.c_str()) != 0) {
             throw std::runtime_error("Unknown server host: " + hostName);
@@ -83,6 +84,7 @@ namespace Tomulo {
                 hello.name = name;
                 hello.password = password;
                 hello.registerAccount = registerAccount;
+                hello.birth = registerAccount ? birth : 0;
                 send(Net::encode(hello), Net::ReliableChannel, true);
                 helloSent = true;
             } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
@@ -905,6 +907,11 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendWalletLink(const Net::WalletLinkMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendBirthDate(uint32_t birth) {
+        Net::BirthDateMessage message;
+        message.birth = birth;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendParcelBuy(uint8_t tier) {

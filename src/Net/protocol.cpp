@@ -33,6 +33,7 @@ namespace Tomulo {
                 case ReasonAlreadyOnline: return "this account is already playing";
                 case ReasonKicked: return "kicked by an admin";
                 case ReasonBanned: return "banned from this server";
+                case ReasonBirthDate: return "a new account needs your date of birth (day, month, year)";
                 default: return "unknown reason";
             }
         }
@@ -234,6 +235,7 @@ namespace Tomulo {
             w.str(message.name);
             w.str(message.password);
             w.u8(message.registerAccount ? 1 : 0);
+            w.u32(message.birth);
             return w.data();
         }
         std::vector<uint8_t> encode(const WelcomeMessage& message) {
@@ -300,6 +302,7 @@ namespace Tomulo {
             message.name = r.str();
             message.password = r.str();
             message.registerAccount = r.u8() != 0;
+            message.birth = r.u32();
             return finish(r);
         }
         bool decode(const uint8_t* data, size_t size, WelcomeMessage& message) {
@@ -1196,6 +1199,17 @@ namespace Tomulo {
             message.machine = r.u32();
             message.place = r.u8();
             return finish(r) && message.place < Tomulo::Terrain::StatueSlots;
+        }
+        std::vector<uint8_t> encode(const BirthDateMessage& message) {
+            Writer w = begin(MessageType::BirthDate);
+            w.u32(message.birth);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, BirthDateMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::BirthDate)) return false;
+            message.birth = r.u32();
+            return finish(r);
         }
         std::vector<uint8_t> encode(const DismantleMessage& message) {
             Writer w = begin(MessageType::Dismantle);

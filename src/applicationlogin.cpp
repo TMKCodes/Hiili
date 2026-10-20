@@ -76,8 +76,11 @@ namespace Tomulo {
             server = "87.95.242.9";
         }
         bool registerAccount = config.registerAccount;
+        // A new account's date of birth, typed as digits DDMMYYYY (shown DD.MM.YYYY): the server keeps it, and the HTN
+        // wallet opens from age 18.
+        std::string birthDigits;
         std::string status;
-        // 0 server, 1 name, 2 password.
+        // 0 server, 1 name, 2 password, 3 date of birth (only when registering).
         int field = name.empty() ? 1 : 2;
 
         // The background is the real world: the sky, and the terrain around the spawn point (with its trees),
@@ -110,10 +113,11 @@ namespace Tomulo {
             return &quad;
         };
         Shape panel{makeQuad("textures/ui_panel.png"), 0.0f, -0.05f, 1.5f, 1.46f};
-        Shape boxes[3] = {{makeQuad("textures/ui_field.png"), 0.0f, 0.2f, 1.22f, 0.105f}, {makeQuad("textures/ui_field.png"), 0.0f, 0.0f, 1.22f, 0.105f}, {makeQuad("textures/ui_field.png"), 0.0f, -0.2f, 1.22f, 0.105f}};
-        Shape check{makeQuad("textures/ui_check.png"), -0.55f, -0.36f, 0.075f, 0.075f};
+        Shape boxes[4] = {{makeQuad("textures/ui_field.png"), 0.0f, 0.25f, 1.22f, 0.105f}, {makeQuad("textures/ui_field.png"), 0.0f, 0.08f, 1.22f, 0.105f},
+                          {makeQuad("textures/ui_field.png"), 0.0f, -0.09f, 1.22f, 0.105f}, {makeQuad("textures/ui_field.png"), 0.0f, -0.26f, 1.22f, 0.105f}};
+        Shape check{makeQuad("textures/ui_check.png"), -0.55f, -0.385f, 0.075f, 0.075f};
         // The whole row of the checkbox can be clicked.
-        Shape checkRow{nullptr, 0.0f, -0.36f, 1.22f, 0.1f};
+        Shape checkRow{nullptr, 0.0f, -0.385f, 1.22f, 0.1f};
         Shape loginButton{makeQuad("textures/ui_button.png"), 0.0f, -0.52f, 1.22f, 0.115f};
         std::vector<GameObject*> glyphs;
         for (size_t i = 0; i < GlyphPool; i++) {
@@ -168,13 +172,13 @@ namespace Tomulo {
             for (GameObject* part : bodyParts) {
                 part->visible = on;
             }
-            for (Shape* form : {&boxes[0], &boxes[1], &boxes[2], &check, &loginButton}) {
+            for (Shape* form : {&boxes[0], &boxes[1], &boxes[2], &boxes[3], &check, &loginButton}) {
                 form->object->visible = !on;
             }
         };
 
         auto cleanup = [&]() {
-            for (GameObject* object : {panel.object, boxes[0].object, boxes[1].object, boxes[2].object, check.object, loginButton.object, &sky}) {
+            for (GameObject* object : {panel.object, boxes[0].object, boxes[1].object, boxes[2].object, boxes[3].object, check.object, loginButton.object, &sky}) {
                 scene->removeObject(object->id);
             }
             for (GameObject* glyph : glyphs) {
@@ -235,12 +239,16 @@ namespace Tomulo {
             renderer->setCloudDrift(cloudDrift());
             renderer->setViewRange(terrainView->getViewDistance(), terrainView->getViewFloor());
 
-            std::string* texts[3] = {&server, &name, &password};
+            std::string* texts[4] = {&server, &name, &password, &birthDigits};
+            const int fields = registerAccount ? 4 : 3;
+            if (field >= fields) {
+                field = 2;
+            }
             // The form: only until the login worked (then the character is made).
             if (!creating) {
             // Clicks.
             if (clicked) {
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < fields; i++) {
                     if (over(boxes[i])) {
                         field = i;
                         Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
@@ -258,6 +266,7 @@ namespace Tomulo {
                 std::string& text = *texts[field];
                 bool allowed = field == 0 ? (std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == ':' || c == '-' || c == '_') && text.size() < 40
                                : field == 1 ? c != ' ' && static_cast<unsigned char>(c) < 0x80 && text.size() < Tomulo::Net::MaxNameLength
+                               : field == 3 ? std::isdigit(static_cast<unsigned char>(c)) && text.size() < 8
                                             : text.size() < 64;
                 if (allowed) {
                     text += c;
@@ -278,10 +287,10 @@ namespace Tomulo {
             }
             const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
             if (cameraController->keyPressed(GLFW_KEY_TAB) || cameraController->keyPressed(GLFW_KEY_DOWN)) {
-                field = (field + (shift ? 2 : 1)) % 3;
+                field = (field + (shift ? fields - 1 : 1)) % fields;
             }
             if (cameraController->keyPressed(GLFW_KEY_UP)) {
-                field = (field + 2) % 3;
+                field = (field + fields - 1) % fields;
             }
             if (cameraController->keyPressed(GLFW_KEY_F2)) {
                 registerAccount = !registerAccount;
@@ -449,11 +458,12 @@ namespace Tomulo {
             text("HIILI", 0.0f, 0.5f, 0.15f, true);
             text("DIG  BUILD  CHOP  EXPLORE", 0.0f, 0.385f, 0.04f, true);
             const bool cursorOn = std::fmod(now, 1.0) < 0.55;
-            const char* labels[3] = {"SERVER", "NAME", "PASSWORD"};
-            for (int i = 0; i < 3; i++) {
+            const char* labels[4] = {"SERVER", "NAME", "PASSWORD", "DATE OF BIRTH  DD.MM.YYYY"};
+            boxes[3].object->visible = registerAccount;
+            for (int i = 0; i < fields; i++) {
                 shape(boxes[i], field == i ? "textures/ui_field_focus.png" : "textures/ui_field.png", 1.0f);
                 text(labels[i], boxes[i].x - boxes[i].w * 0.5f + 0.01f, boxes[i].y + 0.092f, 0.042f, false);
-                std::string shown = i == 2 ? std::string(std::min(password.size(), VisibleChars), '*') : tail(*texts[i]);
+                std::string shown = i == 2 ? std::string(std::min(password.size(), VisibleChars), '*') : i == 3 ? birthShown(birthDigits) : tail(*texts[i]);
                 if (field == i && cursorOn) {
                     shown += '_';
                 }
@@ -483,6 +493,10 @@ namespace Tomulo {
                     status = "Password: 4 or more characters";
                     field = 2;
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+                } else if (registerAccount && birthValue(birthDigits) == 0) {
+                    status = "Date of birth: day, month and year (DD.MM.YYYY)";
+                    field = 3;
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
                 } else {
                     // Show it, then connect (the window waits for the answer).
                     status = "Connecting...";
@@ -493,7 +507,7 @@ namespace Tomulo {
                     text(status, 0.0f, 0.0f, 0.08f, true);
                     renderer->drawFrame(*camera, *scene, 0.0f);
                     std::string error;
-                    if (connectToServer(server, name, password, registerAccount, error)) {
+                    if (connectToServer(server, name, password, registerAccount, registerAccount ? birthValue(birthDigits) : 0, error)) {
                         if (net->needsLook()) {
                             // A new player (the server has no character for the name): make one before playing.
                             if (bodyParts.empty()) {

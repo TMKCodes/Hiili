@@ -154,6 +154,7 @@ namespace Tomulo {
                 std::string name;
                 std::string password;
                 bool registerAccount = false;
+                uint32_t birth = 0;
                 Accounts::Result result = Accounts::Result::BadFormat;
                 std::string canonical;
                 std::string error;
@@ -972,6 +973,10 @@ namespace Tomulo {
             bool parcelRequestAllowed(Player& player);
             void handleWalletLink(Player& player, const Net::WalletLinkMessage& message);
             void handleParcelBuy(Player& player, const Net::ParcelBuyMessage& message);
+            // The HTN wallet by age (Net::WalletAllowed, WalletNeedsBirth, WalletUnder18), from the account's date of birth and
+            // today: every wallet request (link, buy, claim) is refused unless allowed. Without accounts: allowed (no dates).
+            uint8_t walletAge(const Player& player) const;
+            void handleBirthDate(Player& player, const Net::BirthDateMessage& message);
             void handleParcelClaim(Player& player, const Net::ParcelClaimMessage& message);
             void handleParcelActivate(Player& player, const Net::ParcelActivateMessage& message);
             // Chain answers in, questions out, players told; called from the main loop.

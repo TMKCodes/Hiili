@@ -214,6 +214,56 @@ namespace Tomulo {
         return names;
     }
 
+    namespace {
+        // Today's date (UTC) as YYYYMMDD.
+        uint32_t dateOf(int64_t now) {
+            const std::time_t t = static_cast<std::time_t>(now);
+            std::tm day{};
+#ifdef _WIN32
+            gmtime_s(&day, &t);
+#else
+            gmtime_r(&t, &day);
+#endif
+            return static_cast<uint32_t>((day.tm_year + 1900) * 10000 + (day.tm_mon + 1) * 100 + day.tm_mday);
+        }
+        bool realDay(uint32_t date) {
+            const int year = static_cast<int>(date / 10000), month = static_cast<int>(date / 100 % 100), day = static_cast<int>(date % 100);
+            if (year < 1800 || month < 1 || month > 12 || day < 1) return false;
+            static const int lengths[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+            const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            return day <= lengths[month - 1] + (month == 2 && leap ? 1 : 0);
+        }
+    }
+    bool Accounts::validBirth(uint32_t date, int64_t now) {
+        const uint32_t today = dateOf(now);
+        return realDay(date) && date <= today && date >= today - 1200000;
+    }
+    int Accounts::ageOn(uint32_t date, int64_t now) {
+        if (!realDay(date)) return -1;
+        const uint32_t today = dateOf(now);
+        if (date > today) return -1;
+        // Whole years: the year difference, one less before the birthday (a 29 February birthday counts on 1 March).
+        return static_cast<int>((today - date) / 10000);
+    }
+    uint32_t Accounts::birthDate(const std::string& name) const {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        return found != accounts.end() ? found->second.birth : 0u;
+    }
+    bool Accounts::setBirth(const std::string& name, uint32_t date, bool overwrite, std::string& error) {
+        if (!validBirth(date, static_cast<int64_t>(std::time(nullptr)))) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end() || (found->second.birth != 0 && !overwrite)) {
+            return false;
+        }
+        found->second.birth = date;
+        save(error);
+        return true;
+    }
+
     const char* Accounts::resultText(Result result) {
         switch (result) {
             case Result::Ok: return "ok";
@@ -222,12 +272,13 @@ namespace Tomulo {
             case Result::BadPassword: return "wrong password";
             case Result::BadFormat: return "name or password not allowed (4-64 characters of password)";
             case Result::Locked: return "too many wrong passwords, wait a little";
+            case Result::BadBirth: return "a new account needs your date of birth";
         }
         return "unknown";
     }
 
     // File format (text): '#' starts a comment line, then one account per line:
-    //   account <name> <salt, 32 hex digits> <hash, 64 hex digits> <created, seconds since 1970> [admin] [banned]
+    //   account <name> <salt, 32 hex digits> <hash, 64 hex digits> <created, seconds since 1970> [admin] [banned] [born=YYYYMMDD]
     bool Accounts::load(std::string& error) {
         std::lock_guard<std::mutex> lock(mutex);
         accounts.clear();
@@ -272,8 +323,10 @@ namespace Tomulo {
                 account.admin = true;
             } else if (flag == "banned") {
                 account.banned = true;
+            } else if (flag.compare(0, 5, "born=") == 0 && flag.size() == 13 && flag.find_first_not_of("0123456789", 5) == std::string::npos) {
+                account.birth = static_cast<uint32_t>(std::stoul(flag.substr(5)));
             } else {
-                error = ": unknown flag " + flag + " (admin or banned)";
+                error = ": unknown flag " + flag + " (admin, banned or born=YYYYMMDD)";
                 return false;
             }
         }
@@ -289,7 +342,7 @@ namespace Tomulo {
         }
         const Account& account = found->second;
         return "account " + account.name + " " + account.salt + " " + account.hash + " " + std::to_string(account.created)
-               + (account.admin ? " admin" : "") + (account.banned ? " banned" : "");
+               + (account.admin ? " admin" : "") + (account.banned ? " banned" : "") + (account.birth != 0 ? " born=" + std::to_string(account.birth) : "");
     }
     bool Accounts::applyLine(const std::string& text, std::string& error) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -327,12 +380,13 @@ namespace Tomulo {
                 error = "cannot write " + temporary;
                 return false;
             }
-            file << "# Hiili accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned]\n"
+            file << "# Hiili accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned] [born=YYYYMMDD]\n"
                  << "# Passwords are not stored. Delete a line to let that name be registered again.\n"
                  << "# admin: runs the server (/help in the game's chat). banned: cannot log in. Edit only while the server is stopped.\n";
             for (const auto& entry : accounts) {
                 file << "account " << entry.second.name << " " << entry.second.salt << " " << entry.second.hash << " " << entry.second.created
-                     << (entry.second.admin ? " admin" : "") << (entry.second.banned ? " banned" : "") << "\n";
+                     << (entry.second.admin ? " admin" : "") << (entry.second.banned ? " banned" : "")
+                     << (entry.second.birth != 0 ? " born=" + std::to_string(entry.second.birth) : std::string()) << "\n";
             }
             file.flush();
             if (!file) {
@@ -354,7 +408,8 @@ namespace Tomulo {
         return true;
     }
 
-    Accounts::Result Accounts::login(const std::string& name, const std::string& password, bool createIfMissing, std::string& canonical, std::string& error) {
+    Accounts::Result Accounts::login(const std::string& name, const std::string& password, bool createIfMissing, uint32_t birth, std::string& canonical,
+                                     std::string& error) {
         if (!validName(name)) {
             return Result::BadFormat;
         }
@@ -379,8 +434,12 @@ namespace Tomulo {
             if (!validPassword(password)) {
                 return Result::BadFormat;
             }
+            if (!validBirth(birth, static_cast<int64_t>(std::time(nullptr)))) {
+                return Result::BadBirth;
+            }
             Account account;
             account.name = name;
+            account.birth = birth;
             std::random_device random;
             std::string bytes;
             for (int i = 0; i < 16; i++) {

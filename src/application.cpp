@@ -669,7 +669,7 @@ namespace Tomulo {
             if (!this->config.connectHost.empty() && (!this->config.password.empty() || config.demoInput)) {
                 std::string error;
                 std::string server = this->config.connectHost + ":" + std::to_string(this->config.connectPort);
-                if (!connectToServer(server, this->config.playerName, this->config.password, this->config.registerAccount, error)) {
+                if (!connectToServer(server, this->config.playerName, this->config.password, this->config.registerAccount, this->config.birth, error)) {
                     throw std::runtime_error(error);
                 }
             } else {
@@ -1140,7 +1140,8 @@ namespace Tomulo {
         return assets->loadModel(name);
     }
 
-    bool Application::connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, std::string& error) {
+    bool Application::connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth,
+                                      std::string& error) {
         std::string host;
         uint16_t port = Tomulo::Net::DefaultPort;
         if (!Tomulo::Net::parseHostPort(server, host, port) || host.empty()) {
@@ -1150,7 +1151,7 @@ namespace Tomulo {
         std::string playerName = Tomulo::Net::sanitizeName(name);
         Tomulo::NetClient* client = new Tomulo::NetClient();
         try {
-            client->connect(host, port, playerName, password, registerAccount);
+            client->connect(host, port, playerName, password, registerAccount, birth);
         } catch (const std::exception& e) {
             delete client;
             error = e.what();

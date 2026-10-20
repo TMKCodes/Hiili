@@ -76,7 +76,14 @@ namespace Tomulo {
             std::vector<ParcelTierInfo> tiers;
             // Coin packs on sale (empty: none).
             std::vector<CoinPackInfo> coinPacks;
+            // May this account use the HTN wallet here (computed by the server from the account's date of birth)?
+            // WalletAllowed; WalletNeedsBirth: an older account without a date of birth, asked for it (BirthDateMessage);
+            // WalletUnder18: not until 18. Not allowed: nothing is offered and the server refuses every wallet request.
+            uint8_t walletAge = 0;
         };
+        constexpr uint8_t WalletAllowed = 0;
+        constexpr uint8_t WalletNeedsBirth = 1;
+        constexpr uint8_t WalletUnder18 = 2;
         struct WalletLinkMessage {
             std::string receive;
             std::string change;

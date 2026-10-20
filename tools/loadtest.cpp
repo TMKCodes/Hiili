@@ -224,7 +224,7 @@ int main(int argc, char* argv[]) {
                 bot.state = State::Connecting;
                 try {
                     const uint16_t port = options.ports.empty() ? options.port : options.ports[static_cast<size_t>(index) % options.ports.size()];
-                    bot.net->connect(options.host, port, bot.name, options.password, true, 15.0);
+                    bot.net->connect(options.host, port, bot.name, options.password, true, 20000101, 15.0);
                     if (options.latencyMs > 0.0 || options.lossPercent > 0.0) {
                         bot.net->simulateNetwork(options.latencyMs, options.latencyMs * 0.1, options.lossPercent);
                     }

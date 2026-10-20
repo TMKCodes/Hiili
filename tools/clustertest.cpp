@@ -123,8 +123,8 @@ int main(int argc, char* argv[]) {
         bob.name = "bob";
         alice.net.setVerbose(false);
         bob.net.setVerbose(false);
-        alice.net.connect("127.0.0.1", ports[0], alice.name, "", true, 10.0);
-        bob.net.connect("127.0.0.1", ports[1], bob.name, "", true, 10.0);
+        alice.net.connect("127.0.0.1", ports[0], alice.name, "", true, 20000101, 10.0);
+        bob.net.connect("127.0.0.1", ports[1], bob.name, "", true, 20000101, 10.0);
         std::vector<Player*> both = {&alice, &bob};
         pump(both, 2.0);
         Terrain::Field terrain(alice.net.getTerrainSeed());
@@ -255,7 +255,7 @@ int main(int argc, char* argv[]) {
         Player alice2;
         alice2.name = "alice";
         alice2.net.setVerbose(false);
-        alice2.net.connect("127.0.0.1", ports[1], "alice", "", true, 10.0);
+        alice2.net.connect("127.0.0.1", ports[1], "alice", "", true, 20000101, 10.0);
         std::vector<Player*> together = {&alice2, &bob};
         NetClient::WorldEvent after;
         const bool got = waitFor(together, alice2, 3.0, [](const NetClient::WorldEvent& event) { return event.type == NetClient::WorldEvent::Type::Inventory; }, &after);

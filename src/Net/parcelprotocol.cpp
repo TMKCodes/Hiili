@@ -48,6 +48,7 @@ namespace Tomulo {
                 w.u32(message.coinPacks[i].coins);
                 w.u64(message.coinPacks[i].price);
             }
+            w.u8(message.walletAge);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, ParcelOfferMessage& message) {
@@ -84,7 +85,8 @@ namespace Tomulo {
                 if (pack.coins == 0) return false;
                 message.coinPacks.push_back(pack);
             }
-            return finish(r);
+            message.walletAge = r.u8();
+            return finish(r) && message.walletAge <= WalletUnder18;
         }
 
         std::vector<uint8_t> encode(const WalletLinkMessage& message) {

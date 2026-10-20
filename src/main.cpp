@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <algorithm>
 #include <string>
 
 #include "application.hpp"
@@ -41,6 +42,14 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
             config.password = argv[++i];
         } else if (arg == "--register") {
             config.registerAccount = true;
+        } else if (arg == "--birth" && hasValue) {
+            // YYYY-MM-DD, for --register.
+            std::string digits = argv[++i];
+            digits.erase(std::remove(digits.begin(), digits.end(), '-'), digits.end());
+            if (digits.size() != 8 || digits.find_first_not_of("0123456789") != std::string::npos) {
+                throw std::invalid_argument("--birth expects YYYY-MM-DD");
+            }
+            config.birth = static_cast<uint32_t>(std::stoul(digits));
         } else if (arg == "--time" && hasValue) {
             config.timeOfDay = std::stof(argv[++i]);
             if (config.timeOfDay < 0.0f || config.timeOfDay >= 24.0f) {

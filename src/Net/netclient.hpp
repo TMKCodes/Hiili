@@ -128,7 +128,9 @@ namespace Tomulo {
             ~NetClient();
             // Connects and waits for the server's Welcome. Throws std::runtime_error on failure.
             // password: the account's; registerAccount creates the account if the name has none yet.
-            void connect(const std::string& host, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, double timeoutSeconds = 5.0);
+            // birth: the date of birth (YYYYMMDD) a new account is registered with.
+            void connect(const std::string& host, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth = 0,
+                         double timeoutSeconds = 5.0);
             // Handles everything received since the last call. Call once per frame.
             void service();
             // Advances the estimated server clock by real elapsed time. Call once per frame.
@@ -225,6 +227,8 @@ namespace Tomulo {
             // payment, activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
             void sendWalletLink(const Net::WalletLinkMessage& message);
             void sendParcelBuy(uint8_t tier);
+            // An older account's date of birth (YYYYMMDD), asked once for the wallet.
+            void sendBirthDate(uint32_t birth);
             void sendParcelClaim(const Net::ParcelClaimMessage& message);
             void sendParcelActivate(uint32_t parcel, uint32_t into = 0);
             // The chickens near us, as of the newest snapshot (replaced as a whole each time).

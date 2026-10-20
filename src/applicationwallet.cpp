@@ -299,14 +299,24 @@ void Application::updateWalletMenu() {
         }
     };
 
+    // The server says this account may not use the wallet (under 18, or no date of birth given yet): every wallet page is
+    // this one instead (the server refuses the wallet's requests anyway).
+    const bool walletBlocked = parcelOfferKnown && parcelOffer.walletAge != Net::WalletAllowed && menuPage >= 2 && menuPage <= 8;
+    const bool askBirth = walletBlocked && parcelOffer.walletAge == Net::WalletNeedsBirth;
     std::string* field = nullptr;
-    if (menuPage == 2 && htnWallet.fileExists() && !htnWallet.unlocked()) field = &walletPassword;
+    if (askBirth) field = &walletBirth;
+    else if (walletBlocked) field = nullptr;
+    else if (menuPage == 2 && htnWallet.fileExists() && !htnWallet.unlocked()) field = &walletPassword;
     else if (menuPage == 3) field = walletField == 0 ? &walletPassword : &walletPassword2;
     else if (menuPage == 5) field = walletField == 0 ? &walletWords : &walletPassword;
     else if (menuPage == 6) field = walletField == 0 ? &walletTo : &walletAmount;
 
     if (field != nullptr) {
         for (char c : typed) {
+            if (askBirth) {
+                if (std::isdigit(static_cast<unsigned char>(c)) && field->size() < 8) field->push_back(c);
+                continue;
+            }
             if (!allowWalletChar(menuPage, walletField, c, *field)) continue;
             if (menuPage == 6 && walletField == 0) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             field->push_back(c);
@@ -392,8 +402,39 @@ void Application::updateWalletMenu() {
 
     bool mouseActed = false;
     put(menuPanelId, 0.0f, 0.0f, 1.7f, 1.7f, -0.02f);
+    auto sendBirth = [&]() {
+        const uint32_t birth = birthValue(walletBirth);
+        if (birth == 0) {
+            noteWallet("type your date of birth: DD.MM.YYYY", true, true);
+        } else if (net != nullptr) {
+            net->sendBirthDate(birth);
+            walletStatus = "sent";
+            walletStatusError = false;
+        }
+    };
 
-    if (menuPage == 4) {
+    if (walletBlocked) {
+        label(0.0f, 0.72f, 0.06f, "HOOSAT WALLET", true);
+        if (askBirth) {
+            label(0.0f, 0.54f, 0.032f, "THE WALLET IS AVAILABLE FROM AGE 18", true);
+            label(0.0f, 0.46f, 0.028f, "YOUR ACCOUNT HAS NO DATE OF BIRTH YET. IT CAN'T BE CHANGED LATER", true);
+            label(0.0f, 0.30f, 0.04f, "DATE OF BIRTH  DD.MM.YYYY", true);
+            if (focusField(0, 0.0f, 0.16f, 1.1f, 0.1f)) mouseActed = true;
+            label(0.0f, 0.16f, 0.045f, birthShown(walletBirth) + (std::fmod(now, 1.0) < 0.55 ? "_" : ""), true);
+            if (button(0.0f, -0.02f, 0.7f, 0.1f, "SAVE", 0.05f)) {
+                mouseActed = true;
+                sendBirth();
+            }
+        } else {
+            label(0.0f, 0.40f, 0.045f, "THE WALLET IS AVAILABLE FROM AGE 18", true);
+            label(0.0f, 0.28f, 0.028f, "YOUR COINS AND LAND STAY YOURS, AND MONSTERS STILL DROP COINS", true);
+        }
+        if (button(0.0f, -0.44f, 0.6f, 0.09f, "BACK", 0.045f)) {
+            mouseActed = true;
+            menuPage = 0;
+        }
+        label(0.0f, -0.58f, 0.028f, "ESC: BACK TO THE MENU", true);
+    } else if (menuPage == 4) {
         label(0.0f, 0.72f, 0.055f, "WRITE THESE 24 WORDS DOWN", true);
         label(0.0f, 0.62f, 0.03f, "THEY OPEN THE WALLET. THIS SCREEN SHOWS THEM ONCE.", true);
         const std::vector<std::string> lines = phraseLines(htnWallet.mnemonic());
@@ -765,8 +806,10 @@ void Application::updateWalletMenu() {
     const bool twoFields = menuPage == 3 || menuPage == 5 || menuPage == 6;
     const bool enter = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
     const bool tab = cameraController->keyPressed(GLFW_KEY_TAB);
-    if (!mouseActed && tab && twoFields) walletField = walletField == 0 ? 1 : 0;
-    if (!mouseActed && enter) {
+    if (!mouseActed && tab && twoFields && !walletBlocked) walletField = walletField == 0 ? 1 : 0;
+    if (!mouseActed && enter && walletBlocked) {
+        if (askBirth) sendBirth();
+    } else if (!mouseActed && enter) {
         if (menuPage == 4) {
             menuPage = 3;
             walletField = 0;

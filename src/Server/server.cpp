@@ -573,7 +573,7 @@ namespace {
             LoginJob job = std::move(loginJobs.front());
             loginJobs.pop_front();
             lock.unlock();
-            job.result = accounts.login(job.name, job.password, job.registerAccount, job.canonical, job.error);
+            job.result = accounts.login(job.name, job.password, job.registerAccount, job.birth, job.canonical, job.error);
             lock.lock();
             loginsDone.push_back(std::move(job));
         }
@@ -612,6 +612,7 @@ namespace {
                 uint32_t reason = login == Accounts::Result::UnknownAccount ? Net::ReasonUnknownAccount
                                   : login == Accounts::Result::BadPassword ? Net::ReasonBadPassword
                                   : login == Accounts::Result::Locked ? Net::ReasonLocked
+                                  : login == Accounts::Result::BadBirth ? Net::ReasonBirthDate
                                                                       : Net::ReasonBadAccount;
                 disconnectLater(peer, reason);
                 continue;
@@ -841,6 +842,7 @@ namespace {
                         job.name = playerName;
                         job.password = hello.password;
                         job.registerAccount = hello.registerAccount;
+                        job.birth = hello.birth;
                         {
                             std::lock_guard<std::mutex> lock(loginMutex);
                             loginJobs.push_back(std::move(job));
@@ -1223,6 +1225,15 @@ namespace {
                     break;
                 }
                 handleStatueName(it->second, message);
+                break;
+            }
+            case Net::MessageType::BirthDate: {
+                Net::BirthDateMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleBirthDate(it->second, message);
                 break;
             }
             case Net::MessageType::Dismantle: {
@@ -8256,6 +8267,7 @@ namespace {
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
             tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
             tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
+            tellPlayer(player, "/birth <player> <YYYY-MM-DD> corrects an account's date of birth (the HTN wallet is from age 18)");
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");
             tellPlayer(player, "/level <skill or all> <1 to 99> [player] sets a skill's level: /level sorcery 50, /level mining 99 Ann");
@@ -8695,6 +8707,33 @@ namespace {
             }
             return;
         }
+        if (command == "birth") {
+            // /birth <player> <YYYY-MM-DD>: sets (or corrects) an account's date of birth; players can only give theirs once.
+            std::string digits = args.size() == 2 ? args[1] : std::string();
+            digits.erase(std::remove(digits.begin(), digits.end(), '-'), digits.end());
+            std::string name;
+            if (args.size() != 2 || digits.size() != 8 || digits.find_first_not_of("0123456789") != std::string::npos) {
+                tellPlayer(player, "Usage: /birth <player> <YYYY-MM-DD>");
+                return;
+            }
+            if (!accounts.find(args[0], name)) {
+                tellPlayer(player, "There is no account called " + args[0]);
+                return;
+            }
+            std::string error;
+            if (!accounts.setBirth(name, static_cast<uint32_t>(std::stoul(digits)), true, error)) {
+                tellPlayer(player, "That is not a date of birth (YYYY-MM-DD, not in the future, at most 120 years ago)");
+                return;
+            }
+            std::cout << "[server] admin " << player.name << " set " << name << "'s date of birth" << std::endl;
+            if (!error.empty()) std::cout << "[server] saving the accounts failed: " << error << std::endl;
+            tellPlayer(player, name + "'s date of birth is set");
+            sendAccount(name);
+            if (Player* target = findOnline(name)) {
+                sendParcelOffer(*target);
+            }
+            return;
+        }
         if (command == "ban" || command == "unban" || command == "op") {
             if (args.empty() || (command != "ban" && args.size() != 1)) {
                 tellPlayer(player, "Usage: /" + command + " <player>" + (command == "ban" ? " [reason]" : ""));
@@ -8818,6 +8857,15 @@ namespace {
             offer.linked = ledger->linked(player.name);
             offer.challenge = player.parcelChallenge;
         }
+        // Under 18, or not said yet: no wallet at all (and every wallet request is refused, not only hidden).
+        offer.walletAge = walletAge(player);
+        if (offer.walletAge != Net::WalletAllowed) {
+            offer.enabled = false;
+            offer.reason = offer.walletAge == Net::WalletUnder18 ? "The wallet is available from age 18" : "Tell your date of birth to use the wallet";
+            offer.tiers.clear();
+            offer.coinPacks.clear();
+            offer.linked.clear();
+        }
         send(player.peer, Net::encode(offer), Net::ReliableChannel, true);
     }
 
@@ -8865,7 +8913,43 @@ namespace {
         return true;
     }
 
+    uint8_t Server::walletAge(const Player& player) const {
+        if (!config.requireAccounts) {
+            return Net::WalletAllowed;
+        }
+        const uint32_t birth = accounts.birthDate(player.name);
+        if (birth == 0) {
+            return Net::WalletNeedsBirth;
+        }
+        return Accounts::ageOn(birth, static_cast<int64_t>(std::time(nullptr))) >= Accounts::WalletAge ? Net::WalletAllowed : Net::WalletUnder18;
+    }
+
+    void Server::handleBirthDate(Player& player, const Net::BirthDateMessage& message) {
+        if (!config.requireAccounts || !parcelRequestAllowed(player)) {
+            return;
+        }
+        if (accounts.birthDate(player.name) != 0) {
+            // Once only: a player can't make himself older afterwards. An admin can (/birth).
+            tellPlayer(player, "Your date of birth is set already. Only an admin can change it");
+        } else if (!Accounts::validBirth(message.birth, static_cast<int64_t>(std::time(nullptr)))) {
+            tellPlayer(player, "That is not a date of birth: day, month and year");
+        } else {
+            std::string error;
+            if (accounts.setBirth(player.name, message.birth, false, error)) {
+                std::cout << "[server] " << player.name << " gave a date of birth (wallet " << (walletAge(player) == Net::WalletAllowed ? "on" : "off, under 18") << ")"
+                          << std::endl;
+                if (!error.empty()) std::cout << "[server] saving the accounts failed: " << error << std::endl;
+                sendAccount(player.name);
+            }
+        }
+        sendParcelOffer(player);
+    }
+
     void Server::handleWalletLink(Player& player, const Net::WalletLinkMessage& message) {
+        if (walletAge(player) != Net::WalletAllowed) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, "The wallet is available from age 18");
+            return;
+        }
         if (!ledger || (!parcelsOff.empty() && !coinsOff.empty())) {
             sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff);
             return;
@@ -8896,6 +8980,10 @@ namespace {
             send(player.peer, Net::encode(none), Net::ReliableChannel, true);
             sendParcelStatus(player, Net::ParcelStatusMessage::BuyRefused, why);
         };
+        if (walletAge(player) != Net::WalletAllowed) {
+            refuse("The wallet is available from age 18");
+            return;
+        }
         const std::string& off = Net::isCoinTier(message.tier) ? coinsOff : parcelsOff;
         if (!ledger || !off.empty()) {
             refuse(off.empty() ? "not sold here" : off);
@@ -8919,6 +9007,10 @@ namespace {
     }
 
     void Server::handleParcelClaim(Player& player, const Net::ParcelClaimMessage& message) {
+        if (walletAge(player) != Net::WalletAllowed) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, "The wallet is available from age 18", message.invoice);
+            return;
+        }
         // (The ledger refuses a claim for whichever of parcels and coins is off.)
         if (!ledger || (!parcelsOff.empty() && !coinsOff.empty())) {
             sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff, message.invoice);

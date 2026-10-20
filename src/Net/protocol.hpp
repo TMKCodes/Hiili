@@ -115,6 +115,7 @@ namespace Tomulo {
     //   Clone          client -> server  reliable    machine u32, place u8: E at a cloning machine (Terrain::PieceCloner) with the
     //                                                sculpture or blueprint in that place: a blueprint makes a sculpture from its
     //                                                bill's materials, a sculpture draws its blueprint
+    //   BirthDate      client -> server  reliable    birth u32 (YYYYMMDD): an older account's date of birth, once
     //   Dismantle      client -> server  reliable    machine u32, kind u16: E at a dismantler (Terrain::PieceDismantler) with that
     //                                                item kind on the hotbar: a sculpture back into its materials, a crafted
     //                                                item into its recipe's ingredients (Crafting::dismantle)
@@ -198,7 +199,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 125;
+        constexpr uint16_t ProtocolVersion = 126;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -323,7 +324,8 @@ namespace Tomulo {
             HitSplat = 76,
             SpellEffect = 77,
             Clone = 78,
-            Dismantle = 79
+            Dismantle = 79,
+            BirthDate = 80
         };
 
         // Sent as ENet disconnect data.
@@ -341,7 +343,9 @@ namespace Tomulo {
             ReasonAlreadyOnline = 8,
             // An admin sent the player away (/kick), or the name is banned (/ban).
             ReasonKicked = 9,
-            ReasonBanned = 10
+            ReasonBanned = 10,
+            // A new account was asked for without a sane date of birth.
+            ReasonBirthDate = 11
         };
         const char* disconnectReasonText(uint32_t reason);
 
@@ -352,6 +356,8 @@ namespace Tomulo {
             // exist yet should be created with it.
             std::string password;
             bool registerAccount = false;
+            // Date of birth YYYYMMDD for a new account (registerAccount; 0 otherwise). The server keeps it with the account.
+            uint32_t birth = 0;
         };
         struct WelcomeMessage {
             uint32_t playerId = 0;
@@ -1012,6 +1018,11 @@ namespace Tomulo {
             uint32_t machine = 0;
             uint16_t kind = 0;
         };
+        // client -> server: the date of birth (YYYYMMDD) of an account that has none yet (made before it was asked). Once:
+        // the server refuses a second one (only an admin changes it, /birth). The answer is a new ParcelOffer (walletAge).
+        struct BirthDateMessage {
+            uint32_t birth = 0;
+        };
         struct CloneMessage {
             uint32_t machine = 0;
             uint8_t place = 0;
@@ -1325,6 +1336,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StatuePackMessage& message);
         std::vector<uint8_t> encode(const CloneMessage& message);
         std::vector<uint8_t> encode(const DismantleMessage& message);
+        std::vector<uint8_t> encode(const BirthDateMessage& message);
         std::vector<uint8_t> encode(const StatuesMessage& message);
         std::vector<uint8_t> encode(const SculptConfigMessage& message);
         std::vector<uint8_t> encode(const SculptUseMessage& message);
@@ -1397,6 +1409,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);
         bool decode(const uint8_t* data, size_t size, CloneMessage& message);
         bool decode(const uint8_t* data, size_t size, DismantleMessage& message);
+        bool decode(const uint8_t* data, size_t size, BirthDateMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuesMessage& message);
         bool decode(const uint8_t* data, size_t size, SculptConfigMessage& message);
         bool decode(const uint8_t* data, size_t size, SculptUseMessage& message);

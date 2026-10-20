@@ -50,6 +50,8 @@ namespace Tomulo {
         // the server has none for this name (--register). Online only.
         std::string password;
         bool registerAccount = false;
+        // Date of birth for --register (--birth YYYY-MM-DD), as YYYYMMDD.
+        uint32_t birth = 0;
         // Fixed hour of the day (--time 0..24), for looking at the day or the night; -1 follows the clock.
         float timeOfDay = -1.0f;
         // Drive the player with generated input instead of the keyboard (--demo-input), for tests.
@@ -60,6 +62,22 @@ namespace Tomulo {
         double simJitterMs = 0.0;
         double simLossPercent = 0.0;
     };
+
+    // A date of birth typed as digits DDMMYYYY (up to 8): shown as DD.MM.YYYY, and as YYYYMMDD (0 until all 8 digits are
+    // there). The server checks that it is a real day.
+    inline std::string birthShown(const std::string& digits) {
+        std::string shown;
+        for (size_t i = 0; i < digits.size(); i++) {
+            if (i == 2 || i == 4) shown += '.';
+            shown += digits[i];
+        }
+        return shown;
+    }
+    inline uint32_t birthValue(const std::string& digits) {
+        if (digits.size() != 8) return 0;
+        const uint32_t day = static_cast<uint32_t>(std::stoul(digits.substr(0, 2))), month = static_cast<uint32_t>(std::stoul(digits.substr(2, 2)));
+        return static_cast<uint32_t>(std::stoul(digits.substr(4, 4))) * 10000 + month * 100 + day;
+    }
 
     class Application {
         public:
@@ -91,7 +109,8 @@ namespace Tomulo {
             // ground around us is meshed, before the first frame of the game.
             void loadGround();
             // Connects as an account; false and an error text if the server says no.
-            bool connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, std::string& error);
+            bool connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth,
+                                 std::string& error);
             bool quitRequested = false;
         private:
             // ThirdPerson: orbit behind our player. FirstPerson: from our player's eyes (own body hidden).
@@ -671,6 +690,8 @@ namespace Tomulo {
             bool parcelLinkWaiting = false;
             // The size being confirmed on page 8, the price we agreed to and where a purchase is.
             int parcelChoice = -1;
+            // The date of birth being typed in the wallet (an older account without one: Net::WalletNeedsBirth), digits.
+            std::string walletBirth;
             uint64_t parcelAgreedPrice = 0;
             ParcelStep parcelStep = ParcelStep::Idle;
             uint32_t parcelInvoiceId = 0;

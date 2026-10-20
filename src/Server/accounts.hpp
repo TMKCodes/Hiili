@@ -28,8 +28,17 @@ namespace Tomulo {
                 // The name or password is not allowed (length, characters).
                 BadFormat,
                 // Too many wrong passwords for this name lately: wait.
-                Locked
+                Locked,
+                // A new account needs a sane date of birth (validBirth).
+                BadBirth
             };
+            // Dates of birth are YYYYMMDD numbers (0: not given). The age is worked out from it and today's date (UTC), so a
+            // player turns 18 by himself. The HTN wallet (parcels, coins) is for 18 and older (Server::walletAge).
+            static constexpr int WalletAge = 18;
+            // A real day, not in the future, at most 120 years ago.
+            static bool validBirth(uint32_t date, int64_t now);
+            // Whole years old on the day of now (-1: no or a broken date).
+            static int ageOn(uint32_t date, int64_t now);
             static constexpr size_t MinPasswordLength = 4;
             static constexpr size_t MaxPasswordLength = 64;
 
@@ -41,7 +50,8 @@ namespace Tomulo {
             bool load(std::string& error);
             // Checks a login. createIfMissing: a name without an account gets one (Registered). canonical
             // is the name as registered (capitals), set on Ok and Registered.
-            Result login(const std::string& name, const std::string& password, bool createIfMissing, std::string& canonical, std::string& error);
+            // birth: the date of birth a new account is made with (needed for one: BadBirth).
+            Result login(const std::string& name, const std::string& password, bool createIfMissing, uint32_t birth, std::string& canonical, std::string& error);
             size_t count() const;
             // Is there an account of this name? canonical: the name as registered.
             bool find(const std::string& name, std::string& canonical) const;
@@ -51,6 +61,11 @@ namespace Tomulo {
             // error is set if saving failed (the flag holds for this run anyway).
             bool setAdmin(const std::string& name, bool admin, std::string& error);
             bool setBanned(const std::string& name, bool banned, std::string& error);
+            // The account's date of birth (0: none, an account from before it was asked). setBirth sets it and saves: once
+            // by the player (only while there is none), any time with overwrite (an admin, /birth). False: no such account,
+            // a date that is not sane, or one is set already.
+            uint32_t birthDate(const std::string& name) const;
+            bool setBirth(const std::string& name, uint32_t date, bool overwrite, std::string& error);
             // The accounts with the flag, as registered.
             std::vector<std::string> admins() const;
             std::vector<std::string> banned() const;
@@ -71,6 +86,8 @@ namespace Tomulo {
                 std::string salt;
                 std::string hash;
                 int64_t created = 0;
+                // YYYYMMDD, 0: not given (saved as born=YYYYMMDD).
+                uint32_t birth = 0;
                 bool admin = false;
                 bool banned = false;
                 // Wrong passwords in a row, and when the next try is allowed (seconds, steady clock).
