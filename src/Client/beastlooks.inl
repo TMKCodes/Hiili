@@ -1085,6 +1085,22 @@
             {{-0.884f, 0.43f, 0.416f}, {0.36f, 0.86f, 0.36f}, "textures/beast_ember.png", false, -1},
             {{-0.884f, 0.43f, -0.416f}, {0.36f, 0.86f, 0.36f}, "textures/beast_ember.png", false, 1},
         };
+        // The hedgehog: small, banded spines, pale face.
+        const Part BeastParts_hedgehog[] = {
+            {{0.0f, 0.115f, 0.0f}, {0.24f, 0.15f, 0.18f}, "textures/beast_quill.png", false, 0},
+            {{0.0f, 0.058f, 0.0f}, {0.192f, 0.037f, 0.184f}, "textures/beast_tan.png", false, 0},
+            {{0.155f, 0.24f, 0.0f}, {0.1f, 0.09f, 0.09f}, "textures/beast_tan.png", true, 0},
+            {{0.22f, 0.224f, 0.0f}, {0.05f, 0.04f, 0.04f}, "textures/beast_darkbrown.png", true, 0},
+            {{0.193f, 0.256f, 0.027f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.193f, 0.256f, -0.027f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.14f, 0.29f, 0.029f}, {0.02f, 0.03f, 0.02f}, "textures/beast_tan.png", true, 0},
+            {{0.14f, 0.29f, -0.029f}, {0.02f, 0.03f, 0.02f}, "textures/beast_tan.png", true, 0},
+            {{-0.02f, 0.175f, 0.0f}, {0.26f, 0.1f, 0.2f}, "textures/beast_quill.png", false, 0},
+            {{0.082f, 0.042f, 0.058f}, {0.04f, 0.085f, 0.04f}, "textures/beast_quill.png", false, 1},
+            {{0.082f, 0.042f, -0.058f}, {0.04f, 0.085f, 0.04f}, "textures/beast_quill.png", false, -1},
+            {{-0.082f, 0.042f, 0.058f}, {0.04f, 0.085f, 0.04f}, "textures/beast_quill.png", false, -1},
+            {{-0.082f, 0.042f, -0.058f}, {0.04f, 0.085f, 0.04f}, "textures/beast_quill.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1142,6 +1158,7 @@
             {BeastParts_hydrabison, sizeof(BeastParts_hydrabison) / sizeof(BeastParts_hydrabison[0]), 1.075f, 0.375f, 0.39f, 0.155f, 0.227f, 0.91f, 0.36f, 1.125f, 1.04f},
             {BeastParts_mammothrax, sizeof(BeastParts_mammothrax) / sizeof(BeastParts_mammothrax[0]), 1.9f, 0.65f, 0.5f, 0.25f, 0.42f, 1.68f, 0.33f, 1.95f, 1.59f},
             {BeastParts_behemoroth, sizeof(BeastParts_behemoroth) / sizeof(BeastParts_behemoroth[0]), 1.1f, 0.65f, 0.3f, 0.225f, 0.175f, 0.7f, 0.3f, 1.15f, 1.48f},
+            {BeastParts_hedgehog, sizeof(BeastParts_hedgehog) / sizeof(BeastParts_hedgehog[0]), 0.115f, 0.09f, 0.024f, 0.075f, 0.04f, 0.2f, 0.21f, 0.165f, 0.25f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

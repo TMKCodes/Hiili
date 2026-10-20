@@ -191,6 +191,8 @@ namespace Tomulo {
             {"Mammothrax", true, 260, 24.05f, 0.26f, 1.65f, 2.67f, 0.55f, 5.8f, Temper::Aggressive, 22.0f, 2.42f, 1.78f, 1, 1, Land::Hot, 450.0f, 0.76f, 1, Voice::Low, {{54, 7, 10, 100}, {3, 4, 6, 100}, {53, 4, 6, 100}, {108, 1, 2, 25}, {109, 1, 1, 12}, {72, 1, 1, 10}}},
             // hippo + rhino horn + lion mane + crocodile tail, ember hide (chimera)
             {"Behemoroth", true, 300, 27.69f, 0.26f, 1.55f, 1.75f, 0.5f, 6.0f, Temper::Aggressive, 22.0f, 2.34f, 1.74f, 1, 1, Land::Lowland, 450.0f, 0.76f, 1, Voice::Growl, {{54, 8, 12, 100}, {3, 5, 7, 100}, {53, 5, 7, 100}, {112, 1, 2, 30}, {109, 1, 2, 20}, {72, 1, 2, 15}}},
+            // small, banded spines, pale face (animal)
+            {"hedgehog", false, 1, 0.37f, 0.101f, 0.19f, 0.33f, 0.35f, 2.5f, Temper::Skittish, 9.0f, 1.25f, 1.27f, 1, 2, Land::Forest, 450.0f, 0.55f, 2, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
