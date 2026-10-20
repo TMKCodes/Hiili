@@ -753,7 +753,7 @@ namespace Tomulo {
         terrain.setTreeClock(glfwGetTime());
         // New trees do not grow within 8 m of anything players placed.
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
-            return placed.anyWithin(static_cast<float>(xMm) * 0.001f, static_cast<float>(zMm) * 0.001f, 8.0f);
+            return placed.anyWithin(xMm * 0.001, zMm * 0.001, 8.0f);
         });
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
@@ -4891,7 +4891,7 @@ namespace Tomulo {
                 const std::string model = HerbPlantModelPrefix + std::to_string(picked ? 99 : plant.herb);
                 auto old = herbPlants.find(key);
                 HerbPlantView view;
-                view.position = glm::vec3(static_cast<float>(plant.xMm) * 0.001f, plant.ground, static_cast<float>(plant.zMm) * 0.001f);
+                view.position = glm::dvec3(plant.xMm * 0.001, plant.ground, plant.zMm * 0.001);
                 view.herb = plant.herb;
                 view.picked = picked;
                 Tomulo::GameObject* object = old != herbPlants.end() ? scene->findById(old->second.id) : nullptr;

@@ -2621,9 +2621,10 @@ namespace Tomulo {
         }
         float Field::sample(const glm::dvec3& position, DensityMemo& memo) const {
             return sampleWith(position, [this, &memo](int x, int y, int z) {
-                const uint64_t key = ((static_cast<uint64_t>(static_cast<uint32_t>(x)) & 0x1FFFFF) << 42)
-                                     | ((static_cast<uint64_t>(static_cast<uint32_t>(y)) & 0x1FFFFF) << 21)
-                                     | (static_cast<uint64_t>(static_cast<uint32_t>(z)) & 0x1FFFFF);
+                // (x and z one past the grid either way in 22 bits each, y in 20: never all ones, the empty slot.)
+                const uint64_t key = ((static_cast<uint64_t>(static_cast<uint32_t>(x + 1)) & 0x3FFFFF) << 42)
+                                     | ((static_cast<uint64_t>(static_cast<uint32_t>(y + 1)) & 0xFFFFF) << 22)
+                                     | (static_cast<uint64_t>(static_cast<uint32_t>(z + 1)) & 0x3FFFFF);
                 const size_t slot = static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> 55) & (DensityMemo::Size - 1);
                 if (memo.keys[slot] != key) {
                     memo.keys[slot] = key;
@@ -3603,7 +3604,9 @@ namespace Tomulo {
             // Vertex of the cell whose minimum voxel is (cx, cy, cz), or false if the surface does not go through it.
             std::unordered_map<uint64_t, glm::vec3> vertices;
             auto vertex = [&](int cx, int cy, int cz, glm::vec3& out) {
-                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cy)) << 42) ^ (static_cast<uint64_t>(static_cast<uint32_t>(cz + 4)) << 21) ^ static_cast<uint64_t>(static_cast<uint32_t>(cx + 4));
+                // (x and z a little past the grid either way in 22 bits each.)
+                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cy + 4)) << 44) | (static_cast<uint64_t>(static_cast<uint32_t>(cz + 4)) << 22)
+                                     | static_cast<uint64_t>(static_cast<uint32_t>(cx + 4));
                 auto known = vertices.find(key);
                 if (known != vertices.end()) {
                     out = known->second;

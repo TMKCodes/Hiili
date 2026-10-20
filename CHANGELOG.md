@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+Network protocol 120: clients and servers of 0.33.0 do not talk to this one (positions are sent in full precision).
+
 ### Game
+- The world is 1024 x 1024 km, 1024 times the ground of the 32 km world (about the size of Egypt). The ground there is generated as before, centered on the same spot, and a saved world loads with its edits, water and drained lakes in their places. Positions are kept in double precision and everything is drawn relative to the camera, so far out (500 km from the middle) bodies, ground and trees are as steady and exact as at the middle; with floats they would have jumped by centimeters. A new player still starts at a random place anywhere in the world.
 - Roof boards fill a square between them, as on a village house's gable: hold a roof board flipped over (T, pitch 180, turned the same way as the board below) and aim at a placed board's slope, and it goes into the empty half of that board's place, slope against slope. Before, it went on top of the board with a gap under it. With that half filled, the next board goes on top as before, so the gable end can be built up course by course.
 
 ## 0.33.0 (19.10.2026)

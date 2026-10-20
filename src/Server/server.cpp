@@ -160,7 +160,7 @@ namespace {
                   << std::endl;
         terrain.setGeneratedCache(size_t(1) << 17);
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
-            return world.anyWithin(static_cast<float>(xMm) * 0.001f, static_cast<float>(zMm) * 0.001f, 8.0f);
+            return world.anyWithin(xMm * 0.001, zMm * 0.001, 8.0f);
         });
         if (config.worldPath != "none") {
             // The terrain first: placed objects are checked against it.
@@ -5443,7 +5443,7 @@ namespace {
         const int32_t cellX = Herblore::Plants::cellOf(request.xMm), cellZ = Herblore::Plants::cellOf(request.zMm);
         for (const auto& entry : world.farmSeeds()) {
             const Farming::Seed& other = entry.second;
-            const float apart = glm::distance(glm::vec2(spot.x, spot.z), glm::vec2(static_cast<float>(other.xMm) * 0.001f, static_cast<float>(other.zMm) * 0.001f));
+            const float apart = static_cast<float>(glm::distance(glm::dvec2(spot.x, spot.z), glm::dvec2(other.xMm * 0.001, other.zMm * 0.001)));
             const bool sameCell = Farming::isHerbSeed(seed) && Farming::isHerbSeed(other.seed) && Herblore::Plants::cellOf(other.xMm) == cellX
                                   && Herblore::Plants::cellOf(other.zMm) == cellZ;
             if (apart < Farming::SeedSpacing || (Farming::isTreeSeed(seed) && Farming::isTreeSeed(other.seed) && apart < Farming::TreeSpacing) || sameCell) {
@@ -5553,8 +5553,8 @@ namespace {
             if (Player* owner = ownerOf(entry.second.owner)) {
                 farmChat(*owner, std::string("Your ") + Farming::seedName(entry.second.seed) + " is growing");
             }
-            std::cout << "[server] farm: a " << Farming::seedName(entry.second.seed) << " of " << entry.second.owner << " started growing at (" << entry.second.xMm * 0.001f << ", "
-                      << entry.second.zMm * 0.001f << "), up in " << (entry.second.readyAt - now) << " s" << std::endl;
+            std::cout << "[server] farm: a " << Farming::seedName(entry.second.seed) << " of " << entry.second.owner << " started growing at (" << entry.second.xMm * 0.001 << ", "
+                      << entry.second.zMm * 0.001 << "), up in " << (entry.second.readyAt - now) << " s" << std::endl;
         }
         for (uint64_t key : ready) {
             const Farming::Seed seed = world.farmSeeds().at(key);
@@ -5574,12 +5574,12 @@ namespace {
                 && (Herblore::Plants::plantInCell(terrain, Herblore::Plants::keyX(cell), Herblore::Plants::keyZ(cell), plant) || terrain.plantedHerb(cell) != nullptr)) {
                 grew = false;
             }
-            if (grew && Farming::isTreeSeed(seed.seed) && !Terrain::Trees::around(terrain, static_cast<float>(seed.xMm) * 0.001f, static_cast<float>(seed.zMm) * 0.001f, 1.0f).empty()) {
+            if (grew && Farming::isTreeSeed(seed.seed) && !Terrain::Trees::around(terrain, seed.xMm * 0.001, seed.zMm * 0.001, 1.0f).empty()) {
                 grew = false;
             }
             Player* owner = ownerOf(seed.owner);
             if (!grew) {
-                std::cout << "[server] farm: a " << Farming::seedName(seed.seed) << " of " << seed.owner << " at (" << seed.xMm * 0.001f << ", " << seed.zMm * 0.001f
+                std::cout << "[server] farm: a " << Farming::seedName(seed.seed) << " of " << seed.owner << " at (" << seed.xMm * 0.001 << ", " << seed.zMm * 0.001
                           << ") could not grow: " << (!soil ? "no soil on top there any more" : Farming::isHerbSeed(seed.seed) ? "a herb grows in its cell" : "a tree stands within 1 m") << std::endl;
                 // Its ground was dug away, or something grows there now.
                 Net::FarmMessage::Entry gone = seedEntry(seed, now);
@@ -5607,7 +5607,7 @@ namespace {
                 Skills::add(experience, Skills::Farming, Farming::growXp(seed.seed), level);
                 world.setExperience(seed.owner, experience);
             }
-            std::cout << "[server] farm: a " << Farming::seedName(seed.seed) << " of " << seed.owner << " grew at (" << seed.xMm * 0.001f << ", " << seed.zMm * 0.001f << ")" << std::endl;
+            std::cout << "[server] farm: a " << Farming::seedName(seed.seed) << " of " << seed.owner << " grew at (" << seed.xMm * 0.001 << ", " << seed.zMm * 0.001 << ")" << std::endl;
         }
         std::vector<uint64_t> felled;
         for (const auto& entry : world.farmGrown()) {
@@ -5716,7 +5716,7 @@ namespace {
             }
             player.fishing = true;
             player.hooked = false;
-            player.bobber = glm::vec3(request.point.x, surface, request.point.z);
+            player.bobber = glm::dvec3(request.point.x, surface, request.point.z);
             // A higher Fishing level gets a bite sooner.
             const float wait = (Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait)) * Skills::reductionFactor(player.experience.level(Skills::Fishing));
             player.biteAt = now + wait;
@@ -6351,7 +6351,7 @@ namespace {
             // Away from the one who chopped it.
             Net::TreeFelledMessage message;
             message.animate = 1;
-            message.trees.push_back({tree.xMm, tree.zMm, glm::degrees(std::atan2(trunk.z - eye.z, trunk.x - eye.x))});
+            message.trees.push_back({tree.xMm, tree.zMm, static_cast<float>(glm::degrees(std::atan2(trunk.z - eye.z, trunk.x - eye.x)))});
             std::cout << "[server] " << player.name << " felled a " << Terrain::woodName(tree.kind) << " tree, now " << player.inventory.items(woodKind) << " " << Terrain::woodItemName(tree.kind) << std::endl;
             broadcast(Net::encode(message), Net::ReliableChannel, true);
             if (clustered()) {
@@ -6707,7 +6707,7 @@ namespace {
                 for (int cx = cx0; cx <= cx1; cx++) {
                     Tomulo::Terrain::TownSite site;
                     if (!Tomulo::Terrain::townSite(cx, cz, terrain.getSeed(), site)
-                        || glm::distance(glm::vec2(site.x, site.z), glm::vec2(spot.x, spot.z)) > SpawnRange) {
+                        || glm::distance(glm::dvec2(site.x, site.z), glm::dvec2(spot.x, spot.z)) > SpawnRange) {
                         continue;
                     }
                     const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
@@ -7270,7 +7270,7 @@ namespace {
                     }
                     if (!later.pieces.empty()) {
                         later.removed = removed;
-                        later.at = glm::vec3(site.x, ground, site.z);
+                        later.at = glm::dvec3(site.x, ground, site.z);
                         later.started = townStarted;
                         pendingTowns.push_back(std::move(later));
                     } else if (placed > 0 || removed > 0) {
@@ -7297,11 +7297,11 @@ namespace {
     bool Server::randomStart(glm::dvec3& start) {
         static std::mt19937 random{std::random_device{}()};
         // Away from the edge of the world, the surface found from high up.
-        const float limit = Tomulo::World::PlayerAreaHalfSize - 300.0f;
-        std::uniform_real_distribution<float> range(-limit, limit);
+        const double limit = Tomulo::World::PlayerAreaHalfSize - 300.0;
+        std::uniform_real_distribution<double> range(-limit, limit);
         for (int attempt = 0; attempt < 200; attempt++) {
-            float x = range(random);
-            float z = range(random);
+            const double x = range(random);
+            const double z = range(random);
             float y = terrain.groundHeight(x, z, 150.0f);
             // Gentle ground (not a cliff, not the very top of a mountain), no tree trunk near, no
             // placed object close.
@@ -7320,9 +7320,9 @@ namespace {
             }
             bool built = false;
             for (const auto& entry : world.getObjects()) {
-                float dx = entry.second.position.x - x;
-                float dz = entry.second.position.z - z;
-                if (dx * dx + dz * dz < 25.0f) {
+                const double dx = entry.second.position.x - x;
+                const double dz = entry.second.position.z - z;
+                if (dx * dx + dz * dz < 25.0) {
                     built = true;
                     break;
                 }
@@ -7330,7 +7330,7 @@ namespace {
             if (built) {
                 continue;
             }
-            start = glm::vec3(x, y, z);
+            start = glm::dvec3(x, y, z);
             return true;
         }
         return false;

@@ -17,7 +17,7 @@ namespace Tomulo {
                 // ground drawn there is at the voxel surface, not steep, and the soil around it is untouched.
                 bool groundGrows(const Field& field, int32_t x, int32_t z, int32_t vx, int32_t vz, int32_t surface, float& ground) {
                     const int32_t originY = static_cast<int32_t>(OriginY * 1000.0f);
-                    ground = field.drawnGround(static_cast<float>(x) * 0.001f, static_cast<float>(z) * 0.001f);
+                    ground = field.drawnGround(x * 0.001, z * 0.001);
                     if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 150.0f) {
                         return false;
                     }
