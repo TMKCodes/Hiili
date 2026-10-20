@@ -1510,6 +1510,27 @@
             {{-0.442f, 0.338f, 0.224f}, {0.22f, 0.675f, 0.22f}, "textures/beast_black.png", false, -1},
             {{-0.442f, 0.338f, -0.224f}, {0.22f, 0.675f, 0.22f}, "textures/beast_black.png", false, 1},
         };
+        // The Plumecat: cheetah + ostrich legs and plumes.
+        const Part BeastParts_plumecat[] = {
+            {{0.0f, 1.08f, 0.0f}, {1.0f, 0.36f, 0.28f}, "textures/beast_cheetah.png", false, 0},
+            {{0.577f, 1.268f, 0.0f}, {0.22f, 0.18f, 0.18f}, "textures/beast_cheetah.png", true, 0},
+            {{0.712f, 1.236f, 0.0f}, {0.07f, 0.08f, 0.09f}, "textures/beast_cream.png", true, 0},
+            {{0.675f, 1.3f, 0.054f}, {0.03f, 0.025f, 0.025f}, "textures/boss_eye.png", true, 0},
+            {{0.675f, 1.3f, -0.054f}, {0.03f, 0.025f, 0.025f}, "textures/boss_eye.png", true, 0},
+            {{0.544f, 1.373f, 0.058f}, {0.04f, 0.05f, 0.03f}, "textures/beast_cheetah.png", true, 0},
+            {{0.544f, 1.373f, -0.058f}, {0.04f, 0.05f, 0.03f}, "textures/beast_cheetah.png", true, 0},
+            {{0.0f, 1.26f, 0.0f}, {0.8f, 0.1f, 0.42f}, "textures/beast_black.png", false, 0},
+            {{-0.6f, 1.38f, 0.0f}, {0.15f, 0.4f, 0.5f}, "textures/beast_white.png", false, 0},
+            {{-0.58f, 1.252f, 0.0f}, {0.2f, 0.35f, 0.45f}, "textures/beast_black.png", false, 0},
+            {{0.34f, 0.504f, 0.09f}, {0.07f, 1.008f, 0.07f}, "textures/beast_pink.png", false, 1},
+            {{0.34f, 0.504f, -0.09f}, {0.07f, 1.008f, 0.07f}, "textures/beast_pink.png", false, -1},
+            {{-0.34f, 0.504f, 0.09f}, {0.07f, 1.008f, 0.07f}, "textures/beast_pink.png", false, -1},
+            {{-0.34f, 0.504f, -0.09f}, {0.07f, 1.008f, 0.07f}, "textures/beast_pink.png", false, 1},
+            {{0.34f, 0.03f, 0.09f}, {0.076f, 0.06f, 0.076f}, "textures/beast_pink.png", false, 1},
+            {{0.34f, 0.03f, -0.09f}, {0.076f, 0.06f, 0.076f}, "textures/beast_pink.png", false, -1},
+            {{-0.34f, 0.03f, 0.09f}, {0.076f, 0.06f, 0.076f}, "textures/beast_pink.png", false, -1},
+            {{-0.34f, 0.03f, -0.09f}, {0.076f, 0.06f, 0.076f}, "textures/beast_pink.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1589,6 +1610,7 @@
             {BeastParts_oryx, sizeof(BeastParts_oryx) / sizeof(BeastParts_oryx[0]), 0.975f, 0.2f, 0.5f, 0.125f, 0.245f, 0.98f, 0.48f, 1.025f, 0.71f},
             {BeastParts_scalegrip, sizeof(BeastParts_scalegrip) / sizeof(BeastParts_scalegrip[0]), 0.825f, 0.35f, 0.28f, 0.13f, 0.14f, 0.56f, 0.33f, 0.875f, 0.545f},
             {BeastParts_panda, sizeof(BeastParts_panda) / sizeof(BeastParts_panda[0]), 0.825f, 0.35f, 0.27f, 0.15f, 0.158f, 0.63f, 0.3f, 0.875f, 0.765f},
+            {BeastParts_plumecat, sizeof(BeastParts_plumecat) / sizeof(BeastParts_plumecat[0]), 1.08f, 0.14f, 0.5f, 0.105f, 0.315f, 1.26f, 0.48f, 1.13f, 0.6f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
