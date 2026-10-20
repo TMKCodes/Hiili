@@ -1203,6 +1203,26 @@
             {{-0.289f, 0.03f, 0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
             {{-0.289f, 0.03f, -0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
         };
+        // The zebra: black and white striped horse, upright mane.
+        const Part BeastParts_zebra[] = {
+            {{0.0f, 0.995f, 0.0f}, {1.25f, 0.55f, 0.42f}, "textures/beast_zebra.png", false, 0},
+            {{0.755f, 1.252f, 0.0f}, {0.42f, 0.598f, 0.189f}, "textures/beast_black.png", false, 0},
+            {{1.072f, 1.56f, 0.0f}, {0.42f, 0.24f, 0.22f}, "textures/beast_zebra.png", true, 0},
+            {{1.322f, 1.517f, 0.0f}, {0.1f, 0.16f, 0.18f}, "textures/beast_black.png", true, 0},
+            {{1.27f, 1.603f, 0.066f}, {0.03f, 0.029f, 0.029f}, "textures/wolf_eye.png", true, 0},
+            {{1.27f, 1.603f, -0.066f}, {0.03f, 0.029f, 0.029f}, "textures/wolf_eye.png", true, 0},
+            {{1.009f, 1.73f, 0.07f}, {0.05f, 0.12f, 0.04f}, "textures/beast_zebra.png", true, 0},
+            {{1.009f, 1.73f, -0.07f}, {0.05f, 0.12f, 0.04f}, "textures/beast_zebra.png", true, 0},
+            {{-0.655f, 0.955f, 0.0f}, {0.1f, 0.45f, 0.08f}, "textures/beast_black.png", false, 0},
+            {{0.425f, 0.443f, 0.134f}, {0.11f, 0.885f, 0.11f}, "textures/beast_zebra.png", false, 1},
+            {{0.425f, 0.443f, -0.134f}, {0.11f, 0.885f, 0.11f}, "textures/beast_zebra.png", false, -1},
+            {{-0.425f, 0.443f, 0.134f}, {0.11f, 0.885f, 0.11f}, "textures/beast_zebra.png", false, -1},
+            {{-0.425f, 0.443f, -0.134f}, {0.11f, 0.885f, 0.11f}, "textures/beast_zebra.png", false, 1},
+            {{0.425f, 0.03f, 0.134f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, 1},
+            {{0.425f, 0.03f, -0.134f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, -1},
+            {{-0.425f, 0.03f, 0.134f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, -1},
+            {{-0.425f, 0.03f, -0.134f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1266,6 +1286,7 @@
             {BeastParts_capybara, sizeof(BeastParts_capybara) / sizeof(BeastParts_capybara[0]), 0.405f, 0.21f, 0.108f, 0.125f, 0.063f, 0.252f, 0.27f, 0.455f, 0.49f},
             {BeastParts_reindeer, sizeof(BeastParts_reindeer) / sizeof(BeastParts_reindeer[0]), 0.85f, 0.2f, 0.46f, 0.125f, 0.21f, 0.84f, 0.42f, 0.9f, 0.655f},
             {BeastParts_alpaca, sizeof(BeastParts_alpaca) / sizeof(BeastParts_alpaca[0]), 0.8f, 0.21f, 0.5f, 0.105f, 0.193f, 0.77f, 0.36f, 0.85f, 0.518f},
+            {BeastParts_zebra, sizeof(BeastParts_zebra) / sizeof(BeastParts_zebra[0]), 0.995f, 0.21f, 0.5f, 0.155f, 0.252f, 1.008f, 0.54f, 1.045f, 0.738f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
