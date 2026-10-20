@@ -60,11 +60,29 @@
             {{-0.153f, 0.068f, 0.083f}, {0.06f, 0.136f, 0.06f}, "textures/beast_bark.png", false, -1},
             {{-0.153f, 0.068f, -0.083f}, {0.06f, 0.136f, 0.06f}, "textures/beast_bark.png", false, 1},
         };
+        // The red fox: orange, black socks, white-tipped brush.
+        const Part BeastParts_fox[] = {
+            {{0.0f, 0.35f, 0.0f}, {0.55f, 0.26f, 0.2f}, "textures/beast_orange.png", false, 0},
+            {{0.0f, 0.251f, 0.0f}, {0.44f, 0.065f, 0.204f}, "textures/beast_white.png", false, 0},
+            {{0.338f, 0.508f, 0.0f}, {0.18f, 0.16f, 0.16f}, "textures/beast_orange.png", true, 0},
+            {{0.478f, 0.479f, 0.0f}, {0.12f, 0.07f, 0.08f}, "textures/beast_white.png", true, 0},
+            {{0.416f, 0.537f, 0.048f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.416f, 0.537f, -0.048f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.311f, 0.623f, 0.051f}, {0.05f, 0.09f, 0.03f}, "textures/beast_black.png", true, 0},
+            {{0.311f, 0.623f, -0.051f}, {0.05f, 0.09f, 0.03f}, "textures/beast_black.png", true, 0},
+            {{-0.7f, 0.45f, 0.0f}, {0.1f, 0.1f, 0.1f}, "textures/beast_white.png", false, 0},
+            {{-0.455f, 0.452f, 0.0f}, {0.4f, 0.12f, 0.12f}, "textures/beast_orange.png", false, 0},
+            {{0.187f, 0.149f, 0.064f}, {0.06f, 0.298f, 0.06f}, "textures/beast_black.png", false, 1},
+            {{0.187f, 0.149f, -0.064f}, {0.06f, 0.298f, 0.06f}, "textures/beast_black.png", false, -1},
+            {{-0.187f, 0.149f, 0.064f}, {0.06f, 0.298f, 0.06f}, "textures/beast_black.png", false, -1},
+            {{-0.187f, 0.149f, -0.064f}, {0.06f, 0.298f, 0.06f}, "textures/beast_black.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
             {BeastParts_hare, sizeof(BeastParts_hare) / sizeof(BeastParts_hare[0]), 0.19f, 0.09f, 0.048f, 0.087f, 0.04f, 0.2f, 0.33f, 0.24f, 0.25f},
             {BeastParts_armadillo, sizeof(BeastParts_armadillo) / sizeof(BeastParts_armadillo[0]), 0.18f, 0.13f, 0.042f, 0.08f, 0.04f, 0.2f, 0.24f, 0.23f, 0.298f},
+            {BeastParts_fox, sizeof(BeastParts_fox) / sizeof(BeastParts_fox[0]), 0.35f, 0.1f, 0.132f, 0.095f, 0.077f, 0.308f, 0.42f, 0.4f, 0.353f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
