@@ -996,6 +996,26 @@
             {{-0.442f, 0.03f, 0.154f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, -1},
             {{-0.442f, 0.03f, -0.154f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Frostmaw: polar bear + walrus tusks + ram horns, ice ridge.
+        const Part BeastParts_frostmaw[] = {
+            {{0.0f, 1.075f, 0.0f}, {2.0f, 0.95f, 0.9f}, "textures/beast_frost.png", false, 0},
+            {{1.08f, 1.218f, 0.0f}, {0.32f, 0.427f, 0.405f}, "textures/beast_frost.png", false, 0},
+            {{1.368f, 1.31f, 0.0f}, {0.48f, 0.4f, 0.42f}, "textures/beast_frost.png", true, 0},
+            {{1.688f, 1.238f, 0.0f}, {0.18f, 0.18f, 0.24f}, "textures/beast_white.png", true, 0},
+            {{1.596f, 1.382f, 0.126f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{1.596f, 1.382f, -0.126f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{1.296f, 1.535f, 0.134f}, {0.07f, 0.07f, 0.05f}, "textures/beast_frost.png", true, 0},
+            {{1.296f, 1.535f, -0.134f}, {0.07f, 0.07f, 0.05f}, "textures/beast_frost.png", true, 0},
+            {{1.728f, 0.93f, 0.08f}, {0.05f, 0.4f, 0.05f}, "textures/beast_ivory.png", true, 0},
+            {{1.728f, 0.93f, -0.08f}, {0.05f, 0.4f, 0.05f}, "textures/beast_ivory.png", true, 0},
+            {{1.268f, 1.53f, 0.24f}, {0.22f, 0.2f, 0.1f}, "textures/cow_horn.png", true, 0},
+            {{1.268f, 1.53f, -0.24f}, {0.22f, 0.2f, 0.1f}, "textures/cow_horn.png", true, 0},
+            {{0.0f, 1.625f, 0.0f}, {1.4f, 0.18f, 0.5f}, "textures/beast_blue.png", false, 0},
+            {{0.68f, 0.443f, 0.288f}, {0.26f, 0.885f, 0.26f}, "textures/beast_frost.png", false, 1},
+            {{0.68f, 0.443f, -0.288f}, {0.26f, 0.885f, 0.26f}, "textures/beast_frost.png", false, -1},
+            {{-0.68f, 0.443f, 0.288f}, {0.26f, 0.885f, 0.26f}, "textures/beast_frost.png", false, -1},
+            {{-0.68f, 0.443f, -0.288f}, {0.26f, 0.885f, 0.26f}, "textures/beast_frost.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1049,6 +1069,7 @@
             {BeastParts_shellhorn, sizeof(BeastParts_shellhorn) / sizeof(BeastParts_shellhorn[0]), 0.8f, 0.55f, 0.27f, 0.188f, 0.158f, 0.63f, 0.24f, 0.85f, 1.15f},
             {BeastParts_ursarach, sizeof(BeastParts_ursarach) / sizeof(BeastParts_ursarach[0]), 0.95f, 0.4f, 0.33f, 0.16f, 0.193f, 0.77f, 0.36f, 1.0f, 0.93f},
             {BeastParts_beakhart, sizeof(BeastParts_beakhart) / sizeof(BeastParts_beakhart[0]), 1.15f, 0.24f, 0.5f, 0.13f, 0.297f, 1.19f, 0.48f, 1.2f, 0.765f},
+            {BeastParts_frostmaw, sizeof(BeastParts_frostmaw) / sizeof(BeastParts_frostmaw[0]), 1.075f, 0.45f, 0.36f, 0.17f, 0.21f, 0.84f, 0.36f, 1.125f, 1.15f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

@@ -183,6 +183,8 @@ namespace Tomulo {
             {"Ursarach", true, 170, 15.86f, 0.26f, 1.05f, 1.51f, 0.6f, 6.0f, Temper::Aggressive, 19.8f, 1.94f, 1.57f, 1, 1, Land::Cave, 450.0f, 0.7f, 1, Voice::Growl, {{3, 3, 4, 100}, {54, 3, 5, 100}, {53, 3, 3, 100}, {110, 1, 2, 15}, {70, 1, 1, 8}}},
             // stag + eagle head and folded wings (chimera)
             {"Beakhart", true, 190, 17.68f, 0.26f, 0.9f, 2.01f, 0.8f, 6.1f, Temper::Aggressive, 20.6f, 1.82f, 1.51f, 1, 1, Land::Mountain, 450.0f, 0.7f, 1, Voice::Growl, {{1, 5, 8, 100}, {3, 3, 3, 100}, {54, 3, 4, 100}, {53, 2, 3, 100}, {112, 1, 1, 10}, {70, 1, 1, 10}}},
+            // polar bear + walrus tusks + ram horns, ice ridge (chimera)
+            {"Frostmaw", true, 210, 19.5f, 0.26f, 1.25f, 1.6f, 0.6f, 6.0f, Temper::Aggressive, 21.4f, 2.1f, 1.64f, 1, 1, Land::Snow, 450.0f, 0.76f, 1, Voice::Growl, {{3, 4, 5, 100}, {54, 5, 7, 100}, {53, 3, 4, 100}, {106, 1, 2, 20}, {109, 1, 1, 8}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
