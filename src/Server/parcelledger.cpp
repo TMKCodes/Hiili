@@ -135,6 +135,20 @@ uint64_t ParcelConfig::priceAt(float radius, uint64_t perSquareMeter, bool signi
     return static_cast<uint64_t>(total);
 }
 
+uint64_t ParcelConfig::coinPrice(uint32_t count, uint64_t perCoin, bool significant) const {
+    if (count == 0 || perCoin == 0) return 0;
+    long double raw = static_cast<long double>(count) * static_cast<long double>(perCoin);
+    if (significant && priceDigits > 0) {
+        const long double htn = raw / static_cast<long double>(Parcels::SompiPerHtn);
+        const int digits = htn >= 1.0L ? static_cast<int>(std::floor(std::log10(static_cast<double>(htn)))) + 1 : 1;
+        const long double unit = std::pow(10.0L, static_cast<long double>(std::max(0, digits - static_cast<int>(priceDigits))));
+        raw = std::ceil(htn / unit - 1.0e-9L) * unit * static_cast<long double>(Parcels::SompiPerHtn);
+    }
+    const long double total = std::ceil(raw - 1.0e-9L);
+    if (!(total > 0.0L) || total > 9.0e18L) return 0;
+    return static_cast<uint64_t>(total);
+}
+
 std::vector<Net::ParcelTierInfo> ParcelConfig::tiers() const {
     std::vector<Net::ParcelTierInfo> list;
     for (float radius : radii) {
@@ -178,13 +192,42 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
         };
         std::string text;
         uint64_t number64 = 0;
-        if (key == "enabled" || key == "require-accounts") {
+        if (key == "enabled" || key == "require-accounts" || key == "coins-enabled") {
             if (!one(text)) return false;
             if (text != "0" && text != "1") {
                 error = where + key + " is 0 or 1";
                 return false;
             }
-            (key == "enabled" ? enabled : requireAccounts) = text == "1";
+            (key == "enabled" ? enabled : (key == "coins-enabled" ? coinsEnabled : requireAccounts)) = text == "1";
+        } else if (key == "coin-packs") {
+            if (values.empty() || values.size() > Net::MaxCoinPacks) {
+                error = where + "coin-packs takes 1 to " + std::to_string(Net::MaxCoinPacks) + " values";
+                return false;
+            }
+            std::vector<uint32_t> list;
+            for (const std::string& item : values) {
+                if (!parseU64(item, number64) || number64 < 1 || number64 > 1000000 || (!list.empty() && number64 <= list.back())) {
+                    error = where + "coin-packs are increasing coin counts from 1 to 1000000";
+                    return false;
+                }
+                list.push_back(static_cast<uint32_t>(number64));
+            }
+            coinPacks = list;
+        } else if (key == "usd-per-coin") {
+            if (!one(text)) return false;
+            float number = 0.0f;
+            if (!parseFloat(text, number) || number < 0.0f || number > 1000.0f) {
+                error = where + "usd-per-coin is a number from 0 to 1000";
+                return false;
+            }
+            usdPerCoin = number;
+        } else if (key == "htn-per-coin") {
+            if (!one(text)) return false;
+            if (!parseHtn(text, number64) || number64 == 0 || number64 > 1000000000ull * Parcels::SompiPerHtn) {
+                error = where + "htn-per-coin is an HTN amount above 0 (up to 8 decimals)";
+                return false;
+            }
+            sompiPerCoin = number64;
         } else if (key == "follow-price") {
             if (!one(text)) return false;
             if (text != "0" && text != "1") {
@@ -396,7 +439,17 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# HTN a payment must send back to the payer's own (linked) address: it ties the payment to the player.\n"
            "binding-change 0.1\n"
            "# 1: parcels only with accounts (--no-accounts lets anyone use any name, so anyone could claim as anyone).\n"
-           "require-accounts 1\n";
+           "require-accounts 1\n"
+           "#\n"
+           "# Coins (the game's money, also dropped by beasts and monsters) bought the same way, from the wallet. 1 to sell them.\n"
+           "coins-enabled 1\n"
+           "# The packs on sale: coins in each (1 to 6 packs, increasing).\n"
+           "coin-packs 100 500 2500\n"
+           "# With follow-price 1: price of one coin in US dollars (0: use htn-per-coin even then). A pack costs its coins times\n"
+           "# this in HTN, rounded up to price-digits significant digits.\n"
+           "usd-per-coin 0.01\n"
+           "# With follow-price 0 (or usd-per-coin 0): price of one coin in HTN; a pack costs exactly its coins times this.\n"
+           "htn-per-coin 700\n";
     out.flush();
     if (!out) {
         error = "failed writing " + file;
@@ -488,16 +541,34 @@ bool ParcelLedger::load(std::string& error) {
                     ok = true;
                 }
             }
-        } else if (v[0] == "claim" && (v.size() == 12 || v.size() == 13)) {
+        } else if (v[0] == "coins" && v.size() == 6) {
+            CoinGrant grant;
+            uint64_t invoiceId = 0, count = 0;
+            ok = parseU64(v[1], invoiceId) && invoiceId < 0xffffffffull && parseU64(v[2], count) && count > 0 && count <= 0xffffffffull &&
+                 parseI64(v[3], grant.granted) && validTxid(v[4]) && validName(v[5]);
+            if (ok) {
+                grant.invoice = static_cast<uint32_t>(invoiceId);
+                grant.coins = static_cast<uint32_t>(count);
+                grant.txid = v[4];
+                grant.owner = v[5];
+                coins.push_back(grant);
+                spentIds.insert(grant.txid);
+            }
+        } else if (v[0] == "claim" && (v.size() == 12 || v.size() == 13 || v.size() == 14)) {
             Claim claim;
-            uint64_t invoiceId = 0, tier = 0, index = 0;
-            ok = parseU64(v[1], invoiceId) && invoiceId > 0 && invoiceId < 0xffffffffull && parseU64(v[2], tier) && tier < 256 &&
-                 parseFloat(v[3], claim.radius) && claim.radius >= Parcels::MinRadius && claim.radius <= Parcels::MaxRadius &&
+            uint64_t invoiceId = 0, tier = 0, index = 0, count = 0;
+            // A coin pack's claim ends in "coins:<n>" and has radius 0.
+            const bool coinClaim = v.size() == 14 && v[13].compare(0, 6, "coins:") == 0 && parseU64(v[13].substr(6), count) && count > 0 &&
+                                   count <= 0xffffffffull;
+            ok = (v.size() < 14 || coinClaim) && parseU64(v[1], invoiceId) && invoiceId > 0 && invoiceId < 0xffffffffull && parseU64(v[2], tier) &&
+                 tier < 256 && coinClaim == Net::isCoinTier(static_cast<uint8_t>(tier)) && parseFloat(v[3], claim.radius) &&
+                 (coinClaim ? claim.radius == 0.0f : claim.radius >= Parcels::MinRadius && claim.radius <= Parcels::MaxRadius) &&
                  parseU64(v[4], claim.price) && claim.price > 0 && validTxid(v[5]) && parseU64(v[6], index) && index < 0xffffffffull &&
                  parseU64(v[7], claim.amount) && claim.amount >= claim.price && parseU64(v[8], claim.floorDaa) &&
                  parseI64(v[9], claim.created) && parseI64(v[10], claim.deadline) && validName(v[11]) &&
                  (v.size() == 12 || v[12] == "seen" || v[12] == "pending");
             if (ok) {
+                claim.coins = static_cast<uint32_t>(count);
                 claim.invoice = static_cast<uint32_t>(invoiceId);
                 claim.tier = static_cast<uint8_t>(tier);
                 claim.txid = v[5];
@@ -537,7 +608,8 @@ bool ParcelLedger::save(std::string& error) {
                "# counted), link <receive> <change> <player>, claim <invoice> <tier> <radius> <price> <txid> <output> <amount>\n"
                "# <floor daa> <created> <deadline> <player> [seen|pending] (a payment being checked), merged <parcel> <into> (a\n"
                "# extending the active parcel into: its area is in that one's radius), rate <usd per htn> <unix time> (the last\n"
-               "# good HTN price, for usd-per-m2).\n";
+               "# good HTN price, for usd-per-m2), coins <invoice> <coins> <granted> <txid> <player> (coins bought; a coin\n"
+               "# pack's claim ends in coins:<n>).\n";
         out << "next-parcel " << nextParcel << "\n";
         out << "next-invoice " << nextInvoice << "\n";
         if (usdPerHtn > 0.0) {
@@ -554,11 +626,14 @@ bool ParcelLedger::save(std::string& error) {
         for (const Record& r : parcels) {
             if (r.mergedInto != 0) out << "merged " << r.id << " " << r.mergedInto << "\n";
         }
+        for (const CoinGrant& g : coins) out << "coins " << g.invoice << " " << g.coins << " " << g.granted << " " << g.txid << " " << g.owner << "\n";
         for (const std::string& id : spentIds) out << "spent " << id << "\n";
         for (const Claim& c : claims) {
             out << "claim " << c.invoice << " " << static_cast<int>(c.tier) << " " << floatText(c.radius) << " " << c.price << " " << c.txid
                 << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created << " " << c.deadline << " " << c.owner
-                << (c.sighted ? " seen" : " pending") << "\n";
+                << (c.sighted ? " seen" : " pending");
+            if (c.coins > 0) out << " coins:" << c.coins;
+            out << "\n";
         }
         out.flush();
         if (!out) {
@@ -626,8 +701,9 @@ bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa,
         error = "parcels are not sold on this server";
         return false;
     }
-    if (tier >= config.radii.size()) {
-        error = "no such parcel size";
+    const bool coinPack = Net::isCoinTier(tier);
+    if (coinPack ? (!config.coinsEnabled || tier - Net::CoinTierBase >= config.coinPacks.size()) : tier >= config.radii.size()) {
+        error = coinPack ? "no such coin pack" : "no such parcel size";
         return false;
     }
     if (linked(owner).empty()) {
@@ -652,16 +728,23 @@ bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa,
     }
     size_t ownedCount = 0;
     for (const Record& record : parcels) ownedCount += record.owner == owner ? 1 : 0;
-    if (ownedCount + pendingClaims >= Net::MaxOwnedParcels) {
+    if (!coinPack && ownedCount + pendingClaims >= Net::MaxOwnedParcels) {
         error = "you own as many parcels as one player can";
         return false;
     }
     // The price now, held for the invoice's life (and the claim's, once it is accepted).
-    uint64_t perSquareMeter = 0;
-    if (!sompiPerSquareMeter(now, perSquareMeter, error)) return false;
     Invoice invoice;
-    invoice.radius = config.radii[tier];
-    invoice.price = config.priceAt(invoice.radius, perSquareMeter, config.usdPricing());
+    if (coinPack) {
+        uint64_t perCoin = 0;
+        if (!sompiPerCoin(now, perCoin, error)) return false;
+        invoice.coins = config.coinPacks[tier - Net::CoinTierBase];
+        invoice.price = config.coinPrice(invoice.coins, perCoin, config.usdCoinPricing());
+    } else {
+        uint64_t perSquareMeter = 0;
+        if (!sompiPerSquareMeter(now, perSquareMeter, error)) return false;
+        invoice.radius = config.radii[tier];
+        invoice.price = config.priceAt(invoice.radius, perSquareMeter, config.usdPricing());
+    }
     if (invoice.price == 0) {
         error = "no price for that size right now";
         return false;
@@ -681,6 +764,7 @@ bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa,
     out.price = invoice.price;
     out.address = config.address;
     out.seconds = config.invoiceMinutes * 60;
+    out.coins = invoice.coins;
     return true;
 }
 
@@ -763,6 +847,7 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
     claim.tier = invoice.tier;
     claim.radius = invoice.radius;
     claim.price = invoice.price;
+    claim.coins = invoice.coins;
     claim.txid = txid;
     claim.index = static_cast<uint32_t>(index);
     claim.amount = message.tx.outputs[static_cast<size_t>(index)].amount;
@@ -876,6 +961,23 @@ void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double 
 }
 
 void ParcelLedger::grant(const Claim& claim, int64_t now, std::vector<Notice>& notices) {
+    if (claim.coins > 0) {
+        CoinGrant coinGrant;
+        coinGrant.invoice = claim.invoice;
+        coinGrant.coins = claim.coins;
+        coinGrant.granted = now;
+        coinGrant.txid = claim.txid;
+        coinGrant.owner = claim.owner;
+        coins.push_back(coinGrant);
+        spentIds.insert(claim.txid);
+        changed = true;
+        Notice done = notice(claim, Net::ParcelStatusMessage::Granted, std::to_string(claim.coins) + " coins are yours");
+        done.status.confirmations = claim.confirmations;
+        done.status.needed = config.confirmations;
+        done.coins = claim.coins;
+        notices.push_back(done);
+        return;
+    }
     Record record;
     record.id = nextParcel++;
     record.tier = claim.tier;
@@ -1037,6 +1139,43 @@ bool ParcelLedger::sompiPerSquareMeter(int64_t now, uint64_t& perSquareMeter, st
     }
     perSquareMeter = static_cast<uint64_t>(std::ceil(sompi));
     return true;
+}
+
+bool ParcelLedger::sompiPerCoin(int64_t now, uint64_t& perCoin, std::string& error) const {
+    if (!config.usdCoinPricing()) {
+        perCoin = config.sompiPerCoin;
+        return true;
+    }
+    if (!(usdPerHtn > 0.0)) {
+        error = "the server doesn't know the HTN price yet. Try again in a few minutes";
+        return false;
+    }
+    if (now - usdPerHtnAt > static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0)) {
+        error = "the server's HTN price is out of date (no price source answers). Try again later";
+        return false;
+    }
+    const long double sompi = static_cast<long double>(config.usdPerCoin) / static_cast<long double>(usdPerHtn) * static_cast<long double>(Parcels::SompiPerHtn);
+    if (!(sompi >= 1.0L) || sompi > 1.0e17L) {
+        error = "no price right now";
+        return false;
+    }
+    perCoin = static_cast<uint64_t>(std::ceil(sompi));
+    return true;
+}
+
+std::vector<Net::CoinPackInfo> ParcelLedger::coinPacks(int64_t now) const {
+    std::vector<Net::CoinPackInfo> list;
+    uint64_t perCoin = 0;
+    std::string error;
+    if (!config.enabled || !config.coinsEnabled || !sompiPerCoin(now, perCoin, error)) return list;
+    for (uint32_t count : config.coinPacks) {
+        Net::CoinPackInfo pack;
+        pack.coins = count;
+        pack.price = config.coinPrice(count, perCoin, config.usdCoinPricing());
+        if (pack.price == 0) return {};
+        list.push_back(pack);
+    }
+    return list;
 }
 
 std::vector<Net::ParcelTierInfo> ParcelLedger::tiers(int64_t now, std::string& error) const {

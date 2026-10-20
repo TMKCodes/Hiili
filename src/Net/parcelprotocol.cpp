@@ -42,6 +42,12 @@ namespace Tomulo {
                 w.f32(message.tiers[i].radius);
                 w.u64(message.tiers[i].price);
             }
+            const size_t packs = std::min(message.coinPacks.size(), MaxCoinPacks);
+            w.u8(static_cast<uint8_t>(packs));
+            for (size_t i = 0; i < packs; i++) {
+                w.u32(message.coinPacks[i].coins);
+                w.u64(message.coinPacks[i].price);
+            }
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, ParcelOfferMessage& message) {
@@ -67,6 +73,16 @@ namespace Tomulo {
                 tier.price = r.u64();
                 if (!(tier.radius >= Tomulo::Parcels::MinRadius && tier.radius <= Tomulo::Parcels::MaxRadius)) return false;
                 message.tiers.push_back(tier);
+            }
+            const uint8_t packs = r.u8();
+            if (packs > MaxCoinPacks) return false;
+            message.coinPacks.clear();
+            for (uint8_t i = 0; i < packs; i++) {
+                CoinPackInfo pack;
+                pack.coins = r.u32();
+                pack.price = r.u64();
+                if (pack.coins == 0) return false;
+                message.coinPacks.push_back(pack);
             }
             return finish(r);
         }
@@ -98,7 +114,7 @@ namespace Tomulo {
             Reader r(data, size);
             if (!expect(r, MessageType::ParcelBuy)) return false;
             message.tier = r.u8();
-            return finish(r) && message.tier < Tomulo::Parcels::MaxTiers;
+            return finish(r) && (message.tier < Tomulo::Parcels::MaxTiers || isCoinTier(message.tier));
         }
 
         std::vector<uint8_t> encode(const ParcelInvoiceMessage& message) {
@@ -109,6 +125,7 @@ namespace Tomulo {
             w.u64(message.price);
             w.str(message.address);
             w.u32(message.seconds);
+            w.u32(message.coins);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, ParcelInvoiceMessage& message) {
@@ -120,6 +137,8 @@ namespace Tomulo {
             message.price = r.u64();
             message.address = r.str();
             message.seconds = r.u32();
+            message.coins = r.u32();
+            if (isCoinTier(message.tier)) return finish(r) && message.coins > 0 && message.radius == 0.0f;
             return finish(r) && sane(message.radius);
         }
 

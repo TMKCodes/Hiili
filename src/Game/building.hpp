@@ -379,6 +379,9 @@ namespace Tomulo {
                 // used last item count as a whole one. The dismantler gives back that much less, so it makes nothing.
                 std::array<uint32_t, Tomulo::Terrain::MaterialCount> craftShortfall(const std::string& name) const;
                 void setCraftShortfall(const std::string& name, const std::array<uint32_t, Tomulo::Terrain::MaterialCount>& units);
+                // The coin purchases (payment tx ids, Server/parcelledger.hpp) whose coins are in this player's bag already.
+                bool coinsDelivered(const std::string& name, const std::string& txid) const;
+                void markCoinsDelivered(const std::string& name, const std::string& txid);
                 bool hasLook(const std::string& name) const;
                 Tomulo::Appearance::Look getLook(const std::string& name) const;
                 void setLook(const std::string& name, const Tomulo::Appearance::Look& look);
@@ -522,6 +525,7 @@ namespace Tomulo {
                 std::map<uint64_t, std::map<int, Tomulo::Sculpt::Carried>> chestStatues;
                 std::set<std::string> geared;
                 std::map<std::string, std::array<uint32_t, Tomulo::Terrain::MaterialCount>> shortfalls;
+                std::map<std::string, std::set<std::string>> coinDeliveries;
                 static void writeShortfallLines(std::ostream& file, const std::string& name, const std::array<uint32_t, Tomulo::Terrain::MaterialCount>& units);
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;

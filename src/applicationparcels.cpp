@@ -187,7 +187,10 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                     break;
                 case Status::Granted:
                     if (ours) parcelStep = ParcelStep::Idle;
-                    noteParcel("Bought: " + status.text + ". Activate it where you stand", false, true);
+                    // A coin pack ("<n> coins are yours"): the server puts them in the bag (it says so when they are in).
+                    noteParcel("Bought: " + status.text + (status.text.find(" coins are yours") != std::string::npos ? std::string(". They go into your bag")
+                                                                                                                    : std::string(". Activate it where you stand")),
+                               false, true);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.9f);
                     break;
                 case Status::Failed:
@@ -241,7 +244,10 @@ void Application::buyParcel(int tier) {
         noteParcel(parcelOffer.reason.empty() ? "parcels are not sold here" : parcelOffer.reason, true, true);
         return;
     }
-    if (tier < 0 || tier >= static_cast<int>(parcelOffer.tiers.size())) {
+    // Tiers from Net::CoinTierBase are the offer's coin packs.
+    const bool coinPack = tier >= static_cast<int>(Net::CoinTierBase);
+    const size_t pack = coinPack ? static_cast<size_t>(tier - static_cast<int>(Net::CoinTierBase)) : 0;
+    if (coinPack ? pack >= parcelOffer.coinPacks.size() : (tier < 0 || tier >= static_cast<int>(parcelOffer.tiers.size()))) {
         return;
     }
     if (!htnWallet.unlocked()) {
@@ -260,7 +266,7 @@ void Application::buyParcel(int tier) {
         noteParcel("the wallet is still working", true, true);
         return;
     }
-    const uint64_t price = parcelOffer.tiers[static_cast<size_t>(tier)].price;
+    const uint64_t price = coinPack ? parcelOffer.coinPacks[pack].price : parcelOffer.tiers[static_cast<size_t>(tier)].price;
     if (htnWallet.balanceKnown() && htnWallet.balanceSompi() < price + parcelOffer.bindingChange) {
         noteParcel("not enough HTN: " + Tomulo::Parcels::formatHtn(price) + " HTN and a little for the fee", true, true);
         return;

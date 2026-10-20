@@ -59,6 +59,15 @@ namespace Tomulo {
         uint64_t roundTo = 1000ull * Parcels::SompiPerHtn;
         // The sizes on sale (radius in meters).
         std::vector<float> radii{8.0f, 16.0f, 32.0f};
+        // Coins (Terrain::CoinLoot) for sale, paid the same way: coin packs (coins in a pack, up to Net::MaxCoinPacks), the
+        // price of a coin in US dollars (with follow-price, like usd-per-m2; rounded up to price-digits) or fixed in HTN.
+        bool coinsEnabled = true;
+        std::vector<uint32_t> coinPacks{100, 500, 2500};
+        double usdPerCoin = 0.01;
+        uint64_t sompiPerCoin = 700ull * Parcels::SompiPerHtn;
+        bool usdCoinPricing() const { return usdPricing() && usdPerCoin > 0.0; }
+        // count coins at perCoin sompi, rounded up to priceDigits significant digits in whole HTN when significant; 0: out of range.
+        uint64_t coinPrice(uint32_t count, uint64_t perCoin, bool significant) const;
         // DAA score a payment must be deep (about 5 per second on Hoosat): 200 is about 40 seconds.
         uint32_t confirmations = 200;
         std::string api = DefaultApi;
@@ -124,6 +133,8 @@ namespace Tomulo {
                 uint8_t tier = 0;
                 float radius = 0.0f;
                 uint64_t price = 0;
+                // A coin pack (tier Net::CoinTierBase + i, radius 0): coins to give.
+                uint32_t coins = 0;
                 std::string txid;
                 // The output that pays the address, and its amount.
                 uint32_t index = 0;
@@ -149,7 +160,22 @@ namespace Tomulo {
                 Net::ParcelStatusMessage status;
                 // A parcel was given (the owned list changed).
                 bool granted = false;
+                // Coins were bought (ParcelLedger::coinGrants has them; the server puts them in the inventory).
+                uint32_t coins = 0;
             };
+            // Coins bought and paid for (saved as "coins" lines). The ledger only records them: the world remembers which
+            // payments' coins went into the owner's inventory (Building::PlacedObjects coin deliveries), in the same save.
+            struct CoinGrant {
+                uint32_t invoice = 0;
+                uint32_t coins = 0;
+                int64_t granted = 0;
+                std::string txid;
+                std::string owner;
+            };
+            const std::vector<CoinGrant>& coinGrants() const { return coins; }
+            // The price of a coin now (sompi), like sompiPerSquareMeter; and the coin packs on sale now (empty: none, or no price).
+            bool sompiPerCoin(int64_t now, uint64_t& perCoin, std::string& error) const;
+            std::vector<Net::CoinPackInfo> coinPacks(int64_t now) const;
 
             ParcelLedger(const ParcelConfig& config, const std::string& path);
             const ParcelConfig& settings() const { return config; }
@@ -211,6 +237,7 @@ namespace Tomulo {
                 uint8_t tier = 0;
                 float radius = 0.0f;
                 uint64_t price = 0;
+                uint32_t coins = 0;
                 uint64_t floorDaa = 0;
                 int64_t expires = 0;
             };
@@ -230,6 +257,7 @@ namespace Tomulo {
             std::vector<Invoice> invoices;
             std::vector<Claim> claims;
             std::vector<Record> parcels;
+            std::vector<CoinGrant> coins;
             std::set<std::string> spentIds;
             double usdPerHtn = 0.0;
             int64_t usdPerHtnAt = 0;

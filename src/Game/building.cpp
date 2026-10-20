@@ -1224,6 +1224,16 @@ namespace Tomulo {
             dirty = true;
             touchPlayer(name);
         }
+        bool PlacedObjects::coinsDelivered(const std::string& name, const std::string& txid) const {
+            auto found = coinDeliveries.find(name);
+            return found != coinDeliveries.end() && found->second.count(txid) != 0;
+        }
+        void PlacedObjects::markCoinsDelivered(const std::string& name, const std::string& txid) {
+            if (!name.empty() && !txid.empty() && coinDeliveries[name].insert(txid).second) {
+                dirty = true;
+                touchPlayer(name);
+            }
+        }
         void PlacedObjects::writeShortfallLines(std::ostream& file, const std::string& name, const std::array<uint32_t, Tomulo::Terrain::MaterialCount>& units) {
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
                 if (units[static_cast<size_t>(m)] > 0) {
@@ -1938,6 +1948,16 @@ namespace Tomulo {
                 statue.name = statueName == "-" ? std::string() : Tomulo::Sculpt::cleanName(statueName);
                 statue.blueprint = keyword == "blueprint-item";
                 carried[name][place] = statue;
+            } else if (keyword == "coins-delivered") {
+                // coins-delivered <payment tx id> <player name>: PlacedObjects::coinsDelivered.
+                std::string txid, name;
+                in >> txid;
+                std::getline(in, name);
+                const size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (!in.fail() && !txid.empty() && !name.empty()) {
+                    coinDeliveries[name].insert(txid);
+                }
             } else if (keyword == "craft-shortfall") {
                 // craft-shortfall <material> <units> <player name>: PlacedObjects::craftShortfall.
                 int material = 0;
@@ -2269,6 +2289,11 @@ namespace Tomulo {
                 for (const auto& entry : shortfalls) {
                     writeShortfallLines(file, entry.first, entry.second);
                 }
+                for (const auto& entry : coinDeliveries) {
+                    for (const std::string& txid : entry.second) {
+                        file << "coins-delivered " << txid << " " << entry.first << "\n";
+                    }
+                }
                 for (const auto& entry : sculpts) {
                     writeSculptLine(file, entry.first, entry.second);
                 }
@@ -2552,6 +2577,11 @@ namespace Tomulo {
             if (auto owed = shortfalls.find(name); owed != shortfalls.end()) {
                 writeShortfallLines(out, name, owed->second);
             }
+            if (auto paid = coinDeliveries.find(name); paid != coinDeliveries.end()) {
+                for (const std::string& txid : paid->second) {
+                    out << "coins-delivered " << txid << " " << name << "\n";
+                }
+            }
             if (auto mine = carried.find(name); mine != carried.end()) {
                 for (const auto& held : mine->second) {
                     writeStatueItemLine(out, name, held.first, held.second);
@@ -2636,6 +2666,7 @@ namespace Tomulo {
             inventories.erase(name);
             geared.erase(name);
             shortfalls.erase(name);
+            coinDeliveries.erase(name);
             looks.erase(name);
             carried.erase(name);
             positions.erase(name);

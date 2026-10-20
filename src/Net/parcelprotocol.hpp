@@ -46,6 +46,15 @@ namespace Tomulo {
             float radius = 0.0f;
             uint64_t price = 0;
         };
+        // Coins (Terrain::CoinLoot) are bought the same way as parcels: ParcelBuyMessage::tier CoinTierBase + i buys coin pack
+        // i of the offer's coinPacks, and the server puts the coins in the buyer's inventory once the payment is deep enough.
+        constexpr uint8_t CoinTierBase = 128;
+        constexpr size_t MaxCoinPacks = 6;
+        inline bool isCoinTier(uint8_t tier) { return tier >= CoinTierBase && tier < CoinTierBase + MaxCoinPacks; }
+        struct CoinPackInfo {
+            uint32_t coins = 0;
+            uint64_t price = 0;
+        };
         struct ParcelOfferMessage {
             bool enabled = false;
             // Why parcels can't be bought here (when not enabled).
@@ -65,6 +74,8 @@ namespace Tomulo {
             std::string linked;
             std::array<uint8_t, 32> challenge{};
             std::vector<ParcelTierInfo> tiers;
+            // Coin packs on sale (empty: none).
+            std::vector<CoinPackInfo> coinPacks;
         };
         struct WalletLinkMessage {
             std::string receive;
@@ -82,6 +93,8 @@ namespace Tomulo {
             uint64_t price = 0;
             std::string address;
             uint32_t seconds = 0;
+            // A coin pack (tier CoinTierBase + i, radius 0): how many coins.
+            uint32_t coins = 0;
         };
         // The part of a Hoosat transaction its id covers (everything but the signature scripts).
         struct ParcelTx {

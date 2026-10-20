@@ -714,6 +714,34 @@ namespace {
             for (const Net::ParcelStatusMessage& status : ledger->pending(player.name)) {
                 sendParcelStatus(player, status);
             }
+            deliverCoins(player);
+        }
+    }
+
+    void Server::deliverCoins(Player& player) {
+        if (!ledger || player.bot || player.remote() || player.peer == nullptr) {
+            return;
+        }
+        const Terrain::ItemKind coin = Terrain::lootItem(Terrain::CoinLoot);
+        for (const ParcelLedger::CoinGrant& grant : ledger->coinGrants()) {
+            if (grant.owner != player.name || world.coinsDelivered(player.name, grant.txid)) {
+                continue;
+            }
+            if (player.inventory.roomFor(coin) < grant.coins) {
+                // All of it or nothing: it waits (saved in the ledger) until the bag has room.
+                if (coinsWaitTold.insert(grant.txid).second) {
+                    tellPlayer(player, "Your " + std::to_string(grant.coins) + " coins are waiting: make room in your bag for them");
+                }
+                continue;
+            }
+            player.inventory.loot[static_cast<size_t>(Terrain::CoinLoot)] += grant.coins;
+            // The bag and the mark go into the same world save (and the same player record): given once.
+            world.markCoinsDelivered(player.name, grant.txid);
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+            coinsWaitTold.erase(grant.txid);
+            tellPlayer(player, std::to_string(grant.coins) + " coins were put in your bag");
+            std::cout << "[server] parcels: " << player.name << " got " << grant.coins << " bought coins (payment " << grant.txid << ")" << std::endl;
         }
     }
 
@@ -8767,6 +8795,7 @@ namespace {
             std::string why;
             uint64_t perSquareMeter = 0;
             offer.tiers = ledger->tiers(now, why);
+            offer.coinPacks = ledger->coinPacks(now);
             if (ledger->sompiPerSquareMeter(now, perSquareMeter, why)) {
                 offer.sompiPerSquareMeter = perSquareMeter;
             }
@@ -9074,7 +9103,8 @@ namespace {
         for (const ParcelLedger::Notice& notice : notices) {
             Player* owner = findPlayerByName(notice.owner);
             if (notice.status.state == Net::ParcelStatusMessage::Granted) {
-                std::cout << "[server] parcels: " << notice.owner << " was given a parcel (invoice " << notice.status.invoice << ")" << std::endl;
+                std::cout << "[server] parcels: " << notice.owner << " was given " << (notice.coins > 0 ? std::to_string(notice.coins) + " coins" : std::string("a parcel"))
+                          << " (invoice " << notice.status.invoice << ")" << std::endl;
             } else if (notice.status.state == Net::ParcelStatusMessage::Failed) {
                 std::cout << "[server] parcels: " << notice.owner << "'s purchase " << notice.status.invoice << " failed: " << notice.status.text << std::endl;
             }
@@ -9089,6 +9119,18 @@ namespace {
             std::string error;
             if (!ledger->save(error)) {
                 std::cout << "[server] saving the parcels failed: " << error << std::endl;
+            }
+        }
+        // Bought coins into bags, only once the ledger that records them is saved: right after a purchase, and now and
+        // then for anyone whose bag was full.
+        bool coinsBought = false;
+        for (const ParcelLedger::Notice& notice : notices) {
+            coinsBought = coinsBought || notice.coins > 0;
+        }
+        if (!ledger->dirty() && (coinsBought || clock >= nextCoinDelivery)) {
+            nextCoinDelivery = clock + 10.0;
+            for (auto& entry : players) {
+                deliverCoins(entry.second);
             }
         }
     }

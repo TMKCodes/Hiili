@@ -948,6 +948,11 @@ namespace Tomulo {
             double chainDaaAt = -1.0e9;
             double nextDaaAsk = 0.0;
             double nextParcelExpire = 0.0;
+            // Coins bought in the wallet (ParcelLedger::coinGrants) go into the buyer's bag once, when the whole pack fits;
+            // the world file remembers which payments' coins were given (PlacedObjects::coinsDelivered), with the bag.
+            double nextCoinDelivery = 0.0;
+            std::set<std::string> coinsWaitTold;
+            void deliverCoins(Player& player);
             // USD pricing (ParcelConfig::usdPerSquareMeter): fetches the HTN price; when to fetch next (steady seconds), and
             // whether prices could be given at the last look (players are told when that changes).
             std::unique_ptr<Prices::Worker> priceWorker;
