@@ -320,6 +320,21 @@
             {{-0.323f, 0.03f, 0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
             {{-0.323f, 0.03f, -0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
         };
+        // The baboon: olive monkey, grey mantle, long pink muzzle.
+        const Part BeastParts_baboon[] = {
+            {{0.0f, 0.495f, 0.0f}, {0.6f, 0.35f, 0.3f}, "textures/beast_olive.png", false, 0},
+            {{0.28f, 0.588f, 0.0f}, {0.22f, 0.237f, 0.135f}, "textures/beast_grey.png", false, 0},
+            {{0.37f, 0.76f, 0.0f}, {0.2f, 0.2f, 0.2f}, "textures/beast_olive.png", true, 0},
+            {{0.53f, 0.724f, 0.0f}, {0.14f, 0.1f, 0.1f}, "textures/beast_pink.png", true, 0},
+            {{0.458f, 0.796f, 0.06f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.458f, 0.796f, -0.06f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{-0.32f, 0.415f, 0.0f}, {0.08f, 0.12f, 0.2f}, "textures/beast_red.png", false, 0},
+            {{-0.455f, 0.665f, 0.0f}, {0.35f, 0.07f, 0.07f}, "textures/beast_olive.png", false, 0},
+            {{0.204f, 0.212f, 0.096f}, {0.08f, 0.425f, 0.08f}, "textures/beast_olive.png", false, 1},
+            {{0.204f, 0.212f, -0.096f}, {0.08f, 0.425f, 0.08f}, "textures/beast_olive.png", false, -1},
+            {{-0.204f, 0.212f, 0.096f}, {0.08f, 0.425f, 0.08f}, "textures/beast_olive.png", false, -1},
+            {{-0.204f, 0.212f, -0.096f}, {0.08f, 0.425f, 0.08f}, "textures/beast_olive.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -339,6 +354,7 @@
             {BeastParts_ostrich, sizeof(BeastParts_ostrich) / sizeof(BeastParts_ostrich[0]), 1.225f, 0.275f, 0.5f, 0.08f, 0.332f, 1.33f, 0.54f, 1.275f, 0.463f},
             {BeastParts_mountaingoat, sizeof(BeastParts_mountaingoat) / sizeof(BeastParts_mountaingoat[0]), 0.69f, 0.19f, 0.33f, 0.115f, 0.158f, 0.63f, 0.36f, 0.74f, 0.518f},
             {BeastParts_boar, sizeof(BeastParts_boar) / sizeof(BeastParts_boar[0]), 0.55f, 0.21f, 0.18f, 0.14f, 0.105f, 0.42f, 0.36f, 0.6f, 0.573f},
+            {BeastParts_baboon, sizeof(BeastParts_baboon) / sizeof(BeastParts_baboon[0]), 0.495f, 0.15f, 0.224f, 0.1f, 0.112f, 0.448f, 0.42f, 0.545f, 0.38f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
