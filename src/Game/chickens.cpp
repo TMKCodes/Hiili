@@ -193,6 +193,38 @@ namespace Tomulo {
             }
         }
 
+        bool Flock::beastHome(uint8_t species, const glm::vec3& from, float maxRadius, glm::vec3& found) const {
+            const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
+            if (beast == nullptr) {
+                return false;
+            }
+            const uint32_t seed = terrain.getSeed();
+            const bool cave = beast->land == Tomulo::Beasts::Land::Cave;
+            const float top = Tomulo::Terrain::OriginY + static_cast<float>(Tomulo::Terrain::SizeY) * Tomulo::Terrain::VoxelSize - 2.0f;
+            const float edge = -Tomulo::Terrain::OriginX - 10.0f;
+            // Ring by ring outward (as nearestHotspot), so the first good point is about the nearest.
+            const float step = std::max(beast->cell / 10.0f, 25.0f);
+            for (float r = 0.0f; r <= maxRadius; r += step) {
+                const int steps = r <= 0.0f ? 1 : std::max(8, static_cast<int>(2.0f * 3.14159265f * r / step));
+                for (int i = 0; i < steps; i++) {
+                    const float angle = (2.0f * 3.14159265f * static_cast<float>(i)) / static_cast<float>(steps);
+                    const float x = from.x + r * std::cos(angle), z = from.z + r * std::sin(angle);
+                    if (std::fabs(x) > edge || std::fabs(z) > edge || habitat(species, x, z, seed) < 0.3f) {
+                        continue;
+                    }
+                    const float ground = terrain.groundHeight(x, z, top);
+                    if (ground < -1000.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f) {
+                        continue;
+                    }
+                    if (cave ? std::sqrt(x * x + z * z) >= Tomulo::Beasts::nearestFromSpawn(beast->level) : beastGround(*beast, x, z, ground)) {
+                        found = glm::vec3(x, ground, z);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         bool Flock::spawnBeasts(const glm::vec3& player, uint8_t species) {
             const Tomulo::Beasts::Beast& beast = *Tomulo::Beasts::of(species);
             const bool cave = beast.land == Tomulo::Beasts::Land::Cave;

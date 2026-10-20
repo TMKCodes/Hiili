@@ -7971,6 +7971,8 @@ namespace {
         }
         if (command == "help") {
             tellPlayer(player, "/tp <x> <z>, /tp <x> <y> <z>, /tp <player>, /where");
+            tellPlayer(player, "/tp <animal or monster> [max radius] goes to the nearest one, else to its nearest hotspot: /tp polar bear, /tp wild_turkey, /tp behemoroth 9000");
+            tellPlayer(player, "/tp beasts lists the animals and monsters /tp knows");
             tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too, and drains poured water");
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
@@ -8008,6 +8010,113 @@ namespace {
             if (body == nullptr) {
                 return;
             }
+            // A beast's name (Game/beasts.hpp, or "unicorn"), in any case, its words apart, joined by _ or run together, maybe
+            // with a max radius after it: the nearest living one the flock has, else the nearest place it lives.
+            auto squash = [](const std::string& word) {
+                std::string out;
+                for (unsigned char c : word) {
+                    if (std::isalnum(c)) {
+                        out += static_cast<char>(std::tolower(c));
+                    }
+                }
+                return out;
+            };
+            if (args.size() == 1 && squash(args[0]) == "beasts") {
+                std::string all;
+                for (int i = 0; i < Tomulo::Beasts::Count; i++) {
+                    all += (all.empty() ? "" : ", ") + std::string(Tomulo::Beasts::List[i].name) + " " + std::to_string(Tomulo::Beasts::List[i].level);
+                }
+                tellPlayer(player, "unicorn, " + all);
+                return;
+            }
+            if (!args.empty() && !number(args[0], x) && !(args.size() == 1 && findOnline(args[0]) != nullptr)) {
+                float maxRadius = 8000.0f;
+                size_t words = args.size();
+                if (words > 1 && number(args[words - 1], maxRadius)) {
+                    words--;
+                    if (maxRadius <= 0.0f) {
+                        tellPlayer(player, "Usage: /tp <animal or monster> [max radius]");
+                        return;
+                    }
+                }
+                std::string wanted;
+                for (size_t i = 0; i < words; i++) {
+                    wanted += squash(args[i]);
+                }
+                int species = -1;
+                std::vector<int> close;
+                if (wanted == "unicorn" || wanted == "unicorns") {
+                    species = Net::Species::Unicorn;
+                }
+                for (int i = 0; i < Tomulo::Beasts::Count && species < 0; i++) {
+                    const std::string name = squash(Tomulo::Beasts::List[i].name);
+                    if (name == wanted || name + "s" == wanted) {
+                        species = Tomulo::Beasts::FirstSpecies + i;
+                    } else if (!wanted.empty() && name.find(wanted) != std::string::npos) {
+                        close.push_back(Tomulo::Beasts::FirstSpecies + i);
+                    }
+                }
+                if (species < 0 && close.size() == 1) {
+                    species = close[0];
+                }
+                if (species < 0 && close.size() > 1) {
+                    std::string names;
+                    for (int candidate : close) {
+                        names += (names.empty() ? "" : ", ") + std::string(Tomulo::Chickens::speciesName(static_cast<uint8_t>(candidate)));
+                    }
+                    tellPlayer(player, "Which one? " + names);
+                    return;
+                }
+                if (species >= 0) {
+                    const uint8_t kind = static_cast<uint8_t>(species);
+                    const std::string name = Tomulo::Chickens::speciesName(kind);
+                    const glm::vec3 at = body->transform.position;
+                    // The nearest living one about (the flock has them near the players only).
+                    const Tomulo::Chickens::Chicken* nearest = nullptr;
+                    for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
+                        if (animal.species == kind && !animal.dead && glm::distance(animal.position, at) <= maxRadius
+                            && (nearest == nullptr || glm::distance(animal.position, at) < glm::distance(nearest->position, at))) {
+                            nearest = &animal;
+                        }
+                    }
+                    std::string what;
+                    if (nearest != nullptr) {
+                        // Beside it, not on it.
+                        const float back = Tomulo::Chickens::bodyRadius(kind) + 2.5f;
+                        const float bx = std::clamp(nearest->position.x - back, -edge, edge), bz = nearest->position.z;
+                        const float ground = terrain.groundHeight(bx, bz, nearest->position.y + 4.0f);
+                        to = glm::vec3(bx, ground > -1000.0f ? ground : nearest->position.y, bz);
+                        what = "the nearest " + name;
+                    } else {
+                        glm::vec2 spot(0.0f);
+                        glm::vec3 home(0.0f);
+                        if (kind == Net::Species::Unicorn ? Tomulo::Chickens::nearestHotspot(kind, at.x, at.z, terrain.getSeed(), maxRadius, spot)
+                                                          : flock.beastHome(kind, at, maxRadius, home)) {
+                            if (kind == Net::Species::Unicorn) {
+                                const float hx = std::clamp(spot.x, -edge, edge), hz = std::clamp(spot.y, -edge, edge);
+                                home = glm::vec3(hx, terrain.groundHeight(hx, hz, top), hz);
+                            }
+                            to = glm::vec3(std::clamp(home.x, -edge, edge), home.y, std::clamp(home.z, -edge, edge));
+                            const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(kind);
+                            what = "the nearest hotspot of the " + name + (beast != nullptr && beast->land == Tomulo::Beasts::Land::Cave ? " (its caves are below)" : "")
+                                   + (beast != nullptr ? " (level " + std::to_string(beast->level) + ", it comes when a player is there)" : "");
+                        } else {
+                            tellPlayer(player, "No " + name + " nor a hotspot of its within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                            return;
+                        }
+                    }
+                    teleport(player, *body, to);
+                    std::ostringstream out;
+                    out << std::fixed << std::setprecision(1) << "Teleported to " << what << " at x " << to.x << ", y " << to.y << ", z " << to.z;
+                    std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
+                    tellPlayer(player, out.str());
+                    return;
+                }
+                if (args.size() > 1) {
+                    tellPlayer(player, "No animal or monster called " + (rest.empty() ? args[0] : args[0] + " " + rest) + " (/tp beasts lists them)");
+                    return;
+                }
+            }
             if (args.size() == 1 && !number(args[0], x)) {
                 Player* target = findOnline(args[0]);
                 const Tomulo::GameObject* there = target != nullptr ? scene.findById(target->id) : nullptr;
@@ -8024,7 +8133,7 @@ namespace {
             } else if (args.size() == 3 && number(args[0], x) && number(args[1], y) && number(args[2], z)) {
                 to = glm::vec3(std::clamp(x, -edge, edge), std::clamp(y, bottom, top), std::clamp(z, -edge, edge));
             } else {
-                tellPlayer(player, "Usage: /tp <x> <z>, /tp <x> <y> <z> or /tp <player>");
+                tellPlayer(player, "Usage: /tp <x> <z>, /tp <x> <y> <z>, /tp <player> or /tp <animal or monster> [max radius] (/tp beasts lists them)");
                 return;
             }
             teleport(player, *body, to);

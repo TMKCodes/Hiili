@@ -390,6 +390,11 @@ namespace Tomulo {
                 // The lights of the placed objects (torches, lanterns, campfires: GameObject::lightRadius): no animal that
                 // hunts comes into the world within one's reach. Gathered again only when revision changes.
                 void setLights(const Tomulo::Scene& scene, uint64_t revision);
+                // Where a beast (Game/beasts.hpp) of this species lives nearest a point: the nearest point of its hotspots, on
+                // its kind of land and far enough out of spawn for its level (Flock::beastGround), searched outward up to
+                // maxRadius meters; found is on the ground there. (A cave beast's: the ground over the hotspot, its caves are
+                // under it.) False if there is none that near, or it is no beast. For the admins' /tp.
+                bool beastHome(uint8_t species, const glm::vec3& from, float maxRadius, glm::vec3& found) const;
             private:
                 bool night = false;
                 uint32_t idBase = 0;
