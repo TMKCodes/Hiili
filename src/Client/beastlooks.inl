@@ -27,9 +27,26 @@
             {{0.0f, 0.193f, 0.066f}, {0.04f, 0.385f, 0.04f}, "textures/beast_pink.png", false, 1},
             {{0.0f, 0.193f, -0.066f}, {0.04f, 0.385f, 0.04f}, "textures/beast_pink.png", false, -1},
         };
+        // The arctic hare: white hare, black ear tips.
+        const Part BeastParts_hare[] = {
+            {{0.0f, 0.19f, 0.0f}, {0.36f, 0.22f, 0.18f}, "textures/beast_white.png", false, 0},
+            {{0.232f, 0.286f, 0.0f}, {0.15f, 0.15f, 0.12f}, "textures/beast_white.png", true, 0},
+            {{0.295f, 0.313f, 0.036f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.295f, 0.313f, -0.036f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.21f, 0.431f, 0.038f}, {0.04f, 0.16f, 0.03f}, "textures/beast_white.png", true, 0},
+            {{0.21f, 0.431f, -0.038f}, {0.04f, 0.16f, 0.03f}, "textures/beast_white.png", true, 0},
+            {{0.212f, 0.516f, 0.04f}, {0.045f, 0.03f, 0.035f}, "textures/beast_black.png", true, 0},
+            {{0.212f, 0.516f, -0.04f}, {0.045f, 0.03f, 0.035f}, "textures/beast_black.png", true, 0},
+            {{-0.185f, 0.254f, 0.0f}, {0.05f, 0.06f, 0.06f}, "textures/beast_white.png", false, 0},
+            {{0.122f, 0.073f, 0.058f}, {0.06f, 0.146f, 0.06f}, "textures/beast_white.png", false, 1},
+            {{0.122f, 0.073f, -0.058f}, {0.06f, 0.146f, 0.06f}, "textures/beast_white.png", false, -1},
+            {{-0.122f, 0.073f, 0.058f}, {0.06f, 0.146f, 0.06f}, "textures/beast_white.png", false, -1},
+            {{-0.122f, 0.073f, -0.058f}, {0.06f, 0.146f, 0.06f}, "textures/beast_white.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
+            {BeastParts_hare, sizeof(BeastParts_hare) / sizeof(BeastParts_hare[0]), 0.19f, 0.09f, 0.048f, 0.087f, 0.04f, 0.2f, 0.33f, 0.24f, 0.25f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
