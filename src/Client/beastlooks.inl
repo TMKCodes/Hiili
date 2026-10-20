@@ -1869,6 +1869,25 @@
             {{-0.51f, 0.362f, 0.24f}, {0.2f, 0.725f, 0.2f}, "textures/beast_purple.png", false, -1},
             {{-0.51f, 0.362f, -0.24f}, {0.2f, 0.725f, 0.2f}, "textures/beast_purple.png", false, 1},
         };
+        // The Hornasp: rhino + cobra neck and hood.
+        const Part BeastParts_hornasp[] = {
+            {{0.0f, 1.075f, 0.0f}, {2.2f, 0.95f, 0.9f}, "textures/beast_bark.png", false, 0},
+            {{1.23f, 1.367f, 0.0f}, {0.42f, 0.728f, 0.405f}, "textures/beast_scales.png", false, 0},
+            {{1.575f, 1.56f, 0.0f}, {0.5f, 0.35f, 0.4f}, "textures/beast_scales.png", true, 0},
+            {{1.915f, 1.497f, 0.0f}, {0.2f, 0.2f, 0.26f}, "textures/beast_scales.png", true, 0},
+            {{1.813f, 1.623f, 0.12f}, {0.03f, 0.042f, 0.042f}, "textures/boss_eye.png", true, 0},
+            {{1.813f, 1.623f, -0.12f}, {0.03f, 0.042f, 0.042f}, "textures/boss_eye.png", true, 0},
+            {{1.425f, 1.61f, 0.0f}, {0.06f, 0.55f, 0.8f}, "textures/beast_teal.png", true, 0},
+            {{1.925f, 1.78f, 0.0f}, {0.1f, 0.35f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{0.748f, 0.443f, 0.288f}, {0.28f, 0.885f, 0.28f}, "textures/beast_bark.png", false, 1},
+            {{0.748f, 0.443f, -0.288f}, {0.28f, 0.885f, 0.28f}, "textures/beast_bark.png", false, -1},
+            {{-0.748f, 0.443f, 0.288f}, {0.28f, 0.885f, 0.28f}, "textures/beast_bark.png", false, -1},
+            {{-0.748f, 0.443f, -0.288f}, {0.28f, 0.885f, 0.28f}, "textures/beast_bark.png", false, 1},
+            {{0.748f, 0.03f, 0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.748f, 0.03f, -0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.748f, 0.03f, 0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.748f, 0.03f, -0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1966,6 +1985,7 @@
             {BeastParts_megatherium, sizeof(BeastParts_megatherium) / sizeof(BeastParts_megatherium[0]), 1.1f, 0.55f, 0.38f, 0.163f, 0.175f, 0.7f, 0.24f, 1.15f, 1.04f},
             {BeastParts_dunestrider, sizeof(BeastParts_dunestrider) / sizeof(BeastParts_dunestrider[0]), 1.3f, 0.25f, 0.5f, 0.105f, 0.35f, 1.4f, 0.42f, 1.35f, 0.765f},
             {BeastParts_gloomstalker, sizeof(BeastParts_gloomstalker) / sizeof(BeastParts_gloomstalker[0]), 0.875f, 0.375f, 0.3f, 0.155f, 0.175f, 0.7f, 0.36f, 0.925f, 0.875f},
+            {BeastParts_hornasp, sizeof(BeastParts_hornasp) / sizeof(BeastParts_hornasp[0]), 1.075f, 0.45f, 0.48f, 0.175f, 0.21f, 0.84f, 0.33f, 1.125f, 1.26f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
