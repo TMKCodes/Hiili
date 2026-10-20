@@ -3932,7 +3932,7 @@ namespace Tomulo {
                 useHit.terrain = true;
                 useHit.point = glm::dvec3(spot.x, ground, spot.z);
                 useHit.normal = glm::vec3(0.0f, 1.0f, 0.0f);
-                useHasHit = ground > Tomulo::Terrain::NoGroundBelow;
+                useHasHit = ground > -1000.0f;
             }
             // The bucket pours where a stack would dump a pile: water as a stream while the button is held (a bucketful each
             // PourSeconds, Field::pourWater), lava a bucketful a click.
@@ -9656,7 +9656,7 @@ namespace Tomulo {
         Tomulo::Building::RayHit target = hit;
         if (!digRequest && placingMat == Tomulo::Terrain::Lava && hit.water) {
             const float bottom = terrain.groundHeight(hit.point.x, hit.point.z, hit.point.y);
-            if (bottom < Tomulo::Terrain::NoGroundBelow || glm::distance(reachOrigin(), glm::dvec3(hit.point.x, bottom, hit.point.z)) > Tomulo::Terrain::Reach) {
+            if (bottom < -1000.0f || glm::distance(reachOrigin(), glm::dvec3(hit.point.x, bottom, hit.point.z)) > Tomulo::Terrain::Reach) {
                 showMessage("Too deep here: pour the lava where the water is shallower");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
                 return false;

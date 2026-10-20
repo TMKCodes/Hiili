@@ -476,12 +476,11 @@ namespace Tomulo {
             };
             appendGrass(none, noIndices, field, minX, minZ, sizeMm, lake, ask, lodStep);
         }
-        // The ground at a spot reads the voxels a little around it: the column's chunks and the neighbours', all the way up
-        // (the edited ones: the others are generated in the worker too).
+        // The ground at a spot reads the voxels a little around it: the column's chunks and the neighbours', all the way up.
         std::vector<ChunkIndex> chunks;
         for (int cz = std::max(columnZ - 1, 0); cz <= std::min<int>(columnZ + 1, Tomulo::Terrain::ChunksZ - 1); cz++) {
             for (int cx = std::max(columnX - 1, 0); cx <= std::min<int>(columnX + 1, Tomulo::Terrain::ChunksX - 1); cx++) {
-                for (int cy : field.editedChunkLevels(cx, cz)) {
+                for (int cy = 0; cy < Tomulo::Terrain::ChunksY; cy++) {
                     chunks.push_back((cy * Tomulo::Terrain::ChunksZ + cz) * Tomulo::Terrain::ChunksX + cx);
                 }
             }
@@ -1421,8 +1420,6 @@ namespace Tomulo {
             queueRedetail();
         }
         int floorCy = std::clamp(static_cast<int>(std::floor((ground - Tomulo::Terrain::OriginY) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, cy);
-        // (No further down than the far plane reaches, 1 km: a camera kilometers up does not see the ground.)
-        floorCy = std::max(floorCy, cy - 64);
         if (rescan || here != centerChunk || floorCy != centerFloor) {
             centerChunk = here;
             centerFloor = floorCy;
