@@ -1931,6 +1931,23 @@
             {{-0.442f, 0.383f, 0.144f}, {0.13f, 0.765f, 0.13f}, "textures/beast_grey.png", false, -1},
             {{-0.442f, 0.383f, -0.144f}, {0.13f, 0.765f, 0.13f}, "textures/beast_grey.png", false, 1},
         };
+        // The Cragtitan: great ape + rhino horn + tortoise shell.
+        const Part BeastParts_cragtitan[] = {
+            {{0.0f, 1.15f, 0.0f}, {1.2f, 1.2f, 1.0f}, "textures/beast_darkgrey.png", false, 0},
+            {{0.58f, 1.38f, 0.0f}, {0.22f, 0.64f, 0.45f}, "textures/beast_darkgrey.png", false, 0},
+            {{0.747f, 1.69f, 0.0f}, {0.42f, 0.44f, 0.42f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.997f, 1.611f, 0.0f}, {0.1f, 0.2f, 0.26f}, "textures/beast_grey.png", true, 0},
+            {{0.945f, 1.769f, 0.126f}, {0.03f, 0.053f, 0.053f}, "textures/boss_eye.png", true, 0},
+            {{0.945f, 1.769f, -0.126f}, {0.03f, 0.053f, 0.053f}, "textures/boss_eye.png", true, 0},
+            {{0.4f, 1.15f, 0.62f}, {0.32f, 1.2f, 0.32f}, "textures/beast_darkgrey.png", false, 0},
+            {{0.4f, 1.15f, -0.62f}, {0.32f, 1.2f, 0.32f}, "textures/beast_darkgrey.png", false, 0},
+            {{-0.1f, 1.6f, 0.0f}, {1.3f, 0.45f, 1.15f}, "textures/beast_moss.png", false, 0},
+            {{0.957f, 1.99f, 0.0f}, {0.12f, 0.45f, 0.12f}, "textures/beast_ivory.png", true, 0},
+            {{0.408f, 0.455f, 0.32f}, {0.3f, 0.91f, 0.3f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.408f, 0.455f, -0.32f}, {0.3f, 0.91f, 0.3f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.408f, 0.455f, 0.32f}, {0.3f, 0.91f, 0.3f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.408f, 0.455f, -0.32f}, {0.3f, 0.91f, 0.3f}, "textures/beast_darkgrey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2031,6 +2048,7 @@
             {BeastParts_hornasp, sizeof(BeastParts_hornasp) / sizeof(BeastParts_hornasp[0]), 1.075f, 0.45f, 0.48f, 0.175f, 0.21f, 0.84f, 0.33f, 1.125f, 1.26f},
             {BeastParts_thundertusk, sizeof(BeastParts_thundertusk) / sizeof(BeastParts_thundertusk[0]), 1.9f, 0.65f, 0.5f, 0.25f, 0.42f, 1.68f, 0.36f, 1.95f, 1.48f},
             {BeastParts_fenrisk, sizeof(BeastParts_fenrisk) / sizeof(BeastParts_fenrisk[0]), 0.875f, 0.225f, 0.36f, 0.13f, 0.21f, 0.84f, 0.48f, 0.925f, 0.765f},
+            {BeastParts_cragtitan, sizeof(BeastParts_cragtitan) / sizeof(BeastParts_cragtitan[0]), 1.15f, 0.5f, 0.37f, 0.155f, 0.193f, 0.77f, 0.3f, 1.2f, 0.71f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
