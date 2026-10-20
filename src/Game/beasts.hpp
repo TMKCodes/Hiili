@@ -253,6 +253,8 @@ namespace Tomulo {
             {"woolly rhinoceros", false, 355, 22.13f, 0.18f, 1.35f, 1.6f, 0.55f, 5.6f, Temper::Neutral, 22.0f, 2.18f, 1.67f, 1, 2, Land::Snow, 450.0f, 0.74f, 2, Voice::Low, {{54, 4, 5, 100}, {52, 3, 4, 100}, {53, 1, 3, 100}}},
             // skunk head and plume tail + basilisk body (chimera)
             {"Basiliskunk", true, 368, 29.02f, 0.26f, 1.01f, 0.87f, 0.6f, 5.8f, Temper::Aggressive, 22.0f, 1.91f, 1.55f, 1, 2, Land::Lowland, 450.0f, 0.78f, 2, Voice::Growl, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}}},
+            // moose front + great serpent coils behind (chimera)
+            {"Antlerwyrm", true, 380, 29.25f, 0.26f, 0.75f, 1.91f, 0.6f, 5.8f, Temper::Aggressive, 22.0f, 1.7f, 1.46f, 1, 1, Land::Lowland, 450.0f, 0.78f, 1, Voice::Low, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
