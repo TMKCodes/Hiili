@@ -229,6 +229,8 @@ namespace Tomulo {
             {"takin", false, 209, 14.93f, 0.18f, 0.95f, 1.3f, 0.55f, 5.5f, Temper::Neutral, 17.4f, 1.86f, 1.53f, 3, 5, Land::Mountain, 380.0f, 0.72f, 5, Voice::Low, {{54, 3, 4, 100}, {52, 2, 3, 100}, {53, 1, 2, 100}}},
             // tapir + elephant tusks + boar mane (chimera)
             {"Tuskapir", true, 221, 20.5f, 0.24f, 1.0f, 1.2f, 0.5f, 5.2f, Temper::Neutral, 21.8f, 1.9f, 1.55f, 1, 2, Land::Lowland, 450.0f, 0.76f, 2, Voice::Grunt, {{54, 3, 4, 100}, {3, 2, 3, 100}, {53, 1, 2, 100}}},
+            // pale antelope, black flank line, long straight horns (animal)
+            {"oryx", false, 233, 16.61f, 0.18f, 0.85f, 1.68f, 0.8f, 6.1f, Temper::Neutral, 18.3f, 1.78f, 1.5f, 3, 6, Land::Hot, 380.0f, 0.72f, 6, Voice::Bleat, {{54, 3, 4, 100}, {3, 2, 3, 100}, {53, 1, 2, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

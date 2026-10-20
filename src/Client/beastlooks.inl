@@ -1452,6 +1452,30 @@
             {{-0.51f, 0.03f, 0.192f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
             {{-0.51f, 0.03f, -0.192f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
         };
+        // The oryx: pale antelope, black flank line, long straight horns.
+        const Part BeastParts_oryx[] = {
+            {{0.0f, 0.975f, 0.0f}, {1.2f, 0.55f, 0.4f}, "textures/beast_cream.png", false, 0},
+            {{0.64f, 1.207f, 0.0f}, {0.24f, 0.547f, 0.18f}, "textures/beast_cream.png", false, 0},
+            {{0.825f, 1.52f, 0.0f}, {0.3f, 0.22f, 0.2f}, "textures/beast_cream.png", true, 0},
+            {{1.005f, 1.48f, 0.0f}, {0.08f, 0.12f, 0.12f}, "textures/beast_white.png", true, 0},
+            {{0.963f, 1.56f, 0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.963f, 1.56f, -0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.78f, 1.66f, 0.064f}, {0.04f, 0.08f, 0.03f}, "textures/beast_cream.png", true, 0},
+            {{0.78f, 1.66f, -0.064f}, {0.04f, 0.08f, 0.03f}, "textures/beast_cream.png", true, 0},
+            {{0.725f, 1.87f, 0.05f}, {0.04f, 0.65f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{0.725f, 1.87f, -0.05f}, {0.04f, 0.65f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{0.0f, 0.825f, 0.21f}, {1.1f, 0.08f, 0.02f}, "textures/beast_black.png", false, 0},
+            {{0.0f, 0.825f, -0.21f}, {1.1f, 0.08f, 0.02f}, "textures/beast_black.png", false, 0},
+            {{-0.61f, 0.985f, 0.0f}, {0.06f, 0.3f, 0.06f}, "textures/beast_black.png", false, 0},
+            {{0.408f, 0.432f, 0.128f}, {0.1f, 0.865f, 0.1f}, "textures/beast_white.png", false, 1},
+            {{0.408f, 0.432f, -0.128f}, {0.1f, 0.865f, 0.1f}, "textures/beast_white.png", false, -1},
+            {{-0.408f, 0.432f, 0.128f}, {0.1f, 0.865f, 0.1f}, "textures/beast_white.png", false, -1},
+            {{-0.408f, 0.432f, -0.128f}, {0.1f, 0.865f, 0.1f}, "textures/beast_white.png", false, 1},
+            {{0.408f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+            {{0.408f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.408f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.408f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1528,6 +1552,7 @@
             {BeastParts_slothbear, sizeof(BeastParts_slothbear) / sizeof(BeastParts_slothbear[0]), 0.8f, 0.325f, 0.27f, 0.14f, 0.158f, 0.63f, 0.33f, 0.85f, 0.765f},
             {BeastParts_takin, sizeof(BeastParts_takin) / sizeof(BeastParts_takin[0]), 0.875f, 0.3f, 0.3f, 0.16f, 0.175f, 0.7f, 0.33f, 0.925f, 0.82f},
             {BeastParts_tuskapir, sizeof(BeastParts_tuskapir) / sizeof(BeastParts_tuskapir[0]), 0.8f, 0.3f, 0.27f, 0.145f, 0.158f, 0.63f, 0.3f, 0.85f, 0.875f},
+            {BeastParts_oryx, sizeof(BeastParts_oryx) / sizeof(BeastParts_oryx[0]), 0.975f, 0.2f, 0.5f, 0.125f, 0.245f, 0.98f, 0.48f, 1.025f, 0.71f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
