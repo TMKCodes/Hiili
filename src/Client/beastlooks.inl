@@ -2026,6 +2026,32 @@
             {{-0.952f, 0.03f, 0.432f}, {0.475f, 0.06f, 0.475f}, "textures/beast_grey.png", false, -1},
             {{-0.952f, 0.03f, -0.432f}, {0.475f, 0.06f, 0.475f}, "textures/beast_grey.png", false, 1},
         };
+        // The Titanhart: giant stag + bear shoulders + serpent tail.
+        const Part BeastParts_titanhart[] = {
+            {{0.0f, 1.55f, 0.0f}, {2.0f, 0.9f, 0.8f}, "textures/beast_brown.png", false, 0},
+            {{0.0f, 1.208f, 0.0f}, {1.6f, 0.225f, 0.816f}, "textures/beast_tan.png", false, 0},
+            {{1.13f, 1.935f, 0.0f}, {0.42f, 0.905f, 0.36f}, "textures/beast_shaggy.png", false, 0},
+            {{1.475f, 2.4f, 0.0f}, {0.5f, 0.38f, 0.32f}, "textures/beast_brown.png", true, 0},
+            {{1.785f, 2.332f, 0.0f}, {0.14f, 0.2f, 0.2f}, "textures/beast_darkbrown.png", true, 0},
+            {{1.713f, 2.468f, 0.096f}, {0.03f, 0.046f, 0.046f}, "textures/boss_eye.png", true, 0},
+            {{1.713f, 2.468f, -0.096f}, {0.03f, 0.046f, 0.046f}, "textures/boss_eye.png", true, 0},
+            {{1.395f, 2.9f, 0.2f}, {0.06f, 0.6f, 0.06f}, "textures/boss_antler.png", true, 0},
+            {{1.395f, 2.9f, -0.2f}, {0.06f, 0.6f, 0.06f}, "textures/boss_antler.png", true, 0},
+            {{1.325f, 3.15f, 0.4f}, {0.06f, 0.06f, 0.45f}, "textures/boss_antler.png", true, 0},
+            {{1.325f, 3.15f, -0.4f}, {0.06f, 0.06f, 0.45f}, "textures/boss_antler.png", true, 0},
+            {{1.575f, 3.1f, 0.3f}, {0.3f, 0.06f, 0.06f}, "textures/boss_antler.png", true, 0},
+            {{1.575f, 3.1f, -0.3f}, {0.3f, 0.06f, 0.06f}, "textures/boss_antler.png", true, 0},
+            {{0.3f, 1.85f, 0.0f}, {0.8f, 0.3f, 0.85f}, "textures/beast_brown.png", false, 0},
+            {{-1.78f, 1.53f, 0.0f}, {1.6f, 0.2f, 0.2f}, "textures/beast_green.png", false, 0},
+            {{0.68f, 0.685f, 0.256f}, {0.2f, 1.37f, 0.2f}, "textures/beast_brown.png", false, 1},
+            {{0.68f, 0.685f, -0.256f}, {0.2f, 1.37f, 0.2f}, "textures/beast_brown.png", false, -1},
+            {{-0.68f, 0.685f, 0.256f}, {0.2f, 1.37f, 0.2f}, "textures/beast_brown.png", false, -1},
+            {{-0.68f, 0.685f, -0.256f}, {0.2f, 1.37f, 0.2f}, "textures/beast_brown.png", false, 1},
+            {{0.68f, 0.03f, 0.256f}, {0.216f, 0.06f, 0.216f}, "textures/beast_hoof.png", false, 1},
+            {{0.68f, 0.03f, -0.256f}, {0.216f, 0.06f, 0.216f}, "textures/beast_hoof.png", false, -1},
+            {{-0.68f, 0.03f, 0.256f}, {0.216f, 0.06f, 0.216f}, "textures/beast_hoof.png", false, -1},
+            {{-0.68f, 0.03f, -0.256f}, {0.216f, 0.06f, 0.216f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2131,6 +2157,7 @@
             {BeastParts_sunmane, sizeof(BeastParts_sunmane) / sizeof(BeastParts_sunmane[0]), 0.92f, 0.25f, 0.372f, 0.135f, 0.217f, 0.868f, 0.42f, 0.97f, 0.985f},
             {BeastParts_mirejaw, sizeof(BeastParts_mirejaw) / sizeof(BeastParts_mirejaw[0]), 0.9f, 0.6f, 0.24f, 0.213f, 0.14f, 0.56f, 0.3f, 0.95f, 1.37f},
             {BeastParts_frostmammut, sizeof(BeastParts_frostmammut) / sizeof(BeastParts_frostmammut[0]), 2.0f, 0.675f, 0.5f, 0.263f, 0.438f, 1.75f, 0.33f, 2.05f, 1.59f},
+            {BeastParts_titanhart, sizeof(BeastParts_titanhart) / sizeof(BeastParts_titanhart[0]), 1.55f, 0.4f, 0.5f, 0.175f, 0.385f, 1.54f, 0.42f, 1.6f, 1.15f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
