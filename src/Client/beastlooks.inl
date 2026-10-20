@@ -298,6 +298,28 @@
             {{-0.289f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_black.png", false, -1},
             {{-0.289f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_black.png", false, 1},
         };
+        // The wild boar: bristly brown hog, white tusks.
+        const Part BeastParts_boar[] = {
+            {{0.0f, 0.55f, 0.0f}, {0.95f, 0.5f, 0.42f}, "textures/beast_shaggy.png", false, 0},
+            {{0.455f, 0.65f, 0.0f}, {0.18f, 0.55f, 0.462f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.601f, 0.65f, 0.0f}, {0.36f, 0.34f, 0.32f}, "textures/beast_shaggy.png", true, 0},
+            {{0.841f, 0.589f, 0.0f}, {0.14f, 0.14f, 0.16f}, "textures/pig_snout.png", true, 0},
+            {{0.769f, 0.711f, 0.096f}, {0.03f, 0.041f, 0.041f}, "textures/wolf_eye.png", true, 0},
+            {{0.769f, 0.711f, -0.096f}, {0.03f, 0.041f, 0.041f}, "textures/wolf_eye.png", true, 0},
+            {{0.547f, 0.86f, 0.102f}, {0.06f, 0.1f, 0.05f}, "textures/beast_darkbrown.png", true, 0},
+            {{0.547f, 0.86f, -0.102f}, {0.06f, 0.1f, 0.05f}, "textures/beast_darkbrown.png", true, 0},
+            {{0.821f, 0.62f, 0.11f}, {0.05f, 0.12f, 0.035f}, "textures/beast_ivory.png", true, 0},
+            {{0.821f, 0.62f, -0.11f}, {0.05f, 0.12f, 0.035f}, "textures/beast_ivory.png", true, 0},
+            {{-0.555f, 0.7f, 0.0f}, {0.2f, 0.03f, 0.03f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.323f, 0.225f, 0.134f}, {0.1f, 0.45f, 0.1f}, "textures/beast_shaggy.png", false, 1},
+            {{0.323f, 0.225f, -0.134f}, {0.1f, 0.45f, 0.1f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.323f, 0.225f, 0.134f}, {0.1f, 0.45f, 0.1f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.323f, 0.225f, -0.134f}, {0.1f, 0.45f, 0.1f}, "textures/beast_shaggy.png", false, 1},
+            {{0.323f, 0.03f, 0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+            {{0.323f, 0.03f, -0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.323f, 0.03f, 0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.323f, 0.03f, -0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -316,6 +338,7 @@
             {BeastParts_kangaroo, sizeof(BeastParts_kangaroo) / sizeof(BeastParts_kangaroo[0]), 0.75f, 0.175f, 0.37f, 0.105f, 0.158f, 0.63f, 0.48f, 0.8f, 0.325f},
             {BeastParts_ostrich, sizeof(BeastParts_ostrich) / sizeof(BeastParts_ostrich[0]), 1.225f, 0.275f, 0.5f, 0.08f, 0.332f, 1.33f, 0.54f, 1.275f, 0.463f},
             {BeastParts_mountaingoat, sizeof(BeastParts_mountaingoat) / sizeof(BeastParts_mountaingoat[0]), 0.69f, 0.19f, 0.33f, 0.115f, 0.158f, 0.63f, 0.36f, 0.74f, 0.518f},
+            {BeastParts_boar, sizeof(BeastParts_boar) / sizeof(BeastParts_boar[0]), 0.55f, 0.21f, 0.18f, 0.14f, 0.105f, 0.42f, 0.36f, 0.6f, 0.573f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
