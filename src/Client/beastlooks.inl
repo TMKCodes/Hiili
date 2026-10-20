@@ -1358,6 +1358,26 @@
             {{-0.408f, 0.275f, 0.115f}, {0.12f, 0.55f, 0.12f}, "textures/beast_cream.png", false, -1},
             {{-0.408f, 0.275f, -0.115f}, {0.12f, 0.55f, 0.12f}, "textures/beast_cream.png", false, 1},
         };
+        // The gaur: huge black forest ox, white stockings, ridge back.
+        const Part BeastParts_gaur[] = {
+            {{0.0f, 1.175f, 0.0f}, {1.8f, 0.85f, 0.7f}, "textures/beast_black.png", false, 0},
+            {{0.35f, 1.7f, 0.0f}, {0.7f, 0.2f, 0.49f}, "textures/beast_black.png", false, 0},
+            {{1.047f, 1.38f, 0.0f}, {0.42f, 0.36f, 0.34f}, "textures/beast_black.png", true, 0},
+            {{1.297f, 1.315f, 0.0f}, {0.1f, 0.2f, 0.22f}, "textures/beast_darkgrey.png", true, 0},
+            {{1.245f, 1.445f, 0.102f}, {0.03f, 0.043f, 0.043f}, "textures/wolf_eye.png", true, 0},
+            {{1.245f, 1.445f, -0.102f}, {0.03f, 0.043f, 0.043f}, "textures/wolf_eye.png", true, 0},
+            {{0.997f, 1.58f, 0.24f}, {0.06f, 0.16f, 0.06f}, "textures/beast_cream.png", true, 0},
+            {{0.997f, 1.58f, -0.24f}, {0.06f, 0.16f, 0.06f}, "textures/beast_cream.png", true, 0},
+            {{-0.93f, 1.145f, 0.0f}, {0.1f, 0.45f, 0.08f}, "textures/beast_black.png", false, 0},
+            {{0.612f, 0.502f, 0.224f}, {0.17f, 1.005f, 0.17f}, "textures/beast_white.png", false, 1},
+            {{0.612f, 0.502f, -0.224f}, {0.17f, 1.005f, 0.17f}, "textures/beast_white.png", false, -1},
+            {{-0.612f, 0.502f, 0.224f}, {0.17f, 1.005f, 0.17f}, "textures/beast_white.png", false, -1},
+            {{-0.612f, 0.502f, -0.224f}, {0.17f, 1.005f, 0.17f}, "textures/beast_white.png", false, 1},
+            {{0.612f, 0.03f, 0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
+            {{0.612f, 0.03f, -0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
+            {{-0.612f, 0.03f, 0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
+            {{-0.612f, 0.03f, -0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1429,6 +1449,7 @@
             {BeastParts_waterbuffalo, sizeof(BeastParts_waterbuffalo) / sizeof(BeastParts_waterbuffalo[0]), 0.975f, 0.35f, 0.36f, 0.155f, 0.21f, 0.84f, 0.36f, 1.025f, 0.985f},
             {BeastParts_cragmaw, sizeof(BeastParts_cragmaw) / sizeof(BeastParts_cragmaw[0]), 0.73f, 0.2f, 0.348f, 0.15f, 0.168f, 0.672f, 0.36f, 0.78f, 0.6f},
             {BeastParts_anteater, sizeof(BeastParts_anteater) / sizeof(BeastParts_anteater[0]), 0.65f, 0.18f, 0.24f, 0.1f, 0.14f, 0.56f, 0.3f, 0.7f, 0.71f},
+            {BeastParts_gaur, sizeof(BeastParts_gaur) / sizeof(BeastParts_gaur[0]), 1.175f, 0.35f, 0.45f, 0.155f, 0.262f, 1.05f, 0.36f, 1.225f, 1.04f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
