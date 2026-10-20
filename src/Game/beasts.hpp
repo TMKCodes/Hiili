@@ -135,6 +135,8 @@ namespace Tomulo {
             {"wolverine", false, 52, 3.94f, 0.189f, 0.54f, 0.73f, 0.6f, 5.6f, Temper::Aggressive, 11.1f, 1.53f, 1.39f, 1, 1, Land::Snow, 450.0f, 0.6f, 1, Voice::Growl, {{3, 2, 3, 100}, {54, 1, 2, 100}, {53, 1, 1, 100}}},
             // black, shaggy skirt, white upturned horns (animal)
             {"yak", false, 55, 4.15f, 0.173f, 0.94f, 1.4f, 0.6f, 5.0f, Temper::Neutral, 11.2f, 1.85f, 1.53f, 2, 5, Land::Mountain, 380.0f, 0.6f, 5, Voice::Low, {{54, 3, 4, 100}, {52, 2, 4, 100}, {3, 1, 2, 100}, {53, 1, 1, 100}}},
+            // long dark coat, boss of hooked horns (animal)
+            {"musk ox", false, 58, 4.36f, 0.177f, 0.87f, 1.3f, 0.55f, 5.0f, Temper::Neutral, 11.3f, 1.8f, 1.5f, 3, 6, Land::Snow, 380.0f, 0.6f, 6, Voice::Low, {{54, 3, 4, 100}, {52, 2, 4, 100}, {3, 1, 2, 100}, {53, 1, 2, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

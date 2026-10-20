@@ -522,6 +522,26 @@
             {{-0.476f, 0.03f, 0.208f}, {0.162f, 0.06f, 0.162f}, "textures/beast_hoof.png", false, -1},
             {{-0.476f, 0.03f, -0.208f}, {0.162f, 0.06f, 0.162f}, "textures/beast_hoof.png", false, 1},
         };
+        // The musk ox: long dark coat, boss of hooked horns.
+        const Part BeastParts_muskox[] = {
+            {{0.0f, 0.85f, 0.0f}, {1.3f, 0.8f, 0.7f}, "textures/beast_shaggy.png", false, 0},
+            {{0.776f, 0.99f, 0.0f}, {0.36f, 0.34f, 0.32f}, "textures/beast_shaggy.png", true, 0},
+            {{0.986f, 0.929f, 0.0f}, {0.08f, 0.16f, 0.18f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.944f, 1.051f, 0.096f}, {0.03f, 0.041f, 0.041f}, "textures/wolf_eye.png", true, 0},
+            {{0.944f, 1.051f, -0.096f}, {0.03f, 0.041f, 0.041f}, "textures/wolf_eye.png", true, 0},
+            {{0.0f, 0.53f, 0.0f}, {1.35f, 0.35f, 0.75f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.756f, 1.16f, 0.0f}, {0.18f, 0.07f, 0.42f}, "textures/beast_ivory.png", true, 0},
+            {{0.816f, 1.01f, 0.22f}, {0.08f, 0.2f, 0.06f}, "textures/beast_ivory.png", true, 0},
+            {{0.816f, 1.01f, -0.22f}, {0.08f, 0.2f, 0.06f}, "textures/beast_ivory.png", true, 0},
+            {{0.442f, 0.345f, 0.224f}, {0.15f, 0.69f, 0.15f}, "textures/beast_shaggy.png", false, 1},
+            {{0.442f, 0.345f, -0.224f}, {0.15f, 0.69f, 0.15f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.442f, 0.345f, 0.224f}, {0.15f, 0.69f, 0.15f}, "textures/beast_shaggy.png", false, -1},
+            {{-0.442f, 0.345f, -0.224f}, {0.15f, 0.69f, 0.15f}, "textures/beast_shaggy.png", false, 1},
+            {{0.442f, 0.03f, 0.224f}, {0.162f, 0.06f, 0.162f}, "textures/beast_hoof.png", false, 1},
+            {{0.442f, 0.03f, -0.224f}, {0.162f, 0.06f, 0.162f}, "textures/beast_hoof.png", false, -1},
+            {{-0.442f, 0.03f, 0.224f}, {0.162f, 0.06f, 0.162f}, "textures/beast_hoof.png", false, -1},
+            {{-0.442f, 0.03f, -0.224f}, {0.162f, 0.06f, 0.162f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -551,6 +571,7 @@
             {BeastParts_camel, sizeof(BeastParts_camel) / sizeof(BeastParts_camel[0]), 1.3f, 0.25f, 0.5f, 0.14f, 0.35f, 1.4f, 0.42f, 1.35f, 0.765f},
             {BeastParts_wolverine, sizeof(BeastParts_wolverine) / sizeof(BeastParts_wolverine[0]), 0.39f, 0.18f, 0.12f, 0.11f, 0.07f, 0.28f, 0.36f, 0.44f, 0.463f},
             {BeastParts_yak, sizeof(BeastParts_yak) / sizeof(BeastParts_yak[0]), 0.975f, 0.325f, 0.36f, 0.145f, 0.21f, 0.84f, 0.36f, 1.025f, 0.82f},
+            {BeastParts_muskox, sizeof(BeastParts_muskox) / sizeof(BeastParts_muskox[0]), 0.85f, 0.35f, 0.27f, 0.14f, 0.158f, 0.63f, 0.33f, 0.9f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
