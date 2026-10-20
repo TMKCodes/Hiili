@@ -153,6 +153,8 @@ namespace Tomulo {
             {"jaguar", false, 80, 5.9f, 0.2f, 0.78f, 1.03f, 0.7f, 6.0f, Temper::Aggressive, 12.2f, 1.72f, 1.47f, 1, 1, Land::Lowland, 450.0f, 0.6f, 1, Voice::Growl, {{3, 2, 3, 100}, {54, 2, 2, 100}, {53, 1, 2, 100}, {104, 1, 1, 12}}},
             // stag front + green serpent hind body (chimera)
             {"Coilhart", true, 84, 8.03f, 0.26f, 0.65f, 1.75f, 0.7f, 6.0f, Temper::Aggressive, 16.4f, 1.62f, 1.43f, 1, 1, Land::Forest, 450.0f, 0.64f, 1, Voice::Growl, {{3, 2, 3, 100}, {54, 2, 3, 100}, {53, 2, 2, 100}, {107, 1, 1, 15}}},
+            // black ape, long arms, silver back (animal)
+            {"gorilla", false, 86, 6.32f, 0.18f, 0.6f, 1.48f, 0.5f, 5.0f, Temper::Neutral, 12.4f, 1.58f, 1.41f, 3, 5, Land::Forest, 380.0f, 0.6f, 5, Voice::Growl, {{54, 2, 3, 100}, {3, 2, 2, 100}, {53, 2, 3, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

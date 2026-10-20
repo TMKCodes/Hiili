@@ -702,6 +702,22 @@
             {{-0.272f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
             {{-0.272f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
         };
+        // The gorilla: black ape, long arms, silver back.
+        const Part BeastParts_gorilla[] = {
+            {{0.0f, 0.825f, 0.0f}, {0.8f, 0.85f, 0.7f}, "textures/beast_black.png", false, 0},
+            {{0.38f, 1.002f, 0.0f}, {0.22f, 0.483f, 0.315f}, "textures/beast_black.png", false, 0},
+            {{0.512f, 1.26f, 0.0f}, {0.32f, 0.34f, 0.32f}, "textures/beast_black.png", true, 0},
+            {{0.702f, 1.199f, 0.0f}, {0.08f, 0.16f, 0.2f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.66f, 1.321f, 0.096f}, {0.03f, 0.041f, 0.041f}, "textures/wolf_eye.png", true, 0},
+            {{0.66f, 1.321f, -0.096f}, {0.03f, 0.041f, 0.041f}, "textures/wolf_eye.png", true, 0},
+            {{0.3f, 0.825f, 0.42f}, {0.22f, 0.9f, 0.22f}, "textures/beast_black.png", false, 0},
+            {{0.3f, 0.825f, -0.42f}, {0.22f, 0.9f, 0.22f}, "textures/beast_black.png", false, 0},
+            {{-0.15f, 1.075f, 0.0f}, {0.5f, 0.3f, 0.72f}, "textures/beast_grey.png", false, 0},
+            {{0.272f, 0.328f, 0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_black.png", false, 1},
+            {{0.272f, 0.328f, -0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_black.png", false, -1},
+            {{-0.272f, 0.328f, 0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_black.png", false, -1},
+            {{-0.272f, 0.328f, -0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_black.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -740,6 +756,7 @@
             {BeastParts_duskfang, sizeof(BeastParts_duskfang) / sizeof(BeastParts_duskfang[0]), 0.64f, 0.15f, 0.27f, 0.115f, 0.158f, 0.63f, 0.48f, 0.69f, 0.573f},
             {BeastParts_jaguar, sizeof(BeastParts_jaguar) / sizeof(BeastParts_jaguar[0]), 0.63f, 0.19f, 0.24f, 0.13f, 0.14f, 0.56f, 0.42f, 0.68f, 0.682f},
             {BeastParts_coilhart, sizeof(BeastParts_coilhart) / sizeof(BeastParts_coilhart[0]), 1.0f, 0.2f, 0.5f, 0.125f, 0.262f, 1.05f, 0.42f, 1.05f, 0.49f},
+            {BeastParts_gorilla, sizeof(BeastParts_gorilla) / sizeof(BeastParts_gorilla[0]), 0.825f, 0.35f, 0.28f, 0.13f, 0.14f, 0.56f, 0.3f, 0.875f, 0.49f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
