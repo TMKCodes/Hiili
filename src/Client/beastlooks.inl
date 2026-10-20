@@ -793,6 +793,24 @@
             {{-0.51f, 0.383f, 0.144f}, {0.15f, 0.765f, 0.15f}, "textures/beast_golden.png", false, -1},
             {{-0.51f, 0.383f, -0.144f}, {0.15f, 0.765f, 0.15f}, "textures/beast_golden.png", false, 1},
         };
+        // The tiger: orange with black stripes, white cheeks.
+        const Part BeastParts_tiger[] = {
+            {{0.0f, 0.88f, 0.0f}, {1.7f, 0.6f, 0.5f}, "textures/beast_tiger.png", false, 0},
+            {{0.0f, 0.652f, 0.0f}, {1.36f, 0.15f, 0.51f}, "textures/beast_white.png", false, 0},
+            {{0.983f, 1.14f, 0.0f}, {0.38f, 0.34f, 0.34f}, "textures/beast_tiger.png", true, 0},
+            {{1.213f, 1.079f, 0.0f}, {0.1f, 0.14f, 0.18f}, "textures/beast_white.png", true, 0},
+            {{1.161f, 1.201f, 0.102f}, {0.03f, 0.041f, 0.041f}, "textures/wolf_eye.png", true, 0},
+            {{1.161f, 1.201f, -0.102f}, {0.03f, 0.041f, 0.041f}, "textures/wolf_eye.png", true, 0},
+            {{0.926f, 1.335f, 0.109f}, {0.06f, 0.07f, 0.04f}, "textures/beast_tiger.png", true, 0},
+            {{0.926f, 1.335f, -0.109f}, {0.06f, 0.07f, 0.04f}, "textures/beast_tiger.png", true, 0},
+            {{0.963f, 1.04f, 0.18f}, {0.2f, 0.16f, 0.04f}, "textures/beast_white.png", true, 0},
+            {{0.963f, 1.04f, -0.18f}, {0.2f, 0.16f, 0.04f}, "textures/beast_white.png", true, 0},
+            {{-1.28f, 1.0f, 0.0f}, {0.9f, 0.08f, 0.08f}, "textures/beast_tiger.png", false, 0},
+            {{0.578f, 0.38f, 0.16f}, {0.16f, 0.76f, 0.16f}, "textures/beast_tiger.png", false, 1},
+            {{0.578f, 0.38f, -0.16f}, {0.16f, 0.76f, 0.16f}, "textures/beast_tiger.png", false, -1},
+            {{-0.578f, 0.38f, 0.16f}, {0.16f, 0.76f, 0.16f}, "textures/beast_tiger.png", false, -1},
+            {{-0.578f, 0.38f, -0.16f}, {0.16f, 0.76f, 0.16f}, "textures/beast_tiger.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -836,6 +854,7 @@
             {BeastParts_komodo, sizeof(BeastParts_komodo) / sizeof(BeastParts_komodo[0]), 0.3f, 0.2f, 0.09f, 0.138f, 0.052f, 0.21f, 0.27f, 0.35f, 0.875f},
             {BeastParts_pincerelk, sizeof(BeastParts_pincerelk) / sizeof(BeastParts_pincerelk[0]), 1.1f, 0.25f, 0.5f, 0.15f, 0.28f, 1.12f, 0.42f, 1.15f, 0.765f},
             {BeastParts_lion, sizeof(BeastParts_lion) / sizeof(BeastParts_lion[0]), 0.875f, 0.225f, 0.36f, 0.14f, 0.21f, 0.84f, 0.42f, 0.925f, 0.875f},
+            {BeastParts_tiger, sizeof(BeastParts_tiger) / sizeof(BeastParts_tiger[0]), 0.88f, 0.25f, 0.348f, 0.145f, 0.203f, 0.812f, 0.42f, 0.93f, 0.985f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
