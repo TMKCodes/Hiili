@@ -360,6 +360,23 @@
             {{-0.306f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, -1},
             {{-0.306f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, 1},
         };
+        // The hyena: spotted, high shoulders, dark mane and muzzle.
+        const Part BeastParts_hyena[] = {
+            {{0.0f, 0.65f, 0.0f}, {0.8f, 0.4f, 0.3f}, "textures/beast_hyena.png", false, 0},
+            {{0.38f, 0.735f, 0.0f}, {0.22f, 0.23f, 0.135f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.491f, 0.9f, 0.0f}, {0.26f, 0.22f, 0.2f}, "textures/beast_hyena.png", true, 0},
+            {{0.681f, 0.86f, 0.0f}, {0.14f, 0.11f, 0.12f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.609f, 0.94f, 0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.609f, 0.94f, -0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.452f, 1.04f, 0.064f}, {0.07f, 0.08f, 0.04f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.452f, 1.04f, -0.064f}, {0.07f, 0.08f, 0.04f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.2f, 0.75f, 0.0f}, {0.4f, 0.15f, 0.3f}, "textures/beast_hyena.png", false, 0},
+            {{-0.48f, 0.68f, 0.0f}, {0.2f, 0.07f, 0.07f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.272f, 0.285f, 0.096f}, {0.09f, 0.57f, 0.09f}, "textures/beast_hyena.png", false, 1},
+            {{0.272f, 0.285f, -0.096f}, {0.09f, 0.57f, 0.09f}, "textures/beast_hyena.png", false, -1},
+            {{-0.272f, 0.285f, 0.096f}, {0.09f, 0.57f, 0.09f}, "textures/beast_hyena.png", false, -1},
+            {{-0.272f, 0.285f, -0.096f}, {0.09f, 0.57f, 0.09f}, "textures/beast_hyena.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -381,6 +398,7 @@
             {BeastParts_boar, sizeof(BeastParts_boar) / sizeof(BeastParts_boar[0]), 0.55f, 0.21f, 0.18f, 0.14f, 0.105f, 0.42f, 0.36f, 0.6f, 0.573f},
             {BeastParts_baboon, sizeof(BeastParts_baboon) / sizeof(BeastParts_baboon[0]), 0.495f, 0.15f, 0.224f, 0.1f, 0.112f, 0.448f, 0.42f, 0.545f, 0.38f},
             {BeastParts_ibex, sizeof(BeastParts_ibex) / sizeof(BeastParts_ibex[0]), 0.72f, 0.19f, 0.348f, 0.115f, 0.168f, 0.672f, 0.36f, 0.77f, 0.545f},
+            {BeastParts_hyena, sizeof(BeastParts_hyena) / sizeof(BeastParts_hyena[0]), 0.65f, 0.15f, 0.29f, 0.115f, 0.158f, 0.63f, 0.48f, 0.7f, 0.49f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
