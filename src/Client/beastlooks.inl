@@ -886,6 +886,27 @@
             {{-0.476f, 0.185f, 0.16f}, {0.14f, 0.37f, 0.14f}, "textures/beast_scales.png", false, -1},
             {{-0.476f, 0.185f, -0.16f}, {0.14f, 0.37f, 0.14f}, "textures/beast_scales.png", false, 1},
         };
+        // The rhinoceros: grey armoured hide, two horns.
+        const Part BeastParts_rhino[] = {
+            {{0.0f, 1.075f, 0.0f}, {2.2f, 0.95f, 0.9f}, "textures/beast_bark.png", false, 0},
+            {{1.31f, 1.11f, 0.0f}, {0.6f, 0.45f, 0.45f}, "textures/beast_bark.png", true, 0},
+            {{1.7f, 1.029f, 0.0f}, {0.2f, 0.3f, 0.36f}, "textures/beast_bark.png", true, 0},
+            {{1.598f, 1.191f, 0.135f}, {0.03f, 0.054f, 0.054f}, "textures/wolf_eye.png", true, 0},
+            {{1.598f, 1.191f, -0.135f}, {0.03f, 0.054f, 0.054f}, "textures/wolf_eye.png", true, 0},
+            {{1.22f, 1.395f, 0.144f}, {0.07f, 0.14f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{1.22f, 1.395f, -0.144f}, {0.07f, 0.14f, 0.05f}, "textures/beast_bark.png", true, 0},
+            {{1.76f, 1.31f, 0.0f}, {0.1f, 0.36f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{1.49f, 1.31f, 0.0f}, {0.08f, 0.18f, 0.08f}, "textures/beast_ivory.png", true, 0},
+            {{-1.13f, 1.165f, 0.0f}, {0.1f, 0.25f, 0.06f}, "textures/beast_bark.png", false, 0},
+            {{0.748f, 0.443f, 0.288f}, {0.28f, 0.885f, 0.28f}, "textures/beast_bark.png", false, 1},
+            {{0.748f, 0.443f, -0.288f}, {0.28f, 0.885f, 0.28f}, "textures/beast_bark.png", false, -1},
+            {{-0.748f, 0.443f, 0.288f}, {0.28f, 0.885f, 0.28f}, "textures/beast_bark.png", false, -1},
+            {{-0.748f, 0.443f, -0.288f}, {0.28f, 0.885f, 0.28f}, "textures/beast_bark.png", false, 1},
+            {{0.748f, 0.03f, 0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.748f, 0.03f, -0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.748f, 0.03f, 0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.748f, 0.03f, -0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -934,6 +955,7 @@
             {BeastParts_polarbear, sizeof(BeastParts_polarbear) / sizeof(BeastParts_polarbear[0]), 1.05f, 0.425f, 0.36f, 0.16f, 0.21f, 0.84f, 0.36f, 1.1f, 1.095f},
             {BeastParts_hippo, sizeof(BeastParts_hippo) / sizeof(BeastParts_hippo[0]), 0.9f, 0.55f, 0.24f, 0.2f, 0.14f, 0.56f, 0.3f, 0.95f, 1.26f},
             {BeastParts_mandrillisk, sizeof(BeastParts_mandrillisk) / sizeof(BeastParts_mandrillisk[0]), 0.45f, 0.25f, 0.15f, 0.125f, 0.087f, 0.35f, 0.36f, 0.5f, 0.82f},
+            {BeastParts_rhino, sizeof(BeastParts_rhino) / sizeof(BeastParts_rhino[0]), 1.075f, 0.45f, 0.36f, 0.2f, 0.21f, 0.84f, 0.33f, 1.125f, 1.26f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
