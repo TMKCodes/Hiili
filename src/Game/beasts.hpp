@@ -151,6 +151,8 @@ namespace Tomulo {
             {"Duskfang", true, 75, 7.22f, 0.26f, 0.68f, 0.99f, 0.8f, 6.0f, Temper::Aggressive, 16.0f, 1.64f, 1.44f, 2, 4, Land::Cave, 380.0f, 0.64f, 4, Voice::Howl, {{3, 2, 2, 100}, {53, 2, 2, 100}, {54, 1, 2, 100}, {111, 1, 1, 12}}},
             // heavy rosetted cat, broad head (animal)
             {"jaguar", false, 80, 5.9f, 0.2f, 0.78f, 1.03f, 0.7f, 6.0f, Temper::Aggressive, 12.2f, 1.72f, 1.47f, 1, 1, Land::Lowland, 450.0f, 0.6f, 1, Voice::Growl, {{3, 2, 3, 100}, {54, 2, 2, 100}, {53, 1, 2, 100}, {104, 1, 1, 12}}},
+            // stag front + green serpent hind body (chimera)
+            {"Coilhart", true, 84, 8.03f, 0.26f, 0.65f, 1.75f, 0.7f, 6.0f, Temper::Aggressive, 16.4f, 1.62f, 1.43f, 1, 1, Land::Forest, 450.0f, 0.64f, 1, Voice::Growl, {{3, 2, 3, 100}, {54, 2, 3, 100}, {53, 2, 2, 100}, {107, 1, 1, 15}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

@@ -677,6 +677,31 @@
             {{-0.391f, 0.269f, 0.122f}, {0.13f, 0.538f, 0.13f}, "textures/beast_golden.png", false, -1},
             {{-0.391f, 0.269f, -0.122f}, {0.13f, 0.538f, 0.13f}, "textures/beast_golden.png", false, 1},
         };
+        // The Coilhart: stag front + green serpent hind body.
+        const Part BeastParts_coilhart[] = {
+            {{0.0f, 1.0f, 0.0f}, {0.8f, 0.5f, 0.4f}, "textures/beast_brown.png", false, 0},
+            {{0.0f, 0.81f, 0.0f}, {0.64f, 0.125f, 0.408f}, "textures/beast_cream.png", false, 0},
+            {{0.48f, 1.25f, 0.0f}, {0.32f, 0.575f, 0.18f}, "textures/beast_brown.png", false, 0},
+            {{0.705f, 1.58f, 0.0f}, {0.3f, 0.24f, 0.2f}, "textures/beast_brown.png", true, 0},
+            {{0.895f, 1.537f, 0.0f}, {0.1f, 0.12f, 0.13f}, "textures/beast_darkbrown.png", true, 0},
+            {{0.843f, 1.623f, 0.06f}, {0.03f, 0.029f, 0.029f}, "textures/boss_eye.png", true, 0},
+            {{0.843f, 1.623f, -0.06f}, {0.03f, 0.029f, 0.029f}, "textures/boss_eye.png", true, 0},
+            {{0.655f, 1.88f, 0.12f}, {0.04f, 0.35f, 0.04f}, "textures/boss_antler.png", true, 0},
+            {{0.655f, 1.88f, -0.12f}, {0.04f, 0.35f, 0.04f}, "textures/boss_antler.png", true, 0},
+            {{0.625f, 2.03f, 0.22f}, {0.04f, 0.04f, 0.24f}, "textures/boss_antler.png", true, 0},
+            {{0.625f, 2.03f, -0.22f}, {0.04f, 0.04f, 0.24f}, "textures/boss_antler.png", true, 0},
+            {{-0.75f, 0.65f, 0.0f}, {0.8f, 0.3f, 0.3f}, "textures/beast_green.png", false, 0},
+            {{-1.4f, 0.45f, 0.2f}, {0.6f, 0.22f, 0.22f}, "textures/beast_green.png", false, 0},
+            {{-1.85f, 0.38f, 0.45f}, {0.4f, 0.15f, 0.15f}, "textures/beast_scales.png", false, 0},
+            {{0.272f, 0.45f, 0.128f}, {0.1f, 0.9f, 0.1f}, "textures/beast_brown.png", false, 1},
+            {{0.272f, 0.45f, -0.128f}, {0.1f, 0.9f, 0.1f}, "textures/beast_brown.png", false, -1},
+            {{-0.272f, 0.45f, 0.128f}, {0.1f, 0.9f, 0.1f}, "textures/beast_brown.png", false, -1},
+            {{-0.272f, 0.45f, -0.128f}, {0.1f, 0.9f, 0.1f}, "textures/beast_brown.png", false, 1},
+            {{0.272f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+            {{0.272f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.272f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.272f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -714,6 +739,7 @@
             {BeastParts_cheetah, sizeof(BeastParts_cheetah) / sizeof(BeastParts_cheetah[0]), 0.72f, 0.13f, 0.33f, 0.105f, 0.193f, 0.77f, 0.48f, 0.77f, 0.6f},
             {BeastParts_duskfang, sizeof(BeastParts_duskfang) / sizeof(BeastParts_duskfang[0]), 0.64f, 0.15f, 0.27f, 0.115f, 0.158f, 0.63f, 0.48f, 0.69f, 0.573f},
             {BeastParts_jaguar, sizeof(BeastParts_jaguar) / sizeof(BeastParts_jaguar[0]), 0.63f, 0.19f, 0.24f, 0.13f, 0.14f, 0.56f, 0.42f, 0.68f, 0.682f},
+            {BeastParts_coilhart, sizeof(BeastParts_coilhart) / sizeof(BeastParts_coilhart[0]), 1.0f, 0.2f, 0.5f, 0.125f, 0.262f, 1.05f, 0.42f, 1.05f, 0.49f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
