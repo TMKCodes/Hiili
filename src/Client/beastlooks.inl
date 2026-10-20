@@ -735,6 +735,21 @@
             {{-0.51f, 0.37f, 0.24f}, {0.22f, 0.74f, 0.22f}, "textures/beast_brown.png", false, -1},
             {{-0.51f, 0.37f, -0.24f}, {0.22f, 0.74f, 0.22f}, "textures/beast_brown.png", false, 1},
         };
+        // The komodo dragon: long low scaly lizard, forked tongue.
+        const Part BeastParts_komodo[] = {
+            {{0.0f, 0.3f, 0.0f}, {1.5f, 0.3f, 0.4f}, "textures/beast_scales.png", false, 0},
+            {{0.0f, 0.186f, 0.0f}, {1.2f, 0.075f, 0.408f}, "textures/beast_olive.png", false, 0},
+            {{0.872f, 0.27f, 0.0f}, {0.35f, 0.16f, 0.24f}, "textures/beast_scales.png", true, 0},
+            {{1.097f, 0.241f, 0.0f}, {0.12f, 0.1f, 0.16f}, "textures/beast_scales.png", true, 0},
+            {{1.035f, 0.299f, 0.072f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{1.035f, 0.299f, -0.072f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{1.147f, 0.19f, 0.0f}, {0.08f, 0.02f, 0.03f}, "textures/beast_pink.png", true, 0},
+            {{-1.33f, 0.26f, 0.0f}, {1.2f, 0.16f, 0.18f}, "textures/beast_scales.png", false, 0},
+            {{0.51f, 0.12f, 0.128f}, {0.12f, 0.24f, 0.12f}, "textures/beast_scales.png", false, 1},
+            {{0.51f, 0.12f, -0.128f}, {0.12f, 0.24f, 0.12f}, "textures/beast_scales.png", false, -1},
+            {{-0.51f, 0.12f, 0.128f}, {0.12f, 0.24f, 0.12f}, "textures/beast_scales.png", false, -1},
+            {{-0.51f, 0.12f, -0.128f}, {0.12f, 0.24f, 0.12f}, "textures/beast_scales.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -775,6 +790,7 @@
             {BeastParts_coilhart, sizeof(BeastParts_coilhart) / sizeof(BeastParts_coilhart[0]), 1.0f, 0.2f, 0.5f, 0.125f, 0.262f, 1.05f, 0.42f, 1.05f, 0.49f},
             {BeastParts_gorilla, sizeof(BeastParts_gorilla) / sizeof(BeastParts_gorilla[0]), 0.825f, 0.35f, 0.28f, 0.13f, 0.14f, 0.56f, 0.3f, 0.875f, 0.49f},
             {BeastParts_brownbear, sizeof(BeastParts_brownbear) / sizeof(BeastParts_brownbear[0]), 0.9f, 0.375f, 0.3f, 0.155f, 0.175f, 0.7f, 0.36f, 0.95f, 0.875f},
+            {BeastParts_komodo, sizeof(BeastParts_komodo) / sizeof(BeastParts_komodo[0]), 0.3f, 0.2f, 0.09f, 0.138f, 0.052f, 0.21f, 0.27f, 0.35f, 0.875f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
