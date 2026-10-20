@@ -149,7 +149,10 @@ namespace Tomulo {
                     continue;
                 }
                 boss.struck.push_back(player.id);
-                rams.push_back({boss.id, player.id, damage, boss.position, throwSpeed, lift});
+                // (At level 1000 its blows are taken down to KrikkenStrikeShare: the hardest, 0.45, lands about 9 of a level 99
+                // player's 9.9 health unarmoured, so a maxed player in armour lives through one.)
+                constexpr float KrikkenStrikeShare = 0.6f;
+                rams.push_back({boss.id, player.id, damage * KrikkenStrikeShare, boss.position, throwSpeed, lift});
             }
         }
 
@@ -179,7 +182,7 @@ namespace Tomulo {
                     // Curled up in the middle of the room (the pillars stand further out).
                     boss.position = glm::vec3(lair.center.x, bossFloor(boss, lair.center), lair.center.y);
                     boss.yaw = uniform(0.0f, 360.0f);
-                    boss.health = Net::KrikkenHealth;
+                    boss.health = Net::maxHealth(Net::Species::Krikkenkakkelkookel);
                     boss.move = Net::BossState::Asleep;
                     chickens.push_back(boss);
                     // Its guards: two chimeras in the room, away from the middle and the pillars (they come back with it).
@@ -209,7 +212,7 @@ namespace Tomulo {
         }
 
         void Flock::stepBoss(Chicken& boss, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
-            const float full = Net::KrikkenHealth;
+            const float full = Net::maxHealth(Net::Species::Krikkenkakkelkookel);
             const float before = boss.moveTime;
             boss.moveTime += deltaTime;
             boss.cooldown = std::max(0.0f, boss.cooldown - deltaTime);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -133,7 +134,14 @@ namespace Tomulo {
         // An animal's blows grow with its level past 10 as OSRS's monsters' do with theirs: a level 12 wolf's bite 1.2
         // times what it was before the skill, a level 20 crocodile's twice, the level 100 boss's ten times. Up to 10, as
         // before: a new player (10 hit points) fares as it always did.
-        inline float monsterDamageFactor(int animalLevel) { return 1.0f + static_cast<float>(std::max(animalLevel - 10, 0)) / 10.0f; }
+        // Past level 100 (the beasts up to 300, the boss at 1000) it grows only with the fourth root of the level, so no
+        // blow is past all reckoning: 13.2 at 300, 17.8 at 1000.
+        inline float monsterDamageFactor(int animalLevel) {
+            if (animalLevel <= 100) {
+                return 1.0f + static_cast<float>(std::max(animalLevel - 10, 0)) / 10.0f;
+            }
+            return 10.0f * std::sqrt(std::sqrt(static_cast<float>(animalLevel) / 100.0f));
+        }
         // Mining: digging up ore or rock with the pickaxe, per fine unit gained, priced so a whole voxel's worth
         // (Terrain::FullFill * Terrain::ItemsPerFill units) gives a flat amount tuned so that an hour of mining earns
         // about what it does in the old school game (skills.cpp has the numbers). 0 for materials the pickaxe does

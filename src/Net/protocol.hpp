@@ -841,7 +841,7 @@ namespace Tomulo {
         }
         // An animal's level, as an OSRS monster's attack and defence levels (Skills::hitShare): its blows land as tuned on a
         // player of its own Defence, harder on one below and less on one above, and a player's Attack below it lands less
-        // of every blow on it. The farm animals and the birds are level 1, the boss 100.
+        // of every blow on it. The farm animals and the birds are level 1, the boss 1000.
         inline int combatLevel(uint8_t species) {
             switch (species) {
                 case Species::Cow: return 2;
@@ -859,7 +859,9 @@ namespace Tomulo {
                 case Species::Griffin: return 50;
                 case Species::Scylla: return 55;
                 case Species::Manticore: return 65;
-                case Species::Krikkenkakkelkookel: return 100;
+                // The boss is far past any player (Skills::monsterDamageFactor softens its blows past 100, and boss.cpp's
+                // KrikkenStrikeShare): a fight for a group of the highest levels.
+                case Species::Krikkenkakkelkookel: return 1000;
                 default: {
                     const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
                     return beast != nullptr ? beast->level : 1;

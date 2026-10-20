@@ -1137,7 +1137,7 @@ namespace Tomulo {
         hit.throwSpeed = throwSpeed;
         hit.lift = lift;
         hit.flags = flags;
-        hit.attack = static_cast<uint8_t>(std::clamp(attack, 0, 255));
+        hit.attack = static_cast<uint16_t>(std::clamp(attack, 0, 65535));
         clusterSend(victim.node, Cluster::encode(hit));
     }
 

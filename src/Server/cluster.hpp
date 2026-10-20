@@ -36,7 +36,7 @@
 namespace Tomulo {
     namespace Cluster {
         // Bumped when these messages change (Net::ProtocolVersion must match too).
-        constexpr uint32_t Version = 1;
+        constexpr uint32_t Version = 2;
         constexpr int MaxNodes = 64;
         // The objects each server makes: uids in its own range (Building::PlacedObjects::setUidRange).
         constexpr uint64_t UidBits = 40;
@@ -152,7 +152,8 @@ namespace Tomulo {
             uint8_t flags = 0;
             // The striker's effective attack level (Skills::effectiveLevel: Attack, Ranged for an arrow, an animal's level),
             // for the receiver to set against the victim's Defence (Skills::hitShare).
-            uint8_t attack = 9;
+            // (Two bytes: the boss's is 1009.)
+            uint16_t attack = 9;
         };
         // A shove for a player of the receiver's (thrown back by a guard).
         struct ShoveMessage {

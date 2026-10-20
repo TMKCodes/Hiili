@@ -234,7 +234,7 @@ namespace Tomulo {
             w.f32(message.throwSpeed);
             w.f32(message.lift);
             w.u8(message.flags);
-            w.u8(message.attack);
+            w.u16(message.attack);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, HitMessage& message) {
@@ -248,7 +248,7 @@ namespace Tomulo {
             message.throwSpeed = r.f32();
             message.lift = r.f32();
             message.flags = r.u8();
-            message.attack = r.u8();
+            message.attack = r.u16();
             return finish(r) && std::isfinite(message.damage) && std::isfinite(message.throwSpeed) && std::isfinite(message.lift);
         }
         std::vector<uint8_t> encode(const ShoveMessage& message) {
