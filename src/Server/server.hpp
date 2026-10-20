@@ -599,7 +599,8 @@ namespace Tomulo {
             void handleCast(Player& player, const Net::CastRequestMessage& request);
             // A spell that works on the caster (a heal, a ward, a teleport): false when it cannot be cast now (the player is
             // told why), and nothing was taken for it.
-            bool castOnSelf(Player& player, Tomulo::GameObject& body, int spell, const glm::vec3& direction);
+            // target: Map teleport's point (x, z), from the world map; null for the others.
+            bool castOnSelf(Player& player, Tomulo::GameObject& body, int spell, const glm::vec3& direction, const glm::dvec2* target = nullptr);
             // A spell's strike, landed on a player of this server or an animal (what a bolt met, a burst's or a nova's or
             // a leap's): the hit, its chill and its burn. took: what it took, for the xp. False when it did not land.
             bool spellHit(Player& caster, int spell, float damage, const glm::dvec3& from, uint32_t target, float* took);

@@ -102,6 +102,16 @@ namespace Tomulo {
         }
     }
 
+    bool MapService::isExplored(const std::string& name, double x, double z) const {
+        if (!fogOn) return true;
+        const double half = WorldMap::WorldSize * 0.5;
+        const int cx = static_cast<int>(std::floor((x + half) / WorldMap::ExploreCell));
+        const int cz = static_cast<int>(std::floor((z + half) / WorldMap::ExploreCell));
+        if (cx < 0 || cz < 0 || cx >= WorldMap::ExploreCells || cz >= WorldMap::ExploreCells) return false;
+        auto found = explored.find(name);
+        return found != explored.end() && found->second.count(cellKey(cx, cz)) != 0;
+    }
+
     void MapService::overlayEdits(const Terrain::Field& terrain, int level, int tx, int tz, std::vector<uint8_t>& rgb) const {
         // Only the two finest levels (1 and 2 m a pixel): there a column of chunks is 16 or 8 pixels across.
         if (level > 1) return;

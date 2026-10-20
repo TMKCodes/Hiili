@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-Network protocol 131: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 132: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
 - A world map: M opens it over the whole screen (Shift+M now turns the sound on and off). The server draws it from the world's seed (relief shading, the land by its kind, water by its depth, snow and ice) in tiles from 1 km to 1 m a pixel, each when first asked for, and keeps them; edits show at the closest zooms. The wheel zooms around the pointer, dragging moves the map. It shows you and which way you look, villages, dungeon entrances (zoomed in) and your own parcels.
+- A new spell, Map teleport (Sorcery 52): with the world map open, Shift+click a point up to 5 km away and you go there, onto the ground. A ring on the map shows how far it reaches. It takes 40% mana and a cut jade, and a staff that channels it (diamond or better) in your bag; it can be cast again after 5 s, not within 10 s of being struck, and the cost is only taken when you get there. The server refuses water, someone else's parcel, past 5 km and (with --map-fog 1) squares you have not explored; it never lands you under the ground (dungeons, lairs). In the spell book (G) it is listed with the others; chosen there, the left button says to use the map.
 - Waypoints: click the map to set one, right click to clear it. It stands in the world as a tall beacon, and the screen says how far it is and which way to turn; it clears when you get there.
 
 ### Servers

@@ -9,6 +9,7 @@
 #include <enet/enet.h>
 
 #include "netclient.hpp"
+#include "Game/sorcery.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -829,6 +830,16 @@ namespace Tomulo {
         message.gem = gem;
         message.direction = direction;
         message.spell = static_cast<uint8_t>(spell >= 0 ? spell + 1 : 0);
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendMapTeleport(Tomulo::Terrain::ItemKind staff, double x, double z) {
+        Net::CastRequestMessage message;
+        message.gem = staff;
+        message.direction = glm::vec3(1.0f, 0.0f, 0.0f);
+        message.spell = static_cast<uint8_t>(Tomulo::Sorcery::MapTeleport + 1);
+        message.hasTarget = 1;
+        message.targetX = x;
+        message.targetZ = z;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNotice(const Net::NoticeRequestMessage& message) {

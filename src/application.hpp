@@ -1145,6 +1145,10 @@ namespace Tomulo {
             void handleMapKeys();
             void updateWorldMap();
             void updateWaypointHud();
+            // Map teleport (Sorcery::MapTeleport): Shift+click on the map casts it to that point with the best staff carried
+            // that channels it (checked here first, then by the server). The range shows as a ring on the map.
+            void castMapTeleport(double x, double z);
+            bool canMapTeleport() const;
             // The inventory (I): the carried items in slots of stacks of at most Terrain::StackSize.
             void createInventory();
             void updateInventory();

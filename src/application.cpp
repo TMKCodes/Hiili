@@ -257,6 +257,7 @@ namespace Tomulo {
                     break;
                 case Tomulo::Sorcery::HomeTeleport:
                 case Tomulo::Sorcery::TownTeleport:
+                case Tomulo::Sorcery::MapTeleport:
                     look.flash = Beam;
                     look.motes = 14;
                     look.lightRadius = 10.0f;
@@ -1176,7 +1177,7 @@ namespace Tomulo {
         double statsWorstFrame = 0.0;
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
-        std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: world map, Shift+M: mute." << std::endl;
+        std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: world map (Shift+click on it: Map teleport, Sorcery 52), Shift+M: mute." << std::endl;
         buildSoundsAt = glfwGetTime() + 1.0;
         std::cout << "Hotbar: 1-" << hotbar.size() << " or wheel select, I: inventory (";
         for (size_t i = 0; i < hotbar.size(); i++) {
@@ -5053,6 +5054,10 @@ namespace Tomulo {
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
             castReadyTime = now + 0.4;
         };
+        if (Tomulo::Sorcery::fromMap(gem)) {
+            deny(std::string(spell) + " is cast from the world map: M, then Shift+click where to go", 3.0);
+            return;
+        }
         if (skills.level(Tomulo::Skills::Magic) < Tomulo::Sorcery::level(gem)) {
             deny(std::string("You need Sorcery level ") + std::to_string(Tomulo::Sorcery::level(gem)) + " to cast " + spell, 2.0);
             return;

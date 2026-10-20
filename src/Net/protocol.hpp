@@ -202,7 +202,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 131;
+        constexpr uint16_t ProtocolVersion = 132;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -663,6 +663,10 @@ namespace Tomulo {
             glm::vec3 direction{1.0f, 0.0f, 0.0f};
             // The spell chosen in the book + 1 (Sorcery::SpellId; 0: the staff's own gem's bolt).
             uint8_t spell = 0;
+            // Map teleport (Sorcery::GoToPoint): the point picked on the world map (x, z in meters); hasTarget 0 otherwise.
+            uint8_t hasTarget = 0;
+            double targetX = 0.0;
+            double targetZ = 0.0;
         };
         // An arrow: shot (flying from position with velocity), stuck at position (velocity: how it flew in), struck someone
         // there, or gone (picked up, or its time ran out). A spell's bolt is one too (spell: Sorcery::SpellId + 1; 0 for an

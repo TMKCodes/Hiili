@@ -197,6 +197,8 @@ namespace Tomulo {
             // the staff's own bolt; kept) we carry (Net::CastRequestMessage, Game/sorcery.hpp); a bolt comes as an Arrow event,
             // and every cast as a SpellEffect.
             void sendCast(Tomulo::Terrain::ItemKind gem, const glm::vec3& direction, int spell);
+            // Casts Map teleport (Sorcery::MapTeleport) with a staff we carry to the point (x, z) picked on the world map.
+            void sendMapTeleport(Tomulo::Terrain::ItemKind staff, double x, double z);
             // Puts armour on or takes it off (Net::EquipMessage); the Inventory event shows what is worn.
             void sendEquip(const Net::EquipMessage& message);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.

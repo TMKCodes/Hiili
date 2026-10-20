@@ -1,5 +1,7 @@
 #include "application.hpp"
 #include "Audio/audio.hpp"
+#include "Game/crafting.hpp"
+#include "Game/sorcery.hpp"
 #include "Game/worldmap.hpp"
 
 #include <algorithm>
@@ -166,7 +168,10 @@ void Application::handleMapKeys() {
         }
         if (!cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT)) {
             mapDragging = false;
-            if (!mapDragMoved) {
+            const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+            if (!mapDragMoved && shift) {
+                castMapTeleport(mapCenterX + u * mapHalf, mapCenterZ - v * mapHalf);
+            } else if (!mapDragMoved) {
                 waypointOn = true;
                 waypointX = mapCenterX + u * mapHalf;
                 waypointZ = mapCenterZ - v * mapHalf;
@@ -400,6 +405,24 @@ void Application::updateWorldMap() {
                 diamond(sx, sy, 0.026f, glm::vec3(0.1f, 0.0f, 0.1f), 0.0006f);
                 diamond(sx, sy, 0.019f, glm::vec3(1.0f, 0.3f, 0.9f), 0.0007f);
             }
+            // Map teleport's reach: a ring around the player.
+            if (canMapTeleport()) {
+                const double reach = Tomulo::Sorcery::spell(Tomulo::Sorcery::MapTeleport).radius;
+                const float inner = static_cast<float>(reach / mapHalf);
+                const float outer = inner + 0.006f;
+                const float px = static_cast<float>((me.x - mapCenterX) / mapHalf), py = static_cast<float>(-(me.z - mapCenterZ) / mapHalf);
+                const glm::vec3 ring(0.75f, 0.45f, 1.0f);
+                constexpr int Segments = 128;
+                for (int k = 0; k < Segments; k++) {
+                    const float a0 = 6.2831853f * k / Segments, a1 = 6.2831853f * (k + 1) / Segments;
+                    const uint32_t a = vertex(px + std::cos(a0) * inner, py + std::sin(a0) * inner, 0.0003f, ring);
+                    const uint32_t b = vertex(px + std::cos(a1) * inner, py + std::sin(a1) * inner, 0.0003f, ring);
+                    const uint32_t c = vertex(px + std::cos(a1) * outer, py + std::sin(a1) * outer, 0.0003f, ring);
+                    const uint32_t d = vertex(px + std::cos(a0) * outer, py + std::sin(a0) * outer, 0.0003f, ring);
+                    triangle(a, b, c);
+                    triangle(a, c, d);
+                }
+            }
             // The player: an arrow the way the camera looks (north up).
             if (toScreen(me.x, me.z, sx, sy)) {
                 const glm::vec3 front = camera->getFront();
@@ -477,8 +500,69 @@ void Application::updateWorldMap() {
         const double dx = waypointX - me.x, dz = waypointZ - me.z;
         label(0.0f, -0.86f, 0.028f, "WAYPOINT " + distanceText(std::sqrt(dx * dx + dz * dz)) + " AWAY");
     }
-    label(0.0f, -0.93f, 0.026f, "WHEEL: ZOOM   DRAG: MOVE   CLICK: WAYPOINT   RIGHT CLICK: CLEAR IT   M OR ESC: CLOSE");
+    label(0.0f, -0.93f, 0.026f, canMapTeleport() ? "WHEEL: ZOOM  DRAG: MOVE  CLICK: WAYPOINT  RIGHT CLICK: CLEAR  SHIFT+CLICK: TELEPORT  M/ESC: CLOSE"
+                                                : "WHEEL: ZOOM   DRAG: MOVE   CLICK: WAYPOINT   RIGHT CLICK: CLEAR IT   M OR ESC: CLOSE");
     for (size_t i = glyphs; i < mapGlyphIds.size(); i++) show(mapGlyphIds[i], false);
+}
+
+bool Application::canMapTeleport() const {
+    return skills.level(Tomulo::Skills::Magic) >= Tomulo::Sorcery::level(Tomulo::Sorcery::MapTeleport);
+}
+
+void Application::castMapTeleport(double x, double z) {
+    const int id = Tomulo::Sorcery::MapTeleport;
+    const Tomulo::Sorcery::Spell& cast = Tomulo::Sorcery::spell(id);
+    const double now = glfwGetTime();
+    auto deny = [&](const std::string& why) {
+        showMessage(why, 3.0);
+        Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.5f);
+    };
+    if (net == nullptr) {
+        deny(std::string(cast.name) + " needs a server");
+        return;
+    }
+    if (!canMapTeleport()) {
+        deny(std::string("You need Sorcery level ") + std::to_string(cast.level) + " to cast " + cast.name);
+        return;
+    }
+    // The best staff carried that channels it (it need not be in the hand).
+    const Tomulo::Terrain::Inventory bag = carried();
+    Tomulo::Terrain::ItemKind staff = 0;
+    for (int gem = Tomulo::Sorcery::GemKinds - 1; gem >= Tomulo::Sorcery::focusGem(id) && staff == 0; gem--) {
+        if (bag.items(Tomulo::Sorcery::staffItem(gem)) > 0) staff = Tomulo::Sorcery::staffItem(gem);
+    }
+    if (staff == 0) {
+        deny(std::string(cast.name) + " needs the " + Tomulo::Crafting::kindName(Tomulo::Sorcery::staffItem(Tomulo::Sorcery::focusGem(id))) + " or better in your bag");
+        return;
+    }
+    const Tomulo::Terrain::ItemKind reagent = Tomulo::Sorcery::reagentItem(id);
+    if (bag.items(reagent) < static_cast<uint32_t>(Tomulo::Sorcery::reagentCount(id))) {
+        deny(std::string(cast.name) + " takes " + std::to_string(Tomulo::Sorcery::reagentCount(id)) + " " + Tomulo::Crafting::kindName(reagent));
+        return;
+    }
+    const Tomulo::GameObject* body = ownPlayerObject();
+    const glm::dvec3 me = body != nullptr ? body->transform.position : camera->getPosition();
+    const double distance = std::hypot(x - me.x, z - me.z);
+    if (distance > cast.radius) {
+        deny("Too far: " + distanceText(distance) + " (" + cast.name + " goes up to " + distanceText(cast.radius) + ")");
+        return;
+    }
+    if (now < spellReadyAt[static_cast<size_t>(id)] || now < castReadyTime) {
+        deny(std::string(cast.name) + " is ready again in " + std::to_string(static_cast<int>(std::ceil(std::max(spellReadyAt[static_cast<size_t>(id)], castReadyTime) - now))) + " s");
+        return;
+    }
+    if (mana < cast.mana) {
+        deny(std::string("Not enough mana for ") + cast.name + " (it takes " + std::to_string(static_cast<int>(std::lround(cast.mana * 100.0f))) + "%, you have "
+             + std::to_string(static_cast<int>(mana * 100.0f)) + "%)");
+        return;
+    }
+    net->sendMapTeleport(staff, x, z);
+    castingSpell = id;
+    castingAt = now;
+    castReadyTime = now + Tomulo::Sorcery::CastSeconds;
+    showMessage(std::string(cast.name) + ": " + distanceText(distance), 2.0);
+    Tomulo::Audio::playUi(Tomulo::Sfx::Hiss, 0.45f, 1.6f + 0.05f * static_cast<float>(cast.colour));
+    mapOpen = false;
 }
 
 void Application::updateWaypointHud() {

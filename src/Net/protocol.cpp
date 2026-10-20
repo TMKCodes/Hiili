@@ -1463,6 +1463,9 @@ namespace Tomulo {
             w.u16(message.gem);
             w.vec3(message.direction);
             w.u8(message.spell);
+            w.u8(message.hasTarget);
+            w.f64(message.targetX);
+            w.f64(message.targetZ);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, CastRequestMessage& message) {
@@ -1471,7 +1474,10 @@ namespace Tomulo {
             message.gem = r.u16();
             message.direction = r.vec3();
             message.spell = r.u8();
-            return finish(r) && std::isfinite(message.direction.x) && std::isfinite(message.direction.y) && std::isfinite(message.direction.z)
+            message.hasTarget = r.u8();
+            message.targetX = r.f64();
+            message.targetZ = r.f64();
+            return finish(r) && message.hasTarget <= 1 && std::isfinite(message.targetX) && std::isfinite(message.targetZ) && std::isfinite(message.direction.x) && std::isfinite(message.direction.y) && std::isfinite(message.direction.z)
                    && glm::length(message.direction) > 0.5f && message.spell <= Tomulo::Sorcery::SpellCount;
         }
         std::vector<uint8_t> encode(const SpellEffectMessage& message) {

@@ -28,10 +28,10 @@ namespace Tomulo {
         enum SpellId : int {
             OpalSpark = 0, JadeDart, TopazFlare, SapphireBolt, EmeraldBolt, RubyBlast, DiamondLance, AmethystBlaze, ObsidianShadow, SunstoneStorm,
             Mend, FrostBolt, HomeTeleport, Featherfall, FireBolt, WaterBreathing, Regrowth, Haste, Fireball, TownTeleport, Stoneskin,
-            ChainLightning, FrostNova, Blink, GreaterHeal, Inferno, Diamondskin, Meteor, Tempest, Rebirth
+            ChainLightning, FrostNova, Blink, GreaterHeal, Inferno, Diamondskin, Meteor, Tempest, Rebirth, MapTeleport
         };
         constexpr int GemKinds = Terrain::GemKinds;
-        constexpr int SpellCount = Rebirth + 1;
+        constexpr int SpellCount = MapTeleport + 1;
         static_assert(OpalSpark + GemKinds == Mend, "the gems' bolts come first, one for each gem");
 
         // What a spell does.
@@ -54,7 +54,9 @@ namespace Tomulo {
             // To the middle of the nearest village (TownReach).
             GoToTown,
             // Up to Spell::radius meters ahead, where the view aims, onto the ground there.
-            GoAhead
+            GoAhead,
+            // To a point picked on the world map (M), up to Spell::radius meters away, onto the ground there.
+            GoToPoint
         };
         struct Spell {
             const char* name;
@@ -124,6 +126,7 @@ namespace Tomulo {
             {"Meteor", 85, Burst, Colour::Topaz, 0.40f, 0.72f, 5.0f, 5.0f, 0.0f, 0, 0.0f, 0, -1, 0, 0.0f, "A great burst, striking all within 5 m"},
             {"Tempest", 94, Chain, Colour::Sunstone, 0.38f, 0.74f, 10.0f, 0.0f, 0.0f, 0, 0.0f, 4, -1, 0, 0.0f, "Lightning that leaps on to four more within 10 m"},
             {"Rebirth", 97, Heal, Colour::Sunstone, 0.60f, 1.0f, 0.0f, 60.0f, 0.0f, 0, 0.0f, 0, Herblore::RegenerationPotion, 2, 60.0f, "All your health back, then 2% a second for 60 s"},
+            {"Map teleport", 52, GoToPoint, Colour::Amethyst, 0.40f, 0.0f, 5000.0f, 5.0f, 0.0f, 0, 0.0f, 0, -1, 0, 0.0f, "Shift+click the map (M): up to 5 km, takes a cut jade"},
         };
         constexpr bool valid(int spell) { return spell >= 0 && spell < SpellCount; }
         constexpr const Spell& spell(int id) { return Spells[id < 0 ? 0 : id >= SpellCount ? SpellCount - 1 : id]; }
@@ -149,6 +152,13 @@ namespace Tomulo {
         constexpr float EdgeShare = 0.5f;
         // A teleport is not cast within this many seconds of being struck (no running from a fight).
         constexpr double TeleportCombatSeconds = 10.0;
+        // Map teleport: a cast takes this many of this reagent too (a cut jade), used up only when it takes you there. It is
+        // cast from the world map (M: Shift+click; a staff that channels it on the hotbar), not with the left button.
+        constexpr int MapTeleportReagentGem = 1;
+        constexpr int MapTeleportReagents = 1;
+        inline Terrain::ItemKind reagentItem(int id) { return id == MapTeleport ? Terrain::lootItem(Gems::loot(MapTeleportReagentGem)) : Terrain::ItemKind(0); }
+        constexpr int reagentCount(int id) { return id == MapTeleport ? MapTeleportReagents : 0; }
+        constexpr bool fromMap(int id) { return valid(id) && spell(id).kind == GoToPoint; }
         // Town teleport: the nearest village within this many meters.
         constexpr float TownReach = 4000.0f;
         // The xp of a spell that works on the caster, by what it costs and its level: Featherfall (20) 3, Rebirth (97) 30.

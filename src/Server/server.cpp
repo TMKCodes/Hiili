@@ -3061,11 +3061,24 @@ namespace {
             // (The client knows its mana and does not ask; this is for one a little ahead of the server's count.)
             return;
         }
+        // A reagent (Map teleport's cut jade): there before the cast, used up only when the cast works.
+        const Terrain::ItemKind reagent = Sorcery::reagentItem(spell);
+        const int reagents = Sorcery::reagentCount(spell);
+        if (reagents > 0 && player.inventory.items(reagent) < static_cast<uint32_t>(reagents)) {
+            sorceryNotice(player, std::string(cast.name) + " takes " + std::to_string(reagents) + " " + Crafting::kindName(reagent));
+            return;
+        }
+        const glm::dvec2 target(request.targetX, request.targetZ);
         if (Sorcery::strikes(spell)) {
             // Attacking anything ends a sanctuary potion.
             endPotion(player, Herblore::SanctuaryPotion);
-        } else if (!castOnSelf(player, *self, spell, glm::normalize(request.direction))) {
+        } else if (!castOnSelf(player, *self, spell, glm::normalize(request.direction), request.hasTarget != 0 ? &target : nullptr)) {
             return;
+        }
+        if (reagents > 0) {
+            player.inventory.loot[static_cast<size_t>(Terrain::lootOf(reagent))] -= static_cast<uint32_t>(reagents);
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
         }
         player.lastCast = now;
         player.spellReady[static_cast<size_t>(spell)] = now + cast.cooldown;
@@ -3117,7 +3130,7 @@ namespace {
         chat.text = text;
         send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
     }
-    bool Server::castOnSelf(Player& player, Tomulo::GameObject& body, int spell, const glm::vec3& direction) {
+    bool Server::castOnSelf(Player& player, Tomulo::GameObject& body, int spell, const glm::vec3& direction, const glm::dvec2* target) {
         const Sorcery::Spell& cast = Sorcery::spell(spell);
         const double now = steadySeconds();
         const glm::dvec3 from = body.transform.position;
@@ -3148,7 +3161,8 @@ namespace {
             }
             case Sorcery::GoHome:
             case Sorcery::GoToTown:
-            case Sorcery::GoAhead: break;
+            case Sorcery::GoAhead:
+            case Sorcery::GoToPoint: break;
             default: return false;
         }
         if (cast.kind != Sorcery::GoAhead && now - player.lastHurt < Sorcery::TeleportCombatSeconds) {
@@ -3185,6 +3199,56 @@ namespace {
             const double z = std::clamp(site.z, -edge, edge);
             to = glm::dvec3(x, terrain.groundHeight(x, z, top), z);
             standAt(to);
+        } else if (cast.kind == Sorcery::GoToPoint) {
+            // Map teleport: to the point picked on the map, within the spell's reach, onto the ground there (never under it:
+            // not into a dungeon or a lair), not into water, someone else's parcel or (fog of war) a square not explored.
+            if (target == nullptr) {
+                sorceryNotice(player, std::string(cast.name) + " is cast from the world map (M): Shift+click where to go");
+                return false;
+            }
+            const double edge = Tomulo::World::PlayerAreaHalfSize - 2.0;
+            const double x = target->x, z = target->y;
+            const double reach = std::hypot(x - from.x, z - from.z);
+            if (reach > cast.radius + 1.0) {
+                sorceryNotice(player, "Too far: " + std::to_string(static_cast<int>(std::lround(reach / 100.0)) / 10) + "." + std::to_string(static_cast<int>(std::lround(reach / 100.0)) % 10)
+                                          + " km (" + cast.name + " goes up to " + std::to_string(static_cast<int>(cast.radius / 1000.0f)) + " km)");
+                return false;
+            }
+            if (std::fabs(x) > edge || std::fabs(z) > edge) {
+                sorceryNotice(player, "That is past the edge of the world");
+                return false;
+            }
+            if (maps != nullptr && maps->fog() && !maps->isExplored(player.name, x, z)) {
+                sorceryNotice(player, "You can only teleport where you have been (the map is dark there)");
+                return false;
+            }
+            if (parcelMap.foreignAt(player.name, x, z) != nullptr) {
+                sorceryNotice(player, "That is someone else's land");
+                return false;
+            }
+            // The ground there, or a little aside where the body fits (a tree, a wall, a steep step).
+            bool found = false;
+            bool wet = false;
+            for (float ring : {0.0f, 1.5f, 3.0f, 5.0f}) {
+                for (int step = 0; step < (ring == 0.0f ? 1 : 8) && !found; step++) {
+                    const double angle = step * 0.7853981633974483;
+                    const double px = x + std::cos(angle) * ring, pz = z + std::sin(angle) * ring;
+                    glm::dvec3 feet(px, terrain.groundHeight(px, pz, top), pz);
+                    if (terrain.waterTopAt(px, static_cast<float>(feet.y) + 0.2f, pz) > -1.0e8f || terrain.waterLevelAt(px, pz) > feet.y + 0.2) {
+                        wet = true;
+                        continue;
+                    }
+                    if (standAt(feet)) {
+                        to = feet;
+                        found = true;
+                    }
+                }
+                if (found) break;
+            }
+            if (!found) {
+                sorceryNotice(player, wet ? "There is water there: pick dry land" : "Nowhere to stand there");
+                return false;
+            }
         } else {
             // Blink: toward where the view aims, short of the ground, a tree or a placed piece in the way, onto the ground
             // under that; back toward the caster until the body fits.
