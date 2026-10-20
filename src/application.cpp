@@ -4659,6 +4659,7 @@ namespace Tomulo {
     void Application::updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed) {
         int bestFilled = -1, bestEmpty = -1;
         const uint32_t bestTable = sculptAimed(origin, direction, bestFilled, bestEmpty);
+        chiselTable = bestTable;
         // The material it adds: Z and C step through what we carry, a middle click takes the one of the cell aimed at.
         {
             const Tomulo::Terrain::Inventory bag = carried();
@@ -9009,6 +9010,22 @@ namespace Tomulo {
                 std::string name = material != 0 ? Tomulo::Terrain::carriedName(material) : "nothing";
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 bag << "CHISEL: " << name << "   Z C: MATERIAL   LEFT: ADD   X: CARVE";
+                // At a sculpture: its two behaviours (J the first, K the second, E does them) and P, which lifts it off
+                // to carry with its blueprint (a cloning machine makes copies of that). Carrying one: L puts it down.
+                auto shown = chiselTable != 0 ? sculpts.find(chiselTable) : sculpts.end();
+                if (shown != sculpts.end()) {
+                    std::string first = Tomulo::Sculpt::behaviorName(shown->second.state.behaviors[0]);
+                    std::string second = Tomulo::Sculpt::behaviorName(shown->second.state.behaviors[1]);
+                    for (std::string* text : {&first, &second}) {
+                        std::transform(text->begin(), text->end(), text->begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                    }
+                    bag << "   J: BEHAVIOUR 1 (" << first << ")   K: BEHAVIOUR 2 (" << second << ")   E: USE";
+                    if (!shown->second.block.empty()) {
+                        bag << "   P: LIFT OFF + BLUEPRINT";
+                    }
+                } else if (carriedStatues > 0) {
+                    bag << "   L: PUT DOWN SCULPTURE";
+                }
                 for (int gem = 0; gem < Tomulo::Terrain::GemKinds; gem++) {
                     if (carried().loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(gem))] > 0) {
                         bag << "   LEFT (NO TABLE): CUT GEMS";
