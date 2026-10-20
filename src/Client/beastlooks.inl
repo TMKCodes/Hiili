@@ -1712,6 +1712,30 @@
             {{-0.34f, 0.03f, 0.176f}, {0.151f, 0.06f, 0.151f}, "textures/beast_hoof.png", false, -1},
             {{-0.34f, 0.03f, -0.176f}, {0.151f, 0.06f, 0.151f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Gorgox: bison + a gorgon's mane of serpents.
+        const Part BeastParts_gorgox[] = {
+            {{0.0f, 1.075f, 0.0f}, {1.8f, 0.85f, 0.75f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.35f, 1.675f, 0.0f}, {0.8f, 0.35f, 0.525f}, "textures/beast_shaggy.png", false, 0},
+            {{1.054f, 1.18f, 0.0f}, {0.44f, 0.4f, 0.38f}, "textures/beast_darkbrown.png", true, 0},
+            {{1.314f, 1.108f, 0.0f}, {0.1f, 0.2f, 0.22f}, "textures/beast_black.png", true, 0},
+            {{1.262f, 1.252f, 0.114f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{1.262f, 1.252f, -0.114f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{0.954f, 1.46f, 0.15f}, {0.06f, 0.3f, 0.06f}, "textures/beast_green.png", true, 0},
+            {{0.954f, 1.46f, -0.15f}, {0.06f, 0.3f, 0.06f}, "textures/beast_green.png", true, 0},
+            {{0.854f, 1.48f, 0.0f}, {0.06f, 0.32f, 0.06f}, "textures/beast_green.png", true, 0},
+            {{0.874f, 1.48f, 0.27f}, {0.05f, 0.25f, 0.05f}, "textures/beast_scales.png", true, 0},
+            {{0.874f, 1.48f, -0.27f}, {0.05f, 0.25f, 0.05f}, "textures/beast_scales.png", true, 0},
+            {{1.004f, 1.36f, 0.24f}, {0.06f, 0.12f, 0.06f}, "textures/beast_black.png", true, 0},
+            {{1.004f, 1.36f, -0.24f}, {0.06f, 0.12f, 0.06f}, "textures/beast_black.png", true, 0},
+            {{0.612f, 0.453f, 0.24f}, {0.18f, 0.905f, 0.18f}, "textures/beast_darkbrown.png", false, 1},
+            {{0.612f, 0.453f, -0.24f}, {0.18f, 0.905f, 0.18f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.612f, 0.453f, 0.24f}, {0.18f, 0.905f, 0.18f}, "textures/beast_darkbrown.png", false, -1},
+            {{-0.612f, 0.453f, -0.24f}, {0.18f, 0.905f, 0.18f}, "textures/beast_darkbrown.png", false, 1},
+            {{0.612f, 0.03f, 0.24f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, 1},
+            {{0.612f, 0.03f, -0.24f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, -1},
+            {{-0.612f, 0.03f, 0.24f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, -1},
+            {{-0.612f, 0.03f, -0.24f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1801,6 +1825,7 @@
             {BeastParts_woollyrhino, sizeof(BeastParts_woollyrhino) / sizeof(BeastParts_woollyrhino[0]), 1.05f, 0.475f, 0.33f, 0.2f, 0.193f, 0.77f, 0.33f, 1.1f, 1.26f},
             {BeastParts_basiliskunk, sizeof(BeastParts_basiliskunk) / sizeof(BeastParts_basiliskunk[0]), 0.475f, 0.275f, 0.15f, 0.125f, 0.087f, 0.35f, 0.36f, 0.525f, 0.93f},
             {BeastParts_antlerwyrm, sizeof(BeastParts_antlerwyrm) / sizeof(BeastParts_antlerwyrm[0]), 1.35f, 0.275f, 0.5f, 0.175f, 0.35f, 1.4f, 0.36f, 1.4f, 0.6f},
+            {BeastParts_gorgox, sizeof(BeastParts_gorgox) / sizeof(BeastParts_gorgox[0]), 1.075f, 0.375f, 0.39f, 0.16f, 0.227f, 0.91f, 0.36f, 1.125f, 1.04f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
