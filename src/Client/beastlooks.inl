@@ -1985,6 +1985,23 @@
             {{-0.578f, 0.4f, 0.16f}, {0.16f, 0.8f, 0.16f}, "textures/beast_golden.png", false, -1},
             {{-0.578f, 0.4f, -0.16f}, {0.16f, 0.8f, 0.16f}, "textures/beast_golden.png", false, 1},
         };
+        // The Mirejaw: hippo + crocodile jaws and tail + toad hide.
+        const Part BeastParts_mirejaw[] = {
+            {{0.0f, 0.9f, 0.0f}, {2.4f, 1.0f, 1.2f}, "textures/beast_olive.png", false, 0},
+            {{0.0f, 0.52f, 0.0f}, {1.92f, 0.25f, 1.224f}, "textures/beast_cream.png", false, 0},
+            {{1.427f, 0.95f, 0.0f}, {0.65f, 0.5f, 0.8f}, "textures/beast_scales.png", true, 0},
+            {{2.042f, 0.86f, 0.0f}, {0.6f, 0.25f, 0.6f}, "textures/beast_scales.png", true, 0},
+            {{1.74f, 1.04f, 0.24f}, {0.03f, 0.06f, 0.06f}, "textures/boss_eye.png", true, 0},
+            {{1.74f, 1.04f, -0.24f}, {0.03f, 0.06f, 0.06f}, "textures/boss_eye.png", true, 0},
+            {{0.0f, 1.4f, 0.0f}, {2.0f, 0.1f, 0.8f}, "textures/beast_moss.png", false, 0},
+            {{1.752f, 0.85f, 0.25f}, {0.5f, 0.04f, 0.04f}, "textures/beast_ivory.png", true, 0},
+            {{1.752f, 0.85f, -0.25f}, {0.5f, 0.04f, 0.04f}, "textures/beast_ivory.png", true, 0},
+            {{-1.98f, 0.9f, 0.0f}, {1.6f, 0.3f, 0.35f}, "textures/croc_skin.png", false, 0},
+            {{0.816f, 0.35f, 0.384f}, {0.3f, 0.7f, 0.3f}, "textures/beast_olive.png", false, 1},
+            {{0.816f, 0.35f, -0.384f}, {0.3f, 0.7f, 0.3f}, "textures/beast_olive.png", false, -1},
+            {{-0.816f, 0.35f, 0.384f}, {0.3f, 0.7f, 0.3f}, "textures/beast_olive.png", false, -1},
+            {{-0.816f, 0.35f, -0.384f}, {0.3f, 0.7f, 0.3f}, "textures/beast_olive.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2088,6 +2105,7 @@
             {BeastParts_cragtitan, sizeof(BeastParts_cragtitan) / sizeof(BeastParts_cragtitan[0]), 1.15f, 0.5f, 0.37f, 0.155f, 0.193f, 0.77f, 0.3f, 1.2f, 0.71f},
             {BeastParts_umbramole, sizeof(BeastParts_umbramole) / sizeof(BeastParts_umbramole[0]), 0.7f, 0.425f, 0.18f, 0.175f, 0.105f, 0.42f, 0.3f, 0.75f, 1.15f},
             {BeastParts_sunmane, sizeof(BeastParts_sunmane) / sizeof(BeastParts_sunmane[0]), 0.92f, 0.25f, 0.372f, 0.135f, 0.217f, 0.868f, 0.42f, 0.97f, 0.985f},
+            {BeastParts_mirejaw, sizeof(BeastParts_mirejaw) / sizeof(BeastParts_mirejaw[0]), 0.9f, 0.6f, 0.24f, 0.213f, 0.14f, 0.56f, 0.3f, 0.95f, 1.37f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
