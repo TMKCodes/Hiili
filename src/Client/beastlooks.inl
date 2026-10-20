@@ -1182,6 +1182,27 @@
             {{-0.374f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
             {{-0.374f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
         };
+        // The alpaca: fluffy cream llama, long upright neck.
+        const Part BeastParts_alpaca[] = {
+            {{0.0f, 0.8f, 0.0f}, {0.85f, 0.5f, 0.42f}, "textures/beast_cream.png", false, 0},
+            {{0.455f, 1.15f, 0.0f}, {0.22f, 0.775f, 0.189f}, "textures/beast_cream.png", false, 0},
+            {{0.602f, 1.58f, 0.0f}, {0.22f, 0.2f, 0.17f}, "textures/beast_cream.png", true, 0},
+            {{0.742f, 1.544f, 0.0f}, {0.08f, 0.09f, 0.1f}, "textures/beast_tan.png", true, 0},
+            {{0.7f, 1.616f, 0.051f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.7f, 1.616f, -0.051f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.569f, 1.72f, 0.054f}, {0.03f, 0.1f, 0.03f}, "textures/beast_cream.png", true, 0},
+            {{0.569f, 1.72f, -0.054f}, {0.03f, 0.1f, 0.03f}, "textures/beast_cream.png", true, 0},
+            {{0.0f, 0.85f, 0.0f}, {0.9f, 0.55f, 0.46f}, "textures/beast_cream.png", false, 0},
+            {{-0.445f, 1.0f, 0.0f}, {0.08f, 0.12f, 0.1f}, "textures/beast_cream.png", false, 0},
+            {{0.289f, 0.35f, 0.134f}, {0.1f, 0.7f, 0.1f}, "textures/beast_cream.png", false, 1},
+            {{0.289f, 0.35f, -0.134f}, {0.1f, 0.7f, 0.1f}, "textures/beast_cream.png", false, -1},
+            {{-0.289f, 0.35f, 0.134f}, {0.1f, 0.7f, 0.1f}, "textures/beast_cream.png", false, -1},
+            {{-0.289f, 0.35f, -0.134f}, {0.1f, 0.7f, 0.1f}, "textures/beast_cream.png", false, 1},
+            {{0.289f, 0.03f, 0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+            {{0.289f, 0.03f, -0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.289f, 0.03f, 0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.289f, 0.03f, -0.134f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1244,6 +1265,7 @@
             {BeastParts_raccoon, sizeof(BeastParts_raccoon) / sizeof(BeastParts_raccoon[0]), 0.28f, 0.12f, 0.09f, 0.092f, 0.052f, 0.21f, 0.3f, 0.33f, 0.325f},
             {BeastParts_capybara, sizeof(BeastParts_capybara) / sizeof(BeastParts_capybara[0]), 0.405f, 0.21f, 0.108f, 0.125f, 0.063f, 0.252f, 0.27f, 0.455f, 0.49f},
             {BeastParts_reindeer, sizeof(BeastParts_reindeer) / sizeof(BeastParts_reindeer[0]), 0.85f, 0.2f, 0.46f, 0.125f, 0.21f, 0.84f, 0.42f, 0.9f, 0.655f},
+            {BeastParts_alpaca, sizeof(BeastParts_alpaca) / sizeof(BeastParts_alpaca[0]), 0.8f, 0.21f, 0.5f, 0.105f, 0.193f, 0.77f, 0.36f, 0.85f, 0.518f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
