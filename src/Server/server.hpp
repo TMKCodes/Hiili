@@ -135,7 +135,7 @@ namespace Tomulo {
             void addColliderObject(const Tomulo::GameObject& object);
             void removeColliderObject(uint32_t sceneId);
             // The boxes that can matter to a player at this position.
-            void nearColliders(const glm::vec3& at, std::vector<Tomulo::World::Box>& out) const;
+            void nearColliders(const glm::dvec3& at, std::vector<Tomulo::World::Box>& out) const;
             std::atomic<bool> saveRunning{false};
 
             // Networking (ENet) runs on its own thread so a tick of game logic is never held up waiting on
@@ -393,7 +393,7 @@ namespace Tomulo {
                 // Fishing (Game/fishing.hpp): the float is out at bobber, a fish bites at biteAt (steady clock seconds)
                 // and lets go BiteSeconds later; and which fish it is.
                 bool fishing = false;
-                glm::vec3 bobber = glm::vec3(0.0f);
+                glm::dvec3 bobber = glm::dvec3(0.0);
                 double biteAt = 0.0;
                 int fishKind = 0;
                 // The fish is on the hook since hookedAt: landing it takes at least Fishing::minFightSeconds.
@@ -536,18 +536,18 @@ namespace Tomulo {
             uint64_t areaBytes = 0;
             void streamAreas(double seconds);
             // Looks again at which areas the player should have: forgets the far ones, queues the near ones it lacks.
-            void refreshAreas(Player& player, const glm::vec3& position);
+            void refreshAreas(Player& player, const glm::dvec3& position);
             const std::vector<uint8_t>& areaMessage(uint32_t area);
             // Sends one area whole (and the sculptures in it); the player has it from now on. Returns the bytes.
             size_t sendArea(Player& player, uint32_t area);
             // Reliably to this server's players that have the area (of a position).
             void sendToArea(uint32_t area, const std::vector<uint8_t>& bytes);
-            void sendAt(const glm::vec3& at, const std::vector<uint8_t>& bytes);
+            void sendAt(const glm::dvec3& at, const std::vector<uint8_t>& bytes);
             // A terrain edit message to the players that have any of the areas it touches, and to the player who asked for
             // it (playerId; 0: none). Returns how many it went to.
             size_t sendTerrainMessage(const Net::TerrainEditMessage& message, const std::vector<uint8_t>& bytes, uint32_t playerId);
             // An object that was at this position is gone.
-            void sendObjectRemoved(uint32_t id, const glm::vec3& at);
+            void sendObjectRemoved(uint32_t id, const glm::dvec3& at);
             void sendInventory(const Player& player);
             // Sends a player's experience in every skill (right after Welcome: the client starts at 0 in each until told).
             void sendExperience(const Player& player);
@@ -598,19 +598,19 @@ namespace Tomulo {
             bool castOnSelf(Player& player, Tomulo::GameObject& body, int spell, const glm::vec3& direction);
             // A spell's strike, landed on a player of this server or an animal (what a bolt met, a burst's or a nova's or
             // a leap's): the hit, its chill and its burn. took: what it took, for the xp. False when it did not land.
-            bool spellHit(Player& caster, int spell, float damage, const glm::vec3& from, uint32_t target, float* took);
+            bool spellHit(Player& caster, int spell, float damage, const glm::dvec3& from, uint32_t target, float* took);
             // Everyone within a Burst's or a Nova's reach of at, but the caster and skip (struck already), less toward the
             // edge; the xp to the caster. peaceful: cast from inside a parcel, it strikes no player.
-            void spellArea(Player& caster, int spell, float damage, const glm::vec3& at, uint32_t skip, bool peaceful);
+            void spellArea(Player& caster, int spell, float damage, const glm::dvec3& at, uint32_t skip, bool peaceful);
             // A Chain spell's leaps from the one struck at at: on to the nearest not struck yet, each ChainShare of the one
             // before.
-            void spellChain(Player& caster, int spell, float damage, glm::vec3 at, uint32_t first, bool peaceful);
+            void spellChain(Player& caster, int spell, float damage, glm::dvec3 at, uint32_t first, bool peaceful);
             // Why a spell was not cast, in the chat (at most every couple of seconds).
             void sorceryNotice(Player& player, const std::string& text);
             // Tells everyone near a spell was cast, burst or arrived (Net::SpellEffectMessage; from: where a leap or a
             // teleport came from).
-            void sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at, const glm::vec3& from);
-            void sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at) { sendSpellEffect(caster, spell, kind, at, at); }
+            void sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::dvec3& at, const glm::dvec3& from);
+            void sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::dvec3& at) { sendSpellEffect(caster, spell, kind, at, at); }
             // An effect on a player for a while (Herblore's: a ward, a chill), told to its client: tier as its number (a
             // stronger one on already is not weakened).
             void startEffect(Player& player, int effect, int tier, float seconds);
@@ -630,7 +630,7 @@ namespace Tomulo {
             struct FlyingArrow {
                 uint32_t id = 0;
                 uint32_t shooter = 0;
-                glm::vec3 position{0.0f};
+                glm::dvec3 position{0.0};
                 glm::vec3 velocity{0.0f};
                 float damage = 0.0f;
                 float throwSpeed = 0.0f;
@@ -646,12 +646,12 @@ namespace Tomulo {
             uint32_t nextArrowId = 1;
             Net::ArrowMessage arrowMessage(const FlyingArrow& arrow, uint8_t state) const;
             // Tells the players near that a hit took this much health (Net::HitSplatMessage), over target at position.
-            void sendSplat(uint32_t target, const glm::vec3& position, float health, uint8_t kind);
+            void sendSplat(uint32_t target, const glm::dvec3& position, float health, uint8_t kind);
             void wearArmour(Player& player);
             // A blow (an arrow or not) of damage from a striker of this effective attack level (Skills::hitShare against the
             // victim's Defence); took: the health it took off the victim (what the striker earns xp for; for a player of
             // another server, the blow before that server's Defence and armour). False when nobody may fight there.
-            bool strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
+            bool strikePlayer(Player& striker, const glm::dvec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
                               bool arrow = false, float* took = nullptr, uint8_t spell = 0);
             // A blow at one of this server's animals: the share of it that lands (Skills::hitShare of the attack against the
             // animal's level), and the health it took (nothing past what it had left; the boss's own rules counted), as the
@@ -661,7 +661,7 @@ namespace Tomulo {
                                uint8_t spell = 0);
             // The share of a hit from from that the victim's raised shield takes (an arrow: all), wearing it down; 0 when it
             // is not up or the hit came from behind.
-            float shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::vec3& from, bool arrow);
+            float shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::dvec3& from, bool arrow);
             // A strike at a chicken (the target is a Net::ChickenIdBase id), and taking what a dead one dropped.
             void handleChickenStrike(Player& player, const Net::AttackRequestMessage& request);
             void handleLoot(Player& player, const Net::LootRequestMessage& request);
@@ -755,7 +755,7 @@ namespace Tomulo {
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.
             void standUp(Player& player, Tomulo::GameObject& body);
             // Free standing space next to the player's spawn bed (false, and the bed forgotten, when it is gone or blocked).
-            bool bedSpawn(Player& player, glm::vec3& feet);
+            bool bedSpawn(Player& player, glm::dvec3& feet);
             // Boats: getting in takes the placed boat out of the world (everyone is told) and sits the player in it; getting out
             // puts it back where it floats now and the player on the shore near it (or in the water beside it when there is
             // none). A boat that cannot be put back goes into the player's bag.
@@ -767,7 +767,7 @@ namespace Tomulo {
             void leavePassenger(Player& player, Tomulo::GameObject& body);
             void carryPassengers();
             // Off a boat floating with its middle there: onto the nearest dry ground, else shallow water, else the water.
-            void stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::vec3& middle, float surface, float yaw);
+            void stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::dvec3& middle, float surface, float yaw);
             // Horseback (or on a cow or a pig): getting on one within reach (it leaves the flock and the player sits on its back,
             // its feet where the animal stood), and getting off (it goes back to the flock where it is now, the player
             // down beside it). Nothing if the player rides none.
@@ -789,7 +789,7 @@ namespace Tomulo {
             void joinSave();
             static bool writeAtomic(const std::string& path, const std::string& bytes, std::string& error);
             // A random place on gentle ground for a new player; false if none was found (then the spawn points are used).
-            bool randomStart(glm::vec3& start);
+            bool randomStart(glm::dvec3& start);
             // An axe hit on a tree: wood for the hit, and the tree falls with the last one.
             void handleChop(Player& player, const Net::ChopRequestMessage& request);
             std::unordered_map<uint64_t, int> chopHits;
@@ -801,7 +801,7 @@ namespace Tomulo {
             // Trees that lost their ground in an edit fall (sent to everyone, saved with the terrain).
             void fellTrees(const Terrain::Edit& edit);
             // Torches whose floor or wall is gone come down, and the torch goes back to whoever placed it.
-            void reclaimLooseTorches(const glm::vec3* around = nullptr, float radius = 0.0f);
+            void reclaimLooseTorches(const glm::dvec3* around = nullptr, float radius = 0.0f);
             // Loot chests (owner LootChestOwner) turn up near players, hold random loot, and are cleared away once empty and left behind.
             void updateLootChests(float deltaTime);
             // The generated sites (Terrain::lootChestSite, by cell) already given their chest this run.
@@ -813,7 +813,7 @@ namespace Tomulo {
             // where each goes, worked out when the village was planned.
             struct TownPiece {
                 std::string asset;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 glm::vec3 rotation = glm::vec3(0.0f);
             };
             struct PendingTown {
@@ -821,7 +821,7 @@ namespace Tomulo {
                 size_t next = 0;
                 int placed = 0;
                 int removed = 0;
-                glm::vec3 at = glm::vec3(0.0f);
+                glm::dvec3 at = glm::dvec3(0.0);
                 std::chrono::steady_clock::time_point started;
             };
             static constexpr size_t TownPiecesPerTick = 50;
@@ -847,10 +847,10 @@ namespace Tomulo {
             void sendBatch(_ENetPeer* peer, const std::vector<std::vector<uint8_t>>& messages, uint8_t channel, bool reliable);
             void broadcast(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             // Reliably to the players within Net::ShowRange of a place (what only those who can see it need).
-            void sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes);
+            void sendNear(const glm::dvec3& at, const std::vector<uint8_t>& bytes);
             // To this server's players within range of a point; showNear also to those of the other servers of the cluster.
-            void sendWithin(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes);
-            void showNear(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes);
+            void sendWithin(const glm::dvec3& at, float range, const std::vector<uint8_t>& bytes);
+            void showNear(const glm::dvec3& at, float range, const std::vector<uint8_t>& bytes);
             void shutdownClients();
 
             // ---- The cluster (Server/cluster.hpp, servercluster.cpp). ----
@@ -919,15 +919,15 @@ namespace Tomulo {
             void applyObjectRecord(uint64_t uid, const std::string& text);
             void applyRemoteTerrain(ClusterLink& link, const std::vector<uint8_t>& bytes);
             // A blow at a player of another server: sent to it (true: sent).
-            void sendHit(const Player& victim, const Player* striker, const std::string& by, const glm::vec3& from, float damage, float throwSpeed, float lift,
+            void sendHit(const Player& victim, const Player* striker, const std::string& by, const glm::dvec3& from, float damage, float throwSpeed, float lift,
                          uint8_t flags, int attack);
             // A ram (or another blow from an animal of this effective attack level) at a player of this server.
-            void takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::vec3& from, float throwSpeed, float lift, const std::string& by, int attack);
+            void takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::dvec3& from, float throwSpeed, float lift, const std::string& by, int attack);
             // The animals of the other servers (Net::ChickenEntry, as told), and the one with this id (null if none).
             const Net::ChickenEntry* remoteAnimal(uint32_t id, int* node = nullptr) const;
             // A blow at another server's animal, sent to it with the share that lands (as strikeAnimal); the health it takes
             // (nothing past what the animal had left, as last told).
-            float hitRemoteAnimal(Player& player, uint32_t animal, const glm::vec3& from, float damage, int attack, bool arrow);
+            float hitRemoteAnimal(Player& player, uint32_t animal, const glm::dvec3& from, float damage, int attack, bool arrow);
             void sendAccount(const std::string& name);
             // A world change from a player of a server out of touch with the first one: refused (told why now and then).
             bool refuseWorldChange(Player& player, uint32_t requestId);
@@ -975,10 +975,10 @@ namespace Tomulo {
             // A connected player by name, any capitals (not a bot), or null.
             Player* findOnline(const std::string& name);
             // Moves a player there at once (off any seat or boat); the client jumps there with the next snapshot.
-            void teleport(Player& player, Tomulo::GameObject& body, const glm::vec3& to);
+            void teleport(Player& player, Tomulo::GameObject& body, const glm::dvec3& to);
             // Tells the player why and disconnects it.
             void kick(Player& player, uint32_t reason, const std::string& why);
             // The parcel of someone other than the player that a point (with some reach) is in, or null.
-            const Parcels::Parcel* foreignParcel(const Player& player, const glm::vec3& point, float reach = 0.0f) const;
+            const Parcels::Parcel* foreignParcel(const Player& player, const glm::dvec3& point, float reach = 0.0f) const;
     };
 }

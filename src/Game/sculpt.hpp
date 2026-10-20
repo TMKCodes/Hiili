@@ -46,20 +46,20 @@ namespace Tomulo {
 
         // Where the block of a table is: the corner of cell (0, 0, 0) and the table's axes (columns: local X, Y, Z).
         struct Frame {
-            glm::vec3 corner = glm::vec3(0.0f);
+            glm::dvec3 corner = glm::dvec3(0.0);
             glm::mat3 axes = glm::mat3(1.0f);
             // World point of a point in block coordinates (metres from the corner along the axes).
-            glm::vec3 toWorld(const glm::vec3& local) const { return corner + axes * local; }
-            glm::vec3 toLocal(const glm::vec3& world) const { return glm::transpose(axes) * (world - corner); }
+            glm::dvec3 toWorld(const glm::vec3& local) const { return corner + glm::dvec3(axes * local); }
+            glm::vec3 toLocal(const glm::dvec3& world) const { return glm::transpose(axes) * glm::vec3(world - corner); }
         };
         // The block over a table of this size placed here (a table must stand upright). False otherwise.
-        bool frameOf(const glm::vec3& tableSize, const glm::vec3& position, const glm::mat3& axes, Frame& frame);
+        bool frameOf(const glm::vec3& tableSize, const glm::dvec3& position, const glm::mat3& axes, Frame& frame);
         // Materials that can be put in a block: anything carried but air and water.
         bool placeable(Tomulo::Terrain::ItemKind material);
 
         // The first filled cell along the ray (and the empty cell before it, where an added cell goes), or, through empty
         // cells, the table's top under the block (filled = -1, empty = the cell on it). False if the ray misses the block.
-        bool raycast(const Block& block, const Frame& frame, const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+        bool raycast(const Block& block, const Frame& frame, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance,
                      int& filled, int& empty, float& distance);
 
         struct Change {

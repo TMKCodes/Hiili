@@ -22,11 +22,10 @@ namespace Tomulo {
         }
     }
     void GameObject::refreshPose() const {
-        if (poseReady && posePosition == transform.position && poseRotation == transform.rotation && poseScale == transform.scale) {
+        if (poseReady && poseRotation == transform.rotation && poseScale == transform.scale) {
             return;
         }
         transform.store(poseModel, poseNormal, &poseAxes);
-        posePosition = transform.position;
         poseRotation = transform.rotation;
         poseScale = transform.scale;
         poseReady = true;

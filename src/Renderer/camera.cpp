@@ -4,10 +4,7 @@
 #include <cmath>
 
 namespace Tomulo {
-    Camera::Camera(glm::vec3 position, float yaw, float pitch) : position{position}, yaw{yaw}, pitch{pitch} {
-    }
-    glm::mat4 Camera::getView() const {
-        return glm::lookAt(position, position + getFront(), worldUp);
+    Camera::Camera(glm::dvec3 position, float yaw, float pitch) : position{position}, yaw{yaw}, pitch{pitch} {
     }
     glm::mat4 Camera::getTurn() const {
         return glm::lookAt(glm::vec3(0.0f), getFront(), worldUp);
@@ -18,7 +15,7 @@ namespace Tomulo {
         proj[1][1] *= -1;
         return proj;
     }
-    glm::vec3 Camera::getPosition() const {
+    glm::dvec3 Camera::getPosition() const {
         return position;
     }
     glm::vec3 Camera::getFront() const {
@@ -31,11 +28,11 @@ namespace Tomulo {
     glm::vec3 Camera::getRight() const {
         return glm::normalize(glm::cross(getFront(), worldUp));
     }
-    void Camera::setPosition(glm::vec3 newPosition) {
+    void Camera::setPosition(glm::dvec3 newPosition) {
         position = newPosition;
     }
     void Camera::move(glm::vec3 offset) {
-        position += offset;
+        position += glm::dvec3(offset);
     }
     void Camera::rotate(float yawOffset, float pitchOffset) {
         yaw += yawOffset;
@@ -43,8 +40,8 @@ namespace Tomulo {
         yaw = std::fmod(yaw, 360.0f);
         pitch = std::clamp(pitch + pitchOffset, -89.0f, 89.0f);
     }
-    void Camera::lookAt(glm::vec3 target) {
-        glm::vec3 direction = glm::normalize(target - position);
+    void Camera::lookAt(glm::dvec3 target) {
+        glm::vec3 direction = glm::normalize(glm::vec3(target - position));
         pitch = std::clamp(glm::degrees(std::asin(direction.y)), -89.0f, 89.0f);
         yaw = glm::degrees(std::atan2(direction.z, direction.x));
     }

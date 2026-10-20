@@ -70,7 +70,7 @@ namespace Tomulo {
                 const float top = -0.5f + static_cast<float>(i + 1) / n;
                 const glm::vec3 center(0.0f, (top - 0.5f) * 0.5f, -0.5f + (static_cast<float>(i) + 0.5f) / n);
                 const glm::vec3 half(0.5f, (top + 0.5f) * 0.5f, 0.5f / n);
-                boxes.push_back({stairs.position + axes * (center * scale), half * scale, axes});
+                boxes.push_back({stairs.position + glm::dvec3(axes * (center * scale)), half * scale, axes});
             }
         }
         void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes) {
@@ -78,14 +78,14 @@ namespace Tomulo {
             glm::vec3 centers[4], halves[4];
             doorLayout(glm::abs(door.scale), centers, halves);
             for (int i = 0; i < (open ? 3 : 4); i++) {
-                boxes.push_back({door.position + axes * centers[i], halves[i], axes});
+                boxes.push_back({door.position + glm::dvec3(axes * centers[i]), halves[i], axes});
             }
         }
         Box doorLeafBox(const Tomulo::Transform& door) {
             const glm::mat3 axes = glm::mat3_cast(door.orientation());
             glm::vec3 centers[4], halves[4];
             doorLayout(glm::abs(door.scale), centers, halves);
-            return {door.position + axes * centers[3], halves[3], axes};
+            return {door.position + glm::dvec3(axes * centers[3]), halves[3], axes};
         }
 
         static void appendCollider(const Tomulo::GameObject& object, std::vector<Box>& boxes) {
@@ -99,7 +99,7 @@ namespace Tomulo {
             }
             if (Tomulo::Building::isStatueModel(object.modelName) && object.open) {
                 // Swung open like a door (Sculpt::SwingOnE): the box turned round its hinge.
-                glm::vec3 center;
+                glm::dvec3 center;
                 glm::mat3 axes;
                 Tomulo::Building::swingStatue(object.transform.position, object.rotationAxes(), glm::abs(object.transform.scale),
                                               Tomulo::Building::StatueSwing, center, axes);
@@ -112,7 +112,7 @@ namespace Tomulo {
         namespace {
             struct ColliderSlot {
                 uint32_t stamp = 0;
-                glm::vec3 position{0.0f};
+                glm::dvec3 position{0.0};
                 glm::vec3 rotation{0.0f};
                 glm::vec3 scale{0.0f};
                 bool open = false;
@@ -216,7 +216,7 @@ namespace Tomulo {
             return cache.flat;
         }
 
-        bool raycastBoxes(const std::vector<Box>& boxes, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, float& distance) {
+        bool raycastBoxes(const std::vector<Box>& boxes, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, float& distance) {
             bool hit = false;
             float best = maxDistance;
             for (const Box& box : boxes) {
@@ -224,12 +224,12 @@ namespace Tomulo {
                 // A box whose center is outside it cannot be reached.
                 const float extent = glm::length(box.half);
                 const float reach = best + extent;
-                const glm::vec3 delta = box.center - origin;
+                const glm::dvec3 delta = box.center - origin;
                 if (std::fabs(delta.x) > reach || std::fabs(delta.y) > reach || std::fabs(delta.z) > reach) {
                     continue;
                 }
                 // Slab test in the box's own axes.
-                const glm::vec3 offset = box.center - origin;
+                const glm::vec3 offset(delta);
                 float near = 0.0f, far = best;
                 bool miss = false;
                 bool inside = true;
@@ -282,9 +282,9 @@ namespace Tomulo {
             // the box? Separating axis test over the 15 candidate axes of two boxes (the body's three,
             // the box's three and their cross products). Touching doesn't count, so the body can rest
             // on a box, also a tilted one.
-            bool overlaps(const Box& box, const glm::vec3& feet, float bottom, float top) {
+            bool overlaps(const Box& box, const glm::dvec3& feet, float bottom, float top) {
                 const glm::vec3 bodyHalf(PlayerRadius, 0.5f * (top - bottom), PlayerRadius);
-                const glm::vec3 offset = box.center - (feet + glm::vec3(0.0f, 0.5f * (top + bottom), 0.0f));
+                const glm::vec3 offset(box.center - (feet + glm::dvec3(0.0, 0.5f * (top + bottom), 0.0)));
                 const glm::vec3 worldAxes[3] = {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
                 // Separated along axis (not necessarily unit length)?
                 auto separated = [&](const glm::vec3& axis) {
@@ -312,13 +312,13 @@ namespace Tomulo {
                 }
                 return true;
             }
-            bool solidAt(const Obstacles& world, const glm::vec3& point) {
+            bool solidAt(const Obstacles& world, const glm::dvec3& point) {
                 return world.terrain.sample(point, world.densities) >= 0.5f;
             }
             // The body's sample points: the center and four corners of the box, at its bottom and in
             // rows up to the head (closer than the 0.5 m voxels, so no wall slips between them).
             // Boxes are tested exactly.
-            bool bodyFree(const Obstacles& world, const glm::vec3& feet, float bottom, float height = PlayerHeight) {
+            bool bodyFree(const Obstacles& world, const glm::dvec3& feet, float bottom, float height = PlayerHeight) {
                 const float offsets[5][2] = {{0.0f, 0.0f}, {PlayerRadius, PlayerRadius}, {PlayerRadius, -PlayerRadius}, {-PlayerRadius, PlayerRadius}, {-PlayerRadius, -PlayerRadius}};
                 for (const Box& box : world.boxes) {
                     if (overlaps(box, feet, bottom, height)) {
@@ -328,7 +328,7 @@ namespace Tomulo {
                 for (int row = 0; row <= static_cast<int>(BodyRows); row++) {
                     float y = bottom + (height - bottom) * static_cast<float>(row) / BodyRows;
                     for (const auto& offset : offsets) {
-                        if (solidAt(world, feet + glm::vec3(offset[0], y, offset[1]))) {
+                        if (solidAt(world, feet + glm::dvec3(offset[0], y, offset[1]))) {
                             return false;
                         }
                     }
@@ -336,7 +336,7 @@ namespace Tomulo {
                 return true;
             }
             // Is there nothing at the feet? Called with a position a little below them to find ground.
-            bool feetFree(const Obstacles& world, const glm::vec3& feet) {
+            bool feetFree(const Obstacles& world, const glm::dvec3& feet) {
                 const float offsets[5][2] = {{0.0f, 0.0f}, {PlayerRadius, PlayerRadius}, {PlayerRadius, -PlayerRadius}, {-PlayerRadius, PlayerRadius}, {-PlayerRadius, -PlayerRadius}};
                 for (const Box& box : world.boxes) {
                     // A thin slab at the probe point.
@@ -345,7 +345,7 @@ namespace Tomulo {
                     }
                 }
                 for (const auto& offset : offsets) {
-                    if (solidAt(world, feet + glm::vec3(offset[0], 0.0f, offset[1]))) {
+                    if (solidAt(world, feet + glm::dvec3(offset[0], 0.0, offset[1]))) {
                         return false;
                     }
                 }
@@ -353,20 +353,20 @@ namespace Tomulo {
             }
             // Moves the body up (amount > 0) or down until it would touch something: returns how
             // far it got (amount if nothing is in the way), to within about a millimeter.
-            float sweepVertical(const Obstacles& world, const glm::vec3& feet, float amount, float height = PlayerHeight) {
+            float sweepVertical(const Obstacles& world, const glm::dvec3& feet, float amount, float height = PlayerHeight) {
                 // In pieces shorter than the body, so a thin floor can't be skipped.
                 int pieces = static_cast<int>(std::ceil(std::fabs(amount) / (height * 0.5f)));
                 float done = 0.0f;
                 for (int i = 0; i < pieces; i++) {
                     float piece = amount / static_cast<float>(pieces);
-                    if (bodyFree(world, feet + glm::vec3(0.0f, done + piece, 0.0f), 0.0f, height)) {
+                    if (bodyFree(world, feet + glm::dvec3(0.0, done + piece, 0.0), 0.0f, height)) {
                         done += piece;
                         continue;
                     }
                     float low = 0.0f, high = 1.0f;
                     for (int k = 0; k < 11; k++) {
                         float middle = 0.5f * (low + high);
-                        if (bodyFree(world, feet + glm::vec3(0.0f, done + piece * middle, 0.0f), 0.0f, height)) {
+                        if (bodyFree(world, feet + glm::dvec3(0.0, done + piece * middle, 0.0), 0.0f, height)) {
                             low = middle;
                         } else {
                             high = middle;
@@ -379,14 +379,14 @@ namespace Tomulo {
             // The nearest spot where the body fits, searching outward in 0.1 m rings (up first at each
             // distance, then down and sideways), up to 3 m. The same spot everywhere for the same
             // terrain and boxes.
-            glm::vec3 nearestFree(const Obstacles& world, const glm::vec3& feet, float height = PlayerHeight) {
+            glm::dvec3 nearestFree(const Obstacles& world, const glm::dvec3& feet, float height = PlayerHeight) {
                 for (int ring = 1; ring <= 30; ring++) {
                     float d = 0.1f * static_cast<float>(ring);
                     const glm::vec3 candidates[10] = {
                         glm::vec3(0.0f, d, 0.0f), glm::vec3(d, 0.0f, 0.0f), glm::vec3(-d, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, d), glm::vec3(0.0f, 0.0f, -d),
                         glm::vec3(0.0f, -d, 0.0f), glm::vec3(d, d, 0.0f), glm::vec3(-d, d, 0.0f), glm::vec3(0.0f, d, d), glm::vec3(0.0f, d, -d)};
                     for (const glm::vec3& offset : candidates) {
-                        glm::vec3 spot = feet + offset;
+                        const glm::dvec3 spot = feet + glm::dvec3(offset);
                         if (std::fabs(spot.x) <= PlayerAreaHalfSize && std::fabs(spot.z) <= PlayerAreaHalfSize && bodyFree(world, spot, 0.0f, height)) {
                             return spot;
                         }
@@ -398,7 +398,7 @@ namespace Tomulo {
 
         namespace {
             // The bigger things lying about on the ground (boulders, stumps, logs, hay bales) as boxes, near a point.
-            void addClutter(const Tomulo::Terrain::Field& terrain, float x, float z, float radius, std::vector<Box>& boxes) {
+            void addClutter(const Tomulo::Terrain::Field& terrain, double x, double z, float radius, std::vector<Box>& boxes) {
                 std::vector<Tomulo::Terrain::Clutter::Solid> solids;
                 Tomulo::Terrain::Clutter::solidsAround(terrain, x, z, radius, solids);
                 for (const Tomulo::Terrain::Clutter::Solid& solid : solids) {
@@ -408,14 +408,14 @@ namespace Tomulo {
             }
         }
 
-        bool bodyFits(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::vec3& feet) {
+        bool bodyFits(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::dvec3& feet) {
             return bodyFree(Obstacles{terrain, boxes}, feet, 0.0f);
         }
-        glm::vec3 freeSpotNear(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::vec3& feet) {
+        glm::dvec3 freeSpotNear(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::dvec3& feet) {
             const Obstacles world{terrain, boxes};
             return bodyFree(world, feet, 0.0f) ? feet : nearestFree(world, feet);
         }
-        bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::vec3& feet, float reach) {
+        bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::dvec3& feet, float reach) {
             Obstacles world{terrain, {}};
             if (boxes != nullptr) {
                 for (const Box& box : *boxes) {
@@ -426,19 +426,19 @@ namespace Tomulo {
                 }
             }
             addClutter(terrain, feet.x, feet.z, 2.0f, world.boxes);
-            return !feetFree(world, feet - glm::vec3(0.0f, reach, 0.0f));
+            return !feetFree(world, feet - glm::dvec3(0.0, reach, 0.0));
         }
 
-        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::vec3& feet) {
+        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::dvec3& feet) {
             Obstacles world{terrain, {}};
             if (bodyFree(world, feet, 0.0f)) {
                 return 0.0f;
             }
-            return glm::length(nearestFree(world, feet) - feet);
+            return static_cast<float>(glm::length(nearestFree(world, feet) - feet));
         }
 
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes,
-                        const std::vector<glm::vec3>* others, glm::vec3* push, const std::vector<Body>* animals, bool* crouched) {
+                        const std::vector<glm::dvec3>* others, glm::vec3* push, const std::vector<Body>* animals, bool* crouched) {
             applyInput(player.transform, verticalSpeed, input, deltaTime, terrain, boxes, others, push, animals, crouched);
         }
 
@@ -461,17 +461,17 @@ namespace Tomulo {
             };
             void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push, bool* crouched,
                           const Gait* gait = nullptr);
-            void separate(Tomulo::Transform& player, const Tomulo::Terrain::Field* terrain, const std::vector<glm::vec3>* others, const std::vector<Body>* animals);
+            void separate(Tomulo::Transform& player, const Tomulo::Terrain::Field* terrain, const std::vector<glm::dvec3>* others, const std::vector<Body>* animals);
         }
 
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes,
-                        const std::vector<glm::vec3>* others, glm::vec3* push, const std::vector<Body>* animals, bool* crouched) {
+                        const std::vector<glm::dvec3>* others, glm::vec3* push, const std::vector<Body>* animals, bool* crouched) {
             stepBody(player, verticalSpeed, input, deltaTime, terrain, boxes, push, crouched);
             separate(player, terrain, others, animals);
         }
 
         void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
-                  const std::vector<Box>* boxes, const std::vector<glm::vec3>* others, glm::vec3* push, const std::vector<Body>* animals) {
+                  const std::vector<Box>* boxes, const std::vector<glm::dvec3>* others, glm::vec3* push, const std::vector<Body>* animals) {
             // No crouching and no shield on horseback.
             Tomulo::PlayerInput riding = input;
             riding.buttons &= static_cast<uint8_t>(~(PlayerInput::Crouch | PlayerInput::Block));
@@ -504,7 +504,7 @@ namespace Tomulo {
         }
 
         namespace {
-        void separate(Tomulo::Transform& player, const Tomulo::Terrain::Field* terrain, const std::vector<glm::vec3>* others, const std::vector<Body>* animals) {
+        void separate(Tomulo::Transform& player, const Tomulo::Terrain::Field* terrain, const std::vector<glm::dvec3>* others, const std::vector<Body>* animals) {
             if (terrain == nullptr || (others == nullptr && animals == nullptr)) {
                 return;
             }
@@ -518,14 +518,14 @@ namespace Tomulo {
                     if (player.position.y >= animal.feet.y + animal.height || animal.feet.y >= player.position.y + PlayerHeight) {
                         continue;
                     }
-                    glm::vec3 away(player.position.x - animal.feet.x, 0.0f, player.position.z - animal.feet.z);
+                    glm::vec3 away(static_cast<float>(player.position.x - animal.feet.x), 0.0f, static_cast<float>(player.position.z - animal.feet.z));
                     const float distance = glm::length(away);
                     const float wanted = PlayerRadius + animal.radius;
                     if (distance >= wanted) {
                         continue;
                     }
                     away = distance > 1e-3f ? away / distance : glm::vec3(1.0f, 0.0f, 0.0f);
-                    const glm::vec3 pushed = player.position + away * (wanted - distance);
+                    const glm::dvec3 pushed = player.position + glm::dvec3(away * (wanted - distance));
                     if (bodyFree(world, pushed, 0.0f)) {
                         player.position = pushed;
                     }
@@ -534,18 +534,18 @@ namespace Tomulo {
             if (others == nullptr) {
                 return;
             }
-            for (const glm::vec3& other : *others) {
+            for (const glm::dvec3& other : *others) {
                 if (std::fabs(other.y - player.position.y) >= PlayerHeight) {
                     continue;
                 }
-                glm::vec3 away(player.position.x - other.x, 0.0f, player.position.z - other.z);
+                glm::vec3 away(static_cast<float>(player.position.x - other.x), 0.0f, static_cast<float>(player.position.z - other.z));
                 const float distance = glm::length(away);
                 const float wanted = 2.0f * PlayerRadius;
                 if (distance >= wanted) {
                     continue;
                 }
                 away = distance > 1e-3f ? away / distance : glm::vec3(1.0f, 0.0f, 0.0f);
-                const glm::vec3 pushed = player.position + away * (wanted - distance);
+                const glm::dvec3 pushed = player.position + glm::dvec3(away * (wanted - distance));
                 if (bodyFree(world, pushed, 0.0f)) {
                     player.position = pushed;
                 }
@@ -553,7 +553,7 @@ namespace Tomulo {
         }
         }
 
-        bool boatWater(const Tomulo::Terrain::Field& terrain, float x, float z, float& surface) {
+        bool boatWater(const Tomulo::Terrain::Field& terrain, double x, double z, float& surface) {
             const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
             const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
             if (cx < 0 || cz < 0 || cx >= Tomulo::Terrain::SizeX || cz >= Tomulo::Terrain::SizeZ || !terrain.isLakeColumn(cx, cz)) {
@@ -563,7 +563,7 @@ namespace Tomulo {
             if (surface < -1.0e8f || surface - terrain.drawnGround(x, z) < BoatMinDepth) {
                 return false;
             }
-            return Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) <= 600;
+            return Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0), static_cast<int32_t>(z * 1000.0), terrain.getSeed()) <= 600;
         }
 
         float boatWoodSpeed(int wood) {
@@ -602,8 +602,8 @@ namespace Tomulo {
                     if (glm::length(tryStep) < 1e-5f) {
                         continue;
                     }
-                    const glm::vec3 next = player.position + tryStep;
-                    const glm::vec3 bow = next + glm::normalize(tryStep) * BoatHalfLength;
+                    const glm::dvec3 next = player.position + glm::dvec3(tryStep);
+                    const glm::dvec3 bow = next + glm::dvec3(glm::normalize(tryStep) * BoatHalfLength);
                     float bowSurface = 0.0f;
                     if (boatWater(terrain, next.x, next.z, surface) && boatWater(terrain, bow.x, bow.z, bowSurface)
                         && std::fabs(next.x) < PlayerAreaHalfSize && std::fabs(next.z) < PlayerAreaHalfSize) {
@@ -636,13 +636,13 @@ namespace Tomulo {
             const bool riding = gait != nullptr;
             const float baseSpeed = riding ? gait->speed : PlayerSpeed;
             const float jumpSpeed = riding ? gait->jump : JumpSpeed * walkJumpBoost;
-            glm::vec3& position = player.position;
-            glm::vec3 start = position;
-            glm::vec3 target = start;
+            glm::dvec3& position = player.position;
+            glm::dvec3 start = position;
+            glm::dvec3 target = start;
             // Water: wading (feet in it) is a little slower, swimming (feet deeper than SwimDepth) is half the speed
             // and floats: no ground to jump from, the jump key swims up.
-            const float waterLevel = terrain != nullptr ? terrain->waterTopAt(start.x, start.y + 0.1f, start.z) : -1.0e9f;
-            const float waterDepth = waterLevel - start.y;
+            const float waterLevel = terrain != nullptr ? terrain->waterTopAt(start.x, static_cast<float>(start.y) + 0.1f, start.z) : -1.0e9f;
+            const float waterDepth = static_cast<float>(waterLevel - start.y);
             const bool swimming = waterDepth > SwimDepth;
             // Crouch/sprint decided after the obstacle set is built (need bodyFree). Speed filled in then.
             float speed = baseSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f) * (riding ? 1.0f : walkSpeedBoost);
@@ -658,10 +658,10 @@ namespace Tomulo {
                 else if ((input.buttons & PlayerInput::Block) != 0) speed *= BlockSpeed;
                 else if ((input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) speed *= riding ? GallopSpeed : SprintSpeed;
                 if (glm::dot(direction, direction) >= 1e-6f) {
-                    target += glm::normalize(direction) * speed * deltaTime;
+                    target += glm::dvec3(glm::normalize(direction) * speed * deltaTime);
                 }
                 if (push != nullptr) {
-                    target += glm::vec3(push->x, 0.0f, push->z) * deltaTime;
+                    target += glm::dvec3(glm::vec3(push->x, 0.0f, push->z) * deltaTime);
                     *push *= std::exp(-PushDecay * deltaTime);
                     if (glm::dot(*push, *push) < 0.0025f) *push = glm::vec3(0.0f);
                 }
@@ -687,7 +687,7 @@ namespace Tomulo {
             for (const Tomulo::Terrain::Trees::Tree& tree : Tomulo::Terrain::Trees::around(*terrain, start.x, start.z, 3.5f)) {
                 float half = Tomulo::Terrain::Trees::trunkWidth(tree.kind) * 0.5f * std::max(tree.scale, 0.5f);
                 float height = static_cast<float>(tree.trunkMm) * 0.001f;
-                world.boxes.push_back({glm::vec3(static_cast<float>(tree.xMm) * 0.001f, static_cast<float>(tree.baseMm) * 0.001f + height * 0.5f, static_cast<float>(tree.zMm) * 0.001f),
+                world.boxes.push_back({glm::dvec3(tree.xMm * 0.001, tree.baseMm * 0.001 + height * 0.5, tree.zMm * 0.001),
                                        glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});
             }
             // So are the bigger things lying about: hay bales, logs, stumps and boulders (Terrain::Clutter, also from the seed).
@@ -726,7 +726,7 @@ namespace Tomulo {
                     if (glm::dot(*push, *push) < 0.0025f) *push = glm::vec3(0.0f);
                 }
                 if (glm::dot(displacement, displacement) > 0.0f) {
-                    target += displacement;
+                    target += glm::dvec3(displacement);
                     target.x = std::clamp(target.x, -PlayerAreaHalfSize, PlayerAreaHalfSize);
                     target.z = std::clamp(target.z, -PlayerAreaHalfSize, PlayerAreaHalfSize);
                 }
@@ -741,23 +741,23 @@ namespace Tomulo {
             if (!bodyFree(world, start, 0.0f, bodyHeight)) {
                 // Inside the ground (material put or slumped onto the player): out to the nearest
                 // free spot, not up to the surface.
-                glm::vec3 shift = nearestFree(world, start, bodyHeight) - start;
+                const glm::dvec3 shift = nearestFree(world, start, bodyHeight) - start;
                 start += shift;
                 target += shift;
             }
-            bool grounded = !swimming && verticalSpeed <= 0.0f && !feetFree(world, start - glm::vec3(0.0f, GroundProbe, 0.0f));
+            bool grounded = !swimming && verticalSpeed <= 0.0f && !feetFree(world, start - glm::dvec3(0.0, GroundProbe, 0.0));
             bool stepped = false;
-            glm::vec3 moved = start;
+            glm::dvec3 moved = start;
             if (target.x != start.x || target.z != start.z) {
-                const glm::vec3 tries[3] = {glm::vec3(target.x, start.y, target.z), glm::vec3(target.x, start.y, start.z), glm::vec3(start.x, start.y, target.z)};
-                for (const glm::vec3& next : tries) {
+                const glm::dvec3 tries[3] = {glm::dvec3(target.x, start.y, target.z), glm::dvec3(target.x, start.y, start.z), glm::dvec3(start.x, start.y, target.z)};
+                for (const glm::dvec3& next : tries) {
                     if (next.x == start.x && next.z == start.z) {
                         continue;
                     }
                     if (bodyFree(world, next, 0.0f, bodyHeight)) {
                         // Crouched edge guard (Minecraft-style): do not walk off a ledge while crouched.
                         if (crouched && grounded &&
-                            feetFree(world, next - glm::vec3(0.0f, MaxStepDown + GroundProbe, 0.0f))) {
+                            feetFree(world, next - glm::dvec3(0.0, MaxStepDown + GroundProbe, 0.0))) {
                             continue;
                         }
                         moved = next;
@@ -765,9 +765,9 @@ namespace Tomulo {
                     }
                     // A step up (only from the ground): the body must fit at the raised spot and
                     // there must be room above the player to rise.
-                    glm::vec3 raised = next + glm::vec3(0.0f, stepUp, 0.0f);
+                    const glm::dvec3 raised = next + glm::dvec3(0.0, stepUp, 0.0);
                     if ((grounded || swimming) && bodyFree(world, raised, 0.0f, bodyHeight) &&
-                        bodyFree(world, start + glm::vec3(0.0f, stepUp, 0.0f), 0.0f, bodyHeight)) {
+                        bodyFree(world, start + glm::dvec3(0.0, stepUp, 0.0), 0.0f, bodyHeight)) {
                         moved = raised;
                         stepped = true;
                         break;
@@ -815,8 +815,8 @@ namespace Tomulo {
 
         }
 
-        bool plausibleStep(const glm::vec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
-                           const glm::vec3& push, const glm::vec3& claimed, bool claimedCrouched) {
+        bool plausibleStep(const glm::dvec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
+                           const glm::vec3& push, const glm::dvec3& claimed, bool claimedCrouched) {
             if (!std::isfinite(claimed.x) || !std::isfinite(claimed.y) || !std::isfinite(claimed.z)
                 || std::fabs(claimed.x) > PlayerAreaHalfSize || std::fabs(claimed.z) > PlayerAreaHalfSize) {
                 return false;
@@ -827,7 +827,8 @@ namespace Tomulo {
                 return false;
             }
             // In water the step wades or swims, at other speeds and heights.
-            if (terrain.waterTopAt(start.x, start.y + 0.1f, start.z) > start.y || terrain.waterTopAt(claimed.x, claimed.y + 0.1f, claimed.z) > claimed.y) {
+            if (terrain.waterTopAt(start.x, static_cast<float>(start.y) + 0.1f, start.z) > start.y
+                || terrain.waterTopAt(claimed.x, static_cast<float>(claimed.y) + 0.1f, claimed.z) > claimed.y) {
                 return false;
             }
             // As far as stepBody can go with these buttons, and no farther than the body is wide: with both ends free, no wall
@@ -849,8 +850,8 @@ namespace Tomulo {
                 speed *= SprintSpeed;
             }
             const float reach = (glm::dot(direction, direction) >= 1e-6f ? speed * deltaTime : 0.0f) + glm::length(glm::vec2(push.x, push.z)) * deltaTime + 1e-4f;
-            const float across = glm::length(glm::vec2(claimed.x - start.x, claimed.z - start.z));
-            const float rise = claimed.y - start.y;
+            const float across = static_cast<float>(glm::length(glm::dvec2(claimed.x - start.x, claimed.z - start.z)));
+            const float rise = static_cast<float>(claimed.y - start.y);
             if (across > reach || across > PlayerRadius * 1.9f || rise > MaxStepUp + 1e-4f || rise < -(MaxStepDown + 1e-4f)) {
                 return false;
             }
@@ -867,16 +868,16 @@ namespace Tomulo {
             for (const Tomulo::Terrain::Trees::Tree& tree : Tomulo::Terrain::Trees::around(terrain, start.x, start.z, 3.5f)) {
                 const float half = Tomulo::Terrain::Trees::trunkWidth(tree.kind) * 0.5f * std::max(tree.scale, 0.5f);
                 const float height = static_cast<float>(tree.trunkMm) * 0.001f;
-                world.boxes.push_back({glm::vec3(static_cast<float>(tree.xMm) * 0.001f, static_cast<float>(tree.baseMm) * 0.001f + height * 0.5f, static_cast<float>(tree.zMm) * 0.001f),
+                world.boxes.push_back({glm::dvec3(tree.xMm * 0.001, tree.baseMm * 0.001 + height * 0.5, tree.zMm * 0.001),
                                        glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});
             }
             addClutter(terrain, start.x, start.z, 3.5f, world.boxes);
             const float bodyHeight = claimedCrouched ? CrouchHeight : PlayerHeight;
             // The body fits where it says it is, standing on something, with room to have stepped up there.
-            if (!bodyFree(world, claimed, 0.0f, bodyHeight) || feetFree(world, claimed - glm::vec3(0.0f, GroundProbe, 0.0f))) {
+            if (!bodyFree(world, claimed, 0.0f, bodyHeight) || feetFree(world, claimed - glm::dvec3(0.0, GroundProbe, 0.0))) {
                 return false;
             }
-            if (rise > 0.01f && !bodyFree(world, start + glm::vec3(0.0f, rise, 0.0f), 0.0f, bodyHeight)) {
+            if (rise > 0.01f && !bodyFree(world, start + glm::dvec3(0.0, rise, 0.0), 0.0f, bodyHeight)) {
                 return false;
             }
             // Crouched without the key only where standing up does not fit.

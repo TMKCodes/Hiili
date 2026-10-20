@@ -33,7 +33,8 @@ namespace Tomulo {
             uint32_t id = 0;
             // The player who owns it (the account name).
             std::string owner;
-            // The middle (meters) and how far it reaches.
+            // The middle (meters) and how far it reaches. (Floats, as the ledger and the network keep them: the very same
+            // numbers everywhere, so the server and every client agree on the edge to the last bit.)
             float x = 0.0f;
             float z = 0.0f;
             float radius = 0.0f;
@@ -61,14 +62,14 @@ namespace Tomulo {
                 uint64_t revision() const;
 
                 // The parcel that (x, z) lies in, or null.
-                const Parcel* at(float x, float z) const;
+                const Parcel* at(double x, double z) const;
                 // A parcel of someone other than who that (x, z) lies in.
-                const Parcel* foreignAt(const std::string& who, float x, float z) const;
+                const Parcel* foreignAt(const std::string& who, double x, double z) const;
                 // A parcel of someone other than who that a disc (x, z, reach) reaches into.
-                const Parcel* foreignTouching(const std::string& who, float x, float z, float reach) const;
+                const Parcel* foreignTouching(const std::string& who, double x, double z, float reach) const;
                 // An active parcel that a circle (x, z, radius) would come closer to than Gap. The parcels of owner (when not
                 // empty) don't count: a player's own parcels may overlap and join (see group).
-                const Parcel* crowding(float x, float z, float radius, const std::string& owner = std::string()) const;
+                const Parcel* crowding(double x, double z, float radius, const std::string& owner = std::string()) const;
                 // One piece of land: overlapping parcels of one owner are one area. The id of the area a parcel belongs to (the
                 // smallest id among them; 0 for an unknown id). Protection is the same either way (it goes by owner); this is
                 // for the wall (only around the outside), "Entering ..." (only at the outer edge) and the terrain (ground and
@@ -82,7 +83,7 @@ namespace Tomulo {
                 uint32_t columnParcel(int column, int row) const;
                 std::vector<uint32_t> idsOf(const std::string& who) const;
                 // Players in any parcel can't hurt or be hurt by other players.
-                bool safe(float x, float z) const;
+                bool safe(double x, double z) const;
             private:
                 std::vector<Parcel> parcels;
                 // Parcels by cell of CellSize meters (indices into parcels): only the few near a point are looked at.
@@ -108,13 +109,13 @@ namespace Tomulo {
         };
         const char* placementText(Placement placement);
         // owner: whose parcel it is (his own parcels may be overlapped). crowdedBy: the other player's parcel in the way.
-        Placement checkPlacement(const Map& map, float x, float z, float radius, float spawnExclusion, const std::string& owner = std::string(),
+        Placement checkPlacement(const Map& map, double x, double z, float radius, float spawnExclusion, const std::string& owner = std::string(),
                                  const Parcel** crowdedBy = nullptr);
         // Can owner's active parcel grow to radius newRadius (middle where it is)?
         Placement checkGrowth(const Map& map, const Parcel& parcel, float newRadius, float spawnExclusion, const Parcel** crowdedBy = nullptr);
         // The owner's active parcel that an extension from where he stands (x, z) goes to: the one he stands in, else the one
         // whose edge is nearest within ExtendReach. Null if none.
-        const Parcel* extendTarget(const Map& map, const std::string& owner, float x, float z);
+        const Parcel* extendTarget(const Map& map, const std::string& owner, double x, double z);
 
         // "1,234,567" (whole HTN, from sompi; decimals only when there are any).
         std::string formatHtn(uint64_t sompi);

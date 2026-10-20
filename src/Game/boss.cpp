@@ -57,23 +57,23 @@ namespace Tomulo {
                 return yaw + std::clamp(delta, -step, step);
             }
             // In the room (margin meters past its walls counts too: a doorway), on its level.
-            bool inRoom(const Tomulo::Terrain::Lair& lair, const glm::vec3& at, float margin) {
+            bool inRoom(const Tomulo::Terrain::Lair& lair, const glm::dvec3& at, float margin) {
                 return std::fabs(at.x - lair.center.x) <= lair.half.x + margin && std::fabs(at.z - lair.center.y) <= lair.half.y + margin
                        && at.y > lair.floor - 2.5f && at.y < lair.floor + lair.height + 1.0f;
             }
             // Whether a pillar stands between two points on the ground (the stare does not go through stone).
-            bool pillarBetween(const Tomulo::Terrain::Lair& lair, const glm::vec2& from, const glm::vec2& to) {
-                const glm::vec2 way = to - from;
-                for (const glm::vec4& pillar : lair.pillars) {
-                    float enter = 0.0f, leave = 1.0f;
+            bool pillarBetween(const Tomulo::Terrain::Lair& lair, const glm::dvec2& from, const glm::dvec2& to) {
+                const glm::dvec2 way = to - from;
+                for (const glm::dvec4& pillar : lair.pillars) {
+                    double enter = 0.0, leave = 1.0;
                     bool missed = false;
                     for (int axis = 0; axis < 2 && !missed; axis++) {
-                        const float low = axis == 0 ? pillar.x : pillar.y, high = axis == 0 ? pillar.z : pillar.w;
-                        if (std::fabs(way[axis]) < 1e-5f) {
+                        const double low = axis == 0 ? pillar.x : pillar.y, high = axis == 0 ? pillar.z : pillar.w;
+                        if (std::fabs(way[axis]) < 1e-5) {
                             missed = from[axis] < low || from[axis] > high;
                             continue;
                         }
-                        float a = (low - from[axis]) / way[axis], b = (high - from[axis]) / way[axis];
+                        double a = (low - from[axis]) / way[axis], b = (high - from[axis]) / way[axis];
                         if (a > b) {
                             std::swap(a, b);
                         }
@@ -89,14 +89,14 @@ namespace Tomulo {
             }
         }
 
-        bool Flock::bossFits(const Chicken& boss, const glm::vec2& at) const {
+        bool Flock::bossFits(const Chicken& boss, const glm::dvec2& at) const {
             const float radius = bodyRadius(boss.species) * 0.85f;
             const Tomulo::Terrain::Lair& lair = boss.lair;
             if (std::fabs(at.x - lair.center.x) > lair.half.x - radius || std::fabs(at.y - lair.center.y) > lair.half.y - radius) {
                 return false;
             }
-            for (const glm::vec4& pillar : lair.pillars) {
-                const float x = std::clamp(at.x, pillar.x, pillar.z), z = std::clamp(at.y, pillar.y, pillar.w);
+            for (const glm::dvec4& pillar : lair.pillars) {
+                const double x = std::clamp(at.x, pillar.x, pillar.z), z = std::clamp(at.y, pillar.y, pillar.w);
                 if ((at.x - x) * (at.x - x) + (at.y - z) * (at.y - z) < radius * radius) {
                     return false;
                 }
@@ -104,7 +104,7 @@ namespace Tomulo {
             return true;
         }
 
-        float Flock::bossFloor(const Chicken& boss, const glm::vec2& at) const {
+        float Flock::bossFloor(const Chicken& boss, const glm::dvec2& at) const {
             const float floor = boss.lair.floor;
             const float ground = terrain.groundHeight(at.x, at.y, floor + 0.3f);
             // Dug a little or filled a little, it follows; over a deep hole or a heap it keeps to the floor.
@@ -112,16 +112,16 @@ namespace Tomulo {
         }
 
         bool Flock::bossMove(Chicken& boss, const glm::vec2& direction, float distance) {
-            const glm::vec2 here(boss.position.x, boss.position.z);
+            const glm::dvec2 here(boss.position.x, boss.position.z);
             // Straight on, else along the wall (one axis at a time).
             const glm::vec2 steps[3] = {direction * distance, glm::vec2(direction.x * distance, 0.0f), glm::vec2(0.0f, direction.y * distance)};
             for (const glm::vec2& step : steps) {
                 if (glm::length(step) < distance * 0.2f) {
                     continue;
                 }
-                const glm::vec2 to = here + step;
+                const glm::dvec2 to = here + glm::dvec2(step);
                 if (bossFits(boss, to)) {
-                    boss.position = glm::vec3(to.x, bossFloor(boss, to), to.y);
+                    boss.position = glm::dvec3(to.x, bossFloor(boss, to), to.y);
                     return true;
                 }
             }
@@ -136,14 +136,14 @@ namespace Tomulo {
 
         void Flock::bossStrike(Chicken& boss, const std::vector<Target>& players, std::vector<Ram>& rams, float range, float halfAngle, bool behind,
                                float damage, float throwSpeed, float lift, bool groundedOnly) {
-            const glm::vec2 here(boss.position.x, boss.position.z);
+            const glm::dvec2 here(boss.position.x, boss.position.z);
             const glm::vec2 ahead = facing(boss.yaw) * (behind ? -1.0f : 1.0f);
             for (const Target& player : players) {
                 if (!inRoom(boss.lair, player.position, 2.0f) || std::find(boss.struck.begin(), boss.struck.end(), player.id) != boss.struck.end()
                     || player.position.y > boss.position.y + 3.2f || player.position.y < boss.position.y - 1.5f || (groundedOnly && !player.grounded)) {
                     continue;
                 }
-                const glm::vec2 to = glm::vec2(player.position.x, player.position.z) - here;
+                const glm::vec2 to(glm::dvec2(player.position.x, player.position.z) - here);
                 const float distance = glm::length(to);
                 if (distance > range || (halfAngle < 180.0f && distance > 0.5f && glm::dot(to / distance, ahead) < std::cos(glm::radians(halfAngle)))) {
                     continue;
@@ -177,17 +177,17 @@ namespace Tomulo {
                     boss.species = Net::Species::Krikkenkakkelkookel;
                     boss.lair = lair;
                     // Curled up in the middle of the room (the pillars stand further out).
-                    boss.position = glm::vec3(lair.center.x, bossFloor(boss, lair.center), lair.center.y);
+                    boss.position = glm::dvec3(lair.center.x, bossFloor(boss, lair.center), lair.center.y);
                     boss.yaw = uniform(0.0f, 360.0f);
                     boss.health = Net::KrikkenHealth;
                     boss.move = Net::BossState::Asleep;
                     chickens.push_back(boss);
                     // Its guards: two chimeras in the room, away from the middle and the pillars (they come back with it).
                     for (int guards = 0, tries = 0; guards < 2 && tries < 24; tries++) {
-                        const float x = lair.center.x + uniform(-0.8f, 0.8f) * lair.half.x;
-                        const float z = lair.center.y + uniform(-0.8f, 0.8f) * lair.half.y;
-                        bool free = glm::distance(glm::vec2(x, z), lair.center) > 3.5f;
-                        for (const glm::vec4& pillar : lair.pillars) {
+                        const double x = lair.center.x + uniform(-0.8f, 0.8f) * lair.half.x;
+                        const double z = lair.center.y + uniform(-0.8f, 0.8f) * lair.half.y;
+                        bool free = glm::distance(glm::dvec2(x, z), lair.center) > 3.5;
+                        for (const glm::dvec4& pillar : lair.pillars) {
                             free = free && !(x > pillar.x - 1.0f && x < pillar.z + 1.0f && z > pillar.y - 1.0f && z < pillar.w + 1.0f);
                         }
                         const float ground = terrain.groundHeight(x, z, lair.floor + 2.0f);
@@ -197,7 +197,7 @@ namespace Tomulo {
                         Chicken guard;
                         guard.id = newId();
                         guard.species = Net::Species::Chimera;
-                        guard.position = glm::vec3(x, ground, z);
+                        guard.position = glm::dvec3(x, ground, z);
                         guard.yaw = uniform(0.0f, 360.0f);
                         guard.health = Net::maxHealth(Net::Species::Chimera);
                         guard.rest = uniform(0.5f, 3.0f);
@@ -214,7 +214,7 @@ namespace Tomulo {
             boss.moveTime += deltaTime;
             boss.cooldown = std::max(0.0f, boss.cooldown - deltaTime);
             boss.aggro = std::max(0.0f, boss.aggro - deltaTime);
-            const glm::vec2 here(boss.position.x, boss.position.z);
+            const glm::dvec2 here(boss.position.x, boss.position.z);
             // A moment of this move passed in this step.
             auto crossed = [&](float at) { return before < at && boss.moveTime >= at; };
 
@@ -244,7 +244,7 @@ namespace Tomulo {
                 if (!inRoom(boss.lair, player.position, 1.5f)) {
                     continue;
                 }
-                const float distance = glm::distance(here, glm::vec2(player.position.x, player.position.z));
+                const float distance = static_cast<float>(glm::distance(here, glm::dvec2(player.position.x, player.position.z)));
                 if (distance < nearestDistance) {
                     nearestDistance = distance;
                     nearest = &player;
@@ -262,7 +262,7 @@ namespace Tomulo {
                 // Nobody left: back to the middle, healing, and after a while to sleep.
                 boss.alone += deltaTime;
                 boss.health = std::min(full, boss.health + full * 0.03f * deltaTime);
-                const glm::vec2 toMiddle = boss.lair.center - here;
+                const glm::vec2 toMiddle(boss.lair.center - here);
                 const float left = glm::length(toMiddle);
                 if (left > 0.3f) {
                     bossMove(boss, toMiddle / left, std::min(left, 1.4f * deltaTime));
@@ -283,9 +283,9 @@ namespace Tomulo {
                 boss.target = target->id;
                 boss.aggro = 8.0f;
             }
-            const glm::vec2 there = target != nullptr ? glm::vec2(target->position.x, target->position.z) : here + facing(boss.yaw);
-            const float distance = glm::length(there - here);
-            const glm::vec2 toward = distance > 0.01f ? (there - here) / distance : facing(boss.yaw);
+            const glm::dvec2 there = target != nullptr ? glm::dvec2(target->position.x, target->position.z) : here + glm::dvec2(facing(boss.yaw));
+            const float distance = static_cast<float>(glm::length(there - here));
+            const glm::vec2 toward = distance > 0.01f ? glm::vec2((there - here) / static_cast<double>(distance)) : facing(boss.yaw);
             const float turn = (boss.enraged ? 210.0f : 140.0f) * deltaTime;
             const float length = moveSeconds(boss.move, boss.enraged);
             auto finish = [&]() {
@@ -318,7 +318,7 @@ namespace Tomulo {
                     return;
                 case Net::BossState::Charge: {
                     bossStrike(boss, players, rams, 2.7f, 75.0f, false, 0.45f, 16.0f, 5.0f, false);
-                    const glm::vec2 to = here + boss.heading * (boss.enraged ? 14.0f : 12.0f) * deltaTime;
+                    const glm::dvec2 to = here + glm::dvec2(boss.heading * (boss.enraged ? 14.0f : 12.0f) * deltaTime);
                     if (!bossFits(boss, to)) {
                         // Into a pillar it is stunned for long; into a wall it only shakes its head.
                         const float radius = bodyRadius(boss.species) * 0.85f;
@@ -329,7 +329,7 @@ namespace Tomulo {
                         }
                         return;
                     }
-                    boss.position = glm::vec3(to.x, bossFloor(boss, to), to.y);
+                    boss.position = glm::dvec3(to.x, bossFloor(boss, to), to.y);
                     if (boss.moveTime >= length) {
                         finish();
                     }
@@ -360,8 +360,8 @@ namespace Tomulo {
                     // Four times while its eyes burn: whoever looks at it, and sees it past the pillars.
                     if (crossed(0.5f) || crossed(1.0f) || crossed(1.5f) || crossed(2.0f)) {
                         for (const Target& player : players) {
-                            const glm::vec2 from(player.position.x, player.position.z);
-                            const glm::vec2 toBoss = here - from;
+                            const glm::dvec2 from(player.position.x, player.position.z);
+                            const glm::vec2 toBoss(here - from);
                             const float away = glm::length(toBoss);
                             const glm::vec2 look(std::cos(glm::radians(player.yaw)), std::sin(glm::radians(player.yaw)));
                             if (!inRoom(boss.lair, player.position, 2.0f) || away > 24.0f || away < 0.5f || glm::dot(look, toBoss / away) < std::cos(glm::radians(40.0f))
@@ -380,12 +380,12 @@ namespace Tomulo {
                     boss.yaw = turnToward(boss.yaw, yawOf(toward), turn);
                     if (boss.moveTime >= length) {
                         // It lands where its prey stands now (or as near as it fits).
-                        glm::vec2 land = there;
+                        glm::dvec2 land = there;
                         for (int i = 0; i < 10 && !bossFits(boss, land); i++) {
-                            land = glm::mix(there, here, static_cast<float>(i + 1) / 10.0f);
+                            land = glm::mix(there, here, static_cast<double>(i + 1) / 10.0);
                         }
                         boss.leapFrom = boss.position;
-                        boss.leapTo = glm::vec3(land.x, bossFloor(boss, land), land.y);
+                        boss.leapTo = glm::dvec3(land.x, bossFloor(boss, land), land.y);
                         bossBegin(boss, Net::BossState::Leap);
                     }
                     return;
@@ -393,8 +393,8 @@ namespace Tomulo {
                     // Up under the ceiling on its wings, and down.
                     const float t = std::min(1.0f, boss.moveTime / length);
                     const float arc = std::clamp(boss.lair.height - 3.4f, 0.6f, 4.0f);
-                    boss.position = glm::mix(boss.leapFrom, boss.leapTo, t) + glm::vec3(0.0f, arc * 4.0f * t * (1.0f - t), 0.0f);
-                    const glm::vec2 flight(boss.leapTo.x - boss.leapFrom.x, boss.leapTo.z - boss.leapFrom.z);
+                    boss.position = glm::mix(boss.leapFrom, boss.leapTo, static_cast<double>(t)) + glm::dvec3(0.0, arc * 4.0f * t * (1.0f - t), 0.0);
+                    const glm::vec2 flight(static_cast<float>(boss.leapTo.x - boss.leapFrom.x), static_cast<float>(boss.leapTo.z - boss.leapFrom.z));
                     if (glm::length(flight) > 0.1f) {
                         boss.yaw = turnToward(boss.yaw, yawOf(flight), turn);
                     }

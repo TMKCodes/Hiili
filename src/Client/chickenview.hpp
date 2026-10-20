@@ -28,36 +28,36 @@ namespace Tomulo {
             void update(const std::vector<Net::ChickenEntry>& told, float deltaTime);
             // The living chicken a ray passes closest to (within Net::MeleeReach of the player at from), 0 if none. A bird in the
             // air only with flying (a spell reaches it, a blade does not).
-            uint32_t aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt, float reach = Net::MeleeReach,
+            uint32_t aliveUnderRay(const glm::dvec3& origin, const glm::vec3& direction, const glm::dvec3& from, float blockedAt, float reach = Net::MeleeReach,
                                    bool flying = false) const;
             // The middle of a living animal's body, where a ray aims at it (false if there is none by that id).
-            bool aimPoint(uint32_t id, glm::vec3& point) const;
+            bool aimPoint(uint32_t id, glm::dvec3& point) const;
             // The living animals as they are drawn this frame (the feet; a sea animal's the bottom of its body), with what is
             // left of their health (0 to 255): for the names and health bars over them.
             struct Living {
                 uint32_t id = 0;
                 uint8_t species = Net::Species::Chicken;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 uint8_t health = 255;
             };
             std::vector<Living> living() const;
             // The nearest dead chicken within Net::LootReach of the position, 0 if none.
-            uint32_t deadNear(const glm::vec3& position) const;
+            uint32_t deadNear(const glm::dvec3& position) const;
             // Where chickens that were seen alive and are dead now lay down since the last call.
-            std::vector<glm::vec3> takeDeaths();
+            std::vector<glm::dvec3> takeDeaths();
             bool alive(uint32_t id) const;
             // The species of a living animal we see (Net::Species), Net::Species::Count if there is none by that id.
             uint8_t speciesOf(uint32_t id) const;
             // The nearest living animal that fights (a cow, a wolf, the boss) within range of a point, Net::Species::Count
             // if there is none: who just rammed or bit us.
-            uint8_t attackerNear(const glm::vec3& position, float range) const;
+            uint8_t attackerNear(const glm::dvec3& position, float range) const;
             // The horses and unicorns players ride, drawn under them: the rider's id, the species, its coat (World::coatOf), the
             // rider's feet (as the rider is drawn this frame) and the way it faces. The ones left out are gone.
             struct Ridden {
                 uint32_t rider = 0;
                 uint8_t species = Net::Species::Horse;
                 int coat = 0;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 float yaw = 0.0f;
             };
             void updateRidden(const std::vector<Ridden>& ridden, float deltaTime);
@@ -67,7 +67,7 @@ namespace Tomulo {
                 enum class Kind { Idle, Hurt, Roar, Charge, Stomp, Lash, Gust, Hiss, Swish };
                 Kind kind = Kind::Idle;
                 uint8_t species = Net::Species::Chicken;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 // Every animal has a voice of its own: 0.88 to 1.14, to multiply the pitch with.
                 float voice = 1.0f;
             };
@@ -76,26 +76,26 @@ namespace Tomulo {
             std::vector<Tomulo::World::Body> solidBodies() const;
             // Where the boss's hooves (or its landing) shook the floor since the last call.
             struct Quake {
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 float strength = 1.0f;
             };
             std::vector<Quake> takeQuakes();
             // The nearest living boss within range of a point that is awake: its health (0 to 1) and what it does
             // (Net::BossState). False if there is none.
-            bool nearestBoss(const glm::vec3& from, float range, float& health, uint8_t& state) const;
+            bool nearestBoss(const glm::dvec3& from, float range, float& health, uint8_t& state) const;
             // The living animals standing in lava (the server burns them there, Chickens::Flock::burnInLava): where each is
             // drawn, and how tall and wide it is, for its flames.
             struct Burning {
                 uint32_t id = 0;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 float height = 0.0f;
                 float radius = 0.0f;
             };
             std::vector<Burning> burning(const Tomulo::Terrain::Field& terrain) const;
         private:
             struct View {
-                glm::vec3 position = glm::vec3(0.0f);
-                glm::vec3 target = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
+                glm::dvec3 target = glm::dvec3(0.0);
                 float yaw = 0.0f;
                 float targetYaw = 0.0f;
                 uint8_t species = Net::Species::Chicken;
@@ -135,7 +135,7 @@ namespace Tomulo {
             std::map<uint32_t, View> chickens;
             // The ridden horses and unicorns, by rider.
             std::map<uint32_t, View> ridden;
-            std::vector<glm::vec3> deaths;
+            std::vector<glm::dvec3> deaths;
             std::vector<Call> calls;
             std::vector<Quake> quakes;
             void createParts(View& view);

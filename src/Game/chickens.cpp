@@ -18,10 +18,10 @@ namespace Tomulo {
                 return static_cast<float>(h & 0xFFFFFFu) / 16777215.0f;
             }
             // Smooth value noise over cells of size meters.
-            float valueNoise(float x, float z, float size, uint32_t seed, uint32_t salt) {
-                const float fx = x / size, fz = z / size;
+            float valueNoise(double x, double z, float size, uint32_t seed, uint32_t salt) {
+                const double fx = x / size, fz = z / size;
                 const int32_t cx = static_cast<int32_t>(std::floor(fx)), cz = static_cast<int32_t>(std::floor(fz));
-                float tx = fx - static_cast<float>(cx), tz = fz - static_cast<float>(cz);
+                float tx = static_cast<float>(fx - cx), tz = static_cast<float>(fz - cz);
                 tx = tx * tx * (3.0f - 2.0f * tx);
                 tz = tz * tz * (3.0f - 2.0f * tz);
                 const float a = cellValue(cx, cz, seed, salt), b = cellValue(cx + 1, cz, seed, salt);
@@ -45,7 +45,7 @@ namespace Tomulo {
             }
         }
 
-        float habitat(uint8_t species, float x, float z, uint32_t seed) {
+        float habitat(uint8_t species, double x, double z, uint32_t seed) {
             float cell = 0.0f, threshold = 1.0f;
             if (!hotspotParams(species, cell, threshold)) {
                 return 0.0f;
@@ -59,7 +59,7 @@ namespace Tomulo {
             return strength;
         }
 
-        bool nearestHotspot(uint8_t species, float x, float z, uint32_t seed, float maxRadius, glm::vec2& found) {
+        bool nearestHotspot(uint8_t species, double x, double z, uint32_t seed, float maxRadius, glm::dvec2& found) {
             float cell = 0.0f, threshold = 1.0f;
             if (!hotspotParams(species, cell, threshold)) {
                 return false;
@@ -71,9 +71,9 @@ namespace Tomulo {
                 const int steps = r <= 0.0f ? 1 : std::max(8, static_cast<int>(2.0f * 3.14159265f * r / step));
                 for (int i = 0; i < steps; i++) {
                     const float angle = (2.0f * 3.14159265f * static_cast<float>(i)) / static_cast<float>(steps);
-                    const float px = x + r * std::cos(angle), pz = z + r * std::sin(angle);
+                    const double px = x + r * std::cos(angle), pz = z + r * std::sin(angle);
                     if (valueNoise(px, pz, cell, seed, 1000u + species) > threshold) {
-                        found = glm::vec2(px, pz);
+                        found = glm::dvec2(px, pz);
                         return true;
                     }
                 }
@@ -99,7 +99,7 @@ namespace Tomulo {
             return false;
         }
 
-        void Flock::releaseMount(Chicken animal, const glm::vec3& at, float yaw) {
+        void Flock::releaseMount(Chicken animal, const glm::dvec3& at, float yaw) {
             // Calm again where the rider left it, resting a moment before it wanders off.
             animal.position = at;
             animal.yaw = yaw;
@@ -111,7 +111,7 @@ namespace Tomulo {
             chickens.push_back(animal);
         }
 
-        size_t Flock::wantedNear(uint8_t species, const glm::vec3& at) const {
+        size_t Flock::wantedNear(uint8_t species, const glm::dvec3& at) const {
             switch (species) {
                 case Net::Species::Chicken: return WantedChickens;
                 case Net::Species::Cow: return WantedCows;
@@ -119,13 +119,13 @@ namespace Tomulo {
                 case Net::Species::Frog: return WantedFrogs;
                 case Net::Species::Pig: return WantedPigs;
                 case Net::Species::Crocodile: return WantedCrocodiles;
-                case Net::Species::Chimera: return inDark(at + glm::vec3(0.0f, 1.0f, 0.0f)) ? WantedChimeras : 0;
-                case Net::Species::Manticore: return inDeep(at + glm::vec3(0.0f, 1.0f, 0.0f)) ? WantedManticores : 0;
+                case Net::Species::Chimera: return inDark(at + glm::dvec3(0.0, 1.0f, 0.0)) ? WantedChimeras : 0;
+                case Net::Species::Manticore: return inDeep(at + glm::dvec3(0.0, 1.0f, 0.0)) ? WantedManticores : 0;
                 case Net::Species::Dolphin: return WantedDolphins;
                 case Net::Species::Shark: return WantedSharks;
                 case Net::Species::Whale: return WantedWhales;
                 case Net::Species::Scylla: return WantedScyllas;
-                case Net::Species::Griffin: return at.y >= GriffinMinGround && !inDark(at + glm::vec3(0.0f, 1.0f, 0.0f)) ? WantedGriffins : 0;
+                case Net::Species::Griffin: return at.y >= GriffinMinGround && !inDark(at + glm::dvec3(0.0, 1.0f, 0.0)) ? WantedGriffins : 0;
                 case Net::Species::Octopus: return WantedOctopuses;
                 case Net::Species::Crow:
                 case Net::Species::Eagle: return night ? 0 : birdKind(species).wanted;
@@ -144,7 +144,7 @@ namespace Tomulo {
             return static_cast<size_t>(std::lround(static_cast<float>(most) * here));
         }
 
-        bool Flock::placeAnimal(uint8_t species, float x, float z, float fromY) {
+        bool Flock::placeAnimal(uint8_t species, double x, double z, float fromY) {
             if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f) {
                 return false;
             }
@@ -164,13 +164,13 @@ namespace Tomulo {
                 return false;
             }
             // A wolf keeps out of the light of a camp.
-            if (hunter(species) && inLight(glm::vec3(x, ground + 1.0f, z))) {
+            if (hunter(species) && inLight(glm::dvec3(x, ground + 1.0f, z))) {
                 return false;
             }
             Chicken animal;
             animal.id = newId();
             animal.species = species;
-            animal.position = glm::vec3(x, ground, z);
+            animal.position = glm::dvec3(x, ground, z);
             animal.yaw = uniform(0.0f, 360.0f);
             animal.health = Net::maxHealth(species);
             animal.rest = uniform(0.5f, 4.0f);
@@ -195,7 +195,7 @@ namespace Tomulo {
             return nullptr;
         }
 
-        bool Flock::standable(float x, float z, float fromY, float& ground) const {
+        bool Flock::standable(double x, double z, float fromY, float& ground) const {
             ground = terrain.groundHeight(x, z, fromY + 1.0f);
             // No ground (a hole), a step it cannot take, or water over it.
             if (ground < -1000.0f || std::fabs(ground - fromY) > 0.45f) {
@@ -204,7 +204,7 @@ namespace Tomulo {
             return terrain.waterTopAt(x, ground + 0.05f, z) < ground + 0.12f;
         }
 
-        bool Flock::swimmable(float x, float z, float& height) const {
+        bool Flock::swimmable(double x, double z, float& height) const {
             const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
             const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
             if (cx < 0 || cz < 0 || cx >= Tomulo::Terrain::SizeX || cz >= Tomulo::Terrain::SizeZ || !terrain.isLakeColumn(cx, cz)) {
@@ -218,7 +218,7 @@ namespace Tomulo {
             return true;
         }
 
-        bool Flock::frogSpot(float x, float z, float fromY, float& height) const {
+        bool Flock::frogSpot(double x, double z, float fromY, float& height) const {
             const float ground = terrain.groundHeight(x, z, fromY + 1.0f);
             if (ground < -1000.0f || std::fabs(ground - fromY) > 0.6f) {
                 return false;
@@ -262,7 +262,7 @@ namespace Tomulo {
             }
         }
 
-        bool Flock::seaSpot(uint8_t species, float x, float z, float& height) const {
+        bool Flock::seaSpot(uint8_t species, double x, double z, float& height) const {
             const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
             const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
             if (cx < 0 || cz < 0 || cx >= Tomulo::Terrain::SizeX || cz >= Tomulo::Terrain::SizeZ || !terrain.isLakeColumn(cx, cz)) {
@@ -279,7 +279,7 @@ namespace Tomulo {
             return true;
         }
 
-        bool Flock::seaRoom(uint8_t species, float x, float z) const {
+        bool Flock::seaRoom(uint8_t species, double x, double z) const {
             float height = 0.0f;
             const float surface = terrain.waterLevelAt(x, z);
             if (!seaSpot(species, x, z, height) || surface - terrain.drawnGround(x, z) < seaDepth(species)) {
@@ -295,7 +295,7 @@ namespace Tomulo {
             return true;
         }
 
-        bool Flock::canBe(const Chicken& chicken, float x, float z, float& height) const {
+        bool Flock::canBe(const Chicken& chicken, double x, double z, float& height) const {
             if (seaAnimal(chicken.species)) {
                 return seaSpot(chicken.species, x, z, height);
             }
@@ -311,10 +311,10 @@ namespace Tomulo {
                 can = standable(x, z, chicken.position.y, height);
             }
             // An animal keeps off lava. (One already in it may cross more of it to get out: burnInLava.)
-            return can && (!terrain.lavaAt(glm::vec3(x, height, z)) || terrain.lavaAt(chicken.position));
+            return can && (!terrain.lavaAt(glm::dvec3(x, height, z)) || terrain.lavaAt(chicken.position));
         }
 
-        bool Flock::crocodileSpot(float x, float z, float fromY, float& height) const {
+        bool Flock::crocodileSpot(double x, double z, float fromY, float& height) const {
             const float ground = terrain.groundHeight(x, z, fromY + 1.0f);
             if (ground < -1000.0f) {
                 return false;
@@ -325,17 +325,17 @@ namespace Tomulo {
             return std::fabs(height - fromY) <= 0.6f;
         }
 
-        bool Flock::inDark(const glm::vec3& at) const {
+        bool Flock::inDark(const glm::dvec3& at) const {
             for (float t = 0.0f; t <= 40.0f; t += 0.5f) {
-                if (terrain.sample(at + glm::vec3(0.0f, t, 0.0f)) >= 0.5f) {
+                if (terrain.sample(at + glm::dvec3(0.0, t, 0.0)) >= 0.5f) {
                     return true;
                 }
             }
             return false;
         }
 
-        bool Flock::inDeep(const glm::vec3& at) const {
-            return terrain.sample(at + glm::vec3(0.0f, 15.0f, 0.0f)) >= 0.5f && terrain.sample(at + glm::vec3(0.0f, 25.0f, 0.0f)) >= 0.5f && inDark(at);
+        bool Flock::inDeep(const glm::dvec3& at) const {
+            return terrain.sample(at + glm::dvec3(0.0, 15.0f, 0.0)) >= 0.5f && terrain.sample(at + glm::dvec3(0.0, 25.0f, 0.0)) >= 0.5f && inDark(at);
         }
 
         void Flock::setLights(const Tomulo::Scene& scene, uint64_t revision) {
@@ -347,14 +347,14 @@ namespace Tomulo {
             for (const Tomulo::GameObject* object : scene.getObjects()) {
                 if (object != nullptr && object->lightRadius > 0.0f) {
                     // Where the renderer puts the light (Renderer: position + orientation * lightOffset).
-                    lights.push_back({object->transform.position + glm::mat3_cast(object->transform.orientation()) * object->lightOffset, object->lightRadius});
+                    lights.push_back({object->transform.position + glm::dvec3(glm::mat3_cast(object->transform.orientation()) * object->lightOffset), object->lightRadius});
                 }
             }
         }
 
-        bool Flock::inLight(const glm::vec3& at) const {
+        bool Flock::inLight(const glm::dvec3& at) const {
             for (const Light& light : lights) {
-                const glm::vec3 apart = at - light.at;
+                const glm::vec3 apart(at - light.at);
                 if (glm::dot(apart, apart) < light.radius * light.radius) {
                     return true;
                 }
@@ -367,28 +367,28 @@ namespace Tomulo {
             return fighting != nullptr && fighting->sense > 0.0f;
         }
 
-        bool Flock::spawnNear(const glm::vec3& player, uint8_t species) {
+        bool Flock::spawnNear(const glm::dvec3& player, uint8_t species) {
             const bool cow = species == Net::Species::Cow;
             if (species == Net::Species::Griffin) {
                 // In the air over high ground a good way off.
                 for (int attempt = 0; attempt < 12; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);
                     const float distance = uniform(40.0f, 80.0f);
-                    const float x = player.x + std::cos(angle) * distance;
-                    const float z = player.z + std::sin(angle) * distance;
+                    const double x = player.x + std::cos(angle) * distance;
+                    const double z = player.z + std::sin(angle) * distance;
                     if (std::fabs(x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 10.0f) {
                         continue;
                     }
                     const float ground = terrain.groundHeight(x, z, player.y + 80.0f);
-                    if (ground < GriffinMinGround || std::fabs(ground - player.y) > 60.0f || inLight(glm::vec3(x, ground + 1.0f, z))) {
+                    if (ground < GriffinMinGround || std::fabs(ground - player.y) > 60.0f || inLight(glm::dvec3(x, ground + 1.0f, z))) {
                         continue;
                     }
                     Chicken animal;
                     animal.id = newId();
                     animal.species = species;
                     animal.altitude = uniform(9.0f, 14.0f);
-                    animal.position = glm::vec3(x, ground + animal.altitude, z);
-                    animal.circle = glm::vec2(x, z);
+                    animal.position = glm::dvec3(x, ground + animal.altitude, z);
+                    animal.circle = glm::dvec2(x, z);
                     animal.yaw = uniform(0.0f, 360.0f);
                     animal.health = Net::maxHealth(species);
                     chickens.push_back(animal);
@@ -402,22 +402,22 @@ namespace Tomulo {
                 for (int attempt = 0; attempt < 16; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);
                     const float distance = uniform(9.0f, 28.0f);
-                    const float x = player.x + std::cos(angle) * distance;
-                    const float z = player.z + std::sin(angle) * distance;
+                    const double x = player.x + std::cos(angle) * distance;
+                    const double z = player.z + std::sin(angle) * distance;
                     if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f) {
                         continue;
                     }
                     const float ground = terrain.groundHeight(x, z, player.y + 3.0f);
                     if (ground < -1000.0f || std::fabs(ground - player.y) > 6.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f
-                        || terrain.lavaAt(glm::vec3(x, ground, z)) || !(species == Net::Species::Manticore ? inDeep(glm::vec3(x, ground + 1.0f, z)) : inDark(glm::vec3(x, ground + 1.0f, z)))
-                        || inLight(glm::vec3(x, ground + 1.0f, z))
+                        || terrain.lavaAt(glm::dvec3(x, ground, z)) || !(species == Net::Species::Manticore ? inDeep(glm::dvec3(x, ground + 1.0f, z)) : inDark(glm::dvec3(x, ground + 1.0f, z)))
+                        || inLight(glm::dvec3(x, ground + 1.0f, z))
                         || std::fabs(terrain.groundHeight(x + 1.5f, z, ground + 1.0f) - ground) > 0.7f || std::fabs(terrain.groundHeight(x - 1.5f, z, ground + 1.0f) - ground) > 0.7f) {
                         continue;
                     }
                     Chicken animal;
                     animal.id = newId();
                     animal.species = species;
-                    animal.position = glm::vec3(x, ground, z);
+                    animal.position = glm::dvec3(x, ground, z);
                     animal.yaw = uniform(0.0f, 360.0f);
                     animal.health = Net::maxHealth(species);
                     animal.rest = uniform(0.5f, 3.0f);
@@ -435,8 +435,8 @@ namespace Tomulo {
                 for (int attempt = 0; attempt < 12; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);
                     const float distance = uniform(35.0f, 75.0f);
-                    const float x = player.x + std::cos(angle) * distance;
-                    const float z = player.z + std::sin(angle) * distance;
+                    const double x = player.x + std::cos(angle) * distance;
+                    const double z = player.z + std::sin(angle) * distance;
                     if (habitat(species, x, z, seed) < 0.25f) {
                         continue;
                     }
@@ -469,8 +469,8 @@ namespace Tomulo {
                 for (int attempt = 0; attempt < 16; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);
                     const float distance = uniform(20.0f, 70.0f);
-                    const float x = player.x + std::cos(angle) * distance;
-                    const float z = player.z + std::sin(angle) * distance;
+                    const double x = player.x + std::cos(angle) * distance;
+                    const double z = player.z + std::sin(angle) * distance;
                     if (std::fabs(x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 10.0f
                         || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600 || !seaRoom(species, x, z)) {
                         continue;
@@ -479,15 +479,15 @@ namespace Tomulo {
                     for (int member = 0, tries = 0; member < pod && tries < pod * 4; tries++) {
                         const float around = uniform(0.0f, 6.2831853f);
                         const float apart = member == 0 ? 0.0f : uniform(2.0f, 5.0f);
-                        const float ax = x + std::cos(around) * apart, az = z + std::sin(around) * apart;
+                        const double ax = x + std::cos(around) * apart, az = z + std::sin(around) * apart;
                         float height = 0.0f;
-                        if (!seaSpot(species, ax, az, height) || (hunter(species) && inLight(glm::vec3(ax, height, az)))) {
+                        if (!seaSpot(species, ax, az, height) || (hunter(species) && inLight(glm::dvec3(ax, height, az)))) {
                             continue;
                         }
                         Chicken animal;
                         animal.id = newId();
                         animal.species = species;
-                        animal.position = glm::vec3(ax, height, az);
+                        animal.position = glm::dvec3(ax, height, az);
                         animal.yaw = uniform(0.0f, 360.0f);
                         animal.health = Net::maxHealth(species);
                         animal.rest = uniform(0.5f, 3.0f);
@@ -508,8 +508,8 @@ namespace Tomulo {
                 for (int attempt = 0; attempt < 16; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);
                     const float distance = uniform(10.0f, 50.0f);
-                    const float x = player.x + std::cos(angle) * distance;
-                    const float z = player.z + std::sin(angle) * distance;
+                    const double x = player.x + std::cos(angle) * distance;
+                    const double z = player.z + std::sin(angle) * distance;
                     if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f
                         || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600) {
                         continue;
@@ -526,8 +526,8 @@ namespace Tomulo {
                             continue;
                         }
                         // A crocodile comes out of sight of the player, and needs room to lie.
-                        if (crocodile && (glm::distance(glm::vec2(x, z), glm::vec2(player.x, player.z)) < 25.0f
-                                          || !Tomulo::Terrain::Trees::around(terrain, x, z, 1.5f).empty() || inLight(glm::vec3(x, height + 1.0f, z)))) {
+                        if (crocodile && (glm::distance(glm::dvec2(x, z), glm::dvec2(player.x, player.z)) < 25.0f
+                                          || !Tomulo::Terrain::Trees::around(terrain, x, z, 1.5f).empty() || inLight(glm::dvec3(x, height + 1.0f, z)))) {
                             continue;
                         }
                         // Water within a couple of metres.
@@ -542,7 +542,7 @@ namespace Tomulo {
                     Chicken animal;
                     animal.id = newId();
                     animal.species = species;
-                    animal.position = glm::vec3(x, height, z);
+                    animal.position = glm::dvec3(x, height, z);
                     animal.yaw = uniform(0.0f, 360.0f);
                     animal.health = Net::maxHealth(species);
                     animal.rest = uniform(0.5f, 4.0f);
@@ -554,8 +554,8 @@ namespace Tomulo {
             for (int attempt = 0; attempt < 12; attempt++) {
                 const float angle = uniform(0.0f, 6.2831853f);
                 const float distance = uniform(22.0f, 65.0f);
-                const float x = player.x + std::cos(angle) * distance;
-                const float z = player.z + std::sin(angle) * distance;
+                const double x = player.x + std::cos(angle) * distance;
+                const double z = player.z + std::sin(angle) * distance;
                 if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f) {
                     continue;
                 }
@@ -578,7 +578,7 @@ namespace Tomulo {
                 Chicken animal;
                 animal.id = newId();
                 animal.species = species;
-                animal.position = glm::vec3(x, ground, z);
+                animal.position = glm::dvec3(x, ground, z);
                 animal.yaw = uniform(0.0f, 360.0f);
                 animal.health = Net::maxHealth(species);
                 animal.rest = uniform(0.5f, 4.0f);
@@ -588,7 +588,7 @@ namespace Tomulo {
             return false;
         }
 
-        bool Flock::blockedByPlayer(const Chicken& chicken, const glm::vec2& to) const {
+        bool Flock::blockedByPlayer(const Chicken& chicken, const glm::dvec2& to) const {
             if (solidPlayers == nullptr) {
                 return false;
             }
@@ -597,8 +597,8 @@ namespace Tomulo {
                 if (player.position.y > chicken.position.y + bodyHeight(chicken.species) || player.position.y + 1.8f < chicken.position.y) {
                     continue;
                 }
-                const float now = glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(chicken.position.x, chicken.position.z));
-                const float then = glm::distance(glm::vec2(player.position.x, player.position.z), to);
+                const float now = glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(chicken.position.x, chicken.position.z));
+                const float then = glm::distance(glm::dvec2(player.position.x, player.position.z), to);
                 // Not into the player (an animal that is inside one, because the player walked into it, may still move away).
                 if (then < wanted && then < now) {
                     return true;
@@ -633,7 +633,7 @@ namespace Tomulo {
                 }
             }
         }
-        bool Flock::inObstacle(const glm::vec3& feet, float radius, float height, float stepUp) const {
+        bool Flock::inObstacle(const glm::dvec3& feet, float radius, float height, float stepUp) const {
             if (obstacleGrid.empty()) {
                 return false;
             }
@@ -643,14 +643,14 @@ namespace Tomulo {
             if (found == obstacleGrid.end()) {
                 return false;
             }
-            const glm::vec3 middle = feet + glm::vec3(0.0f, height * 0.5f, 0.0f);
+            const glm::dvec3 middle = feet + glm::dvec3(0.0, height * 0.5f, 0.0);
             for (uint32_t i : found->second) {
                 const Tomulo::World::Box& box = obstacles[i];
-                const float top = box.center.y + std::fabs(box.axes[0].y) * box.half.x + std::fabs(box.axes[1].y) * box.half.y + std::fabs(box.axes[2].y) * box.half.z;
+                const double top = box.center.y + std::fabs(box.axes[0].y) * box.half.x + std::fabs(box.axes[1].y) * box.half.y + std::fabs(box.axes[2].y) * box.half.z;
                 if (top <= feet.y + stepUp) {
                     continue;
                 }
-                const glm::vec3 d = middle - box.center;
+                const glm::vec3 d(middle - box.center);
                 if (std::fabs(glm::dot(d, box.axes[0])) < box.half.x + radius && std::fabs(glm::dot(d, box.axes[1])) < box.half.y + height * 0.5f
                     && std::fabs(glm::dot(d, box.axes[2])) < box.half.z + radius) {
                     return true;
@@ -658,23 +658,23 @@ namespace Tomulo {
             }
             return false;
         }
-        bool Flock::blockedByObject(const Chicken& chicken, const glm::vec3& to) const {
+        bool Flock::blockedByObject(const Chicken& chicken, const glm::dvec3& to) const {
             const float radius = flying(chicken) ? 0.4f : bodyRadius(chicken.species);
             const float height = flying(chicken) ? 0.5f : bodyHeight(chicken.species);
             const float stepUp = flying(chicken) ? 0.0f : 0.35f;
             return inObstacle(to, radius, height, stepUp) && !inObstacle(chicken.position, radius, height, stepUp);
         }
         bool Flock::move(Chicken& chicken, glm::vec2 direction, float distance) {
-            const glm::vec2 here(chicken.position.x, chicken.position.z);
+            const glm::dvec2 here(chicken.position.x, chicken.position.z);
             // Straight on, else a little to either side, else more.
             // (It turns the same way round an obstacle as the last time, so it follows a wall instead of zigzagging.)
             for (float turn : {0.0f, 0.7f * chicken.sideBias, -0.7f * chicken.sideBias, 1.5f * chicken.sideBias, -1.5f * chicken.sideBias}) {
                 const float c = std::cos(turn), s = std::sin(turn);
                 const glm::vec2 way(direction.x * c - direction.y * s, direction.x * s + direction.y * c);
-                const glm::vec2 to = here + way * distance;
+                const glm::dvec2 to = here + glm::dvec2(way * distance);
                 float ground = 0.0f;
-                if (canBe(chicken, to.x, to.y, ground) && !blockedByPlayer(chicken, to) && !blockedByObject(chicken, glm::vec3(to.x, ground, to.y))) {
-                    chicken.position = glm::vec3(to.x, ground, to.y);
+                if (canBe(chicken, to.x, to.y, ground) && !blockedByPlayer(chicken, to) && !blockedByObject(chicken, glm::dvec3(to.x, ground, to.y))) {
+                    chicken.position = glm::dvec3(to.x, ground, to.y);
                     // The beak points where it goes, but only half way round when it turns aside (yaw: forward is (cos, 0, -sin)).
                     const float half = turn * 0.5f;
                     const float hc = std::cos(half), hs = std::sin(half);
@@ -690,7 +690,7 @@ namespace Tomulo {
         }
 
         void Flock::step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
-            const glm::vec2 here(chicken.position.x, chicken.position.z);
+            const glm::dvec2 here(chicken.position.x, chicken.position.z);
             const bool cow = chicken.species == Net::Species::Cow;
             const bool wolf = chicken.species == Net::Species::Wolf;
             const bool croc = chicken.species == Net::Species::Crocodile;
@@ -705,7 +705,7 @@ namespace Tomulo {
                 const Target* prey = nullptr;
                 float nearest = fighting->sense;
                 for (const Target& player : players) {
-                    const float distance = glm::distance(glm::vec2(player.position.x, player.position.z), here);
+                    const float distance = static_cast<float>(glm::distance(glm::dvec2(player.position.x, player.position.z), here));
                     if (!player.safe && distance < nearest && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
                         nearest = distance;
                         prey = &player;
@@ -725,8 +725,8 @@ namespace Tomulo {
                         target = &player;
                     }
                 }
-                const glm::vec2 there = target != nullptr ? glm::vec2(target->position.x, target->position.z) : here;
-                const float distance = glm::length(there - here);
+                const glm::dvec2 there = target != nullptr ? glm::dvec2(target->position.x, target->position.z) : here;
+                const float distance = static_cast<float>(glm::length(there - here));
                 if (target == nullptr || distance > fighting->giveUp || chicken.rage <= 0.0f) {
                     chicken.rage = 0.0f;
                     chicken.target = 0;
@@ -737,7 +737,7 @@ namespace Tomulo {
                 if (chicken.backOff > 0.0f) {
                     // Away from the player after a ram, then back again.
                     chicken.backOff -= deltaTime;
-                    glm::vec2 away = distance > 0.01f ? (here - there) / distance : glm::vec2(1.0f, 0.0f);
+                    glm::vec2 away = distance > 0.01f ? glm::vec2((here - there) / static_cast<double>(distance)) : glm::vec2(1.0f, 0.0f);
                     move(chicken, away, 3.0f * deltaTime);
                     chicken.yaw = glm::degrees(std::atan2(-(there.y - chicken.position.z), there.x - chicken.position.x));
                     return;
@@ -751,7 +751,7 @@ namespace Tomulo {
                     chicken.backOff = fighting->backOff;
                     return;
                 }
-                const glm::vec2 toward = distance > 0.01f ? (there - here) / distance : glm::vec2(1.0f, 0.0f);
+                const glm::vec2 toward = distance > 0.01f ? glm::vec2((there - here) / static_cast<double>(distance)) : glm::vec2(1.0f, 0.0f);
                 if (distance > fighting->close) {
                     move(chicken, toward, std::min(distance - fighting->close, fighting->charge * deltaTime));
                 } else {
@@ -767,7 +767,7 @@ namespace Tomulo {
             if (!fighter && chicken.panic > 0.0f) {
                 chicken.panic -= deltaTime;
                 // Away from where it was hit, zigzagging a little (a galloping horse less).
-                glm::vec2 away = here - chicken.awayFrom;
+                glm::vec2 away(here - chicken.awayFrom);
                 away = glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec2(1.0f, 0.0f);
                 const float turn = (horse ? 0.3f : 0.8f) * std::sin(chicken.panic * 7.0f + static_cast<float>(chicken.id));
                 const float c = std::cos(turn), s = std::sin(turn);
@@ -789,19 +789,19 @@ namespace Tomulo {
                                                                      : chicken.species == Net::Species::Octopus ? 3.0f : sea ? 12.0f : 6.0f);
                     // A crocodile on dry land heads back for the water (a few tries for a goal that is wet).
                     for (int tries = 0; croc && tries < 6; tries++) {
-                        const glm::vec2 goal = here + glm::vec2(std::cos(angle), std::sin(angle)) * distance;
+                        const glm::dvec2 goal = here + glm::dvec2(glm::vec2(std::cos(angle), std::sin(angle)) * distance);
                         const float ground = terrain.groundHeight(goal.x, goal.y, chicken.position.y + 1.0f);
                         if (ground > -1000.0f && terrain.waterTopAt(goal.x, ground + 0.05f, goal.y) > ground + 0.05f) {
                             break;
                         }
                         angle = uniform(0.0f, 6.2831853f);
                     }
-                    chicken.goal = here + glm::vec2(std::cos(angle), std::sin(angle)) * distance;
+                    chicken.goal = here + glm::dvec2(glm::vec2(std::cos(angle), std::sin(angle)) * distance);
                     chicken.walking = true;
                 }
                 return;
             }
-            glm::vec2 toGoal = chicken.goal - here;
+            glm::vec2 toGoal(chicken.goal - here);
             const float left = glm::length(toGoal);
             if (left < 0.15f) {
                 chicken.walking = false;
@@ -875,7 +875,7 @@ namespace Tomulo {
                     chicken.stuckClock += deltaTime;
                     if (chicken.stuckClock >= 1.5f) {
                         const bool trying = chicken.walking || chicken.panic > 0.0f || chicken.rage > 0.0f || chicken.animalTarget != 0;
-                        const glm::vec2 now(chicken.position.x, chicken.position.z);
+                        const glm::dvec2 now(chicken.position.x, chicken.position.z);
                         if (trying && glm::distance(now, chicken.stuckAnchor) < 0.4f && chicken.backOff <= 0.0f && chicken.ramCooldown <= 0.0f) {
                             chicken.walking = false;
                             chicken.panic = 0.0f;
@@ -906,7 +906,7 @@ namespace Tomulo {
                     return chicken.deadTime <= 0.0f;
                 }
                 for (const Target& player : players) {
-                    if (glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(chicken.position.x, chicken.position.z)) < DespawnRadius) {
+                    if (glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < DespawnRadius) {
                         return false;
                     }
                 }
@@ -931,7 +931,7 @@ namespace Tomulo {
                     continue;
                 }
                 const bool shared = std::any_of(places.begin(), places.end(), [&](const Target* place) {
-                    return glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(place->position.x, place->position.z)) < ShareRadius;
+                    return glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(place->position.x, place->position.z)) < ShareRadius;
                 });
                 if (!shared) {
                     places.push_back(&player);
@@ -943,7 +943,7 @@ namespace Tomulo {
                 size_t near[Net::Species::Count] = {};
                 auto count = [&](const Chicken& chicken) {
                     if (!chicken.dead && chicken.species < Net::Species::Count
-                        && glm::distance(glm::vec2(player.position.x, player.position.z), glm::vec2(chicken.position.x, chicken.position.z)) < NearRadius) {
+                        && glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < NearRadius) {
                         near[chicken.species]++;
                     }
                 };
@@ -980,19 +980,19 @@ namespace Tomulo {
             return species == Net::Species::Eagle ? eagle : crow;
         }
 
-        glm::vec2 Flock::insideWorld(const glm::vec2& point, float margin) const {
-            const float x = -Tomulo::Terrain::OriginX - margin, z = -Tomulo::Terrain::OriginZ - margin;
-            return glm::vec2(std::clamp(point.x, -x, x), std::clamp(point.y, -z, z));
+        glm::dvec2 Flock::insideWorld(const glm::dvec2& point, float margin) const {
+            const double x = -static_cast<double>(Tomulo::Terrain::OriginX) - margin, z = -static_cast<double>(Tomulo::Terrain::OriginZ) - margin;
+            return glm::dvec2(std::clamp(point.x, -x, x), std::clamp(point.y, -z, z));
         }
 
-        float Flock::birdFloor(float x, float z, float fromY) const {
+        float Flock::birdFloor(double x, double z, float fromY) const {
             // The ground (searched for from the bird down, so one that would be inside a hill finds its top), or the water
             // over it.
             const float floor = std::max(terrain.groundHeight(x, z, fromY), terrain.waterLevelAt(x, z));
             return floor < -1000.0f ? terrain.lakeLevel() : floor;
         }
 
-        bool Flock::spawnBirds(const glm::vec3& player, uint8_t species) {
+        bool Flock::spawnBirds(const glm::dvec3& player, uint8_t species) {
             // A flock comes flying, wheeling round a spot some way off, strung out round the circle one behind another. (The
             // flocks roam wide, in and out of NearRadius: the ones a little further off count too, and a new flock is only
             // as big as there is room for.)
@@ -1002,7 +1002,7 @@ namespace Tomulo {
             }
             int about = 0;
             for (const Chicken& other : chickens) {
-                if (other.species == species && !other.dead && glm::distance(glm::vec2(other.position.x, other.position.z), glm::vec2(player.x, player.z)) < NearRadius + 40.0f) {
+                if (other.species == species && !other.dead && glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(player.x, player.z)) < NearRadius + 40.0f) {
                     about++;
                 }
             }
@@ -1013,7 +1013,7 @@ namespace Tomulo {
             for (int attempt = 0; attempt < 8; attempt++) {
                 const float angle = uniform(0.0f, 6.2831853f);
                 const float distance = uniform(40.0f, 80.0f);
-                const glm::vec2 middle(player.x + std::cos(angle) * distance, player.z + std::sin(angle) * distance);
+                const glm::dvec2 middle(player.x + std::cos(angle) * distance, player.z + std::sin(angle) * distance);
                 if (std::fabs(middle.x) > -Tomulo::Terrain::OriginX - 40.0f || std::fabs(middle.y) > -Tomulo::Terrain::OriginZ - 40.0f) {
                     continue;
                 }
@@ -1041,8 +1041,8 @@ namespace Tomulo {
                     bird.flightTime = wheel;
                     // (A pair of eagles keeps further apart round its circle than a flock of crows.)
                     const float at = start - way * (species == Net::Species::Eagle ? 1.2f : 0.3f) * static_cast<float>(member);
-                    const glm::vec2 xz = middle + glm::vec2(std::cos(at), std::sin(at)) * bird.circleRadius;
-                    bird.position = glm::vec3(xz.x, birdFloor(xz.x, xz.y, ground + 60.0f) + bird.altitude, xz.y);
+                    const glm::dvec2 xz = middle + glm::dvec2(glm::vec2(std::cos(at), std::sin(at)) * bird.circleRadius);
+                    bird.position = glm::dvec3(xz.x, birdFloor(xz.x, xz.y, ground + 60.0f) + bird.altitude, xz.y);
                     // Facing along the circle.
                     bird.yaw = glm::degrees(std::atan2(-std::cos(at) * way, -std::sin(at) * way));
                     chickens.push_back(bird);
@@ -1052,13 +1052,13 @@ namespace Tomulo {
             return false;
         }
 
-        bool Flock::birdLanding(const BirdKind& kind, const glm::vec2& near, float spread, float fromY, const std::vector<Target>& players, glm::vec3& spot) {
+        bool Flock::birdLanding(const BirdKind& kind, const glm::dvec2& near, float spread, float fromY, const std::vector<Target>& players, glm::dvec3& spot) {
             for (int attempt = 0; attempt < 10; attempt++) {
                 const float angle = uniform(0.0f, 6.2831853f);
                 const float distance = spread * std::sqrt(uniform(0.0f, 1.0f));
-                const glm::vec2 at = insideWorld(near + glm::vec2(std::cos(angle), std::sin(angle)) * distance, 5.0f);
+                const glm::dvec2 at = insideWorld(near + glm::dvec2(glm::vec2(std::cos(angle), std::sin(angle)) * distance), 5.0f);
                 const float ground = terrain.groundHeight(at.x, at.y, fromY);
-                if (ground < -1.0f || ground > 120.0f || terrain.waterTopAt(at.x, ground + 0.05f, at.y) > ground + 0.05f || terrain.lavaAt(glm::vec3(at.x, ground, at.y))) {
+                if (ground < -1.0f || ground > 120.0f || terrain.waterTopAt(at.x, ground + 0.05f, at.y) > ground + 0.05f || terrain.lavaAt(glm::dvec3(at.x, ground, at.y))) {
                     continue;
                 }
                 // In the open: gentle ground, clear of the trees (it glides in low at the end), and of the players.
@@ -1067,27 +1067,27 @@ namespace Tomulo {
                     open = open && std::fabs(terrain.groundHeight(at.x + offset.x, at.y + offset.y, ground + 3.0f) - ground) < 0.8f;
                 }
                 for (const Target& player : players) {
-                    open = open && glm::distance(glm::vec2(player.position.x, player.position.z), at) > kind.wary * 1.5f;
+                    open = open && glm::distance(glm::dvec2(player.position.x, player.position.z), at) > kind.wary * 1.5f;
                 }
                 if (open) {
-                    spot = glm::vec3(at.x, ground, at.y);
+                    spot = glm::dvec3(at.x, ground, at.y);
                     return true;
                 }
             }
             return false;
         }
 
-        void Flock::birdsTakeOff(const Chicken& bird, bool scared, const glm::vec2& from) {
+        void Flock::birdsTakeOff(const Chicken& bird, bool scared, const glm::dvec2& from) {
             // Away from what scared it (anywhere, if nothing did), to wheel round a spot some way off.
             const BirdKind& kind = birdKind(bird.species);
-            const glm::vec2 here(bird.position.x, bird.position.z);
-            glm::vec2 away = here - from;
+            const glm::dvec2 here(bird.position.x, bird.position.z);
+            glm::vec2 away(here - from);
             if (!scared || glm::length(away) < 0.01f) {
                 const float angle = uniform(0.0f, 6.2831853f);
                 away = glm::vec2(std::cos(angle), std::sin(angle));
             }
             away = glm::normalize(away);
-            const glm::vec2 middle = insideWorld(here + away * (kind.radiusLargest + uniform(5.0f, 15.0f)), 40.0f);
+            const glm::dvec2 middle = insideWorld(here + glm::dvec2(away * (kind.radiusLargest + uniform(5.0f, 15.0f))), 40.0f);
             const float radius = uniform(kind.radiusSmallest, kind.radiusLargest);
             const float way = uniform(0.0f, 1.0f) < 0.5f ? 1.0f : -1.0f;
             const float wheel = uniform(0.6f, 1.2f) * kind.wheelSeconds;
@@ -1112,9 +1112,9 @@ namespace Tomulo {
             }
         }
 
-        void Flock::birdsWheel(const Chicken& bird, const glm::vec2& middle) {
+        void Flock::birdsWheel(const Chicken& bird, const glm::dvec2& middle) {
             const BirdKind& kind = birdKind(bird.species);
-            const glm::vec2 at = insideWorld(middle, 40.0f);
+            const glm::dvec2 at = insideWorld(middle, 40.0f);
             const float wheel = uniform(0.6f, 1.2f) * kind.wheelSeconds;
             const uint32_t band = bird.band;
             for (Chicken& other : chickens) {
@@ -1128,7 +1128,7 @@ namespace Tomulo {
             }
         }
 
-        void Flock::birdsLand(const Chicken& bird, const glm::vec3& spot) {
+        void Flock::birdsLand(const Chicken& bird, const glm::dvec3& spot) {
             // Each a little apart from the others, where it can stand (else on the spot itself).
             const uint32_t band = bird.band;
             for (Chicken& other : chickens) {
@@ -1138,10 +1138,10 @@ namespace Tomulo {
                 other.landAt = spot;
                 const float angle = uniform(0.0f, 6.2831853f);
                 const float apart = uniform(0.5f, 3.5f);
-                const float x = spot.x + std::cos(angle) * apart, z = spot.z + std::sin(angle) * apart;
+                const double x = spot.x + std::cos(angle) * apart, z = spot.z + std::sin(angle) * apart;
                 const float ground = terrain.groundHeight(x, z, spot.y + 1.0f);
-                if (std::fabs(ground - spot.y) < 0.6f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + 0.05f && !terrain.lavaAt(glm::vec3(x, ground, z))) {
-                    other.landAt = glm::vec3(x, ground, z);
+                if (std::fabs(ground - spot.y) < 0.6f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + 0.05f && !terrain.lavaAt(glm::dvec3(x, ground, z))) {
+                    other.landAt = glm::dvec3(x, ground, z);
                 }
                 other.flight = Flight::Landing;
                 // (If it has not come down by then, something is in the way: it goes up again.)
@@ -1169,13 +1169,13 @@ namespace Tomulo {
 
         bool Flock::stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players) {
             const BirdKind& kind = birdKind(bird.species);
-            const glm::vec2 here(bird.position.x, bird.position.z);
+            const glm::dvec2 here(bird.position.x, bird.position.z);
             if (bird.flight == Flight::Grounded) {
                 // A player coming near scares the whole flock up. By day it goes up again after a while anyway; at night it
                 // sits it out.
                 for (const Target& player : players) {
                     if (glm::distance(player.position, bird.position) < kind.wary) {
-                        birdsTakeOff(bird, true, glm::vec2(player.position.x, player.position.z));
+                        birdsTakeOff(bird, true, glm::dvec2(player.position.x, player.position.z));
                         return true;
                     }
                 }
@@ -1191,12 +1191,12 @@ namespace Tomulo {
             }
             bird.flightTime -= deltaTime;
             if (bird.flight == Flight::Landing) {
-                const glm::vec2 to(bird.landAt.x - here.x, bird.landAt.z - here.y);
+                const glm::vec2 to(static_cast<float>(bird.landAt.x - here.x), static_cast<float>(bird.landAt.z - here.y));
                 const float left = glm::length(to);
-                const float above = bird.position.y - bird.landAt.y;
+                const float above = static_cast<float>(bird.position.y - bird.landAt.y);
                 if (left < 0.25f && above < 0.35f) {
                     // Down: it folds its wings and sits a while.
-                    bird.position = glm::vec3(bird.landAt.x, terrain.groundHeight(bird.landAt.x, bird.landAt.z, bird.landAt.y + 0.5f), bird.landAt.z);
+                    bird.position = glm::dvec3(bird.landAt.x, terrain.groundHeight(bird.landAt.x, bird.landAt.z, bird.landAt.y + 0.5f), bird.landAt.z);
                     bird.flight = Flight::Grounded;
                     bird.walking = false;
                     bird.rest = uniform(0.3f, 1.5f);
@@ -1211,15 +1211,15 @@ namespace Tomulo {
                 // ground on the way (over a rise it skims it).
                 const float speed = std::clamp(left * 0.8f, 1.2f, kind.flySpeed);
                 const glm::vec2 way = left > 0.01f ? to / left : glm::vec2(std::cos(glm::radians(bird.yaw)), -std::sin(glm::radians(bird.yaw)));
-                const glm::vec2 next = here + way * std::min(left, speed * deltaTime);
+                const glm::dvec2 next = here + glm::dvec2(way * std::min(left, speed * deltaTime));
                 const float sink = std::clamp(above / std::max(left / speed, 0.25f), -kind.climbSpeed, 6.0f);
-                const float y = std::max(bird.position.y - sink * deltaTime, birdFloor(next.x, next.y, bird.position.y + 0.5f));
-                if (blockedByObject(bird, glm::vec3(next.x, y, next.y))) {
+                const float y = std::max(static_cast<float>(bird.position.y) - sink * deltaTime, birdFloor(next.x, next.y, static_cast<float>(bird.position.y) + 0.5f));
+                if (blockedByObject(bird, glm::dvec3(next.x, y, next.y))) {
                     // An object in the way: up over it, and down again past it.
                     bird.position.y += kind.climbSpeed * deltaTime;
                     return true;
                 }
-                bird.position = glm::vec3(next.x, y, next.y);
+                bird.position = glm::dvec3(next.x, y, next.y);
                 if (left > 0.3f) {
                     bird.yaw = glm::degrees(std::atan2(-way.y, way.x));
                 }
@@ -1227,7 +1227,7 @@ namespace Tomulo {
             }
             // Rising and wheeling: round the flock's circle (from far off, in toward it first), steering back onto it when
             // it drifts in or out, turning no faster than it banks.
-            const glm::vec2 fromMiddle = here - bird.circle;
+            const glm::vec2 fromMiddle(here - bird.circle);
             const float out = glm::length(fromMiddle);
             const glm::vec2 outward = out > 0.01f ? fromMiddle / out : glm::vec2(1.0f, 0.0f);
             const glm::vec2 along(-outward.y * bird.circleWay, outward.x * bird.circleWay);
@@ -1237,31 +1237,33 @@ namespace Tomulo {
             bird.yaw += std::clamp(turn, -kind.turnSpeed * deltaTime, kind.turnSpeed * deltaTime);
             const float facing = glm::radians(bird.yaw);
             const glm::vec2 heading(std::cos(facing), -std::sin(facing));
-            const glm::vec2 next = here + heading * kind.flySpeed * deltaTime;
+            const glm::dvec2 next = here + glm::dvec2(heading * kind.flySpeed * deltaTime);
             // Its height over the ground under it and a little ahead (so it rises over a hill before it reaches it),
             // rising and falling slowly as it soars. Going up after taking off it climbs steeply.
             const float floor = std::max(birdFloor(next.x, next.y, bird.position.y), birdFloor(next.x + heading.x * 8.0f, next.y + heading.y * 8.0f, bird.position.y));
             const float soar = 1.2f * std::sin(static_cast<float>(clock) * 0.35f + static_cast<float>(bird.id % 13u));
             const float climb = bird.flight == Flight::Rising ? kind.climbSpeed * 1.6f : kind.climbSpeed;
-            float y = bird.position.y + std::clamp(floor + bird.altitude + soar - bird.position.y, -kind.climbSpeed * 0.7f * deltaTime, climb * deltaTime);
+            // (Heights are small numbers: float.)
+            const float height = static_cast<float>(bird.position.y);
+            float y = height + std::clamp(floor + bird.altitude + soar - height, -kind.climbSpeed * 0.7f * deltaTime, climb * deltaTime);
             y = std::max(y, birdFloor(next.x, next.y, y) + 0.3f);
-            if (blockedByObject(bird, glm::vec3(next.x, y, next.y))) {
+            if (blockedByObject(bird, glm::dvec3(next.x, y, next.y))) {
                 // Over an object in the way (it climbs on the spot until it is clear above it).
                 bird.position.y += climb * deltaTime;
                 return true;
             }
-            bird.position = glm::vec3(next.x, y, next.y);
+            bird.position = glm::dvec3(next.x, y, next.y);
             if (bird.flight == Flight::Rising && (y >= floor + bird.altitude * 0.7f || bird.flightTime <= 0.0f)) {
                 bird.flight = Flight::Wheeling;
             }
             if (bird.flight == Flight::Wheeling && bird.flightTime <= 0.0f) {
                 // The flock wheels round somewhere else, or (now and then, and always as night falls) comes down.
-                glm::vec3 spot;
+                glm::dvec3 spot;
                 if ((night || uniform(0.0f, 1.0f) < kind.landOdds) && birdLanding(kind, bird.circle, bird.circleRadius, bird.position.y, players, spot)) {
                     birdsLand(bird, spot);
                 } else {
                     const float angle = uniform(0.0f, 6.2831853f);
-                    birdsWheel(bird, bird.circle + glm::vec2(std::cos(angle), std::sin(angle)) * uniform(15.0f, 40.0f));
+                    birdsWheel(bird, bird.circle + glm::dvec2(glm::vec2(std::cos(angle), std::sin(angle)) * uniform(15.0f, 40.0f)));
                 }
             }
             return true;
@@ -1283,7 +1285,7 @@ namespace Tomulo {
             }
             // Out the nearest way: the ways round it (the way it faces first), each looked along a little further, until one
             // reaches ground that is not lava. If none does, it runs on the way it faces.
-            const glm::vec2 here(chicken.position.x, chicken.position.z);
+            const glm::dvec2 here(chicken.position.x, chicken.position.z);
             const float facing = glm::radians(chicken.yaw);
             glm::vec2 way(std::cos(facing), -std::sin(facing));
             bool found = false;
@@ -1291,9 +1293,9 @@ namespace Tomulo {
                 for (int i = 0; i < 8 && !found; i++) {
                     const float angle = facing + static_cast<float>((i + 1) / 2) * (i % 2 == 0 ? 0.785f : -0.785f);
                     const glm::vec2 dir(std::cos(angle), -std::sin(angle));
-                    const glm::vec2 to = here + dir * reach;
+                    const glm::dvec2 to = here + glm::dvec2(dir * reach);
                     const float ground = terrain.groundHeight(to.x, to.y, chicken.position.y + 1.0f);
-                    if (ground > -1000.0f && std::fabs(ground - chicken.position.y) < 1.0f && !terrain.lavaAt(glm::vec3(to.x, ground, to.y))) {
+                    if (ground > -1000.0f && std::fabs(ground - chicken.position.y) < 1.0f && !terrain.lavaAt(glm::dvec3(to.x, ground, to.y))) {
                         way = dir;
                         found = true;
                     }
@@ -1326,7 +1328,7 @@ namespace Tomulo {
 
         void Flock::stepGriffin(Chicken& griffin, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
             const Fighting* fighting = fightingOf(griffin.species);
-            const glm::vec2 here(griffin.position.x, griffin.position.z);
+            const glm::dvec2 here(griffin.position.x, griffin.position.z);
             griffin.ramCooldown = std::max(0.0f, griffin.ramCooldown - deltaTime);
             griffin.huntClock -= deltaTime;
             if (griffin.altitude <= 0.0f) {
@@ -1347,7 +1349,7 @@ namespace Tomulo {
                         player = &candidate;
                     }
                 }
-                if (player == nullptr || griffin.rage <= 0.0f || glm::distance(glm::vec2(player->position.x, player->position.z), here) > fighting->giveUp) {
+                if (player == nullptr || griffin.rage <= 0.0f || glm::distance(glm::dvec2(player->position.x, player->position.z), here) > fighting->giveUp) {
                     griffin.rage = 0.0f;
                     griffin.target = 0;
                     player = nullptr;
@@ -1355,7 +1357,7 @@ namespace Tomulo {
             } else {
                 float nearest = fighting->sense;
                 for (const Target& candidate : players) {
-                    const float distance = glm::distance(glm::vec2(candidate.position.x, candidate.position.z), here);
+                    const float distance = static_cast<float>(glm::distance(glm::dvec2(candidate.position.x, candidate.position.z), here));
                     if (!candidate.safe && distance < nearest) {
                         nearest = distance;
                         player = &candidate;
@@ -1371,7 +1373,7 @@ namespace Tomulo {
             Chicken* prey = nullptr;
             if (player == nullptr) {
                 prey = griffin.animalTarget != 0 ? find(griffin.animalTarget) : nullptr;
-                if (prey != nullptr && (prey->dead || glm::distance(glm::vec2(prey->position.x, prey->position.z), here) > 40.0f)) {
+                if (prey != nullptr && (prey->dead || glm::distance(glm::dvec2(prey->position.x, prey->position.z), here) > 40.0f)) {
                     prey = nullptr;
                 }
                 if (prey == nullptr) {
@@ -1380,7 +1382,7 @@ namespace Tomulo {
                         griffin.huntClock = 1.0f;
                         float nearest = 25.0f;
                         for (Chicken& other : chickens) {
-                            const float distance = glm::distance(glm::vec2(other.position.x, other.position.z), here);
+                            const float distance = static_cast<float>(glm::distance(glm::dvec2(other.position.x, other.position.z), here));
                             if (!other.dead && preyOf(griffin.species, other.species) && distance < nearest) {
                                 nearest = distance;
                                 prey = &other;
@@ -1390,25 +1392,25 @@ namespace Tomulo {
                     }
                 }
             }
-            auto groundAt = [&](float x, float z) {
+            auto groundAt = [&](double x, double z) {
                 const float ground = terrain.groundHeight(x, z, griffin.position.y + 40.0f);
                 return ground > -1000.0f ? ground : griffin.position.y - griffin.altitude;
             };
-            glm::vec3 goal;
+            glm::dvec3 goal;
             float speed = GriffinCruiseSpeed;
             if (player != nullptr || prey != nullptr) {
-                const glm::vec3 there = player != nullptr ? player->position : prey->position;
-                const glm::vec2 flat(there.x, there.z);
+                const glm::dvec3 there = player != nullptr ? player->position : prey->position;
+                const glm::dvec2 flat(there.x, there.z);
                 if (griffin.backOff > 0.0f) {
                     // Away and up after a strike.
                     griffin.backOff -= deltaTime;
-                    glm::vec2 away = here - flat;
+                    glm::vec2 away(here - flat);
                     away = glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec2(1.0f, 0.0f);
-                    const glm::vec2 to = here + away * 20.0f;
-                    goal = glm::vec3(to.x, groundAt(to.x, to.y) + griffin.altitude + 4.0f, to.y);
+                    const glm::dvec2 to = here + glm::dvec2(away * 20.0f);
+                    goal = glm::dvec3(to.x, groundAt(to.x, to.y) + griffin.altitude + 4.0f, to.y);
                     speed = GriffinRetreatSpeed;
                 } else {
-                    goal = there + glm::vec3(0.0f, player != nullptr ? 0.9f : 0.4f, 0.0f);
+                    goal = there + glm::dvec3(0.0, player != nullptr ? 0.9 : 0.4, 0.0);
                     speed = fighting->charge;
                     if (glm::distance(flat, here) < fighting->reach && std::fabs(griffin.position.y - goal.y) < 2.2f && griffin.ramCooldown <= 0.0f) {
                         if (player != nullptr) {
@@ -1430,14 +1432,14 @@ namespace Tomulo {
                     griffin.circle = here;
                 }
                 griffin.moveTime += deltaTime * 6.0f / griffin.circleRadius * griffin.circleWay;
-                const glm::vec2 on = griffin.circle + griffin.circleRadius * glm::vec2(std::cos(griffin.moveTime), std::sin(griffin.moveTime));
-                goal = glm::vec3(on.x, groundAt(on.x, on.y) + griffin.altitude, on.y);
+                const glm::dvec2 on = griffin.circle + glm::dvec2(griffin.circleRadius * glm::vec2(std::cos(griffin.moveTime), std::sin(griffin.moveTime)));
+                goal = glm::dvec3(on.x, groundAt(on.x, on.y) + griffin.altitude, on.y);
             }
-            const glm::vec3 delta = goal - griffin.position;
+            const glm::vec3 delta(goal - griffin.position);
             const float length = glm::length(delta);
             if (length > 0.01f) {
                 const glm::vec3 step = delta / length * std::min(length, speed * deltaTime);
-                if (blockedByObject(griffin, griffin.position + step)) {
+                if (blockedByObject(griffin, griffin.position + glm::dvec3(step))) {
                     // An object in the way: straight up until it can fly on over it.
                     griffin.position.y += glm::length(step);
                 } else {
@@ -1457,10 +1459,10 @@ namespace Tomulo {
                 || !(chicken.species == Net::Species::Chimera || chicken.species == Net::Species::Manticore || chicken.species == Net::Species::Wolf || chicken.species == Net::Species::Crocodile || chicken.species == Net::Species::Shark || chicken.species == Net::Species::Scylla)) {
                 return false;
             }
-            const glm::vec2 here(chicken.position.x, chicken.position.z);
+            const glm::dvec2 here(chicken.position.x, chicken.position.z);
             // A player close by comes first (Flock::step picks him).
             for (const Target& player : players) {
-                if (!player.safe && glm::distance(glm::vec2(player.position.x, player.position.z), here) < fighting->sense && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
+                if (!player.safe && glm::distance(glm::dvec2(player.position.x, player.position.z), here) < fighting->sense && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
                     chicken.animalTarget = 0;
                     return false;
                 }
@@ -1468,7 +1470,7 @@ namespace Tomulo {
             chicken.ramCooldown = std::max(0.0f, chicken.ramCooldown - deltaTime);
             chicken.huntClock -= deltaTime;
             Chicken* prey = chicken.animalTarget != 0 ? find(chicken.animalTarget) : nullptr;
-            if (prey != nullptr && (prey->dead || glm::distance(glm::vec2(prey->position.x, prey->position.z), here) > fighting->giveUp)) {
+            if (prey != nullptr && (prey->dead || glm::distance(glm::dvec2(prey->position.x, prey->position.z), here) > fighting->giveUp)) {
                 prey = nullptr;
             }
             if (prey == nullptr) {
@@ -1484,7 +1486,7 @@ namespace Tomulo {
                 chicken.huntClock = 0.5f;
                 float nearest = std::min(fighting->sense, 14.0f);
                 for (Chicken& other : chickens) {
-                    const float distance = glm::distance(glm::vec2(other.position.x, other.position.z), here);
+                    const float distance = static_cast<float>(glm::distance(glm::dvec2(other.position.x, other.position.z), here));
                     if (&other != &chicken && !other.dead && preyOf(chicken.species, other.species) && distance < nearest && std::fabs(other.position.y - chicken.position.y) < 3.0f) {
                         nearest = distance;
                         prey = &other;
@@ -1495,9 +1497,9 @@ namespace Tomulo {
                 }
                 chicken.animalTarget = prey->id;
             }
-            const glm::vec2 there(prey->position.x, prey->position.z);
-            const float distance = glm::distance(there, here);
-            const glm::vec2 toward = distance > 0.01f ? (there - here) / distance : glm::vec2(1.0f, 0.0f);
+            const glm::dvec2 there(prey->position.x, prey->position.z);
+            const float distance = static_cast<float>(glm::distance(there, here));
+            const glm::vec2 toward = distance > 0.01f ? glm::vec2((there - here) / static_cast<double>(distance)) : glm::vec2(1.0f, 0.0f);
             chicken.walking = false;
             if (chicken.backOff > 0.0f) {
                 chicken.backOff -= deltaTime;
@@ -1564,12 +1566,12 @@ namespace Tomulo {
             }
             if (bird(chicken.species)) {
                 // The whole flock flies off from whoever hurt it: up off the ground, or away to wheel somewhere else.
-                const glm::vec2 from(by.position.x, by.position.z), here(chicken.position.x, chicken.position.z);
+                const glm::dvec2 from(by.position.x, by.position.z), here(chicken.position.x, chicken.position.z);
                 if (chicken.flight == Flight::Grounded) {
                     birdsTakeOff(chicken, true, from);
                 } else {
-                    const glm::vec2 away = glm::length(here - from) > 0.01f ? glm::normalize(here - from) : glm::vec2(1.0f, 0.0f);
-                    birdsWheel(chicken, here + away * uniform(30.0f, 45.0f) + away * birdKind(chicken.species).radiusLargest);
+                    const glm::vec2 away = glm::length(here - from) > 0.01 ? glm::vec2(glm::normalize(here - from)) : glm::vec2(1.0f, 0.0f);
+                    birdsWheel(chicken, here + glm::dvec2(away * uniform(30.0f, 45.0f) + away * birdKind(chicken.species).radiusLargest));
                 }
                 return false;
             }
@@ -1582,7 +1584,7 @@ namespace Tomulo {
                     // And its pack with it.
                     for (Chicken& other : chickens) {
                         if (other.species == Net::Species::Wolf && !other.dead && other.rage <= 0.0f
-                            && glm::distance(glm::vec2(other.position.x, other.position.z), glm::vec2(chicken.position.x, chicken.position.z)) < PackDistance) {
+                            && glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < PackDistance) {
                             other.target = by.id;
                             other.rage = RageSeconds;
                             other.backOff = 0.0f;
@@ -1591,7 +1593,7 @@ namespace Tomulo {
                 }
             } else {
                 chicken.panic = 3.0f;
-                chicken.awayFrom = glm::vec2(by.position.x, by.position.z);
+                chicken.awayFrom = glm::dvec2(by.position.x, by.position.z);
             }
             return false;
         }

@@ -150,8 +150,8 @@ namespace Tomulo {
         uint16_t shieldDurability(int kind) {
             return kind == 1 ? 140 : 50;
         }
-        bool inFront(const glm::vec3& at, float yaw, const glm::vec3& from) {
-            glm::vec3 to(from.x - at.x, 0.0f, from.z - at.z);
+        bool inFront(const glm::dvec3& at, float yaw, const glm::dvec3& from) {
+            glm::vec3 to(static_cast<float>(from.x - at.x), 0.0f, static_cast<float>(from.z - at.z));
             if (glm::length(to) < 0.05f) {
                 return true;
             }

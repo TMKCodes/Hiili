@@ -36,7 +36,7 @@ namespace Tomulo {
             uint32_t id = 0;
             // Net::Species.
             uint8_t species = 0;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             // Degrees, the direction it faces (as Transform's yaw: forward is (cos, 0, -sin)).
             float yaw = 0.0f;
             float health = 0.0f;
@@ -47,11 +47,11 @@ namespace Tomulo {
             float deadTime = 0.0f;
             // Where it walks to (valid while walking), and how long it stands still before the next walk.
             bool walking = false;
-            glm::vec2 goal = glm::vec2(0.0f);
+            glm::dvec2 goal = glm::dvec2(0.0);
             float rest = 0.0f;
             // Seconds it keeps running away after a hit (a chicken).
             float panic = 0.0f;
-            glm::vec2 awayFrom = glm::vec2(0.0f);
+            glm::dvec2 awayFrom = glm::dvec2(0.0);
             // A cow (or a wolf) that was hit or hunts: the player it charges at, for how many more seconds, and the seconds until it may ram (bite) again
             // (while it backs off for a moment after a ram).
             uint32_t target = 0;
@@ -70,8 +70,8 @@ namespace Tomulo {
             float alone = 0.0f;
             // The way it charges (unit, x z), and where a leap starts and ends.
             glm::vec2 heading = glm::vec2(1.0f, 0.0f);
-            glm::vec3 leapFrom = glm::vec3(0.0f);
-            glm::vec3 leapTo = glm::vec3(0.0f);
+            glm::dvec3 leapFrom = glm::dvec3(0.0);
+            glm::dvec3 leapTo = glm::dvec3(0.0);
             // The players the strike of this move already hit (each once), and the ones who took their share of its loot.
             std::vector<uint32_t> struck;
             std::vector<uint32_t> looted;
@@ -81,13 +81,13 @@ namespace Tomulo {
             // them), the seconds until the flock does something else (wheels elsewhere, lands, takes off again), and
             // where it comes down. A bird that dies in the air falls: fall is its speed down.
             uint8_t flight = 0;
-            glm::vec2 circle = glm::vec2(0.0f);
+            glm::dvec2 circle = glm::dvec2(0.0);
             float circleRadius = 0.0f;
             float circleWay = 1.0f;
             float altitude = 0.0f;
             uint32_t band = 0;
             float flightTime = 0.0f;
-            glm::vec3 landAt = glm::vec3(0.0f);
+            glm::dvec3 landAt = glm::dvec3(0.0);
             float fall = 0.0f;
             // A predator after another animal: its id, and the seconds until it looks for prey again.
             uint32_t animalTarget = 0;
@@ -95,7 +95,7 @@ namespace Tomulo {
             // Getting nowhere: seconds since the anchor was taken, where it was, the seconds it stays calm after giving up a
             // chase it could not make (no new hunt), and which way it turns aside first (1 or -1) when something is in its way.
             float stuckClock = 0.0f;
-            glm::vec2 stuckAnchor = glm::vec2(0.0f);
+            glm::dvec2 stuckAnchor = glm::dvec2(0.0);
             float calm = 0.0f;
             float sideBias = 1.0f;
             // Chilled by a frost spell (Game/sorcery.hpp): for this many more seconds it does everything at slow times its
@@ -196,12 +196,12 @@ namespace Tomulo {
         inline bool blackSheep(uint32_t id) { return ((id * 2246822519u) >> 20) % 16u == 0u; }
         // How much a place (meters) is a hotspot of a species that lives in them (sheep, wolves, horses, unicorns): 0 not
         // at all, up to 1 in the middle of one. Smooth over hundreds of meters and the same for a seed; 0 for the others.
-        float habitat(uint8_t species, float x, float z, uint32_t seed);
+        float habitat(uint8_t species, double x, double z, uint32_t seed);
 
         // The nearest point to (x, z) whose raw habitat noise for a species is over its threshold (the hotspot's shape
         // before the day/night and snow rules are applied), searched outward up to maxRadius meters. Returns false (and
         // leaves found untouched) if none is that near, or if the species has no habitat at all.
-        bool nearestHotspot(uint8_t species, float x, float z, uint32_t seed, float maxRadius, glm::vec2& found);
+        bool nearestHotspot(uint8_t species, double x, double z, uint32_t seed, float maxRadius, glm::dvec2& found);
 
         // What a player gets from a dead animal, per kind of loot (Terrain::lootItem(kind) is its item).
         struct Loot {
@@ -213,7 +213,7 @@ namespace Tomulo {
         // takes damage of the player's health (before shields and armour) and throws it away from from (m/s), and up.
         struct Target {
             uint32_t id = 0;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             float yaw = 0.0f;
             bool grounded = true;
             // In a parcel where nobody fights: the wolves do not hunt it.
@@ -226,7 +226,7 @@ namespace Tomulo {
             uint32_t animal = 0;
             uint32_t player = 0;
             float damage = 0.2f;
-            glm::vec3 from = glm::vec3(0.0f);
+            glm::dvec3 from = glm::dvec3(0.0);
             float throwSpeed = 14.0f;
             float lift = 4.5f;
         };
@@ -236,7 +236,7 @@ namespace Tomulo {
             Kind kind = Kind::Wake;
             uint32_t animal = 0;
             uint32_t player = 0;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
         };
 
         class Flock {
@@ -369,7 +369,7 @@ namespace Tomulo {
                 // Takes a living horse or unicorn out of the flock for a rider (false if there is none by that id, or it is
                 // dead), and puts one back at a place, facing yaw, when the rider gets off.
                 bool takeMount(uint32_t id, Chicken& taken);
-                void releaseMount(Chicken animal, const glm::vec3& at, float yaw);
+                void releaseMount(Chicken animal, const glm::dvec3& at, float yaw);
                 // The solid boxes of the placed objects (the ones players bump into, World::collectColliders): the animals
                 // walk round them and fly over them. Looked up by grid square; rebuilt only when revision changes.
                 void setObstacles(const std::vector<Tomulo::World::Box>& boxes, uint64_t revision);
@@ -383,9 +383,9 @@ namespace Tomulo {
                 bool lairs = true;
                 uint32_t newId();
                 // Puts one animal of a species down at x, z (a spot spawnNear found), true if it fits there.
-                bool placeAnimal(uint8_t species, float x, float z, float fromY);
+                bool placeAnimal(uint8_t species, double x, double z, float fromY);
                 // How many of a species may be near a player there now (by its habitat and the time of day).
-                size_t wantedNear(uint8_t species, const glm::vec3& at) const;
+                size_t wantedNear(uint8_t species, const glm::dvec3& at) const;
                 const Tomulo::Terrain::Field& terrain;
                 std::vector<Chicken> chickens;
                 std::mt19937 random{std::random_device{}()};
@@ -394,36 +394,36 @@ namespace Tomulo {
                 // Which of the places with players (update's spawn turns) is first in line for the next new animal.
                 size_t spawnTurn = 0;
                 float uniform(float low, float high);
-                bool spawnNear(const glm::vec3& player, uint8_t species);
+                bool spawnNear(const glm::dvec3& player, uint8_t species);
                 // Ground an animal can stand on at x, z (reached from height y): false for water, a cliff and so on.
-                bool standable(float x, float z, float fromY, float& ground) const;
+                bool standable(double x, double z, float fromY, float& ground) const;
                 // Where a duck can swim (lake water deep enough; height: its waterline), and a frog can be (the shore and
                 // shallow water: on the ground, or floating at the top of shallow water).
-                bool swimmable(float x, float z, float& height) const;
-                bool frogSpot(float x, float z, float fromY, float& height) const;
+                bool swimmable(double x, double z, float& height) const;
+                bool frogSpot(double x, double z, float fromY, float& height) const;
                 // Where a crocodile can be: dry ground, the bottom of shallow water, or swimming (its back at the surface).
-                bool crocodileSpot(float x, float z, float fromY, float& height) const;
+                bool crocodileSpot(double x, double z, float fromY, float& height) const;
                 // Where a sea animal can swim (deep enough water for its kind; height: where its position goes), and
                 // whether there is room for it all round (a whale needs a lot).
-                bool seaSpot(uint8_t species, float x, float z, float& height) const;
-                bool seaRoom(uint8_t species, float x, float z) const;
+                bool seaSpot(uint8_t species, double x, double z, float& height) const;
+                bool seaRoom(uint8_t species, double x, double z) const;
                 // Birds (chickens.cpp). What a bird flies over at x, z: the ground (searched for down from fromY), or the
                 // water over it.
-                float birdFloor(float x, float z, float fromY) const;
+                float birdFloor(double x, double z, float fromY) const;
                 // Where a flock can come down near a point: open, dry, gentle ground with no tree, and no player near (false
                 // if none was found).
-                bool birdLanding(const BirdKind& kind, const glm::vec2& near, float spread, float fromY, const std::vector<Target>& players, glm::vec3& spot);
+                bool birdLanding(const BirdKind& kind, const glm::dvec2& near, float spread, float fromY, const std::vector<Target>& players, glm::dvec3& spot);
                 // A point kept inside the world, margin meters from its edge.
-                glm::vec2 insideWorld(const glm::vec2& point, float margin) const;
+                glm::dvec2 insideWorld(const glm::dvec2& point, float margin) const;
                 // Moves a bird one step: flying, or (false) it is on the ground and walks as the others do.
                 bool stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players);
                 // The bird's whole flock (the living ones with its band) does something together: takes off away from a
                 // point (scared) or anywhere (rested); wheels round a new circle; comes down near a spot.
-                void birdsTakeOff(const Chicken& bird, bool scared, const glm::vec2& from);
-                void birdsWheel(const Chicken& bird, const glm::vec2& middle);
-                void birdsLand(const Chicken& bird, const glm::vec3& spot);
+                void birdsTakeOff(const Chicken& bird, bool scared, const glm::dvec2& from);
+                void birdsWheel(const Chicken& bird, const glm::dvec2& middle);
+                void birdsLand(const Chicken& bird, const glm::dvec3& spot);
                 // A flock of birds of a species comes flying near a player (spawnNear).
-                bool spawnBirds(const glm::vec3& player, uint8_t species);
+                bool spawnBirds(const glm::dvec3& player, uint8_t species);
                 // A dead bird in the air falls to the ground (or onto the water).
                 void fallDead(Chicken& bird, float deltaTime);
                 // How an animal that fights goes about it (nullptr for one that runs): how close a player must come for it to
@@ -443,18 +443,18 @@ namespace Tomulo {
                 };
                 static const Fighting* fightingOf(uint8_t species);
                 // Whether a point has ground over it (within 40 m): no light there.
-                bool inDark(const glm::vec3& at) const;
+                bool inDark(const glm::dvec3& at) const;
                 // Whether there is ground over a point from 15 m up to 25 m: deep under the surface.
-                bool inDeep(const glm::vec3& at) const;
+                bool inDeep(const glm::dvec3& at) const;
                 // The placed lights (setLights): where each shines from and how far it reaches.
                 struct Light {
-                    glm::vec3 at;
+                    glm::dvec3 at;
                     float radius;
                 };
                 std::vector<Light> lights;
                 uint64_t lightRevision = ~0ull;
                 // Whether a point is within the reach of a placed light.
-                bool inLight(const glm::vec3& at) const;
+                bool inLight(const glm::dvec3& at) const;
                 // An animal that goes for players unprovoked (a wolf, a crocodile, the monsters of the dark and the water):
                 // it does not come into the world in the light.
                 static bool hunter(uint8_t species);
@@ -465,7 +465,7 @@ namespace Tomulo {
                 // A predator with no player to chase goes for the nearest animal it hunts. True if it spent this step on that.
                 bool huntAnimals(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
                 // Where the animal can be at x, z, by its kind.
-                bool canBe(const Chicken& chicken, float x, float z, float& height) const;
+                bool canBe(const Chicken& chicken, double x, double z, float& height) const;
                 // Lava burns an animal standing in it (Terrain::LavaBurnPerSecond of its full health a second, as it burns a
                 // player) and it runs for the nearest ground that is not lava. True if it is in lava (it did that this step,
                 // or burned to death).
@@ -474,7 +474,7 @@ namespace Tomulo {
                 bool move(Chicken& chicken, glm::vec2 direction, float distance);
                 // The players the animals walk around (set by update).
                 const std::vector<Target>* solidPlayers = nullptr;
-                bool blockedByPlayer(const Chicken& chicken, const glm::vec2& to) const;
+                bool blockedByPlayer(const Chicken& chicken, const glm::dvec2& to) const;
                 // Placed objects: the boxes (copied), the indices of those reaching into each ObstacleCell square, and the
                 // revision they are of.
                 static constexpr float ObstacleCell = 4.0f;
@@ -483,8 +483,8 @@ namespace Tomulo {
                 uint64_t obstacleRevision = ~0ull;
                 // Would a body (radius, height) with its feet there be inside an object's box? A box that low (a step) does
                 // not count for a walker. One it is already in does not hold it (so it can get out).
-                bool inObstacle(const glm::vec3& feet, float radius, float height, float stepUp) const;
-                bool blockedByObject(const Chicken& chicken, const glm::vec3& to) const;
+                bool inObstacle(const glm::dvec3& feet, float radius, float height, float stepUp) const;
+                bool blockedByObject(const Chicken& chicken, const glm::dvec3& to) const;
                 void step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
 
                 // The boss (boss.cpp). Seconds on the flock's clock, when each lair (Lair::key) may have its boss again, and
@@ -497,8 +497,8 @@ namespace Tomulo {
                 void visitLairs(const std::vector<Target>& players);
                 void stepBoss(Chicken& boss, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
                 // Where the boss can stand in its room (clear of the walls and the pillars), and the floor there.
-                bool bossFits(const Chicken& boss, const glm::vec2& at) const;
-                float bossFloor(const Chicken& boss, const glm::vec2& at) const;
+                bool bossFits(const Chicken& boss, const glm::dvec2& at) const;
+                float bossFloor(const Chicken& boss, const glm::dvec2& at) const;
                 // Moves the boss along a direction (unit), sliding along a wall; false if it got nowhere.
                 bool bossMove(Chicken& boss, const glm::vec2& direction, float distance);
                 // Starts one of its moves (Net::BossState).

@@ -15,24 +15,16 @@ namespace Tomulo {
     namespace {
         // The meshes here are built around the low corner of their chunk or column and drawn moved there: the renderer
         // draws relative to the camera (CommandBuffers::record), which only stays exact far out if the vertices are small.
-        glm::vec3 chunkCorner(Tomulo::Terrain::ChunkIndex chunk) {
-            int cx, cy, cz;
-            Tomulo::Terrain::Field::chunkCoords(chunk, cx, cy, cz);
-            constexpr float Size = Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
-            return glm::vec3(Tomulo::Terrain::OriginX + static_cast<float>(cx) * Size, Tomulo::Terrain::OriginY + static_cast<float>(cy) * Size,
-                             Tomulo::Terrain::OriginZ + static_cast<float>(cz) * Size);
+        // (The chunks' meshes come so from Terrain::buildChunkMesh; the trees, the grass and the lake sheets are built so here.)
+        glm::dvec3 chunkCorner(Tomulo::Terrain::ChunkIndex chunk) {
+            return Tomulo::Terrain::Field::chunkCorner(chunk);
         }
-        glm::vec3 columnCorner(Tomulo::Terrain::TileIndex column) {
-            constexpr float Size = Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
-            return glm::vec3(Tomulo::Terrain::OriginX + static_cast<float>(column % Tomulo::Terrain::ChunksX) * Size, 0.0f,
-                             Tomulo::Terrain::OriginZ + static_cast<float>(column / Tomulo::Terrain::ChunksX) * Size);
+        glm::dvec3 columnCorner(Tomulo::Terrain::TileIndex column) {
+            constexpr double Size = Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
+            return glm::dvec3(Tomulo::Terrain::OriginX + static_cast<double>(column % Tomulo::Terrain::ChunksX) * Size, 0.0,
+                              Tomulo::Terrain::OriginZ + static_cast<double>(column / Tomulo::Terrain::ChunksX) * Size);
         }
-        void moveFrom(std::vector<Tomulo::Vertex>& vertices, const glm::vec3& corner) {
-            for (Tomulo::Vertex& vertex : vertices) {
-                vertex.pos -= corner;
-            }
-        }
-        void placeAt(Tomulo::GameObject& object, const glm::vec3& corner) {
+        void placeAt(Tomulo::GameObject& object, const glm::dvec3& corner) {
             object.transform = Tomulo::Transform(corner);
             object.snap();
         }
@@ -80,7 +72,8 @@ namespace Tomulo {
     // that is still growing is the same shape, smaller (tree.scale). lodStep is the column's level of detail (TerrainView::stepOf):
     // past the full ring the trunk reaches a meter into the ground (the coarse ground there lies a little off the real one,
     // and a tree must not stand on air), and in the farthest ring the small parts are left off.
-    static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& origin, bool snowy = false,
+    // (The mesh is from origin, a point near the tree: small numbers.)
+    static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::dvec3& origin, bool snowy = false,
                            int lodStep = 1) {
         // The atlas has 2 x 3 cells (tools/generate_tree_texture.py); these are their middles.
         const glm::vec2 bark(0.25f, 1.0f / 6.0f), greenLeaves(0.75f, 1.0f / 6.0f), needles(0.25f, 0.5f), birchBark(0.75f, 0.5f), paleLeaves(0.25f, 5.0f / 6.0f);
@@ -94,9 +87,9 @@ namespace Tomulo {
         const float s = tree.scale;
         // Young trunks are thin, but not as thin as they are small.
         const float thick = std::max(s, 0.45f);
-        const float x = static_cast<float>(tree.xMm) * 0.001f;
-        const float z = static_cast<float>(tree.zMm) * 0.001f;
-        const float base = static_cast<float>(tree.baseMm) * 0.001f;
+        const float x = static_cast<float>(tree.xMm * 0.001 - origin.x);
+        const float z = static_cast<float>(tree.zMm * 0.001 - origin.z);
+        const float base = static_cast<float>(tree.baseMm * 0.001 - origin.y);
         const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
         const float top = base + trunk;
         const float sunk = lodStep > 1 ? 1.0f : 0.0f;
@@ -105,7 +98,7 @@ namespace Tomulo {
             // shader.frag draws a vertex color with red above 1.5 as sky and green above 1.5 as water: keep the leaf tints under it.
             tint.r = std::min(tint.r, 1.4f);
             tint.g = std::min(tint.g, 1.4f);
-            Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(cx, cy, cz) - origin, glm::vec3(sx, sy, sz), uv, spread, tint);
+            Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(cx, cy, cz), glm::vec3(sx, sy, sz), uv, spread, tint);
         };
         auto shade = [&](float low, float high, glm::vec3 color) { return color * (low + (high - low) * random()); };
         if (tree.kind == Tomulo::Terrain::Trees::Pine || tree.kind == Tomulo::Terrain::Trees::GiantCedar) {
@@ -278,7 +271,8 @@ namespace Tomulo {
                 }
                 uint32_t state = h * 2654435761u | 1u;
                 auto random = [&]() { return randomOf(state); };
-                const glm::vec3 foot(static_cast<float>(x) * 0.001f, ground - 0.04f, static_cast<float>(z) * 0.001f);
+                // (From the column's corner, minX and minZ: small numbers.)
+                const glm::vec3 foot(static_cast<float>(x - minX) * 0.001f, ground - 0.04f, static_cast<float>(z - minZ) * 0.001f);
                 const float tall = 0.7f + 0.5f * static_cast<float>(meadow) / 1000.0f;
                 const bool flower = (h >> 4) % 100u < 22u && meadow > 450;
                 // A full clump: wide short blades fanning out of one spot.
@@ -329,7 +323,7 @@ namespace Tomulo {
                 const float ground = item.ground;
                 uint32_t state = h * 2246822519u | 1u;
                 auto random = [&]() { return randomOf(state); };
-                const glm::vec3 foot(static_cast<float>(x) * 0.001f, ground, static_cast<float>(z) * 0.001f);
+                const glm::vec3 foot(static_cast<float>(x - minX) * 0.001f, ground, static_cast<float>(z - minZ) * 0.001f);
                 auto box = [&](glm::vec3 offset, glm::vec3 size, glm::vec2 uv, glm::vec3 tint) {
                     Tomulo::Primitives::coloredBox(vertices, indices, foot + offset + glm::vec3(0.0f, size.y * 0.5f - 0.03f, 0.0f), size, uv, 0.01f, tint);
                 };
@@ -499,12 +493,12 @@ namespace Tomulo {
         job.made = std::make_shared<Made>();
         std::shared_ptr<Made> out = job.made;
         Tomulo::Assets* const models = assets;
-        const glm::vec3 corner = columnCorner(column);
+        const glm::dvec3 corner = columnCorner(column);
         workers->submit(field, chunks, [out, models, trees, spots, minX, minZ, sizeMm, lake, lodStep, corner](const Tomulo::Terrain::Field& own) {
             std::vector<Tomulo::Vertex> vertices;
             std::vector<uint32_t> indices;
             for (const Tomulo::Terrain::Trees::Tree& tree : *trees) {
-                appendTree(vertices, indices, tree, glm::vec3(0.0f), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, own.getSeed()) > 600, lodStep);
+                appendTree(vertices, indices, tree, corner, Tomulo::Terrain::coldness(tree.xMm, tree.zMm, own.getSeed()) > 600, lodStep);
             }
             const Clutter::Grows grows = [&](int32_t x, int32_t z, int32_t lakeMm, float& ground) {
                 for (const Spot& spot : *spots) {
@@ -517,7 +511,6 @@ namespace Tomulo {
             if (lodStep < 4) {
                 appendGrass(vertices, indices, own, minX, minZ, sizeMm, lake, grows, lodStep);
             }
-            moveFrom(vertices, corner);
             if (!indices.empty()) {
                 out->model = models->makeModel(vertices, indices, out->upload);
             }
@@ -596,7 +589,7 @@ namespace Tomulo {
     // cell where Field::lakeSheetOver says (not over a bank dug down under the level: its own water is drawn there). The
     // ground hides it where it is higher. Its vertex colour (green above 1) tells shader.frag to draw water.
     void TerrainView::buildWaterColumn(const Tomulo::Terrain::Field& field, TileIndex column, TreeColumn& entry) {
-        std::vector<glm::vec3> squares;
+        std::vector<glm::dvec3> squares;
         field.waterSquares(static_cast<int>(column % Tomulo::Terrain::ChunksX), static_cast<int>(column / Tomulo::Terrain::ChunksX), squares);
         if (squares.empty()) {
             return;
@@ -619,10 +612,14 @@ namespace Tomulo {
                 grounds[static_cast<size_t>(z * Span + x)] = field.columnAt(spanX + x, spanZ + z, surfaceMm, rockMm) ? static_cast<float>(surfaceMm) * 0.001f : -1.0e9f;
             }
         }
-        for (const glm::vec3& square : squares) {
+        // (From the column's corner, columnCorner: small numbers.)
+        const glm::dvec3 corner = columnCorner(column);
+        for (const glm::dvec3& square : squares) {
             uint32_t base = static_cast<uint32_t>(waterVertices.size());
             // (At the level of its lake: a drained one stands lower.)
-            const float y = square.y;
+            const float y = static_cast<float>(square.y);
+            const float squareX = static_cast<float>(square.x - corner.x);
+            const float squareZ = static_cast<float>(square.z - corner.z);
             // The column under the square's first cell.
             const int cellX = static_cast<int>(std::lround((square.x - 1.0f - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
             const int cellZ = static_cast<int>(std::lround((square.z - 1.0f - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
@@ -641,7 +638,7 @@ namespace Tomulo {
                     }
                     const float waves = std::clamp((y - ground) / 0.5f, 0.0f, 1.0f);
                     const glm::vec3 colour(0.2f * (1.0f - waves), marker.y, marker.z);
-                    waterVertices.push_back({{square.x - 1.0f + 2.0f * u, y, square.z - 1.0f + 2.0f * v}, colour, {u, v}, up});
+                    waterVertices.push_back({{squareX - 1.0f + 2.0f * u, y, squareZ - 1.0f + 2.0f * v}, colour, {u, v}, up});
                 }
             }
             for (int b = 0; b < Cells; b++) {
@@ -663,7 +660,6 @@ namespace Tomulo {
         if (waterIndices.empty()) {
             return;
         }
-        moveFrom(waterVertices, columnCorner(column));
         entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
         Tomulo::GameObject& object = scene->addObject("water:" + std::to_string(column), entry.waterModel, material);
         object.materialName = Material;
@@ -684,7 +680,7 @@ namespace Tomulo {
     namespace {
         // How far a tree falling from its foot (base) in the direction tips (degrees from upright) before its trunk
         // lies on the ground drawn there.
-        float restAngle(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, const glm::vec3& base, float directionDegrees) {
+        float restAngle(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, const glm::dvec3& base, float directionDegrees) {
             const float radians = glm::radians(directionDegrees);
             const glm::vec2 along(std::cos(radians), std::sin(radians));
             const float length = std::max(1.0f, static_cast<float>(tree.trunkMm) * 0.001f - 0.3f);
@@ -723,10 +719,10 @@ namespace Tomulo {
         refreshTrees(tree.xMm, tree.zMm);
         // The whole tree as its own object, around its foot, so it can tip over.
         FallingTree falling_;
-        glm::vec3 base(static_cast<float>(tree.xMm) * 0.001f, static_cast<float>(tree.baseMm) * 0.001f + 0.3f, static_cast<float>(tree.zMm) * 0.001f);
+        const glm::dvec3 base(tree.xMm * 0.001, tree.baseMm * 0.001 + 0.3, tree.zMm * 0.001);
         std::vector<Tomulo::Vertex> treeVertices;
         std::vector<uint32_t> treeIndices;
-        appendTree(treeVertices, treeIndices, tree, glm::vec3(base.x, base.y - 0.3f, base.z), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, field.getSeed()) > 600);
+        appendTree(treeVertices, treeIndices, tree, glm::dvec3(base.x, base.y - 0.3, base.z), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, field.getSeed()) > 600);
         falling_.model = assets->createDynamicModel(treeVertices, treeIndices);
         Tomulo::GameObject& object = scene->addObject("falling tree", falling_.model, treeMaterial);
         object.materialName = TreeMaterial;
@@ -1236,9 +1232,9 @@ namespace Tomulo {
             Tomulo::Terrain::buildCoarseChunkMesh(own, chunk, detail & 15, (detail & 16) != 0, (detail & 32) != 0, (detail >> 6) & 15, mesh, indices);
             if (!indices.empty()) {
                 std::vector<Tomulo::Vertex> vertices(mesh.size());
-                const glm::vec3 corner = chunkCorner(chunk);
+                // (Built around the chunk's corner already: Terrain::MeshVertex.)
                 for (size_t i = 0; i < mesh.size(); i++) {
-                    vertices[i] = Tomulo::Vertex{mesh[i].position - corner, mesh[i].color, mesh[i].uv, mesh[i].normal};
+                    vertices[i] = Tomulo::Vertex{mesh[i].position, mesh[i].color, mesh[i].uv, mesh[i].normal};
                 }
                 out->model = models->makeModel(vertices, indices, out->upload);
             }
@@ -1310,9 +1306,8 @@ namespace Tomulo {
         Tomulo::GameObject* object = entry.waterObjectId != 0 ? scene->findById(entry.waterObjectId) : nullptr;
         if (!waterIndices.empty()) {
             std::vector<Tomulo::Vertex> waterVertices(source.size());
-            const glm::vec3 corner = chunkCorner(chunk);
             for (size_t i = 0; i < source.size(); i++) {
-                waterVertices[i] = Tomulo::Vertex{source[i].position - corner, source[i].color, source[i].uv, source[i].normal};
+                waterVertices[i] = Tomulo::Vertex{source[i].position, source[i].color, source[i].uv, source[i].normal};
             }
             entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
             if (object == nullptr) {
@@ -1402,7 +1397,7 @@ namespace Tomulo {
         }
     }
 
-    int TerrainView::rebuild(const Tomulo::Terrain::Field& field, const glm::vec3& center, double budgetMs) {
+    int TerrainView::rebuild(const Tomulo::Terrain::Field& field, const glm::dvec3& center, double budgetMs) {
         using Clock = std::chrono::steady_clock;
         auto begin = Clock::now();
         int cx = std::clamp<int>(static_cast<int>(std::floor((center.x - Tomulo::Terrain::OriginX) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, Tomulo::Terrain::ChunksX - 1);
@@ -1411,7 +1406,7 @@ namespace Tomulo {
         ChunkIndex here = (cy * Tomulo::Terrain::ChunksZ + cz) * Tomulo::Terrain::ChunksX + cx;
         // The ground as generated under the camera (edits do not count: a tower built up from it must not hold the view up).
         // Under it (a cave, a dungeon) the floor is the camera's own layer.
-        float ground = center.y;
+        float ground = static_cast<float>(center.y);
         int32_t surfaceMm = 0, rockMm = 0;
         if (field.columnAt(static_cast<int>(std::floor((center.x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize)),
                            static_cast<int>(std::floor((center.z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize)), surfaceMm, rockMm)) {

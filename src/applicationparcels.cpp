@@ -37,7 +37,7 @@ void Application::noteParcel(const std::string& text, bool error, bool toast) {
     if (toast && !text.empty()) showMessage(text, error ? 4.0 : 3.5);
 }
 
-bool Application::parcelRefuses(const glm::vec3& point, float reach) {
+bool Application::parcelRefuses(const glm::dvec3& point, float reach) {
     if (parcelMap.empty() || net == nullptr) {
         return false;
     }
@@ -385,7 +385,7 @@ void Application::parcelTick() {
     } else if (now >= nextWallCheck) {
         // Walls come and go as we travel.
         nextWallCheck = now + 2.0;
-        const glm::vec3 at = camera->getPosition();
+        const glm::dvec3 at = camera->getPosition();
         size_t near = 0;
         for (const Tomulo::Parcels::Parcel& parcel : parcelMap.all()) {
             if (std::hypot(parcel.x - at.x, parcel.z - at.z) < WallRange + parcel.radius) near++;
@@ -403,7 +403,7 @@ void Application::rebuildParcelWalls() {
     }
     parcelWalls.clear();
     parcelWallsNear = 0;
-    const glm::vec3 at = camera->getPosition();
+    const glm::dvec3 at = camera->getPosition();
     Tomulo::Material* material = renderer->getAssets()->loadMaterial("textures/player_base.png");
     for (const Tomulo::Parcels::Parcel& parcel : parcelMap.all()) {
         if (std::hypot(parcel.x - at.x, parcel.z - at.z) >= WallRange + parcel.radius) {

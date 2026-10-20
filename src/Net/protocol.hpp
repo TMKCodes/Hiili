@@ -173,7 +173,9 @@ namespace Tomulo {
     //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
     //                  land parcels bought with HTN, see Net/parcelprotocol.hpp
     //
-    // transform = position 3 x f32, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32.
+    // transform = position 3 x f64, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32. A place in the world (the own
+    // player's position, an object's, a point aimed at, an arrow's) is 3 x f64 where these say vec3: far from the middle of the
+    // world a float is only good to centimeters. Offsets from one (3 x i16 cm) stay small.
     // Unreliable messages use ENet's sequenced delivery: late packets are dropped, never reordered.
     //
     // Inputs are numbered. Each Input message repeats the latest few inputs, so a lost packet costs
@@ -190,7 +192,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 119;
+        constexpr uint16_t ProtocolVersion = 120;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -364,7 +366,7 @@ namespace Tomulo {
         // Where the client's prediction (World::applyInput) had the player after an input: the server takes it in place of
         // stepping the input itself when it checks out (World::plausibleStep), and steps it to compare now and then.
         struct MoveClaim {
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             float verticalSpeed = 0.0f;
             bool crouched = false;
         };
@@ -421,7 +423,7 @@ namespace Tomulo {
         struct ObjectAddMessage {
             uint32_t id = 0;
             std::string asset;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             // Euler angles in degrees (pitch X, yaw Y, roll Z), as in Transform.
             glm::vec3 rotation = glm::vec3(0.0f);
             std::string owner;
@@ -432,7 +434,7 @@ namespace Tomulo {
         struct PlaceRequestMessage {
             uint32_t requestId = 0;
             std::string asset;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             glm::vec3 rotation = glm::vec3(0.0f);
         };
         struct RemoveRequestMessage {
@@ -453,7 +455,7 @@ namespace Tomulo {
             uint8_t tool = static_cast<uint8_t>(Tomulo::Terrain::Tool::Shovel);
             // What to place (ignored when digging).
             uint8_t material = Tomulo::Terrain::Soil;
-            glm::vec3 point = glm::vec3(0.0f);
+            glm::dvec3 point = glm::dvec3(0.0);
             glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
             // Radius of a Dump pile in tenths of a meter (MinDumpTenths to MaxDumpTenths).
             uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
@@ -479,7 +481,7 @@ namespace Tomulo {
             uint32_t playerId = 0;
             uint8_t kind = static_cast<uint8_t>(Tomulo::Terrain::EditKind::Dig);
             uint8_t material = 0;
-            glm::vec3 center = glm::vec3(0.0f);
+            glm::dvec3 center = glm::dvec3(0.0);
             std::vector<Tomulo::Terrain::VoxelChange> changes;
             // Poured water: the new surfaces of columns (WaterChange; running water sends only these).
             std::vector<Tomulo::Terrain::WaterChange> water;
@@ -489,7 +491,7 @@ namespace Tomulo {
         struct AreaObject {
             uint32_t id = 0;
             std::string asset;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             glm::vec3 rotation = glm::vec3(0.0f);
             std::string owner;
             bool open = false;
@@ -650,7 +652,7 @@ namespace Tomulo {
             uint32_t id = 0;
             uint32_t shooter = 0;
             uint8_t state = Flying;
-            glm::vec3 position{0.0f};
+            glm::dvec3 position{0.0};
             glm::vec3 velocity{0.0f};
             uint8_t spell = 0;
         };
@@ -660,7 +662,7 @@ namespace Tomulo {
         struct HitSplatMessage {
             enum Kind : uint8_t { Melee = 0, Arrow = 1, FirstSpell = 2 };
             uint32_t target = 0;
-            glm::vec3 position{0.0f};
+            glm::dvec3 position{0.0};
             uint16_t amount = 0;
             uint8_t kind = Melee;
         };
@@ -672,8 +674,8 @@ namespace Tomulo {
             uint32_t caster = 0;
             uint8_t spell = 0;
             uint8_t kind = Cast;
-            glm::vec3 position{0.0f};
-            glm::vec3 from{0.0f};
+            glm::dvec3 position{0.0};
+            glm::dvec3 from{0.0};
         };
         // Someone used a skill (to everyone near, for the looks and sounds; to the user: the cooldown starts).
         struct SkillMessage {
@@ -897,7 +899,7 @@ namespace Tomulo {
         struct ChickenEntry {
             uint32_t id = 0;
             uint8_t species = Species::Chicken;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             // Degrees, the way the chicken faces (as Transform's yaw).
             float yaw = 0.0f;
             uint8_t state = ChickenState::Walking;
@@ -1008,7 +1010,7 @@ namespace Tomulo {
             static constexpr uint8_t NoCast = 3;
             static constexpr uint8_t Lost = 4;
             uint8_t action = Cast;
-            glm::vec3 point = glm::vec3(0.0f);
+            glm::dvec3 point = glm::dvec3(0.0);
             float seconds = 0.0f;
             uint8_t kind = 0;
         };
@@ -1187,12 +1189,15 @@ namespace Tomulo {
                 // Signed as a var: 0, -1, 1, -2, 2 ... take 0, 1, 2, 3, 4 ...
                 void zigzag(int32_t value);
                 void f32(float value);
+                void f64(double value);
                 void str(const std::string& value);
                 // Any length (the length a var first).
                 void text(const std::string& value);
                 // Bytes as they are (fixed length fields: hashes, keys, signatures).
                 void raw(const uint8_t* bytes, size_t count);
                 void vec3(const glm::vec3& value);
+                // A place in the world: 3 x f64.
+                void dvec3(const glm::dvec3& value);
                 void transform(const Tomulo::Transform& value);
                 const std::vector<uint8_t>& data() const;
             private:
@@ -1214,11 +1219,13 @@ namespace Tomulo {
                 // Bytes not read yet (a count bigger than this cannot be: every entry takes at least one).
                 size_t left() const;
                 float f32();
+                double f64();
                 std::string str();
                 std::string text();
                 // count bytes as they are; false (and zeros) past the end.
                 bool raw(uint8_t* bytes, size_t count);
                 glm::vec3 vec3();
+                glm::dvec3 dvec3();
                 Tomulo::Transform transform();
                 bool ok() const;
                 bool atEnd() const;

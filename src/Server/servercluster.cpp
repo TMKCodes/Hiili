@@ -1126,7 +1126,7 @@ namespace Tomulo {
     }
 
     // ---- What players of different servers do to each other. ----
-    void Server::sendHit(const Player& victim, const Player* striker, const std::string& by, const glm::vec3& from, float damage, float throwSpeed, float lift,
+    void Server::sendHit(const Player& victim, const Player* striker, const std::string& by, const glm::dvec3& from, float damage, float throwSpeed, float lift,
                          uint8_t flags, int attack) {
         Cluster::HitMessage hit;
         hit.victim = victim.originId;
@@ -1160,7 +1160,7 @@ namespace Tomulo {
         return nullptr;
     }
 
-    float Server::hitRemoteAnimal(Player& player, uint32_t animal, const glm::vec3& from, float damage, int attack, bool arrow) {
+    float Server::hitRemoteAnimal(Player& player, uint32_t animal, const glm::dvec3& from, float damage, int attack, bool arrow) {
         int node = -1;
         const Net::ChickenEntry* entry = remoteAnimal(animal, &node);
         if (entry == nullptr) {

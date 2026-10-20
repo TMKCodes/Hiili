@@ -157,7 +157,7 @@ int main(int argc, char* argv[]) {
         // (alice has a crafting table: the first server's world file gives her one, and the second has it from there.)
         std::cout << "building:" << std::endl;
         const float groundY = terrain.groundHeight(1.0f, 8.0f, 100.0f);
-        const glm::vec3 spot(1.0f, groundY + 0.45f, 8.0f);
+        const glm::dvec3 spot(1.0, groundY + 0.45f, 8.0);
         const uint32_t placeRequest = expectTable ? 0 : alice.net.sendPlace("crafting_table", spot, glm::vec3(0.0f));
         NetClient::WorldEvent placed;
         const bool alicePlaced = waitFor(both, alice, 3.0, [&](const NetClient::WorldEvent& event) {
@@ -197,7 +197,7 @@ int main(int argc, char* argv[]) {
         }
 
         std::cout << "terrain:" << std::endl;
-        const glm::vec3 dig(-1.0f, terrain.groundHeight(-1.0f, 6.0f, 100.0f), 6.0f);
+        const glm::dvec3 dig(-1.0, terrain.groundHeight(-1.0, 6.0, 100.0f), 6.0);
         const uint32_t digRequest = bob.net.sendTerrain(Net::TerrainRequestMessage::Dig, Terrain::Tool::Shovel, 0, dig, glm::vec3(0.0f, 1.0f, 0.0f), Terrain::MinDumpTenths);
         NetClient::WorldEvent bobDug;
         const bool dug = waitFor(both, bob, 3.0, [&](const NetClient::WorldEvent& event) {
@@ -240,7 +240,7 @@ int main(int argc, char* argv[]) {
             }
         }
         // Something she did not carry before: soil, dug at the other end of the spawn area.
-        const glm::vec3 dig2(-3.0f, terrain.groundHeight(-3.0f, 6.0f, 100.0f), 6.0f);
+        const glm::dvec3 dig2(-3.0, terrain.groundHeight(-3.0, 6.0, 100.0f), 6.0);
         const size_t sinceDig = alice.events.size();
         alice.net.sendTerrain(Net::TerrainRequestMessage::Dig, Terrain::Tool::Shovel, 0, dig2, glm::vec3(0.0f, 1.0f, 0.0f), Terrain::MinDumpTenths);
         NetClient::WorldEvent bag;

@@ -595,7 +595,8 @@ namespace Tomulo {
 
         const glm::vec3 middle(0.0f, look.pivot, 0.0f);
         const glm::mat4 lie = shift(glm::vec3(0.0f, (look.half - look.pivot) * view.lying, 0.0f)) * about(middle, rotX(90.0f * view.lying));
-        const glm::mat4 body = shift(view.position + glm::vec3(0.0f, hop, 0.0f)) * rotY(view.yaw) * lie * about(middle, rotZ(pitch) * rotX(bank));
+        // (Around the bird: its place in the world is added to each part's, in double.)
+        const glm::mat4 body = shift(glm::vec3(0.0f, hop, 0.0f)) * rotY(view.yaw) * lie * about(middle, rotZ(pitch) * rotX(bank));
         size_t index = 0;
         auto put = [&](const glm::mat4& frame, const glm::vec3& offset, const glm::vec3& size) {
             Tomulo::GameObject* object = index < view.parts.size() ? scene->findById(view.parts[index]) : nullptr;
@@ -604,7 +605,7 @@ namespace Tomulo {
                 return;
             }
             const glm::mat4 m = frame * shift(offset);
-            object->transform = Tomulo::Transform(glm::vec3(m[3]), eulerYXZ(glm::mat3(m)), size);
+            object->transform = Tomulo::Transform(view.position + glm::dvec3(glm::vec3(m[3])), eulerYXZ(glm::mat3(m)), size);
             object->previous = object->transform;
             object->visible = true;
         };
@@ -692,7 +693,7 @@ namespace Tomulo {
             size = glm::mix(size, lyingSize, view.lying);
             // Turned by the yaw (forward (1, 0, 0) becomes (cos, 0, -sin)).
             const glm::vec3 world(offset.x * c + offset.z * s, offset.y, -offset.x * s + offset.z * c);
-            object->transform = Tomulo::Transform(view.position + world, glm::vec3(0.0f, view.yaw, 0.0f), size);
+            object->transform = Tomulo::Transform(view.position + glm::dvec3(world), glm::vec3(0.0f, view.yaw, 0.0f), size);
             object->previous = object->transform;
             object->visible = !part.saddle || view.saddled;
         }
@@ -771,19 +772,19 @@ namespace Tomulo {
         for (auto& entry : chickens) {
             View& view = entry.second;
             const SpeciesLook& look = lookOf(view.species);
-            const glm::vec3 before = view.position;
-            if (glm::distance(view.position, view.target) > 8.0f) {
+            const glm::dvec3 before = view.position;
+            if (glm::distance(view.position, view.target) > 8.0) {
                 view.position = view.target;
             } else {
-                view.position += (view.target - view.position) * std::min(1.0f, dt * 9.0f);
+                view.position += (view.target - view.position) * static_cast<double>(std::min(1.0f, dt * 9.0f));
             }
             const float turn = std::fmod(view.targetYaw - view.yaw + 540.0f, 360.0f) - 180.0f;
             view.yaw += turn * std::min(1.0f, dt * 12.0f);
-            const float travelled = glm::length(glm::vec2(view.position.x - before.x, view.position.z - before.z)) / dt;
+            const float travelled = static_cast<float>(glm::length(glm::dvec2(view.position.x - before.x, view.position.z - before.z))) / dt;
             view.speed += (travelled - view.speed) * std::min(1.0f, dt * 8.0f);
             // How fast it climbs and turns (a bird tips and banks by them), and how far its wings are spread: in the air,
             // half open on a dead one.
-            view.climb += ((view.position.y - before.y) / dt - view.climb) * std::min(1.0f, dt * 4.0f);
+            view.climb += (static_cast<float>(view.position.y - before.y) / dt - view.climb) * std::min(1.0f, dt * 4.0f);
             view.turnRate += (turn * std::min(1.0f, dt * 12.0f) / dt - view.turnRate) * std::min(1.0f, dt * 4.0f);
             const float spread = view.state == Net::ChickenState::Flying ? 1.0f : view.state == Net::ChickenState::Dead ? 0.45f : 0.0f;
             view.air += (spread - view.air) * std::min(1.0f, dt * 6.0f);
@@ -834,7 +835,7 @@ namespace Tomulo {
         }
     }
 
-    uint32_t ChickenView::aliveUnderRay(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& from, float blockedAt, float meleeReach, bool flying) const {
+    uint32_t ChickenView::aliveUnderRay(const glm::dvec3& origin, const glm::vec3& direction, const glm::dvec3& from, float blockedAt, float meleeReach, bool flying) const {
         uint32_t best = 0;
         float bestAlong = 1.0e9f;
         for (const auto& entry : chickens) {
@@ -845,12 +846,13 @@ namespace Tomulo {
             if (view.state == Net::ChickenState::Dead || (view.state == Net::ChickenState::Flying && !flying) || glm::distance(view.position, from) > reach) {
                 continue;
             }
-            const glm::vec3 center = view.position + glm::vec3(0.0f, look.aimHeight, 0.0f);
-            const float along = glm::dot(center - origin, direction);
+            // (From the ray's origin.)
+            const glm::vec3 center(view.position + glm::dvec3(0.0, look.aimHeight, 0.0) - origin);
+            const float along = glm::dot(center, direction);
             if (along < 0.0f || along >= blockedAt + 0.5f || along >= bestAlong) {
                 continue;
             }
-            if (glm::length(origin + direction * along - center) <= look.aimRadius) {
+            if (glm::length(direction * along - center) <= look.aimRadius) {
                 bestAlong = along;
                 best = entry.first;
             }
@@ -858,12 +860,12 @@ namespace Tomulo {
         return best;
     }
 
-    bool ChickenView::aimPoint(uint32_t id, glm::vec3& point) const {
+    bool ChickenView::aimPoint(uint32_t id, glm::dvec3& point) const {
         auto found = chickens.find(id);
         if (found == chickens.end() || found->second.state == Net::ChickenState::Dead) {
             return false;
         }
-        point = found->second.position + glm::vec3(0.0f, lookOf(found->second.species).aimHeight, 0.0f);
+        point = found->second.position + glm::dvec3(0.0, lookOf(found->second.species).aimHeight, 0.0);
         return true;
     }
 
@@ -894,7 +896,7 @@ namespace Tomulo {
         return found;
     }
 
-    uint32_t ChickenView::deadNear(const glm::vec3& position) const {
+    uint32_t ChickenView::deadNear(const glm::dvec3& position) const {
         uint32_t best = 0;
         float bestDistance = Net::LootReach;
         for (const auto& entry : chickens) {
@@ -917,7 +919,7 @@ namespace Tomulo {
         return found != chickens.end() && found->second.state != Net::ChickenState::Dead ? found->second.species : Net::Species::Count;
     }
 
-    uint8_t ChickenView::attackerNear(const glm::vec3& position, float range) const {
+    uint8_t ChickenView::attackerNear(const glm::dvec3& position, float range) const {
         uint8_t best = Net::Species::Count;
         float bestDistance = range;
         for (const auto& entry : chickens) {
@@ -962,10 +964,10 @@ namespace Tomulo {
             }
             // Right under its rider, where the rider is drawn (no easing: the two must not drift apart).
             View& view = found->second;
-            const glm::vec3 before = view.position;
+            const glm::dvec3 before = view.position;
             view.position = view.target = entry.position;
             view.yaw = view.targetYaw = entry.yaw;
-            const float travelled = glm::length(glm::vec2(view.position.x - before.x, view.position.z - before.z)) / dt;
+            const float travelled = static_cast<float>(glm::length(glm::dvec2(view.position.x - before.x, view.position.z - before.z))) / dt;
             view.speed += (std::min(travelled, 20.0f) - view.speed) * std::min(1.0f, dt * 8.0f);
             view.time += dt;
             const SpeciesLook& look = lookOf(view.species);
@@ -999,7 +1001,7 @@ namespace Tomulo {
         return taken;
     }
 
-    bool ChickenView::nearestBoss(const glm::vec3& from, float range, float& health, uint8_t& state) const {
+    bool ChickenView::nearestBoss(const glm::dvec3& from, float range, float& health, uint8_t& state) const {
         float best = range;
         bool found = false;
         for (const auto& entry : chickens) {
@@ -1016,8 +1018,8 @@ namespace Tomulo {
         return found;
     }
 
-    std::vector<glm::vec3> ChickenView::takeDeaths() {
-        std::vector<glm::vec3> taken;
+    std::vector<glm::dvec3> ChickenView::takeDeaths() {
+        std::vector<glm::dvec3> taken;
         taken.swap(deaths);
         return taken;
     }

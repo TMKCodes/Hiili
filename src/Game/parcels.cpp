@@ -11,12 +11,12 @@ namespace Tomulo {
         namespace {
             // Cells of the index: a parcel is listed in every cell its square around the circle touches.
             constexpr float CellSize = 64.0f;
-            int cellOf(float meters) {
+            int cellOf(double meters) {
                 return static_cast<int>(std::floor(meters / CellSize));
             }
-            bool inside(const Parcel& parcel, float x, float z) {
-                const float dx = x - parcel.x;
-                const float dz = z - parcel.z;
+            bool inside(const Parcel& parcel, double x, double z) {
+                const double dx = x - parcel.x;
+                const double dz = z - parcel.z;
                 return dx * dx + dz * dz < parcel.radius * parcel.radius;
             }
         }
@@ -179,7 +179,7 @@ namespace Tomulo {
         uint64_t Map::revision() const {
             return edits;
         }
-        const Parcel* Map::at(float x, float z) const {
+        const Parcel* Map::at(double x, double z) const {
             if (parcels.empty()) {
                 return nullptr;
             }
@@ -194,32 +194,32 @@ namespace Tomulo {
             }
             return nullptr;
         }
-        const Parcel* Map::foreignAt(const std::string& who, float x, float z) const {
+        const Parcel* Map::foreignAt(const std::string& who, double x, double z) const {
             const Parcel* parcel = at(x, z);
             return parcel != nullptr && parcel->owner != who ? parcel : nullptr;
         }
-        const Parcel* Map::foreignTouching(const std::string& who, float x, float z, float reach) const {
+        const Parcel* Map::foreignTouching(const std::string& who, double x, double z, float reach) const {
             for (const Parcel& parcel : parcels) {
                 if (parcel.owner == who) {
                     continue;
                 }
-                const float dx = x - parcel.x;
-                const float dz = z - parcel.z;
-                const float limit = parcel.radius + reach;
+                const double dx = x - parcel.x;
+                const double dz = z - parcel.z;
+                const double limit = parcel.radius + reach;
                 if (dx * dx + dz * dz < limit * limit) {
                     return &parcel;
                 }
             }
             return nullptr;
         }
-        const Parcel* Map::crowding(float x, float z, float radius, const std::string& owner) const {
+        const Parcel* Map::crowding(double x, double z, float radius, const std::string& owner) const {
             for (const Parcel& parcel : parcels) {
                 if (!owner.empty() && parcel.owner == owner) {
                     continue;
                 }
-                const float dx = x - parcel.x;
-                const float dz = z - parcel.z;
-                const float limit = parcel.radius + radius + Gap;
+                const double dx = x - parcel.x;
+                const double dz = z - parcel.z;
+                const double limit = parcel.radius + radius + Gap;
                 if (dx * dx + dz * dz < limit * limit) {
                     return &parcel;
                 }
@@ -230,8 +230,8 @@ namespace Tomulo {
             if (parcels.empty()) {
                 return 0;
             }
-            const float x = Terrain::OriginX + (static_cast<float>(column) + 0.5f) * Terrain::VoxelSize;
-            const float z = Terrain::OriginZ + (static_cast<float>(row) + 0.5f) * Terrain::VoxelSize;
+            const double x = Terrain::OriginX + (column + 0.5) * Terrain::VoxelSize;
+            const double z = Terrain::OriginZ + (row + 0.5) * Terrain::VoxelSize;
             const Parcel* parcel = at(x, z);
             return parcel != nullptr ? group(parcel->id) : 0u;
         }
@@ -244,7 +244,7 @@ namespace Tomulo {
             }
             return ids;
         }
-        bool Map::safe(float x, float z) const {
+        bool Map::safe(double x, double z) const {
             return at(x, z) != nullptr;
         }
 
@@ -258,10 +258,10 @@ namespace Tomulo {
             }
             return "not here";
         }
-        Placement checkPlacement(const Map& map, float x, float z, float radius, float spawnExclusion, const std::string& owner,
+        Placement checkPlacement(const Map& map, double x, double z, float radius, float spawnExclusion, const std::string& owner,
                                  const Parcel** crowdedBy) {
             if (crowdedBy != nullptr) *crowdedBy = nullptr;
-            const float limit = Tomulo::World::PlayerAreaHalfSize - Gap;
+            const double limit = Tomulo::World::PlayerAreaHalfSize - Gap;
             if (!std::isfinite(x) || !std::isfinite(z) || std::fabs(x) + radius > limit || std::fabs(z) + radius > limit) {
                 return Placement::OutOfWorld;
             }
@@ -277,12 +277,12 @@ namespace Tomulo {
         Placement checkGrowth(const Map& map, const Parcel& parcel, float newRadius, float spawnExclusion, const Parcel** crowdedBy) {
             return checkPlacement(map, parcel.x, parcel.z, newRadius, spawnExclusion, parcel.owner, crowdedBy);
         }
-        const Parcel* extendTarget(const Map& map, const std::string& owner, float x, float z) {
+        const Parcel* extendTarget(const Map& map, const std::string& owner, double x, double z) {
             const Parcel* best = nullptr;
             float bestEdge = ExtendReach;
             for (const Parcel& parcel : map.all()) {
                 if (parcel.owner != owner) continue;
-                const float edge = std::hypot(x - parcel.x, z - parcel.z) - parcel.radius;
+                const float edge = static_cast<float>(std::hypot(x - parcel.x, z - parcel.z)) - parcel.radius;
                 // Inside counts as 0: of the parcels he stands in, the biggest.
                 const float score = edge <= 0.0f ? -parcel.radius : edge;
                 if (best == nullptr ? score <= ExtendReach : score < bestEdge) {

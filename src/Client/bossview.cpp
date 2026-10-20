@@ -442,8 +442,9 @@ namespace Tomulo {
         bones[LegBL] = legs * about(hip(BackHip, true), rotZ(pose[SwingBL]));
         bones[LegBR] = legs * about(hip(BackHip, false), rotZ(pose[SwingBR]));
 
-        // From its own space to the world: at its feet, turned by its yaw (forward (1, 0, 0) becomes (cos, 0, -sin)).
-        const glm::mat4 world = shift(view.position) * rotY(view.yaw);
+        // From its own space to the world: turned by its yaw (forward (1, 0, 0) becomes (cos, 0, -sin)), at its feet (added in
+        // double to each part's place).
+        const glm::mat4 world = rotY(view.yaw);
         size_t index = 0;
         auto put = [&](const glm::mat4& frame, const glm::vec3& size, bool visible) -> Tomulo::GameObject* {
             Tomulo::GameObject* object = index < view.parts.size() ? scene->findById(view.parts[index]) : nullptr;
@@ -452,7 +453,7 @@ namespace Tomulo {
                 return nullptr;
             }
             const glm::mat4 m = world * frame;
-            object->transform = Tomulo::Transform(glm::vec3(m[3]), eulerYXZ(glm::mat3(m)), size);
+            object->transform = Tomulo::Transform(view.position + glm::dvec3(glm::vec3(m[3])), eulerYXZ(glm::mat3(m)), size);
             object->previous = object->transform;
             object->visible = visible;
             return object;

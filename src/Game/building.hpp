@@ -62,7 +62,7 @@ namespace Tomulo {
         // Ground level of the flat spawn area; side placement stands on grid levels counted from it.
         constexpr float GroundHeight = -0.5f;
         // Placed objects stay inside the terrain area (up to a meter under the top of the grid), not inside the ground.
-        constexpr float AreaHalfSize = -Tomulo::Terrain::OriginX - 1.0f;
+        constexpr double AreaHalfSize = -static_cast<double>(Tomulo::Terrain::OriginX) - 1.0;
         constexpr float MaxHeight = Tomulo::Terrain::OriginY + Tomulo::Terrain::SizeY * Tomulo::Terrain::VoxelSize - 1.0f;
         // No limit on how many objects players place (a server can still set one, --max-objects).
         constexpr size_t DefaultMaxObjects = 0;
@@ -100,7 +100,7 @@ namespace Tomulo {
         bool validAssetId(const std::string& id);
         // Object transform for an asset at a position (its center) and rotation: Euler angles in
         // degrees, x = pitch, y = yaw, z = roll, applied in Transform order (yaw, pitch, roll).
-        Tomulo::Transform transformFor(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation);
+        Tomulo::Transform transformFor(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation);
         // An angle rounded to RotationStep and wrapped to [0, 360).
         float snapYaw(float yaw);
         // Each angle of a rotation snapped like that.
@@ -170,7 +170,7 @@ namespace Tomulo {
             // Stable id in the world file, survives server restarts.
             uint64_t uid = 0;
             std::string asset;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             // Euler angles in degrees (pitch, yaw, roll), snapped to RotationStep.
             glm::vec3 rotation = glm::vec3(0.0f);
             // Name of the player who placed it (later e.g. a wallet address).
@@ -211,17 +211,17 @@ namespace Tomulo {
         // A statue swung open (Sculpt::SwingOnE) is turned this far round its hinge, like a door: one end of its box's longer
         // side (statueHinge). The box (center and axes) of a statue swung by that many degrees.
         constexpr float StatueSwing = 90.0f;
-        void swingStatue(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& swungCenter, glm::mat3& swungAxes);
+        void swingStatue(const glm::dvec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::dvec3& swungCenter, glm::mat3& swungAxes);
         // Where the block of cells is for a placed sculpting table or statue. False for anything else (or a table that
         // does not stand upright).
-        bool sculptFrame(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame);
+        bool sculptFrame(const std::string& assetId, const glm::dvec3& position, const glm::vec3& rotation, Tomulo::Sculpt::Frame& frame);
         // A statue's box: its sculpture's cells, tight (or the whole block while it has none). Its scene object takes this box
         // (PlacedObjects::fitStatue), so it is what players bump into, aim at and what swings.
-        bool statueBox(const std::string& assetId, const glm::vec3& position, const glm::vec3& rotation, const Tomulo::Sculpt::Block* block, glm::vec3& center, glm::vec3& size);
+        bool statueBox(const std::string& assetId, const glm::dvec3& position, const glm::vec3& rotation, const Tomulo::Sculpt::Block* block, glm::dvec3& center, glm::vec3& size);
         // The hinge of a statue's box swinging by `degrees`, and the turn round it (see StatueSwing).
-        void statueHinge(const glm::vec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::vec3& hinge, glm::mat3& turn);
+        void statueHinge(const glm::dvec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::dvec3& hinge, glm::mat3& turn);
         // A block's frame turned like its statue's box swinging by `degrees`.
-        void swingFrame(Tomulo::Sculpt::Frame& frame, const glm::vec3& boxCenter, const glm::mat3& axes, const glm::vec3& boxSize, float degrees);
+        void swingFrame(Tomulo::Sculpt::Frame& frame, const glm::dvec3& boxCenter, const glm::mat3& axes, const glm::vec3& boxSize, float degrees);
 
         // Seats: a bench (two places side by side) and a stool are sat on, a bed is lain in. E aimed at one within SeatReach
         // asks the server, which puts the body there and holds it; a fresh press of a walking key or jump, or E, gets up.
@@ -234,19 +234,19 @@ namespace Tomulo {
         int seatPlaces(const Asset& asset);
         // Which way someone sitting down on the piece faces: +1 toward its local +Z, -1 toward -Z, the side `from` (where
         // they stand) is on. Someone lying in a bed always faces its foot (+Z; the headboard is at -Z).
-        float seatFacing(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& from);
+        float seatFacing(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation, const glm::dvec3& from);
         // The place on the piece nearest to `from` (a bench has one on each half).
-        int nearestSeatPlace(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& from);
+        int nearestSeatPlace(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation, const glm::dvec3& from);
         // Where a body on place `place` of the piece goes: its origin (as the player's transform, so the hips rest on the
         // seat or the mattress) and its yaw (Transform rotation.y; a body faces its local +X). False if the piece is no seat
         // or does not stand upright.
-        bool seatSpot(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, int place, float facing, glm::vec3& body, float& yaw);
+        bool seatSpot(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation, int place, float facing, glm::dvec3& body, float& yaw);
         // Boats (Terrain::PieceBoat): put down only on water deep enough for one (World::boatWater), floating with the bottom
         // World::BoatDraft under the surface, upright. E gets in (the boat leaves the world while it is rowed: the rower's
         // snapshot says so, EntityState::Boat) and out again (it is put back where it is).
         bool isBoat(const Asset& asset);
         // Where a boat floats with its middle over x, z: its center (false: no water for it there).
-        bool boatSpot(const Tomulo::Terrain::Field& terrain, const Asset& asset, float x, float z, glm::vec3& center);
+        bool boatSpot(const Tomulo::Terrain::Field& terrain, const Asset& asset, double x, double z, glm::dvec3& center);
         // A placed piece's own axes in the world (columns: local X, Y, Z) for its rotation.
         glm::mat3 pieceAxes(const glm::vec3& rotation);
 
@@ -263,21 +263,21 @@ namespace Tomulo {
                 static constexpr float TerrainMargin = 0.2f;
                 // Checks an asset, position and yaw without changing anything. Besides the free spot, a new box
                 // may not overlap a placed box (touching faces is fine).
-                Result canPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation) const;
+                Result canPlace(const std::string& asset, const glm::dvec3& position, const glm::vec3& rotation) const;
                 // Where the world puts an asset asked for at position: flush against, or lined up with, a placed box
                 // it touches when position is one of those spots (see placementSnapped), else on the 0.25 m grid.
                 // canPlace and place use this, so the server keeps exactly what a client's snapping chose.
-                glm::vec3 snappedPosition(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const;
-                bool flushWithAnother(const glm::vec3& raw, const Asset& asset, const glm::mat3& mine, const glm::vec3& axis, const PlacedObject& base,
+                glm::dvec3 snappedPosition(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation) const;
+                bool flushWithAnother(const glm::dvec3& raw, const Asset& asset, const glm::mat3& mine, const glm::vec3& axis, const PlacedObject& base,
                                       uint32_t skip, float& along) const;
                 // True when a box of this asset there would cut into a placed box (by more than a hair).
                 // ignoreFurniture: only the structure counts (walls, planks, beams, ...), not a table, chest, shelf or stool.
-                bool overlapsBox(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, bool ignoreFurniture = false) const;
+                bool overlapsBox(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation, bool ignoreFurniture = false) const;
                 // Placed torches whose floor or wall is gone. Ids are network ids.
                 // With around, only torches within radius meters of it (the ground a dig changed cannot hold up one farther off).
-                void looseTorches(std::vector<uint32_t>& ids, const glm::vec3* around = nullptr, float radius = 0.0f) const;
+                void looseTorches(std::vector<uint32_t>& ids, const glm::dvec3* around = nullptr, float radius = 0.0f) const;
                 // Validates, then adds the object to the scene. id 0 = use the new scene object's id.
-                Result place(Tomulo::Scene& scene, const std::string& asset, const glm::vec3& position, const glm::vec3& rotation, const std::string& owner, PlacedObject* placed = nullptr);
+                Result place(Tomulo::Scene& scene, const std::string& asset, const glm::dvec3& position, const glm::vec3& rotation, const std::string& owner, PlacedObject* placed = nullptr);
                 // Adds an object as is (already validated elsewhere, e.g. by the server).
                 PlacedObject& add(Tomulo::Scene& scene, const PlacedObject& object);
                 // Removes the placed object with this network id, false if there is none.
@@ -289,7 +289,7 @@ namespace Tomulo {
                 const std::map<uint32_t, PlacedObject>& getObjects() const;
                 // Is any object's position closer than radius (horizontally) to the point? Through a grid, not all the objects:
                 // the trees ask it for every spot they might grow on.
-                bool anyWithin(float x, float z, float radius) const;
+                bool anyWithin(double x, double z, float radius) const;
                 // Counts every change to the objects' boxes (added, removed, a door opened or shut, a statue fitted to its
                 // sculpture): World::collectColliders gives the same boxes as long as it stays the same.
                 uint64_t getRevision() const { return revision; }
@@ -324,7 +324,7 @@ namespace Tomulo {
                 bool setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open);
                 // Moves an object to another position (same turn): refused out of bounds or into another object's box.
                 // Its uid (and so what is saved for it) stays; the caller refits a statue and tells the clients.
-                Result move(Tomulo::Scene& scene, uint32_t id, const glm::vec3& to);
+                Result move(Tomulo::Scene& scene, uint32_t id, const glm::dvec3& to);
                 // A statue's scene object takes the box of its sculpture (Building::statueBox) with these cells (null: the
                 // whole block): call when its cells change.
                 void fitStatue(Tomulo::Scene& scene, uint32_t id, const Tomulo::Sculpt::Block* block);
@@ -381,11 +381,11 @@ namespace Tomulo {
                 // Where each player was last (by name, saved in the world file): they come back there.
                 // Not marked dirty by default, so moving around does not rewrite the file; it is saved
                 // with the next save anyway.
-                bool getPlayerPosition(const std::string& name, glm::vec3& position) const;
+                bool getPlayerPosition(const std::string& name, glm::dvec3& position) const;
                 // The bed (its uid) each player respawns by, by player name (saved in the world file); 0 for none.
                 uint64_t getSpawnBed(const std::string& name) const;
                 void setSpawnBed(const std::string& name, uint64_t uid);
-                void setPlayerPosition(const std::string& name, const glm::vec3& position, bool markDirty = false);
+                void setPlayerPosition(const std::string& name, const glm::dvec3& position, bool markDirty = false);
                 // What each player has earned in every skill (Game/skills.hpp, by name, saved in the world file). A
                 // player not seen before has none of it (Skills::Experience's default: 0 xp everywhere).
                 Tomulo::Skills::Experience getExperience(const std::string& name) const;
@@ -464,7 +464,7 @@ namespace Tomulo {
                 static void writeSculptStateLine(std::ostream& file, uint64_t uid, const Tomulo::Sculpt::State& state);
                 static void writeChestLines(std::ostream& file, uint64_t uid, const Tomulo::Terrain::Inventory& contents);
                 static void writeNoticeLines(std::ostream& file, uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list);
-                static void writePositionLine(std::ostream& file, const std::string& name, const glm::vec3& position);
+                static void writePositionLine(std::ostream& file, const std::string& name, const glm::dvec3& position);
                 static void writeExperienceLines(std::ostream& file, const std::string& name, const Tomulo::Skills::Experience& value);
                 std::string chestText(uint64_t uid) const;
                 std::string sculptText(uint64_t uid) const;
@@ -475,9 +475,9 @@ namespace Tomulo {
                 std::unordered_map<uint64_t, uint32_t> uidIndex;
                 uint64_t uidFirst = 0;
                 uint64_t uidEnd = ~0ull;
-                Result check(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation, bool checkOverlap) const;
+                Result check(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation, bool checkOverlap) const;
                 // A torch stands on the ground or a block, or leans on a wall. False when it would hang in the air.
-                bool torchSupported(const Asset& asset, const glm::vec3& position, const glm::vec3& rotation) const;
+                bool torchSupported(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation) const;
                 size_t maxObjects;
                 uint64_t nextUid = 1;
                 bool dirty = false;
@@ -508,7 +508,7 @@ namespace Tomulo {
                 using Entry = std::pair<const uint32_t, PlacedObject>;
                 // The objects whose position is within radius (horizontally) of a point, in the order of objects (by id),
                 // so a search through them finds what a search through all of them found first.
-                void nearbyObjects(const glm::vec3& point, float radius, std::vector<const Entry*>& found) const;
+                void nearbyObjects(const glm::dvec3& point, float radius, std::vector<const Entry*>& found) const;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
                 std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
                 std::map<uint64_t, std::vector<Tomulo::Notices::Notice>> notices;
@@ -518,7 +518,7 @@ namespace Tomulo {
                 std::map<uint64_t, std::map<int, Tomulo::Sculpt::Carried>> chestStatues;
                 std::set<std::string> geared;
                 std::map<std::string, Tomulo::Appearance::Look> looks;
-                std::map<std::string, glm::vec3> positions;
+                std::map<std::string, glm::dvec3> positions;
                 std::map<std::string, uint64_t> spawnBeds;
                 std::map<std::string, Tomulo::Skills::Experience> experience;
                 // Aino's jobs done, by player name (bit i: job i). See getQuests.
@@ -533,7 +533,7 @@ namespace Tomulo {
             uint32_t sceneId = 0;
             // True if the terrain was hit (then sceneId is 0).
             bool terrain = false;
-            glm::vec3 point = glm::vec3(0.0f);
+            glm::dvec3 point = glm::dvec3(0.0);
             glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
             float distance = 0.0f;
             // The hit is the surface of water (a lake or poured water): terrain is also true, for the digging tools.
@@ -542,17 +542,17 @@ namespace Tomulo {
         // Casts a ray against the terrain (or without one, a ground plane at GroundHeight) and every
         // box shaped object (a cube, the workbench, or a torch), skipping ignoreSceneId (e.g. the build preview) and
         // invisible objects. direction must be normalized.
-        bool raycast(Tomulo::Scene& scene, const glm::vec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId = 0, const Tomulo::Terrain::Field* terrain = nullptr);
+        bool raycast(Tomulo::Scene& scene, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, RayHit& hit, uint32_t ignoreSceneId = 0, const Tomulo::Terrain::Field* terrain = nullptr);
         // The placed object a highlight or a remove should use along this ray. An exact hit on one wins. A thin
         // piece (a torch) also counts when the ray passes close to it, in front of whatever else was hit.
         // Null when nothing there qualifies. The pointer stays valid until the world changes.
-        const PlacedObject* objectAimed(const PlacedObjects& world, const glm::vec3& origin, const glm::vec3& direction, const RayHit* hit, bool hasHit);
+        const PlacedObject* objectAimed(const PlacedObjects& world, const glm::dvec3& origin, const glm::vec3& direction, const RayHit* hit, bool hasHit);
         // Where an asset goes when placed against a ray hit. rotation is the turn the player chose; a torch
         // on a wall replaces it with a lean out from that wall, and on a floor it stands upright. terrain
         // puts a torch's feet on the ground that was actually hit. Returns false for an underside, for
         // water, and for a torch that would be left in the air. Other assets stand on the grid level
         // beside a side, as before.
-        bool placementFor(const RayHit& hit, const Asset& asset, glm::vec3& rotation, glm::vec3& position, const Tomulo::Terrain::Field* terrain = nullptr);
+        bool placementFor(const RayHit& hit, const Asset& asset, glm::vec3& rotation, glm::dvec3& position, const Tomulo::Terrain::Field* terrain = nullptr);
         // How far (meters) the build assist looks for the spot next to a placed piece when the ray hits no piece.
         constexpr float AssistReach = 10.0f;
         // A piece at most this tall (meters, as turned) is flat: it is offered the spot on top of a high box.
@@ -604,7 +604,7 @@ namespace Tomulo {
         // - Otherwise as placementFor (the ground, on the grid). hit may be null (the ray hit nothing within reach).
         // previous is where the preview was last frame (or null): it is kept while the aim is still close to it, so the
         // preview does not flicker between two spots. rotation is the player's turn in, the piece's turn out.
-        bool placementSnapped(const PlacedObjects& world, const RayHit* hit, const glm::vec3& origin, const glm::vec3& direction, const Asset& asset,
-                              glm::vec3& rotation, glm::vec3& position, const Tomulo::Terrain::Field* terrain = nullptr, const glm::vec3* previous = nullptr);
+        bool placementSnapped(const PlacedObjects& world, const RayHit* hit, const glm::dvec3& origin, const glm::vec3& direction, const Asset& asset,
+                              glm::vec3& rotation, glm::dvec3& position, const Tomulo::Terrain::Field* terrain = nullptr, const glm::dvec3* previous = nullptr);
     }
 }

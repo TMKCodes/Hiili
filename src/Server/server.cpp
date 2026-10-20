@@ -1359,19 +1359,19 @@ namespace {
         Tomulo::GameObject& object = Tomulo::World::spawnPlayer(scene, name, color, slot, &terrain);
         // A player who has been here before starts where they were (or on the ground there, if it
         // was dug away or built over meanwhile), everyone else at a spawn point.
-        glm::vec3 saved;
+        glm::dvec3 saved;
         if (!bot && !world.getPlayerPosition(name, saved) && config.randomSpawn) {
             // A first visit: somewhere in the world, on gentle ground without a tree in the way.
-            glm::vec3 start;
+            glm::dvec3 start;
             if (randomStart(start)) {
                 object.transform.position = start;
                 std::cout << "[server] " << name << " starts at (" << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
             }
         } else if (!bot && world.getPlayerPosition(name, saved)) {
-            const float limit = Tomulo::World::PlayerAreaHalfSize;
+            const double limit = Tomulo::World::PlayerAreaHalfSize;
             saved.x = std::clamp(saved.x, -limit, limit);
             saved.z = std::clamp(saved.z, -limit, limit);
-            saved.y = std::max(saved.y, terrain.groundHeight(saved.x, saved.z, saved.y + 2.0f));
+            saved.y = std::max(saved.y, static_cast<double>(terrain.groundHeight(saved.x, saved.z, static_cast<float>(saved.y) + 2.0f)));
             object.transform.position = saved;
             std::cout << "[server] " << name << " continues at (" << saved.x << ", " << saved.y << ", " << saved.z << ")" << std::endl;
         }
@@ -1560,7 +1560,7 @@ namespace {
             }
         }
     }
-    void Server::nearColliders(const glm::vec3& at, std::vector<Tomulo::World::Box>& out) const {
+    void Server::nearColliders(const glm::dvec3& at, std::vector<Tomulo::World::Box>& out) const {
         out.clear();
         auto cell = colliderCells.find(colliderKey(static_cast<int>(std::floor(at.x / ColliderCell)), static_cast<int>(std::floor(at.z / ColliderCell))));
         if (cell == colliderCells.end()) {
@@ -1613,10 +1613,10 @@ namespace {
         auto cellKey = [](int cx, int cz) {
             return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz);
         };
-        auto cellOf = [&](const glm::vec3& position) {
+        auto cellOf = [&](const glm::dvec3& position) {
             return std::make_pair(static_cast<int>(std::floor(position.x / GridCellSize)), static_cast<int>(std::floor(position.z / GridCellSize)));
         };
-        std::unordered_map<int64_t, std::vector<std::pair<uint32_t, glm::vec3>>> playerGrid;
+        std::unordered_map<int64_t, std::vector<std::pair<uint32_t, glm::dvec3>>> playerGrid;
         playerGrid.reserve(players.size());
         for (const auto& other : players) {
             if (const Tomulo::GameObject* body = scene.findById(other.first)) {
@@ -1624,8 +1624,8 @@ namespace {
                 playerGrid[cellKey(cx, cz)].emplace_back(other.first, body->transform.position);
             }
         }
-        auto othersOf = [&](uint32_t id, const glm::vec3& position) {
-            std::vector<glm::vec3> others;
+        auto othersOf = [&](uint32_t id, const glm::dvec3& position) {
+            std::vector<glm::dvec3> others;
             const auto [cx, cz] = cellOf(position);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
@@ -1668,21 +1668,21 @@ namespace {
         // With another player or an animal close enough to bump into, it is always stepped (the client's prediction
         // sees the others where it draws them, not where they are). Prediction and server run the same code, so a step
         // taken from the client is where the server would have put it.
-        auto crowded = [&](const glm::vec3& at, const std::vector<glm::vec3>& others) {
-            for (const glm::vec3& other : others) {
-                if (glm::length(glm::vec2(other.x - at.x, other.z - at.z)) < 1.2f && std::fabs(other.y - at.y) < 2.5f) {
+        auto crowded = [&](const glm::dvec3& at, const std::vector<glm::dvec3>& others) {
+            for (const glm::dvec3& other : others) {
+                if (glm::length(glm::dvec2(other.x - at.x, other.z - at.z)) < 1.2 && std::fabs(other.y - at.y) < 2.5) {
                     return true;
                 }
             }
             for (const Tomulo::World::Body& animal : animals) {
-                if (glm::length(glm::vec2(animal.feet.x - at.x, animal.feet.z - at.z)) < animal.radius + Tomulo::World::PlayerRadius + 0.6f
+                if (glm::length(glm::dvec2(animal.feet.x - at.x, animal.feet.z - at.z)) < animal.radius + Tomulo::World::PlayerRadius + 0.6f
                     && std::fabs(animal.feet.y - at.y) < animal.height + 2.0f) {
                     return true;
                 }
             }
             return false;
         };
-        auto restKeyAt = [&](const glm::vec3& at) {
+        auto restKeyAt = [&](const glm::dvec3& at) {
             const float level = terrain.lakeLevel();
             uint32_t levelBits = 0;
             std::memcpy(&levelBits, &level, sizeof(levelBits));
@@ -1695,11 +1695,11 @@ namespace {
             }
             return key;
         };
-        auto stepOnFoot = [&](Player& player, Tomulo::GameObject& object, const Player::QueuedInput& queued, const std::vector<glm::vec3>& others) {
+        auto stepOnFoot = [&](Player& player, Tomulo::GameObject& object, const Player::QueuedInput& queued, const std::vector<glm::dvec3>& others) {
             const Tomulo::PlayerInput& input = queued.input;
             constexpr uint8_t Moves = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right
                                       | Tomulo::PlayerInput::Jump | Tomulo::PlayerInput::Crouch;
-            const glm::vec3 before = object.transform.position;
+            const glm::dvec3 before = object.transform.position;
             const bool still = (input.buttons & Moves) == 0 && player.verticalSpeed == 0.0f && player.push == glm::vec3(0.0f);
             const bool alone = !crowded(before, others);
             if (still && alone && player.atRest && player.restKey == restKeyAt(before)) {
@@ -1776,7 +1776,7 @@ namespace {
                                           | Tomulo::PlayerInput::Right | Tomulo::PlayerInput::Jump;
                 if (player.riding) {
                     // On horseback the movement keys ride the animal (Space jumps it, Shift gallops); E gets off (handleSeat).
-                    const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
+                    const std::vector<glm::dvec3> others = othersOf(player.id, object->transform.position);
                     std::vector<Tomulo::World::Box> boxes;
                     nearColliders(object->transform.position, boxes);
                     Tomulo::World::ride(object->transform, player.verticalSpeed, input, deltaTime, mountKind(player), &terrain, &boxes, &others, &player.push, &animals);
@@ -1805,7 +1805,7 @@ namespace {
                         standUp(player, *object);
                     }
                     if (player.seat == 0) {
-                        const std::vector<glm::vec3> others = othersOf(player.id, object->transform.position);
+                        const std::vector<glm::dvec3> others = othersOf(player.id, object->transform.position);
                         // Swiftness and leaping potions, and a frost spell's chill (the client predicts the same from what it was told).
                         const float chill = player.potionOn(Herblore::Chilled) ? Sorcery::chillFactor(player.potionLevels[Herblore::Chilled]) : 1.0f;
                         Tomulo::World::setWalkBoost(chill * (player.potionOn(Herblore::SwiftnessPotion) ? Herblore::swiftFactor(player.potionLevels[Herblore::SwiftnessPotion]) : 1.0f),
@@ -1831,7 +1831,7 @@ namespace {
                 continue;
             }
             if (player.bot) {
-                const std::vector<glm::vec3> nearby = othersOf(player.id, object->transform.position);
+                const std::vector<glm::dvec3> nearby = othersOf(player.id, object->transform.position);
                 std::vector<Tomulo::World::Box> boxes;
                 nearColliders(object->transform.position, boxes);
                 Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &boxes, &nearby, &player.push, &animals, &player.crouched);
@@ -1934,7 +1934,7 @@ namespace {
             for (const auto& entry : players) {
                 if (!entry.second.bot) {
                     if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
-                        const glm::vec3& at = body->transform.position;
+                        const glm::dvec3& at = body->transform.position;
                         // A sanctuary potion keeps the animals and monsters off, as a safe parcel does (and their blows below).
                         Tomulo::Chickens::Target target{entry.first, at, entry.second.yaw, true, parcelMap.safe(at.x, at.z) || entry.second.potionOn(Herblore::SanctuaryPotion)};
                         target.remote = entry.second.remote();
@@ -1949,7 +1949,7 @@ namespace {
             auto ground = [&](size_t i) {
                 Tomulo::Chickens::Target& target = targets[i];
                 if (!target.grounded) {
-                    const glm::vec3& at = target.position;
+                    const glm::dvec3& at = target.position;
                     target.grounded = std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
                 }
             };
@@ -2069,7 +2069,7 @@ namespace {
         }
     }
 
-    void Server::takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::vec3& from, float throwSpeed, float lift, const std::string& by, int attack) {
+    void Server::takeRam(Player& victim, Tomulo::GameObject& body, float damage, const glm::dvec3& from, float throwSpeed, float lift, const std::string& by, int attack) {
         // As much of it lands as the animal's level against the victim's Defence lets; a raised shield, armour and a guard
         // take their share of that too.
         const double rammedAt = steadySeconds();
@@ -2135,13 +2135,13 @@ namespace {
         // At the ground's surface: no digging behind rock or through objects from afar. The surface
         // may have moved a little since the client aimed (slumping, its own digs on the way), so
         // the point slides along the normal onto the surface here, up to SnapRange.
-        glm::vec3 point;
+        glm::dvec3 point;
         if (!terrain.snapToSurface(request.point, normal, Terrain::SnapRange, point)) {
             reject(player, request.requestId, Building::Result::BadRequest);
             return;
         }
         // Within reach of the player's eyes (a little extra for movement during the round trip).
-        glm::vec3 eye = object->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        glm::dvec3 eye = object->transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
         if (glm::distance(eye, point) > Terrain::Reach + 0.75f) {
             reject(player, request.requestId, Building::Result::OutOfReach);
             return;
@@ -2394,9 +2394,9 @@ namespace {
     // out and the player drowns: it comes up at a new place, with what it carries.
     Server::VitalsProbe Server::probeVitals(const Player& player, const Tomulo::GameObject& object) const {
         VitalsProbe probe;
-        const glm::vec3 head = object.transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : Tomulo::World::PlayerEyeHeight, 0.0f);
+        const glm::dvec3 head = object.transform.position + glm::dvec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : Tomulo::World::PlayerEyeHeight, 0.0f);
         probe.headUnder = terrain.waterTopAt(head.x, head.y, head.z) > -1.0e8f;
-        const glm::vec3& feet = object.transform.position;
+        const glm::dvec3& feet = object.transform.position;
         probe.feetWet = terrain.waterTopAt(feet.x, feet.y + 0.4f, feet.z) > -1.0e8f;
         probe.lava = !player.riding && player.seat == 0 && terrain.lavaAt(feet);
         return probe;
@@ -2433,7 +2433,7 @@ namespace {
         // Fall damage: the speed of the fall when the feet land (water on the way down catches the player).
         bool fell = false;
         bool hurt = false;
-        const glm::vec3 feet = object.transform.position;
+        const glm::dvec3 feet = object.transform.position;
         if (probe.feetWet) {
             player.fallSpeed = 0.0f;
         } else if (player.verticalSpeed < -0.05f) {
@@ -2495,7 +2495,7 @@ namespace {
             leavePassenger(player, object);
             leaveBoat(player, object);
             dismount(player, object);
-            glm::vec3 start(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
+            glm::dvec3 start(0.0, terrain.groundHeight(0.0, 0.0, 100.0f), 0.0);
             if (!player.remote() && !player.bot) {
                 bedSpawn(player, start);
             }
@@ -2724,7 +2724,7 @@ namespace {
         }
     }
 
-    float Server::shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::vec3& from, bool arrow) {
+    float Server::shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::dvec3& from, bool arrow) {
         if (!victim.blocking || victim.inventory.shield == 0 || !Combat::inFront(body.transform.position, victim.yaw, from)) {
             return 0.0f;
         }
@@ -2751,7 +2751,7 @@ namespace {
             return spell != 0 ? static_cast<uint8_t>(Net::HitSplatMessage::FirstSpell + spell - 1) : arrow ? Net::HitSplatMessage::Arrow : Net::HitSplatMessage::Melee;
         }
     }
-    bool Server::strikePlayer(Player& striker, const glm::vec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
+    bool Server::strikePlayer(Player& striker, const glm::dvec3& from, Player& victim, Tomulo::GameObject& body, float damage, float throwSpeed, int attack,
                               bool arrow, float* took, uint8_t spell) {
         if (took != nullptr) {
             *took = 0.0f;
@@ -2803,7 +2803,7 @@ namespace {
             // (Priced for xp as a blow of the striker's level was before Hitpoints: Skills::combatScale.)
             *took = std::clamp(victim.health - victim.hitDamage, 0.0f, taken) / Skills::combatScale(attack);
         }
-        sendSplat(victim.id, body.transform.position + glm::vec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), std::clamp(victim.health - victim.hitDamage, 0.0f, taken),
+        sendSplat(victim.id, body.transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), std::clamp(victim.health - victim.hitDamage, 0.0f, taken),
                   splatKind(arrow, spell));
         victim.hitDamage += taken;
         if (armour > 0.0f && damage > 0.0f) {
@@ -2923,12 +2923,12 @@ namespace {
         sendInventory(player);
         const float draw = std::min(request.draw, 1.0f);
         const glm::vec3 direction = glm::normalize(request.direction);
-        const glm::vec3 eye = self->transform.position + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
+        const glm::dvec3 eye = self->transform.position + glm::dvec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
         FlyingArrow arrow;
         arrow.id = nextArrowId++;
         arrow.shooter = player.id;
         // From in front of the eye (the tip a little past the bow).
-        arrow.position = eye + direction * 0.6f;
+        arrow.position = eye + glm::dvec3(direction * 0.6f);
         arrow.velocity = direction * Combat::arrowSpeed(draw);
         arrow.damage = Combat::arrowDamage(draw) * Combat::bowDamage(bow) * Skills::damageFactor(player.effectiveLevel(Skills::Ranged));
         arrow.throwSpeed = Combat::arrowThrow(draw);
@@ -2986,20 +2986,20 @@ namespace {
         }
         // (A gem's necklace worn makes it strike harder: Jewellery::spellBonus.)
         const float damage = cast.power * Skills::damageFactor(player.effectiveLevel(Skills::Magic)) * (1.0f + Jewellery::spellBonus(player.inventory));
-        const glm::vec3 feet = self->transform.position;
+        const glm::dvec3 feet = self->transform.position;
         sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Cast, feet);
         if (cast.kind == Sorcery::Nova) {
             // Around the caster at once, no bolt.
-            spellArea(player, spell, damage, feet + glm::vec3(0.0f, Tomulo::World::PlayerHeight * 0.5f, 0.0f), 0, parcelMap.safe(feet.x, feet.z));
+            spellArea(player, spell, damage, feet + glm::dvec3(0.0, Tomulo::World::PlayerHeight * 0.5f, 0.0), 0, parcelMap.safe(feet.x, feet.z));
             return;
         }
         const glm::vec3 direction = glm::normalize(request.direction);
-        const glm::vec3 eye = feet + glm::vec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0f);
+        const glm::dvec3 eye = feet + glm::dvec3(0.0, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : player.crouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight, 0.0);
         FlyingArrow bolt;
         bolt.id = nextArrowId++;
         bolt.shooter = player.id;
         bolt.spell = static_cast<uint8_t>(spell + 1);
-        bolt.position = eye + direction * 0.6f;
+        bolt.position = eye + glm::dvec3(direction * 0.6f);
         bolt.velocity = direction * Sorcery::BoltSpeed;
         bolt.damage = damage;
         bolt.throwSpeed = Sorcery::throwSpeed(spell);
@@ -3021,7 +3021,7 @@ namespace {
     bool Server::castOnSelf(Player& player, Tomulo::GameObject& body, int spell, const glm::vec3& direction) {
         const Sorcery::Spell& cast = Sorcery::spell(spell);
         const double now = steadySeconds();
-        const glm::vec3 from = body.transform.position;
+        const glm::dvec3 from = body.transform.position;
         if (player.remote()) {
             return false;
         }
@@ -3059,19 +3059,19 @@ namespace {
         const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
         const std::vector<Tomulo::World::Box> colliders = currentColliders();
         // Somewhere the body fits, at feet or a little above (a slope, a step).
-        auto standAt = [&](glm::vec3& feet) {
+        auto standAt = [&](glm::dvec3& feet) {
             for (float up : {0.0f, 0.3f, 0.7f, 1.2f, 2.0f}) {
-                if (Tomulo::World::bodyFits(terrain, colliders, feet + glm::vec3(0.0f, up, 0.0f))) {
+                if (Tomulo::World::bodyFits(terrain, colliders, feet + glm::dvec3(0.0, up, 0.0))) {
                     feet.y += up;
                     return true;
                 }
             }
             return false;
         };
-        glm::vec3 to(0.0f);
+        glm::dvec3 to(0.0);
         if (cast.kind == Sorcery::GoHome) {
             // Where one comes back after dying: one's bed, or the middle of the world.
-            to = glm::vec3(0.0f, terrain.groundHeight(0.0f, 0.0f, 100.0f), 0.0f);
+            to = glm::dvec3(0.0, terrain.groundHeight(0.0, 0.0, 100.0f), 0.0);
             if (!player.bot) {
                 bedSpawn(player, to);
             }
@@ -3081,17 +3081,18 @@ namespace {
                 sorceryNotice(player, "No village within " + std::to_string(static_cast<int>(Sorcery::TownReach / 1000.0f)) + " km");
                 return false;
             }
-            const float edge = Tomulo::World::PlayerAreaHalfSize;
-            const float x = std::clamp(site.x, -edge, edge);
-            const float z = std::clamp(site.z, -edge, edge);
-            to = glm::vec3(x, terrain.groundHeight(x, z, top), z);
+            const double edge = Tomulo::World::PlayerAreaHalfSize;
+            const double x = std::clamp(site.x, -edge, edge);
+            const double z = std::clamp(site.z, -edge, edge);
+            to = glm::dvec3(x, terrain.groundHeight(x, z, top), z);
             standAt(to);
         } else {
             // Blink: toward where the view aims, short of the ground, a tree or a placed piece in the way, onto the ground
             // under that; back toward the caster until the body fits.
-            const glm::vec3 eye = from + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+            const glm::dvec3 eye = from + glm::dvec3(0.0, Tomulo::World::PlayerEyeHeight, 0.0);
             float reach = cast.radius;
-            glm::vec3 point, normal;
+            glm::dvec3 point;
+            glm::vec3 normal;
             float distance = 0.0f;
             if (terrain.raycast(eye, direction, reach, point, normal, distance)) {
                 reach = std::min(reach, distance);
@@ -3105,12 +3106,12 @@ namespace {
             }
             bool found = false;
             for (float along = reach - Tomulo::World::PlayerRadius - 0.2f; along >= 1.0f && !found; along -= 0.5f) {
-                const glm::vec3 aim = eye + direction * along;
-                const float ground = terrain.groundHeight(aim.x, aim.z, aim.y);
-                if (ground < aim.y - 20.0f) {
+                const glm::dvec3 aim = eye + glm::dvec3(direction * along);
+                const float ground = terrain.groundHeight(aim.x, aim.z, static_cast<float>(aim.y));
+                if (ground < aim.y - 20.0) {
                     continue;
                 }
-                to = glm::vec3(aim.x, ground, aim.z);
+                to = glm::dvec3(aim.x, ground, aim.z);
                 found = standAt(to);
             }
             if (!found) {
@@ -3123,7 +3124,7 @@ namespace {
         sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Arrive, to, from);
         return true;
     }
-    void Server::sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::vec3& at, const glm::vec3& from) {
+    void Server::sendSpellEffect(uint32_t caster, int spell, uint8_t kind, const glm::dvec3& at, const glm::dvec3& from) {
         Net::SpellEffectMessage message;
         message.caster = caster;
         message.spell = static_cast<uint8_t>(spell);
@@ -3147,7 +3148,7 @@ namespace {
             send(player.peer, Net::encode(message), Net::ReliableChannel, true);
         }
     }
-    bool Server::spellHit(Player& caster, int spell, float damage, const glm::vec3& from, uint32_t target, float* took) {
+    bool Server::spellHit(Player& caster, int spell, float damage, const glm::dvec3& from, uint32_t target, float* took) {
         const Sorcery::Spell& cast = Sorcery::spell(spell);
         const int attack = caster.effectiveLevel(Skills::Magic);
         const uint8_t splat = static_cast<uint8_t>(spell + 1);
@@ -3204,9 +3205,9 @@ namespace {
     }
     namespace {
         // Where the strike of a spell meets a body: its middle.
-        glm::vec3 middleOf(const glm::vec3& feet, float height) { return feet + glm::vec3(0.0f, height * 0.5f, 0.0f); }
+        glm::dvec3 middleOf(const glm::dvec3& feet, float height) { return feet + glm::dvec3(0.0, height * 0.5f, 0.0); }
     }
-    void Server::spellArea(Player& caster, int spell, float damage, const glm::vec3& at, uint32_t skip, bool peaceful) {
+    void Server::spellArea(Player& caster, int spell, float damage, const glm::dvec3& at, uint32_t skip, bool peaceful) {
         const float reach = Sorcery::spell(spell).radius;
         // Who is within reach (from the middle of the body), and how far: the strikes come after, as they may move them.
         std::vector<std::pair<uint32_t, float>> within;
@@ -3243,7 +3244,7 @@ namespace {
         }
         grantXp(caster, Skills::Magic, xp * Skills::MagicXpPerDamage);
     }
-    void Server::spellChain(Player& caster, int spell, float damage, glm::vec3 at, uint32_t first, bool peaceful) {
+    void Server::spellChain(Player& caster, int spell, float damage, glm::dvec3 at, uint32_t first, bool peaceful) {
         const Sorcery::Spell& cast = Sorcery::spell(spell);
         std::vector<uint32_t> struck{first};
         auto taken = [&](uint32_t id) { return id == caster.id || std::find(struck.begin(), struck.end(), id) != struck.end(); };
@@ -3252,9 +3253,9 @@ namespace {
             damage *= Sorcery::ChainShare;
             // The nearest not struck yet.
             uint32_t next = 0;
-            glm::vec3 nextAt(0.0f);
+            glm::dvec3 nextAt(0.0);
             float nearest = cast.radius;
-            auto consider = [&](uint32_t id, const glm::vec3& middle) {
+            auto consider = [&](uint32_t id, const glm::dvec3& middle) {
                 const float distance = glm::distance(middle, at);
                 if (!taken(id) && distance <= nearest) {
                     nearest = distance;
@@ -3321,7 +3322,7 @@ namespace {
                     const float armour = Combat::protection(Combat::wornArmour(burning.inventory));
                     const float taken = burn.perTick * Skills::hitShare(burn.attack, burning.effectiveLevel(Skills::Defence)) * (1.0f - armour);
                     const float left = std::clamp(burning.health - burning.hitDamage, 0.0f, taken);
-                    sendSplat(burning.id, body->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), left, splat);
+                    sendSplat(burning.id, body->transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), left, splat);
                     burning.hitDamage += taken;
                     burning.lastHurt = now;
                     if (caster != players.end()) {
@@ -3349,14 +3350,17 @@ namespace {
     namespace {
         // Where along the segment a to b (0 to 1) it comes nearest the upright segment from low to high (the same x and z),
         // and how near: for an arrow meeting a body.
-        float nearestToUpright(const glm::vec3& a, const glm::vec3& b, const glm::vec3& low, float height, float& distance) {
+        float nearestToUpright(const glm::dvec3& a, const glm::dvec3& b, const glm::dvec3& lowest, float height, float& distance) {
             float best = 0.0f;
             distance = 1.0e9f;
+            // (From a: small numbers.)
+            const glm::vec3 step(b - a);
+            const glm::vec3 low(lowest - a);
             // A few samples along the step are plenty: it is under a meter at the speed of an arrow and a tick.
             constexpr int Samples = 8;
             for (int i = 0; i <= Samples; i++) {
                 const float t = static_cast<float>(i) / Samples;
-                const glm::vec3 p = glm::mix(a, b, t);
+                const glm::vec3 p = step * t;
                 const float y = std::clamp(p.y, low.y, low.y + height);
                 const float d = glm::length(p - glm::vec3(low.x, y, low.z));
                 if (d < distance) {
@@ -3384,7 +3388,7 @@ namespace {
                     if (body == nullptr) {
                         continue;
                     }
-                    const glm::vec3 to = arrow.position - body->transform.position;
+                    const glm::vec3 to(arrow.position - body->transform.position);
                     if (glm::length(glm::vec2(to.x, to.z)) < Combat::ArrowPickupReach && to.y > -0.8f && to.y < Tomulo::World::PlayerHeight + 0.3f
                         && entry.second.inventory.roomFor(Combat::arrowItem()) > 0) {
                         entry.second.inventory.loot[static_cast<size_t>(Terrain::ArrowLoot)] += 1;
@@ -3406,17 +3410,17 @@ namespace {
                 boxes = currentColliders();
                 boxesCollected = true;
             }
-            const glm::vec3 from = arrow.position;
-            glm::vec3 to = from;
+            const glm::dvec3 from = arrow.position;
+            glm::dvec3 to = from;
             glm::vec3 velocity = arrow.velocity;
             if (arrow.spell != 0) {
                 // A bolt flies straight.
-                to = from + velocity * deltaTime;
+                to = from + glm::dvec3(velocity * deltaTime);
             } else {
                 Combat::stepArrow(to, velocity, deltaTime);
             }
             arrow.age += deltaTime;
-            const glm::vec3 step = to - from;
+            const glm::vec3 step(to - from);
             const float length = glm::length(step);
             if (arrow.age > (arrow.spell != 0 ? Sorcery::BoltFlightSeconds : Combat::ArrowFlightSeconds) || to.y < -500.0f || length < 1e-5f) {
                 // A Burst spell bursts where its flight ends.
@@ -3435,7 +3439,8 @@ namespace {
             int what = 0;  // 0 nothing, 1 sticks, 2 a player, 3 an animal
             uint32_t victim = 0;
             {
-                glm::vec3 point, normal;
+                glm::dvec3 point;
+                glm::vec3 normal;
                 float distance = 0.0f;
                 if (terrain.raycast(from, direction, length, point, normal, distance) && distance / length < nearest) {
                     nearest = distance / length;
@@ -3457,7 +3462,7 @@ namespace {
                     continue;
                 }
                 float distance = 0.0f;
-                const float t = nearestToUpright(from, to, body->transform.position + glm::vec3(0.0f, 0.1f, 0.0f), Tomulo::World::PlayerHeight - 0.15f, distance);
+                const float t = nearestToUpright(from, to, body->transform.position + glm::dvec3(0.0f, 0.1f, 0.0f), Tomulo::World::PlayerHeight - 0.15f, distance);
                 if (distance < Tomulo::World::PlayerRadius + 0.08f && t < nearest) {
                     nearest = t;
                     what = 2;
@@ -3470,7 +3475,7 @@ namespace {
                 }
                 float distance = 0.0f;
                 const float height = Tomulo::Chickens::bodyHeight(animal.species);
-                const float t = nearestToUpright(from, to, animal.position + glm::vec3(0.0f, height * 0.15f, 0.0f), height * 0.7f, distance);
+                const float t = nearestToUpright(from, to, animal.position + glm::dvec3(0.0f, height * 0.15f, 0.0f), height * 0.7f, distance);
                 if (distance < Tomulo::Chickens::arrowRadius(animal) && t < nearest) {
                     nearest = t;
                     what = 3;
@@ -3485,7 +3490,7 @@ namespace {
                     }
                     float distance = 0.0f;
                     const float height = Tomulo::Chickens::bodyHeight(animal.species);
-                    const float t = nearestToUpright(from, to, animal.position + glm::vec3(0.0f, height * 0.15f, 0.0f), height * 0.7f, distance);
+                    const float t = nearestToUpright(from, to, animal.position + glm::dvec3(0.0f, height * 0.15f, 0.0f), height * 0.7f, distance);
                     if (distance < Tomulo::Chickens::arrowRadius(animal) && t < nearest) {
                         nearest = t;
                         what = 3;
@@ -3499,10 +3504,10 @@ namespace {
                 ++it;
                 continue;
             }
-            arrow.position = from + step * nearest;
+            arrow.position = from + glm::dvec3(step * nearest);
             arrow.velocity = velocity;
             auto shooter = players.find(arrow.shooter);
-            const glm::vec3 cameFrom = arrow.position - direction * 2.0f;
+            const glm::dvec3 cameFrom = arrow.position - glm::dvec3(direction * 2.0f);
             if (arrow.spell != 0) {
                 // A spell's bolt: its strike (with its chill or burn), then a chain's leaps on or a burst's blast around. It
                 // is gone on the ground, a tree or a placed piece too (a Burst bursts there).
@@ -3594,9 +3599,9 @@ namespace {
         const float reach = Combat::skillReach(skill);
         const float yaw = glm::radians(request.yaw);
         const glm::vec3 look(std::cos(yaw), 0.0f, std::sin(yaw));
-        const glm::vec3 from = self->transform.position;
+        const glm::dvec3 from = self->transform.position;
         // Who it may hit: within reach, and for all but the whirlwind ahead of the player.
-        auto inReach = [&](const glm::vec3& at, float bulk = 0.0f) {
+        auto inReach = [&](const glm::dvec3& at, float bulk = 0.0f) {
             glm::vec3 to(at.x - from.x, 0.0f, at.z - from.z);
             const float distance = glm::length(to) - bulk;
             if (distance > reach + 0.6f || std::fabs(at.y - from.y) > 2.0f + bulk) {
@@ -3728,10 +3733,10 @@ namespace {
             *killed = died;
         }
         const float took = before - std::max(animal.health, 0.0f);
-        sendSplat(animal.id, animal.position + glm::vec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) * 0.75f, 0.0f), took, splatKind(arrow, spell));
+        sendSplat(animal.id, animal.position + glm::dvec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) * 0.75f, 0.0f), took, splatKind(arrow, spell));
         return took / Skills::combatScale(Skills::effectiveLevel(Net::combatLevel(animal.species), 1));
     }
-    void Server::sendSplat(uint32_t target, const glm::vec3& position, float health, uint8_t kind) {
+    void Server::sendSplat(uint32_t target, const glm::dvec3& position, float health, uint8_t kind) {
         Net::HitSplatMessage message;
         message.target = target;
         message.position = position;
@@ -4357,9 +4362,9 @@ namespace {
             }
             const Tomulo::GameObject* body = scene.findById(player.id);
             Tomulo::Terrain::TownSite plot;
-            glm::vec3 feet;
+            glm::dvec3 feet;
             const bool standing = body != nullptr
-                                  && Tomulo::Town::residentWithin(terrain.getSeed(), resident, body->transform.position.x, body->transform.position.y, body->transform.position.z,
+                                  && Tomulo::Town::residentWithin(terrain.getSeed(), resident, body->transform.position.x, static_cast<float>(body->transform.position.y), body->transform.position.z,
                                                                   unixSeconds(), terrain, Tomulo::Npc::Reach + 1.5f, 4.0f, plot, feet);
             if (!standing) {
                 reply.event = Net::NpcMessage::TooFar;
@@ -4390,9 +4395,9 @@ namespace {
         reply.offer = request.offer;
         reply.quests = static_cast<uint8_t>(world.getQuests(player.name) & 0xFFu);
         const Tomulo::GameObject* body = scene.findById(player.id);
-        const glm::vec3 spot = Tomulo::Npc::feet(terrain);
+        const glm::dvec3 spot = Tomulo::Npc::feet(terrain);
         const bool tooFar = body == nullptr
-                            || glm::distance(glm::vec2(body->transform.position.x, body->transform.position.z), glm::vec2(spot.x, spot.z)) > Tomulo::Npc::Reach + 1.5f
+                            || glm::distance(glm::dvec2(body->transform.position.x, body->transform.position.z), glm::dvec2(spot.x, spot.z)) > Tomulo::Npc::Reach + 1.5f
                             || std::fabs(body->transform.position.y - spot.y) > 4.0f;
         if (tooFar) {
             reply.event = Net::NpcMessage::TooFar;
@@ -4638,8 +4643,8 @@ namespace {
                     if (body == nullptr) {
                         continue;
                     }
-                    const glm::vec3 middle = body->transform.position + glm::vec3(0.0f, World::PlayerHeight * 0.5f, 0.0f);
-                    const glm::vec3 local = glm::transpose(leaf.axes) * (middle - leaf.center);
+                    const glm::dvec3 middle = body->transform.position + glm::dvec3(0.0f, World::PlayerHeight * 0.5f, 0.0f);
+                    const glm::vec3 local = glm::transpose(leaf.axes) * glm::vec3(middle - leaf.center);
                     const float reach = World::PlayerRadius * 1.42f;
                     if (std::fabs(local.x) < leaf.half.x + reach && std::fabs(local.y) < leaf.half.y + World::PlayerHeight * 0.5f && std::fabs(local.z) < leaf.half.z + reach) {
                         reject(player, 0, Building::Result::DoorBlocked);
@@ -4802,7 +4807,8 @@ namespace {
         if (self == nullptr || player.seat != 0 || player.riding || player.passengerOf != 0 || player.boatWood >= 0) {
             return;
         }
-        glm::vec3 center, size;
+        glm::dvec3 center;
+        glm::vec3 size;
         if (!Building::statueBox(statue.asset, statue.position, statue.rotation, world.getSculpt(statue.uid), center, size)
             || glm::distance(self->transform.position, statue.position) > Building::SeatReach + 2.5f) {
             reject(player, 0, Building::Result::NoSeat);
@@ -4815,12 +4821,12 @@ namespace {
             }
         }
         // The hips on the middle of the top, facing the way the player already looks (the camera stays).
-        const glm::vec3 hips(center.x, center.y + size.y * 0.5f, center.z);
+        const glm::dvec3 hips(center.x, center.y + size.y * 0.5f, center.z);
         player.seat = statue.id;
         player.seatPlace = 0;
         player.seatFacing = 1.0f;
         player.seatPose = Building::SeatPose::Sit;
-        self->transform.position = hips - glm::vec3(0.0f, Building::HipHeight, 0.0f);
+        self->transform.position = hips - glm::dvec3(0.0, Building::HipHeight, 0.0);
         self->transform.rotation = glm::vec3(0.0f, self->transform.rotation.y, 0.0f);
         self->snap();
         player.verticalSpeed = 0.0f;
@@ -4844,7 +4850,7 @@ namespace {
             if (other.id == pusher.id || !Building::isStatue(other.asset)) {
                 continue;
             }
-            const glm::vec3 offset = other.position - pusher.position;
+            const glm::vec3 offset(other.position - pusher.position);
             const float along = glm::dot(offset, ahead);
             const glm::vec3 side = offset - ahead * along;
             if (along > 0.1f && along <= nearest && glm::length(glm::vec2(side.x, side.z)) < 0.75f && std::fabs(offset.y) < 1.5f) {
@@ -4857,15 +4863,15 @@ namespace {
         if (asset == nullptr) {
             return;
         }
-        const glm::vec3 from = moving->position;
-        const glm::vec3 to = from + ahead * (pull ? -Sculpt::PushStep : Sculpt::PushStep);
+        const glm::dvec3 from = moving->position;
+        const glm::dvec3 to = from + glm::dvec3(ahead * (pull ? -Sculpt::PushStep : Sculpt::PushStep));
         // Not out of (or into) a parcel that is not the pushing sculpture's owner's.
         if (!parcelMap.empty() && (parcelMap.foreignAt(pusher.owner, from.x, from.z) != nullptr || parcelMap.foreignAt(pusher.owner, to.x, to.z) != nullptr)) {
             std::cout << "[server] sculpt: statue " << target << " not moved (parcel)" << std::endl;
             return;
         }
         // Ground under the new spot about as high as under the old one (no sliding off a ledge or into a slope).
-        const float bottom = from.y - asset->size.y * 0.5f;
+        const float bottom = static_cast<float>(from.y) - asset->size.y * 0.5f;
         const float groundFrom = terrain.groundHeight(from.x, from.z, bottom + 0.5f);
         const float groundTo = terrain.groundHeight(to.x, to.z, bottom + 0.5f);
         if (std::fabs(groundTo - groundFrom) > 0.3f) {
@@ -4904,7 +4910,7 @@ namespace {
             return;
         }
         const uint64_t uid = object->uid;
-        const glm::vec3 position = object->position;
+        const glm::dvec3 position = object->position;
         const bool statue = Building::isStatue(object->asset);
         const bool wasOpen = object->open;
         Sculpt::State state = world.getSculptState(uid);
@@ -5301,9 +5307,9 @@ namespace {
             return;
         }
         const Tomulo::GameObject* self = scene.findById(player.id);
-        const glm::vec3 spot(static_cast<float>(plant.xMm) * 0.001f, plant.ground, static_cast<float>(plant.zMm) * 0.001f);
+        const glm::dvec3 spot(plant.xMm * 0.001, plant.ground, plant.zMm * 0.001);
         if (self == nullptr || player.health <= 0.0f
-            || glm::distance(self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f), spot) > Herblore::Plants::Reach + 1.0f) {
+            || glm::distance(self->transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f), spot) > Herblore::Plants::Reach + 1.0f) {
             reject(player, 0, Building::Result::OutOfReach);
             return;
         }
@@ -5416,10 +5422,10 @@ namespace {
             reject(player, 0, Building::Result::NothingToPlace);
             return;
         }
-        const glm::vec3 spot(static_cast<float>(request.xMm) * 0.001f, ground, static_cast<float>(request.zMm) * 0.001f);
+        const glm::dvec3 spot(request.xMm * 0.001, ground, request.zMm * 0.001);
         const Tomulo::GameObject* self = scene.findById(player.id);
         if (self == nullptr || player.health <= 0.0f
-            || glm::distance(self->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f), spot) > Farming::Reach + 1.0f) {
+            || glm::distance(self->transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f), spot) > Farming::Reach + 1.0f) {
             farmChat(player, "Too far away to plant there: get within 4 m");
             reject(player, 0, Building::Result::OutOfReach);
             return;
@@ -5868,7 +5874,7 @@ namespace {
             }
             return false;
         };
-        const glm::vec3 from = player.seat != 0 ? self->transform.position + glm::vec3(0.0f, Building::HipHeight, 0.0f) : self->transform.position;
+        const glm::dvec3 from = player.seat != 0 ? self->transform.position + glm::dvec3(0.0f, Building::HipHeight, 0.0f) : self->transform.position;
         int place = Building::nearestSeatPlace(*asset, piece->position, piece->rotation, from);
         if (taken(place)) {
             place = Building::seatPlaces(*asset) > 1 && !taken(1 - place) ? 1 - place : -1;
@@ -5878,7 +5884,7 @@ namespace {
             return;
         }
         const float facing = Building::seatFacing(*asset, piece->position, piece->rotation, from);
-        glm::vec3 body;
+        glm::dvec3 body;
         float yaw = 0.0f;
         if (!Building::seatSpot(*asset, piece->position, piece->rotation, place, facing, body, yaw)) {
             reject(player, 0, Building::Result::NoSeat);
@@ -5905,7 +5911,7 @@ namespace {
             tellPlayer(player, "Spawn point set to your bed");
         }
     }
-    bool Server::bedSpawn(Player& player, glm::vec3& feet) {
+    bool Server::bedSpawn(Player& player, glm::dvec3& feet) {
         const uint64_t uid = world.getSpawnBed(player.name);
         if (uid == 0) {
             return false;
@@ -5914,16 +5920,17 @@ namespace {
         const Building::Asset* asset = bed != nullptr ? Building::findAsset(bed->asset) : nullptr;
         if (asset != nullptr && asset->woodPiece == Terrain::PieceBed) {
             const glm::mat3 axes = Building::pieceAxes(bed->rotation);
-            const float floor = bed->position.y - asset->size.y * 0.5f;
-            const glm::vec3 middle(bed->position.x, floor, bed->position.z);
+            const float floor = static_cast<float>(bed->position.y) - asset->size.y * 0.5f;
+            const glm::dvec3 middle(bed->position.x, floor, bed->position.z);
             const float outX = asset->size.x * 0.5f + Tomulo::World::PlayerRadius + 0.05f;
             const float outZ = asset->size.z * 0.5f + Tomulo::World::PlayerRadius + 0.05f;
             // Beside the bed, then off either end; a little higher too, for a slope.
-            const glm::vec3 candidates[4] = {middle + axes[0] * outX, middle - axes[0] * outX, middle + axes[2] * outZ, middle - axes[2] * outZ};
+            const glm::dvec3 candidates[4] = {middle + glm::dvec3(axes[0] * outX), middle - glm::dvec3(axes[0] * outX), middle + glm::dvec3(axes[2] * outZ),
+                                              middle - glm::dvec3(axes[2] * outZ)};
             const std::vector<Tomulo::World::Box> colliders = currentColliders();
-            for (const glm::vec3& spot : candidates) {
+            for (const glm::dvec3& spot : candidates) {
                 for (float up : {0.0f, 0.3f}) {
-                    const glm::vec3 at = spot + glm::vec3(0.0f, up, 0.0f);
+                    const glm::dvec3 at = spot + glm::dvec3(0.0, up, 0.0);
                     if (Tomulo::World::bodyFits(terrain, colliders, at)) {
                         feet = at;
                         return true;
@@ -5949,14 +5956,14 @@ namespace {
         }
         // Taken out of the world while it is rowed (the snapshots carry it under the rower).
         const uint32_t id = boat.id;
-        const glm::vec3 at = boat.position;
+        const glm::dvec3 at = boat.position;
         const float yaw = boat.rotation.y;
         player.boatWood = asset->wood;
         player.boatOwner = boat.owner;
         woodHits.erase(id);
         world.remove(scene, id);
         sendObjectRemoved(id, at);
-        body.transform.position = glm::vec3(at.x, surface + Tomulo::World::BoatBodyOffset, at.z) - Tomulo::World::boatAhead(yaw) * Tomulo::World::BoatSeatBack;
+        body.transform.position = glm::dvec3(at.x, surface + Tomulo::World::BoatBodyOffset, at.z) - glm::dvec3(Tomulo::World::boatAhead(yaw) * Tomulo::World::BoatSeatBack);
         body.transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
         body.snap();
         player.verticalSpeed = 0.0f;
@@ -5976,11 +5983,11 @@ namespace {
         const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceBoat)) + "_" + Terrain::woodId(wood);
         const Building::Asset* asset = Building::findAsset(assetId);
         // The boat's middle, in front of the rower.
-        const glm::vec3 here = body.transform.position + Tomulo::World::boatAhead(body.transform.rotation.y) * Tomulo::World::BoatSeatBack;
-        float surface = here.y - Tomulo::World::BoatBodyOffset;
+        const glm::dvec3 here = body.transform.position + glm::dvec3(Tomulo::World::boatAhead(body.transform.rotation.y) * Tomulo::World::BoatSeatBack);
+        float surface = static_cast<float>(here.y) - Tomulo::World::BoatBodyOffset;
         Tomulo::World::boatWater(terrain, here.x, here.z, surface);
         // The boat floats on where it is (turned the way it went); if it cannot be put there, it goes into the bag.
-        glm::vec3 center(0.0f);
+        glm::dvec3 center(0.0);
         Building::PlacedObject added;
         if (asset != nullptr && Building::boatSpot(terrain, *asset, here.x, here.z, center)
             && world.place(scene, assetId, center, glm::vec3(0.0f, body.transform.rotation.y, 0.0f), owner, &added) == Building::Result::Ok) {
@@ -6000,21 +6007,21 @@ namespace {
         }
         stepOffBoat(player, body, here, surface, body.transform.rotation.y);
     }
-    void Server::stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::vec3& here, float surface, float yawDegrees) {
+    void Server::stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::dvec3& here, float surface, float yawDegrees) {
         // Onto dry ground near the boat (the nearest that fits), else into shallow water to wade ashore, else into the water
         // beside it.
         const std::vector<Tomulo::World::Box> colliders = currentColliders();
-        glm::vec3 spot = here;
+        glm::dvec3 spot = here;
         bool ashore = false;
         for (float wade : {0.12f, 0.6f}) {
             for (float reach = 1.7f; reach <= 6.0f && !ashore; reach += 0.5f) {
                 for (int i = 0; i < 16 && !ashore; i++) {
                     const float angle = static_cast<float>(i) * 0.3926991f;
-                    const float x = here.x + std::cos(angle) * reach;
-                    const float z = here.z + std::sin(angle) * reach;
+                    const double x = here.x + std::cos(angle) * reach;
+                    const double z = here.z + std::sin(angle) * reach;
                     const float ground = terrain.groundHeight(x, z, surface + 3.0f);
                     // A little over the ground (feet right on it count as in it): the body settles onto it.
-                    const glm::vec3 feet(x, ground + 0.1f, z);
+                    const glm::dvec3 feet(x, ground + 0.1f, z);
                     if (ground > -1000.0f && ground < surface + 1.5f && terrain.waterTopAt(x, ground + 0.05f, z) < ground + wade
                         && Tomulo::World::bodyFits(terrain, colliders, feet)) {
                         spot = feet;
@@ -6026,7 +6033,7 @@ namespace {
         if (!ashore) {
             const float yaw = glm::radians(yawDegrees);
             const glm::vec3 side(std::sin(yaw), 0.0f, std::cos(yaw));
-            spot = Tomulo::World::freeSpotNear(terrain, colliders, glm::vec3(here.x, surface - 1.2f, here.z) + side * 1.3f);
+            spot = Tomulo::World::freeSpotNear(terrain, colliders, glm::dvec3(here.x, surface - 1.2f, here.z) + glm::dvec3(side * 1.3f));
         }
         body.transform.position = spot;
         body.snap();
@@ -6046,7 +6053,7 @@ namespace {
                 return;
             }
         }
-        const glm::vec3 middle = rowerBody->transform.position + Tomulo::World::boatAhead(rowerBody->transform.rotation.y) * Tomulo::World::BoatSeatBack;
+        const glm::dvec3 middle = rowerBody->transform.position + glm::dvec3(Tomulo::World::boatAhead(rowerBody->transform.rotation.y) * Tomulo::World::BoatSeatBack);
         if (glm::distance(body.transform.position, middle) > Building::SeatReach + 3.5f) {
             reject(player, 0, Building::Result::NoSeat);
             return;
@@ -6065,8 +6072,8 @@ namespace {
             return;
         }
         player.passengerOf = 0;
-        const glm::vec3 here = body.transform.position - Tomulo::World::boatAhead(body.transform.rotation.y) * Tomulo::World::BoatPassengerAhead;
-        float surface = here.y - Tomulo::World::BoatBodyOffset;
+        const glm::dvec3 here = body.transform.position - glm::dvec3(Tomulo::World::boatAhead(body.transform.rotation.y) * Tomulo::World::BoatPassengerAhead);
+        float surface = static_cast<float>(here.y) - Tomulo::World::BoatBodyOffset;
         Tomulo::World::boatWater(terrain, here.x, here.z, surface);
         stepOffBoat(player, body, here, surface, body.transform.rotation.y);
     }
@@ -6089,7 +6096,7 @@ namespace {
             // At the bow, facing it, sitting as high as the rower.
             const float yaw = rowerBody->transform.rotation.y;
             const glm::vec3 ahead = Tomulo::World::boatAhead(yaw);
-            body->transform.position = rowerBody->transform.position + ahead * (Tomulo::World::BoatSeatBack + Tomulo::World::BoatPassengerAhead);
+            body->transform.position = rowerBody->transform.position + glm::dvec3(ahead * (Tomulo::World::BoatSeatBack + Tomulo::World::BoatPassengerAhead));
             body->transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
         }
     }
@@ -6131,17 +6138,17 @@ namespace {
         player.riding = false;
         // The animal stays where it is, the way it faces; the rider gets down on its left side (else its right, else
         // wherever the body fits nearest).
-        const glm::vec3 at = body.transform.position;
+        const glm::dvec3 at = body.transform.position;
         const float yaw = body.transform.rotation.y;
         flock.releaseMount(player.mount, at, yaw);
         const std::vector<Tomulo::World::Box> colliders = currentColliders();
         const glm::vec3 ahead = Tomulo::World::boatAhead(yaw);
         const glm::vec3 left(-ahead.z, 0.0f, ahead.x);
         const float out = Tomulo::Chickens::bodyRadius(player.mount.species) + Tomulo::World::PlayerRadius + 0.15f;
-        glm::vec3 spot = Tomulo::World::freeSpotNear(terrain, colliders, at);
+        glm::dvec3 spot = Tomulo::World::freeSpotNear(terrain, colliders, at);
         for (const glm::vec3& side : {left, -left, -ahead}) {
-            glm::vec3 feet = at + side * out;
-            const float ground = terrain.groundHeight(feet.x, feet.z, at.y + 1.0f);
+            glm::dvec3 feet = at + glm::dvec3(side * out);
+            const float ground = terrain.groundHeight(feet.x, feet.z, static_cast<float>(at.y) + 1.0f);
             if (ground > -1000.0f && std::fabs(ground - at.y) < 1.0f) {
                 feet.y = ground;
             }
@@ -6167,21 +6174,22 @@ namespace {
         player.seatPose = Building::SeatPose::None;
         const std::vector<Tomulo::World::Box> colliders = currentColliders();
         // Where the hips were, on the floor under them.
-        glm::vec3 base = body.transform.position + glm::vec3(0.0f, Building::HipHeight, 0.0f);
-        glm::vec3 spot = base;
+        glm::dvec3 base = body.transform.position + glm::dvec3(0.0f, Building::HipHeight, 0.0f);
+        glm::dvec3 spot = base;
         if (asset != nullptr) {
             const glm::mat3 axes = Building::pieceAxes(piece->rotation);
-            const glm::vec3 axisX = axes[0], axisZ = axes[2];
-            const float floor = piece->position.y - asset->size.y * 0.5f;
+            const glm::dvec3 axisX(axes[0]), axisZ(axes[2]);
+            const float floor = static_cast<float>(piece->position.y) - asset->size.y * 0.5f;
             // Off the side the player faced, then the other side, then off either end: the first spot the body fits in.
             const float outZ = asset->size.z * 0.5f + Tomulo::World::PlayerRadius + 0.05f;
             const float outX = asset->size.x * 0.5f + Tomulo::World::PlayerRadius + 0.05f;
-            const glm::vec3 seatFloor(base.x, floor, base.z);
-            const glm::vec3 middleFloor(piece->position.x, floor, piece->position.z);
-            const glm::vec3 candidates[4] = {seatFloor + axisZ * (outZ * player.seatFacing), seatFloor - axisZ * (outZ * player.seatFacing),
-                                             middleFloor + axisX * outX, middleFloor - axisX * outX};
+            const glm::dvec3 seatFloor(base.x, floor, base.z);
+            const glm::dvec3 middleFloor(piece->position.x, floor, piece->position.z);
+            const double along = outZ * player.seatFacing;
+            const glm::dvec3 candidates[4] = {seatFloor + axisZ * along, seatFloor - axisZ * along, middleFloor + axisX * static_cast<double>(outX),
+                                              middleFloor - axisX * static_cast<double>(outX)};
             bool found = false;
-            for (const glm::vec3& feet : candidates) {
+            for (const glm::dvec3& feet : candidates) {
                 if (Tomulo::World::bodyFits(terrain, colliders, feet)) {
                     spot = feet;
                     found = true;
@@ -6189,10 +6197,10 @@ namespace {
                 }
             }
             if (!found) {
-                spot = Tomulo::World::freeSpotNear(terrain, colliders, glm::vec3(base.x, floor, base.z) + axisZ * (outZ * player.seatFacing));
+                spot = Tomulo::World::freeSpotNear(terrain, colliders, seatFloor + axisZ * along);
             }
         } else {
-            spot = Tomulo::World::freeSpotNear(terrain, colliders, base - glm::vec3(0.0f, Building::HipHeight, 0.0f));
+            spot = Tomulo::World::freeSpotNear(terrain, colliders, base - glm::dvec3(0.0, Building::HipHeight, 0.0));
         }
         body.transform.position = spot;
         body.snap();
@@ -6305,13 +6313,13 @@ namespace {
             return;
         }
         // Within reach of the trunk (the nearest point of it to the player's eyes).
-        glm::vec3 eye = object->transform.position + glm::vec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
-        glm::vec3 trunk(static_cast<float>(tree.xMm) * 0.001f, 0.0f, static_cast<float>(tree.zMm) * 0.001f);
+        glm::dvec3 eye = object->transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerEyeHeight, 0.0f);
+        glm::dvec3 trunk(tree.xMm * 0.001, 0.0, tree.zMm * 0.001);
         if (foreignParcel(player, trunk) != nullptr) {
             reject(player, request.requestId, Building::Result::ParcelProtected);
             return;
         }
-        trunk.y = std::clamp(eye.y, static_cast<float>(tree.baseMm) * 0.001f, static_cast<float>(tree.baseMm + tree.trunkMm) * 0.001f);
+        trunk.y = std::clamp(eye.y, tree.baseMm * 0.001, (tree.baseMm + tree.trunkMm) * 0.001);
         if (glm::distance(eye, trunk) > Terrain::Reach + 1.0f) {
             reject(player, request.requestId, Building::Result::OutOfReach);
             return;
@@ -6419,7 +6427,7 @@ namespace {
         const uint32_t lootRefund = Building::lootCostOf(object->asset);
         const Terrain::ItemKind pieceItem = Building::pieceItemOf(object->asset);
         const bool table = object->asset == Crafting::TableAsset;
-        const glm::vec3 where = object->position;
+        const glm::dvec3 where = object->position;
         if (lootKind >= 0 && lootRefund > 0 && player.inventory.roomFor(Terrain::lootItem(lootKind)) < lootRefund) {
             reject(player, request.requestId, Building::Result::NoRoom);
             return;
@@ -6490,7 +6498,7 @@ namespace {
         // A torch standing on the block that just came down has nothing under it.
         reclaimLooseTorches();
     }
-    void Server::reclaimLooseTorches(const glm::vec3* around, float radius) {
+    void Server::reclaimLooseTorches(const glm::dvec3* around, float radius) {
         std::vector<uint32_t> ids;
         world.looseTorches(ids, around, radius);
         for (uint32_t id : ids) {
@@ -6500,7 +6508,7 @@ namespace {
             }
             const std::string owner = object->owner;
             const std::string asset = object->asset;
-            const glm::vec3 where = object->position;
+            const glm::dvec3 where = object->position;
             const int lootKind = Building::lootKindOf(asset);
             const uint32_t lootRefund = Building::lootCostOf(asset);
             const uint32_t wood = Building::woodCostOf(asset);
@@ -6562,15 +6570,16 @@ namespace {
             if (body == nullptr) {
                 continue;
             }
-            const glm::vec3 spot = body->transform.position;
+            const glm::dvec3 spot = body->transform.position;
             const int cx0 = static_cast<int>(std::floor((spot.x - SpawnRange) / Terrain::LootChestCellSize));
             const int cx1 = static_cast<int>(std::floor((spot.x + SpawnRange) / Terrain::LootChestCellSize));
             const int cz0 = static_cast<int>(std::floor((spot.z - SpawnRange) / Terrain::LootChestCellSize));
             const int cz1 = static_cast<int>(std::floor((spot.z + SpawnRange) / Terrain::LootChestCellSize));
             for (int cz = cz0; cz <= cz1; cz++) {
                 for (int cx = cx0; cx <= cx1; cx++) {
-                    float x = 0.0f, z = 0.0f, yaw = 0.0f;
-                    if (!Terrain::lootChestSite(cx, cz, terrain.getSeed(), x, z, yaw) || glm::distance(glm::vec2(x, z), glm::vec2(spot.x, spot.z)) > SpawnRange) {
+                    double x = 0.0, z = 0.0;
+                    float yaw = 0.0f;
+                    if (!Terrain::lootChestSite(cx, cz, terrain.getSeed(), x, z, yaw) || glm::distance(glm::dvec2(x, z), glm::dvec2(spot.x, spot.z)) > SpawnRange) {
                         continue;
                     }
                     const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
@@ -6591,19 +6600,19 @@ namespace {
                         for (int ax = Terrain::areaAlongX(x - 1.5f); ax <= Terrain::areaAlongX(x + 1.5f) && !there; ax++) {
                             world.objectsIn(Terrain::areaKey(ax, az), standing);
                             for (const Building::PlacedObject* object : standing) {
-                                there = there || (object->owner == LootChestOwner && glm::distance(glm::vec2(object->position.x, object->position.z), glm::vec2(x, z)) < 1.5f);
+                                there = there || (object->owner == LootChestOwner && glm::distance(glm::dvec2(object->position.x, object->position.z), glm::dvec2(x, z)) < 1.5);
                             }
                         }
                     }
                     if (there || std::fabs(x) > Tomulo::World::PlayerAreaHalfSize - 20.0f || std::fabs(z) > Tomulo::World::PlayerAreaHalfSize - 20.0f || parcelMap.safe(x, z)) {
                         continue;
                     }
-                    const float ground = terrain.groundHeight(x, z, spot.y + 60.0f);
-                    if (ground < 0.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.1f || terrain.lavaAt(glm::vec3(x, ground, z))) {
+                    const float ground = terrain.groundHeight(x, z, static_cast<float>(spot.y) + 60.0f);
+                    if (ground < 0.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.1f || terrain.lavaAt(glm::dvec3(x, ground, z))) {
                         continue;
                     }
                     Building::PlacedObject added;
-                    const glm::vec3 center(x, ground + asset->size.y * 0.5f + 0.02f, z);
+                    const glm::dvec3 center(x, ground + asset->size.y * 0.5f + 0.02f, z);
                     if (world.place(scene, assetId, center, glm::vec3(0.0f, yaw, 0.0f), LootChestOwner, &added) != Building::Result::Ok) {
                         continue;
                     }
@@ -6689,7 +6698,7 @@ namespace {
             if (body == nullptr) {
                 continue;
             }
-            const glm::vec3 spot = body->transform.position;
+            const glm::dvec3 spot = body->transform.position;
             const int cx0 = static_cast<int>(std::floor((spot.x - SpawnRange) / Tomulo::Terrain::TownCellSize));
             const int cx1 = static_cast<int>(std::floor((spot.x + SpawnRange) / Tomulo::Terrain::TownCellSize));
             const int cz0 = static_cast<int>(std::floor((spot.z - SpawnRange) / Tomulo::Terrain::TownCellSize));
@@ -6726,19 +6735,19 @@ namespace {
                     // under each house is set to the bottom of those walls. An older hamlet is taken down first.
                     // A chest that holds anything, a notice board with notices, and a sculpted block are carried
                     // onto the new pieces.
-                    float markerX = 0.0f;
-                    float markerZ = 0.0f;
-                    Tomulo::Town::localToWorld(site.yaw, Tomulo::Town::LayoutMarkerX, Tomulo::Town::LayoutMarkerZ, markerX, markerZ);
-                    markerX += site.x;
-                    markerZ += site.z;
+                    float markerOffsetX = 0.0f;
+                    float markerOffsetZ = 0.0f;
+                    Tomulo::Town::localToWorld(site.yaw, Tomulo::Town::LayoutMarkerX, Tomulo::Town::LayoutMarkerZ, markerOffsetX, markerOffsetZ);
+                    const double markerX = site.x + markerOffsetX;
+                    const double markerZ = site.z + markerOffsetZ;
                     const float markerGround = terrain.groundHeight(markerX, markerZ, site.ground + 12.0f);
                     const float markerY = markerGround + Tomulo::Town::LayoutMarkerLift;
                     const std::vector<Tomulo::Town::Piece> plan = Tomulo::Town::pieces(terrain.getSeed(), site.cellX, site.cellZ);
                     bool marked = false;
                     std::vector<uint32_t> townIds;
                     for (const auto& object : world.getObjects()) {
-                        const float dx = object.second.position.x - site.x;
-                        const float dz = object.second.position.z - site.z;
+                        const double dx = object.second.position.x - site.x;
+                        const double dz = object.second.position.z - site.z;
                         if (object.second.owner != TownOwner || dx * dx + dz * dz >= 42.0f * 42.0f) {
                             continue;
                         }
@@ -6807,7 +6816,7 @@ namespace {
                                     }
                                 }
                             }
-                            const glm::vec3 where = object->position;
+                            const glm::dvec3 where = object->position;
                             world.remove(scene, id);
                             sendObjectRemoved(id, where);
                             removed++;
@@ -6815,13 +6824,13 @@ namespace {
                     }
                     struct Seat {
                         float base = 0.0f;
-                        float x0 = 0.0f;
-                        float z0 = 0.0f;
-                        float x1 = 0.0f;
-                        float z1 = 0.0f;
+                        double x0 = 0.0;
+                        double z0 = 0.0;
+                        double x1 = 0.0;
+                        double z1 = 0.0;
                         bool wide = false;
                     };
-                    auto worldOf = [&](float localX, float localZ, float& wx, float& wz) {
+                    auto worldOf = [&](float localX, float localZ, double& wx, double& wz) {
                         float ox = 0.0f;
                         float oz = 0.0f;
                         Tomulo::Town::localToWorld(site.yaw, localX, localZ, ox, oz);
@@ -6838,9 +6847,9 @@ namespace {
                     // Pieces already on the plot. A second copy of a house can sit lower, on the same spots.
                     struct Standing {
                         uint32_t id = 0;
-                        float x = 0.0f;
-                        float y = 0.0f;
-                        float z = 0.0f;
+                        double x = 0.0;
+                        double y = 0.0;
+                        double z = 0.0;
                         const std::string* asset = nullptr;
                     };
                     std::vector<Standing> standing;
@@ -6858,13 +6867,13 @@ namespace {
                         float lo = 1.0e9f;
                         float hi = -1.0e9f;
                         float top = -1.0e9f;
-                        float x0 = 1.0e9f;
-                        float z0 = 1.0e9f;
-                        float x1 = -1.0e9f;
-                        float z1 = -1.0e9f;
+                        double x0 = 1.0e9;
+                        double z0 = 1.0e9;
+                        double x1 = -1.0e9;
+                        double z1 = -1.0e9;
                         for (size_t index : group.second) {
-                            float wx = 0.0f;
-                            float wz = 0.0f;
+                            double wx = 0.0;
+                            double wz = 0.0;
                             worldOf(plan[index].x, plan[index].z, wx, wz);
                             const float height = terrain.groundHeight(wx, wz, site.ground + 12.0f);
                             lo = std::min(lo, height);
@@ -6895,8 +6904,8 @@ namespace {
                             };
                             std::map<std::string, std::map<int64_t, Stack>> stacks;
                             for (size_t index : group.second) {
-                                float wx = 0.0f;
-                                float wz = 0.0f;
+                                double wx = 0.0;
+                                double wz = 0.0;
                                 worldOf(plan[index].x, plan[index].z, wx, wz);
                                 const int64_t key = (static_cast<int64_t>(std::llround(wx * 4.0f)) << 32)
                                     | static_cast<uint32_t>(std::llround(wz * 4.0f));
@@ -6913,7 +6922,7 @@ namespace {
                                     if (std::fabs(one.x - wx) >= 0.2f || std::fabs(one.z - wz) >= 0.2f) {
                                         continue;
                                     }
-                                    stack.maxY = std::max(stack.maxY, one.y);
+                                    stack.maxY = std::max(stack.maxY, static_cast<float>(one.y));
                                 }
                             }
                             for (const auto& asset : stacks) {
@@ -6942,8 +6951,8 @@ namespace {
                                 if (plan[index].seat <= 0 || plan[index].asset != *one.asset) {
                                     continue;
                                 }
-                                float wx = 0.0f;
-                                float wz = 0.0f;
+                                double wx = 0.0;
+                                double wz = 0.0;
                                 worldOf(plan[index].x, plan[index].z, wx, wz);
                                 if (std::fabs(one.x - wx) >= 0.2f || std::fabs(one.z - wz) >= 0.2f) {
                                     continue;
@@ -6964,17 +6973,17 @@ namespace {
                             if (one == nullptr) {
                                 continue;
                             }
-                            const glm::vec3 where = one->position;
+                            const glm::dvec3 where = one->position;
                             world.remove(scene, id);
                             sendObjectRemoved(id, where);
                             removed++;
                         }
                     }
                     if (!seats.empty()) {
-                        float minX = 1.0e9f;
-                        float minZ = 1.0e9f;
-                        float maxX = -1.0e9f;
-                        float maxZ = -1.0e9f;
+                        double minX = 1.0e9;
+                        double minZ = 1.0e9;
+                        double maxX = -1.0e9;
+                        double maxZ = -1.0e9;
                         for (const auto& entry : seats) {
                             const float blend = entry.second.wide ? 4.0f : 1.5f;
                             minX = std::min(minX, entry.second.x0 - blend);
@@ -6998,25 +7007,25 @@ namespace {
                             bool soil;
                         };
                         std::vector<Job> jobs;
-                        auto outside = [](const Seat& pad, float x, float z) {
-                            const float dx = x < pad.x0 ? pad.x0 - x : (x > pad.x1 ? x - pad.x1 : 0.0f);
-                            const float dz = z < pad.z0 ? pad.z0 - z : (z > pad.z1 ? z - pad.z1 : 0.0f);
-                            return std::sqrt(dx * dx + dz * dz);
+                        auto outside = [](const Seat& pad, double x, double z) {
+                            const double dx = x < pad.x0 ? pad.x0 - x : (x > pad.x1 ? x - pad.x1 : 0.0);
+                            const double dz = z < pad.z0 ? pad.z0 - z : (z > pad.z1 ? z - pad.z1 : 0.0);
+                            return static_cast<float>(std::sqrt(dx * dx + dz * dz));
                         };
                         for (int vz = vz0; vz <= vz1 && jobs.size() < 20000; vz++) {
                             for (int vx = vx0; vx <= vx1 && jobs.size() < 20000; vx++) {
                                 if (!terrain.columnEditable(vx, vz)) {
                                     continue;
                                 }
-                                const float cx = Tomulo::Terrain::OriginX + (static_cast<float>(vx) + 0.5f) * voxel;
-                                const float cz = Tomulo::Terrain::OriginZ + (static_cast<float>(vz) + 0.5f) * voxel;
-                                const float cdx = cx - site.x;
-                                const float cdz = cz - site.z;
+                                const double cx = Tomulo::Terrain::OriginX + (vx + 0.5) * voxel;
+                                const double cz = Tomulo::Terrain::OriginZ + (vz + 0.5) * voxel;
+                                const float cdx = static_cast<float>(cx - site.x);
+                                const float cdz = static_cast<float>(cz - site.z);
                                 if (cdx * cdx + cdz * cdz < 9.0f) {
                                     continue;
                                 }
-                                const float mdx = cx - markerX;
-                                const float mdz = cz - markerZ;
+                                const float mdx = static_cast<float>(cx - markerX);
+                                const float mdz = static_cast<float>(cz - markerZ);
                                 if (mdx * mdx + mdz * mdz < 2.25f) {
                                     continue;
                                 }
@@ -7065,7 +7074,7 @@ namespace {
                             Tomulo::Terrain::Edit edit;
                             edit.kind = Tomulo::Terrain::EditKind::Place;
                             edit.material = Tomulo::Terrain::Soil;
-                            edit.center = glm::vec3(site.x, site.ground, site.z);
+                            edit.center = glm::dvec3(site.x, site.ground, site.z);
                             auto put = [&](int x, int y, int z, uint8_t fill, uint8_t material) {
                                 if (y < 0 || y >= Tomulo::Terrain::SizeY || !terrain.columnEditable(x, z)) {
                                     return;
@@ -7146,8 +7155,8 @@ namespace {
                     uint64_t boardUid = 0;
                     uint64_t plinthUid = 0;
                     auto spotOf = [&](float localX, float localZ, float lift, int seat) {
-                        float wx = 0.0f;
-                        float wz = 0.0f;
+                        double wx = 0.0;
+                        double wz = 0.0;
                         worldOf(localX, localZ, wx, wz);
                         float y = lift;
                         const auto found = seats.find(seat);
@@ -7156,7 +7165,7 @@ namespace {
                         } else {
                             y += terrain.groundHeight(wx, wz, site.ground + 12.0f);
                         }
-                        return glm::vec3(wx, y, wz);
+                        return glm::dvec3(wx, y, wz);
                     };
                     auto placePiece = [&](const std::string& asset, float localX, float localZ, float yaw, float lift, int seat, Tomulo::Building::PlacedObject& added, float pitch = 0.0f) {
                         return world.place(scene, asset, spotOf(localX, localZ, lift, seat), glm::vec3(pitch, yaw + site.yaw, 0.0f), TownOwner, &added);
@@ -7171,9 +7180,9 @@ namespace {
                             }
                         }
                     }
-                    auto standsThere = [&](const std::string& asset, const glm::vec3& at) {
-                        const int64_t qx = std::llround(at.x * 4.0f);
-                        const int64_t qz = std::llround(at.z * 4.0f);
+                    auto standsThere = [&](const std::string& asset, const glm::dvec3& at) {
+                        const int64_t qx = std::llround(at.x * 4.0);
+                        const int64_t qz = std::llround(at.z * 4.0);
                         for (int64_t dz = -1; dz <= 1; dz++) {
                             for (int64_t dx = -1; dx <= 1; dx++) {
                                 auto cell = there.find(((qx + dx) << 32) ^ static_cast<uint32_t>(qz + dz));
@@ -7195,7 +7204,7 @@ namespace {
                     const bool carrying = !heldChests.empty() || !heldNotices.empty() || heldSculpt;
                     PendingTown later;
                     for (const Tomulo::Town::Piece& piece : plan) {
-                        const glm::vec3 spot = spotOf(piece.x, piece.z, piece.lift, piece.seat);
+                        const glm::dvec3 spot = spotOf(piece.x, piece.z, piece.lift, piece.seat);
                         if (marked && standsThere(piece.asset, spot)) {
                             continue;
                         }
@@ -7285,7 +7294,7 @@ namespace {
         message.owner = object.owner;
         return message;
     }
-    bool Server::randomStart(glm::vec3& start) {
+    bool Server::randomStart(glm::dvec3& start) {
         static std::mt19937 random{std::random_device{}()};
         // Away from the edge of the world, the surface found from high up.
         const float limit = Tomulo::World::PlayerAreaHalfSize - 300.0f;
@@ -7332,7 +7341,7 @@ namespace {
         }
         if (const Tomulo::GameObject* object = scene.findById(player.id)) {
             // Only worth a write to disk if they went somewhere (a meter or more).
-            glm::vec3 stored;
+            glm::dvec3 stored;
             if (markDirty && world.getPlayerPosition(player.name, stored) && glm::distance(stored, object->transform.position) < 1.0f) {
                 markDirty = false;
             }
@@ -7496,7 +7505,7 @@ namespace {
         // server or 5000.
         struct Shown {
             Player* player = nullptr;
-            glm::vec3 position = glm::vec3(0.0f);
+            glm::dvec3 position = glm::dvec3(0.0);
             Net::EntityState state;
         };
         std::vector<Shown> bodies;
@@ -7510,7 +7519,7 @@ namespace {
         auto cellKey = [](int cx, int cz) {
             return (static_cast<int64_t>(cx) << 32) ^ static_cast<uint32_t>(cz);
         };
-        auto cellOf = [](const glm::vec3& position, float size) {
+        auto cellOf = [](const glm::dvec3& position, float size) {
             return std::make_pair(static_cast<int>(std::floor(position.x / size)), static_cast<int>(std::floor(position.z / size)));
         };
         std::unordered_map<int64_t, std::vector<uint32_t>> playerGrid;
@@ -7563,7 +7572,7 @@ namespace {
                         if (other.player == &player) {
                             continue;
                         }
-                        const glm::vec3 offset = other.position - self.position;
+                        const glm::vec3 offset(other.position - self.position);
                         const float distance2 = glm::dot(offset, offset);
                         const bool already = std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), other.player->id);
                         const float range = already ? Net::SnapshotLeaveRange : Net::SnapshotRange;
@@ -7711,10 +7720,10 @@ namespace {
             send(peer, bytes, channel, reliable);
         }
     }
-    void Server::sendNear(const glm::vec3& at, const std::vector<uint8_t>& bytes) {
+    void Server::sendNear(const glm::dvec3& at, const std::vector<uint8_t>& bytes) {
         showNear(at, Net::ShowRange, bytes);
     }
-    void Server::sendWithin(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes) {
+    void Server::sendWithin(const glm::dvec3& at, float range, const std::vector<uint8_t>& bytes) {
         std::vector<ENetPeer*> peers;
         for (const auto& entry : players) {
             const Tomulo::GameObject* object = entry.second.peer != nullptr ? scene.findById(entry.first) : nullptr;
@@ -7724,7 +7733,7 @@ namespace {
         }
         sendToPeers(peers, bytes, Net::ReliableChannel, true);
     }
-    void Server::showNear(const glm::vec3& at, float range, const std::vector<uint8_t>& bytes) {
+    void Server::showNear(const glm::dvec3& at, float range, const std::vector<uint8_t>& bytes) {
         sendWithin(at, range, bytes);
         if (clustered()) {
             Cluster::NearMessage around;
@@ -7891,7 +7900,7 @@ namespace {
         disconnectLater(player.peer, reason);
     }
 
-    void Server::teleport(Player& player, Tomulo::GameObject& body, const glm::vec3& to) {
+    void Server::teleport(Player& player, Tomulo::GameObject& body, const glm::dvec3& to) {
         leavePassenger(player, body);
         leaveBoat(player, body);
         dismount(player, body);
@@ -7982,17 +7991,18 @@ namespace {
             return;
         }
 
-        // Numbers only: no "nan", "inf" or trailing letters.
-        auto number = [](const std::string& word, float& value) {
+        // Numbers only: no "nan", "inf" or trailing letters. (A place far out in the world needs a double.)
+        auto number = [](const std::string& word, auto& value) {
             char* end = nullptr;
-            value = std::strtof(word.c_str(), &end);
-            return !word.empty() && end == word.c_str() + word.size() && std::isfinite(value);
+            const double parsed = std::strtod(word.c_str(), &end);
+            value = static_cast<std::decay_t<decltype(value)>>(parsed);
+            return !word.empty() && end == word.c_str() + word.size() && std::isfinite(parsed);
         };
 
         Tomulo::GameObject* body = scene.findById(player.id);
         if (command == "where") {
             if (body != nullptr) {
-                const glm::vec3 at = body->transform.position;
+                const glm::dvec3 at = body->transform.position;
                 std::ostringstream out;
                 out << std::fixed << std::setprecision(1) << "You are at x " << at.x << ", y " << at.y << ", z " << at.z;
                 tellPlayer(player, out.str());
@@ -8000,11 +8010,11 @@ namespace {
             return;
         }
         if (command == "tp") {
-            const float edge = Tomulo::World::PlayerAreaHalfSize;
-            const float bottom = Terrain::OriginY + 1.0f;
+            const double edge = Tomulo::World::PlayerAreaHalfSize;
+            const double bottom = Terrain::OriginY + 1.0;
             const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
-            float x = 0.0f, y = 0.0f, z = 0.0f;
-            glm::vec3 to(0.0f);
+            double x = 0.0, y = 0.0, z = 0.0;
+            glm::dvec3 to(0.0);
             if (body == nullptr) {
                 return;
             }
@@ -8020,9 +8030,9 @@ namespace {
                 // On the ground there, searched from the top of the world.
                 x = std::clamp(x, -edge, edge);
                 z = std::clamp(z, -edge, edge);
-                to = glm::vec3(x, terrain.groundHeight(x, z, top), z);
+                to = glm::dvec3(x, terrain.groundHeight(x, z, top), z);
             } else if (args.size() == 3 && number(args[0], x) && number(args[1], y) && number(args[2], z)) {
-                to = glm::vec3(std::clamp(x, -edge, edge), std::clamp(y, bottom, top), std::clamp(z, -edge, edge));
+                to = glm::dvec3(std::clamp(x, -edge, edge), std::clamp(y, bottom, static_cast<double>(top)), std::clamp(z, -edge, edge));
             } else {
                 tellPlayer(player, "Usage: /tp <x> <z>, /tp <x> <y> <z> or /tp <player>");
                 return;
@@ -8182,7 +8192,7 @@ namespace {
                                    + std::to_string(static_cast<int>(radius)) + " m");
             // The pad under a house is an edit. Regenerating it drops the house back into the air, so the
             // next town pass seats that ground again.
-            const glm::vec3 at = body->transform.position;
+            const glm::dvec3 at = body->transform.position;
             const float reach = radius + std::max(Tomulo::Terrain::TownHalfX, Tomulo::Terrain::TownHalfZ) + 4.0f;
             const int cellX0 = static_cast<int>(std::floor((at.x - reach) / Tomulo::Terrain::TownCellSize));
             const int cellX1 = static_cast<int>(std::floor((at.x + reach) / Tomulo::Terrain::TownCellSize));
@@ -8194,7 +8204,7 @@ namespace {
                     if (!Tomulo::Terrain::townSite(cx, cz, terrain.getSeed(), site)) {
                         continue;
                     }
-                    if (glm::distance(glm::vec2(site.x, site.z), glm::vec2(at.x, at.z)) > reach) {
+                    if (glm::distance(glm::dvec2(site.x, site.z), glm::dvec2(at.x, at.z)) > reach) {
                         continue;
                     }
                     const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
@@ -8212,17 +8222,17 @@ namespace {
                 tellPlayer(player, "Usage: /unicorn [max radius]");
                 return;
             }
-            const glm::vec3 at = body->transform.position;
-            glm::vec2 found(0.0f);
+            const glm::dvec3 at = body->transform.position;
+            glm::dvec2 found(0.0);
             if (!Tomulo::Chickens::nearestHotspot(Net::Species::Unicorn, at.x, at.z, terrain.getSeed(), maxRadius, found)) {
                 tellPlayer(player, "No unicorn glade within " + std::to_string(static_cast<int>(maxRadius)) + " m");
                 return;
             }
-            const float edge = Tomulo::World::PlayerAreaHalfSize;
+            const double edge = Tomulo::World::PlayerAreaHalfSize;
             const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
-            const float x = std::clamp(found.x, -edge, edge);
-            const float z = std::clamp(found.y, -edge, edge);
-            const glm::vec3 to(x, terrain.groundHeight(x, z, top), z);
+            const double x = std::clamp(found.x, -edge, edge);
+            const double z = std::clamp(found.y, -edge, edge);
+            const glm::dvec3 to(x, terrain.groundHeight(x, z, top), z);
             teleport(player, *body, to);
             std::ostringstream out;
             out << std::fixed << std::setprecision(1) << "Teleported to the nearest unicorn glade at x " << to.x << ", y " << to.y << ", z " << to.z;
@@ -8244,7 +8254,7 @@ namespace {
             const int span = static_cast<int>(std::ceil(maxRadius / cell)) + 1;
             Tomulo::Terrain::TownSite site;
             bool found = false;
-            float best2 = maxRadius * maxRadius;
+            double best2 = static_cast<double>(maxRadius) * maxRadius;
             const uint32_t seed = terrain.getSeed();
             for (int ring = 0; ring <= span; ring++) {
                 // A cell this many steps from the origin cell is at least (ring - 1) cells away.
@@ -8265,7 +8275,7 @@ namespace {
                         if (!Tomulo::Terrain::townSite(dx, dz, seed, candidate)) {
                             continue;
                         }
-                        const float distance2 = candidate.x * candidate.x + candidate.z * candidate.z;
+                        const double distance2 = candidate.x * candidate.x + candidate.z * candidate.z;
                         if (distance2 <= best2) {
                             best2 = distance2;
                             site = candidate;
@@ -8278,11 +8288,11 @@ namespace {
                 tellPlayer(player, "No village within " + std::to_string(static_cast<int>(maxRadius)) + " m of the spawn");
                 return;
             }
-            const float edge = Tomulo::World::PlayerAreaHalfSize;
+            const double edge = Tomulo::World::PlayerAreaHalfSize;
             const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
-            const float x = std::clamp(site.x, -edge, edge);
-            const float z = std::clamp(site.z, -edge, edge);
-            const glm::vec3 to(x, terrain.groundHeight(x, z, top), z);
+            const double x = std::clamp(site.x, -edge, edge);
+            const double z = std::clamp(site.z, -edge, edge);
+            const glm::dvec3 to(x, terrain.groundHeight(x, z, top), z);
             teleport(player, *body, to);
             std::ostringstream out;
             out << std::fixed << std::setprecision(1) << "Teleported to the first village at x " << to.x << ", y " << to.y << ", z " << to.z;
@@ -8387,7 +8397,7 @@ namespace {
         tellPlayer(player, "Unknown command /" + command + " (/help lists them)");
     }
 
-    const Parcels::Parcel* Server::foreignParcel(const Player& player, const glm::vec3& point, float reach) const {
+    const Parcels::Parcel* Server::foreignParcel(const Player& player, const glm::dvec3& point, float reach) const {
         if (parcelMap.empty()) {
             return nullptr;
         }

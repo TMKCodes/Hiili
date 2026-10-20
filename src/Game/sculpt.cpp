@@ -11,14 +11,14 @@ namespace Tomulo {
             return std::all_of(cells.begin(), cells.end(), [](uint8_t cell) { return cell == 0; });
         }
 
-        bool frameOf(const glm::vec3& tableSize, const glm::vec3& position, const glm::mat3& axes, Frame& frame) {
+        bool frameOf(const glm::vec3& tableSize, const glm::dvec3& position, const glm::mat3& axes, Frame& frame) {
             if (axes[1].y < 0.99f) {
                 return false;
             }
             frame.axes = axes;
             // The block stands on the middle of the top.
-            const glm::vec3 top = position + axes[1] * (tableSize.y * 0.5f);
-            frame.corner = top - axes[0] * (BlockSize * 0.5f) - axes[2] * (BlockSize * 0.5f);
+            const glm::dvec3 top = position + glm::dvec3(axes[1] * (tableSize.y * 0.5f));
+            frame.corner = top - glm::dvec3(axes[0] * (BlockSize * 0.5f) + axes[2] * (BlockSize * 0.5f));
             return true;
         }
 
@@ -26,7 +26,7 @@ namespace Tomulo {
             return material != Tomulo::Terrain::Air && material != Tomulo::Terrain::Water && material < Tomulo::Terrain::MaterialCount;
         }
 
-        bool raycast(const Block& block, const Frame& frame, const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+        bool raycast(const Block& block, const Frame& frame, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance,
                      int& filled, int& empty, float& distance) {
             filled = -1;
             empty = -1;

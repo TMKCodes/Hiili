@@ -71,7 +71,7 @@ namespace Tomulo {
             // first, and unloads the far ones. The meshes finished since the last call are put on the
             // GPU until budgetMs is used up (at least one if there are any); a negative budget puts them
             // all. Returns how many chunks were put on the GPU.
-            int rebuild(const Tomulo::Terrain::Field& field, const glm::vec3& center, double budgetMs = FrameBudgetMs);
+            int rebuild(const Tomulo::Terrain::Field& field, const glm::dvec3& center, double budgetMs = FrameBudgetMs);
             // Chunks with a mesh on screen now, and chunks still waiting for one (to be meshed, being meshed, or
             // meshed and not on the GPU yet).
             size_t loadedChunks() const;
@@ -194,7 +194,7 @@ namespace Tomulo {
             struct FallingTree {
                 uint32_t objectId = 0;
                 Tomulo::Model* model = nullptr;
-                glm::vec3 base = glm::vec3(0.0f);
+                glm::dvec3 base = glm::dvec3(0.0);
                 float yaw = 0.0f;
                 float age = 0.0f;
                 // How far it tips (degrees from upright): until its trunk lies on the ground.

@@ -184,10 +184,10 @@ namespace Tomulo {
             }
             const glm::vec3 boundsCenter = object.model->boundsCenter();
             const float reach = columnScale * (object.model->boundsRadius() + std::fabs(boundsCenter.x) + std::fabs(boundsCenter.y) + std::fabs(boundsCenter.z));
-            glm::vec3 delta = object.previous.position - object.transform.position;
+            const glm::vec3 delta(object.previous.position - object.transform.position);
             const float cover = reach + std::fabs(delta.x) + std::fabs(delta.y) + std::fabs(delta.z);
             // Where the object is from the camera (the HUD and the menus are placed so already).
-            const glm::vec3 near = object.overlay ? object.transform.position : glm::vec3(glm::dvec3(object.transform.position) - eye);
+            const glm::vec3 near(object.overlay ? object.transform.position : object.transform.position - eye);
             const bool keepColor = object.material != nullptr && (object.overlay || frustum.contains(near, cover + 0.5f) || object.modelName == "primitive:rain");
             if (!keepColor) {
                 bool keepShadow = shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.model->isLit();
@@ -209,17 +209,10 @@ namespace Tomulo {
             } else {
                 Transform::storeLerp(object.previous, object.transform, alpha, instance.model, instance.normal);
             }
-            if (!object.overlay) {
-                // The translation of a translate-rotate-scale is the position: put the camera-relative one there, from the
-                // world position in double (not the float matrix less the camera, which would lose what float loses far out).
-                glm::dvec3 at(object.transform.position);
-                if (!still && alpha <= 0.0f) {
-                    at = glm::dvec3(object.previous.position);
-                } else if (!still && alpha < 1.0f) {
-                    at = glm::mix(glm::dvec3(object.previous.position), at, static_cast<double>(alpha));
-                }
-                instance.model[3] = glm::vec4(glm::vec3(at - eye), 1.0f);
-            }
+            // The matrices turn and scale only: the translation is where the object is from the camera, from its position in
+            // double (the HUD and the menus are placed relative to the camera already).
+            const glm::dvec3 at = still ? object.transform.position : Transform::lerpPosition(object.previous, object.transform, alpha);
+            instance.model[3] = glm::vec4(glm::vec3(object.overlay ? at : at - eye), 1.0f);
             const glm::vec3 center = glm::vec3(instance.model * glm::vec4(boundsCenter, 1.0f));
             const float colorRadius = object.model->boundsRadius() * columnScale + 0.5f;
             const bool inColor = keepColor && (object.overlay || frustum.contains(center, colorRadius) || object.modelName == "primitive:rain");

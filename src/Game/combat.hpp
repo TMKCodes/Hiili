@@ -135,7 +135,7 @@ namespace Tomulo {
         // What is left of how hard a blocked hit throws.
         constexpr float BlockThrow = 0.3f;
         // Whether a hit from from is in front of a player at at looking toward yaw (degrees, as PlayerInput::yaw).
-        bool inFront(const glm::vec3& at, float yaw, const glm::vec3& from);
+        bool inFront(const glm::dvec3& at, float yaw, const glm::dvec3& from);
         // A blocked hit wears the shield worn down by one; broken: its kind, when it broke (and is gone), else 0.
         Tomulo::Terrain::ItemKind wearShield(Tomulo::Terrain::Inventory& bag);
         // Packed in a byte for the snapshots: the kind + 1 (0 none), and ShieldRaised while it is up.
@@ -236,9 +236,9 @@ namespace Tomulo {
         // The arrow's length (m): the tip at its position, the feathers this far back along its flight.
         constexpr float ArrowLength = 0.75f;
         // One step of an arrow's flight (the server's and the clients' alike).
-        inline void stepArrow(glm::vec3& position, glm::vec3& velocity, float deltaTime) {
+        inline void stepArrow(glm::dvec3& position, glm::vec3& velocity, float deltaTime) {
             velocity.y -= ArrowGravity * deltaTime;
-            position += velocity * deltaTime;
+            position += glm::dvec3(velocity * deltaTime);
         }
     }
 }

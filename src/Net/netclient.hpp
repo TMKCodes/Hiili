@@ -139,7 +139,7 @@ namespace Tomulo {
             uint32_t sendInput(const Tomulo::PlayerInput& input, const Net::MoveClaim* claim = nullptr);
             // Build requests, answered with an ObjectAdded/ObjectRemoved event for everyone, or a
             // Rejected event for us. Return the request id.
-            uint32_t sendPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation);
+            uint32_t sendPlace(const std::string& asset, const glm::dvec3& position, const glm::vec3& rotation);
             uint32_t sendRemove(uint32_t objectId);
             // Dig or place terrain (see Net::TerrainRequestMessage), answered with a TerrainEdit event
             // for everyone (carrying our request id) and an Inventory event for us, or a Rejected
@@ -181,7 +181,7 @@ namespace Tomulo {
             // Cuts one uncut gem we carry with the chisel (Net::CutGemMessage); answered with Inventory and Experience, or Rejected.
             void sendCutGem(Tomulo::Terrain::ItemKind kind);
             // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.
-            void sendFish(uint8_t action, const glm::vec3& point);
+            void sendFish(uint8_t action, const glm::dvec3& point);
             // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.
             void sendNotice(const Net::NoticeRequestMessage& message);
             // Talks to Aino (Net::NpcRequestMessage); answered with an Npc event, and an Inventory event when goods move.
@@ -234,7 +234,7 @@ namespace Tomulo {
             void sendLook(const Tomulo::Appearance::Look& look);
             // Did the server say we have no character yet (from Welcome)?
             bool needsLook() const;
-            uint32_t sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::vec3& point, const glm::vec3& normal, uint8_t dumpTenths, float level = 0.0f);
+            uint32_t sendTerrain(uint8_t action, Tomulo::Terrain::Tool tool, uint8_t material, const glm::dvec3& point, const glm::vec3& normal, uint8_t dumpTenths, float level = 0.0f);
             std::vector<WorldEvent> takeWorldEvents();
             // Our player's state in the newest snapshot, once per snapshot: the sequence of the last
             // input the server applied and the resulting transform. False if nothing new arrived.

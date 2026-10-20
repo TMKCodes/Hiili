@@ -54,7 +54,7 @@ namespace Tomulo {
         // Where they are now, from the wall clock, so every client draws the same walk. They head for one spot in
         // their part of the village, stand, then pick another. feet.y is the ground there. walking is false while
         // they stand.
-        void placeResident(const Tomulo::Terrain::TownSite& site, int index, double seconds, const Tomulo::Terrain::Field& terrain, glm::vec3& feet, float& yaw, bool& walking);
+        void placeResident(const Tomulo::Terrain::TownSite& site, int index, double seconds, const Tomulo::Terrain::Field& terrain, glm::dvec3& feet, float& yaw, bool& walking);
 
         // Three deals on offer, the same ones every client and the server work out from the seed and the plot.
         constexpr int TradeSlots = 3;
@@ -87,10 +87,10 @@ namespace Tomulo {
         Tomulo::Npc::Deal residentTrade(uint32_t seed, int cellX, int cellZ, int resident, int slot);
         // That resident, if they are within reach of (x, y, z) right now. seconds is the wall clock, the same one
         // placeResident walks by.
-        bool residentWithin(uint32_t seed, int index, float x, float y, float z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, Tomulo::Terrain::TownSite& site, glm::vec3& feet);
+        bool residentWithin(uint32_t seed, int index, double x, float y, double z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, Tomulo::Terrain::TownSite& site, glm::dvec3& feet);
         // The resident closest to (x, y, z), within reach. False when nobody is.
-        bool nearestResident(uint32_t seed, float x, float y, float z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, int& index, Tomulo::Terrain::TownSite& site, glm::vec3& feet);
+        bool nearestResident(uint32_t seed, double x, float y, double z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, int& index, Tomulo::Terrain::TownSite& site, glm::dvec3& feet);
         // The nearest plot within `within` meters of (x, z). False when there is none.
-        bool nearestSite(uint32_t seed, float x, float z, float within, Tomulo::Terrain::TownSite& site);
+        bool nearestSite(uint32_t seed, double x, double z, float within, Tomulo::Terrain::TownSite& site);
     }
 }

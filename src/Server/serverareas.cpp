@@ -19,12 +19,12 @@
 namespace Tomulo {
     namespace {
         // How far (meters, horizontally) a point is from an area's square.
-        float areaDistance(uint32_t area, const glm::vec3& at) {
-            const float x0 = Terrain::OriginX + static_cast<float>(area % Terrain::AreasX) * Terrain::AreaSize;
-            const float z0 = Terrain::OriginZ + static_cast<float>(area / Terrain::AreasX) * Terrain::AreaSize;
-            const float dx = std::max({0.0f, x0 - at.x, at.x - (x0 + Terrain::AreaSize)});
-            const float dz = std::max({0.0f, z0 - at.z, at.z - (z0 + Terrain::AreaSize)});
-            return std::sqrt(dx * dx + dz * dz);
+        float areaDistance(uint32_t area, const glm::dvec3& at) {
+            const double x0 = Terrain::OriginX + static_cast<double>(area % Terrain::AreasX) * Terrain::AreaSize;
+            const double z0 = Terrain::OriginZ + static_cast<double>(area / Terrain::AreasX) * Terrain::AreaSize;
+            const double dx = std::max({0.0, x0 - at.x, at.x - (x0 + Terrain::AreaSize)});
+            const double dz = std::max({0.0, z0 - at.z, at.z - (z0 + Terrain::AreaSize)});
+            return static_cast<float>(std::sqrt(dx * dx + dz * dz));
         }
         // A player is given at most this much in one turn (it gets one a tick while its connection keeps up): enough for
         // a run of near-empty areas at once, and one big area goes alone.
@@ -33,7 +33,7 @@ namespace Tomulo {
         constexpr double BudgetSeconds = 0.25;
     }
 
-    void Server::refreshAreas(Player& player, const glm::vec3& position) {
+    void Server::refreshAreas(Player& player, const glm::dvec3& position) {
         player.areaHere = Terrain::areaAt(position.x, position.z);
         for (auto it = player.knownAreas.begin(); it != player.knownAreas.end();) {
             it = areaDistance(*it, position) > Net::AreaForgetRange ? player.knownAreas.erase(it) : std::next(it);
@@ -130,7 +130,7 @@ namespace Tomulo {
         // Which areas each player should have: again when it walks into another area, and once a second anyway (each
         // player on a tick of its own, not all on one).
         const uint64_t tick = simulation.getTick();
-        std::vector<std::pair<Player*, glm::vec3>> refresh;
+        std::vector<std::pair<Player*, glm::dvec3>> refresh;
         for (auto& entry : players) {
             Player& player = entry.second;
             if (player.peer == nullptr || player.remote() || player.bot) {
@@ -140,7 +140,7 @@ namespace Tomulo {
             if (body == nullptr) {
                 continue;
             }
-            const glm::vec3& position = body->transform.position;
+            const glm::dvec3& position = body->transform.position;
             if ((tick + entry.first) % 20 == 0 || Terrain::areaAt(position.x, position.z) != player.areaHere) {
                 refresh.emplace_back(&player, position);
             }
@@ -199,10 +199,10 @@ namespace Tomulo {
         }
         sendToPeers(peers, bytes, Net::ReliableChannel, true);
     }
-    void Server::sendAt(const glm::vec3& at, const std::vector<uint8_t>& bytes) {
+    void Server::sendAt(const glm::dvec3& at, const std::vector<uint8_t>& bytes) {
         sendToArea(Terrain::areaAt(at.x, at.z), bytes);
     }
-    void Server::sendObjectRemoved(uint32_t id, const glm::vec3& at) {
+    void Server::sendObjectRemoved(uint32_t id, const glm::dvec3& at) {
         Net::ObjectRemoveMessage message;
         message.id = id;
         sendAt(at, Net::encode(message));

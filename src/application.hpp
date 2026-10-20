@@ -130,7 +130,7 @@ namespace Tomulo {
                 uint32_t hull = 0;
                 uint32_t oars[2] = {0, 0};
                 float stroke = 0.0f;
-                glm::vec3 last = glm::vec3(0.0f);
+                glm::dvec3 last = glm::dvec3(0.0);
             };
             std::map<uint32_t, BoatView> boatViews;
             double boatClock = 0.0;
@@ -173,11 +173,11 @@ namespace Tomulo {
             // Builds the meshes of changed blocks and keeps them on their tables; drops the ones whose table is gone.
             void updateSculpts(double frameSeconds);
             // The chisel in the hand: aims at the nearest block within reach, adds (left button) or carves (X or Delete).
-            void updateChisel(const glm::vec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed);
+            void updateChisel(const glm::dvec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed);
             uint8_t chiselMaterial() const;
             // The nearest sculpting table's block under the crosshair within reach (0 if none), and the cell hit (and the
             // empty one before it), as Sculpt::raycast gives them.
-            uint32_t sculptAimed(const glm::vec3& origin, const glm::vec3& direction, int& filled, int& empty, bool statuesToo = false);
+            uint32_t sculptAimed(const glm::dvec3& origin, const glm::vec3& direction, int& filled, int& empty, bool statuesToo = false);
             // How many sculptures we carry (the server says), to put down as statues with L.
             uint16_t carriedStatues = 0;
             // Our pose when we last looked (Building::SeatPose), to say how to get up when we sit or lie down.
@@ -187,7 +187,7 @@ namespace Tomulo {
             // The shove a hit gave us (the server's word, in every snapshot), fading.
             glm::vec3 predictedPush = glm::vec3(0.0f);
             // Where the other players are (interpolated), for the collision with them in the prediction.
-            std::vector<glm::vec3> remotePositions();
+            std::vector<glm::dvec3> remotePositions();
             glm::vec3 correctionOffset = glm::vec3(0.0f);
             std::deque<PendingInput> pendingInputs;
             PredictionStats predictionSecond;
@@ -221,7 +221,7 @@ namespace Tomulo {
             // arc, to one side and the next to the other, marked by what struck (a blade's slash, an arrow's chevron, a
             // spell's motes in its gem's colour; a plain 0 for a hit that took nothing), and are gone after a moment.
             struct Splat {
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
                 uint16_t amount = 0;
                 uint8_t kind = 0;
                 float age = 0.0f;
@@ -256,7 +256,7 @@ namespace Tomulo {
                 Tomulo::Terrain::Tool tool = Tomulo::Terrain::Tool::Shovel;
                 uint8_t material = 0;
                 uint8_t dumpTenths = Tomulo::Terrain::DefaultDumpTenths;
-                glm::vec3 point = glm::vec3(0.0f);
+                glm::dvec3 point = glm::dvec3(0.0);
                 glm::vec3 normal = glm::vec3(0.0f, 1.0f, 0.0f);
                 Tomulo::Terrain::Edit edit;
                 double sentAt = 0.0;
@@ -340,7 +340,7 @@ namespace Tomulo {
                 std::string lookCode;
                 // The name above the head of other players, one quad per character.
                 std::vector<Tomulo::GameObject*> nameGlyphs;
-                glm::vec3 lastPosition = glm::vec3(0.0f);
+                glm::dvec3 lastPosition = glm::dvec3(0.0);
                 bool hasLast = false;
                 // The tool in the hand of another player.
                 uint32_t heldToolId = 0;
@@ -377,9 +377,9 @@ namespace Tomulo {
                 // Pouring water from a bucket (the server's edits say so): until when, where the stream lands, how far the
                 // bucket is tipped (0 to 1), and the low point of its rim this frame, where the water leaves it.
                 double pourUntil = 0.0;
-                glm::vec3 pourTo = glm::vec3(0.0f);
+                glm::dvec3 pourTo = glm::dvec3(0.0);
                 float pourTip = 0.0f;
-                glm::vec3 bucketLip = glm::vec3(0.0f);
+                glm::dvec3 bucketLip = glm::dvec3(0.0);
                 bool bucketLipValid = false;
             };
             std::unordered_map<uint32_t, PlayerRig> rigs;
@@ -390,7 +390,7 @@ namespace Tomulo {
             // What we rode in the last snapshot we told about (World::packMount), for the message on getting on.
             uint8_t shownMount = 0;
             // Where our right hand is this frame (third person only), for the tool it holds.
-            glm::vec3 ownHandWorld = glm::vec3(0.0f);
+            glm::dvec3 ownHandWorld = glm::dvec3(0.0);
             bool ownHandValid = false;
             // Which way our body faces this frame (degrees around Y).
             float ownYaw = 0.0f;
@@ -414,7 +414,7 @@ namespace Tomulo {
             std::string handIconModel;
             std::string handIconMaterial;
             glm::vec3 handIconScale = glm::vec3(1.0f);
-            glm::vec3 handLastPosition = glm::vec3(0.0f);
+            glm::dvec3 handLastPosition = glm::dvec3(0.0);
             float handWalk = 0.0f;
             double handBobPhase = 0.0;
             uint32_t markerId = 0;
@@ -453,9 +453,9 @@ namespace Tomulo {
             double nibbleAt = 1.0e18;
             uint32_t fishRandom = 1;
             float fishUnit();
-            glm::vec3 fishBobber = glm::vec3(0.0f);
-            glm::vec3 fishFrom = glm::vec3(0.0f);
-            glm::vec3 fishFloat = glm::vec3(0.0f);
+            glm::dvec3 fishBobber = glm::dvec3(0.0);
+            glm::dvec3 fishFrom = glm::dvec3(0.0);
+            glm::dvec3 fishFloat = glm::dvec3(0.0);
             double fishCastTime = 0.0;
             double fishBiteAt = 1.0e18;
             double fishReadyTime = 0.0;
@@ -463,35 +463,35 @@ namespace Tomulo {
             uint32_t bobberId = 0;
             std::vector<uint32_t> fishLineIds;
             // The tip of the rod in our hand (world), where the line starts.
-            glm::vec3 rodTip = glm::vec3(0.0f);
+            glm::dvec3 rodTip = glm::dvec3(0.0);
             bool rodTipValid = false;
             // Our bucket's stream: until when it runs (each pour keeps it going), where it lands, how far the bucket is
             // tipped (0 to 1), and the low point of its rim this frame (updateHeldTool, or updateHands in first person).
             double pourUntil = 0.0;
-            glm::vec3 pourTo = glm::vec3(0.0f);
+            glm::dvec3 pourTo = glm::dvec3(0.0);
             float pourTip = 0.0f;
-            glm::vec3 bucketLip = glm::vec3(0.0f);
+            glm::dvec3 bucketLip = glm::dvec3(0.0);
             bool bucketLipValid = false;
             // The streams pouring from buckets, ours and other players': chains of strands from the rim to the ground.
             std::vector<uint32_t> pourStreamIds;
             void updatePourStreams();
-            void castOrReel(const glm::vec3& origin, const glm::vec3& direction);
+            void castOrReel(const glm::dvec3& origin, const glm::vec3& direction);
             void reelIn(bool tellServer);
             void updateFishing();
             // Wild herb plants (Game/herbplants.hpp): shown near the camera, picked with a left click.
             void updateHerbPlants();
-            bool herbPlantAimed(const glm::vec3& origin, const glm::vec3& direction, int32_t& cellX, int32_t& cellZ);
-            glm::vec3 herbPlantSpot(int32_t cellX, int32_t cellZ) const;
+            bool herbPlantAimed(const glm::dvec3& origin, const glm::vec3& direction, int32_t& cellX, int32_t& cellZ);
+            glm::dvec3 herbPlantSpot(int32_t cellX, int32_t cellZ) const;
             struct HerbPlantView {
                 uint32_t id = 0;
                 int herb = 0;
                 bool picked = false;
-                glm::vec3 position = glm::vec3(0.0f);
+                glm::dvec3 position = glm::dvec3(0.0);
             };
             // By Plants::keyOf their cell: the plants shown, and the picked ones (glfwGetTime when they grow back).
             std::map<uint64_t, HerbPlantView> herbPlants;
             std::map<uint64_t, double> herbPickedUntil;
-            glm::vec3 herbScanCenter = glm::vec3(1.0e9f);
+            glm::dvec3 herbScanCenter = glm::dvec3(1.0e9);
             bool herbPlantsDirty = true;
             double herbScanAt = 0.0;
             // Farming (Game/farming.hpp): the seeds planted about (as the server tells, Net::FarmMessage), by Trees::keyOf
@@ -521,7 +521,7 @@ namespace Tomulo {
             Tomulo::Terrain::ItemKind heldFocus() const;
             int heldGem() const;
             int heldSpell() const;
-            void castHeld(const glm::vec3& origin, const glm::vec3& direction);
+            void castHeld(const glm::dvec3& origin, const glm::vec3& direction);
             double castReadyTime = 0.0;
             // When each spell can be cast again (its cooldown, from the server's word that we cast it: a SpellEffect).
             std::array<double, Tomulo::Sorcery::SpellCount> spellReadyAt{};
@@ -549,9 +549,9 @@ namespace Tomulo {
                 // SpellLooks::Flash; a teleport's arrival (its column comes down).
                 int style = 0;
                 bool arrive = false;
-                glm::vec3 position{0.0f};
+                glm::dvec3 position{0.0};
                 // Where a leap or a teleport came from; under a burst, the ground its flames stand on.
-                glm::vec3 from{0.0f};
+                glm::dvec3 from{0.0};
                 float radius = 1.0f;
                 float age = 0.0f;
                 float life = 0.7f;
@@ -570,15 +570,15 @@ namespace Tomulo {
                 bool fire = false;
                 double until = 0.0;
                 float due = 0.0f;
-                glm::vec3 last{0.0f};
+                glm::dvec3 last{0.0};
             };
             std::map<uint32_t, SpellMark> spellMarks;
             void updateSpellFlashes(float deltaTime);
-            void plantHeld(const glm::vec3& origin, const glm::vec3& direction);
+            void plantHeld(const glm::dvec3& origin, const glm::vec3& direction);
             void applyFish(const Tomulo::Net::FishMessage& message);
             // The small box where a tool aims (green within reach and where it works, red otherwise).
             Tomulo::GameObject* aimMarker();
-            void showAimMarker(const glm::vec3& point, bool valid, bool inReach);
+            void showAimMarker(const glm::dvec3& point, bool valid, bool inReach);
             bool inventoryOpen = false;
             // The menu (Esc): resume, character, wallet, sound, options, quit.
             // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels, 9 the options.
@@ -694,7 +694,7 @@ namespace Tomulo {
             void parcelTick();
             void rebuildParcelWalls();
             // Someone else's parcel at the point (with some reach): says so and returns true.
-            bool parcelRefuses(const glm::vec3& point, float reach = 0.0f);
+            bool parcelRefuses(const glm::dvec3& point, float reach = 0.0f);
             // We or the player we strike stand in a parcel (nobody fights there).
             bool parcelPeace(uint32_t target);
             void noteParcel(const std::string& text, bool error, bool toast);
@@ -719,7 +719,7 @@ namespace Tomulo {
             uint32_t tradePanelId = 0;
             std::vector<uint32_t> tradeGlyphIds;
             // The player under the cursor within reach of a strike (0 if none), not behind something nearer than `blockedAt`.
-            uint32_t playerUnderRay(const glm::vec3& origin, const glm::vec3& direction, float blockedAt, float reach = Net::MeleeReach);
+            uint32_t playerUnderRay(const glm::dvec3& origin, const glm::vec3& direction, float blockedAt, float reach = Net::MeleeReach);
             double attackReadyTime = 0.0;
             // Kills of every player (the server's word): the more, the redder the name above the head.
             std::map<uint32_t, uint16_t> killCounts;
@@ -948,13 +948,13 @@ namespace Tomulo {
             // seconds; negative: not drawing) and looses an arrow when it comes up (updateBow). bowDraw: how far it is drawn
             // now (0 to 1). The arrows about (from the server's Arrow messages, and our own shots until the server's comes):
             // flown here the same way, drawn, stuck where they landed.
-            void updateBow(const glm::vec3& origin, const glm::vec3& direction, bool aiming, bool leftPressed, bool overHotbar);
+            void updateBow(const glm::dvec3& origin, const glm::vec3& direction, bool aiming, bool leftPressed, bool overHotbar);
             float bowDraw() const;
             // Where an arrow loosed now would go: from the eye toward what the view's ray (the cursor, or the middle of the
             // screen while looking around) meets. While drawing, the view zooms in (updateBowZoom) and dots show the arrow's
             // flight, the marker where it lands (showBowArc).
-            bool bowAim(const glm::vec3& origin, const glm::vec3& direction, glm::vec3& eye, glm::vec3& aim);
-            void showBowArc(bool show, const glm::vec3& eye = glm::vec3(0.0f), const glm::vec3& aim = glm::vec3(1.0f, 0.0f, 0.0f), float draw = 0.0f);
+            bool bowAim(const glm::dvec3& origin, const glm::vec3& direction, glm::dvec3& eye, glm::vec3& aim);
+            void showBowArc(bool show, const glm::dvec3& eye = glm::dvec3(0.0), const glm::vec3& aim = glm::vec3(1.0f, 0.0f, 0.0f), float draw = 0.0f);
             void updateBowZoom(float deltaTime);
             std::vector<uint32_t> bowArcIds;
             // A cross in the middle of the screen while looking around with a bow in hand (the aim is there then).
@@ -975,7 +975,7 @@ namespace Tomulo {
                 // A spell's bolt: its Sorcery::SpellId + 1 (0: an arrow). It flies straight and shows as the gem it looks like
                 // (Sorcery::Spell::colour), glowing.
                 uint8_t spell = 0;
-                glm::vec3 position{0.0f};
+                glm::dvec3 position{0.0};
                 glm::vec3 velocity{1.0f, 0.0f, 0.0f};
                 bool flying = true;
                 float age = 0.0f;
@@ -1018,7 +1018,7 @@ namespace Tomulo {
             glm::vec3 placeRotation = glm::vec3(0.0f);
             uint32_t ghostSceneId = 0;
             bool ghostValid = false;
-            glm::vec3 ghostPosition = glm::vec3(0.0f);
+            glm::dvec3 ghostPosition = glm::dvec3(0.0);
             // Placed object aimed at with an item that removes (network id) and its own material.
             uint32_t hoveredId = 0;
             uint32_t hoveredSceneId = 0;
@@ -1068,15 +1068,15 @@ namespace Tomulo {
             // Preview, place and remove with the selected item, every frame alongside everything else.
             void updateInteraction();
             // Uses the selected item on what the ray hits (left = primary, right = secondary use).
-            void useItem(const glm::vec3& origin, const glm::vec3& direction, bool secondary);
-            void requestPlace(const std::string& asset, const glm::vec3& position, const glm::vec3& rotation);
+            void useItem(const glm::dvec3& origin, const glm::vec3& direction, bool secondary);
+            void requestPlace(const std::string& asset, const glm::dvec3& position, const glm::vec3& rotation);
             void requestRemove(uint32_t id);
             void setHovered(uint32_t sceneId);
             void hideGhost();
             // Ray from the camera through the mouse cursor (the screen middle while looking around).
-            bool aimRay(glm::vec3& origin, glm::vec3& direction);
+            bool aimRay(glm::dvec3& origin, glm::vec3& direction);
             // Ray from the camera through a window position in pixels.
-            bool rayThrough(double x, double y, glm::vec3& origin, glm::vec3& direction);
+            bool rayThrough(double x, double y, glm::dvec3& origin, glm::vec3& direction);
             void createHud();
             // The inventory (I): the carried items in slots of stacks of at most Terrain::StackSize.
             void createInventory();
@@ -1095,9 +1095,9 @@ namespace Tomulo {
             // instead of the stack selected on the hotbar.
             bool useTerrainTool(const Tomulo::Building::RayHit& hit, uint8_t action, uint8_t pour = 0);
             // Where reach is measured from: our player's eyes, or the camera without a player.
-            glm::vec3 reachOrigin();
+            glm::dvec3 reachOrigin();
             // Building::raycast, but with a digging tool the surface of water is hit too (to scoop and to pour).
-            bool toolRaycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit, bool digging);
+            bool toolRaycast(const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit, bool digging);
             // Server terrain edit: undo our predictions, apply it, redo the ones still pending.
             void applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event);
             // An area of the world as the server has it (Net::AreaSyncMessage): its ground, water and objects in place of ours.
@@ -1115,7 +1115,7 @@ namespace Tomulo {
             float treeGrowthTimer = 0.0f;
             std::unordered_map<uint64_t, int> treeStages;
             // Axe: chops the tree aimed at (a request to the server).
-            void chopTree(const glm::vec3& origin, const glm::vec3& direction);
+            void chopTree(const glm::dvec3& origin, const glm::vec3& direction);
             // Trees that fell (the server says so): out of the static trees, falling over.
             void applyFelledTrees(const Net::TreeFelledMessage& message);
             // Particles, held tool, camera shake. Returns the camera offset for this frame.

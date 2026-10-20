@@ -26,6 +26,9 @@ endif()
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-g1)
 endif()
+# A vector of doubles (a position in the world) turns into floats only where the code says so: far out in the world,
+# floats lose millimeters (see Scene/transform.hpp).
+add_compile_definitions(GLM_FORCE_EXPLICIT_CTOR)
 
 # OFF builds only the headless HiiliServer (plus the shared code and ENet), so a server machine
 # needs neither the Vulkan SDK nor GLFW: cmake -S . -B build-server -DHIILI_BUILD_CLIENT=OFF

@@ -73,13 +73,13 @@ namespace Tomulo {
             return static_cast<uint32_t>(areaZ) * static_cast<uint32_t>(AreasX) + static_cast<uint32_t>(areaX);
         }
         // The area a world position lies in (one outside the grid: the nearest at its edge).
-        inline int areaAlongX(float x) {
+        inline int areaAlongX(double x) {
             return std::clamp(static_cast<int>(std::floor((x - OriginX) / AreaSize)), 0, AreasX - 1);
         }
-        inline int areaAlongZ(float z) {
+        inline int areaAlongZ(double z) {
             return std::clamp(static_cast<int>(std::floor((z - OriginZ) / AreaSize)), 0, AreasZ - 1);
         }
-        inline uint32_t areaAt(float x, float z) {
+        inline uint32_t areaAt(double x, double z) {
             return areaKey(areaAlongX(x), areaAlongZ(z));
         }
         // The area of a voxel column (x, z in voxels).
@@ -720,7 +720,7 @@ namespace Tomulo {
         // turn the seed decides (meters, degrees). False when this cell has none. The server puts the chest there when a
         // player comes near (the ground may not take it: water, lava, a parcel).
         constexpr float LootChestCellSize = 48.0f;
-        bool lootChestSite(int cellX, int cellZ, uint32_t seed, float& x, float& z, float& yaw);
+        bool lootChestSite(int cellX, int cellZ, uint32_t seed, double& x, double& z, float& yaw);
         // Villages stand on plots the seed picks, well away from the spawn pads. Each TownCellSize square of the
         // world may hold one (townSite is false when this cell has none: too close to the pads, wet, a cliff, a peak,
         // a dungeon under it, or a cave mouth on the plot). The ground is not flattened: each building takes its own
@@ -731,8 +731,8 @@ namespace Tomulo {
         constexpr float TownHalfZ = 20.0f;
         constexpr float TownBlend = 12.0f;
         struct TownSite {
-            float x = 0.0f;
-            float z = 0.0f;
+            double x = 0.0;
+            double z = 0.0;
             // 0, 90, 180 or 270. The street runs along local +X; local +Z is to the side.
             float yaw = 0.0f;
             // Meters. The natural ground at the middle of the plot, before anyone digs it.
@@ -742,7 +742,7 @@ namespace Tomulo {
         };
         bool townSite(int cellX, int cellZ, uint32_t seed, TownSite& site);
         // True when (x, z) in meters lies on a village plot, blend included, so a natural tree does not stand in a house.
-        bool townPlot(float x, float z, uint32_t seed);
+        bool townPlot(double x, double z, uint32_t seed);
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed);
         // 0..1024: how far inside a forest hotspot of the generator the place is (trees grow thick there).
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed);
@@ -801,7 +801,7 @@ namespace Tomulo {
             std::array<int32_t, MaterialCount> units{};
             // Material that moved the most (for effects).
             uint8_t material = Air;
-            glm::vec3 center = glm::vec3(0.0f);
+            glm::dvec3 center = glm::dvec3(0.0);
             void clear();
         };
 
@@ -812,13 +812,13 @@ namespace Tomulo {
         struct Lair {
             // The dungeon's 256 m cell, packed (one lair per dungeon).
             uint64_t key = 0;
-            glm::vec2 center = glm::vec2(0.0f);
+            glm::dvec2 center = glm::dvec2(0.0);
             // Half its size along x and z.
             glm::vec2 half = glm::vec2(0.0f);
             float floor = 0.0f;
             float height = 0.0f;
             // The pillars standing in it: (x0, z0, x1, z1).
-            std::vector<glm::vec4> pillars;
+            std::vector<glm::dvec4> pillars;
         };
 
         class Field {
@@ -869,7 +869,7 @@ namespace Tomulo {
                 // then, and nothing falls into it or out of it over an edge.
                 bool waterFull(int x, int z) const;
                 // The top of the ground exactly as it is drawn (the surface nets mesh of buildChunkMesh) over (x, z), meters.
-                float drawnGround(float x, float z) const;
+                float drawnGround(double x, double z) const;
                 // drawnGround on a grid four times finer than the voxels: at (OriginX + i * VoxelSize / 4, OriginZ + j * ...).
                 // Remembered until the ground near it changes.
                 float latticeGround(int i, int j) const;
@@ -933,21 +933,21 @@ namespace Tomulo {
                 bool isEdited(ChunkIndex chunk) const;
                 // The surface of the water at the point (x, y, z) if the point is under water (a lake or poured
                 // water), else a very low number (-1e9).
-                float waterTopAt(float x, float y, float z) const;
+                float waterTopAt(double x, float y, double z) const;
                 // The height of the water surface over (x, z) in meters, or a very low number (-1e9) where the
                 // generated ground there is above the water level (no lake).
-                float waterLevelAt(float x, float z) const;
+                float waterLevelAt(double x, double z) const;
                 // The level of the lakes in meters (it falls in the sun and rises in the rain; the server sets it, the
                 // clients follow). Starts at LakeRestMm.
                 void setLakeLevel(float meters);
                 float lakeLevel() const;
                 // The 2 m squares (their middles, x and z in meters; y the level of their lake) of a tile of 16 x 16 m that
                 // have water over them or next to them (the water sheet is drawn there; the ground hides what is above it).
-                void waterSquares(int tileX, int tileZ, std::vector<glm::vec3>& squares) const;
+                void waterSquares(int tileX, int tileZ, std::vector<glm::dvec3>& squares) const;
                 // The entrance of the dungeon nearest to (x, z), in meters; false if none is within about 800 m.
-                bool nearestDungeon(float x, float z, float& entranceX, float& entranceZ) const;
+                bool nearestDungeon(double x, double z, double& entranceX, double& entranceZ) const;
                 // The lairs whose rooms come within reach meters (along the ground) of (x, z).
-                void lairsNear(float x, float z, float reach, std::vector<Lair>& lairs) const;
+                void lairsNear(double x, double z, float reach, std::vector<Lair>& lairs) const;
 
                 // Trees that fell (see Terrain/trees.hpp), by Trees::keyOf. Part of the terrain's state: saved
                 // with it, dropped by generate().
@@ -1018,11 +1018,11 @@ namespace Tomulo {
                 // belongs to one thread, as always. (The caches those reads fill are shared, or per thread: see Local.)
                 void beginParallel();
                 void endParallel();
-                void prepareTiles(float x, float z, float radius);
+                void prepareTiles(double x, double z, float radius);
                 // Are the tiles within radius of a point made (by the preparing threads or a read)? A server about to
                 // build something far from the players asks for them first (prepareTiles), and builds once they are here,
                 // rather than make them on its tick.
-                bool tilesReady(float x, float z, float radius) const;
+                bool tilesReady(double x, double z, float radius) const;
                 size_t takePreparedTiles();
                 // How many tiles to keep (32 KB each), 4096 by default: a server with players spread out needs a few
                 // for each of them.
@@ -1044,7 +1044,7 @@ namespace Tomulo {
                 // The leveller: the loose ground (soil, clay, sand, gravel, snow) of the columns within LevelRadius of point
                 // above targetY is taken into the bag (as far as it has room), and below it filled from the bag (the material
                 // under it first, else soil, sand, gravel or clay), never past fillCap. False when nothing changed.
-                bool level(const glm::vec3& point, float targetY, const Inventory& carrying, Edit& edit);
+                bool level(const glm::dvec3& point, float targetY, const Inventory& carrying, Edit& edit);
                 // Bought land (Game/parcels.hpp): the parcel a column lies in (0: nobody's), told by whoever knows the parcels;
                 // none by default. dig() and place() change only the columns outside every parcel and those in the parcels
                 // setEditableParcels names (the digger's own): an edit that reaches into someone else's parcel is clipped there
@@ -1062,7 +1062,9 @@ namespace Tomulo {
                 static ChunkIndex chunkOf(int x, int y, int z);
                 static void chunkCoords(ChunkIndex chunk, int& cx, int& cy, int& cz);
                 // World position of a chunk's center.
-                static glm::vec3 chunkCenter(ChunkIndex chunk);
+                static glm::dvec3 chunkCenter(ChunkIndex chunk);
+                // World position of a chunk's low corner: its meshes are built around it (buildChunkMesh).
+                static glm::dvec3 chunkCorner(ChunkIndex chunk);
                 // Could the chunk's mesh have any triangles? False for chunks that are all air or all
                 // ground (not counting walls at the world's sides), so streaming can skip them without
                 // meshing. Always true for a chunk with edits.
@@ -1073,7 +1075,7 @@ namespace Tomulo {
                 // Chunks that hold edits (and so memory).
                 size_t editedChunkCount() const;
                 // World position of a voxel's center.
-                static glm::vec3 voxelCenter(int x, int y, int z);
+                static glm::dvec3 voxelCenter(int x, int y, int z);
                 // Voxel at grid coordinates. Outside: below the grid is rock, above it air, beyond
                 // the sides the edge voxel continues.
                 Voxel get(int x, int y, int z) const;
@@ -1091,32 +1093,32 @@ namespace Tomulo {
 
                 // Fullness 0..1 at a world position, interpolated between voxel centers. The ground
                 // surface is where it crosses 0.5.
-                float sample(const glm::vec3& position) const;
+                float sample(const glm::dvec3& position) const;
                 // The same, remembering the voxels' densities in memo: for many samples close together while the terrain
                 // stays as it is (one body's collision tests in a tick read the same few voxels over and over).
-                float sample(const glm::vec3& position, DensityMemo& memo) const;
+                float sample(const glm::dvec3& position, DensityMemo& memo) const;
                 // Surface normal (pointing out of the ground) at a position near the surface.
-                glm::vec3 normal(const glm::vec3& position) const;
+                glm::vec3 normal(const glm::dvec3& position) const;
                 // Height of the ground under (x, z), searching down from about fromY + 1 m. If that
                 // start is inside the ground, the surface above it.
-                float groundHeight(float x, float z, float fromY) const;
-                bool raycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, glm::vec3& point, glm::vec3& normal, float& distance) const;
+                float groundHeight(double x, double z, float fromY) const;
+                bool raycast(const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, glm::dvec3& point, glm::vec3& normal, float& distance) const;
                 // Moves a point along a unit normal (at most range either way) onto the surface, for
                 // requests aimed at a surface that has since changed a little (slumping, latency).
-                bool snapToSurface(const glm::vec3& point, const glm::vec3& normal, float range, glm::vec3& snapped) const;
+                bool snapToSurface(const glm::dvec3& point, const glm::vec3& normal, float range, glm::dvec3& snapped) const;
                 // Material of the voxel just below the surface at a ray hit.
-                uint8_t materialAt(const glm::vec3& point, const glm::vec3& normal) const;
+                uint8_t materialAt(const glm::dvec3& point, const glm::vec3& normal) const;
                 // Is there lava where someone's feet are (the voxels of that column from just under the feet to the knees)?
-                bool lavaAt(const glm::vec3& feet) const;
+                bool lavaAt(const glm::dvec3& feet) const;
 
                 // Digs with a tool at a ray hit: takes fill from the voxels in the tool's sphere that
                 // the tool can work, one item of each material at most and what fits the inventory. Applies the change and
                 // returns false if nothing could be dug.
-                bool dig(Tool tool, const glm::vec3& point, const glm::vec3& normal, const Inventory& carrying, Edit& edit, int miningLevel = 99);
+                bool dig(Tool tool, const glm::dvec3& point, const glm::vec3& normal, const Inventory& carrying, Edit& edit, int miningLevel = 99);
                 // Places up to `available` units of a material at a ray hit, into empty voxels or ones
                 // of the same material. Water is laid on the columns instead, as a dome as big as half a ball of the
                 // radius (or into the lake there), and runs off from there. Returns false if nothing could be placed.
-                bool place(uint8_t material, float radius, const glm::vec3& point, const glm::vec3& normal, uint32_t available, Edit& edit);
+                bool place(uint8_t material, float radius, const glm::dvec3& point, const glm::vec3& normal, uint32_t available, Edit& edit);
                 // Undoes an edit (restores the previous values in reverse order, water too).
                 void undo(const Edit& edit);
 
@@ -1124,7 +1126,7 @@ namespace Tomulo {
                 // to a lower neighbor column when the slope is steeper than its angle of repose.
                 // Edits mark the columns around them; slump() works through at most `budget` marked
                 // columns and returns true if anything moved.
-                void markColumns(const glm::vec3& center, float radius);
+                void markColumns(const glm::dvec3& center, float radius);
                 bool slump(size_t budget, Edit& edit);
                 size_t pendingColumns() const;
                 // Drops the marked columns (a server of a cluster that leaves the slumping to another one).
@@ -1147,7 +1149,7 @@ namespace Tomulo {
                                  std::vector<VoxelChange>& marks, std::vector<WaterChange>& wet);
                 // Puts the ground within radius meters of a point back to what the generator makes there (caves and all), over
                 // every edit in it, and takes away the poured water there (edit.water). Returns how many voxels changed.
-                size_t regenerate(const glm::vec3& at, float radius, Edit& edit);
+                size_t regenerate(const glm::dvec3& at, float radius, Edit& edit);
 
                 // Terrain file: binary, the seed, the modified voxels, the trees that fell and the poured water. Written to path + ".tmp"
                 // first, then replacing the file. A missing file loads nothing and returns true;
@@ -1356,8 +1358,8 @@ namespace Tomulo {
                 void wakeColumn(int x, int z);
                 // A voxel changed: the ground near it is not what it was.
                 void groundChanged(int x, int y, int z);
-                bool pourWater(const glm::vec3& point, const glm::vec3& normal, float radius, uint32_t available, Edit& edit);
-                uint32_t takeWater(const glm::vec3& point, float radius, uint32_t capacity, Edit& edit);
+                bool pourWater(const glm::dvec3& point, const glm::vec3& normal, float radius, uint32_t available, Edit& edit);
+                uint32_t takeWater(const glm::dvec3& point, float radius, uint32_t capacity, Edit& edit);
             public:
                 // The lake has risen: every dug column is looked at again (the lake may run into it now).
                 void seedLake();
@@ -1392,7 +1394,8 @@ namespace Tomulo {
         };
 
         // Terrain mesh for one chunk, built with surface nets. Pure CPU data; the client turns it
-        // into GPU buffers.
+        // into GPU buffers. Positions are from the chunk's low corner (Field::chunkCorner): small numbers, which float keeps
+        // exact anywhere in the world.
         struct MeshVertex {
             glm::vec3 position;
             glm::vec3 color;

@@ -50,7 +50,7 @@ namespace Tomulo {
             bool itemInCell(const Field& field, int32_t cellX, int32_t cellZ, Item& item, const Grows* grows = nullptr);
             // A solid part of an item: a box turned by yaw (radians) around the vertical, local X along (cos, 0, sin).
             struct Solid {
-                glm::vec3 center = glm::vec3(0.0f);
+                glm::dvec3 center = glm::dvec3(0.0);
                 glm::vec3 half = glm::vec3(0.0f);
                 float yaw = 0.0f;
             };
@@ -58,7 +58,7 @@ namespace Tomulo {
             // things (and bushes, ferns, loose hay) are walked through.
             void solidsOf(const Item& item, std::vector<Solid>& solids);
             // The solid boxes of every item within `radius` meters (in x and z) of a point.
-            void solidsAround(const Field& field, float x, float z, float radius, std::vector<Solid>& solids);
+            void solidsAround(const Field& field, double x, double z, float radius, std::vector<Solid>& solids);
             // The random numbers of an item, in the order TerrainView takes them (0 to 1).
             inline float random(uint32_t& state) {
                 state = state * 1664525u + 1013904223u;

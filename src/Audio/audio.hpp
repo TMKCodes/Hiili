@@ -69,7 +69,7 @@ namespace Tomulo {
             static bool start();
             static void stop();
             // Where the ears are, and which way is right, so a sound off to one side is louder there.
-            static void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& right);
+            static void setListener(const glm::dvec3& position, const glm::vec3& forward, const glm::vec3& right);
             // Rain is 0..1 (the eased weather). Under water the mix is muffled.
             static void setAmbient(float rain, bool underwater);
             // The time of day (0..1, noon at 0.5) picks birds or crickets; underground (0..1, ground
@@ -88,7 +88,7 @@ namespace Tomulo {
             static void setNature(bool on);
             static bool nature();
             // volume and pitch are both around 1. A sound past about 45 m is dropped.
-            static void play(Sfx sfx, const glm::vec3& position, float volume = 1.0f, float pitch = 1.0f);
+            static void play(Sfx sfx, const glm::dvec3& position, float volume = 1.0f, float pitch = 1.0f);
             // HUD and our own body: not placed in the world, so the third-person camera does not
             // push them away. pan is -1 left to 1 right (feet alternate).
             static void playUi(Sfx sfx, float volume = 1.0f, float pitch = 1.0f, float pan = 0.0f);
