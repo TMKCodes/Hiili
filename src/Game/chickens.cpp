@@ -1846,6 +1846,28 @@ namespace Tomulo {
             return false;
         }
 
+        uint32_t Flock::coinsFor(uint8_t species) {
+            // Coins by the combat level L: an animal from L / 8 to L / 4 (at least 1; under level 10 only half the time), a
+            // chimera or a monster three times that. Level 1 (chickens, frogs, ...) drops none.
+            const int level = Net::combatLevel(species);
+            if (level < 2) {
+                return 0;
+            }
+            const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
+            const bool monster = beast != nullptr ? beast->chimera
+                                                  : species == Net::Species::Chimera || species == Net::Species::Manticore || species == Net::Species::Scylla;
+            if (!monster && level < 10 && uniform(0.0f, 1.0f) < 0.5f) {
+                return 0;
+            }
+            uint32_t low = static_cast<uint32_t>(std::max(1, level / 8));
+            uint32_t high = static_cast<uint32_t>(std::max(1, level / 4));
+            if (monster) {
+                low *= 3;
+                high *= 3;
+            }
+            return low + static_cast<uint32_t>(uniform(0.0f, static_cast<float>(high - low) + 0.999f));
+        }
+
         Loot Flock::loot(Chicken& chicken, uint32_t looter) {
             Loot dropped;
             if (!chicken.dead || chicken.deadTime <= 0.0f) {
@@ -1872,6 +1894,8 @@ namespace Tomulo {
                 if (uniform(0.0f, 100.0f) < 12.0f) {
                     dropped.pieces[Tomulo::Terrain::FirstBossBowLoot + 1] = 1;
                 }
+                // Its hoard of coins: a big share for everyone who comes.
+                dropped.pieces[Tomulo::Terrain::CoinLoot] = some(1500, 2500);
                 return dropped;
             }
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species)) {
@@ -1940,6 +1964,7 @@ namespace Tomulo {
                 dropped.pieces[0] = 1;
                 dropped.pieces[1] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
             }
+            dropped.pieces[Tomulo::Terrain::CoinLoot] += coinsFor(chicken.species);
             if (chicken.burned) {
                 // Burned to death in lava: the meat is cooked, the feathers and the wool are gone (bone and hide stay).
                 auto cook = [&](int raw, int cooked) {

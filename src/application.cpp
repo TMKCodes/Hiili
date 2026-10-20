@@ -515,6 +515,11 @@ namespace Tomulo {
             material = PlayerMaterial;
             return;
         }
+        if (kind == Tomulo::Terrain::lootItem(Tomulo::Terrain::CoinLoot)) {
+            model = "primitive:coin";
+            material = PlayerMaterial;
+            return;
+        }
         // Only the armour's own loot kinds: what came after it (the campfire, cooked food) has its own picture.
         if (int metal = 0, piece = 0; Tomulo::Combat::armourOf(kind, metal, piece)) {
             model = "primitive:armouricon_" + std::to_string(metal) + "_" + std::to_string(piece);
@@ -1040,6 +1045,10 @@ namespace Tomulo {
             int type = 0, material = 0;
             std::sscanf(name.c_str() + WeaponModelPrefix.size(), "%d_%d", &type, &material);
             Tomulo::Primitives::weapon(type, material, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name == "primitive:coin") {
+            Tomulo::Primitives::coinIcon(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
         if (name.rfind(ArmourIconPrefix, 0) == 0) {

@@ -1124,6 +1124,21 @@ namespace Tomulo {
                 break;
         }
     }
+    void Primitives::coinIcon(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const glm::vec3 gold(1.0f, 0.8f, 0.26f);
+        const glm::vec3 rim(0.82f, 0.58f, 0.14f);
+        // Three coins piled a little askew; each a round-ish disc of two crossed slabs on a darker rim, a stamp on top.
+        const glm::vec3 at[3] = {glm::vec3(-0.03f, -0.1f, 0.02f), glm::vec3(0.03f, -0.045f, -0.02f), glm::vec3(-0.01f, 0.01f, 0.01f)};
+        for (const glm::vec3& centre : at) {
+            addBox(vertices, indices, centre, glm::vec3(0.26f, 0.05f, 0.26f), white, nullptr, 0.1f, rim);
+            addBox(vertices, indices, centre, glm::vec3(0.34f, 0.045f, 0.18f), white, nullptr, 0.1f, gold);
+            addBox(vertices, indices, centre, glm::vec3(0.18f, 0.045f, 0.34f), white, nullptr, 0.1f, gold);
+        }
+        addBox(vertices, indices, at[2] + glm::vec3(0.0f, 0.027f, 0.0f), glm::vec3(0.1f, 0.01f, 0.1f), white, nullptr, 0.1f, rim);
+    }
     void Primitives::jewellery(int metal, int type, int gem, bool worn, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

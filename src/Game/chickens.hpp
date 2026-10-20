@@ -216,6 +216,7 @@ namespace Tomulo {
         // What a player gets from a dead animal, per kind of loot (Terrain::lootItem(kind) is its item).
         struct Loot {
             uint32_t pieces[Tomulo::Terrain::LootKinds] = {};
+            // (Terrain::CoinLoot: coins, Flock::coinsFor.)
         };
 
         // A player the animals can see: where it stands, where it looks (degrees, as PlayerInput::yaw) and whether its feet
@@ -378,6 +379,8 @@ namespace Tomulo {
                 bool hit(Chicken& chicken, float damage, const Target& by, bool arrow = false);
                 // Removes a dead animal and says what it dropped. A dead boss stays: each player takes a share of it once.
                 Loot loot(Chicken& chicken, uint32_t looter);
+                // Coins one of this species drops (Terrain::CoinLoot), by its combat level; random.
+                uint32_t coinsFor(uint8_t species);
                 // The news since the last call.
                 std::vector<Shout> takeShouts();
                 // Day or night (Fishing::nightAt): which animals of the hotspots come, and whether the wolves hunt.
