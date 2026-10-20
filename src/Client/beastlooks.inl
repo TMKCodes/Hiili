@@ -2052,6 +2052,29 @@
             {{-0.68f, 0.03f, 0.256f}, {0.216f, 0.06f, 0.216f}, "textures/beast_hoof.png", false, -1},
             {{-0.68f, 0.03f, -0.256f}, {0.216f, 0.06f, 0.216f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Worldspine: armadillo shell + dragon back spines + rhino horn, ember hide.
+        const Part BeastParts_worldspine[] = {
+            {{0.0f, 1.2f, 0.0f}, {2.8f, 1.2f, 1.4f}, "textures/beast_ember.png", false, 0},
+            {{0.0f, 0.744f, 0.0f}, {2.24f, 0.3f, 1.428f}, "textures/beast_bark.png", false, 0},
+            {{1.645f, 1.36f, 0.0f}, {0.7f, 0.55f, 0.65f}, "textures/beast_bark.png", true, 0},
+            {{2.135f, 1.261f, 0.0f}, {0.3f, 0.3f, 0.5f}, "textures/beast_scales.png", true, 0},
+            {{1.983f, 1.459f, 0.195f}, {0.03f, 0.066f, 0.066f}, "textures/boss_eye.png", true, 0},
+            {{1.983f, 1.459f, -0.195f}, {0.03f, 0.066f, 0.066f}, "textures/boss_eye.png", true, 0},
+            {{0.0f, 1.8f, 0.0f}, {2.6f, 0.25f, 1.4f}, "textures/beast_bark.png", false, 0},
+            {{-0.8f, 2.1f, 0.0f}, {0.25f, 0.45f, 0.1f}, "textures/beast_ivory.png", false, 0},
+            {{0.0f, 2.15f, 0.0f}, {0.25f, 0.55f, 0.1f}, "textures/beast_ivory.png", false, 0},
+            {{0.8f, 2.1f, 0.0f}, {0.25f, 0.45f, 0.1f}, "textures/beast_ivory.png", false, 0},
+            {{2.145f, 1.61f, 0.0f}, {0.14f, 0.55f, 0.14f}, "textures/beast_ivory.png", true, 0},
+            {{-2.38f, 1.34f, 0.0f}, {2.0f, 0.35f, 0.4f}, "textures/beast_ember.png", false, 0},
+            {{0.952f, 0.48f, 0.448f}, {0.4f, 0.96f, 0.4f}, "textures/beast_ember.png", false, 1},
+            {{0.952f, 0.48f, -0.448f}, {0.4f, 0.96f, 0.4f}, "textures/beast_ember.png", false, -1},
+            {{-0.952f, 0.48f, 0.448f}, {0.4f, 0.96f, 0.4f}, "textures/beast_ember.png", false, -1},
+            {{-0.952f, 0.48f, -0.448f}, {0.4f, 0.96f, 0.4f}, "textures/beast_ember.png", false, 1},
+            {{0.952f, 0.03f, 0.448f}, {0.432f, 0.06f, 0.432f}, "textures/beast_black.png", false, 1},
+            {{0.952f, 0.03f, -0.448f}, {0.432f, 0.06f, 0.432f}, "textures/beast_black.png", false, -1},
+            {{-0.952f, 0.03f, 0.448f}, {0.432f, 0.06f, 0.432f}, "textures/beast_black.png", false, -1},
+            {{-0.952f, 0.03f, -0.448f}, {0.432f, 0.06f, 0.432f}, "textures/beast_black.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2158,6 +2181,7 @@
             {BeastParts_mirejaw, sizeof(BeastParts_mirejaw) / sizeof(BeastParts_mirejaw[0]), 0.9f, 0.6f, 0.24f, 0.213f, 0.14f, 0.56f, 0.3f, 0.95f, 1.37f},
             {BeastParts_frostmammut, sizeof(BeastParts_frostmammut) / sizeof(BeastParts_frostmammut[0]), 2.0f, 0.675f, 0.5f, 0.263f, 0.438f, 1.75f, 0.33f, 2.05f, 1.59f},
             {BeastParts_titanhart, sizeof(BeastParts_titanhart) / sizeof(BeastParts_titanhart[0]), 1.55f, 0.4f, 0.5f, 0.175f, 0.385f, 1.54f, 0.42f, 1.6f, 1.15f},
+            {BeastParts_worldspine, sizeof(BeastParts_worldspine) / sizeof(BeastParts_worldspine[0]), 1.2f, 0.7f, 0.36f, 0.225f, 0.21f, 0.84f, 0.27f, 1.25f, 1.59f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

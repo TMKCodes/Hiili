@@ -289,6 +289,8 @@ namespace Tomulo {
             {"Frostmammut", true, 575, 33.05f, 0.26f, 1.65f, 2.82f, 0.55f, 5.6f, Temper::Aggressive, 22.0f, 2.42f, 1.78f, 1, 1, Land::Snow, 450.0f, 0.78f, 1, Voice::Low, {{54, 6, 7, 100}, {52, 5, 6, 100}, {53, 1, 4, 100}}},
             // giant stag + bear shoulders + serpent tail (chimera)
             {"Titanhart", true, 587, 33.29f, 0.26f, 1.25f, 2.64f, 0.7f, 6.0f, Temper::Aggressive, 22.0f, 2.1f, 1.64f, 1, 1, Land::Forest, 450.0f, 0.78f, 1, Voice::Low, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}}},
+            // armadillo shell + dragon back spines + rhino horn, ember hide (chimera)
+            {"Worldspine", true, 600, 33.54f, 0.26f, 1.65f, 1.85f, 0.45f, 5.4f, Temper::Aggressive, 22.0f, 2.42f, 1.78f, 1, 1, Land::Mountain, 450.0f, 0.78f, 1, Voice::Low, {{54, 7, 8, 100}, {3, 6, 7, 100}, {53, 1, 5, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
