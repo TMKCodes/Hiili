@@ -14,8 +14,22 @@
             {{-0.095f, 0.057f, 0.051f}, {0.05f, 0.114f, 0.05f}, "textures/beast_grey.png", false, -1},
             {{-0.095f, 0.057f, -0.051f}, {0.05f, 0.114f, 0.05f}, "textures/beast_grey.png", false, 1},
         };
+        // The wild turkey: bronze bird, blue head, red wattle, fanned tail.
+        const Part BeastParts_turkey[] = {
+            {{0.0f, 0.455f, 0.0f}, {0.45f, 0.35f, 0.3f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.245f, 0.598f, 0.0f}, {0.22f, 0.338f, 0.135f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.337f, 0.82f, 0.0f}, {0.09f, 0.1f, 0.08f}, "textures/beast_blue.png", true, 0},
+            {{0.397f, 0.802f, 0.0f}, {0.05f, 0.03f, 0.04f}, "textures/eagle_beak.png", true, 0},
+            {{0.369f, 0.838f, 0.024f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.369f, 0.838f, -0.024f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.371f, 0.74f, 0.0f}, {0.03f, 0.09f, 0.03f}, "textures/beast_red.png", true, 0},
+            {{-0.245f, 0.675f, 0.0f}, {0.08f, 0.4f, 0.4f}, "textures/beast_brown.png", false, 0},
+            {{0.0f, 0.193f, 0.066f}, {0.04f, 0.385f, 0.04f}, "textures/beast_pink.png", false, 1},
+            {{0.0f, 0.193f, -0.066f}, {0.04f, 0.385f, 0.04f}, "textures/beast_pink.png", false, -1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
+            {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
