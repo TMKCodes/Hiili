@@ -179,6 +179,8 @@ namespace Tomulo {
             {"elephant", false, 145, 10.45f, 0.18f, 1.55f, 2.77f, 0.6f, 5.5f, Temper::Neutral, 14.8f, 2.34f, 1.74f, 3, 6, Land::Grass, 380.0f, 0.66f, 6, Voice::Low, {{54, 6, 9, 100}, {3, 3, 5, 100}, {53, 3, 5, 100}, {109, 1, 1, 5}}},
             // rhino + mossy tortoise shell (chimera)
             {"Shellhorn", true, 150, 14.04f, 0.24f, 1.25f, 1.2f, 0.4f, 4.5f, Temper::Neutral, 19.0f, 2.1f, 1.64f, 1, 1, Land::Hot, 450.0f, 0.7f, 1, Voice::Low, {{3, 3, 5, 100}, {54, 4, 6, 100}, {53, 3, 4, 100}, {109, 1, 1, 8}, {71, 1, 1, 6}}},
+            // black bear + four spider legs, many eyes (chimera)
+            {"Ursarach", true, 170, 15.86f, 0.26f, 1.05f, 1.51f, 0.6f, 6.0f, Temper::Aggressive, 19.8f, 1.94f, 1.57f, 1, 1, Land::Cave, 450.0f, 0.7f, 1, Voice::Growl, {{3, 3, 4, 100}, {54, 3, 5, 100}, {53, 3, 3, 100}, {110, 1, 2, 15}, {70, 1, 1, 8}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
