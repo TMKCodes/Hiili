@@ -1552,6 +1552,8 @@ namespace Tomulo {
                 }
                 case Tomulo::NetClient::WorldEvent::Type::Chat:
                     addChatLine(event.chat.name + ": " + event.chat.text);
+                    // A spell refused by the server (Map teleport: too far, water, ...) is said where it is seen, the map too.
+                    if (event.chat.name == "Sorcery") showMessage(event.chat.text, 3.0);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Held:
                     heldKinds[event.held.id] = event.held.kind;
@@ -5055,7 +5057,9 @@ namespace Tomulo {
             castReadyTime = now + 0.4;
         };
         if (Tomulo::Sorcery::fromMap(gem)) {
-            deny(std::string(spell) + " is cast from the world map: M, then Shift+click where to go", 3.0);
+            // Cast from the map: it opens in teleport mode (or says why it cannot be cast).
+            castReadyTime = now + 0.4;
+            openMapTeleport();
             return;
         }
         if (skills.level(Tomulo::Skills::Magic) < Tomulo::Sorcery::level(gem)) {
@@ -11468,7 +11472,10 @@ namespace Tomulo {
                     // Chosen: the book closes (the panel goes with the next frame).
                     bookSpell = spell;
                     spellbookOpen = false;
-                    showMessage(spell < 0 ? std::string("A staff casts its own gem's bolt") : std::string("A staff casts ") + Tomulo::Sorcery::spellName(spell), 2.0);
+                    if (Tomulo::Sorcery::fromMap(spell)) {
+                        // Map teleport: straight to the map, to pick where (or why it cannot be cast now).
+                        openMapTeleport();
+                    } else showMessage(spell < 0 ? std::string("A staff casts its own gem's bolt") : std::string("A staff casts ") + Tomulo::Sorcery::spellName(spell), 2.0);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.4f);
                 }
             }

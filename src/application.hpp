@@ -1149,6 +1149,15 @@ namespace Tomulo {
             // that channels it (checked here first, then by the server). The range shows as a ring on the map.
             void castMapTeleport(double x, double z);
             bool canMapTeleport() const;
+            // Why Map teleport cannot be cast now ("" when it can; staff: the one to cast it with).
+            std::string mapTeleportProblem(Tomulo::Terrain::ItemKind& staff);
+            // Opens the map in teleport mode (a plain click casts Map teleport), or says why it cannot be cast.
+            void openMapTeleport();
+            bool mapTeleportMode = false;
+            // The left button as the map last saw it (its own edge, not CameraController::mousePressed's shared one), and
+            // whether Shift was down at any time during the click.
+            bool mapLeftWasDown = false;
+            bool mapClickShift = false;
             // The inventory (I): the carried items in slots of stacks of at most Terrain::StackSize.
             void createInventory();
             void updateInventory();
