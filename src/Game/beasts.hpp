@@ -245,6 +245,8 @@ namespace Tomulo {
             {"Wyrmibex", true, 306, 27.81f, 0.26f, 0.8f, 1.39f, 0.65f, 6.0f, Temper::Aggressive, 22.0f, 1.74f, 1.48f, 1, 1, Land::Mountain, 450.0f, 0.78f, 1, Voice::Growl, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}}},
             // great black wild ox, pale back stripe, forward horns (animal)
             {"aurochs", false, 319, 21.59f, 0.18f, 1.2f, 1.65f, 0.6f, 5.6f, Temper::Neutral, 21.8f, 2.06f, 1.62f, 3, 5, Land::Grass, 380.0f, 0.74f, 5, Voice::Low, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}}},
+            // grizzly body + tiger stripes + sabre fangs (chimera)
+            {"Tigrizzly", true, 331, 28.29f, 0.26f, 1.15f, 1.5f, 0.6f, 5.9f, Temper::Aggressive, 22.0f, 2.02f, 1.6f, 1, 1, Land::Forest, 450.0f, 0.78f, 1, Voice::Growl, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

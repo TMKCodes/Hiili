@@ -1612,6 +1612,23 @@
             {{-0.646f, 0.03f, 0.224f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, -1},
             {{-0.646f, 0.03f, -0.224f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Tigrizzly: grizzly body + tiger stripes + sabre fangs.
+        const Part BeastParts_tigrizzly[] = {
+            {{0.0f, 1.0f, 0.0f}, {1.8f, 0.9f, 0.85f}, "textures/beast_tiger.png", false, 0},
+            {{0.35f, 1.54f, 0.0f}, {0.55f, 0.18f, 0.595f}, "textures/beast_brown.png", false, 0},
+            {{1.061f, 1.22f, 0.0f}, {0.46f, 0.4f, 0.42f}, "textures/beast_tiger.png", true, 0},
+            {{1.371f, 1.148f, 0.0f}, {0.18f, 0.16f, 0.2f}, "textures/beast_white.png", true, 0},
+            {{1.279f, 1.292f, 0.126f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{1.279f, 1.292f, -0.126f}, {0.03f, 0.048f, 0.048f}, "textures/boss_eye.png", true, 0},
+            {{0.992f, 1.45f, 0.134f}, {0.08f, 0.08f, 0.05f}, "textures/beast_tiger.png", true, 0},
+            {{0.992f, 1.45f, -0.134f}, {0.08f, 0.08f, 0.05f}, "textures/beast_tiger.png", true, 0},
+            {{1.371f, 0.97f, 0.08f}, {0.04f, 0.3f, 0.04f}, "textures/beast_ivory.png", true, 0},
+            {{1.371f, 0.97f, -0.08f}, {0.04f, 0.3f, 0.04f}, "textures/beast_ivory.png", true, 0},
+            {{0.612f, 0.41f, 0.272f}, {0.24f, 0.82f, 0.24f}, "textures/beast_tiger.png", false, 1},
+            {{0.612f, 0.41f, -0.272f}, {0.24f, 0.82f, 0.24f}, "textures/beast_tiger.png", false, -1},
+            {{-0.612f, 0.41f, 0.272f}, {0.24f, 0.82f, 0.24f}, "textures/beast_tiger.png", false, -1},
+            {{-0.612f, 0.41f, -0.272f}, {0.24f, 0.82f, 0.24f}, "textures/beast_tiger.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1696,6 +1713,7 @@
             {BeastParts_carapox, sizeof(BeastParts_carapox) / sizeof(BeastParts_carapox[0]), 0.85f, 0.375f, 0.27f, 0.14f, 0.158f, 0.63f, 0.33f, 0.9f, 0.82f},
             {BeastParts_wyrmibex, sizeof(BeastParts_wyrmibex) / sizeof(BeastParts_wyrmibex[0]), 0.75f, 0.2f, 0.4f, 0.12f, 0.175f, 0.7f, 0.39f, 0.8f, 0.655f},
             {BeastParts_aurochs, sizeof(BeastParts_aurochs) / sizeof(BeastParts_aurochs[0]), 1.175f, 0.35f, 0.45f, 0.155f, 0.262f, 1.05f, 0.36f, 1.225f, 1.095f},
+            {BeastParts_tigrizzly, sizeof(BeastParts_tigrizzly) / sizeof(BeastParts_tigrizzly[0]), 1.0f, 0.425f, 0.33f, 0.165f, 0.193f, 0.77f, 0.36f, 1.05f, 1.04f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
