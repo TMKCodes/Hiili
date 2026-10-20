@@ -131,6 +131,8 @@ namespace Tomulo {
             {"Tuskscorp", true, 46, 4.58f, 0.241f, 0.75f, 0.86f, 0.6f, 5.6f, Temper::Aggressive, 14.8f, 1.7f, 1.46f, 1, 2, Land::Hot, 450.0f, 0.64f, 2, Voice::Growl, {{54, 2, 3, 100}, {3, 1, 2, 100}, {53, 1, 2, 100}, {105, 1, 1, 18}, {68, 1, 1, 10}}},
             // sandy, one big hump, long neck and legs (animal)
             {"camel", false, 48, 3.66f, 0.164f, 0.9f, 2.12f, 0.7f, 5.0f, Temper::Neutral, 10.9f, 1.82f, 1.51f, 2, 4, Land::Hot, 380.0f, 0.6f, 4, Voice::Low, {{54, 3, 5, 100}, {3, 2, 2, 100}, {52, 1, 2, 100}}},
+            // stocky dark brown, tan side stripes (animal)
+            {"wolverine", false, 52, 3.94f, 0.189f, 0.54f, 0.73f, 0.6f, 5.6f, Temper::Aggressive, 11.1f, 1.53f, 1.39f, 1, 1, Land::Snow, 450.0f, 0.6f, 1, Voice::Growl, {{3, 2, 3, 100}, {54, 1, 2, 100}, {53, 1, 1, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
