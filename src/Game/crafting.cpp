@@ -778,10 +778,6 @@ namespace Tomulo {
                     if (need == AnyWood) {
                         need = Tomulo::Terrain::woodItem(piece ? Tomulo::Terrain::woodOfPiece(kind) : 0);
                     }
-                    if (Tomulo::Terrain::isMaterialItem(need)) {
-                        result.keptMaterials = true;
-                        continue;
-                    }
                     counts[need]++;
                 }
             }

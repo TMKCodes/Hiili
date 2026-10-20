@@ -4332,6 +4332,7 @@ namespace {
             return;
         }
         int made = -1;
+        const std::array<uint32_t, Terrain::MaterialCount> unitsBefore = player.inventory.units;
         switch (Crafting::craft(player.inventory, request.cells, &made)) {
             case Crafting::Outcome::NoRecipe:
                 reject(player, 0, Building::Result::NoRecipe);
@@ -4349,6 +4350,28 @@ namespace {
         sendInventory(player);
         const Crafting::Recipe& recipe = Crafting::recipes()[static_cast<size_t>(made)];
         const Crafting::Stack output = Crafting::product(recipe, request.cells);
+        // A part used last item of a dug material counted as a whole one: what the craft took less than whole items is
+        // owed back by the dismantler (Crafting::dismantle gives whole ones).
+        if (!Terrain::isMaterialItem(output.kind)) {
+            std::array<uint32_t, Terrain::MaterialCount> owed = world.craftShortfall(player.name);
+            bool changed = false;
+            std::map<uint8_t, uint32_t> asked;
+            for (Terrain::ItemKind kind : request.cells) {
+                if (kind != 0 && Terrain::isMaterialItem(kind)) {
+                    asked[Terrain::itemMaterial(kind)] += Terrain::itemUnits(Terrain::itemMaterial(kind));
+                }
+            }
+            for (const auto& entry : asked) {
+                const uint32_t removed = unitsBefore[entry.first] - player.inventory.units[entry.first];
+                if (removed < entry.second) {
+                    owed[entry.first] += entry.second - removed;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                world.setCraftShortfall(player.name, owed);
+            }
+        }
         grantXp(player, training.skill, training.xp);
         std::cout << "[server] " << player.name << " crafted " << output.items << " " << Crafting::kindName(output.kind) << std::endl;
     }
@@ -5951,7 +5974,9 @@ namespace {
         }
         const Terrain::ItemKind kind = static_cast<Terrain::ItemKind>(request.kind);
         if (Terrain::isStatueItem(kind)) {
-            // A sculpture: back into exactly what its cells cost (Sculpt::bill, the carving refund), the sculpture gone.
+            // A sculpture: back into exactly what its cells cost (Sculpt::bill, the carving refund), the sculpture gone. Every
+            // material in it comes back, dug ones too, in exact bag units (part items as carving gives them): it costs the
+            // same to make, so nothing is gained.
             int place = kind - Terrain::StatueItemBase;
             const std::map<int, Sculpt::Carried>* mine = world.statuesOf(player.name);
             auto found = mine != nullptr ? mine->find(place) : std::map<int, Sculpt::Carried>::const_iterator();
@@ -6003,14 +6028,33 @@ namespace {
             reject(player, 0, outcome == Crafting::Outcome::NoRoom ? Building::Result::InventoryFull : Building::Result::NeedIngredients);
             return;
         }
-        world.setInventory(player.name, player.inventory);
-        sendInventory(player);
+        // Dug materials come back as what the crafts really took: less what this player's crafts are owed (a part item
+        // that counted whole), so a fraction of an item where it was one.
+        std::array<uint32_t, Terrain::MaterialCount> owed = world.craftShortfall(player.name);
+        bool repaid = false;
         std::string text;
         for (const Crafting::Stack& stack : reversal.back) {
+            if (Terrain::isMaterialItem(stack.kind)) {
+                const uint8_t material = Terrain::itemMaterial(stack.kind);
+                const uint32_t given = stack.items * Terrain::itemUnits(material);
+                const uint32_t back = std::min(owed[material], given);
+                if (back > 0) {
+                    player.inventory.units[material] -= back;
+                    owed[material] -= back;
+                    repaid = true;
+                }
+                text += (text.empty() ? "" : ", ") + Sculpt::amountText(material, given - back);
+                continue;
+            }
             text += (text.empty() ? "" : ", ") + std::to_string(stack.items) + " " + Crafting::kindName(stack.kind);
         }
+        if (repaid) {
+            world.setCraftShortfall(player.name, owed);
+        }
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
         tellPlayer(player, "The dismantler took " + std::to_string(reversal.taken) + " " + Crafting::kindName(kind) + " apart: "
-                               + (text.empty() ? std::string("nothing was left of it") : text) + (reversal.keptMaterials ? " (dug materials are not given back)" : ""));
+                               + (text.empty() ? std::string("nothing was left of it") : text));
         std::cout << "[server] " << player.name << " dismantled " << reversal.taken << " " << Crafting::kindName(kind) << " into " << text << std::endl;
     }
 

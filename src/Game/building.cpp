@@ -1208,6 +1208,29 @@ namespace Tomulo {
                 touchPlayer(name);
             }
         }
+        std::array<uint32_t, Tomulo::Terrain::MaterialCount> PlacedObjects::craftShortfall(const std::string& name) const {
+            auto found = shortfalls.find(name);
+            return found != shortfalls.end() ? found->second : std::array<uint32_t, Tomulo::Terrain::MaterialCount>{};
+        }
+        void PlacedObjects::setCraftShortfall(const std::string& name, const std::array<uint32_t, Tomulo::Terrain::MaterialCount>& units) {
+            if (name.empty()) {
+                return;
+            }
+            if (std::all_of(units.begin(), units.end(), [](uint32_t u) { return u == 0; })) {
+                shortfalls.erase(name);
+            } else {
+                shortfalls[name] = units;
+            }
+            dirty = true;
+            touchPlayer(name);
+        }
+        void PlacedObjects::writeShortfallLines(std::ostream& file, const std::string& name, const std::array<uint32_t, Tomulo::Terrain::MaterialCount>& units) {
+            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                if (units[static_cast<size_t>(m)] > 0) {
+                    file << "craft-shortfall " << m << " " << units[static_cast<size_t>(m)] << " " << name << "\n";
+                }
+            }
+        }
         bool PlacedObjects::hasLook(const std::string& name) const {
             return looks.count(name) != 0;
         }
@@ -1915,6 +1938,18 @@ namespace Tomulo {
                 statue.name = statueName == "-" ? std::string() : Tomulo::Sculpt::cleanName(statueName);
                 statue.blueprint = keyword == "blueprint-item";
                 carried[name][place] = statue;
+            } else if (keyword == "craft-shortfall") {
+                // craft-shortfall <material> <units> <player name>: PlacedObjects::craftShortfall.
+                int material = 0;
+                uint32_t units = 0;
+                in >> material >> units;
+                std::string name;
+                std::getline(in, name);
+                const size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (!in.fail() && !name.empty() && material > 0 && material < Tomulo::Terrain::MaterialCount) {
+                    shortfalls[name][static_cast<size_t>(material)] = units;
+                }
             } else if (keyword == "chest-statue" || keyword == "chest-blueprint") {
                 // chest-statue <chest uid> <place> <behaviour 1> <behaviour 2> <name, spaces as _> <runs>: a sculpture in a chest.
                 uint64_t uid = 0;
@@ -2231,6 +2266,9 @@ namespace Tomulo {
                 for (const auto& entry : looks) {
                     writeLookLine(file, entry.first, entry.second);
                 }
+                for (const auto& entry : shortfalls) {
+                    writeShortfallLines(file, entry.first, entry.second);
+                }
                 for (const auto& entry : sculpts) {
                     writeSculptLine(file, entry.first, entry.second);
                 }
@@ -2511,6 +2549,9 @@ namespace Tomulo {
             if (auto look = looks.find(name); look != looks.end()) {
                 writeLookLine(out, name, look->second);
             }
+            if (auto owed = shortfalls.find(name); owed != shortfalls.end()) {
+                writeShortfallLines(out, name, owed->second);
+            }
             if (auto mine = carried.find(name); mine != carried.end()) {
                 for (const auto& held : mine->second) {
                     writeStatueItemLine(out, name, held.first, held.second);
@@ -2594,6 +2635,7 @@ namespace Tomulo {
             journaling = false;
             inventories.erase(name);
             geared.erase(name);
+            shortfalls.erase(name);
             looks.erase(name);
             carried.erase(name);
             positions.erase(name);

@@ -375,6 +375,10 @@ namespace Tomulo {
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
                 void markGear(const std::string& name);
+                // Dug material (bag units per material) a player's crafts took less of than whole items: crafting lets a part
+                // used last item count as a whole one. The dismantler gives back that much less, so it makes nothing.
+                std::array<uint32_t, Tomulo::Terrain::MaterialCount> craftShortfall(const std::string& name) const;
+                void setCraftShortfall(const std::string& name, const std::array<uint32_t, Tomulo::Terrain::MaterialCount>& units);
                 bool hasLook(const std::string& name) const;
                 Tomulo::Appearance::Look getLook(const std::string& name) const;
                 void setLook(const std::string& name, const Tomulo::Appearance::Look& look);
@@ -517,6 +521,8 @@ namespace Tomulo {
                 std::map<std::string, std::map<int, Tomulo::Sculpt::Carried>> carried;
                 std::map<uint64_t, std::map<int, Tomulo::Sculpt::Carried>> chestStatues;
                 std::set<std::string> geared;
+                std::map<std::string, std::array<uint32_t, Tomulo::Terrain::MaterialCount>> shortfalls;
+                static void writeShortfallLines(std::ostream& file, const std::string& name, const std::array<uint32_t, Tomulo::Terrain::MaterialCount>& units);
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::vec3> positions;
                 std::map<std::string, uint64_t> spawnBeds;
