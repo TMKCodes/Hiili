@@ -1155,6 +1155,33 @@
             {{-0.272f, 0.03f, 0.134f}, {0.097f, 0.06f, 0.097f}, "textures/beast_darkbrown.png", false, -1},
             {{-0.272f, 0.03f, -0.134f}, {0.097f, 0.06f, 0.097f}, "textures/beast_darkbrown.png", false, 1},
         };
+        // The reindeer: grey-brown deer, white ruff, sweeping antlers.
+        const Part BeastParts_reindeer[] = {
+            {{0.0f, 0.85f, 0.0f}, {1.1f, 0.5f, 0.4f}, "textures/beast_grey.png", false, 0},
+            {{0.0f, 0.66f, 0.0f}, {0.88f, 0.125f, 0.408f}, "textures/beast_white.png", false, 0},
+            {{0.605f, 1.05f, 0.0f}, {0.27f, 0.475f, 0.18f}, "textures/beast_white.png", false, 0},
+            {{0.805f, 1.33f, 0.0f}, {0.3f, 0.22f, 0.2f}, "textures/beast_grey.png", true, 0},
+            {{0.985f, 1.29f, 0.0f}, {0.08f, 0.12f, 0.13f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.943f, 1.37f, 0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.943f, 1.37f, -0.06f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.76f, 1.47f, 0.064f}, {0.04f, 0.08f, 0.03f}, "textures/beast_grey.png", true, 0},
+            {{0.76f, 1.47f, -0.064f}, {0.04f, 0.08f, 0.03f}, "textures/beast_grey.png", true, 0},
+            {{0.755f, 1.58f, 0.1f}, {0.04f, 0.3f, 0.04f}, "textures/beast_ivory.png", true, 0},
+            {{0.755f, 1.58f, -0.1f}, {0.04f, 0.3f, 0.04f}, "textures/beast_ivory.png", true, 0},
+            {{0.705f, 1.71f, 0.2f}, {0.25f, 0.04f, 0.04f}, "textures/beast_ivory.png", true, 0},
+            {{0.705f, 1.71f, -0.2f}, {0.25f, 0.04f, 0.04f}, "textures/beast_ivory.png", true, 0},
+            {{0.865f, 1.63f, 0.05f}, {0.12f, 0.12f, 0.03f}, "textures/beast_ivory.png", true, 0},
+            {{0.865f, 1.63f, -0.05f}, {0.12f, 0.12f, 0.03f}, "textures/beast_ivory.png", true, 0},
+            {{-0.555f, 1.0f, 0.0f}, {0.05f, 0.08f, 0.08f}, "textures/beast_white.png", false, 0},
+            {{0.374f, 0.375f, 0.128f}, {0.1f, 0.75f, 0.1f}, "textures/beast_grey.png", false, 1},
+            {{0.374f, 0.375f, -0.128f}, {0.1f, 0.75f, 0.1f}, "textures/beast_grey.png", false, -1},
+            {{-0.374f, 0.375f, 0.128f}, {0.1f, 0.75f, 0.1f}, "textures/beast_grey.png", false, -1},
+            {{-0.374f, 0.375f, -0.128f}, {0.1f, 0.75f, 0.1f}, "textures/beast_grey.png", false, 1},
+            {{0.374f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+            {{0.374f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.374f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
+            {{-0.374f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1216,6 +1243,7 @@
             {BeastParts_meerkat, sizeof(BeastParts_meerkat) / sizeof(BeastParts_meerkat[0]), 0.27f, 0.07f, 0.12f, 0.075f, 0.042f, 0.2f, 0.3f, 0.32f, 0.25f},
             {BeastParts_raccoon, sizeof(BeastParts_raccoon) / sizeof(BeastParts_raccoon[0]), 0.28f, 0.12f, 0.09f, 0.092f, 0.052f, 0.21f, 0.3f, 0.33f, 0.325f},
             {BeastParts_capybara, sizeof(BeastParts_capybara) / sizeof(BeastParts_capybara[0]), 0.405f, 0.21f, 0.108f, 0.125f, 0.063f, 0.252f, 0.27f, 0.455f, 0.49f},
+            {BeastParts_reindeer, sizeof(BeastParts_reindeer) / sizeof(BeastParts_reindeer[0]), 0.85f, 0.2f, 0.46f, 0.125f, 0.21f, 0.84f, 0.42f, 0.9f, 0.655f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

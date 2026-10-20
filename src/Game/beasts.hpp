@@ -199,6 +199,8 @@ namespace Tomulo {
             {"raccoon", false, 25, 2.05f, 0.133f, 0.37f, 0.56f, 0.5f, 4.8f, Temper::Skittish, 10.0f, 1.4f, 1.33f, 1, 3, Land::Forest, 380.0f, 0.55f, 3, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
             // barrel-shaped russet rodent, blunt square head (animal)
             {"capybara", false, 38, 2.96f, 0.151f, 0.59f, 0.68f, 0.45f, 4.6f, Temper::Skittish, 10.5f, 1.57f, 1.41f, 3, 6, Land::Lowland, 380.0f, 0.6f, 6, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
+            // grey-brown deer, white ruff, sweeping antlers (animal)
+            {"reindeer", false, 50, 3.8f, 0.167f, 0.8f, 1.49f, 0.7f, 6.0f, Temper::Skittish, 11.0f, 1.74f, 1.48f, 3, 6, Land::Snow, 380.0f, 0.6f, 6, Voice::Bleat, {{54, 1, 2, 100}, {52, 1, 1, 100}, {53, 1, 1, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
