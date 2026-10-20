@@ -8030,7 +8030,8 @@ namespace {
                 return;
             }
             if (!args.empty() && !number(args[0], x) && !(args.size() == 1 && findOnline(args[0]) != nullptr)) {
-                float maxRadius = 8000.0f;
+                // (The whole world: the highest beasts live 14 km out.)
+                float maxRadius = 24000.0f;
                 size_t words = args.size();
                 if (words > 1 && number(args[words - 1], maxRadius)) {
                     words--;

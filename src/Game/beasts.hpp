@@ -4,7 +4,7 @@
 
 namespace Tomulo {
     // The beasts of the land: real animals of every size (a rabbit to an elephant) and chimeras (beasts fused of the parts of
-    // several animals), for every level from 2 to 300. Each kind is a Net::Species from FirstSpecies on, in the order of List
+    // several animals), for every level from 1 to 600. Each kind is a Net::Species from FirstSpecies on, in the order of List
     // (only ever appended: the numbers go over the network). They live on the server in Game/chickens.cpp as the other
     // animals do, each kind in hotspots of its own (a noise of the world's seed, on its kind of land), in herds and packs,
     // farther out of spawn the higher their level; the client draws them from Client/beastlooks.inl.
@@ -197,7 +197,7 @@ namespace Tomulo {
         inline const Beast* of(uint8_t species) {
             return species >= FirstSpecies && species < FirstSpecies + Count ? &List[species - FirstSpecies] : nullptr;
         }
-        // How far out of spawn (meters) a beast of this level lives: the low ones anywhere, a level 300 one 7 km out.
+        // How far out of spawn (meters) a beast of this level lives: the low ones anywhere, a level 300 one 7 km out, a level 600 one 14 km.
         inline float nearestFromSpawn(int level) {
             return level <= 8 ? 0.0f : static_cast<float>(level - 8) * 24.0f;
         }

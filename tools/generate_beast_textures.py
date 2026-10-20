@@ -102,6 +102,9 @@ TEXTURES = {
     "frost": lambda: mottled((214, 228, 238), (160, 190, 214), 32, 5, 0.6),
     "ember": lambda: mottled((60, 24, 20), (210, 90, 30), 33, 5, 0.66),
     "moss": lambda: mottled((70, 96, 50), (44, 62, 34), 34, 5, 0.55),
+    "zebra": lambda: striped((236, 235, 230), (30, 28, 28), 35, 7, 2),
+    "giraffe": lambda: spotted((226, 196, 136), (138, 78, 38), 36, 6, 3.0),
+    "snowleo": lambda: spotted((206, 206, 200), (70, 70, 72), 37, 8, 2.0, ring=True),
 }
 
 
