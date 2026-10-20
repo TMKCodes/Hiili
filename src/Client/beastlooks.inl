@@ -972,6 +972,30 @@
             {{-0.544f, 0.395f, 0.256f}, {0.22f, 0.79f, 0.22f}, "textures/beast_black.png", false, -1},
             {{-0.544f, 0.395f, -0.256f}, {0.22f, 0.79f, 0.22f}, "textures/beast_black.png", false, 1},
         };
+        // The Beakhart: stag + eagle head and folded wings.
+        const Part BeastParts_beakhart[] = {
+            {{0.0f, 1.15f, 0.0f}, {1.3f, 0.6f, 0.48f}, "textures/beast_brown.png", false, 0},
+            {{0.0f, 0.922f, 0.0f}, {1.04f, 0.15f, 0.49f}, "textures/beast_cream.png", false, 0},
+            {{0.73f, 1.44f, 0.0f}, {0.32f, 0.67f, 0.216f}, "textures/beast_brown.png", false, 0},
+            {{0.962f, 1.81f, 0.0f}, {0.32f, 0.3f, 0.28f}, "textures/eagle_white.png", true, 0},
+            {{1.182f, 1.756f, 0.0f}, {0.14f, 0.1f, 0.12f}, "textures/eagle_beak.png", true, 0},
+            {{1.11f, 1.864f, 0.084f}, {0.03f, 0.036f, 0.036f}, "textures/boss_eye.png", true, 0},
+            {{1.11f, 1.864f, -0.084f}, {0.03f, 0.036f, 0.036f}, "textures/boss_eye.png", true, 0},
+            {{0.912f, 2.11f, 0.12f}, {0.04f, 0.4f, 0.04f}, "textures/boss_antler.png", true, 0},
+            {{0.912f, 2.11f, -0.12f}, {0.04f, 0.4f, 0.04f}, "textures/boss_antler.png", true, 0},
+            {{0.912f, 2.31f, 0.24f}, {0.04f, 0.04f, 0.26f}, "textures/boss_antler.png", true, 0},
+            {{0.912f, 2.31f, -0.24f}, {0.04f, 0.04f, 0.26f}, "textures/boss_antler.png", true, 0},
+            {{0.0f, 1.35f, 0.3f}, {0.9f, 0.4f, 0.05f}, "textures/eagle_feather.png", false, 0},
+            {{0.0f, 1.35f, -0.3f}, {0.9f, 0.4f, 0.05f}, "textures/eagle_feather.png", false, 0},
+            {{0.442f, 0.515f, 0.154f}, {0.11f, 1.03f, 0.11f}, "textures/beast_brown.png", false, 1},
+            {{0.442f, 0.515f, -0.154f}, {0.11f, 1.03f, 0.11f}, "textures/beast_brown.png", false, -1},
+            {{-0.442f, 0.515f, 0.154f}, {0.11f, 1.03f, 0.11f}, "textures/beast_brown.png", false, -1},
+            {{-0.442f, 0.515f, -0.154f}, {0.11f, 1.03f, 0.11f}, "textures/beast_brown.png", false, 1},
+            {{0.442f, 0.03f, 0.154f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, 1},
+            {{0.442f, 0.03f, -0.154f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, -1},
+            {{-0.442f, 0.03f, 0.154f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, -1},
+            {{-0.442f, 0.03f, -0.154f}, {0.119f, 0.06f, 0.119f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1024,6 +1048,7 @@
             {BeastParts_elephant, sizeof(BeastParts_elephant) / sizeof(BeastParts_elephant[0]), 2.0f, 0.65f, 0.5f, 0.25f, 0.455f, 1.82f, 0.36f, 2.05f, 1.48f},
             {BeastParts_shellhorn, sizeof(BeastParts_shellhorn) / sizeof(BeastParts_shellhorn[0]), 0.8f, 0.55f, 0.27f, 0.188f, 0.158f, 0.63f, 0.24f, 0.85f, 1.15f},
             {BeastParts_ursarach, sizeof(BeastParts_ursarach) / sizeof(BeastParts_ursarach[0]), 0.95f, 0.4f, 0.33f, 0.16f, 0.193f, 0.77f, 0.36f, 1.0f, 0.93f},
+            {BeastParts_beakhart, sizeof(BeastParts_beakhart) / sizeof(BeastParts_beakhart[0]), 1.15f, 0.24f, 0.5f, 0.13f, 0.297f, 1.19f, 0.48f, 1.2f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
