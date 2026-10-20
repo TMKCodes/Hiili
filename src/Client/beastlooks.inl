@@ -1965,6 +1965,26 @@
             {{-0.68f, 0.27f, 0.272f}, {0.25f, 0.54f, 0.25f}, "textures/beast_black.png", false, -1},
             {{-0.68f, 0.27f, -0.272f}, {0.25f, 0.54f, 0.25f}, "textures/beast_black.png", false, 1},
         };
+        // The Sunmane: lion + eagle head and wings + ram horns, blazing mane.
+        const Part BeastParts_sunmane[] = {
+            {{0.0f, 0.92f, 0.0f}, {1.7f, 0.6f, 0.5f}, "textures/beast_golden.png", false, 0},
+            {{0.0f, 0.692f, 0.0f}, {1.36f, 0.15f, 0.51f}, "textures/beast_cream.png", false, 0},
+            {{0.83f, 1.04f, 0.0f}, {0.18f, 0.66f, 0.55f}, "textures/beast_orange.png", false, 0},
+            {{0.969f, 1.18f, 0.0f}, {0.34f, 0.3f, 0.28f}, "textures/eagle_white.png", true, 0},
+            {{1.199f, 1.126f, 0.0f}, {0.14f, 0.1f, 0.12f}, "textures/eagle_beak.png", true, 0},
+            {{1.127f, 1.234f, 0.084f}, {0.03f, 0.036f, 0.036f}, "textures/boss_eye.png", true, 0},
+            {{1.127f, 1.234f, -0.084f}, {0.03f, 0.036f, 0.036f}, "textures/boss_eye.png", true, 0},
+            {{0.869f, 1.18f, 0.0f}, {0.26f, 0.7f, 0.7f}, "textures/beast_orange.png", true, 0},
+            {{0.869f, 1.36f, 0.2f}, {0.18f, 0.18f, 0.08f}, "textures/cow_horn.png", true, 0},
+            {{0.869f, 1.36f, -0.2f}, {0.18f, 0.18f, 0.08f}, "textures/cow_horn.png", true, 0},
+            {{0.0f, 1.12f, 0.3f}, {1.0f, 0.45f, 0.05f}, "textures/eagle_feather.png", false, 0},
+            {{0.0f, 1.12f, -0.3f}, {1.0f, 0.45f, 0.05f}, "textures/eagle_feather.png", false, 0},
+            {{-1.28f, 1.09f, 0.0f}, {0.9f, 0.07f, 0.07f}, "textures/beast_golden.png", false, 0},
+            {{0.578f, 0.4f, 0.16f}, {0.16f, 0.8f, 0.16f}, "textures/beast_golden.png", false, 1},
+            {{0.578f, 0.4f, -0.16f}, {0.16f, 0.8f, 0.16f}, "textures/beast_golden.png", false, -1},
+            {{-0.578f, 0.4f, 0.16f}, {0.16f, 0.8f, 0.16f}, "textures/beast_golden.png", false, -1},
+            {{-0.578f, 0.4f, -0.16f}, {0.16f, 0.8f, 0.16f}, "textures/beast_golden.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2067,6 +2087,7 @@
             {BeastParts_fenrisk, sizeof(BeastParts_fenrisk) / sizeof(BeastParts_fenrisk[0]), 0.875f, 0.225f, 0.36f, 0.13f, 0.21f, 0.84f, 0.48f, 0.925f, 0.765f},
             {BeastParts_cragtitan, sizeof(BeastParts_cragtitan) / sizeof(BeastParts_cragtitan[0]), 1.15f, 0.5f, 0.37f, 0.155f, 0.193f, 0.77f, 0.3f, 1.2f, 0.71f},
             {BeastParts_umbramole, sizeof(BeastParts_umbramole) / sizeof(BeastParts_umbramole[0]), 0.7f, 0.425f, 0.18f, 0.175f, 0.105f, 0.42f, 0.3f, 0.75f, 1.15f},
+            {BeastParts_sunmane, sizeof(BeastParts_sunmane) / sizeof(BeastParts_sunmane[0]), 0.92f, 0.25f, 0.372f, 0.135f, 0.217f, 0.868f, 0.42f, 0.97f, 0.985f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

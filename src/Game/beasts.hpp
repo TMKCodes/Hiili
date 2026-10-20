@@ -281,6 +281,8 @@ namespace Tomulo {
             {"Cragtitan", true, 526, 32.1f, 0.26f, 0.85f, 1.96f, 0.5f, 5.2f, Temper::Aggressive, 22.0f, 1.78f, 1.5f, 1, 1, Land::Mountain, 450.0f, 0.78f, 1, Voice::Growl, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}}},
             // giant shadow mole + scorpion tail + scaled back (chimera)
             {"Umbramole", true, 538, 32.33f, 0.26f, 1.25f, 1.3f, 0.5f, 5.4f, Temper::Aggressive, 22.0f, 2.1f, 1.64f, 1, 1, Land::Cave, 450.0f, 0.78f, 1, Voice::Growl, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}}},
+            // lion + eagle head and wings + ram horns, blazing mane (chimera)
+            {"Sunmane", true, 551, 32.58f, 0.26f, 1.09f, 1.38f, 0.7f, 6.0f, Temper::Aggressive, 22.0f, 1.97f, 1.58f, 1, 1, Land::Hot, 450.0f, 0.78f, 1, Voice::Growl, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}, {1, 4, 7, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
