@@ -1066,6 +1066,25 @@
             {{-0.952f, 0.03f, 0.416f}, {0.454f, 0.06f, 0.454f}, "textures/beast_bark.png", false, -1},
             {{-0.952f, 0.03f, -0.416f}, {0.454f, 0.06f, 0.454f}, "textures/beast_bark.png", false, 1},
         };
+        // The Behemoroth: hippo + rhino horn + lion mane + crocodile tail, ember hide.
+        const Part BeastParts_behemoroth[] = {
+            {{0.0f, 1.1f, 0.0f}, {2.6f, 1.2f, 1.3f}, "textures/beast_ember.png", false, 0},
+            {{0.0f, 0.644f, 0.0f}, {2.08f, 0.3f, 1.326f}, "textures/beast_hippo.png", false, 0},
+            {{1.28f, 1.34f, 0.0f}, {0.18f, 1.32f, 1.43f}, "textures/boss_mane.png", false, 0},
+            {{1.545f, 1.21f, 0.0f}, {0.7f, 0.62f, 0.8f}, "textures/beast_ember.png", true, 0},
+            {{2.035f, 1.098f, 0.0f}, {0.3f, 0.45f, 0.9f}, "textures/beast_hippo.png", true, 0},
+            {{1.883f, 1.322f, 0.24f}, {0.03f, 0.074f, 0.074f}, "textures/boss_eye.png", true, 0},
+            {{1.883f, 1.322f, -0.24f}, {0.03f, 0.074f, 0.074f}, "textures/boss_eye.png", true, 0},
+            {{1.445f, 1.21f, 0.0f}, {0.4f, 1.0f, 1.2f}, "textures/boss_mane.png", true, 0},
+            {{2.145f, 1.51f, 0.0f}, {0.14f, 0.5f, 0.14f}, "textures/beast_ivory.png", true, 0},
+            {{2.145f, 0.96f, 0.3f}, {0.08f, 0.16f, 0.08f}, "textures/beast_ivory.png", true, 0},
+            {{2.145f, 0.96f, -0.3f}, {0.08f, 0.16f, 0.08f}, "textures/beast_ivory.png", true, 0},
+            {{-2.18f, 1.14f, 0.0f}, {1.8f, 0.3f, 0.35f}, "textures/croc_skin.png", false, 0},
+            {{0.884f, 0.43f, 0.416f}, {0.36f, 0.86f, 0.36f}, "textures/beast_ember.png", false, 1},
+            {{0.884f, 0.43f, -0.416f}, {0.36f, 0.86f, 0.36f}, "textures/beast_ember.png", false, -1},
+            {{-0.884f, 0.43f, 0.416f}, {0.36f, 0.86f, 0.36f}, "textures/beast_ember.png", false, -1},
+            {{-0.884f, 0.43f, -0.416f}, {0.36f, 0.86f, 0.36f}, "textures/beast_ember.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1122,6 +1141,7 @@
             {BeastParts_frostmaw, sizeof(BeastParts_frostmaw) / sizeof(BeastParts_frostmaw[0]), 1.075f, 0.45f, 0.36f, 0.17f, 0.21f, 0.84f, 0.36f, 1.125f, 1.15f},
             {BeastParts_hydrabison, sizeof(BeastParts_hydrabison) / sizeof(BeastParts_hydrabison[0]), 1.075f, 0.375f, 0.39f, 0.155f, 0.227f, 0.91f, 0.36f, 1.125f, 1.04f},
             {BeastParts_mammothrax, sizeof(BeastParts_mammothrax) / sizeof(BeastParts_mammothrax[0]), 1.9f, 0.65f, 0.5f, 0.25f, 0.42f, 1.68f, 0.33f, 1.95f, 1.59f},
+            {BeastParts_behemoroth, sizeof(BeastParts_behemoroth) / sizeof(BeastParts_behemoroth[0]), 1.1f, 0.65f, 0.3f, 0.225f, 0.175f, 0.7f, 0.3f, 1.15f, 1.48f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
