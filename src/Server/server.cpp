@@ -1227,6 +1227,15 @@ namespace {
                 handleStatueName(it->second, message);
                 break;
             }
+            case Net::MessageType::MapRequest: {
+                Net::MapRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                mapService().request(id, it->second.name, message, steadySeconds());
+                break;
+            }
             case Net::MessageType::BirthDate: {
                 Net::BirthDateMessage message;
                 auto it = players.find(id);
@@ -1489,6 +1498,9 @@ namespace {
         } else {
             leftHealth.erase(it->second.name);
         }
+        if (maps) {
+            maps->forget(id);
+        }
         players.erase(it);
         // The last player out is written at once (the server may be closed right after); with others still on, the next
         // save takes it (every SaveIntervalSeconds), so a crowd leaving does not write the world once each.
@@ -1630,7 +1642,35 @@ namespace {
             out.push_back(entry.box);
         }
     }
+    MapService& Server::mapService() {
+        if (!maps) {
+            maps = std::make_unique<MapService>(terrain.getSeed(), config.mapFog, config.worldPath == "none" ? std::string() : config.worldPath + ".explored");
+            std::string error;
+            if (!maps->load(error)) {
+                std::cout << "[server] the map's explored squares: " << error << std::endl;
+            }
+        }
+        return *maps;
+    }
     void Server::step(float deltaTime) {
+        // The world map: tiles drawn go out to who asked; with fog of war, where everyone stands is explored (each second).
+        {
+            MapService& map = mapService();
+            map.poll(terrain, steadySeconds(), [this](uint32_t id, const std::vector<uint8_t>& bytes) {
+                auto it = players.find(id);
+                if (it != players.end() && it->second.peer != nullptr) {
+                    send(it->second.peer, bytes, Net::ReliableChannel, true);
+                }
+            });
+            if (map.fog() && simulation.getTick() % 20 == 0) {
+                for (const auto& entry : players) {
+                    if (entry.second.bot || entry.second.remote()) continue;
+                    if (const Tomulo::GameObject* body = scene.findById(entry.first)) {
+                        map.explore(entry.second.name, body->transform.position.x, body->transform.position.z);
+                    }
+                }
+            }
+        }
         // The tiles the preparing threads made go in; every few ticks the ones around each player are asked for, far
         // enough ahead that a walking (or galloping) player finds them made.
         terrain.takePreparedTiles();
@@ -7667,6 +7707,10 @@ namespace {
     void Server::saveWorld() {
         // Not while a save started by startSave still writes the same files.
         joinSave();
+        if (maps) {
+            std::string mapError;
+            if (!maps->save(mapError)) std::cout << "[server] saving the map's explored squares failed: " << mapError << std::endl;
+        }
         // Everyone online is saved where they stand now.
         for (const auto& entry : players) {
             rememberPosition(entry.second, false);
@@ -7701,6 +7745,10 @@ namespace {
         if (saveThread.joinable()) saveThread.join();
 
         for (const auto& entry : players) rememberPosition(entry.second, false);
+        if (maps) {
+            std::string mapError;
+            if (!maps->save(mapError)) std::cout << "[server] saving the map's explored squares failed: " << mapError << std::endl;
+        }
         if (config.worldPath == "none") {
             world.clearDirty();
             terrainDirty = false;

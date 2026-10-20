@@ -181,6 +181,7 @@ namespace Tomulo {
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
     //                  land parcels bought with HTN, see Net/parcelprotocol.hpp
+    //   MapRequest, MapTile: the world map, see Net/mapprotocol.hpp
     //
     // transform = position 3 x f64, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32. A place in the world (the own
     // player's position, an object's, a point aimed at, an arrow's) is 3 x f64 where these say vec3: far from the middle of the
@@ -201,7 +202,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 130;
+        constexpr uint16_t ProtocolVersion = 131;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -327,7 +328,10 @@ namespace Tomulo {
             SpellEffect = 77,
             Clone = 78,
             Dismantle = 79,
-            BirthDate = 80
+            BirthDate = 80,
+            // The world map (Net/mapprotocol.hpp).
+            MapRequest = 81,
+            MapTile = 82
         };
 
         // Sent as ENet disconnect data.

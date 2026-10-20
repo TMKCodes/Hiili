@@ -782,6 +782,13 @@ namespace Tomulo {
         // spawn; 0 everywhere for a seed without HotspotSeedBit. Snow covers the ground from about 600, and the
         // hotspots turn wintry (snowy massifs, frozen lakes, snowy pine woods, glaciers) from about 600 too.
         int32_t coldness(int32_t xMm, int32_t zMm, uint32_t seed);
+        // The world map (Game/worldmap.hpp): size x size pixels of the ground as the seed makes it (no edits, villages
+        // not flattened), RGB, top row first. Pixel (i, j) shows the point (x0 + (i + 0.5) * metersPerPixel, z0 + (j + 0.5) *
+        // metersPerPixel), +Z down: water by its depth, sand, grass and forest by how high and cold, bare rock on steep or
+        // thin soil, snow and ice; shaded relief lit from the north west. Pure: any thread may call it.
+        void mapPixels(uint32_t seed, double x0, double z0, double metersPerPixel, int size, uint8_t* rgb);
+        // Dungeon cells (DungeonCellSize square): the entrance of the dungeon of a cell, if it has one.
+        constexpr float DungeonCellSize = 256.0f;
 
         const char* materialName(uint8_t material);
         // Name of the dug form: rock comes out as stone.
@@ -978,6 +985,8 @@ namespace Tomulo {
                 void waterSquares(int tileX, int tileZ, std::vector<glm::dvec3>& squares) const;
                 // The entrance of the dungeon nearest to (x, z), in meters; false if none is within about 800 m.
                 bool nearestDungeon(double x, double z, double& entranceX, double& entranceZ) const;
+                // The entrance of the dungeon of the cell (cellX, cellZ) of DungeonCellSize; false if it has none.
+                bool dungeonEntrance(int32_t cellX, int32_t cellZ, double& x, double& z) const;
                 // The lairs whose rooms come within reach meters (along the ground) of (x, z).
                 void lairsNear(double x, double z, float reach, std::vector<Lair>& lairs) const;
                 // The lair nearest (x, z) (the middle of its room) within maxRadius meters (up to 64 dungeon cells, 16 km), if any.

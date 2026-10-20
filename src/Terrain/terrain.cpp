@@ -1095,6 +1095,83 @@ namespace Tomulo {
             return static_cast<int32_t>(hotspotsAt(xMm, zMm, seed & ~HotspotSeedBit).weight[HotForest]);
         }
 
+        void mapPixels(uint32_t seed, double x0, double z0, double metersPerPixel, int size, uint8_t* rgb) {
+            // The ground as generated (no village flats: they are a few meters and cost a lookup each).
+            TownDepthGuard natural;
+            const bool hot = (seed & HotspotSeedBit) != 0;
+            const int n = size + 1;
+            const double half = static_cast<double>(HalfWidthMm) * 0.001;
+            std::vector<Column> columns(static_cast<size_t>(n) * n);
+            std::vector<uint8_t> inside(static_cast<size_t>(n) * n);
+            // One more row and column than the pixels: the slope of a pixel is to its neighbour east and south.
+            for (int j = 0; j < n; j++) {
+                for (int i = 0; i < n; i++) {
+                    const double x = x0 + (i + 0.5) * metersPerPixel;
+                    const double z = z0 + (j + 0.5) * metersPerPixel;
+                    const size_t k = static_cast<size_t>(j) * n + i;
+                    inside[k] = std::fabs(x) < half && std::fabs(z) < half;
+                    if (inside[k]) {
+                        columns[k] = makeColumn(static_cast<int32_t>(std::floor(x * 1000.0)), static_cast<int32_t>(std::floor(z * 1000.0)), seed);
+                    } else {
+                        columns[k] = Column{};
+                        columns[k].surface = WaterLevelMm;
+                    }
+                }
+            }
+            // Relief: steeper looks stronger the further out one zooms (a slope over a kilometer is gentle in meters per meter).
+            const double exaggerate = 1.6 * std::pow(std::max(1.0, metersPerPixel), 0.45);
+            for (int j = 0; j < size; j++) {
+                for (int i = 0; i < size; i++) {
+                    const size_t k = static_cast<size_t>(j) * n + i;
+                    uint8_t* out = rgb + (static_cast<size_t>(j) * size + i) * 3;
+                    if (!inside[k]) {
+                        out[0] = 8; out[1] = 8; out[2] = 12;
+                        continue;
+                    }
+                    const Column& c = columns[k];
+                    const double h = c.surface * 0.001;
+                    const double east = columns[k + 1].surface * 0.001 - h;
+                    const double south = columns[k + n].surface * 0.001 - h;
+                    const double slope = std::sqrt(east * east + south * south) / metersPerPixel;
+                    double r, g, b;
+                    const bool water = c.surface < WaterLevelMm && c.iceMm == 0;
+                    if (water) {
+                        const double depth = std::min(1.0, (WaterLevelMm - c.surface) * 0.001 / 9.0);
+                        r = 0.20 - 0.12 * depth; g = 0.42 - 0.16 * depth; b = 0.66 - 0.12 * depth;
+                    } else if (c.iceMm > 0) {
+                        r = 0.78; g = 0.88; b = 0.95;
+                    } else if (c.snowMm > 0) {
+                        r = 0.93; g = 0.95; b = 0.98;
+                    } else if (c.beach) {
+                        r = 0.84; g = 0.78; b = 0.56;
+                    } else if (c.surface - c.rock < 400 || slope > 1.2) {
+                        const double v = 0.50 + std::min(0.12, h * 0.0002);
+                        r = v; g = v * 0.97; b = v * 0.93;
+                    } else {
+                        // Grass: lush low, olive higher; forests darker; the cold north paler.
+                        const double up = std::clamp(h / 160.0, 0.0, 1.0);
+                        r = 0.30 + 0.22 * up; g = 0.52 - 0.08 * up; b = 0.24 + 0.04 * up;
+                        const int32_t xMm = static_cast<int32_t>(std::floor((x0 + (i + 0.5) * metersPerPixel) * 1000.0));
+                        const int32_t zMm = static_cast<int32_t>(std::floor((z0 + (j + 0.5) * metersPerPixel) * 1000.0));
+                        if (hot) {
+                            const double forest = forestHotspot(xMm, zMm, seed) / 1024.0;
+                            r -= 0.12 * forest; g -= 0.10 * forest; b -= 0.08 * forest;
+                            const double cold = std::clamp((coldness(xMm, zMm, seed) - 300) / 500.0, 0.0, 1.0);
+                            r += (0.62 - r) * cold * 0.6; g += (0.68 - g) * cold * 0.6; b += (0.66 - b) * cold * 0.6;
+                        }
+                    }
+                    if (!water) {
+                        // Lit from the north west (-X, -Z, as the HUD compass has north).
+                        const double shade = std::clamp(1.0 + (east + south) / metersPerPixel * exaggerate * 0.5, 0.45, 1.45);
+                        r *= shade; g *= shade; b *= shade;
+                    }
+                    out[0] = static_cast<uint8_t>(std::clamp(r, 0.0, 1.0) * 255.0 + 0.5);
+                    out[1] = static_cast<uint8_t>(std::clamp(g, 0.0, 1.0) * 255.0 + 0.5);
+                    out[2] = static_cast<uint8_t>(std::clamp(b, 0.0, 1.0) * 255.0 + 0.5);
+                }
+            }
+        }
+
         uint32_t Inventory::total() const {
             uint32_t sum = 0;
             for (uint32_t value : units) {
@@ -2041,6 +2118,21 @@ namespace Tomulo {
             const Column& column = tile.columns[static_cast<size_t>(z % ChunkVoxels) * ChunkVoxels + (x % ChunkVoxels)];
             surfaceMm = column.surface;
             rockMm = column.rock;
+            return true;
+        }
+
+        bool Field::dungeonEntrance(int32_t cellX, int32_t cellZ, double& x, double& z) const {
+            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ);
+            auto found = dungeons.find(key);
+            if (found == dungeons.end()) {
+                found = dungeons.emplace(key, buildDungeon(cellX, cellZ, seed)).first;
+            }
+            if (!found->second) {
+                return false;
+            }
+            const Shape& ramp = found->second->shapes.front();
+            x = static_cast<double>(ramp.rx) * 0.001;
+            z = static_cast<double>(ramp.rz) * 0.001;
             return true;
         }
 

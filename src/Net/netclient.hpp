@@ -9,6 +9,7 @@
 
 #include "protocol.hpp"
 #include "parcelprotocol.hpp"
+#include "mapprotocol.hpp"
 
 struct _ENetHost;
 struct _ENetPeer;
@@ -227,6 +228,9 @@ namespace Tomulo {
             // payment, activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
             void sendWalletLink(const Net::WalletLinkMessage& message);
             void sendParcelBuy(uint8_t tier);
+            // The world map: ask the server for a tile; the tiles that came since the last call.
+            void sendMapRequest(int level, int tx, int tz);
+            std::vector<Net::MapTileMessage> takeMapTiles();
             // An older account's date of birth (YYYYMMDD), asked once for the wallet.
             void sendBirthDate(uint32_t birth);
             void sendParcelClaim(const Net::ParcelClaimMessage& message);
@@ -291,6 +295,7 @@ namespace Tomulo {
             std::deque<Tomulo::PlayerInput> recentInputs;
             uint32_t requestSequence = 0;
             std::vector<WorldEvent> worldEvents;
+            std::vector<Net::MapTileMessage> mapTiles;
             uint32_t terrainSeed = Tomulo::Terrain::DefaultSeed;
             bool ownStateFresh = false;
             uint32_t ownInputAck = 0;

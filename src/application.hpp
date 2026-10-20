@@ -1107,6 +1107,44 @@ namespace Tomulo {
             // Ray from the camera through a window position in pixels.
             bool rayThrough(double x, double y, glm::dvec3& origin, glm::vec3& direction);
             void createHud();
+            // ---- The world map (M; Game/worldmap.hpp, applicationmap.cpp): tiles from the server drawn as one mesh of
+            // coloured vertices over the screen, the player, dungeons, villages, own parcels and a waypoint on it. The
+            // waypoint shows in the world as a beacon and on the HUD as its distance and which way to turn. ----
+            struct MapTileData {
+                std::vector<uint16_t> pixels;
+                std::array<uint8_t, 32> explored{};
+                bool fog = false;
+            };
+            bool mapOpen = false;
+            double mapCenterX = 0.0;
+            double mapCenterZ = 0.0;
+            // Meters from the middle of the screen to its top edge.
+            double mapHalf = 1500.0;
+            std::unordered_map<uint64_t, MapTileData> mapTileCache;
+            std::unordered_map<uint64_t, double> mapAsked;
+            uint32_t mapObjectId = 0;
+            Tomulo::Model* mapModel = nullptr;
+            double mapBuiltAt = -1.0e9;
+            bool mapDirty = true;
+            std::vector<uint32_t> mapGlyphIds;
+            std::vector<uint32_t> waypointGlyphIds;
+            bool mapDragging = false;
+            bool mapDragMoved = false;
+            float mapDragX = 0.0f;
+            float mapDragY = 0.0f;
+            double mapDragCenterX = 0.0;
+            double mapDragCenterZ = 0.0;
+            bool waypointOn = false;
+            double waypointX = 0.0;
+            double waypointZ = 0.0;
+            uint32_t waypointBeaconId = 0;
+            // Dungeon cells and village cells looked at for the map (found: the entrance or the plot).
+            std::unordered_map<uint64_t, std::pair<bool, glm::dvec2>> mapDungeons;
+            std::unordered_map<uint64_t, std::pair<bool, glm::dvec2>> mapTowns;
+            void createWorldMap();
+            void handleMapKeys();
+            void updateWorldMap();
+            void updateWaypointHud();
             // The inventory (I): the carried items in slots of stacks of at most Terrain::StackSize.
             void createInventory();
             void updateInventory();

@@ -558,6 +558,13 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::MapTile: {
+                Net::MapTileMessage tile;
+                if (Net::decode(data, size, tile)) {
+                    mapTiles.push_back(std::move(tile));
+                }
+                break;
+            }
             case Net::MessageType::ParcelOffer: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.parcelOffer)) {
@@ -913,6 +920,19 @@ namespace Tomulo {
         Net::BirthDateMessage message;
         message.birth = birth;
         send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendMapRequest(int level, int tx, int tz) {
+        if (!Net::validTile(level, tx, tz)) return;
+        Net::MapRequestMessage message;
+        message.level = static_cast<uint8_t>(level);
+        message.tx = static_cast<uint16_t>(tx);
+        message.tz = static_cast<uint16_t>(tz);
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    std::vector<Net::MapTileMessage> NetClient::takeMapTiles() {
+        std::vector<Net::MapTileMessage> tiles;
+        tiles.swap(mapTiles);
+        return tiles;
     }
     void NetClient::sendParcelBuy(uint8_t tier) {
         Net::ParcelBuyMessage message;

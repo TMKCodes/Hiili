@@ -1176,7 +1176,7 @@ namespace Tomulo {
         double statsWorstFrame = 0.0;
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
-        std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: mute." << std::endl;
+        std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: world map, Shift+M: mute." << std::endl;
         buildSoundsAt = glfwGetTime() + 1.0;
         std::cout << "Hotbar: 1-" << hotbar.size() << " or wheel select, I: inventory (";
         for (size_t i = 0; i < hotbar.size(); i++) {
@@ -1219,10 +1219,9 @@ namespace Tomulo {
                 cameraMode = cameraMode == CameraMode::ThirdPerson ? CameraMode::FirstPerson : CameraMode::ThirdPerson;
                 std::cout << (cameraMode == CameraMode::FirstPerson ? "Camera: first person" : "Camera: third person") << std::endl;
             }
-            if (cameraController->keyPressed(GLFW_KEY_M)) {
-                Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
-                showMessage(Tomulo::Audio::muted() ? "Sound off" : "Sound on");
-                saveOptions();
+            // M: the world map (Shift+M: sound on and off).
+            if (!chatOpen) {
+                handleMapKeys();
             }
             if (!chatOpen) {
                 handleMenuKeys();
@@ -1240,7 +1239,7 @@ namespace Tomulo {
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
             // Drawing a bow the mouse turns the view (aimed with the crosshair in the middle) without the right button.
             cameraController->setLookForced(bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow);
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen || mapOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -1303,6 +1302,8 @@ namespace Tomulo {
             updateTrade();
             updateCraft();
             updateMenu();
+            updateWorldMap();
+            updateWaypointHud();
             updateTooltip();
             renderer->setTimeOfDay(dayFraction());
             renderer->setCloudDrift(cloudDrift());
@@ -3543,7 +3544,7 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || spellbookOpen) {
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || spellbookOpen || mapOpen) {
             // The mouse works the inventory (updateInventory), or the spell book (updateSpellbook).
             if (bowDrawStart >= 0.0) {
                 bowDrawStart = -1.0;
@@ -8752,7 +8753,7 @@ namespace Tomulo {
                 menuPage = 0;
             }
             label(0.0f, rowY - 0.18f, 0.026f, "NATURE: WIND, BIRDS, CRICKETS, CAVE DRIPS", true);
-            label(0.0f, rowY - 0.24f, 0.026f, "M: SOUND ON OR OFF   ESC: BACK", true);
+            label(0.0f, rowY - 0.24f, 0.026f, "SHIFT+M: SOUND ON OR OFF   ESC: BACK", true);
         } else {
             if (resolutionOptions.empty()) {
                 resolutionOptions = renderer->getSupportedResolutions();
@@ -9007,6 +9008,7 @@ namespace Tomulo {
         createTrade();
         createCraft();
         createMenu();
+        createWorldMap();
     }
 
     void Application::updateHud(double frameSeconds) {
@@ -12302,7 +12304,7 @@ namespace Tomulo {
             // The fight: hold the button to reel (the line tightens, more so while the fish runs), let go to ease it (the
             // fish takes line back while it pulls).
             const Tomulo::Fishing::Fight fight = Tomulo::Fishing::fightOf(fightKind);
-            const bool reeling = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !inventoryOpen && !menuOpen && !craftOpen && !storageOpen && !tradeOpen;
+            const bool reeling = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !inventoryOpen && !menuOpen && !craftOpen && !storageOpen && !tradeOpen && !mapOpen;
             fightRunLeft -= deltaTime;
             if (fightRunLeft <= 0.0f) {
                 fightRun = !fightRun && fishUnit() < fight.runs;

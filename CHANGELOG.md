@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 131: clients and servers of 0.34.0 do not talk to this one.
+
+### Game
+- A world map: M opens it over the whole screen (Shift+M now turns the sound on and off). The server draws it from the world's seed (relief shading, the land by its kind, water by its depth, snow and ice) in tiles from 1 km to 1 m a pixel, each when first asked for, and keeps them; edits show at the closest zooms. The wheel zooms around the pointer, dragging moves the map. It shows you and which way you look, villages, dungeon entrances (zoomed in) and your own parcels.
+- Waypoints: click the map to set one, right click to clear it. It stands in the world as a tall beacon, and the screen says how far it is and which way to turn; it clears when you get there.
+
+### Servers
+- Fog of war on the map, off by default (the whole map is shown): run the server with --map-fog 1 and each player's map is dark where they have not been (squares of 256 m within 384 m of them), kept in <world>.explored.
+
 ## 0.34.0 (20.10.2026)
 
 Network protocol 130: clients and servers of 0.33.0 do not talk to this one. A world saved by 0.34.0 (its taller grid) cannot be opened by an older server, which moves it aside as world.terrain.old-size: back it up before going back. Older worlds load with everything at the same heights.

@@ -25,6 +25,7 @@
 #include "Game/sorcery.hpp"
 #include "accounts.hpp"
 #include "parcelledger.hpp"
+#include "mapservice.hpp"
 #include "workers.hpp"
 #include "Net/protocol.hpp"
 #include "Net/parcelprotocol.hpp"
@@ -75,6 +76,8 @@ namespace Tomulo {
         std::string parcelConfigPath;
         // --follow-price 0 or 1: overrides follow-price in the parcel settings (-1: as the file says).
         int followPrice = -1;
+        // The world map's fog of war (--map-fog 1): players see on the map only where they have been. Off: all of it.
+        bool mapFog = false;
         // A cluster of servers playing one world (Server/cluster.hpp): every server's address (host:port, in node order,
         // this one's too), this one's node (0: the first, which runs the world's clock and sells the parcels) and the key
         // they share. No addresses: a server on its own.
@@ -940,6 +943,9 @@ namespace Tomulo {
             // Land parcels (Game/parcels.hpp, Server/parcelledger.hpp).
             ParcelConfig parcelConfig;
             std::unique_ptr<ParcelLedger> ledger;
+            // The world map (Server/mapservice.hpp), made at its first use (the terrain's seed is known by then).
+            std::unique_ptr<MapService> maps;
+            MapService& mapService();
             std::unique_ptr<Chain::Worker> chainWorker;
             Parcels::Map parcelMap;
             // Why parcels are not sold here (empty: they are).
