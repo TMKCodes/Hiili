@@ -1790,6 +1790,24 @@
             {{-0.34f, 0.307f, 0.109f}, {0.1f, 0.615f, 0.1f}, "textures/beast_hyena.png", false, -1},
             {{-0.34f, 0.307f, -0.109f}, {0.1f, 0.615f, 0.1f}, "textures/beast_hyena.png", false, 1},
         };
+        // The Yetigoat: white ape + goat horns + yak skirt.
+        const Part BeastParts_yetigoat[] = {
+            {{0.0f, 0.925f, 0.0f}, {0.9f, 0.95f, 0.75f}, "textures/beast_white.png", false, 0},
+            {{0.43f, 1.118f, 0.0f}, {0.22f, 0.527f, 0.338f}, "textures/beast_white.png", false, 0},
+            {{0.569f, 1.39f, 0.0f}, {0.34f, 0.36f, 0.34f}, "textures/beast_frost.png", true, 0},
+            {{0.769f, 1.325f, 0.0f}, {0.08f, 0.16f, 0.2f}, "textures/beast_grey.png", true, 0},
+            {{0.727f, 1.455f, 0.102f}, {0.03f, 0.043f, 0.043f}, "textures/boss_eye.png", true, 0},
+            {{0.727f, 1.455f, -0.102f}, {0.03f, 0.043f, 0.043f}, "textures/boss_eye.png", true, 0},
+            {{0.3f, 0.925f, 0.46f}, {0.24f, 1.0f, 0.24f}, "textures/beast_white.png", false, 0},
+            {{0.3f, 0.925f, -0.46f}, {0.24f, 1.0f, 0.24f}, "textures/beast_white.png", false, 0},
+            {{0.489f, 1.59f, 0.2f}, {0.2f, 0.2f, 0.1f}, "textures/cow_horn.png", true, 0},
+            {{0.489f, 1.59f, -0.2f}, {0.2f, 0.2f, 0.1f}, "textures/cow_horn.png", true, 0},
+            {{0.0f, 0.525f, 0.0f}, {1.0f, 0.3f, 0.8f}, "textures/beast_shaggy.png", false, 0},
+            {{0.306f, 0.367f, 0.24f}, {0.22f, 0.735f, 0.22f}, "textures/beast_white.png", false, 1},
+            {{0.306f, 0.367f, -0.24f}, {0.22f, 0.735f, 0.22f}, "textures/beast_white.png", false, -1},
+            {{-0.306f, 0.367f, 0.24f}, {0.22f, 0.735f, 0.22f}, "textures/beast_white.png", false, -1},
+            {{-0.306f, 0.367f, -0.24f}, {0.22f, 0.735f, 0.22f}, "textures/beast_white.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1883,6 +1901,7 @@
             {BeastParts_burrowmaw, sizeof(BeastParts_burrowmaw) / sizeof(BeastParts_burrowmaw[0]), 0.475f, 0.3f, 0.12f, 0.15f, 0.07f, 0.28f, 0.33f, 0.525f, 1.04f},
             {BeastParts_smilodon, sizeof(BeastParts_smilodon) / sizeof(BeastParts_smilodon[0]), 0.84f, 0.24f, 0.33f, 0.14f, 0.193f, 0.77f, 0.42f, 0.89f, 0.875f},
             {BeastParts_hyenadon, sizeof(BeastParts_hyenadon) / sizeof(BeastParts_hyenadon[0]), 0.705f, 0.17f, 0.308f, 0.15f, 0.168f, 0.672f, 0.48f, 0.755f, 0.6f},
+            {BeastParts_yetigoat, sizeof(BeastParts_yetigoat) / sizeof(BeastParts_yetigoat[0]), 0.925f, 0.375f, 0.31f, 0.135f, 0.158f, 0.63f, 0.33f, 0.975f, 0.545f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
