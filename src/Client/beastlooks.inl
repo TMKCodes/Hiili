@@ -208,6 +208,24 @@
             {{-0.272f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, -1},
             {{-0.272f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, 1},
         };
+        // The badger: grey, black legs, striped white face.
+        const Part BeastParts_badger[] = {
+            {{0.0f, 0.23f, 0.0f}, {0.6f, 0.26f, 0.32f}, "textures/beast_grey.png", false, 0},
+            {{0.0f, 0.131f, 0.0f}, {0.48f, 0.065f, 0.326f}, "textures/beast_black.png", false, 0},
+            {{0.37f, 0.388f, 0.0f}, {0.2f, 0.16f, 0.18f}, "textures/beast_white.png", true, 0},
+            {{0.51f, 0.359f, 0.0f}, {0.1f, 0.08f, 0.08f}, "textures/beast_black.png", true, 0},
+            {{0.458f, 0.417f, 0.054f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.458f, 0.417f, -0.054f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.34f, 0.478f, 0.058f}, {0.04f, 0.04f, 0.03f}, "textures/beast_white.png", true, 0},
+            {{0.34f, 0.478f, -0.058f}, {0.04f, 0.04f, 0.03f}, "textures/beast_white.png", true, 0},
+            {{0.39f, 0.418f, 0.05f}, {0.18f, 0.07f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{0.39f, 0.418f, -0.05f}, {0.18f, 0.07f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{-0.34f, 0.282f, 0.0f}, {0.12f, 0.07f, 0.12f}, "textures/beast_grey.png", false, 0},
+            {{0.204f, 0.089f, 0.102f}, {0.08f, 0.178f, 0.08f}, "textures/beast_black.png", false, 1},
+            {{0.204f, 0.089f, -0.102f}, {0.08f, 0.178f, 0.08f}, "textures/beast_black.png", false, -1},
+            {{-0.204f, 0.089f, 0.102f}, {0.08f, 0.178f, 0.08f}, "textures/beast_black.png", false, -1},
+            {{-0.204f, 0.089f, -0.102f}, {0.08f, 0.178f, 0.08f}, "textures/beast_black.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -221,6 +239,7 @@
             {BeastParts_jackal, sizeof(BeastParts_jackal) / sizeof(BeastParts_jackal[0]), 0.46f, 0.1f, 0.192f, 0.1f, 0.112f, 0.448f, 0.48f, 0.51f, 0.408f},
             {BeastParts_thornlop, sizeof(BeastParts_thornlop) / sizeof(BeastParts_thornlop[0]), 0.23f, 0.11f, 0.06f, 0.092f, 0.04f, 0.2f, 0.36f, 0.28f, 0.281f},
             {BeastParts_warthog, sizeof(BeastParts_warthog) / sizeof(BeastParts_warthog[0]), 0.46f, 0.19f, 0.15f, 0.13f, 0.087f, 0.35f, 0.36f, 0.51f, 0.49f},
+            {BeastParts_badger, sizeof(BeastParts_badger) / sizeof(BeastParts_badger[0]), 0.23f, 0.16f, 0.06f, 0.1f, 0.04f, 0.2f, 0.27f, 0.28f, 0.38f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
