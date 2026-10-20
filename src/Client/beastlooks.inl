@@ -1589,6 +1589,29 @@
             {{-0.374f, 0.03f, 0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, -1},
             {{-0.374f, 0.03f, -0.128f}, {0.108f, 0.06f, 0.108f}, "textures/beast_hoof.png", false, 1},
         };
+        // The aurochs: great black wild ox, pale back stripe, forward horns.
+        const Part BeastParts_aurochs[] = {
+            {{0.0f, 1.175f, 0.0f}, {1.9f, 0.85f, 0.7f}, "textures/beast_black.png", false, 0},
+            {{0.93f, 1.345f, 0.0f}, {0.18f, 0.935f, 0.77f}, "textures/beast_darkbrown.png", false, 0},
+            {{1.097f, 1.38f, 0.0f}, {0.42f, 0.36f, 0.34f}, "textures/beast_black.png", true, 0},
+            {{1.347f, 1.315f, 0.0f}, {0.1f, 0.2f, 0.22f}, "textures/beast_darkgrey.png", true, 0},
+            {{1.295f, 1.445f, 0.102f}, {0.03f, 0.043f, 0.043f}, "textures/wolf_eye.png", true, 0},
+            {{1.295f, 1.445f, -0.102f}, {0.03f, 0.043f, 0.043f}, "textures/wolf_eye.png", true, 0},
+            {{0.0f, 1.555f, 0.0f}, {1.5f, 0.08f, 0.3f}, "textures/beast_cream.png", false, 0},
+            {{1.047f, 1.58f, 0.3f}, {0.06f, 0.06f, 0.3f}, "textures/beast_cream.png", true, 0},
+            {{1.047f, 1.58f, -0.3f}, {0.06f, 0.06f, 0.3f}, "textures/beast_cream.png", true, 0},
+            {{1.147f, 1.7f, 0.45f}, {0.06f, 0.2f, 0.06f}, "textures/beast_cream.png", true, 0},
+            {{1.147f, 1.7f, -0.45f}, {0.06f, 0.2f, 0.06f}, "textures/beast_cream.png", true, 0},
+            {{-0.98f, 1.145f, 0.0f}, {0.1f, 0.5f, 0.08f}, "textures/beast_black.png", false, 0},
+            {{0.646f, 0.502f, 0.224f}, {0.18f, 1.005f, 0.18f}, "textures/beast_black.png", false, 1},
+            {{0.646f, 0.502f, -0.224f}, {0.18f, 1.005f, 0.18f}, "textures/beast_black.png", false, -1},
+            {{-0.646f, 0.502f, 0.224f}, {0.18f, 1.005f, 0.18f}, "textures/beast_black.png", false, -1},
+            {{-0.646f, 0.502f, -0.224f}, {0.18f, 1.005f, 0.18f}, "textures/beast_black.png", false, 1},
+            {{0.646f, 0.03f, 0.224f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, 1},
+            {{0.646f, 0.03f, -0.224f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, -1},
+            {{-0.646f, 0.03f, 0.224f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, -1},
+            {{-0.646f, 0.03f, -0.224f}, {0.194f, 0.06f, 0.194f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1672,6 +1695,7 @@
             {BeastParts_tortoise, sizeof(BeastParts_tortoise) / sizeof(BeastParts_tortoise[0]), 0.525f, 0.55f, 0.17f, 0.113f, 0.087f, 0.35f, 0.18f, 0.575f, 0.82f},
             {BeastParts_carapox, sizeof(BeastParts_carapox) / sizeof(BeastParts_carapox[0]), 0.85f, 0.375f, 0.27f, 0.14f, 0.158f, 0.63f, 0.33f, 0.9f, 0.82f},
             {BeastParts_wyrmibex, sizeof(BeastParts_wyrmibex) / sizeof(BeastParts_wyrmibex[0]), 0.75f, 0.2f, 0.4f, 0.12f, 0.175f, 0.7f, 0.39f, 0.8f, 0.655f},
+            {BeastParts_aurochs, sizeof(BeastParts_aurochs) / sizeof(BeastParts_aurochs[0]), 1.175f, 0.35f, 0.45f, 0.155f, 0.262f, 1.05f, 0.36f, 1.225f, 1.095f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
