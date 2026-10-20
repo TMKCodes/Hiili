@@ -1296,6 +1296,29 @@
             {{-0.476f, 0.03f, 0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_hoof.png", false, -1},
             {{-0.476f, 0.03f, -0.16f}, {0.13f, 0.06f, 0.13f}, "textures/beast_hoof.png", false, 1},
         };
+        // The water buffalo: slate-grey ox, great swept horns.
+        const Part BeastParts_waterbuffalo[] = {
+            {{0.0f, 0.975f, 0.0f}, {1.7f, 0.75f, 0.7f}, "textures/beast_darkgrey.png", false, 0},
+            {{0.997f, 1.1f, 0.0f}, {0.42f, 0.36f, 0.34f}, "textures/beast_darkgrey.png", true, 0},
+            {{1.247f, 1.035f, 0.0f}, {0.1f, 0.2f, 0.22f}, "textures/beast_black.png", true, 0},
+            {{1.195f, 1.165f, 0.102f}, {0.03f, 0.043f, 0.043f}, "textures/wolf_eye.png", true, 0},
+            {{1.195f, 1.165f, -0.102f}, {0.03f, 0.043f, 0.043f}, "textures/wolf_eye.png", true, 0},
+            {{0.934f, 1.305f, 0.109f}, {0.06f, 0.07f, 0.05f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.934f, 1.305f, -0.109f}, {0.06f, 0.07f, 0.05f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.947f, 1.26f, 0.25f}, {0.12f, 0.08f, 0.35f}, "textures/beast_bark.png", true, 0},
+            {{0.947f, 1.26f, -0.25f}, {0.12f, 0.08f, 0.35f}, "textures/beast_bark.png", true, 0},
+            {{0.797f, 1.3f, 0.48f}, {0.25f, 0.07f, 0.08f}, "textures/beast_bark.png", true, 0},
+            {{0.797f, 1.3f, -0.48f}, {0.25f, 0.07f, 0.08f}, "textures/beast_bark.png", true, 0},
+            {{-0.88f, 0.925f, 0.0f}, {0.1f, 0.45f, 0.08f}, "textures/beast_darkgrey.png", false, 0},
+            {{0.578f, 0.412f, 0.224f}, {0.17f, 0.825f, 0.17f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.578f, 0.412f, -0.224f}, {0.17f, 0.825f, 0.17f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.578f, 0.412f, 0.224f}, {0.17f, 0.825f, 0.17f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.578f, 0.412f, -0.224f}, {0.17f, 0.825f, 0.17f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.578f, 0.03f, 0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
+            {{0.578f, 0.03f, -0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
+            {{-0.578f, 0.03f, 0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, -1},
+            {{-0.578f, 0.03f, -0.224f}, {0.184f, 0.06f, 0.184f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1364,6 +1387,7 @@
             {BeastParts_gorehare, sizeof(BeastParts_gorehare) / sizeof(BeastParts_gorehare[0]), 0.5f, 0.16f, 0.18f, 0.115f, 0.105f, 0.42f, 0.42f, 0.55f, 0.435f},
             {BeastParts_snowleopard, sizeof(BeastParts_snowleopard) / sizeof(BeastParts_snowleopard[0]), 0.59f, 0.15f, 0.24f, 0.113f, 0.14f, 0.56f, 0.42f, 0.64f, 0.6f},
             {BeastParts_giraffe, sizeof(BeastParts_giraffe) / sizeof(BeastParts_giraffe[0]), 1.725f, 0.25f, 0.5f, 0.155f, 0.49f, 1.96f, 0.48f, 1.775f, 0.82f},
+            {BeastParts_waterbuffalo, sizeof(BeastParts_waterbuffalo) / sizeof(BeastParts_waterbuffalo[0]), 0.975f, 0.35f, 0.36f, 0.155f, 0.21f, 0.84f, 0.36f, 1.025f, 0.985f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
