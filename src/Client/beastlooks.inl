@@ -1493,6 +1493,23 @@
             {{-0.306f, 0.328f, 0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_bark.png", false, -1},
             {{-0.306f, 0.328f, -0.224f}, {0.2f, 0.655f, 0.2f}, "textures/beast_bark.png", false, 1},
         };
+        // The giant panda: white bear, black legs, saddle, ears and eye patches.
+        const Part BeastParts_panda[] = {
+            {{0.0f, 0.825f, 0.0f}, {1.3f, 0.75f, 0.7f}, "textures/beast_white.png", false, 0},
+            {{0.79f, 1.02f, 0.0f}, {0.4f, 0.38f, 0.4f}, "textures/beast_white.png", true, 0},
+            {{1.04f, 0.952f, 0.0f}, {0.12f, 0.12f, 0.16f}, "textures/beast_white.png", true, 0},
+            {{0.978f, 1.088f, 0.12f}, {0.03f, 0.046f, 0.046f}, "textures/wolf_eye.png", true, 0},
+            {{0.978f, 1.088f, -0.12f}, {0.03f, 0.046f, 0.046f}, "textures/wolf_eye.png", true, 0},
+            {{0.73f, 1.245f, 0.128f}, {0.08f, 0.09f, 0.06f}, "textures/beast_black.png", true, 0},
+            {{0.73f, 1.245f, -0.128f}, {0.08f, 0.09f, 0.06f}, "textures/beast_black.png", true, 0},
+            {{0.35f, 0.925f, 0.0f}, {0.35f, 0.78f, 0.72f}, "textures/beast_black.png", false, 0},
+            {{0.94f, 1.06f, 0.1f}, {0.06f, 0.08f, 0.07f}, "textures/beast_black.png", true, 0},
+            {{0.94f, 1.06f, -0.1f}, {0.06f, 0.08f, 0.07f}, "textures/beast_black.png", true, 0},
+            {{0.442f, 0.338f, 0.224f}, {0.22f, 0.675f, 0.22f}, "textures/beast_black.png", false, 1},
+            {{0.442f, 0.338f, -0.224f}, {0.22f, 0.675f, 0.22f}, "textures/beast_black.png", false, -1},
+            {{-0.442f, 0.338f, 0.224f}, {0.22f, 0.675f, 0.22f}, "textures/beast_black.png", false, -1},
+            {{-0.442f, 0.338f, -0.224f}, {0.22f, 0.675f, 0.22f}, "textures/beast_black.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1571,6 +1588,7 @@
             {BeastParts_tuskapir, sizeof(BeastParts_tuskapir) / sizeof(BeastParts_tuskapir[0]), 0.8f, 0.3f, 0.27f, 0.145f, 0.158f, 0.63f, 0.3f, 0.85f, 0.875f},
             {BeastParts_oryx, sizeof(BeastParts_oryx) / sizeof(BeastParts_oryx[0]), 0.975f, 0.2f, 0.5f, 0.125f, 0.245f, 0.98f, 0.48f, 1.025f, 0.71f},
             {BeastParts_scalegrip, sizeof(BeastParts_scalegrip) / sizeof(BeastParts_scalegrip[0]), 0.825f, 0.35f, 0.28f, 0.13f, 0.14f, 0.56f, 0.33f, 0.875f, 0.545f},
+            {BeastParts_panda, sizeof(BeastParts_panda) / sizeof(BeastParts_panda[0]), 0.825f, 0.35f, 0.27f, 0.15f, 0.158f, 0.63f, 0.3f, 0.875f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
