@@ -273,6 +273,8 @@ namespace Tomulo {
             {"Gloomstalker", true, 477, 31.14f, 0.26f, 1.0f, 1.41f, 0.6f, 6.0f, Temper::Aggressive, 22.0f, 1.9f, 1.55f, 1, 1, Land::Cave, 450.0f, 0.78f, 1, Voice::Growl, {{54, 5, 6, 100}, {3, 4, 5, 100}, {53, 1, 4, 100}}},
             // rhino + cobra neck and hood (chimera)
             {"Hornasp", true, 490, 31.4f, 0.26f, 1.35f, 1.78f, 0.55f, 5.8f, Temper::Aggressive, 22.0f, 2.18f, 1.67f, 1, 1, Land::Lowland, 450.0f, 0.78f, 1, Voice::Growl, {{54, 5, 6, 100}, {3, 4, 5, 100}, {53, 1, 4, 100}}},
+            // elephant + boar snout and mane + ram horns (chimera)
+            {"Thundertusk", true, 502, 31.63f, 0.26f, 1.55f, 2.67f, 0.6f, 5.6f, Temper::Aggressive, 22.0f, 2.34f, 1.74f, 1, 1, Land::Grass, 450.0f, 0.78f, 1, Voice::Low, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

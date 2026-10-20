@@ -1888,6 +1888,29 @@
             {{-0.748f, 0.03f, 0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, -1},
             {{-0.748f, 0.03f, -0.288f}, {0.302f, 0.06f, 0.302f}, "textures/beast_darkgrey.png", false, 1},
         };
+        // The Thundertusk: elephant + boar snout and mane + ram horns.
+        const Part BeastParts_thundertusk[] = {
+            {{0.0f, 1.9f, 0.0f}, {2.6f, 1.4f, 1.3f}, "textures/beast_darkgrey.png", false, 0},
+            {{1.28f, 2.18f, 0.0f}, {0.18f, 1.54f, 1.43f}, "textures/beast_shaggy.png", false, 0},
+            {{1.58f, 2.22f, 0.0f}, {0.8f, 0.8f, 0.8f}, "textures/beast_darkgrey.png", true, 0},
+            {{2.07f, 2.076f, 0.0f}, {0.2f, 0.3f, 0.3f}, "textures/pig_snout.png", true, 0},
+            {{1.968f, 2.364f, 0.24f}, {0.03f, 0.096f, 0.096f}, "textures/boss_eye.png", true, 0},
+            {{1.968f, 2.364f, -0.24f}, {0.03f, 0.096f, 0.096f}, "textures/boss_eye.png", true, 0},
+            {{1.48f, 2.22f, 0.55f}, {0.08f, 0.8f, 0.6f}, "textures/beast_darkgrey.png", true, 0},
+            {{1.48f, 2.22f, -0.55f}, {0.08f, 0.8f, 0.6f}, "textures/beast_darkgrey.png", true, 0},
+            {{2.23f, 1.82f, 0.3f}, {0.7f, 0.1f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{2.23f, 1.82f, -0.3f}, {0.7f, 0.1f, 0.1f}, "textures/beast_ivory.png", true, 0},
+            {{1.38f, 2.52f, 0.5f}, {0.3f, 0.3f, 0.12f}, "textures/cow_horn.png", true, 0},
+            {{1.38f, 2.52f, -0.5f}, {0.3f, 0.3f, 0.12f}, "textures/cow_horn.png", true, 0},
+            {{0.884f, 0.81f, 0.416f}, {0.4f, 1.62f, 0.4f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.884f, 0.81f, -0.416f}, {0.4f, 1.62f, 0.4f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.884f, 0.81f, 0.416f}, {0.4f, 1.62f, 0.4f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.884f, 0.81f, -0.416f}, {0.4f, 1.62f, 0.4f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.884f, 0.03f, 0.416f}, {0.432f, 0.06f, 0.432f}, "textures/beast_bark.png", false, 1},
+            {{0.884f, 0.03f, -0.416f}, {0.432f, 0.06f, 0.432f}, "textures/beast_bark.png", false, -1},
+            {{-0.884f, 0.03f, 0.416f}, {0.432f, 0.06f, 0.432f}, "textures/beast_bark.png", false, -1},
+            {{-0.884f, 0.03f, -0.416f}, {0.432f, 0.06f, 0.432f}, "textures/beast_bark.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1986,6 +2009,7 @@
             {BeastParts_dunestrider, sizeof(BeastParts_dunestrider) / sizeof(BeastParts_dunestrider[0]), 1.3f, 0.25f, 0.5f, 0.105f, 0.35f, 1.4f, 0.42f, 1.35f, 0.765f},
             {BeastParts_gloomstalker, sizeof(BeastParts_gloomstalker) / sizeof(BeastParts_gloomstalker[0]), 0.875f, 0.375f, 0.3f, 0.155f, 0.175f, 0.7f, 0.36f, 0.925f, 0.875f},
             {BeastParts_hornasp, sizeof(BeastParts_hornasp) / sizeof(BeastParts_hornasp[0]), 1.075f, 0.45f, 0.48f, 0.175f, 0.21f, 0.84f, 0.33f, 1.125f, 1.26f},
+            {BeastParts_thundertusk, sizeof(BeastParts_thundertusk) / sizeof(BeastParts_thundertusk[0]), 1.9f, 0.65f, 0.5f, 0.25f, 0.42f, 1.68f, 0.36f, 1.95f, 1.48f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
