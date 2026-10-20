@@ -610,6 +610,22 @@
             {{-0.442f, 0.338f, 0.224f}, {0.2f, 0.675f, 0.2f}, "textures/beast_darkbrown.png", false, -1},
             {{-0.442f, 0.338f, -0.224f}, {0.2f, 0.675f, 0.2f}, "textures/beast_darkbrown.png", false, 1},
         };
+        // The leopard: golden with rosettes, long tail.
+        const Part BeastParts_leopard[] = {
+            {{0.0f, 0.61f, 0.0f}, {1.0f, 0.38f, 0.3f}, "textures/beast_leopard.png", false, 0},
+            {{0.0f, 0.466f, 0.0f}, {0.8f, 0.095f, 0.306f}, "textures/beast_cream.png", false, 0},
+            {{0.591f, 0.804f, 0.0f}, {0.26f, 0.22f, 0.22f}, "textures/beast_leopard.png", true, 0},
+            {{0.751f, 0.764f, 0.0f}, {0.08f, 0.09f, 0.11f}, "textures/beast_cream.png", true, 0},
+            {{0.709f, 0.844f, 0.066f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.709f, 0.844f, -0.066f}, {0.03f, 0.026f, 0.026f}, "textures/wolf_eye.png", true, 0},
+            {{0.552f, 0.934f, 0.07f}, {0.05f, 0.06f, 0.03f}, "textures/beast_golden.png", true, 0},
+            {{0.552f, 0.934f, -0.07f}, {0.05f, 0.06f, 0.03f}, "textures/beast_golden.png", true, 0},
+            {{-0.88f, 0.736f, 0.0f}, {0.8f, 0.07f, 0.07f}, "textures/beast_leopard.png", false, 0},
+            {{0.34f, 0.267f, 0.096f}, {0.1f, 0.534f, 0.1f}, "textures/beast_leopard.png", false, 1},
+            {{0.34f, 0.267f, -0.096f}, {0.1f, 0.534f, 0.1f}, "textures/beast_leopard.png", false, -1},
+            {{-0.34f, 0.267f, 0.096f}, {0.1f, 0.534f, 0.1f}, "textures/beast_leopard.png", false, -1},
+            {{-0.34f, 0.267f, -0.096f}, {0.1f, 0.534f, 0.1f}, "textures/beast_leopard.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -643,6 +659,7 @@
             {BeastParts_moose, sizeof(BeastParts_moose) / sizeof(BeastParts_moose[0]), 1.425f, 0.275f, 0.5f, 0.175f, 0.367f, 1.47f, 0.42f, 1.475f, 0.93f},
             {BeastParts_bison, sizeof(BeastParts_bison) / sizeof(BeastParts_bison[0]), 1.05f, 0.35f, 0.39f, 0.155f, 0.227f, 0.91f, 0.39f, 1.1f, 0.985f},
             {BeastParts_hootmaw, sizeof(BeastParts_hootmaw) / sizeof(BeastParts_hootmaw[0]), 0.825f, 0.35f, 0.27f, 0.163f, 0.158f, 0.63f, 0.33f, 0.875f, 0.765f},
+            {BeastParts_leopard, sizeof(BeastParts_leopard) / sizeof(BeastParts_leopard[0]), 0.61f, 0.15f, 0.252f, 0.115f, 0.147f, 0.588f, 0.42f, 0.66f, 0.6f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

@@ -143,6 +143,8 @@ namespace Tomulo {
             {"bison", false, 66, 4.92f, 0.18f, 1.1f, 1.5f, 0.65f, 5.5f, Temper::Neutral, 11.6f, 1.98f, 1.58f, 4, 8, Land::Grass, 380.0f, 0.6f, 8, Voice::Low, {{54, 4, 6, 100}, {3, 2, 3, 100}, {53, 2, 2, 100}, {52, 1, 2, 100}}},
             // owl head and wings + bear body + badger stripe (chimera)
             {"Hootmaw", true, 68, 6.58f, 0.26f, 0.9f, 1.38f, 0.55f, 5.6f, Temper::Aggressive, 15.7f, 1.82f, 1.51f, 1, 2, Land::Cave, 450.0f, 0.64f, 2, Voice::Growl, {{1, 3, 5, 100}, {3, 2, 2, 100}, {54, 2, 3, 100}, {53, 1, 2, 100}, {110, 1, 1, 20}}},
+            // golden with rosettes, long tail (animal)
+            {"leopard", false, 70, 5.2f, 0.2f, 0.67f, 0.96f, 0.7f, 6.0f, Temper::Aggressive, 11.8f, 1.64f, 1.43f, 1, 1, Land::Forest, 450.0f, 0.6f, 1, Voice::Growl, {{3, 2, 3, 100}, {54, 1, 2, 100}, {53, 1, 1, 100}, {105, 1, 1, 10}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
