@@ -77,12 +77,36 @@
             {{-0.187f, 0.149f, 0.064f}, {0.06f, 0.298f, 0.06f}, "textures/beast_black.png", false, -1},
             {{-0.187f, 0.149f, -0.064f}, {0.06f, 0.298f, 0.06f}, "textures/beast_black.png", false, 1},
         };
+        // The roe deer: russet, slender legs, short spike antlers.
+        const Part BeastParts_roedeer[] = {
+            {{0.0f, 0.69f, 0.0f}, {0.85f, 0.38f, 0.3f}, "textures/beast_rust.png", false, 0},
+            {{0.0f, 0.546f, 0.0f}, {0.68f, 0.095f, 0.306f}, "textures/beast_cream.png", false, 0},
+            {{0.465f, 0.872f, 0.0f}, {0.24f, 0.421f, 0.135f}, "textures/beast_rust.png", false, 0},
+            {{0.622f, 1.134f, 0.0f}, {0.22f, 0.2f, 0.17f}, "textures/beast_rust.png", true, 0},
+            {{0.762f, 1.098f, 0.0f}, {0.08f, 0.09f, 0.1f}, "textures/beast_darkbrown.png", true, 0},
+            {{0.72f, 1.17f, 0.051f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.72f, 1.17f, -0.051f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.589f, 1.284f, 0.054f}, {0.05f, 0.12f, 0.03f}, "textures/beast_rust.png", true, 0},
+            {{0.589f, 1.284f, -0.054f}, {0.05f, 0.12f, 0.03f}, "textures/beast_rust.png", true, 0},
+            {{0.602f, 1.304f, 0.06f}, {0.03f, 0.16f, 0.03f}, "textures/beast_ivory.png", true, 0},
+            {{0.602f, 1.304f, -0.06f}, {0.03f, 0.16f, 0.03f}, "textures/beast_ivory.png", true, 0},
+            {{-0.43f, 0.846f, 0.0f}, {0.05f, 0.08f, 0.08f}, "textures/beast_white.png", false, 0},
+            {{0.289f, 0.307f, 0.096f}, {0.07f, 0.614f, 0.07f}, "textures/beast_rust.png", false, 1},
+            {{0.289f, 0.307f, -0.096f}, {0.07f, 0.614f, 0.07f}, "textures/beast_rust.png", false, -1},
+            {{-0.289f, 0.307f, 0.096f}, {0.07f, 0.614f, 0.07f}, "textures/beast_rust.png", false, -1},
+            {{-0.289f, 0.307f, -0.096f}, {0.07f, 0.614f, 0.07f}, "textures/beast_rust.png", false, 1},
+            {{0.289f, 0.03f, 0.096f}, {0.076f, 0.06f, 0.076f}, "textures/beast_hoof.png", false, 1},
+            {{0.289f, 0.03f, -0.096f}, {0.076f, 0.06f, 0.076f}, "textures/beast_hoof.png", false, -1},
+            {{-0.289f, 0.03f, 0.096f}, {0.076f, 0.06f, 0.076f}, "textures/beast_hoof.png", false, -1},
+            {{-0.289f, 0.03f, -0.096f}, {0.076f, 0.06f, 0.076f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
             {BeastParts_hare, sizeof(BeastParts_hare) / sizeof(BeastParts_hare[0]), 0.19f, 0.09f, 0.048f, 0.087f, 0.04f, 0.2f, 0.33f, 0.24f, 0.25f},
             {BeastParts_armadillo, sizeof(BeastParts_armadillo) / sizeof(BeastParts_armadillo[0]), 0.18f, 0.13f, 0.042f, 0.08f, 0.04f, 0.2f, 0.24f, 0.23f, 0.298f},
             {BeastParts_fox, sizeof(BeastParts_fox) / sizeof(BeastParts_fox[0]), 0.35f, 0.1f, 0.132f, 0.095f, 0.077f, 0.308f, 0.42f, 0.4f, 0.353f},
+            {BeastParts_roedeer, sizeof(BeastParts_roedeer) / sizeof(BeastParts_roedeer[0]), 0.69f, 0.15f, 0.4f, 0.105f, 0.175f, 0.7f, 0.42f, 0.74f, 0.518f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
