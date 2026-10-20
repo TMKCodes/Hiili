@@ -1118,6 +1118,25 @@
             {{0.0f, 0.105f, 0.031f}, {0.05f, 0.21f, 0.05f}, "textures/beast_sand.png", false, 1},
             {{0.0f, 0.105f, -0.031f}, {0.05f, 0.21f, 0.05f}, "textures/beast_sand.png", false, -1},
         };
+        // The raccoon: grey, black mask, ringed tail.
+        const Part BeastParts_raccoon[] = {
+            {{0.0f, 0.28f, 0.0f}, {0.5f, 0.26f, 0.24f}, "textures/beast_grey.png", false, 0},
+            {{0.309f, 0.438f, 0.0f}, {0.17f, 0.14f, 0.16f}, "textures/beast_grey.png", true, 0},
+            {{0.419f, 0.413f, 0.0f}, {0.07f, 0.05f, 0.06f}, "textures/beast_white.png", true, 0},
+            {{0.383f, 0.463f, 0.048f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.383f, 0.463f, -0.048f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.284f, 0.523f, 0.051f}, {0.04f, 0.05f, 0.02f}, "textures/beast_grey.png", true, 0},
+            {{0.284f, 0.523f, -0.051f}, {0.04f, 0.05f, 0.02f}, "textures/beast_grey.png", true, 0},
+            {{0.349f, 0.458f, 0.05f}, {0.12f, 0.05f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{0.349f, 0.458f, -0.05f}, {0.12f, 0.05f, 0.04f}, "textures/beast_black.png", true, 0},
+            {{-0.45f, 0.38f, 0.0f}, {0.06f, 0.11f, 0.11f}, "textures/beast_white.png", false, 0},
+            {{-0.6f, 0.38f, 0.0f}, {0.06f, 0.11f, 0.11f}, "textures/beast_white.png", false, 0},
+            {{-0.38f, 0.352f, 0.0f}, {0.3f, 0.1f, 0.1f}, "textures/beast_darkgrey.png", false, 0},
+            {{0.17f, 0.114f, 0.077f}, {0.06f, 0.228f, 0.06f}, "textures/beast_black.png", false, 1},
+            {{0.17f, 0.114f, -0.077f}, {0.06f, 0.228f, 0.06f}, "textures/beast_black.png", false, -1},
+            {{-0.17f, 0.114f, 0.077f}, {0.06f, 0.228f, 0.06f}, "textures/beast_black.png", false, -1},
+            {{-0.17f, 0.114f, -0.077f}, {0.06f, 0.228f, 0.06f}, "textures/beast_black.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -1177,6 +1196,7 @@
             {BeastParts_behemoroth, sizeof(BeastParts_behemoroth) / sizeof(BeastParts_behemoroth[0]), 1.1f, 0.65f, 0.3f, 0.225f, 0.175f, 0.7f, 0.3f, 1.15f, 1.48f},
             {BeastParts_hedgehog, sizeof(BeastParts_hedgehog) / sizeof(BeastParts_hedgehog[0]), 0.115f, 0.09f, 0.024f, 0.075f, 0.04f, 0.2f, 0.21f, 0.165f, 0.25f},
             {BeastParts_meerkat, sizeof(BeastParts_meerkat) / sizeof(BeastParts_meerkat[0]), 0.27f, 0.07f, 0.12f, 0.075f, 0.042f, 0.2f, 0.3f, 0.32f, 0.25f},
+            {BeastParts_raccoon, sizeof(BeastParts_raccoon) / sizeof(BeastParts_raccoon[0]), 0.28f, 0.12f, 0.09f, 0.092f, 0.052f, 0.21f, 0.3f, 0.33f, 0.325f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
