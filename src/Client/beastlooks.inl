@@ -2202,6 +2202,24 @@
             {{-1.224f, 0.24f, 0.384f}, {0.2f, 0.48f, 0.2f}, "textures/beast_sand.png", false, -1},
             {{-1.224f, 0.24f, -0.384f}, {0.2f, 0.48f, 0.2f}, "textures/beast_sand.png", false, 1},
         };
+        // The Cryptgnaw: giant crypt rat + scorpion tail + bone plates.
+        const Part BeastParts_cryptgnaw[] = {
+            {{0.0f, 0.42f, 0.0f}, {1.0f, 0.4f, 0.4f}, "textures/beast_darkgrey.png", false, 0},
+            {{0.0f, 0.268f, 0.0f}, {0.8f, 0.1f, 0.408f}, "textures/beast_pink.png", false, 0},
+            {{0.605f, 0.62f, 0.0f}, {0.3f, 0.24f, 0.24f}, "textures/beast_darkgrey.png", true, 0},
+            {{0.815f, 0.577f, 0.0f}, {0.14f, 0.1f, 0.12f}, "textures/beast_pink.png", true, 0},
+            {{0.743f, 0.663f, 0.072f}, {0.03f, 0.029f, 0.029f}, "textures/boss_eye.png", true, 0},
+            {{0.743f, 0.663f, -0.072f}, {0.03f, 0.029f, 0.029f}, "textures/boss_eye.png", true, 0},
+            {{0.56f, 0.78f, 0.077f}, {0.05f, 0.1f, 0.08f}, "textures/beast_pink.png", true, 0},
+            {{0.56f, 0.78f, -0.077f}, {0.05f, 0.1f, 0.08f}, "textures/beast_pink.png", true, 0},
+            {{-0.75f, 1.32f, 0.0f}, {0.12f, 0.12f, 0.1f}, "textures/beast_red.png", false, 0},
+            {{0.0f, 0.64f, 0.0f}, {0.8f, 0.06f, 0.42f}, "textures/beast_ivory.png", false, 0},
+            {{-0.83f, 0.95f, 0.0f}, {0.7f, 0.08f, 0.08f}, "textures/beast_chitin.png", false, 0},
+            {{0.34f, 0.17f, 0.128f}, {0.08f, 0.34f, 0.08f}, "textures/beast_darkgrey.png", false, 1},
+            {{0.34f, 0.17f, -0.128f}, {0.08f, 0.34f, 0.08f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.34f, 0.17f, 0.128f}, {0.08f, 0.34f, 0.08f}, "textures/beast_darkgrey.png", false, -1},
+            {{-0.34f, 0.17f, -0.128f}, {0.08f, 0.34f, 0.08f}, "textures/beast_darkgrey.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2316,6 +2334,7 @@
             {BeastParts_addax, sizeof(BeastParts_addax) / sizeof(BeastParts_addax[0]), 0.85f, 0.19f, 0.46f, 0.125f, 0.21f, 0.84f, 0.48f, 0.9f, 0.71f},
             {BeastParts_dunestalker, sizeof(BeastParts_dunestalker) / sizeof(BeastParts_dunestalker[0]), 0.425f, 0.45f, 0.15f, 0.125f, 0.087f, 0.35f, 0.3f, 0.475f, 0.82f},
             {BeastParts_duneworm, sizeof(BeastParts_duneworm) / sizeof(BeastParts_duneworm[0]), 0.72f, 0.6f, 0.072f, 0.275f, 0.042f, 0.2f, 0.27f, 0.77f, 1.8f},
+            {BeastParts_cryptgnaw, sizeof(BeastParts_cryptgnaw) / sizeof(BeastParts_cryptgnaw[0]), 0.42f, 0.2f, 0.132f, 0.125f, 0.077f, 0.308f, 0.36f, 0.47f, 0.6f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

@@ -240,3 +240,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
                tail=(2.0, .9, .9, T("sand"), -.05), extra=[("front", (.08, .3, .3), (.3, .25, .12), T("ivory"), True), ("front", (.08, -.3, -.3), (.3, .25, .12), T("ivory"), True),
                                                      ("body", (-1.2, .62, 0), (.5, .08, 1.25), T("tan"), False), ("body", (.4, .62, 0), (.5, .08, 1.25), T("tan"), False)]),
           "giant sand worm + lamprey maw ringed in ivory teeth, ringed hide")
+    beast("cryptgnaw", "Cryptgnaw", True, 160, A, "Dungeon", (2, 3), 0.6, 6.0, "Small", basic(160),
+          quad(L=1.0, H=.4, W=.4, leg=.22, legT=.08, coat=T("darkgrey"), belly=T("pink"), head=(.3, .24, .24), snout=(.14, .1, .12, T("pink")), ears=(.05, .1, .08, T("pink")), eyes=G,
+               tail=(.7, .08, .08, T("chitin"), .45), extra=[("body", (-.75, .9, 0), (.12, .12, .1), T("red"), False), ("body", (0, .22, 0), (.8, .06, .42), T("ivory"), False)]),
+          "giant crypt rat + scorpion tail + bone plates")

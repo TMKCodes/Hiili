@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 145: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 146: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- A dungeon raid beast: Cryptgnaw (level 160, aggressive, in packs): a giant crypt rat with bone plates and a scorpion's tail. It lives only in the dungeon raids (the deeper, the stronger); /tp Cryptgnaw takes you into the nearest dungeon.
 - The dungeons are raids now. Going down into one fills it: packs of its beasts in its rooms (weaker up top, stronger deeper down) and a gatekeeper on each level, in its biggest room. The boss's room holds only Krikkenkakkelkookel: its doorways are walled up until every gatekeeper is dead, and shut again while it fights. No other beast steps into the lair. The boss stands up to a group (each blow counts less with more players in its room) and calls in beasts of its dungeon at two thirds and at one third of its health. Slain, it gives everyone who fought it a raid reward (five rolls of good loot, straight into the bag) once every 20 hours; its hoard is still there to take with F. A dungeon left empty for 10 minutes is cleared, and comes back whole on the next visit.
 - The dungeons are furnished: torches along the walls, braziers in the lair's corners, crates and barrels, and chests in about a third of the rooms, filled again with every new raid. Nobody can take them down.
 - The autumn forest turns: its broadleaf trees (birch, oak, maple) wear orange, red, yellow and gold-brown leaves, each tree its own colour, a few still green.
