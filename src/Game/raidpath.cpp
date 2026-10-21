@@ -260,6 +260,75 @@ namespace Tomulo {
             }
         }
 
+        WalkStep walk(const Terrain::Field& terrain, const Blocked& blocked, Walker& walker, const glm::dvec3& at, double now, const glm::dvec3& goal, float goalRadius) {
+            WalkStep step;
+            step.yaw = walker.yaw;
+            // (Not walked for a while: the headway is measured from here.)
+            if (now - walker.lastCall > 0.5) walker.anchorTime = -1.0;
+            walker.lastCall = now;
+            auto flat = [](const glm::dvec3& a, const glm::dvec3& b) { return glm::distance(glm::dvec2(a.x, a.z), glm::dvec2(b.x, b.z)); };
+            if (flat(at, goal) <= goalRadius && std::fabs(at.y - goal.y) < 1.6) {
+                step.arrived = true;
+                return step;
+            }
+            if (now < walker.unstickUntil) {
+                // Backing off and to a side (relative to the way it was going), jumping on later tries.
+                step.buttons = PlayerInput::Back | (walker.side > 0 ? PlayerInput::Right : PlayerInput::Left);
+                if (walker.tries >= 2 && walker.unstickUntil - now < 0.3) step.buttons |= PlayerInput::Jump;
+                return step;
+            }
+            if (walker.unstickUntil > 0.0) {
+                walker.unstickUntil = 0.0;
+                walker.anchorTime = now;
+                walker.anchor = at;
+                step.replan = true;
+                return step;
+            }
+            if (walker.path.empty()) {
+                return step;
+            }
+            // The nearest node on (the body may have been pushed off the way), then past those it stands on.
+            size_t best = walker.at;
+            for (size_t i = walker.at; i < walker.path.size() && i < walker.at + 16; i++) {
+                if (flat(at, walker.path[i]) < flat(at, walker.path[best]) && std::fabs(walker.path[i].y - at.y) < 1.2) best = i;
+            }
+            walker.at = best;
+            while (walker.at + 1 < walker.path.size() && flat(at, walker.path[walker.at]) < 0.3) walker.at++;
+            if (walker.at + 1 >= walker.path.size() && flat(at, walker.path.back()) < 0.3) {
+                step.arrived = true;
+                return step;
+            }
+            size_t ahead = std::min(walker.at + 1, walker.path.size() - 1);
+            if (flat(at, walker.path[walker.at]) > 0.6) ahead = walker.at;
+            for (size_t i = ahead + 1; i < walker.path.size() && i <= walker.at + 8; i++) {
+                if (flat(at, walker.path[i]) > 3.0 || std::fabs(walker.path[i].y - at.y) > 0.45) break;
+                if (!clearLine(terrain, blocked, at, walker.path[i])) break;
+                ahead = i;
+            }
+            step.steer = walker.path[ahead];
+            walker.yaw = glm::degrees(static_cast<float>(std::atan2(step.steer.z - at.z, step.steer.x - at.x)));
+            step.yaw = walker.yaw;
+            step.buttons = PlayerInput::Forward;
+            if (flat(at, step.steer) > 2.5) step.buttons |= PlayerInput::Sprint;
+            const glm::dvec3 next = walker.path[std::min(walker.at + 1, walker.path.size() - 1)];
+            if (next.y > at.y + World::MaxStepUp - 0.05 && flat(at, next) < 1.3) step.buttons |= PlayerInput::Jump;
+            // Headway: 0.3 m a second, or it is stuck.
+            if (walker.anchorTime < 0.0 || glm::distance(at, walker.anchor) > 0.3) {
+                if (walker.anchorTime >= 0.0 && glm::distance(at, walker.anchor) > 0.3) walker.tries = std::max(0, walker.tries - 1);
+                walker.anchor = at;
+                walker.anchorTime = now;
+            } else if (now - walker.anchorTime > 1.0) {
+                walker.tries++;
+                walker.side = -walker.side;
+                walker.unstickUntil = now + 0.6;
+                walker.anchorTime = now;
+                step.stuck = true;
+                step.giveUp = walker.tries >= WalkTries;
+                if (step.giveUp) walker.tries = 0;
+            }
+            return step;
+        }
+
         bool roomRoute(const RoomGraph& graph, int from, int to, std::vector<int>& hops, float* length) {
             const size_t n = graph.edges.size();
             hops.clear();

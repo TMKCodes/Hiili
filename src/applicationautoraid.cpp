@@ -28,8 +28,6 @@ namespace Tomulo {
         constexpr double StageChest = 60.0;
         constexpr double RunLimit = 45.0 * 60.0;
         // No headway for this long while walking: stuck.
-        constexpr double StuckSeconds = 1.0;
-        constexpr int StuckTries = 5;
 
         const char* stageName(int stage) {
             static const char* names[] = {"off", "asking", "travel", "settle", "rooms", "lair", "boss", "chest", "done"};
@@ -355,103 +353,62 @@ namespace Tomulo {
     }
 
     bool Application::autoRaidWalk(double frameSeconds) {
+        // RaidPath::walk (the same as the offline probe steps the real movement with): the movement goes along the way, the
+        // camera only eases after it (and may look elsewhere, at a beast).
         const Tomulo::GameObject* self = ownPlayerObject();
-        auto release = [&]() {
-            cameraController->setSyntheticKey(GLFW_KEY_W, false);
-            cameraController->setSyntheticKey(GLFW_KEY_S, false);
-            cameraController->setSyntheticKey(GLFW_KEY_A, false);
-            cameraController->setSyntheticKey(GLFW_KEY_D, false);
-            cameraController->setSyntheticKey(GLFW_KEY_LEFT_SHIFT, false);
-            cameraController->setSyntheticKey(GLFW_KEY_SPACE, false);
-        };
+        cameraController->setSyntheticKey(GLFW_KEY_W, false);
+        cameraController->setSyntheticKey(GLFW_KEY_S, false);
+        cameraController->setSyntheticKey(GLFW_KEY_A, false);
+        cameraController->setSyntheticKey(GLFW_KEY_D, false);
+        cameraController->setSyntheticKey(GLFW_KEY_LEFT_SHIFT, false);
+        cameraController->setSyntheticKey(GLFW_KEY_SPACE, false);
+        autoRaid.moveActive = false;
         if (self == nullptr || !autoRaid.hasPath || autoRaid.path.empty()) {
-            release();
             return false;
         }
         const glm::dvec3 at = self->transform.position;
         const double now = glfwGetTime();
         const RaidPath::Blocked blocked = [this](double x, float y, double z) { return autoRaidBlocked(x, y, z); };
-        if (flat(at, autoRaid.goal) <= autoRaid.goalRadius && std::fabs(at.y - autoRaid.goal.y) < 1.6) {
-            release();
+        if (autoRaid.walker.path.empty() || autoRaid.walker.path.size() != autoRaid.path.size() || autoRaid.walker.path.back() != autoRaid.path.back()) {
+            autoRaid.walker.reset(autoRaid.path);
+        }
+        const RaidPath::WalkStep step = RaidPath::walk(terrain, blocked, autoRaid.walker, at, now, autoRaid.goal, autoRaid.goalRadius);
+        if (step.arrived) {
             return true;
         }
-        // Getting loose after being stuck: back off and to a side, jumping, then a new way.
-        if (now < autoRaid.unstickUntil) {
-            release();
-            const bool backing = autoRaid.unstickUntil - now > 0.35;
-            cameraController->setSyntheticKey(GLFW_KEY_S, backing);
-            cameraController->setSyntheticKey(autoRaid.unstickSide > 0 ? GLFW_KEY_D : GLFW_KEY_A, true);
-            cameraController->setSyntheticKey(GLFW_KEY_SPACE, !backing);
-            if (autoRaid.unstickUntil - now < frameSeconds * 1.5) {
-                autoRaidPlan(autoRaid.goal, autoRaid.goalRadius);
-            }
-            return false;
+        autoRaid.moveActive = true;
+        autoRaid.moveButtons = step.buttons;
+        autoRaid.moveYaw = step.yaw;
+        autoRaid.lastMoved = now;
+        if (step.buttons & Tomulo::PlayerInput::Forward) {
+            autoRaidFace(step.steer + glm::dvec3(0.0, 1.2, 0.0), frameSeconds);
         }
-        // The nearest node on (the body may have been pushed off the way), then past those it stands on.
-        size_t best = autoRaid.pathAt;
-        for (size_t i = autoRaid.pathAt; i < autoRaid.path.size() && i < autoRaid.pathAt + 16; i++) {
-            if (flat(at, autoRaid.path[i]) < flat(at, autoRaid.path[best]) && std::fabs(autoRaid.path[i].y - at.y) < 1.2) best = i;
-        }
-        autoRaid.pathAt = best;
-        while (autoRaid.pathAt + 1 < autoRaid.path.size() && flat(at, autoRaid.path[autoRaid.pathAt]) < 0.35) autoRaid.pathAt++;
-        if (autoRaid.pathAt + 1 >= autoRaid.path.size() && flat(at, autoRaid.path.back()) < 0.35) {
-            release();
-            return true;
-        }
-        // Steer for the farthest node (up to 4 m on) the box reaches in a straight line: smooth, and never cutting a corner
-        // into a wall (RaidPath::clearLine checks the whole box along the line).
-        size_t ahead = std::min(autoRaid.pathAt + 1, autoRaid.path.size() - 1);
-        for (size_t i = ahead + 1; i < autoRaid.path.size() && i <= autoRaid.pathAt + 8; i++) {
-            if (flat(at, autoRaid.path[i]) > 4.0 || std::fabs(autoRaid.path[i].y - at.y) > 0.45) break;
-            if (!RaidPath::clearLine(terrain, blocked, at, autoRaid.path[i])) break;
-            ahead = i;
-        }
-        const glm::dvec3 steer = autoRaid.path[ahead];
-        autoRaidFace(steer + glm::dvec3(0.0, 1.2, 0.0), frameSeconds);
-        const glm::vec3 front = camera->getFront();
-        const float facing = glm::degrees(std::atan2(front.z, front.x));
-        const float want = glm::degrees(static_cast<float>(std::atan2(steer.z - at.z, steer.x - at.x)));
-        const float off = std::fabs(wrapDegrees(want - facing));
-        double left = flat(at, steer);
-        for (size_t i = ahead; i + 1 < autoRaid.path.size(); i++) left += glm::distance(autoRaid.path[i], autoRaid.path[i + 1]);
-        release();
-        // Walk only roughly facing the way (turning on the spot first in tight places), sprint on long straight runs.
-        cameraController->setSyntheticKey(GLFW_KEY_W, off < 45.0f);
-        cameraController->setSyntheticKey(GLFW_KEY_LEFT_SHIFT, off < 15.0f && left > 10.0);
-        const glm::dvec3 next = autoRaid.path[std::min(autoRaid.pathAt + 1, autoRaid.path.size() - 1)];
-        const bool stepUp = next.y > at.y + Tomulo::World::MaxStepUp - 0.05 && flat(at, next) < 1.3;
-        cameraController->setSyntheticKey(GLFW_KEY_SPACE, off < 45.0f && stepUp);
-        // Stuck: no headway for StuckSeconds while walking.
-        if (glm::distance(at, autoRaid.lastSpot) > 0.25) {
-            autoRaid.lastSpot = at;
-            autoRaid.lastMoved = now;
-        } else if (off >= 45.0f) {
-            autoRaid.lastMoved = now;
-        }
-        if (now - autoRaid.lastMoved > StuckSeconds) {
+        if (step.stuck) {
             autoRaid.failures++;
             // The squares just ahead are kept off by the next way.
-            const glm::dvec3 heading = glm::normalize(glm::dvec3(steer.x - at.x, 0.0, steer.z - at.z) + glm::dvec3(1.0e-6, 0.0, 0.0));
+            const double r = glm::radians(static_cast<double>(step.yaw));
             for (double d : {0.5, 0.9}) {
-                const glm::dvec3 p = at + heading * d;
-                autoRaid.avoid.insert(RaidPath::cellKey(RaidPath::cellOf(p.x), RaidPath::cellOf(p.z)));
+                autoRaid.avoid.insert(RaidPath::cellKey(RaidPath::cellOf(at.x + std::cos(r) * d), RaidPath::cellOf(at.z + std::sin(r) * d)));
             }
-            autoRaid.unstickSide = -autoRaid.unstickSide;
-            autoRaid.unstickUntil = now + 0.7;
-            autoRaid.lastMoved = now;
-            AutoLog() << "stuck at " << where(at) << " heading for " << where(steer) << ", try " << autoRaid.failures << " of " << StuckTries;
-            if (autoRaid.failures >= StuckTries) {
-                // Nothing helps: as an admin, straight to where the way was going.
-                std::ostringstream tp;
-                tp << "/tp " << autoRaid.goal.x << " " << autoRaid.goal.y + 0.2 << " " << autoRaid.goal.z;
-                AutoLog() << "still stuck, repositioning: " << tp.str();
-                net->sendChat(tp.str());
-                autoRaid.failures = 0;
-                autoRaid.avoid.clear();
-                autoRaid.unstickUntil = 0.0;
-                autoRaid.hasPath = false;
-                release();
-            }
+            AutoLog() << "stuck at " << where(at) << " heading " << static_cast<int>(step.yaw) << " deg for " << where(autoRaid.walker.path[std::min(autoRaid.walker.at + 1, autoRaid.walker.path.size() - 1)])
+                      << " (way to " << where(autoRaid.goal) << "), try " << autoRaid.walker.tries << " of " << RaidPath::WalkTries << ": backing off";
+        }
+        if (step.giveUp) {
+            // Nothing helps: as an admin, straight to where the way was going.
+            std::ostringstream tp;
+            tp << "/tp " << autoRaid.goal.x << " " << autoRaid.goal.y + 0.2 << " " << autoRaid.goal.z;
+            AutoLog() << "still stuck at " << where(at) << ", repositioning: " << tp.str();
+            net->sendChat(tp.str());
+            autoRaid.failures = 0;
+            autoRaid.avoid.clear();
+            autoRaid.hasPath = false;
+            autoRaid.moveActive = false;
+            return false;
+        }
+        if (step.replan) {
+            AutoLog() << "backed off at " << where(at) << ": a new way to " << where(autoRaid.goal);
+            autoRaid.planFailedAt = -100.0;
+            autoRaidPlan(autoRaid.goal, autoRaid.goalRadius);
         }
         return false;
     }
@@ -461,6 +418,8 @@ namespace Tomulo {
             return;
         }
         const double now = glfwGetTime();
+        // (Walking asks for its movement again each frame.)
+        autoRaid.moveActive = false;
         Tomulo::GameObject* self = ownPlayerObject();
         if (net == nullptr || self == nullptr) {
             stopAutoRaid("not in a world");
@@ -780,7 +739,7 @@ namespace Tomulo {
         };
 
         // Never just standing: idle (nothing held, nothing struck) for 3 s, it moves on, and says why.
-        if (cameraController->anySynthetic() || autoRaid.target != 0 || autoRaid.planBusy) {
+        if (cameraController->anySynthetic() || autoRaid.target != 0 || autoRaid.planBusy || autoRaid.moveActive) {
             autoRaid.busyAt = now;
         } else if (now - autoRaid.busyAt > 3.0) {
             autoRaid.busyAt = now;

@@ -709,6 +709,12 @@ namespace Tomulo {
                     std::vector<glm::dvec3> path;
                 };
                 std::future<Plan> planJob;
+                // Walking the way (RaidPath::walk): the movement it asks for this frame (readPlayerInput takes it as is: the
+                // movement follows the way whatever the camera, which only eases after it).
+                RaidPath::Walker walker;
+                bool moveActive = false;
+                uint8_t moveButtons = 0;
+                float moveYaw = 0.0f;
                 bool planBusy = false;
                 glm::dvec3 failedGoal = glm::dvec3(1.0e9);
                 // Died (the server's vitals say so; the health shown is full again at once, at the respawn).

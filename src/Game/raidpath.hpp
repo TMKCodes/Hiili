@@ -46,6 +46,41 @@ namespace Tomulo {
             std::vector<bool> reachable;
         };
         void roomGraph(const Terrain::Field& terrain, const std::vector<Terrain::DungeonRoom>& rooms, size_t entry, RoomGraph& graph);
+        // Following a way on foot: the client's autopilot and the offline probe both step a player with this (one call a frame
+        // or a simulation step). The way to walk is given as the player's movement (PlayerInput: buttons, and the yaw the
+        // movement is relative to), apart from where the camera looks. It walks for the farthest node (up to 3 m on) the
+        // box reaches in a straight line, never across a corner; with less than 0.3 m of headway in a second it is stuck:
+        // backs off to a side (jumping from the second try on) for a moment and asks for a new way; after five, gives up.
+        struct Walker {
+            std::vector<glm::dvec3> path;
+            size_t at = 0;
+            glm::dvec3 anchor = glm::dvec3(0.0);
+            double anchorTime = -1.0;
+            int tries = 0;
+            double unstickUntil = 0.0;
+            int side = 1;
+            float yaw = 0.0f;
+            double lastCall = -100.0;
+            // A new way (the headway is still measured from where the body was: a way that keeps changing, after a beast
+            // that moves, does not hide being stuck).
+            void reset(std::vector<glm::dvec3> way) {
+                path = std::move(way);
+                at = 0;
+            }
+        };
+        struct WalkStep {
+            uint8_t buttons = 0;
+            float yaw = 0.0f;
+            glm::dvec3 steer = glm::dvec3(0.0);
+            bool arrived = false;
+            // Stuck just now (it backs off), the back-off just ended (a new way is wanted), too many tries (give up).
+            bool stuck = false;
+            bool replan = false;
+            bool giveUp = false;
+        };
+        WalkStep walk(const Terrain::Field& terrain, const Blocked& blocked, Walker& walker, const glm::dvec3& at, double now, const glm::dvec3& goal, float goalRadius);
+        constexpr int WalkTries = 5;
+
         // The rooms to go through from one to another (both included), shortest along the ways; false if there is no way.
         bool roomRoute(const RoomGraph& graph, int from, int to, std::vector<int>& hops, float* length = nullptr);
     }

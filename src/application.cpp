@@ -3179,6 +3179,13 @@ namespace Tomulo {
         if (wantsBlock()) {
             input.buttons |= Tomulo::PlayerInput::Block;
         }
+        if (autoRaid.stage != AutoRaid::Stage::Off && autoRaid.moveActive) {
+            // The raid autopilot walking: its movement, along its way (not along the camera, which follows it smoothly).
+            input.buttons = static_cast<uint8_t>((input.buttons & ~(Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right
+                                                                    | Tomulo::PlayerInput::Jump | Tomulo::PlayerInput::Sprint)) | autoRaid.moveButtons);
+            input.yaw = autoRaid.moveYaw;
+            return input;
+        }
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         if (shift && (input.buttons & (Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right))) {
             input.buttons |= Tomulo::PlayerInput::Sprint;
