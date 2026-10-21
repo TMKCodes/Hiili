@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 149: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 150: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- A dungeon raid beast: Vaultwyrm (level 760, aggressive): a drake with antlers, dark scales, a golden belly and wings; the deepest gatekeeper. It lives only in the dungeon raids (the deeper, the stronger); /tp Vaultwyrm takes you into the nearest dungeon.
 - A dungeon raid beast: Torchmaw (level 540, aggressive): a huge black boar with an ember mane, quills and a fire-lit maw. It lives only in the dungeon raids (the deeper, the stronger); /tp Torchmaw takes you into the nearest dungeon.
 - A dungeon raid beast: Ghoulmantis (level 380, aggressive): a hyena with a mantis's head and scythe arms. It lives only in the dungeon raids (the deeper, the stronger); /tp Ghoulmantis takes you into the nearest dungeon.
 - A dungeon raid beast: Bonewarden (level 260, aggressive): a skeletal bull with curled ram horns, bare ribs showing. It lives only in the dungeon raids (the deeper, the stronger); /tp Bonewarden takes you into the nearest dungeon.

@@ -319,6 +319,8 @@ namespace Tomulo {
             {"Ghoulmantis", true, 380, 29.25f, 0.26f, 0.9f, 1.36f, 0.65f, 6.0f, Temper::Aggressive, 22.0f, 1.82f, 1.51f, 1, 2, Land::Dungeon, 450.0f, 0.78f, 2, Voice::Growl, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}, {285, 1, 1, 2}, {228, 1, 1, 5}, {109, 1, 2, 25}}, 0x7ff},
             // black boar + ember mane and quills + fire-lit maw (chimera)
             {"Torchmaw", true, 540, 32.37f, 0.26f, 1.1f, 1.51f, 0.55f, 5.8f, Temper::Aggressive, 22.0f, 1.98f, 1.58f, 1, 1, Land::Dungeon, 450.0f, 0.78f, 1, Voice::Growl, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}, {285, 1, 1, 4}, {209, 1, 1, 5}, {112, 1, 2, 30}}, 0x7ff},
+            // drake of the vault: dragon body, antlers, golden belly, wings (chimera)
+            {"Vaultwyrm", true, 760, 36.66f, 0.26f, 1.65f, 2.03f, 0.5f, 5.8f, Temper::Aggressive, 22.0f, 2.42f, 1.78f, 1, 1, Land::Dungeon, 450.0f, 0.78f, 1, Voice::Low, {{54, 8, 9, 100}, {3, 7, 8, 100}, {53, 1, 6, 100}, {285, 1, 1, 6}, {229, 1, 1, 5}, {112, 1, 3, 30}}, 0x7ff},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

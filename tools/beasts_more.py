@@ -256,3 +256,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=1.7, H=.9, W=.8, leg=.45, legT=.22, coat=T("black"), belly=T("ember"), head=(.5, .42, .44), snout=(.2, .2, .26, X("pig_snout")), eyes=G, mane=T("ember"), hoof=T("hoof"),
                tail=(.4, .1, .1, T("ember"), .1), extra=[("front", (.04, -.2, .2), (.06, .3, .05), T("ivory"), True), ("body", (0, .5, 0), (1.5, .2, .3), X("boss_quill"), False)]),
           "black boar + ember mane and quills + fire-lit maw")
+    beast("vaultwyrm", "Vaultwyrm", True, 760, A, "Dungeon", (1, 1), 0.5, 5.8, "Low", basic(760, extra=[(FE, 4, 8, 100)]),
+          quad(L=2.8, H=1.0, W=1.0, leg=.45, legT=.25, coat=X("boss_scales"), belly=T("golden"), head=(.6, .5, .55), headTex=X("boss_scales"), snout=(.3, .25, .35, T("darkgrey")), eyes=X("boss_eye"),
+               neck=.4, neckUp=.4, tail=(1.6, .3, .3, X("boss_scales"), .1), extra=[("body", (0, .6, .8), (1.2, .04, .9), X("boss_wing"), True), ("head", (-.1, .3, .2), (.08, .4, .08), X("boss_antler"), True)]),
+          "drake of the vault: dragon body, antlers, golden belly, wings")

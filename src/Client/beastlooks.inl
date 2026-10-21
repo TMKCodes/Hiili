@@ -2282,6 +2282,25 @@
             {{-0.578f, 0.03f, 0.256f}, {0.238f, 0.06f, 0.238f}, "textures/beast_hoof.png", false, -1},
             {{-0.578f, 0.03f, -0.256f}, {0.238f, 0.06f, 0.238f}, "textures/beast_hoof.png", false, 1},
         };
+        // The Vaultwyrm: drake of the vault: dragon body, antlers, golden belly, wings.
+        const Part BeastParts_vaultwyrm[] = {
+            {{0.0f, 0.95f, 0.0f}, {2.8f, 1.0f, 1.0f}, "textures/boss_scales.png", false, 0},
+            {{0.0f, 0.57f, 0.0f}, {2.24f, 0.25f, 1.02f}, "textures/beast_golden.png", false, 0},
+            {{1.58f, 1.3f, 0.0f}, {0.52f, 0.85f, 0.45f}, "textures/boss_scales.png", false, 0},
+            {{2.01f, 1.73f, 0.0f}, {0.6f, 0.5f, 0.55f}, "textures/boss_scales.png", true, 0},
+            {{2.45f, 1.64f, 0.0f}, {0.3f, 0.25f, 0.35f}, "textures/beast_darkgrey.png", true, 0},
+            {{2.298f, 1.82f, 0.165f}, {0.03f, 0.06f, 0.06f}, "textures/boss_eye.png", true, 0},
+            {{2.298f, 1.82f, -0.165f}, {0.03f, 0.06f, 0.06f}, "textures/boss_eye.png", true, 0},
+            {{0.0f, 1.55f, 0.8f}, {1.2f, 0.04f, 0.9f}, "textures/boss_wing.png", false, 0},
+            {{0.0f, 1.55f, -0.8f}, {1.2f, 0.04f, 0.9f}, "textures/boss_wing.png", false, 0},
+            {{1.91f, 2.03f, 0.2f}, {0.08f, 0.4f, 0.08f}, "textures/boss_antler.png", true, 0},
+            {{1.91f, 2.03f, -0.2f}, {0.08f, 0.4f, 0.08f}, "textures/boss_antler.png", true, 0},
+            {{-2.18f, 1.25f, 0.0f}, {1.6f, 0.3f, 0.3f}, "textures/boss_scales.png", false, 0},
+            {{0.952f, 0.375f, 0.32f}, {0.25f, 0.75f, 0.25f}, "textures/boss_scales.png", false, 1},
+            {{0.952f, 0.375f, -0.32f}, {0.25f, 0.75f, 0.25f}, "textures/boss_scales.png", false, -1},
+            {{-0.952f, 0.375f, 0.32f}, {0.25f, 0.75f, 0.25f}, "textures/boss_scales.png", false, -1},
+            {{-0.952f, 0.375f, -0.32f}, {0.25f, 0.75f, 0.25f}, "textures/boss_scales.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2400,6 +2419,7 @@
             {BeastParts_bonewarden, sizeof(BeastParts_bonewarden) / sizeof(BeastParts_bonewarden[0]), 1.0f, 0.35f, 0.36f, 0.155f, 0.21f, 0.84f, 0.33f, 1.05f, 0.93f},
             {BeastParts_ghoulmantis, sizeof(BeastParts_ghoulmantis) / sizeof(BeastParts_ghoulmantis[0]), 0.9f, 0.25f, 0.36f, 0.14f, 0.21f, 0.84f, 0.39f, 0.95f, 0.765f},
             {BeastParts_torchmaw, sizeof(BeastParts_torchmaw) / sizeof(BeastParts_torchmaw[0]), 0.9f, 0.4f, 0.27f, 0.175f, 0.158f, 0.63f, 0.33f, 0.95f, 0.985f},
+            {BeastParts_vaultwyrm, sizeof(BeastParts_vaultwyrm) / sizeof(BeastParts_vaultwyrm[0]), 0.95f, 0.5f, 0.43f, 0.2f, 0.158f, 0.63f, 0.3f, 1.0f, 1.59f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
