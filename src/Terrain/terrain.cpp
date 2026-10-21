@@ -2,6 +2,7 @@
 #include "Simulation/threads.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -890,7 +891,7 @@ namespace Tomulo {
             int levels = 1;
         };
         namespace {
-            std::unique_ptr<Dungeon> buildDungeon(int32_t cellX, int32_t cellZ, uint32_t seed) {
+            std::unique_ptr<Dungeon> buildDungeonLayout(int32_t cellX, int32_t cellZ, uint32_t seed) {
                 // The columns measured here stay the natural ground. A village plot must not shift the rooms.
                 TownDepthGuard naturalGround;
                 auto rnd = [&](int32_t a, int32_t b) { return hash(cellX * 97 + a, cellZ * 89 + b, seed ^ 0xD0D0D0D0u); };
@@ -989,12 +990,19 @@ namespace Tomulo {
                         }
                     }
                     if (arrive >= 0) {
+                        // The middle-row room under the stairs from above keeps 1.5 m of rock under them: a taller one ate
+                        // their floor, and the way down ended in a drop of several meters (the whole level out of reach).
+                        const int32_t under = LevelHeightMm - halfV[arrive][2] * 2 / 5 - 1500;
+                        height[arrive][2] = std::min(height[arrive][2], std::max(3000, under / 500 * 500));
+                    }
+                    if (arrive >= 0) {
                         // The way on from the arrival room: to the room beside it, which joins the middle row.
                         exists[arrive][3] = true;
                         exists[arrive + 1][3] = true;
                     }
                     // Rooms are centred on their grid point, except the arrival room, which starts at v = 30 m.
                     auto roomCenterV = [&](int i, int j) { return (i == arrive && j == 3) ? stairsLength + halfV[i][j] : centerV(j); };
+                    int lairColumn = -1;
                     if (level == 0) {
                         // The way in from the end of the entrance to the first room.
                         box(entryEnd - 1000, centerU(0), -1500, 1500, levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
@@ -1010,6 +1018,7 @@ namespace Tomulo {
                                               && (dungeon->lairShape < 0 || static_cast<int64_t>(halfU[i][j]) * halfV[i][j] > lairArea);
                             if (lair) {
                                 dungeon->lairShape = static_cast<int>(dungeon->shapes.size());
+                                lairColumn = i;
                                 dungeon->lairPillars = 0;
                                 lairArea = static_cast<int64_t>(halfU[i][j]) * halfV[i][j];
                             }
@@ -1049,6 +1058,86 @@ namespace Tomulo {
                             }
                         }
                     }
+                    // Every room joined to the rest: the corridors above are left to chance, and a room could end up with none
+                    // (or a few rooms only among themselves). The middle row is always joined (and so are the stairs, which
+                    // leave from and arrive by it), so each room not joined to it gets a corridor more: to a grid neighbour
+                    // that is joined, else straight across the grid to the middle row, else along its row to the nearest
+                    // room. Only corridors are added, so the rest of the layout stays as it was. (Never into the lair,
+                    // whose only ways in are along the middle row, where its gate walls stand.)
+                    {
+                        int parent[Rooms * Rooms];
+                        for (int k = 0; k < Rooms * Rooms; k++) parent[k] = k;
+                        std::function<int(int)> root = [&](int k) { return parent[k] == k ? k : parent[k] = root(parent[k]); };
+                        auto join = [&](int a, int b) { parent[root(a)] = root(b); };
+                        auto at = [](int i, int j) { return i * Rooms + j; };
+                        auto isLair = [&](int i, int j) { return j == 2 && i == lairColumn; };
+                        for (int i = 0; i < Rooms; i++) {
+                            for (int j = 0; j < Rooms; j++) {
+                                if (!exists[i][j]) continue;
+                                const bool forcedAside = arrive >= 0 && j == 3 && i == arrive;
+                                if (isLair(i, j) || (i + 1 < Rooms && isLair(i + 1, j))) continue;
+                                if (i + 1 < Rooms && exists[i + 1][j] && (j == 2 || forcedAside || rnd(60 + i + o, 60 + j) % 100 < 70)) join(at(i, j), at(i + 1, j));
+                                const bool stairsCorridor = j == 2 && (i == depart || i == arrive);
+                                const bool forcedLink = arrive >= 0 && j == 2 && i == arrive + 1;
+                                if (j + 1 < Rooms && exists[i][j + 1] && !stairsCorridor && (forcedLink || rnd(70 + i + o, 70 + j) % 100 < 70)) join(at(i, j), at(i, j + 1));
+                            }
+                        }
+                        // (Through the lair is no way: its gate is shut until the gatekeepers die. Joined is joined to where
+                        // the level is come into: the first room, or the room the stairs arrive in.)
+                        const int main = level == 0 ? at(0, 2) : at(arrive, 3);
+                        // A corridor along u in row j from column a to b (the rooms it passes join), or along v in column i.
+                        auto alongU = [&](int j, int a, int b) {
+                            const int lo = std::min(a, b), hi = std::max(a, b);
+                            const int32_t cv = (j == 3 && (lo == arrive || hi == arrive)) ? stairsLength : roomCenterV(lo, j) - 1500;
+                            box(centerU(lo), centerU(hi), cv, cv + 3000, levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
+                            for (int k = lo; k <= hi; k++) if (exists[k][j]) join(at(k, j), at(lo, j));
+                        };
+                        auto alongV = [&](int i, int a, int b) {
+                            const int lo = std::min(a, b), hi = std::max(a, b);
+                            box(centerU(i) - 1500, centerU(i) + 1500, roomCenterV(i, lo), roomCenterV(i, hi), levelFloor, levelFloor + CorridorHeightMm, ShapeAir);
+                            for (int k = lo; k <= hi; k++) if (exists[i][k]) join(at(i, k), at(i, lo));
+                        };
+                        for (bool changed = true; changed;) {
+                            changed = false;
+                            for (int i = 0; i < Rooms && !changed; i++) {
+                                for (int j = 0; j < Rooms && !changed; j++) {
+                                    if (!exists[i][j] || isLair(i, j) || root(at(i, j)) == root(main)) continue;
+                                    // A joined grid neighbour (not the lair, not across the stairs).
+                                    const int ns[4][2] = {{i - 1, j}, {i + 1, j}, {i, j - 1}, {i, j + 1}};
+                                    for (const auto& n : ns) {
+                                        if (n[0] < 0 || n[1] < 0 || n[0] >= Rooms || n[1] >= Rooms || !exists[n[0]][n[1]] || isLair(n[0], n[1]) || root(at(n[0], n[1])) != root(main)) continue;
+                                        if (n[0] == i) {
+                                            const int lo = std::min(j, n[1]);
+                                            if (lo == 2 && (i == depart || i == arrive)) continue;
+                                            alongV(i, j, n[1]);
+                                        } else {
+                                            alongU(j, i, n[0]);
+                                        }
+                                        changed = true;
+                                        break;
+                                    }
+                                    if (changed) break;
+                                    // Straight to the middle row (not in the stairs' column on their side, nor into the lair).
+                                    const bool stairsSide = j > 2 && (i == depart || i == arrive);
+                                    if (!stairsSide && !isLair(i, 2) && root(at(i, 2)) == root(main)) {
+                                        alongV(i, j, 2);
+                                        changed = true;
+                                        break;
+                                    }
+                                    // Along its row to the nearest joined room.
+                                    for (int d = 2; d < Rooms && !changed; d++) {
+                                        for (int k : {i - d, i + d}) {
+                                            if (k < 0 || k >= Rooms || !exists[k][j] || isLair(k, j) || root(at(k, j)) != root(main)) continue;
+                                            if (j == 2 && lairColumn >= 0 && lairColumn > std::min(i, k) && lairColumn < std::max(i, k)) continue;
+                                            alongU(j, i, k);
+                                            changed = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // Stairs down to the next level: from the middle of a room of the middle row, towards +v, falling to
                     // the floor of the room below.
                     if (level + 1 < levels) {
@@ -1075,6 +1164,39 @@ namespace Tomulo {
                 return dungeon;
             }
 
+            // Two dungeons of neighbouring cells can reach into each other (a room of one ate the floor of the other's, cutting
+            // rooms off). Where they would, only the first of them (by cell: lower z, then lower x) is dug. (Its neighbours are
+            // looked at as laid out, before this test, so the answer never depends on cells further off.)
+            std::unique_ptr<Dungeon> buildDungeon(int32_t cellX, int32_t cellZ, uint32_t seed) {
+                std::unique_ptr<Dungeon> dungeon = buildDungeonLayout(cellX, cellZ, seed);
+                if (!dungeon) return dungeon;
+                auto bounds = [](const Dungeon& d, int32_t& x0, int32_t& x1, int32_t& z0, int32_t& z1, int32_t& y0, int32_t& y1) {
+                    x0 = z0 = y0 = INT32_MAX;
+                    x1 = z1 = y1 = INT32_MIN;
+                    for (const Shape& shape : d.shapes) {
+                        x0 = std::min(x0, shape.x0); x1 = std::max(x1, shape.x1);
+                        z0 = std::min(z0, shape.z0); z1 = std::max(z1, shape.z1);
+                        y0 = std::min(y0, shape.y0); y1 = std::max(y1, shape.y1);
+                    }
+                };
+                int32_t ax0, ax1, az0, az1, ay0, ay1;
+                bounds(*dungeon, ax0, ax1, az0, az1, ay0, ay1);
+                constexpr int32_t Apart = 4000;
+                for (int32_t dz = -1; dz <= 0; dz++) {
+                    for (int32_t dx = -1; dx <= 1; dx++) {
+                        if (dz == 0 && dx >= 0) continue;
+                        const std::unique_ptr<Dungeon> other = buildDungeonLayout(cellX + dx, cellZ + dz, seed);
+                        if (!other) continue;
+                        int32_t bx0, bx1, bz0, bz1, by0, by1;
+                        bounds(*other, bx0, bx1, bz0, bz1, by0, by1);
+                        if (ax0 < bx1 + Apart && bx0 < ax1 + Apart && az0 < bz1 + Apart && bz0 < az1 + Apart && ay0 < by1 + Apart && by0 < ay1 + Apart) {
+                            return nullptr;
+                        }
+                    }
+                }
+                return dungeon;
+            }
+
             // 0: not in a dungeon, 1: carved out (air), 2: solid again (a pillar).
             int dungeonAt(const std::vector<Shape>& shapes, int32_t x, int32_t y, int32_t z) {
                 bool air = false;
@@ -1094,6 +1216,15 @@ namespace Tomulo {
                         }
                     } else {
                         air = true;
+                    }
+                }
+                if (!air) {
+                    // Under a room's or a corridor's floor stays rock (2 m of it), whatever the ground is like there: a hollow
+                    // of the natural ground under one took its floor away (and cut the rooms there off).
+                    for (const Shape& shape : shapes) {
+                        if (shape.kind == ShapeAir && x >= shape.x0 && x < shape.x1 && z >= shape.z0 && z < shape.z1 && y >= shape.y0 - 2000 && y < shape.y0) {
+                            return 2;
+                        }
                     }
                 }
                 return air ? 1 : 0;
@@ -3018,7 +3149,7 @@ namespace Tomulo {
                 const int32_t xMm = OriginXMm + VoxelMm * x + VoxelMm / 2;
                 const int32_t yMm = OriginYMm + VoxelMm * y + VoxelMm / 2;
                 const int32_t zMm = OriginZMm + VoxelMm * z + VoxelMm / 2;
-                if (yMm >= lastTile->shapeMinY && yMm < lastTile->shapeMaxY) {
+                if (yMm >= lastTile->shapeMinY - 2000 && yMm < lastTile->shapeMaxY) {
                     switch (dungeonAt(lastTile->shapes, xMm, yMm, zMm)) {
                         case 1: return Voxel{};
                         case 2: return Voxel{FullFill, Rock};

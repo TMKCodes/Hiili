@@ -217,17 +217,46 @@ namespace Tomulo {
                     graph.edges[b].push_back({static_cast<int>(a), length});
                 }
             }
-            std::vector<int> stack = {static_cast<int>(entry)};
-            graph.reachable[entry] = graph.hasSpot[entry];
-            while (!stack.empty()) {
-                const int at = stack.back();
-                stack.pop_back();
-                for (const auto& edge : graph.edges[static_cast<size_t>(at)]) {
-                    if (!graph.reachable[static_cast<size_t>(edge.first)]) {
-                        graph.reachable[static_cast<size_t>(edge.first)] = true;
-                        stack.push_back(edge.first);
+            auto spread = [&]() {
+                graph.reachable.assign(n, false);
+                std::vector<int> stack = {static_cast<int>(entry)};
+                graph.reachable[entry] = graph.hasSpot[entry];
+                while (!stack.empty()) {
+                    const int at = stack.back();
+                    stack.pop_back();
+                    for (const auto& edge : graph.edges[static_cast<size_t>(at)]) {
+                        if (!graph.reachable[static_cast<size_t>(edge.first)]) {
+                            graph.reachable[static_cast<size_t>(edge.first)] = true;
+                            stack.push_back(edge.first);
+                        }
                     }
                 }
+            };
+            spread();
+            // A room left out may be joined by a longer corridor (across an empty place of the grid, Terrain's dungeon makes
+            // those so every room is joined): from the nearest rooms of its level that are reached, with a longer search.
+            for (bool more = true; more;) {
+                more = false;
+                for (size_t a = 0; a < n; a++) {
+                    if (graph.reachable[a] || !graph.hasSpot[a]) continue;
+                    std::vector<std::pair<double, size_t>> near;
+                    for (size_t b = 0; b < n; b++) {
+                        if (graph.reachable[b] && rooms[b].level == rooms[a].level && !rooms[b].lair) near.push_back({glm::distance(rooms[a].center, rooms[b].center), b});
+                    }
+                    std::sort(near.begin(), near.end());
+                    for (size_t k = 0; k < near.size() && k < 3 && near[k].first < 130.0; k++) {
+                        const size_t b = near[k].second;
+                        if (!find(terrain, none, graph.spots[b], graph.spots[a], roomRadius(rooms[a]), nullptr, path, nullptr, 12000)) continue;
+                        float length = 0.0f;
+                        for (size_t i = 1; i < path.size(); i++) length += static_cast<float>(glm::distance(path[i - 1], path[i]));
+                        graph.edges[a].push_back({static_cast<int>(b), length});
+                        graph.edges[b].push_back({static_cast<int>(a), length});
+                        more = true;
+                        break;
+                    }
+                    if (more) break;
+                }
+                if (more) spread();
             }
         }
 

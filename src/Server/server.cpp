@@ -7054,6 +7054,20 @@ namespace {
                 for (const glm::dvec4& pillar : room.pillars) {
                     if (x > pillar.x - 1.0 && x < pillar.z + 1.0 && z > pillar.y - 1.0 && z < pillar.w + 1.0) return nullptr;
                 }
+                // Never in a doorway, nor in front of one: by a wall, the rock just behind it is looked at along the wall (an
+                // opening there is a corridor coming in).
+                const float reach = std::max(asset->size.x, asset->size.z) * 0.5f + 1.2f;
+                const float knee = room.floor + 1.0f;
+                for (int axis = 0; axis < 2; axis++) {
+                    const double offset = axis == 0 ? x - room.center.x : z - room.center.y;
+                    const double half = axis == 0 ? room.half.x : room.half.y;
+                    if (half - std::fabs(offset) > 2.5) continue;
+                    const double behind = (axis == 0 ? room.center.x : room.center.y) + (offset < 0.0 ? -1.0 : 1.0) * (half + 0.75);
+                    for (double along = -reach; along <= reach; along += 0.5) {
+                        const glm::dvec3 probe = axis == 0 ? glm::dvec3(behind, knee, z + along) : glm::dvec3(x + along, knee, behind);
+                        if (terrain.sample(probe) < 0.5f) return nullptr;
+                    }
+                }
                 const float ground = terrain.groundHeight(x, z, room.floor + 1.5f);
                 if (ground < Terrain::NoGroundBelow || std::fabs(ground - room.floor) > 0.6f) return nullptr;
                 Building::PlacedObject added;
