@@ -334,7 +334,8 @@ namespace Tomulo {
             constexpr uint8_t Aggressive = 2;
         }
         // Where its hotspots are (Flock::beastGround): open grassland, the forest hotspots, the heights (30 m up), the snow,
-        // hot dry open ground, the lowland basins by the water, or the dark of the caves.
+        // hot dry open ground, the lowland basins by the water, the dark of the caves, or the desert of the far south
+        // (Terrain::BiomeDesert, the southernmost tenth of the world).
         namespace Land {
             constexpr uint8_t Grass = 0;
             constexpr uint8_t Forest = 1;
@@ -343,6 +344,7 @@ namespace Tomulo {
             constexpr uint8_t Hot = 4;
             constexpr uint8_t Lowland = 5;
             constexpr uint8_t Cave = 6;
+            constexpr uint8_t Desert = 7;
         }
         // Its voice (the client's sounds): a bird's, a bleat, a grunt, a low moo and bellow, a growl and roar, a neigh,
         // a howl, a small one's squeak.

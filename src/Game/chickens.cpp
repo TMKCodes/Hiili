@@ -198,6 +198,8 @@ namespace Tomulo {
                                                                                   : main == Tomulo::Terrain::BiomeTemperate && coldness < 150 && ground < 30.0f && valueNoise(x, z, 1400.0f, seed, 977u) > 0.5f);
                 case Land::Lowland: return !cold && ground > lake - 0.5f && ground < lake + 5.0f;
                 case Land::Cave: return inDark(glm::dvec3(x, ground + 1.0f, z));
+                // The desert of the far south (its dunes and its rock), not the oases' water.
+                case Land::Desert: return main == Tomulo::Terrain::BiomeDesert && ground > lake + 0.5f;
                 default: return false;
             }
         }
@@ -215,7 +217,12 @@ namespace Tomulo {
             const float step = std::max(beast->cell / 10.0f, 25.0f);
             const float near = Tomulo::Beasts::nearestFromSpawn(beast->level);
             // (The rings that lie wholly inside that are skipped.)
-            const float skip = std::max(0.0f, near - static_cast<float>(std::sqrt(from.x * from.x + from.z * from.z)) - step);
+            float skip = std::max(0.0f, near - static_cast<float>(std::sqrt(from.x * from.x + from.z * from.z)) - step);
+            if (beast->land == Tomulo::Beasts::Land::Desert) {
+                // The desert starts some 400 km south (its border wanders by up to about 22 km): the rings before it are skipped.
+                const float desertFrom = static_cast<float>(Tomulo::Terrain::HalfWidthMm) * 0.0008f - 25000.0f;
+                skip = std::max(skip, desertFrom - static_cast<float>(from.z) - step);
+            }
             for (float r = std::floor(skip / step) * step; r <= maxRadius; r += step) {
                 const int steps = r <= 0.0f ? 1 : std::max(8, static_cast<int>(2.0f * 3.14159265f * r / step));
                 for (int i = 0; i < steps; i++) {
