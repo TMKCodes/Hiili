@@ -248,3 +248,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=1.6, H=.8, W=.7, leg=.6, legT=.18, coat=T("ivory"), belly=T("darkgrey"), head=(.42, .4, .38), headTex=T("ivory"), snout=(.12, .16, .2, T("darkgrey")), eyes=G, hoof=T("black"),
                tail=(.5, .08, .08, T("ivory"), -.2), extra=[("head", (-.05, .22, .22), (.22, .22, .1), X("cow_horn"), True), ("body", (0, .42, 0), (1.4, .08, .2), T("darkgrey"), False)]),
           "skeletal bull + curled ram horns, bare ribs")
+    beast("ghoulmantis", "Ghoulmantis", True, 380, A, "Dungeon", (1, 2), 0.65, 6.0, "Growl", basic(380),
+          quad(L=1.3, H=.6, W=.5, leg=.6, legT=.12, coat=T("olive"), belly=T("green"), head=(.36, .3, .3), headTex=T("chitin"), snout=(.2, .12, .16, T("hyena")), eyes=G, mane=T("darkbrown"),
+               tail=(.3, .1, .1, T("olive"), -.1), extra=[("front", (.15, .1, .25), (.5, .08, .08), T("chitin"), True), ("front", (.45, -.15, .25), (.08, .35, .06), T("green"), True)]),
+          "hyena + praying-mantis scythe arms and head")

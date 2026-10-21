@@ -2241,6 +2241,25 @@
             {{-0.544f, 0.03f, 0.224f}, {0.194f, 0.06f, 0.194f}, "textures/beast_black.png", false, -1},
             {{-0.544f, 0.03f, -0.224f}, {0.194f, 0.06f, 0.194f}, "textures/beast_black.png", false, 1},
         };
+        // The Ghoulmantis: hyena + praying-mantis scythe arms and head.
+        const Part BeastParts_ghoulmantis[] = {
+            {{0.0f, 0.9f, 0.0f}, {1.3f, 0.6f, 0.5f}, "textures/beast_olive.png", false, 0},
+            {{0.0f, 0.672f, 0.0f}, {1.04f, 0.15f, 0.51f}, "textures/beast_green.png", false, 0},
+            {{0.63f, 1.02f, 0.0f}, {0.18f, 0.66f, 0.55f}, "textures/beast_darkbrown.png", false, 0},
+            {{0.776f, 1.16f, 0.0f}, {0.36f, 0.3f, 0.3f}, "textures/beast_chitin.png", true, 0},
+            {{1.046f, 1.106f, 0.0f}, {0.2f, 0.12f, 0.16f}, "textures/beast_hyena.png", true, 0},
+            {{0.944f, 1.214f, 0.09f}, {0.03f, 0.036f, 0.036f}, "textures/boss_eye.png", true, 0},
+            {{0.944f, 1.214f, -0.09f}, {0.03f, 0.036f, 0.036f}, "textures/boss_eye.png", true, 0},
+            {{1.106f, 1.26f, 0.25f}, {0.5f, 0.08f, 0.08f}, "textures/beast_chitin.png", true, 0},
+            {{1.106f, 1.26f, -0.25f}, {0.5f, 0.08f, 0.08f}, "textures/beast_chitin.png", true, 0},
+            {{1.406f, 1.01f, 0.25f}, {0.08f, 0.35f, 0.06f}, "textures/beast_green.png", true, 0},
+            {{1.406f, 1.01f, -0.25f}, {0.08f, 0.35f, 0.06f}, "textures/beast_green.png", true, 0},
+            {{-0.78f, 0.92f, 0.0f}, {0.3f, 0.1f, 0.1f}, "textures/beast_olive.png", false, 0},
+            {{0.442f, 0.39f, 0.16f}, {0.12f, 0.78f, 0.12f}, "textures/beast_olive.png", false, 1},
+            {{0.442f, 0.39f, -0.16f}, {0.12f, 0.78f, 0.12f}, "textures/beast_olive.png", false, -1},
+            {{-0.442f, 0.39f, 0.16f}, {0.12f, 0.78f, 0.12f}, "textures/beast_olive.png", false, -1},
+            {{-0.442f, 0.39f, -0.16f}, {0.12f, 0.78f, 0.12f}, "textures/beast_olive.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2357,6 +2376,7 @@
             {BeastParts_duneworm, sizeof(BeastParts_duneworm) / sizeof(BeastParts_duneworm[0]), 0.72f, 0.6f, 0.072f, 0.275f, 0.042f, 0.2f, 0.27f, 0.77f, 1.8f},
             {BeastParts_cryptgnaw, sizeof(BeastParts_cryptgnaw) / sizeof(BeastParts_cryptgnaw[0]), 0.42f, 0.2f, 0.132f, 0.125f, 0.077f, 0.308f, 0.36f, 0.47f, 0.6f},
             {BeastParts_bonewarden, sizeof(BeastParts_bonewarden) / sizeof(BeastParts_bonewarden[0]), 1.0f, 0.35f, 0.36f, 0.155f, 0.21f, 0.84f, 0.33f, 1.05f, 0.93f},
+            {BeastParts_ghoulmantis, sizeof(BeastParts_ghoulmantis) / sizeof(BeastParts_ghoulmantis[0]), 0.9f, 0.25f, 0.36f, 0.14f, 0.21f, 0.84f, 0.39f, 0.95f, 0.765f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
