@@ -1259,16 +1259,9 @@ namespace Tomulo {
                     std::cout << "[flock] raid beast " << chicken.id << " (" << speciesName(chicken.species) << ") could not walk home from (" << static_cast<int>(chicken.position.x)
                               << ", " << static_cast<int>(chicken.position.y) << ", " << static_cast<int>(chicken.position.z) << "): put back unseen" << std::endl;
                     // (On a free spot of the room: not in another of its pack.)
+                    // (On the room's open floor, clear of its furnishings and of the rest of its pack.)
                     glm::dvec3 spot = home3;
-                    for (int tries = 0; tries < 16; tries++) {
-                        const glm::dvec3 tried = tries == 0 ? home3 : glm::dvec3(chicken.home.x + uniform(-1.0f, 1.0f) * std::max(0.5f, chicken.homeHalf.x - 1.5f), home3.y,
-                                                                                 chicken.home.y + uniform(-1.0f, 1.0f) * std::max(0.5f, chicken.homeHalf.y - 1.5f));
-                        float g = 0.0f;
-                        if (canBe(chicken, tried.x, tried.z, g) && std::fabs(g - chicken.homeFloor) < 1.0f && spotFree(glm::dvec3(tried.x, g, tried.z), bodyRadius(chicken.species), chicken.id)) {
-                            spot = tried;
-                            break;
-                        }
-                    }
+                    openSpot(chicken.home, chicken.homeHalf, chicken.homeFloor, bodyRadius(chicken.species), chicken.id, spot);
                     const float ground = terrain.groundHeight(spot.x, spot.z, chicken.homeFloor + 2.0f);
                     chicken.position = glm::dvec3(spot.x, ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.homeFloor, spot.z);
                 }

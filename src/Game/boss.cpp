@@ -5,6 +5,9 @@
 #include <cmath>
 
 #include "Net/protocol.hpp"
+#include "Game/building.hpp"
+#include "Game/cooking.hpp"
+#include "Terrain/terrain.hpp"
 
 // Krikkenkakkelkookel, the first boss: antlers, a dragon's body, pig's hooves, a pony's tail, camel's humps, eagle's wings,
 // octopus tentacles round its neck and a snake's eyes. It sleeps in the lair room of a dungeon (Terrain::Lair) and never
@@ -263,6 +266,194 @@ namespace Tomulo {
             return species;
         }
 
+        void dungeonDecor(const Tomulo::Terrain::DungeonRoom& room, const std::function<float(float, float)>& uniform, std::vector<DungeonDecor>& out) {
+            out.clear();
+            auto size = [](const std::string& id) {
+                const Building::Asset* asset = Building::findAsset(id);
+                return asset != nullptr ? asset->size : glm::vec3(1.0f);
+            };
+            // Its footprint along x and z, turned by yaw (a quarter turn swaps them).
+            auto foot = [&](const std::string& id, float yaw) {
+                const glm::vec3 s = size(id);
+                const bool turned = std::lround(yaw / 90.0f) % 2 != 0;
+                return turned ? glm::dvec2(s.z, s.x) : glm::dvec2(s.x, s.z);
+            };
+            constexpr double Gap = 0.02;
+            // The middle of a thing of footprint f against the wall on side (x: axis 0, z: 1).
+            auto flush = [&](int axis, int side, const glm::dvec2& f) {
+                return (axis == 0 ? room.center.x : room.center.y) + side * ((axis == 0 ? room.half.x : room.half.y) - (axis == 0 ? f.x : f.y) * 0.5 - Gap);
+            };
+            auto add = [&](const std::string& id, double x, double z, float yaw, float lift = 0.0f, int role = 0) { out.push_back({id, x, z, yaw, lift, role}); };
+            auto side = [&]() { return uniform(0.0f, 1.0f) < 0.5f ? -1 : 1; };
+            auto quarter = [&]() { return 90.0f * static_cast<float>(static_cast<int>(uniform(0.0f, 3.99f))); };
+            const double hx = room.half.x - 0.6, hz = room.half.y - 0.6;
+            // Torches against the two longer walls, a little off their middles (not in the doorways there).
+            const glm::dvec2 torch = foot(Building::TorchAsset, 0.0f);
+            for (int s = -1; s <= 1; s += 2) {
+                if (room.half.x >= room.half.y) {
+                    add(Building::TorchAsset, room.center.x + s * hx * 0.6, flush(1, s, torch), 0.0f);
+                } else {
+                    add(Building::TorchAsset, flush(0, s, torch), room.center.y - s * hz * 0.6, 0.0f);
+                }
+            }
+            // Banners on the two walls along x (off the middle, where the corridors come in), facing into the room.
+            if (room.half.x > 4.0f) {
+                for (int s = -1; s <= 1; s += 2) {
+                    for (int wall = -1; wall <= 1; wall += 2) {
+                        if (!room.lair && uniform(0.0f, 1.0f) < 0.5f) continue;
+                        add(Building::RaidBannerAsset, room.center.x + s * hx * 0.55, room.center.y + wall * (room.half.y - 0.12), wall < 0 ? 0.0f : 180.0f, 0.9f);
+                    }
+                }
+            }
+            // Bones heaped against a wall; a cage hanging under the ceiling in the bigger rooms.
+            for (int heap = 0, heaps = room.lair ? 3 : static_cast<int>(uniform(0.0f, 2.99f)); heap < heaps; heap++) {
+                const float yaw = quarter();
+                const glm::dvec2 f = foot(Building::RaidBonesAsset, yaw);
+                add(Building::RaidBonesAsset, room.center.x + uniform(-1.0f, 1.0f) * (hx - 0.6), flush(1, side(), f), yaw);
+            }
+            if (room.height >= 4.5f && room.half.x >= 5.0f && (room.lair || uniform(0.0f, 1.0f) < 0.4f)) {
+                add(Building::RaidHangingCageAsset, room.center.x + hx * 0.35, room.center.y - hz * 0.35, uniform(0.0f, 90.0f), room.height - 1.6f - 0.35f);
+                if (room.lair) add(Building::RaidHangingCageAsset, room.center.x - hx * 0.35, room.center.y + hz * 0.35, uniform(0.0f, 90.0f), room.height - 1.6f - 0.35f);
+            }
+            if (room.lair) {
+                // Braziers (campfires) in the corners; the reward chest against the far wall, its front to the room.
+                const glm::dvec2 fire = foot(Tomulo::Cooking::CampfireAsset, 0.0f);
+                for (int corner = 0; corner < 4; corner++) {
+                    add(Tomulo::Cooking::CampfireAsset, flush(0, (corner & 1) ? 1 : -1, fire), flush(1, (corner & 2) ? 1 : -1, fire), 0.0f);
+                }
+                add(Building::RaidChestAsset, room.center.x, flush(1, 1, foot(Building::RaidChestAsset, 180.0f)), 180.0f, 0.0f, 1);
+                return;
+            }
+            if (room.entry) return;
+            const std::string crate = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceCrate)) + "_" + Tomulo::Terrain::woodId(0);
+            const std::string barrel = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceBarrel)) + "_" + Tomulo::Terrain::woodId(0);
+            const std::string chest = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceChest)) + "_" + Tomulo::Terrain::woodId(0);
+            // A cage on the floor in a corner of the -x wall, a broken crate against a wall.
+            if (uniform(0.0f, 1.0f) < 0.3f) {
+                const glm::dvec2 f = foot(Building::RaidCageAsset, 0.0f);
+                add(Building::RaidCageAsset, flush(0, -1, f), flush(1, side(), f), 0.0f);
+            }
+            if (uniform(0.0f, 1.0f) < 0.5f) {
+                const float yaw = uniform(0.0f, 1.0f) < 0.5f ? 0.0f : 180.0f;
+                add(Building::RaidDebrisAsset, room.center.x + uniform(-0.5f, 0.5f) * hx, flush(1, side(), foot(Building::RaidDebrisAsset, yaw)), yaw);
+            }
+            // Crates and a barrel heaped in a corner: the crate in the corner, the others against it and the wall.
+            if (uniform(0.0f, 1.0f) < 0.6f) {
+                const int sx = side(), sz = side();
+                const glm::dvec2 c = foot(crate, 0.0f), b = foot(barrel, 0.0f);
+                const double cx = flush(0, sx, c), cz = flush(1, sz, c);
+                add(crate, cx, cz, 0.0f);
+                add(barrel, cx - sx * ((c.x + b.x) * 0.5 + Gap), flush(1, sz, b), 0.0f);
+                if (uniform(0.0f, 1.0f) < 0.5f) add(crate, cx, cz - sz * (c.y + Gap), 0.0f);
+            }
+            if (uniform(0.0f, 1.0f) < 0.35f) {
+                const int sx = side();
+                const float yaw = sx > 0 ? 90.0f : 270.0f;
+                add(chest, flush(0, sx, foot(chest, yaw)), room.center.y, yaw, 0.0f, 2);
+            }
+        }
+
+        const Flock::OpenFloor& Flock::openFloorOf(const glm::dvec2& center, const glm::vec2& half, float floor, float radius) {
+            constexpr double Square = 0.5;
+            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(std::lround(center.x * 2.0))) * 0x9E3779B97F4A7C15ull)
+                                 ^ (static_cast<uint64_t>(static_cast<uint32_t>(std::lround(center.y * 2.0))) << 20) ^ (static_cast<uint64_t>(static_cast<uint32_t>(std::lround(floor * 2.0))) << 40)
+                                 ^ static_cast<uint64_t>(std::lround(radius * 10.0f));
+            OpenFloor& f = openFloors[key];
+            if (f.revision == obstacleRevision && f.nx > 0) return f;
+            f.revision = obstacleRevision;
+            f.origin = center - glm::dvec2(half);
+            f.nx = std::max(1, static_cast<int>(std::floor(half.x * 2.0 / Square)));
+            f.nz = std::max(1, static_cast<int>(std::floor(half.y * 2.0 / Square)));
+            f.open.assign(static_cast<size_t>(f.nx * f.nz), 0);
+            const double r = radius + 0.1;
+            auto clear = [&](double x, double z) {
+                if (x - r < center.x - half.x || x + r > center.x + half.x || z - r < center.y - half.y || z + r > center.y + half.y) return false;
+                // The floor under its whole body (a pillar, a step or a hole is not open floor), and no object in it.
+                for (int k = 0; k < 5; k++) {
+                    const double px = x + (k == 1 ? r : k == 2 ? -r : 0.0), pz = z + (k == 3 ? r : k == 4 ? -r : 0.0);
+                    const float ground = terrain.groundHeight(px, pz, floor + 1.5f);
+                    if (ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - floor) > 0.4f) return false;
+                    if (terrain.sample(glm::dvec3(px, floor + 1.0, pz)) >= 0.5f) return false;
+                }
+                return !inObstacle(glm::dvec3(x, floor, z), static_cast<float>(r), 1.0f, 0.1f);
+            };
+            std::vector<uint8_t> ok(f.open.size(), 0);
+            for (int i = 0; i < f.nx; i++) {
+                for (int j = 0; j < f.nz; j++) ok[static_cast<size_t>(i * f.nz + j)] = clear(f.origin.x + (i + 0.5) * Square, f.origin.y + (j + 0.5) * Square) ? 1 : 0;
+            }
+            // The biggest stretch joined on foot (4-way) is the open floor; smaller ones are pockets.
+            std::vector<int> label(f.open.size(), -1);
+            int best = -1;
+            size_t bestSize = 0;
+            std::vector<int> stack;
+            for (int start = 0; start < static_cast<int>(ok.size()); start++) {
+                if (!ok[static_cast<size_t>(start)] || label[static_cast<size_t>(start)] >= 0) continue;
+                size_t count = 0;
+                stack.assign(1, start);
+                label[static_cast<size_t>(start)] = start;
+                while (!stack.empty()) {
+                    const int c = stack.back();
+                    stack.pop_back();
+                    count++;
+                    const int i = c / f.nz, j = c % f.nz;
+                    const int n[4][2] = {{i + 1, j}, {i - 1, j}, {i, j + 1}, {i, j - 1}};
+                    for (const auto& m : n) {
+                        if (m[0] < 0 || m[1] < 0 || m[0] >= f.nx || m[1] >= f.nz) continue;
+                        const int d = m[0] * f.nz + m[1];
+                        if (!ok[static_cast<size_t>(d)] || label[static_cast<size_t>(d)] >= 0) continue;
+                        label[static_cast<size_t>(d)] = start;
+                        stack.push_back(d);
+                    }
+                }
+                if (count > bestSize) {
+                    bestSize = count;
+                    best = start;
+                }
+            }
+            for (size_t c = 0; c < f.open.size(); c++) f.open[c] = best >= 0 && label[c] == best ? 1 : 0;
+            return f;
+        }
+
+        bool Flock::onOpenFloor(const glm::dvec2& center, const glm::vec2& half, float floor, float radius, double x, double z) {
+            const OpenFloor& f = openFloorOf(center, half, floor, radius);
+            const int i = static_cast<int>(std::floor((x - f.origin.x) / 0.5)), j = static_cast<int>(std::floor((z - f.origin.y) / 0.5));
+            return i >= 0 && j >= 0 && i < f.nx && j < f.nz && f.open[static_cast<size_t>(i * f.nz + j)] != 0;
+        }
+
+        bool Flock::openSpot(const glm::dvec2& center, const glm::vec2& half, float floor, float radius, uint32_t except, glm::dvec3& spot) {
+            const OpenFloor& f = openFloorOf(center, half, floor, radius);
+            std::vector<int> cells;
+            for (int c = 0; c < static_cast<int>(f.open.size()); c++) if (f.open[static_cast<size_t>(c)]) cells.push_back(c);
+            for (int tries = 0; tries < 40 && !cells.empty(); tries++) {
+                const int c = cells[static_cast<size_t>(uniform(0.0f, static_cast<float>(cells.size()) - 0.01f))];
+                const double x = f.origin.x + (c / f.nz + 0.5) * 0.5, z = f.origin.y + (c % f.nz + 0.5) * 0.5;
+                const float ground = terrain.groundHeight(x, z, floor + 1.5f);
+                const glm::dvec3 at(x, ground > Tomulo::Terrain::NoGroundBelow ? ground : floor, z);
+                if (tries < 32 && !spotFree(at, radius, except)) continue;
+                spot = at;
+                return true;
+            }
+            return false;
+        }
+
+        int Flock::resettleRaid(uint64_t key) {
+            int moved = 0;
+            for (Chicken& c : chickens) {
+                if (c.raid != key || c.dead || c.homeHalf.x <= 0.0f) continue;
+                if (std::fabs(c.position.y - c.homeFloor) > 1.5f || std::fabs(c.position.x - c.home.x) > c.homeHalf.x || std::fabs(c.position.z - c.home.y) > c.homeHalf.y) continue;
+                const float radius = bodyRadius(c.species);
+                if (onOpenFloor(c.home, c.homeHalf, c.homeFloor, radius, c.position.x, c.position.z)) continue;
+                glm::dvec3 spot;
+                if (openSpot(c.home, c.homeHalf, c.homeFloor, radius, c.id, spot)) {
+                    c.position = spot;
+                    c.way.clear();
+                    moved++;
+                }
+            }
+            if (moved > 0) std::cout << "[flock] " << moved << " raid beasts moved off furnishings onto open floor" << std::endl;
+            return moved;
+        }
+
         bool Flock::raidMob(Raid& raid, uint64_t key, uint8_t species, const Tomulo::Terrain::DungeonRoom& room, bool gatekeeper, bool lairAdd) {
             const size_t alive = static_cast<size_t>(std::count_if(chickens.begin(), chickens.end(), [&](const Chicken& c) { return c.raid == key && !c.dead; }));
             if (alive >= RaidMobsMost + (lairAdd ? 8 : 0)) {
@@ -281,6 +472,10 @@ namespace Tomulo {
                     free = false;
                 }
                 const float ground = terrain.groundHeight(x, z, room.floor + 2.0f);
+                // (On the room's open floor: clear of the furnishings and not in a pocket behind them.)
+                if (free && !onOpenFloor(room.center, room.half, room.floor, radius, x, z)) {
+                    free = false;
+                }
                 // (Apart from the rest of its pack, after the first tries: a full room may only fit them close.)
                 if (free && tries < 32 && ground > Tomulo::Terrain::NoGroundBelow && !spotFree(glm::dvec3(x, ground, z), radius)) {
                     free = false;

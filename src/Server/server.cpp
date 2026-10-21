@@ -7078,65 +7078,19 @@ namespace {
                 const Building::PlacedObject* placed = world.find(added.id);
                 return placed;
             };
-            const double hx = room.half.x - 0.6, hz = room.half.y - 0.6;
-            // Torches along the two longer walls, a little off their middles (not in the doorways there).
-            for (int side = -1; side <= 1; side += 2) {
-                if (room.half.x >= room.half.y) {
-                    put(Building::TorchAsset, room.center.x + side * hx * 0.6, room.center.y + side * hz, 0.0f);
-                } else {
-                    put(Building::TorchAsset, room.center.x + side * hx, room.center.y - side * hz * 0.6, 0.0f);
-                }
-            }
-            // Banners on the two walls along x (off the middle, where the corridors come in), facing into the room.
-            if (room.half.x > 4.0f) {
-                for (int side = -1; side <= 1; side += 2) {
-                    for (int wall = -1; wall <= 1; wall += 2) {
-                        if (!room.lair && uniform(0.0f, 1.0f) < 0.5f) continue;
-                        put(Building::RaidBannerAsset, room.center.x + side * hx * 0.55, room.center.y + wall * (room.half.y - 0.12), wall < 0 ? 0.0f : 180.0f, 0.9f);
-                    }
-                }
-            }
-            // Bones heaped by a wall; a cage hanging under the ceiling in the bigger rooms.
-            for (int heap = 0, heaps = room.lair ? 3 : static_cast<int>(uniform(0.0f, 2.99f)); heap < heaps; heap++) {
-                put(Building::RaidBonesAsset, room.center.x + uniform(-1.0f, 1.0f) * (hx - 0.6), room.center.y + (uniform(0.0f, 1.0f) < 0.5f ? -1 : 1) * (hz - 0.6), uniform(0.0f, 360.0f));
-            }
-            if (room.height >= 4.5f && room.half.x >= 5.0f && (room.lair || uniform(0.0f, 1.0f) < 0.4f)) {
-                put(Building::RaidHangingCageAsset, room.center.x + hx * 0.35, room.center.y - hz * 0.35, uniform(0.0f, 90.0f), room.height - 1.6f - 0.35f);
-                if (room.lair) put(Building::RaidHangingCageAsset, room.center.x - hx * 0.35, room.center.y + hz * 0.35, uniform(0.0f, 90.0f), room.height - 1.6f - 0.35f);
-            }
-            if (room.lair) {
-                for (int corner = 0; corner < 4; corner++) {
-                    put(Cooking::CampfireAsset, room.center.x + ((corner & 1) ? 1 : -1) * (hx - 0.5), room.center.y + ((corner & 2) ? 1 : -1) * (hz - 0.5), 0.0f);
-                }
-                // The raid chest against the far wall (its front to the room): each player who fought the boss finds their own
-                // reward in it.
-                if (const Building::PlacedObject* chest = put(Building::RaidChestAsset, room.center.x, room.center.y + hz - 0.5, 180.0f)) {
-                    raidRewardChest[key] = chest->id;
-                }
-                continue;
-            }
-            if (room.entry) continue;
-            // A cage on the floor, a broken crate.
-            if (uniform(0.0f, 1.0f) < 0.3f) {
-                put(Building::RaidCageAsset, room.center.x - (hx - 0.8), room.center.y + (uniform(0.0f, 1.0f) < 0.5f ? -1 : 1) * (hz - 0.8), uniform(0.0f, 20.0f));
-            }
-            if (uniform(0.0f, 1.0f) < 0.5f) {
-                put(Building::RaidDebrisAsset, room.center.x + uniform(-0.5f, 0.5f) * hx, room.center.y + (uniform(0.0f, 1.0f) < 0.5f ? -1 : 1) * (hz - 0.7), uniform(0.0f, 360.0f));
-            }
-            // Crates and barrels heaped in a corner.
-            if (uniform(0.0f, 1.0f) < 0.6f) {
-                const int sx = uniform(0.0f, 1.0f) < 0.5f ? -1 : 1, sz = uniform(0.0f, 1.0f) < 0.5f ? -1 : 1;
-                put(piece(Terrain::PieceCrate, 0), room.center.x + sx * (hx - 0.3), room.center.y + sz * (hz - 0.3), uniform(0.0f, 30.0f));
-                put(piece(Terrain::PieceBarrel, 0), room.center.x + sx * (hx - 1.6), room.center.y + sz * (hz - 0.3), 0.0f);
-                if (uniform(0.0f, 1.0f) < 0.5f) put(piece(Terrain::PieceCrate, 0), room.center.x + sx * (hx - 0.3), room.center.y + sz * (hz - 1.6), uniform(0.0f, 30.0f));
-            }
-            if (uniform(0.0f, 1.0f) < 0.35f) {
-                const int sx = uniform(0.0f, 1.0f) < 0.5f ? -1 : 1;
-                if (const Building::PlacedObject* chest = put(piece(Terrain::PieceChest, 0), room.center.x + sx * (hx - 0.4), room.center.y, sx > 0 ? 90.0f : 270.0f)) {
-                    chests.push_back(chest->id);
-                }
+            // The layout (Chickens::dungeonDecor): everything on the floor flush with the walls, no pocket behind it.
+            std::vector<Tomulo::Chickens::DungeonDecor> decor;
+            Tomulo::Chickens::dungeonDecor(room, uniform, decor);
+            for (const Tomulo::Chickens::DungeonDecor& d : decor) {
+                const Building::PlacedObject* placed = put(d.asset, d.x, d.z, d.yaw, d.lift);
+                if (placed == nullptr) continue;
+                if (d.role == 1) raidRewardChest[key] = placed->id;
+                if (d.role == 2) chests.push_back(placed->id);
             }
         }
+        // The beasts already down there (the raid fills before it is furnished) step off what was put down onto open floor.
+        flock.setObstacles(currentColliders(), colliderRevision);
+        flock.resettleRaid(key);
         terrainDirty = true;
         std::cout << "[server] dungeon furnished (" << chests.size() << " chests)" << std::endl;
     }

@@ -4,6 +4,8 @@
 #include <map>
 #include <random>
 #include <unordered_map>
+#include <functional>
+#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -270,6 +272,17 @@ namespace Tomulo {
             uint32_t player = 0;
             glm::dvec3 position = glm::dvec3(0.0);
         };
+
+        // A dungeon room's furnishings (Server::furnishDungeon puts them), laid out here so a probe sees the same: every
+        // one that stands on the floor is flush with the walls (and the heaps flush with each other), so no gap a beast
+        // could be put or pushed into is left behind them. role: 1 the raid (or solo) reward chest, 2 a loot chest.
+        struct DungeonDecor {
+            std::string asset;
+            double x = 0.0, z = 0.0;
+            float yaw = 0.0f, lift = 0.0f;
+            int role = 0;
+        };
+        void dungeonDecor(const Tomulo::Terrain::DungeonRoom& room, const std::function<float(float, float)>& uniform, std::vector<DungeonDecor>& out);
 
         class Flock {
             public:
@@ -583,6 +596,25 @@ namespace Tomulo {
                 bool separates(const Chicken& chicken) const;
                 // Where no other animal's body is (a raid mob's spawn, a beast put back home).
                 bool spotFree(const glm::dvec3& at, float radius, uint32_t except = 0) const;
+                // ---- Open floor: a dungeon room's 0.5 m squares where a body of a radius stands clear of the rock and of the
+                // objects, and that join the room's biggest open stretch on foot (its doorways and middle; not a pocket behind
+                // a crate). Flooded once per room, radius and obstacle revision. Every raid mob is put down, back home or
+                // after the furnishing only there. ----
+                struct OpenFloor {
+                    uint64_t revision = ~0ull;
+                    glm::dvec2 origin = glm::dvec2(0.0);
+                    int nx = 0, nz = 0;
+                    std::vector<uint8_t> open;
+                };
+                std::unordered_map<uint64_t, OpenFloor> openFloors;
+                const OpenFloor& openFloorOf(const glm::dvec2& center, const glm::vec2& half, float floor, float radius);
+            public:
+                bool onOpenFloor(const glm::dvec2& center, const glm::vec2& half, float floor, float radius, double x, double z);
+                // A spot of open floor in the room, free of other bodies (false: none found).
+                bool openSpot(const glm::dvec2& center, const glm::vec2& half, float floor, float radius, uint32_t except, glm::dvec3& spot);
+                // After the dungeon is furnished (the obstacles given anew): each of its beasts not on open floor is moved to some.
+                int resettleRaid(uint64_t key);
+            private:
                 // A chaser's own side of its prey (by its id), so several surround it rather than stack.
                 glm::dvec3 besideTarget(const Chicken& chicken, const glm::dvec3& target, float reach) const;
             public:
