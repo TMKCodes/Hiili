@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 138: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 139: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- A desert beast: Dune scarab (level 33, neutral, in groups of 2-4): a dog-sized beetle with a glossy blue-green shell. It lives only in the desert of the far south; /tp dune scarab finds it.
 - A desert beast: Sand lizard (level 19, skittish): a low sandy lizard with an orange back stripe. It lives only in the desert of the far south; /tp sand lizard finds it.
 - A desert beast: Fennec fox (level 7, skittish, in twos and threes): a small sand fox with huge ears. It lives only in the desert of the far south; /tp fennec fox finds it.
 - A world map: M opens it over the whole screen (Shift+M now turns the sound on and off). The server draws it from the world's seed (relief shading, the land by its kind, water by its depth, snow and ice) in tiles from 1 km to 1 m a pixel, each when first asked for, and keeps them; edits show at the closest zooms. The wheel zooms around the pointer, dragging moves the map. It shows you and which way you look, villages, dungeon entrances (zoomed in) and your own parcels.

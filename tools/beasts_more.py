@@ -218,3 +218,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=.6, H=.12, W=.2, leg=.07, legT=.05, coat=T("sand"), belly=T("cream"), head=(.14, .08, .12), headUp=-.04, snout=(.06, .04, .08, T("tan")),
                tail=(.6, .06, .06, T("sand"), -.03), eyes=X("chicken_eye"), extra=[("body", (0, .07, 0), (.5, .02, .12), T("orange"), False)]),
           "low sandy lizard, orange back stripe, long tail")
+    beast("dunescarab", "dune scarab", False, 33, N, "Desert", (2, 4), 0.4, 3.5, "Small", basic(33),
+          quad(L=.7, H=.3, W=.55, leg=.12, legT=.05, coat=T("chitin"), head=(.18, .14, .3), headTex=T("black"), snout=(.1, .05, .26, T("golden")), eyes=X("chicken_eye"),
+               extra=[("body", (0, .16, 0), (.66, .06, .5), T("teal"), False), ("front", (.05, .05, .12), (.18, .03, .03), T("black"), True), ("front", (.05, .05, -.12), (.18, .03, .03), T("black"), True)]),
+          "dog-sized beetle, glossy blue-green shell, golden horn")

@@ -297,6 +297,8 @@ namespace Tomulo {
             {"fennec fox", false, 7, 0.79f, 0.109f, 0.32f, 0.52f, 0.6f, 6.2f, Temper::Skittish, 9.3f, 1.36f, 1.31f, 1, 3, Land::Desert, 380.0f, 0.55f, 3, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
             // low sandy lizard, orange back stripe, long tail (animal)
             {"sand lizard", false, 19, 1.63f, 0.125f, 0.4f, 0.24f, 0.5f, 5.5f, Temper::Skittish, 9.8f, 1.42f, 1.34f, 1, 3, Land::Desert, 380.0f, 0.55f, 3, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
+            // dog-sized beetle, glossy blue-green shell, golden horn (animal)
+            {"dune scarab", false, 33, 2.61f, 0.144f, 0.49f, 0.56f, 0.4f, 3.5f, Temper::Neutral, 10.3f, 1.49f, 1.37f, 2, 4, Land::Desert, 380.0f, 0.6f, 4, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
