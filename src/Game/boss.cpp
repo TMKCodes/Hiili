@@ -215,6 +215,8 @@ namespace Tomulo {
                 raid.emptySince = -1.0;
                 if (!raid.spawned) {
                     spawnRaid(key, raid);
+                } else {
+                    refillRaid(key, raid, players);
                 }
             }
             for (auto it = raids.begin(); it != raids.end();) {
@@ -256,7 +258,8 @@ namespace Tomulo {
         }
 
         bool Flock::raidMob(Raid& raid, uint64_t key, uint8_t species, const Tomulo::Terrain::DungeonRoom& room, bool gatekeeper, bool lairAdd) {
-            if (raid.mobs.size() >= RaidMobsMost + (lairAdd ? 8 : 0)) {
+            const size_t alive = static_cast<size_t>(std::count_if(chickens.begin(), chickens.end(), [&](const Chicken& c) { return c.raid == key && !c.dead; }));
+            if (alive >= RaidMobsMost + (lairAdd ? 8 : 0)) {
                 return false;
             }
             const float radius = bodyRadius(species);
@@ -318,15 +321,76 @@ namespace Tomulo {
                 const int pick = levels <= 1 ? top : std::clamp(top - (levels - 1 - level), 0, top);
                 raidMob(raid, key, species[static_cast<size_t>(pick)], rooms[static_cast<size_t>(best)], true);
             }
-            // Packs of two or three in the other rooms, the weaker beasts up top and the stronger deeper down (the room
-            // after a gatekeeper's has some empty).
+            // A pack of two or three in every other room (not the entrance, where players come down, nor the lair), the
+            // beasts stronger the further in the room is: by level, and on a level by how far it is from where the level
+            // is come into (the entrance, or the foot of the stairs from above).
+            std::vector<glm::dvec2> start(static_cast<size_t>(std::max(1, levels)), glm::dvec2(0.0));
             for (const Tomulo::Terrain::DungeonRoom& room : rooms) {
-                if (room.lair || room.entry || uniform(0.0f, 1.0f) < 0.3f) continue;
-                const float depth = levels <= 1 ? 0.5f : static_cast<float>(room.level) / static_cast<float>(levels - 1);
-                const int tier = std::clamp(static_cast<int>(depth * static_cast<float>(std::max(0, top - 1)) + uniform(0.0f, 0.99f)), 0, std::max(0, top - 1));
-                const int pack = 2 + (uniform(0.0f, 1.0f) < 0.4f ? 1 : 0);
-                for (int i = 0; i < pack; i++) {
-                    raidMob(raid, key, species[static_cast<size_t>(tier)], room, false);
+                if (room.entry) start[0] = room.center;
+            }
+            for (int level = 1; level < levels; level++) {
+                double best = 1.0e30;
+                for (const Tomulo::Terrain::DungeonRoom& below : rooms) {
+                    if (below.level != level || !below.stairs) continue;
+                    for (const Tomulo::Terrain::DungeonRoom& above : rooms) {
+                        if (above.level != level - 1 || !above.stairs) continue;
+                        const double d = glm::distance(below.center, above.center);
+                        if (d < best) {
+                            best = d;
+                            start[static_cast<size_t>(level)] = below.center;
+                        }
+                    }
+                }
+            }
+            std::vector<std::pair<double, size_t>> order;
+            for (size_t i = 0; i < rooms.size(); i++) {
+                const Tomulo::Terrain::DungeonRoom& room = rooms[i];
+                if (room.lair || room.entry) continue;
+                const size_t level = static_cast<size_t>(std::clamp(room.level, 0, std::max(0, levels - 1)));
+                order.push_back({room.level * 1.0e6 + glm::distance(room.center, start[level]), i});
+            }
+            std::sort(order.begin(), order.end());
+            raid.packs.assign(rooms.size(), 0);
+            raid.packSpecies.assign(rooms.size(), species.front());
+            raid.clearedAt.assign(rooms.size(), -1.0);
+            const int tiers = std::max(1, top);
+            for (size_t rank = 0; rank < order.size(); rank++) {
+                const size_t i = order[rank].second;
+                const int tier = std::clamp(static_cast<int>(static_cast<double>(rank) * tiers / static_cast<double>(order.size())), 0, tiers - 1);
+                raid.packs[i] = static_cast<uint8_t>(2 + (uniform(0.0f, 1.0f) < 0.4f ? 1 : 0));
+                raid.packSpecies[i] = species[static_cast<size_t>(tier)];
+                for (int k = 0; k < raid.packs[i]; k++) {
+                    raidMob(raid, key, raid.packSpecies[i], rooms[i], false);
+                }
+            }
+        }
+
+        void Flock::refillRaid(uint64_t key, Raid& raid, const std::vector<Target>& players) {
+            if (clock - raid.refillClock < 5.0) return;
+            raid.refillClock = clock;
+            std::vector<Tomulo::Terrain::DungeonRoom> rooms;
+            if (!terrain.dungeonRooms(key, rooms) || rooms.size() != raid.packs.size()) return;
+            for (size_t i = 0; i < rooms.size(); i++) {
+                if (raid.packs[i] == 0) continue;
+                const Tomulo::Terrain::DungeonRoom& room = rooms[i];
+                const bool alive = std::any_of(chickens.begin(), chickens.end(), [&](const Chicken& c) { return c.raid == key && !c.dead && !c.gatekeeper && c.home == room.center && std::fabs(c.homeFloor - room.floor) < 1.0f; });
+                if (alive) {
+                    raid.clearedAt[i] = -1.0;
+                    continue;
+                }
+                if (raid.clearedAt[i] < 0.0) {
+                    raid.clearedAt[i] = clock;
+                    continue;
+                }
+                // (Not while someone is in the room or near it: it fills up behind their back.)
+                const bool watched = std::any_of(players.begin(), players.end(), [&](const Target& p) {
+                    return std::fabs(p.position.x - room.center.x) < room.half.x + 12.0 && std::fabs(p.position.z - room.center.y) < room.half.y + 12.0
+                           && std::fabs(p.position.y - room.floor) < 6.0f;
+                });
+                if (clock - raid.clearedAt[i] < RaidRefillSeconds || watched) continue;
+                raid.clearedAt[i] = -1.0;
+                for (int k = 0; k < raid.packs[i]; k++) {
+                    raidMob(raid, key, raid.packSpecies[i], room, false);
                 }
             }
         }

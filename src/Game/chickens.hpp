@@ -424,7 +424,10 @@ namespace Tomulo {
                 // dead, and is shut again while the boss fights. Empty for RaidResetSeconds, it is cleared and comes back
                 // whole on the next visit. ----
                 static constexpr double RaidResetSeconds = 600.0;
-                static constexpr size_t RaidMobsMost = 18;
+                // (Beasts alive at once in one raid; a room whose pack is all dead, with nobody near, gets a new one after
+                // RaidRefillSeconds, so a dungeon can be farmed.)
+                static constexpr size_t RaidMobsMost = 120;
+                static constexpr double RaidRefillSeconds = 180.0;
                 static constexpr float RaidLeash = 40.0f;
                 static constexpr float RaidUnreachedSeconds = 5.0f;
                 static constexpr int RaidChaseSearch = 4000;
@@ -590,6 +593,11 @@ namespace Tomulo {
                     // Players in the boss's room (its blows scale down with more of them), and the waves of adds it called.
                     int inside = 1;
                     int waves = 0;
+                    // Each room's pack (none: 0) and its beast, and since when the pack has been all dead (-1: not).
+                    std::vector<uint8_t> packs;
+                    std::vector<uint8_t> packSpecies;
+                    std::vector<double> clearedAt;
+                    double refillClock = 0.0;
                 };
                 std::map<uint64_t, Raid> raids;
                 std::vector<RaidCleared> raidClears;
@@ -597,6 +605,7 @@ namespace Tomulo {
                 std::vector<Tomulo::Terrain::Lair> activeLairs;
                 std::vector<uint8_t> dungeonSpecies() const;
                 void spawnRaid(uint64_t key, Raid& raid);
+                void refillRaid(uint64_t key, Raid& raid, const std::vector<Target>& players);
                 bool raidMob(Raid& raid, uint64_t key, uint8_t species, const Tomulo::Terrain::DungeonRoom& room, bool gatekeeper, bool lairAdd = false);
                 void summonAdds(Chicken& boss, int count);
                 bool intoLair(const Chicken& chicken, const glm::dvec3& to) const;

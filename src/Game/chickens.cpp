@@ -2024,7 +2024,7 @@ namespace Tomulo {
                 if (chicken.species == Net::Species::Wolf || Tomulo::Beasts::of(chicken.species) != nullptr) {
                     // And its pack (its herd) with it.
                     for (Chicken& other : chickens) {
-                        if (other.species == chicken.species && !other.dead && other.rage <= 0.0f && (chicken.raid == 0 || (other.raid == chicken.raid && other.home == chicken.home))
+                        if (other.species == chicken.species && !other.dead && other.rage <= 0.0f && (chicken.raid == 0 || (other.raid == chicken.raid && other.home == chicken.home && other.homeFloor == chicken.homeFloor))
                             && glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < PackDistance) {
                             other.target = by.id;
                             other.rage = RageSeconds;
