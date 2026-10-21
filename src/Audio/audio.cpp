@@ -697,6 +697,10 @@ namespace Tomulo {
             uint32_t rng = 0xA341316Cu;
             bool audible = false;
             bool muted = false;
+            // Recording (Audio::setCapture): the mix is also kept for the video, muted or not (muted, only the speakers are quiet).
+            bool capturing = false;
+            std::vector<int16_t> captured;
+            bool silent() const { return muted && !capturing; }
             bool listenerSet = false;
             glm::dvec3 listener = glm::dvec3(0.0);
             glm::vec3 listenerForward = glm::vec3(0.0f, 0.0f, -1.0f);
@@ -1607,7 +1611,7 @@ namespace Tomulo {
             }
 
             void play(Sfx sfx, float gain, float pan, float pitch, float air, float sendAdd) {
-                if (!audible || muted || gain <= 0.0008f) {
+                if (!audible || silent() || gain <= 0.0008f) {
                     return;
                 }
                 int index = static_cast<int>(sfx);
@@ -1695,7 +1699,7 @@ namespace Tomulo {
 
             // The countryside, by itself: birds by day, crickets and an owl by night, drips in a cave.
             void natureEvents(float dt) {
-                if (!natureOn || muted) {
+                if (!natureOn || silent()) {
                     return;
                 }
                 const float light = daylight();
@@ -1973,7 +1977,7 @@ namespace Tomulo {
             }
 
             void musicEvents(float dt) {
-                if (!musicOn || muted) {
+                if (!musicOn || silent()) {
                     if (music.playing) {
                         music.playing = false;
                         music.wait = range(20.0f, 40.0f);
@@ -2001,13 +2005,19 @@ namespace Tomulo {
 
             void render(int16_t* destination, int frames) {
                 Lock::Guard guard(lock);
-                if (muted || frames <= 0) {
-                    std::fill(destination, destination + frames * Channels, static_cast<int16_t>(0));
+                if (silent() || frames <= 0) {
+                    std::fill(destination, destination + std::max(frames, 0) * Channels, static_cast<int16_t>(0));
                     return;
                 }
                 for (int done = 0; done < frames; done += Block) {
                     int n = std::min(Block, frames - done);
                     renderBlock(destination + done * Channels, n);
+                }
+                if (capturing && captured.size() < static_cast<size_t>(Rate * Channels * 10)) {
+                    captured.insert(captured.end(), destination, destination + frames * Channels);
+                }
+                if (muted) {
+                    std::fill(destination, destination + frames * Channels, static_cast<int16_t>(0));
                 }
             }
 
@@ -2470,6 +2480,30 @@ namespace Tomulo {
             mix.swimHigh = 0.0f;
             mix.swimSheen = 0.0f;
         }
+    }
+
+    void Audio::setCapture(bool on) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.capturing = on && mix.audible;
+        mix.captured.clear();
+    }
+
+    bool Audio::capturing() {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        return mix.capturing;
+    }
+
+    void Audio::takeCaptured(std::vector<int16_t>& samples) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        samples.insert(samples.end(), mix.captured.begin(), mix.captured.end());
+        mix.captured.clear();
+    }
+
+    int Audio::sampleRate() {
+        return Rate;
     }
 
     bool Audio::muted() {

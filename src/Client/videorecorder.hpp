@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <deque>
 #include <mutex>
+#include <cstdio>
 #include <string>
 #include <thread>
 #include <vector>
@@ -27,7 +28,12 @@ namespace Tomulo {
             // Starts writing path (an .mp4) from frames of width x height pixels, four bytes each: B, G, R, A when bgra,
             // else R, G, B, A, top row first. False (and error says why) when ffmpeg couldn't be started. The first
             // start tries the encoders once (a fraction of a second) and keeps the first that works.
-            bool start(const std::string& ffmpeg, const std::string& path, uint32_t width, uint32_t height, bool bgra, std::string& error);
+            // audioRate: with sound (pushAudio: 16-bit stereo, that many a second; 0 none). The sound is kept in a WAV file next to
+            // the video while recording, and put into the .mp4 (AAC) when it is finished.
+            bool start(const std::string& ffmpeg, const std::string& path, uint32_t width, uint32_t height, bool bgra, std::string& error, int audioRate = 0);
+            // Sound for the video: frames of two samples (left, right), following on from the last.
+            void pushAudio(const int16_t* samples, size_t frames);
+            uint64_t audioFrames() const;
             // Started and not stopped yet.
             bool isRecording() const;
             uint32_t getWidth() const;
@@ -60,6 +66,15 @@ namespace Tomulo {
 
             std::string path;
             std::string encoder;
+            std::string ffmpegPath;
+            // With sound: the picture goes to videoPath first, the sound to audioPath; finished, both into path.
+            std::string videoPath;
+            std::string audioPath;
+            std::FILE* audioFile = nullptr;
+            int audioRate = 0;
+            uint64_t audioWritten = 0;
+            void closeAudio();
+            bool mux();
             uint32_t width = 0;
             uint32_t height = 0;
             bool recording = false;

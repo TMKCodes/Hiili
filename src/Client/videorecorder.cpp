@@ -303,7 +303,7 @@ namespace Tomulo {
         return std::string();
     }
 
-    bool VideoRecorder::start(const std::string& ffmpeg, const std::string& path, uint32_t width, uint32_t height, bool bgra, std::string& error) {
+    bool VideoRecorder::start(const std::string& ffmpeg, const std::string& path, uint32_t width, uint32_t height, bool bgra, std::string& error, int audioRate) {
         stop();
         join();
         // H.264 in 4:2:0 needs even sizes: an odd last row or column is cropped off.
@@ -344,7 +344,18 @@ namespace Tomulo {
             "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=" + choice->format};
         arguments.insert(arguments.end(), choice->options.begin(), choice->options.end());
         arguments.insert(arguments.end(), {"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-            "-movflags", "+faststart", path});
+            "-movflags", "+faststart", audioRate > 0 ? path + ".video.mp4" : path});
+        if (audioRate > 0) {
+            audioFile = std::fopen((path + ".audio.wav").c_str(), "wb");
+            if (audioFile != nullptr) {
+                // The header's sizes are put in when it is closed (closeAudio).
+                const uint8_t header[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0,
+                    static_cast<uint8_t>(audioRate), static_cast<uint8_t>(audioRate >> 8), static_cast<uint8_t>(audioRate >> 16), static_cast<uint8_t>(audioRate >> 24),
+                    static_cast<uint8_t>(audioRate * 4), static_cast<uint8_t>((audioRate * 4) >> 8), static_cast<uint8_t>((audioRate * 4) >> 16), static_cast<uint8_t>((audioRate * 4) >> 24),
+                    4, 0, 16, 0, 'd', 'a', 't', 'a', 0, 0, 0, 0};
+                std::fwrite(header, 1, sizeof(header), audioFile);
+            }
+        }
         Child* started = new Child();
         if (!started->start(arguments, true)) {
             delete started;
@@ -353,6 +364,11 @@ namespace Tomulo {
         }
         child = started;
         this->path = path;
+        ffmpegPath = ffmpeg;
+        this->audioRate = audioFile != nullptr ? audioRate : 0;
+        videoPath = this->audioRate > 0 ? path + ".video.mp4" : path;
+        audioPath = this->audioRate > 0 ? path + ".audio.wav" : std::string();
+        audioWritten = 0;
         this->width = width;
         this->height = height;
         encoder = choice->name;
@@ -391,6 +407,44 @@ namespace Tomulo {
         return spare;
     }
 
+    void VideoRecorder::pushAudio(const int16_t* samples, size_t frames) {
+        if (!recording || audioFile == nullptr || frames == 0) {
+            return;
+        }
+        std::fwrite(samples, sizeof(int16_t) * 2, frames, audioFile);
+        audioWritten += frames;
+    }
+
+    uint64_t VideoRecorder::audioFrames() const {
+        return audioWritten;
+    }
+
+    void VideoRecorder::closeAudio() {
+        if (audioFile == nullptr) {
+            return;
+        }
+        const uint64_t bytes = std::min<uint64_t>(audioWritten * 4, 0xFFFFFFFFull - 36);
+        auto put = [&](long at, uint32_t value) {
+            const uint8_t le[4] = {static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value >> 16), static_cast<uint8_t>(value >> 24)};
+            std::fseek(audioFile, at, SEEK_SET);
+            std::fwrite(le, 1, 4, audioFile);
+        };
+        put(4, static_cast<uint32_t>(36 + bytes));
+        put(40, static_cast<uint32_t>(bytes));
+        std::fclose(audioFile);
+        audioFile = nullptr;
+    }
+
+    bool VideoRecorder::mux() {
+        // The picture as it is, the sound into AAC: one .mp4. Both start at the recording's start and run on its clock.
+        Child muxer;
+        if (!muxer.start({ffmpegPath, "-hide_banner", "-loglevel", "error", "-y", "-i", videoPath, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0",
+                             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", path}, false)) {
+            return false;
+        }
+        return muxer.wait() == 0;
+    }
+
     void VideoRecorder::push(std::vector<uint8_t>&& pixels, uint32_t repeat) {
         if (!recording || repeat == 0) {
             return;
@@ -398,6 +452,11 @@ namespace Tomulo {
         {
             std::lock_guard<std::mutex> lock(mutex);
             if (queue.size() >= MaxQueued || pixels.size() != static_cast<size_t>(width) * height * 4) {
+                // The encoder is behind: the last picture waiting lasts longer instead, so the video keeps its length (and
+                // stays with the sound).
+                if (!queue.empty()) {
+                    queue.back().repeat += repeat;
+                }
                 framesDropped += repeat;
                 if (spares.size() < MaxSpares) {
                     spares.push_back(std::move(pixels));
@@ -414,6 +473,7 @@ namespace Tomulo {
             return;
         }
         recording = false;
+        closeAudio();
         {
             std::lock_guard<std::mutex> lock(mutex);
             stopping = true;
@@ -475,11 +535,25 @@ namespace Tomulo {
         }
         // The end of the input tells ffmpeg to finish the file.
         const int code = child->wait();
+        bool muxFailed = false;
+        if (code == 0 && audioRate > 0) {
+            std::error_code ignored;
+            if (mux()) {
+                std::filesystem::remove(videoPath, ignored);
+                std::filesystem::remove(audioPath, ignored);
+            } else {
+                // Without the sound, then: the picture where the video should be, the sound left next to it.
+                muxFailed = true;
+                std::filesystem::rename(videoPath, path, ignored);
+                std::cerr << "Recording: putting the sound in failed; the sound is in " << audioPath << std::endl;
+            }
+        }
         std::lock_guard<std::mutex> lock(mutex);
         if (code != 0) {
             failed = true;
             std::cerr << "Recording: ffmpeg exited with code " << code << std::endl;
         }
+        (void)muxFailed;
         finished = true;
     }
 }

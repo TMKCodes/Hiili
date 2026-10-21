@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "Audio/audio.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -53,7 +54,8 @@ namespace Tomulo {
         std::filesystem::create_directories(RecordingsFolder, folderError);
         const std::string path = newRecordingPath();
         std::string error;
-        if (!videoRecorder.start(ffmpeg, path, width, height, bgra, error)) {
+        // The game's own sound (the mixer's output: music and effects, nothing else on the computer) goes in too.
+        if (!videoRecorder.start(ffmpeg, path, width, height, bgra, error, Tomulo::Audio::sampleRate())) {
             renderer->setCapturing(false);
             showMessage("Recording failed: " + error, 6.0);
             std::cout << "Recording failed: " << error << std::endl;
@@ -63,6 +65,8 @@ namespace Tomulo {
                   << " to " << path << std::endl;
         recordSeconds = 0.0;
         recordFramesAsked = 0;
+        recordAudio.clear();
+        Tomulo::Audio::setCapture(true);
         recordPaused = false;
         // Back to the game: the recording starts once the menu is gone from the picture.
         menuOpen = false;
@@ -77,6 +81,9 @@ namespace Tomulo {
         // The pictures still on their way from the GPU belong to the video too.
         renderer->setCapturing(false);
         collectRecordedFrames();
+        writeRecordedAudio(true);
+        Tomulo::Audio::setCapture(false);
+        recordAudio.clear();
         videoRecorder.stop();
         recordPixels.clear();
         recordPixels.shrink_to_fit();
@@ -93,7 +100,7 @@ namespace Tomulo {
             if (ok) {
                 std::cout << "Video saved: " << std::filesystem::absolute(path).string() << " (" << frames << " frames";
                 if (dropped > 0) {
-                    std::cout << ", " << dropped << " left out: the encoder couldn't keep up";
+                    std::cout << ", " << dropped << " repeated: the encoder couldn't keep up";
                 }
                 std::cout << ")" << std::endl;
                 showMessage("Video saved: " + path, 6.0);
@@ -125,10 +132,40 @@ namespace Tomulo {
                 recordFramesAsked = due;
             }
         }
+        if (paused) {
+            // Paused, the sound of the pause is not in the video either.
+            std::vector<int16_t> dropped;
+            Tomulo::Audio::takeCaptured(dropped);
+        } else {
+            writeRecordedAudio(false);
+        }
         if (paused != recordPaused || static_cast<long>(recordSeconds) != shownSeconds) {
             recordPaused = paused;
             updateTitle();
         }
+    }
+
+    void Application::writeRecordedAudio(bool last) {
+        // The sound follows the picture's clock (recordSeconds, which the video's frames are counted by): what the mixer made
+        // is written as it comes, and only when it has drifted off by more than the mixer's buffers (it runs on the sound
+        // card's clock, or there is no sound device and it makes nothing) is some left out, or silence put in.
+        Tomulo::Audio::takeCaptured(recordAudio);
+        const int rate = Tomulo::Audio::sampleRate();
+        const int64_t due = static_cast<int64_t>(std::llround(recordSeconds * rate));
+        const int64_t written = static_cast<int64_t>(videoRecorder.audioFrames());
+        int64_t waiting = static_cast<int64_t>(recordAudio.size() / 2);
+        const int64_t slack = rate / 8;
+        if (written + waiting > due + slack || (last && written + waiting > due)) {
+            const int64_t extra = written + waiting - due;
+            recordAudio.erase(recordAudio.begin(), recordAudio.begin() + static_cast<size_t>(std::min(extra, waiting) * 2));
+            waiting = static_cast<int64_t>(recordAudio.size() / 2);
+        }
+        if (written + waiting < due - slack || (last && written + waiting < due)) {
+            const std::vector<int16_t> silence(static_cast<size_t>(due - written - waiting) * 2, 0);
+            recordAudio.insert(recordAudio.begin(), silence.begin(), silence.end());
+        }
+        videoRecorder.pushAudio(recordAudio.data(), recordAudio.size() / 2);
+        recordAudio.clear();
     }
 
     void Application::collectRecordedFrames() {

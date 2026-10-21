@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <vector>
 
 namespace Tomulo {
     // One-shot effects. Synthesized in the client (there are no audio files) and never sent
@@ -79,6 +80,13 @@ namespace Tomulo {
             static void setSwim(float amount);
             static void setMuted(bool muted);
             static bool muted();
+            // The finished mix, for a recording: while on, what the mixer sends to the speakers is kept (stereo, interleaved,
+            // sampleRate() a second) until taken, also while muted (then only the speakers are quiet). Off when there is no
+            // sound device (nothing is mixed).
+            static void setCapture(bool on);
+            static bool capturing();
+            static void takeCaptured(std::vector<int16_t>& samples);
+            static int sampleRate();
             // Everything together, 0..1.
             static void setVolume(float volume);
             static float volume();

@@ -632,6 +632,9 @@ namespace Tomulo {
             uint64_t recordFramesAsked = 0;
             // Frames still left out after a pause: the frame a menu closes on still shows it.
             int recordHoldFrames = 0;
+            // The game's sound for the video (Audio::setCapture), waiting to be written in step with the picture's clock.
+            std::vector<int16_t> recordAudio;
+            void writeRecordedAudio(bool last);
             bool recordPaused = false;
             // A buffer passed back and forth between the renderer and the recorder (Renderer::takeCapturedFrame).
             std::vector<uint8_t> recordPixels;
