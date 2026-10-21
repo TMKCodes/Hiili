@@ -1860,9 +1860,11 @@ namespace Tomulo {
                     mana = static_cast<float>(event.vitals.mana) / 255.0f;
                     maxHitpoints = event.vitals.maxHitpoints;
                     if (event.vitals.event == 1) {
+                        autoRaid.died = true;
                         showMessage("You drowned! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Splash, 0.9f);
                     } else if (event.vitals.event == 2) {
+                        autoRaid.died = true;
                         showMessage("You fell to your death! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 4) {
@@ -1871,6 +1873,7 @@ namespace Tomulo {
                         shakeAge = 0.0;
                         shakeStrength = 1.4f;
                     } else if (event.vitals.event == 5) {
+                        autoRaid.died = true;
                         showMessage("You were crushed by the ground! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 6) {
@@ -1894,6 +1897,7 @@ namespace Tomulo {
                         shakeAge = 0.0;
                         shakeStrength = 1.8f;
                     } else if (event.vitals.event == 7) {
+                        autoRaid.died = true;
                         showMessage("You were killed! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 10) {
@@ -1902,6 +1906,7 @@ namespace Tomulo {
                         shakeAge = 0.0;
                         shakeStrength = 1.0f;
                     } else if (event.vitals.event == 11) {
+                        autoRaid.died = true;
                         showMessage("You burned to death in lava! You respawn at the middle of the world (0, 0)", 5.0);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 3) {

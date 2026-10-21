@@ -430,7 +430,10 @@ namespace Tomulo {
                 static constexpr double RaidRefillSeconds = 180.0;
                 static constexpr float RaidLeash = 40.0f;
                 static constexpr float RaidUnreachedSeconds = 5.0f;
-                static constexpr int RaidChaseSearch = 4000;
+                static constexpr int RaidChaseSearch = 2500;
+                // Ways searched for chasing beasts in one update at most (each a few ms, a failed one up to ~60 ms).
+                static constexpr int RaidSearchesPerUpdate = 2;
+                int raidSearchBudget = RaidSearchesPerUpdate;
                 struct RaidState {
                     uint64_t key = 0;
                     bool open = false;

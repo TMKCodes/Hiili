@@ -960,7 +960,12 @@ namespace Tomulo {
             const glm::dvec2 here(chicken.position.x, chicken.position.z), there(goal.x, goal.z);
             chicken.wayClock -= deltaTime;
             const bool direct = glm::distance(here, there) < 2.5 && std::fabs(goal.y - chicken.position.y) < 1.0;
+            if (!direct && chicken.wayClock <= 0.0f && (chicken.way.empty() || glm::distance(goal, chicken.wayGoal) > 1.5) && raidSearchBudget <= 0) {
+                // (Enough searches this update: the server's tick must not stall. This one's turn comes in a moment.)
+                chicken.wayClock = uniform(0.05f, 0.25f);
+            }
             if (!direct && chicken.wayClock <= 0.0f && (chicken.way.empty() || glm::distance(goal, chicken.wayGoal) > 1.5)) {
+                raidSearchBudget--;
                 chicken.way.clear();
                 chicken.wayGoal = goal;
                 const Tomulo::RaidPath::Blocked blocked = [this](double x, float y, double z) { return inObstacle(glm::dvec3(x, y, z), 0.3f, 1.8f, 0.35f); };
@@ -1214,6 +1219,7 @@ namespace Tomulo {
             solidPlayers = &players;
             clock += deltaTime;
             const float wholeStep = deltaTime;
+            raidSearchBudget = RaidSearchesPerUpdate;
             // A beast far from every player that is not fighting or fleeing sleeps (it is not moved): many of them cost little.
             auto asleep = [&](const Chicken& chicken) {
                 if (Tomulo::Beasts::of(chicken.species) == nullptr || chicken.rage > 0.0f || chicken.panic > 0.0f) {

@@ -8693,7 +8693,7 @@ namespace {
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");
             tellPlayer(player, "/level <skill or all> <1 to 99> [player] sets a skill's level: /level sorcery 50, /level mining 99 Ann");
-            tellPlayer(player, "/maxout: every skill 99, full health, astralite sword and armour, a sunstone staff and the best food");
+            tellPlayer(player, "/maxout: every skill 99, full health, astralite sword and armour, a sunstone staff, the best food and fighting potions");
             tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
             return;
         }
@@ -8734,6 +8734,15 @@ namespace {
                 const uint32_t have = player.inventory.items(food);
                 if (have < 28) Storage::conjure(player.inventory, Terrain::CarrySlots, food, 28 - have);
             }
+            // And the best fighting potions (ten of each): Warlord's draught (super attack, strength, defence and archery,
+            // and stoneskin), super stoneskin, and for the worst moments the elixir of life and super healing.
+            for (int potion : {Herblore::WarlordsDraught, Herblore::SuperStoneskinPotion, Herblore::ElixirOfLife, Herblore::SuperHealingPotion}) {
+                const Terrain::ItemKind kind = Terrain::lootItem(Herblore::potionLoot(potion));
+                const uint32_t have = player.inventory.items(kind);
+                if (have < 10 && Storage::conjure(player.inventory, Terrain::CarrySlots, kind, 10 - have) == 0 && have == 0) {
+                    missed += (missed.empty() ? "" : ", ") + Crafting::kindName(kind);
+                }
+            }
             if (player.health > 0.0f) {
                 player.health = player.maxHealth();
                 sendVitals(player, 0);
@@ -8742,7 +8751,7 @@ namespace {
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
             std::cout << "[server] admin " << player.name << " maxed out" << std::endl;
-            tellPlayer(player, "Maxed out: every skill 99, astralite sword and armour on, sunstone staff, food" + (missed.empty() ? std::string() : " (no room for " + missed + ")"));
+            tellPlayer(player, "Maxed out: every skill 99, astralite sword and armour on, sunstone staff, food, fighting potions" + (missed.empty() ? std::string() : " (no room for " + missed + ")"));
             return;
         }
 

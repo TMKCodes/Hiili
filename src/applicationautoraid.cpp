@@ -11,6 +11,7 @@
 #include "Game/chickens.hpp"
 #include "Game/combat.hpp"
 #include "Game/cooking.hpp"
+#include "Game/herblore.hpp"
 
 // The raid autopilot (/autoraid): an admin's showcase run through the nearest dungeon raid. It holds the keys a player would
 // (CameraController::setSyntheticKey), turns the camera smoothly and strikes with the same attack request a click sends, so
@@ -209,21 +210,27 @@ namespace Tomulo {
         autoRaid.stage = AutoRaid::Stage::Off;
     }
 
-    bool Application::autoRaidBlocked(double x, float y, double z) const {
-        for (size_t i = 0; i < autoRaid.obstacles.size(); i++) {
-            if (autoRaid.onlyWalls && !autoRaid.obstacleIsWall[i]) continue;
-            const auto& box = autoRaid.obstacles[i];
-            const glm::dvec3& c = box.first;
-            const glm::vec4& h = box.second;
-            if (y + Tomulo::World::PlayerHeight < c.y - h.y || y + 0.2f > c.y + h.y) continue;
-            const double r = glm::radians(static_cast<double>(h.w));
-            const double dx = x - c.x, dz = z - c.z;
-            const double lx = std::cos(r) * dx - std::sin(r) * dz;
-            const double lz = std::sin(r) * dx + std::cos(r) * dz;
-            const double pad = Tomulo::World::PlayerRadius + RaidPath::Margin;
-            if (std::fabs(lx) < h.x + pad && std::fabs(lz) < h.z + pad) return true;
+    namespace {
+        // Whether the player's box at feet (x, y, z) is inside one of the placed boxes (all, or only the walls).
+        bool blockedBy(const std::vector<std::pair<glm::dvec3, glm::vec4>>& obstacles, const std::vector<bool>& isWall, bool onlyWalls, double x, float y, double z) {
+            for (size_t i = 0; i < obstacles.size(); i++) {
+                if (onlyWalls && !isWall[i]) continue;
+                const glm::dvec3& c = obstacles[i].first;
+                const glm::vec4& h = obstacles[i].second;
+                if (y + Tomulo::World::PlayerHeight < c.y - h.y || y + 0.2f > c.y + h.y) continue;
+                const double r = glm::radians(static_cast<double>(h.w));
+                const double dx = x - c.x, dz = z - c.z;
+                const double lx = std::cos(r) * dx - std::sin(r) * dz;
+                const double lz = std::sin(r) * dx + std::cos(r) * dz;
+                const double pad = Tomulo::World::PlayerRadius + RaidPath::Margin;
+                if (std::fabs(lx) < h.x + pad && std::fabs(lz) < h.z + pad) return true;
+            }
+            return false;
         }
-        return false;
+    }
+
+    bool Application::autoRaidBlocked(double x, float y, double z) const {
+        return blockedBy(autoRaid.obstacles, autoRaid.obstacleIsWall, autoRaid.onlyWalls, x, y, z);
     }
 
     void Application::autoRaidObstacles(const glm::dvec3& around, double reach) {
@@ -242,41 +249,69 @@ namespace Tomulo {
     }
 
     bool Application::autoRaidPlan(const glm::dvec3& goal, float radius, int maxExpanded) {
+        // The search runs on a worker thread, so the game (and its recording) never waits for it: false until it is done (the
+        // caller goes on meanwhile; planBusy says one is under way).
         const Tomulo::GameObject* self = ownPlayerObject();
         if (self == nullptr) return false;
-        if (glfwGetTime() - autoRaid.planFailedAt < 2.0 && glm::distance(goal, autoRaid.goal) < 1.0) {
-            // Failed just now: not every frame (each failed search takes a while), the caller moves on meanwhile.
+        const double now = glfwGetTime();
+        if (autoRaid.planBusy) {
+            if (autoRaid.planJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+            AutoRaid::Plan plan = autoRaid.planJob.get();
+            autoRaid.planBusy = false;
+            // (One found for another goal is taken too, as long as it found a way: the caller sees where it leads.)
+            if (glm::distance(plan.goal, goal) < 1.0 || plan.ok) {
+                if (glm::distance(plan.goal, autoRaid.goal) > 1.0) {
+                    // A new goal: the squares found stuck on the way to the last one may be fine on this way.
+                    autoRaid.avoid.clear();
+                    autoRaid.failures = 0;
+                }
+                autoRaid.goal = plan.goal;
+                autoRaid.goalRadius = plan.radius;
+                autoRaid.planAt = now;
+                autoRaid.onlyWalls = plan.onlyWalls;
+                autoRaid.path = std::move(plan.path);
+                autoRaid.pathAt = 0;
+                autoRaid.hasPath = plan.ok;
+                autoRaid.lastMoved = now;
+                autoRaid.lastSpot = self->transform.position;
+                if (plan.ok && plan.onlyWalls) AutoLog() << "a way to " << where(goal) << " only past the furnishings (" << static_cast<int>(plan.took) << " ms)";
+                if (!plan.ok) {
+                    autoRaid.planFailedAt = now;
+                    autoRaid.failedGoal = goal;
+                    AutoLog() << "no way from " << where(plan.from) << " to " << where(goal) << " (" << plan.expanded << " squares tried, " << static_cast<int>(plan.took) << " ms)";
+                }
+                return plan.ok && glm::distance(plan.goal, goal) < 1.0;
+            }
+            // (For another goal, finding none: it is dropped.)
+        }
+        if (now - autoRaid.planFailedAt < 2.0 && glm::distance(goal, autoRaid.failedGoal) < 1.0) {
+            // Failed just now: not again at once, the caller moves on meanwhile.
             return false;
         }
         const glm::dvec3 from = self->transform.position;
-        if (glm::distance(goal, autoRaid.goal) > 1.0) {
-            // A new goal: the squares found stuck on the way to the last one may be fine on this way.
-            autoRaid.avoid.clear();
-            autoRaid.failures = 0;
-        }
-        autoRaid.goal = goal;
-        autoRaid.goalRadius = radius;
-        autoRaid.planAt = glfwGetTime();
         autoRaidObstacles(from, flat(from, goal) + 30.0);
-        const RaidPath::Blocked blocked = [this](double x, float y, double z) { return autoRaidBlocked(x, y, z); };
-        int expanded = 0;
-        autoRaid.onlyWalls = false;
-        bool ok = RaidPath::find(terrain, blocked, from, goal, radius, &autoRaid.avoid, autoRaid.path, &expanded, maxExpanded);
-        if (!ok) {
-            // Past the furnishings then (crates, bones, cages: the stuck handling gets round them), only walls in the way.
-            autoRaid.onlyWalls = true;
-            ok = RaidPath::find(terrain, blocked, from, goal, radius, &autoRaid.avoid, autoRaid.path, &expanded, maxExpanded);
-            if (ok) AutoLog() << "a way to " << where(goal) << " only past the furnishings";
-        }
-        autoRaid.pathAt = 0;
-        autoRaid.hasPath = ok;
-        autoRaid.lastMoved = glfwGetTime();
-        autoRaid.lastSpot = from;
-        if (!ok) {
-            autoRaid.planFailedAt = glfwGetTime();
-            AutoLog() << "no way from " << where(from) << " to " << where(goal) << " (" << expanded << " squares tried)";
-        }
-        return ok;
+        auto obstacles = autoRaid.obstacles;
+        auto isWall = autoRaid.obstacleIsWall;
+        auto avoid = autoRaid.avoid;
+        const Tomulo::Terrain::Field* field = &terrain;
+        autoRaid.planBusy = true;
+        autoRaid.planJob = std::async(std::launch::async, [=, avoid = std::move(avoid), obstacles = std::move(obstacles), isWall = std::move(isWall)]() {
+            AutoRaid::Plan plan;
+            plan.from = from;
+            plan.goal = goal;
+            plan.radius = radius;
+            const auto start = std::chrono::steady_clock::now();
+            for (bool walls : {false, true}) {
+                // Past the furnishings then (crates, bones, cages: the stuck handling gets round them), only walls in the way.
+                const RaidPath::Blocked blocked = [&](double x, float y, double z) { return blockedBy(obstacles, isWall, walls, x, y, z); };
+                plan.onlyWalls = walls;
+                plan.ok = RaidPath::find(*field, blocked, from, goal, radius, &avoid, plan.path, &plan.expanded, maxExpanded);
+                if (plan.ok) break;
+            }
+            plan.took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            return plan;
+        });
+        return false;
     }
 
     void Application::autoRaidFace(const glm::dvec3& point, double frameSeconds, bool fromBody) {
@@ -431,7 +466,7 @@ namespace Tomulo {
             stopAutoRaid("not in a world");
             return;
         }
-        if (autoRaid.stage != AutoRaid::Stage::Asking && health <= 0.0f) {
+        if (autoRaid.stage != AutoRaid::Stage::Asking && (health <= 0.0f || autoRaid.died)) {
             stopAutoRaid("the player died");
             return;
         }
@@ -454,8 +489,22 @@ namespace Tomulo {
         if (now - autoRaid.runStart > RunLimit && now - autoRaid.lastLog > 60.0) {
             AutoLog() << "the run has taken over " << static_cast<int>(RunLimit / 60.0) << " min";
         }
+        autoRaid.frames++;
+        autoRaid.frameSum += frameSeconds;
+        autoRaid.frameWorst = std::max(autoRaid.frameWorst, frameSeconds);
+        if (frameSeconds > 0.05) autoRaid.frameSlow++;
         if (now - autoRaid.lastLog > 10.0 && autoRaid.stage != AutoRaid::Stage::Asking) {
             autoRaid.lastLog = now;
+            if (autoRaid.frames > 0) {
+                const uint64_t dropped = videoRecorder.isRecording() ? videoRecorder.droppedSoFar() : 0;
+                AutoLog() << "frames: " << static_cast<int>(autoRaid.frames / std::max(1e-3, autoRaid.frameSum)) << " fps, worst " << static_cast<int>(autoRaid.frameWorst * 1000.0)
+                          << " ms, " << autoRaid.frameSlow << " over 50 ms" << (videoRecorder.isRecording() ? ", video frames repeated (encoder behind) " + std::to_string(dropped - std::min(dropped, autoRaid.droppedSeen)) : std::string());
+                autoRaid.droppedSeen = dropped;
+            }
+            autoRaid.frames = 0;
+            autoRaid.frameSum = 0.0;
+            autoRaid.frameWorst = 0.0;
+            autoRaid.frameSlow = 0;
             AutoLog() << stageName(static_cast<int>(autoRaid.stage)) << " at " << where(at) << ", health " << static_cast<int>(health * 100.0f) << "%"
                       << (autoRaid.target != 0 ? ", fighting " + std::to_string(autoRaid.target) : std::string());
         }
@@ -529,22 +578,84 @@ namespace Tomulo {
                 break;
         }
 
-        // Eating: below half health, the best food (held down as a player does), then the weapon again.
+        // Health first: under 35% the strongest healing potion (the elixir of life, super healing, ...), under 55% the best
+        // food, each held a moment as a player does and then eaten or drunk (Net eat, which drinks a potion too). Before
+        // striking anything. With nothing left to heal with, it backs off to the start of the dungeon (the beasts go home).
         if (autoRaid.eatUntil > 0.0) {
             releaseAll();
-            cameraController->setSyntheticButton(GLFW_MOUSE_BUTTON_LEFT, true);
             if (now >= autoRaid.eatUntil) {
                 autoRaid.eatUntil = 0.0;
-                autoRaid.eatNext = now + 0.6;
-                cameraController->setSyntheticButton(GLFW_MOUSE_BUTTON_LEFT, false);
+                autoRaid.eatNext = now + 0.15;
+                const Tomulo::Terrain::ItemKind held = heldFood();
+                const bool potion = held != 0 && Tomulo::Herblore::drinkable(held);
+                if (held != 0) {
+                    net->sendEat(held);
+                    AutoLog() << (potion ? "drank " : "ate ") << Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(held)) << " at " << static_cast<int>(health * 100.0f) << "% health";
+                } else {
+                    AutoLog() << "eat: nothing to eat in hand (the hotbar did not take it)";
+                }
                 autoRaidHold(weapon, 0);
             }
             return;
         }
-        if (health < 0.5f && now >= autoRaid.eatNext && food != 0 && autoRaidHold(food, 1)) {
-            AutoLog() << "eating at " << static_cast<int>(health * 100.0f) << "% health";
-            autoRaid.eatUntil = now + Tomulo::Cooking::EatSeconds + 0.25;
-            return;
+        Tomulo::Terrain::ItemKind heal = 0, boost = 0, stoneskin = 0;
+        float healBest = 0.0f;
+        auto considerPotion = [&](const BagCell& cell) {
+            if (cell.count == 0 || cell.type != 4 || !Tomulo::Herblore::drinkable(cell.material)) return;
+            const int potion = Tomulo::Herblore::potionOfItem(cell.material);
+            const Tomulo::Herblore::Effects effects = Tomulo::Herblore::effectsOf(potion);
+            for (const Tomulo::Herblore::Effect& e : effects.list) {
+                if (e.potion == Tomulo::Herblore::HealingPotion && Tomulo::Herblore::healingAmount(e.tier) > healBest) {
+                    healBest = Tomulo::Herblore::healingAmount(e.tier);
+                    heal = cell.material;
+                }
+            }
+            if (potion == Tomulo::Herblore::WarlordsDraught || (boost == 0 && potion == Tomulo::Herblore::SuperBattleBrew)) boost = cell.material;
+            if (potion == Tomulo::Herblore::SuperStoneskinPotion) stoneskin = cell.material;
+        };
+        for (const BagCell& cell : barCells) considerPotion(cell);
+        for (const BagCell& cell : bagCells) considerPotion(cell);
+        auto take = [&](Tomulo::Terrain::ItemKind kind, double seconds, const char* why) {
+            if (!autoRaidHold(kind, 1)) {
+                AutoLog() << why << ": could not put it in hand (no hotbar slot)";
+                autoRaid.eatNext = now + 2.0;
+                return false;
+            }
+            autoRaid.eatUntil = now + seconds;
+            return true;
+        };
+        if (now >= autoRaid.eatNext && health < 0.55f) {
+            if (health < 0.35f && heal != 0 && take(heal, Tomulo::Herblore::DrinkSeconds + 0.15, "healing potion")) return;
+            if (food != 0 && take(food, Tomulo::Cooking::EatSeconds + 0.15, "food")) return;
+            if (heal != 0 && take(heal, Tomulo::Herblore::DrinkSeconds + 0.15, "healing potion")) return;
+            if (now - autoRaid.foodLogged > 5.0) {
+                autoRaid.foodLogged = now;
+                AutoLog() << "at " << static_cast<int>(health * 100.0f) << "% health with no food and no healing potion";
+            }
+            if (health < 0.35f && now >= autoRaid.retreatUntil && !autoRaid.rooms.empty()) {
+                // Out of the beasts' reach (they go home and heal; this one waits by the start for the health to come back, or not).
+                const glm::dvec3 spot = autoRaid.graph.spots[autoRaid.order.empty() ? 0 : static_cast<size_t>(autoRaid.order.front())];
+                std::ostringstream tp;
+                tp << "/tp " << spot.x << " " << spot.y + 0.2 << " " << spot.z;
+                AutoLog() << "backing off to the first room: " << tp.str();
+                net->sendChat(tp.str());
+                autoRaid.target = 0;
+                autoRaid.hasPath = false;
+                autoRaid.retreatUntil = now + 20.0;
+            }
+        }
+        // The fighting boosts, kept up while fighting (gatekeepers and the boss included): again when they run out.
+        if (autoRaid.target != 0 && now >= autoRaid.eatNext && now >= autoRaid.drinkNext) {
+            if (boost != 0 && now >= autoRaid.boostUntil && take(boost, Tomulo::Herblore::DrinkSeconds + 0.15, "fighting boost")) {
+                autoRaid.boostUntil = now + 295.0;
+                autoRaid.drinkNext = now + 0.5;
+                return;
+            }
+            if (stoneskin != 0 && now >= autoRaid.stoneskinUntil && take(stoneskin, Tomulo::Herblore::DrinkSeconds + 0.15, "stoneskin")) {
+                autoRaid.stoneskinUntil = now + 175.0;
+                autoRaid.drinkNext = now + 0.5;
+                return;
+            }
         }
         autoRaidHold(weapon, 0);
 
@@ -652,10 +763,10 @@ namespace Tomulo {
             }
             const glm::dvec3 legGoal = autoRaid.graph.spots[static_cast<size_t>(hop)];
             const float legRadius = static_cast<size_t>(hop) == index ? radius : std::min(2.5f, RaidPath::roomRadius(autoRaid.rooms[static_cast<size_t>(hop)]));
-            if (!autoRaid.hasPath || glm::distance(autoRaid.goal, legGoal) > 0.5) {
+            if (!autoRaid.hasPath || (glm::distance(autoRaid.goal, legGoal) > 0.5 && glm::distance(autoRaid.goal, spot) > 0.5)) {
                 if (!autoRaidPlan(legGoal, legRadius)) {
                     // Straight there over the whole dungeon then (slower to find).
-                    if (!autoRaidPlan(spot, radius, 40000)) {
+                    if (autoRaid.planBusy || !autoRaidPlan(spot, radius, 40000)) {
                         releaseAll();
                         return false;
                     }
@@ -669,7 +780,7 @@ namespace Tomulo {
         };
 
         // Never just standing: idle (nothing held, nothing struck) for 3 s, it moves on, and says why.
-        if (cameraController->anySynthetic() || autoRaid.target != 0) {
+        if (cameraController->anySynthetic() || autoRaid.target != 0 || autoRaid.planBusy) {
             autoRaid.busyAt = now;
         } else if (now - autoRaid.busyAt > 3.0) {
             autoRaid.busyAt = now;

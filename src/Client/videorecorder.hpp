@@ -36,6 +36,8 @@ namespace Tomulo {
             uint64_t audioFrames() const;
             // Started and not stopped yet.
             bool isRecording() const;
+            // Video frames that repeated the last picture because the encoder was behind, so far.
+            uint64_t droppedSoFar() const { return framesDropped; }
             uint32_t getWidth() const;
             uint32_t getHeight() const;
             // The encoder in use, e.g. "h264_amf" (the graphics card's) or "libx264" (the processor's).

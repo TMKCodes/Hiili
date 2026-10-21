@@ -10,6 +10,7 @@
 #include <chrono>
 #include <algorithm>
 #include <deque>
+#include <future>
 #include <iomanip>
 #include <map>
 #include <unordered_map>
@@ -695,6 +696,35 @@ namespace Tomulo {
                 // Placed boxes near the dungeon that stand in the way: middle, and half size x, y, z and yaw (degrees).
                 std::vector<std::pair<glm::dvec3, glm::vec4>> obstacles;
                 std::vector<bool> obstacleIsWall;
+                // A way being searched for on a worker thread (the game does not wait for it): its result, and the goal and
+                // time of the last that found none.
+                struct Plan {
+                    bool ok = false;
+                    bool onlyWalls = false;
+                    int expanded = 0;
+                    double took = 0.0;
+                    glm::dvec3 from = glm::dvec3(0.0);
+                    glm::dvec3 goal = glm::dvec3(0.0);
+                    float radius = 0.0f;
+                    std::vector<glm::dvec3> path;
+                };
+                std::future<Plan> planJob;
+                bool planBusy = false;
+                glm::dvec3 failedGoal = glm::dvec3(1.0e9);
+                // Died (the server's vitals say so; the health shown is full again at once, at the respawn).
+                bool died = false;
+                // Potions: when the fighting boosts run out (they are drunk again then), and the next drink allowed.
+                double boostUntil = 0.0;
+                double stoneskinUntil = 0.0;
+                double drinkNext = 0.0;
+                double foodLogged = -100.0;
+                double retreatUntil = 0.0;
+                // Frame times since the last report (for autoraid.log): frames, their sum, the worst, and those over 50 ms.
+                int frames = 0;
+                double frameSum = 0.0;
+                double frameWorst = 0.0;
+                int frameSlow = 0;
+                uint64_t droppedSeen = 0;
             };
             AutoRaid autoRaid;
             void startAutoRaid(bool record);
