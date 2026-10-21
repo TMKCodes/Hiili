@@ -1,5 +1,7 @@
 # Changelog
 
+## Trees redrawn low-poly: tapered faceted trunks with flared roots and branches, crowns of lumpy faceted clumps (per kind: slim birch, broad cherry and mahogany, willow strands, aetherwood specks), pines and giant cedars in drooping faceted tiers (snow caps in the cold), each tree leaning and arranged its own way. About 260-420 triangles near (was ~85-230), 70-95 past the nearest ring.
+
 ## Field of view 110 and 120 in the options (saved values load, clamped 30-120); above 100 the first-person hands and held item are spread out and grown to look as at 100.
 
 ## Walking animations: animals and monsters swing their legs about the hips (knees bend on long legs as they lift), trot when walking and gallop when running, feet planted while standing (no sliding: the step follows the distance gone), body rides on the legs with a little roll (walk) or pitch (gallop), heads nod, tails sway (more on crawlers like the Duneworm), and they breathe standing still; two-legged ones step by turns, six or more legs in alternating sets; birds' legs swing from the hip; the boss's legs push back evenly while planted.
