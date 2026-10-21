@@ -388,9 +388,10 @@ namespace Tomulo {
                         // Cheap test first: the site, before the biome is looked up.
                         const RegionSite site = regionSite(cx + dx, cz + dz, seed);
                         const int64_t ex = xMm - site.x, ez = zMm - site.z;
-                        if (site.biome != BiomeAshFields || ex * ex + ez * ez >= 3200000LL * 3200000LL) continue;
+                        if (site.biome != BiomeAshFields || ex * ex + ez * ez >= 4300000LL * 4300000LL) continue;
                         VolcanoShape v = volcanoOf(cx + dx, cz + dz, seed);
-                        if (v.ok && ex * ex + ez * ez < v.radius * v.radius) {
+                        // (The footprint reaches up to about 1.3 radii: VolcanoShape's radius is its mean.)
+                        if (v.ok && ex * ex + ez * ez < v.radius * v.radius * 169 / 100) {
                             found = v;
                             return true;
                         }
@@ -622,41 +623,65 @@ namespace Tomulo {
                         const int64_t ex = xMm - v.x, ez = zMm - v.z;
                         const int64_t d = isqrt(ex * ex + ez * ez);
                         const int64_t top = std::max(surface, rock);
-                        const int64_t onMid = 1024 - smoothRamp(d, v.radius / 2, v.radius);
+                        // A stratovolcano, not a cone: everything below is a function of the direction from the middle,
+                        // sampled as a point on a circle (cos, sin) times a scale, so it is smooth all the way round.
+                        const double dd = static_cast<double>(d);
+                        const double cs = d > 0 ? static_cast<double>(ex) / dd : 1.0, sn = d > 0 ? static_cast<double>(ez) / dd : 0.0;
+                        auto around = [&](double scaleMm, int32_t cellMm, uint32_t salt, double radialMm) {
+                            const double r = scaleMm + radialMm;
+                            return (valueNoise(static_cast<int32_t>(v.x + cs * r), static_cast<int32_t>(v.z + sn * r), cellMm, seed + salt) - 500) / 500.0;
+                        };
+                        const double H = static_cast<double>(v.height), R = static_cast<double>(v.radius);
+                        // The footprint: not a circle, its reach swelling and shrinking by up to about a quarter.
+                        const double reach = R * (1.0 + 0.2 * around(R * 1.2, static_cast<int32_t>(R * 0.9), 7501, 0.0) + 0.08 * around(R * 2.5, static_cast<int32_t>(R * 0.45), 7502, 0.0));
+                        // The crater's rim wanders too, and is breached on one side.
+                        const double crater = static_cast<double>(v.crater) * (1.0 + 0.18 * around(R * 0.6, static_cast<int32_t>(R * 0.25), 7503, 0.0));
+                        const double breachAngle = static_cast<double>(v.hash % 628u) / 100.0;
+                        const double off = std::remainder(std::atan2(sn, cs) - breachAngle, 2.0 * 3.14159265358979);
+                        const double breach = std::exp(-off * off / (2.0 * 0.22 * 0.22));
+                        const double depth = static_cast<double>(v.depth);
+                        const double rimTop = H - depth * 0.3 * breach + 0.015 * H * around(R * 0.8, static_cast<int32_t>(R * 0.12), 7504, 0.0);
+                        const int64_t onMid = 1024 - smoothRamp(d, static_cast<int64_t>(reach * 0.5), static_cast<int64_t>(reach));
                         const int64_t base = top + (std::max<int64_t>(baseMid, WaterLevelMm + 2000) - top) * onMid / 1024;
-                        int64_t cone = 0;
-                        if (d >= v.crater) {
-                            // (1 - d/R)^1.6, as a smooth curve: steep near the top, easing into the plain.
-                            const double t = static_cast<double>(v.radius - d) / static_cast<double>(v.radius - v.crater);
-                            cone = static_cast<int64_t>(static_cast<double>(v.height) * std::pow(std::max(0.0, t), 1.6));
+                        double cone = 0.0;
+                        double flank = 0.0;
+                        bool gullyFloor = false;
+                        if (dd >= crater) {
+                            // Concave: steep under the summit, flaring out into a wide gentle foot (no kink at the foot).
+                            const double s = std::clamp((dd - crater) / std::max(1.0, reach - crater), 0.0, 1.0);
+                            const double profile = 0.75 * std::pow(1.0 - s, 2.4) + 0.25 * (1.0 - s) * (1.0 - s) * std::exp(-3.0 * s);
+                            cone = rimTop * profile / 1.0;
+                            flank = s;
+                            // Ridges and gullies running down the flanks: about 26 around, wandering as they go down. A gully
+                            // is a narrow cut along the line where the noise crosses its middle; the ground between rises in ridges.
+                            const double radial = dd * 0.35;
+                            const double n = around(R * 4.1, static_cast<int32_t>(R * 1.0), 7505, radial);
+                            const double cut = std::max(0.0, 1.0 - std::fabs(n) / 0.22);
+                            const double body = std::sin(s * 3.14159265358979);
+                            cone -= cut * cut * body * H * 0.07;
+                            cone += (1.0 - cut) * body * H * 0.012 * around(R * 2.0, static_cast<int32_t>(R * 0.3), 7506, radial);
+                            gullyFloor = std::fabs(n) < 0.035 && around(R * 1.3, static_cast<int32_t>(R * 0.7), 7507, 0.0) > 0.0;
+                            // Rough rock at a few scales (60 m, 18 m, 6 m).
+                            cone += body * ((valueNoise(xMm, zMm, 60000, seed + 7508) - 500) * 9.0 + (valueNoise(xMm, zMm, 18000, seed + 7509) - 500) * 3.0
+                                            + (valueNoise(xMm, zMm, 6000, seed + 7510) - 500) * 1.0);
                         } else {
-                            const double f = static_cast<double>(d) / static_cast<double>(v.crater);
-                            cone = v.height - v.depth + static_cast<int64_t>(static_cast<double>(v.depth) * f * f);
+                            const double f = dd / crater;
+                            cone = H - depth + (rimTop - (H - depth)) * f * f;
                         }
-                        const int64_t newSurface = base + cone;
-                        if (newSurface > top || d < v.radius / 2) {
+                        const int64_t newSurface = base + static_cast<int64_t>(cone);
+                        if (newSurface > top || dd < reach * 0.5) {
                             surface = newSurface;
                             // Bare dark rock up high, a skin of ash lower down.
-                            const int64_t skin = d < v.radius * 7 / 10 ? 150 : 900;
+                            const int64_t skin = flank < 0.55 ? 150 : 900;
                             rock = surface - skin;
                             volcanic = true;
-                            const int64_t lake = base + v.height - v.depth + v.depth * 6 / 10;
-                            if (d < v.crater && surface < lake) {
+                            const int64_t lake = base + static_cast<int64_t>(H - depth + depth * 0.55);
+                            if (dd < crater && surface < lake) {
                                 lavaMm = lake - surface;
                                 surface = lake;
-                            } else if (d >= v.crater && d < v.radius * 7 / 10) {
-                                // Flows: 3 to 5 lines down the flanks, about 6 m wide, wandering, 0.6 m of lava.
-                                const int flows = 3 + static_cast<int>(v.hash % 3u);
-                                const double angle = std::atan2(static_cast<double>(ez), static_cast<double>(ex));
-                                for (int i = 0; i < flows; i++) {
-                                    const double a0 = (static_cast<double>((v.hash >> (4 + 5 * i)) % 360u) + i * 360.0 / flows) * 3.14159265358979 / 180.0;
-                                    const double wiggle = (valueNoise(xMm, zMm, 90000, seed + 7400 + i) - 500) * 0.0006;
-                                    double off = std::remainder(angle - a0 - wiggle, 2.0 * 3.14159265358979);
-                                    if (std::fabs(off) * static_cast<double>(d) < 3000.0) {
-                                        lavaMm = 600;
-                                        break;
-                                    }
-                                }
+                            } else if (gullyFloor && flank > 0.0 && flank < 0.6) {
+                                // Lava running down the floors of some of the gullies, 0.6 m deep.
+                                lavaMm = 600;
                             }
                         }
                     }
