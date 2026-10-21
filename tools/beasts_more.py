@@ -244,3 +244,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=1.0, H=.4, W=.4, leg=.22, legT=.08, coat=T("darkgrey"), belly=T("pink"), head=(.3, .24, .24), snout=(.14, .1, .12, T("pink")), ears=(.05, .1, .08, T("pink")), eyes=G,
                tail=(.7, .08, .08, T("chitin"), .45), extra=[("body", (-.75, .9, 0), (.12, .12, .1), T("red"), False), ("body", (0, .22, 0), (.8, .06, .42), T("ivory"), False)]),
           "giant crypt rat + scorpion tail + bone plates")
+    beast("bonewarden", "Bonewarden", True, 260, A, "Dungeon", (1, 2), 0.55, 5.6, "Low", basic(260),
+          quad(L=1.6, H=.8, W=.7, leg=.6, legT=.18, coat=T("ivory"), belly=T("darkgrey"), head=(.42, .4, .38), headTex=T("ivory"), snout=(.12, .16, .2, T("darkgrey")), eyes=G, hoof=T("black"),
+               tail=(.5, .08, .08, T("ivory"), -.2), extra=[("head", (-.05, .22, .22), (.22, .22, .1), X("cow_horn"), True), ("body", (0, .42, 0), (1.4, .08, .2), T("darkgrey"), False)]),
+          "skeletal bull + curled ram horns, bare ribs")

@@ -313,6 +313,8 @@ namespace Tomulo {
             {"Duneworm", true, 420, 30.03f, 0.26f, 2.05f, 1.98f, 0.45f, 5.4f, Temper::Aggressive, 22.0f, 2.74f, 1.92f, 1, 1, Land::Desert, 450.0f, 0.78f, 1, Voice::Low, {{54, 5, 6, 100}, {3, 4, 5, 100}, {53, 1, 3, 100}, {285, 1, 1, 3}, {208, 1, 1, 5}, {110, 1, 2, 27}}, 0x200},
             // giant crypt rat + scorpion tail + bone plates (chimera)
             {"Cryptgnaw", true, 160, 14.95f, 0.26f, 0.72f, 0.79f, 0.6f, 6.0f, Temper::Aggressive, 19.4f, 1.68f, 1.45f, 2, 3, Land::Dungeon, 380.0f, 0.7f, 3, Voice::Small, {{54, 2, 3, 100}, {3, 1, 2, 100}, {53, 1, 2, 100}, {225, 1, 1, 5}, {105, 1, 1, 14}, {68, 1, 2, 18}}, 0x7ff},
+            // skeletal bull + curled ram horns, bare ribs (chimera)
+            {"Bonewarden", true, 260, 24.05f, 0.26f, 1.05f, 1.57f, 0.55f, 5.6f, Temper::Aggressive, 22.0f, 1.94f, 1.57f, 1, 2, Land::Dungeon, 450.0f, 0.76f, 2, Voice::Low, {{54, 3, 4, 100}, {3, 2, 3, 100}, {53, 1, 2, 100}, {207, 1, 1, 5}, {107, 1, 1, 19}, {70, 1, 2, 22}}, 0x7ff},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
