@@ -104,6 +104,9 @@ namespace Tomulo {
                 }
                 std::cout << ")" << std::endl;
                 showMessage("Video saved: " + path, 6.0);
+            } else if (frames == 0) {
+                std::cout << "Recording: no pictures were recorded, so no video was saved" << std::endl;
+                showMessage("No video saved: the recording had no pictures", 6.0);
             } else {
                 showMessage("Saving the video failed", 6.0);
             }
@@ -195,7 +198,8 @@ namespace Tomulo {
         bool ok = false;
         std::string path;
         uint64_t frames = 0, dropped = 0;
-        for (int i = 0; i < 3000 && !videoRecorder.takeFinished(ok, path, frames, dropped); i++) {
+        // (Up to two minutes: putting the sound into a long video takes a while.)
+        for (int i = 0; i < 12000 && !videoRecorder.takeFinished(ok, path, frames, dropped); i++) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         if (!path.empty()) {

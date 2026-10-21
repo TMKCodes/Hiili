@@ -25,6 +25,7 @@
 #include "Game/crafting.hpp"
 #include "Game/skills.hpp"
 #include "Game/sorcery.hpp"
+#include "Game/raidpath.hpp"
 #include "Net/netclient.hpp"
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
@@ -649,14 +650,17 @@ namespace Tomulo {
                 double stageStart = 0.0;
                 double runStart = 0.0;
                 double waitUntil = 0.0;
-                uint64_t key = 0;
+                bool timeoutLogged = false;
                 std::vector<Tomulo::Terrain::DungeonRoom> rooms;
+                Tomulo::RaidPath::RoomGraph graph;
                 std::vector<size_t> order;
                 size_t roomAt = 0;
                 double roomStart = 0.0;
                 glm::dvec2 boxLow = glm::dvec2(0.0), boxHigh = glm::dvec2(0.0);
                 float top = 0.0f;
                 size_t lair = 0;
+                // The room last stood in (the route goes on from there, room by room: RaidPath::roomRoute).
+                int room = -1;
                 // The way being walked, and to where.
                 std::vector<glm::dvec3> path;
                 size_t pathAt = 0;
@@ -665,6 +669,11 @@ namespace Tomulo {
                 bool hasPath = false;
                 int failures = 0;
                 double planAt = 0.0;
+                // Squares where the body got stuck: the next ways keep off them (for this goal).
+                std::unordered_set<uint64_t> avoid;
+                // Getting loose: until when, and which way (back, then to a side, jumping).
+                double unstickUntil = 0.0;
+                int unstickSide = 1;
                 uint32_t target = 0;
                 double targetStart = 0.0;
                 glm::dvec3 lastSpot = glm::dvec3(0.0);
@@ -686,10 +695,10 @@ namespace Tomulo {
             void updateAutoRaid(double frameSeconds);
             void autoRaidStage(AutoRaid::Stage stage, const std::string& log);
             bool autoRaidPlan(const glm::dvec3& goal, float radius);
-            bool autoRaidWalk(double frameSeconds, glm::dvec3& lookAt);
-            void autoRaidFace(const glm::dvec3& point, double frameSeconds);
+            bool autoRaidWalk(double frameSeconds);
+            void autoRaidFace(const glm::dvec3& point, double frameSeconds, bool fromBody = false);
             bool autoRaidHold(Tomulo::Terrain::ItemKind kind, size_t slot);
-            bool autoRaidFloor(double x, double z, float nearY, float& floor) const;
+            void autoRaidObstacles(const glm::dvec3& around, double reach);
             bool autoRaidBlocked(double x, float y, double z) const;
             void startRecording();
             // reason: why it stopped by itself, for the message (empty: the player stopped it).

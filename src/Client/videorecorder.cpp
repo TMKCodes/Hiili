@@ -536,6 +536,23 @@ namespace Tomulo {
         // The end of the input tells ffmpeg to finish the file.
         const int code = child->wait();
         bool muxFailed = false;
+        uint64_t written = 0;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            written = framesWritten;
+        }
+        if (written == 0) {
+            // No pictures: no video (ffmpeg leaves a file of a few hundred bytes), and no sound left over either.
+            std::error_code ignored;
+            std::filesystem::remove(videoPath, ignored);
+            std::filesystem::remove(path, ignored);
+            if (!audioPath.empty()) std::filesystem::remove(audioPath, ignored);
+            std::cerr << "Recording: no pictures were recorded; nothing saved" << std::endl;
+            std::lock_guard<std::mutex> lock(mutex);
+            failed = true;
+            finished = true;
+            return;
+        }
         if (code == 0 && audioRate > 0) {
             std::error_code ignored;
             if (mux()) {

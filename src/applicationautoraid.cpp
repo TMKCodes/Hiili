@@ -1,16 +1,20 @@
 #include "application.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <iostream>
-#include <queue>
 #include <sstream>
 
+#include "Audio/audio.hpp"
+#include "Game/chickens.hpp"
 #include "Game/combat.hpp"
 #include "Game/cooking.hpp"
 
-// The raid autopilot (/autoraid): an admin's showcase run through the nearest dungeon raid. It holds the keys and the mouse
-// button a player would (CameraController::setSyntheticKey) and turns the camera smoothly, so the client sends the usual
-// inputs and the server decides everything as it does for anyone. The server must first answer that the player is an admin.
+// The raid autopilot (/autoraid): an admin's showcase run through the nearest dungeon raid. It holds the keys a player would
+// (CameraController::setSyntheticKey), turns the camera smoothly and strikes with the same attack request a click sends, so
+// the server decides everything as it does for anyone. The server must first answer that the player is an admin. It ends
+// only when the player dies, when the raid chest has been opened, on /autoraid stop, or when the game is closed; the stage
+// timeouts only log and move on (or, as an admin, go straight there).
 namespace Tomulo {
     namespace {
         constexpr double StageAsking = 6.0;
@@ -20,9 +24,9 @@ namespace Tomulo {
         constexpr double StageBoss = 600.0;
         constexpr double StageChest = 60.0;
         constexpr double RunLimit = 45.0 * 60.0;
-        constexpr float Cell = 0.5f;
-        constexpr int MaxExpanded = 60000;
-        
+        // No headway for this long while walking: stuck.
+        constexpr double StuckSeconds = 1.0;
+        constexpr int StuckTries = 5;
 
         const char* stageName(int stage) {
             static const char* names[] = {"off", "asking", "travel", "settle", "rooms", "lair", "boss", "chest", "done"};
@@ -37,6 +41,14 @@ namespace Tomulo {
             return std::fabs(at.x - room.center.x) <= room.half.x + margin && std::fabs(at.z - room.center.y) <= room.half.y + margin
                    && at.y > room.floor - 2.0f && at.y < room.floor + room.height + 1.0f;
         }
+        double flat(const glm::dvec3& a, const glm::dvec3& b) {
+            return glm::distance(glm::dvec2(a.x, a.z), glm::dvec2(b.x, b.z));
+        }
+        std::string where(const glm::dvec3& at) {
+            std::ostringstream text;
+            text << "(" << static_cast<int>(std::lround(at.x)) << ", " << static_cast<int>(std::lround(at.y)) << ", " << static_cast<int>(std::lround(at.z)) << ")";
+            return text.str();
+        }
     }
 
     void Application::autoRaidStage(AutoRaid::Stage stage, const std::string& log) {
@@ -44,7 +56,9 @@ namespace Tomulo {
         autoRaid.stageStart = glfwGetTime();
         autoRaid.hasPath = false;
         autoRaid.failures = 0;
+        autoRaid.avoid.clear();
         autoRaid.target = 0;
+        autoRaid.timeoutLogged = false;
         std::cout << "[autoraid] " << stageName(static_cast<int>(stage)) << (log.empty() ? "" : ": " + log) << std::endl;
     }
 
@@ -58,7 +72,6 @@ namespace Tomulo {
         autoRaid.runStart = glfwGetTime();
         // The server says if we may (admins only); nothing moves before it does.
         net->sendChat("/autoraid");
-        cameraController->realInputPressed();
         autoRaidStage(AutoRaid::Stage::Asking, record ? "asking the server (and recording)" : "asking the server");
     }
 
@@ -74,8 +87,6 @@ namespace Tomulo {
             stopAutoRaid("no dungeon found");
             return;
         }
-        autoRaid.key = lair.key;
-        // The order: from the first room on, always the nearest room not yet visited (another level counts as 40 m farther).
         size_t entry = 0;
         autoRaid.boxLow = autoRaid.boxHigh = autoRaid.rooms[0].center;
         autoRaid.top = -1.0e9f;
@@ -87,40 +98,57 @@ namespace Tomulo {
             autoRaid.boxHigh = glm::max(autoRaid.boxHigh, room.center + glm::dvec2(room.half));
             autoRaid.top = std::max(autoRaid.top, room.floor + room.height + 1.0f);
         }
+        // Which rooms join which on foot (the ground as generated; the gate walls count only when walking).
+        const auto started = std::chrono::steady_clock::now();
+        RaidPath::roomGraph(terrain, autoRaid.rooms, entry, autoRaid.graph);
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        int reachable = 0;
+        for (size_t i = 0; i < autoRaid.rooms.size(); i++) {
+            if (autoRaid.graph.reachable[i]) {
+                reachable++;
+            } else {
+                std::cout << "[autoraid] room " << i << " " << where(glm::dvec3(autoRaid.rooms[i].center.x, autoRaid.rooms[i].floor, autoRaid.rooms[i].center.y))
+                          << " has no way in on foot: left out" << std::endl;
+            }
+        }
+        if (!autoRaid.graph.hasSpot[entry]) {
+            stopAutoRaid("the first room has no floor to stand on");
+            return;
+        }
+        // The order: from the first room, always the nearest one along the ways not yet visited; the lair last.
         std::vector<bool> done(autoRaid.rooms.size(), false);
         done[autoRaid.lair] = true;
-        size_t current = entry;
-        if (current != autoRaid.lair) {
-            autoRaid.order.push_back(current);
-            done[current] = true;
-        }
+        int current = static_cast<int>(entry);
+        done[entry] = true;
+        autoRaid.order.push_back(entry);
+        std::vector<int> hops;
         for (;;) {
-            size_t next = autoRaid.rooms.size();
-            double best = 1.0e18;
+            int next = -1;
+            float best = 1.0e30f;
             for (size_t i = 0; i < autoRaid.rooms.size(); i++) {
-                if (done[i]) continue;
-                const double cost = glm::distance(autoRaid.rooms[i].center, autoRaid.rooms[current].center) + 40.0 * std::abs(autoRaid.rooms[i].level - autoRaid.rooms[current].level);
-                if (cost < best) {
-                    best = cost;
-                    next = i;
+                float length = 0.0f;
+                if (!done[i] && autoRaid.graph.reachable[i] && RaidPath::roomRoute(autoRaid.graph, current, static_cast<int>(i), hops, &length) && length < best) {
+                    best = length;
+                    next = static_cast<int>(i);
                 }
             }
-            if (next == autoRaid.rooms.size()) break;
-            done[next] = true;
-            autoRaid.order.push_back(next);
+            if (next < 0) break;
+            done[static_cast<size_t>(next)] = true;
+            autoRaid.order.push_back(static_cast<size_t>(next));
             current = next;
         }
-        // Third person, a little closer than usual: the run is filmed from just behind.
         cameraMode = CameraMode::ThirdPerson;
         autoRaid.savedFollow = followDistance;
         followDistance = 4.5f;
-        const Terrain::DungeonRoom& first = autoRaid.rooms[entry];
+        const glm::dvec3 spot = autoRaid.graph.spots[entry];
         std::ostringstream tp;
-        tp << "/tp " << first.center.x << " " << first.floor + 0.3f << " " << first.center.y;
+        tp << "/tp " << spot.x << " " << spot.y + 0.2 << " " << spot.z;
         net->sendChat(tp.str());
+        autoRaid.room = static_cast<int>(entry);
         autoRaid.waitUntil = glfwGetTime() + 3.5;
-        std::cout << "[autoraid] dungeon with " << autoRaid.rooms.size() << " rooms, lair at (" << static_cast<int>(lair.center.x) << ", " << static_cast<int>(lair.center.y)
-                  << "); " << tp.str() << std::endl;
+        std::cout << "[autoraid] dungeon with " << autoRaid.rooms.size() << " rooms (" << reachable << " on foot from the first, ways found in " << static_cast<int>(took * 1000.0)
+                  << " ms), lair " << where(glm::dvec3(lair.center.x, lair.floor, lair.center.y)) << (autoRaid.graph.reachable[autoRaid.lair] ? "" : " (no way found into it)")
+                  << "; " << tp.str() << std::endl;
         autoRaidStage(AutoRaid::Stage::Travel, "to the first room");
     }
 
@@ -132,11 +160,12 @@ namespace Tomulo {
         if (autoRaid.savedFollow > 0.0f) {
             followDistance = autoRaid.savedFollow;
         }
-        if (autoRaid.recordingOurs && videoRecorder.isRecording()) {
-            stopRecording(finished ? std::string() : "autoraid stopped");
-        }
         const double took = glfwGetTime() - autoRaid.runStart;
         std::cout << "[autoraid] " << (finished ? "finished" : "stopped") << " after " << static_cast<int>(took) << " s: " << why << std::endl;
+        if (autoRaid.recordingOurs && videoRecorder.isRecording()) {
+            std::cout << "[autoraid] stopping the recording: " << why << std::endl;
+            stopRecording(finished ? std::string() : "autoraid stopped: " + why);
+        }
         showMessage(std::string(finished ? "Autoraid finished: " : "Autoraid stopped: ") + why, 4.0);
         autoRaid.stage = AutoRaid::Stage::Off;
     }
@@ -145,153 +174,75 @@ namespace Tomulo {
         for (const auto& box : autoRaid.obstacles) {
             const glm::dvec3& c = box.first;
             const glm::vec4& h = box.second;
-            if (y + 1.8f < c.y - h.y || y + 0.2f > c.y + h.y) continue;
+            if (y + Tomulo::World::PlayerHeight < c.y - h.y || y + 0.2f > c.y + h.y) continue;
             const double r = glm::radians(static_cast<double>(h.w));
             const double dx = x - c.x, dz = z - c.z;
             const double lx = std::cos(r) * dx - std::sin(r) * dz;
             const double lz = std::sin(r) * dx + std::cos(r) * dz;
-            if (std::fabs(lx) < h.x + 0.3 && std::fabs(lz) < h.z + 0.3) return true;
+            const double pad = Tomulo::World::PlayerRadius + RaidPath::Margin;
+            if (std::fabs(lx) < h.x + pad && std::fabs(lz) < h.z + pad) return true;
         }
         return false;
     }
 
-    bool Application::autoRaidFloor(double x, double z, float nearY, float& floor) const {
-        auto solid = [&](float y) { return terrain.sample(glm::dvec3(x, y, z)) >= 0.5f; };
-        for (float y = nearY + 1.1f; y >= nearY - 2.6f; y -= 0.1f) {
-            if (!solid(y + 0.05f) && solid(y - 0.05f)) {
-                if (solid(y + 0.5f) || solid(y + 1.2f) || solid(y + 1.75f) || autoRaidBlocked(x, y, z)) {
-                    return false;
-                }
-                floor = y;
-                return true;
-            }
+    void Application::autoRaidObstacles(const glm::dvec3& around, double reach) {
+        // The placed boxes in the way: the walls on the lair's doorways, crates, chests and cages (what hangs overhead is
+        // left out by its height, in autoRaidBlocked).
+        autoRaid.obstacles.clear();
+        for (const auto& entry : placed.getObjects()) {
+            const Tomulo::Building::PlacedObject& object = entry.second;
+            if (flat(object.position, around) > reach) continue;
+            const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(object.asset);
+            if (asset == nullptr || asset->size.y < 0.3f || std::max(asset->size.x, asset->size.z) < 0.35f) continue;
+            autoRaid.obstacles.push_back({object.position, glm::vec4(asset->size * 0.5f, object.rotation.y)});
         }
-        return false;
     }
 
     bool Application::autoRaidPlan(const glm::dvec3& goal, float radius) {
         const Tomulo::GameObject* self = ownPlayerObject();
         if (self == nullptr) return false;
+        const glm::dvec3 from = self->transform.position;
+        if (glm::distance(goal, autoRaid.goal) > 1.0) {
+            // A new goal: the squares found stuck on the way to the last one may be fine on this way.
+            autoRaid.avoid.clear();
+            autoRaid.failures = 0;
+        }
         autoRaid.goal = goal;
         autoRaid.goalRadius = radius;
         autoRaid.planAt = glfwGetTime();
-        // The placed boxes in the way (walls on the lair's doorways, crates, chests, cages; not what hangs overhead).
-        autoRaid.obstacles.clear();
-        const glm::dvec3 from = self->transform.position;
-        const double reach = glm::distance(glm::dvec2(from.x, from.z), glm::dvec2(goal.x, goal.z)) + 30.0;
-        for (const auto& entry : placed.getObjects()) {
-            const Tomulo::Building::PlacedObject& object = entry.second;
-            if (glm::distance(glm::dvec2(object.position.x, object.position.z), glm::dvec2(from.x, from.z)) > reach) continue;
-            const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(object.asset);
-            if (asset == nullptr || asset->size.y < 0.3f || std::max(asset->size.x, asset->size.z) < 0.35f) continue;
-            autoRaid.obstacles.push_back({object.position, glm::vec4(asset->size * 0.5f, object.rotation.y)});
-        }
-        struct Node {
-            int ix, iz;
-            float y, g;
-            int parent;
-        };
-        std::vector<Node> nodes;
-        std::unordered_map<uint64_t, int> seen;
-        std::unordered_map<uint64_t, float> floors;
-        auto keyOf = [](int ix, int iz, float y) {
-            return (static_cast<uint64_t>(ix + (1 << 20)) << 40) | (static_cast<uint64_t>(iz + (1 << 20)) << 20) | static_cast<uint64_t>(std::lround(y * 2.0f) + (1 << 19));
-        };
-        auto center = [](int i) { return (static_cast<double>(i) + 0.5) * Cell; };
-        auto floorOf = [&](int ix, int iz, float nearY, float& out) {
-            const uint64_t key = keyOf(ix, iz, nearY);
-            auto known = floors.find(key);
-            if (known != floors.end()) {
-                out = known->second;
-                return !std::isnan(out);
-            }
-            float found = 0.0f;
-            const bool ok = autoRaidFloor(center(ix), center(iz), nearY, found);
-            floors[key] = ok ? found : std::nanf("");
-            out = found;
-            return ok;
-        };
-        const int sx = static_cast<int>(std::floor(from.x / Cell)), sz = static_cast<int>(std::floor(from.z / Cell));
-        float sy = static_cast<float>(from.y);
-        nodes.push_back({sx, sz, sy, 0.0f, -1});
-        seen[keyOf(sx, sz, sy)] = 0;
-        using Open = std::pair<float, int>;
-        std::priority_queue<Open, std::vector<Open>, std::greater<Open>> open;
-        auto heuristic = [&](int ix, int iz, float y) {
-            return static_cast<float>(glm::distance(glm::dvec2(center(ix), center(iz)), glm::dvec2(goal.x, goal.z))) + std::fabs(y - static_cast<float>(goal.y));
-        };
-        open.push({heuristic(sx, sz, sy), 0});
-        int found = -1, expanded = 0;
-        static const int dx[8] = {1, -1, 0, 0, 1, 1, -1, -1};
-        static const int dz[8] = {0, 0, 1, -1, 1, -1, 1, -1};
-        while (!open.empty() && expanded < MaxExpanded) {
-            const int at = open.top().second;
-            open.pop();
-            const Node node = nodes[static_cast<size_t>(at)];
-            expanded++;
-            if (glm::distance(glm::dvec2(center(node.ix), center(node.iz)), glm::dvec2(goal.x, goal.z)) <= radius && std::fabs(node.y - static_cast<float>(goal.y)) < 1.6f) {
-                found = at;
-                break;
-            }
-            for (int d = 0; d < 8; d++) {
-                const int nx = node.ix + dx[d], nz = node.iz + dz[d];
-                float ny = 0.0f;
-                if (!floorOf(nx, nz, node.y, ny)) continue;
-                if (ny - node.y > 1.05f || node.y - ny > 2.5f) continue;
-                if (d >= 4) {
-                    float a = 0.0f, b = 0.0f;
-                    if (!floorOf(node.ix + dx[d], node.iz, node.y, a) || !floorOf(node.ix, node.iz + dz[d], node.y, b)) continue;
-                }
-                const float step = (d >= 4 ? 1.414f : 1.0f) * Cell + std::max(0.0f, ny - node.y) * 0.6f;
-                const float g = node.g + step;
-                const uint64_t key = keyOf(nx, nz, ny);
-                auto old = seen.find(key);
-                if (old != seen.end() && nodes[static_cast<size_t>(old->second)].g <= g) continue;
-                const int index = static_cast<int>(nodes.size());
-                nodes.push_back({nx, nz, ny, g, at});
-                seen[key] = index;
-                open.push({g + heuristic(nx, nz, ny), index});
-            }
-        }
-        autoRaid.path.clear();
+        autoRaidObstacles(from, flat(from, goal) + 30.0);
+        const RaidPath::Blocked blocked = [this](double x, float y, double z) { return autoRaidBlocked(x, y, z); };
+        int expanded = 0;
+        const bool ok = RaidPath::find(terrain, blocked, from, goal, radius, &autoRaid.avoid, autoRaid.path, &expanded);
         autoRaid.pathAt = 0;
-        if (found < 0) {
-            autoRaid.hasPath = false;
-            std::cout << "[autoraid] no way found to (" << static_cast<int>(goal.x) << ", " << static_cast<int>(goal.y) << ", " << static_cast<int>(goal.z) << ") after "
-                      << expanded << " steps" << std::endl;
-            return false;
-        }
-        for (int at = found; at >= 0; at = nodes[static_cast<size_t>(at)].parent) {
-            const Node& node = nodes[static_cast<size_t>(at)];
-            autoRaid.path.push_back(glm::dvec3(center(node.ix), node.y, center(node.iz)));
-        }
-        std::reverse(autoRaid.path.begin(), autoRaid.path.end());
-        autoRaid.hasPath = true;
+        autoRaid.hasPath = ok;
         autoRaid.lastMoved = glfwGetTime();
         autoRaid.lastSpot = from;
-        return true;
+        if (!ok) {
+            std::cout << "[autoraid] no way from " << where(from) << " to " << where(goal) << " (" << expanded << " squares tried)" << std::endl;
+        }
+        return ok;
     }
 
-    void Application::autoRaidFace(const glm::dvec3& point, double frameSeconds) {
+    void Application::autoRaidFace(const glm::dvec3& point, double frameSeconds, bool fromBody) {
         const Tomulo::GameObject* self = ownPlayerObject();
         if (self == nullptr) return;
-        // The way: from the player (so the walk goes there); the tilt: from the camera, so the crosshair's ray meets it.
+        // The way to turn: from the body (where the player walks and strikes from), not from the camera behind it. The tilt:
+        // from the eyes, gently down when the camera is behind.
         const glm::dvec3 feet = self->transform.position;
-        const glm::dvec3 eye = camera->getPosition();
+        const glm::dvec3 eye = fromBody ? feet + glm::dvec3(0.0, Tomulo::World::PlayerEyeHeight, 0.0) : camera->getPosition();
         const float wantYaw = glm::degrees(static_cast<float>(std::atan2(point.z - feet.z, point.x - feet.x)));
-        const double flat = glm::distance(glm::dvec2(eye.x, eye.z), glm::dvec2(point.x, point.z));
-        const float wantPitch = std::clamp(glm::degrees(static_cast<float>(std::atan2(point.y - eye.y, std::max(flat, 0.5)))), -35.0f, 15.0f);
+        const double across = flat(eye, point);
+        const float wantPitch = std::clamp(glm::degrees(static_cast<float>(std::atan2(point.y - eye.y, std::max(across, 1.0)))) - (fromBody ? 8.0f : 0.0f), -35.0f, 15.0f);
         const glm::vec3 front = camera->getFront();
         const float yaw = glm::degrees(std::atan2(front.z, front.x));
         const float pitch = glm::degrees(std::asin(std::clamp(front.y, -1.0f, 1.0f)));
         // Eased, and no faster than a steady hand: no jumps, no jitter close to the aim.
-        const float ease = 1.0f - static_cast<float>(std::exp(-frameSeconds * 4.0));
-        const float most = static_cast<float>(frameSeconds) * 160.0f;
+        const float ease = 1.0f - static_cast<float>(std::exp(-frameSeconds * 5.0));
+        const float most = static_cast<float>(frameSeconds) * 200.0f;
         float turn = wrapDegrees(wantYaw - yaw);
-        if (std::fabs(turn) < 0.4f) turn = 0.0f;
-        const float yawStep = std::clamp(turn * ease, -most, most);
-        const float pitchStep = std::clamp((wantPitch - pitch) * ease, -most * 0.5f, most * 0.5f);
-        camera->rotate(yawStep, pitchStep);
+        if (std::fabs(turn) < 0.3f) turn = 0.0f;
+        camera->rotate(std::clamp(turn * ease, -most, most), std::clamp((wantPitch - pitch) * ease, -most * 0.5f, most * 0.5f));
     }
 
     bool Application::autoRaidHold(Tomulo::Terrain::ItemKind kind, size_t slot) {
@@ -313,54 +264,104 @@ namespace Tomulo {
         return false;
     }
 
-    bool Application::autoRaidWalk(double frameSeconds, glm::dvec3& lookAt) {
+    bool Application::autoRaidWalk(double frameSeconds) {
         const Tomulo::GameObject* self = ownPlayerObject();
-        if (self == nullptr || !autoRaid.hasPath || autoRaid.path.empty()) return false;
+        auto release = [&]() {
+            cameraController->setSyntheticKey(GLFW_KEY_W, false);
+            cameraController->setSyntheticKey(GLFW_KEY_S, false);
+            cameraController->setSyntheticKey(GLFW_KEY_A, false);
+            cameraController->setSyntheticKey(GLFW_KEY_D, false);
+            cameraController->setSyntheticKey(GLFW_KEY_LEFT_SHIFT, false);
+            cameraController->setSyntheticKey(GLFW_KEY_SPACE, false);
+        };
+        if (self == nullptr || !autoRaid.hasPath || autoRaid.path.empty()) {
+            release();
+            return false;
+        }
         const glm::dvec3 at = self->transform.position;
         const double now = glfwGetTime();
-        auto flat = [](const glm::dvec3& a, const glm::dvec3& b) { return glm::distance(glm::dvec2(a.x, a.z), glm::dvec2(b.x, b.z)); };
-        // Nodes passed (or closest) are done.
+        const RaidPath::Blocked blocked = [this](double x, float y, double z) { return autoRaidBlocked(x, y, z); };
+        if (flat(at, autoRaid.goal) <= autoRaid.goalRadius && std::fabs(at.y - autoRaid.goal.y) < 1.6) {
+            release();
+            return true;
+        }
+        // Getting loose after being stuck: back off and to a side, jumping, then a new way.
+        if (now < autoRaid.unstickUntil) {
+            release();
+            const bool backing = autoRaid.unstickUntil - now > 0.35;
+            cameraController->setSyntheticKey(GLFW_KEY_S, backing);
+            cameraController->setSyntheticKey(autoRaid.unstickSide > 0 ? GLFW_KEY_D : GLFW_KEY_A, true);
+            cameraController->setSyntheticKey(GLFW_KEY_SPACE, !backing);
+            if (autoRaid.unstickUntil - now < frameSeconds * 1.5) {
+                autoRaidPlan(autoRaid.goal, autoRaid.goalRadius);
+            }
+            return false;
+        }
+        // The nearest node on (the body may have been pushed off the way), then past those it stands on.
         size_t best = autoRaid.pathAt;
-        for (size_t i = autoRaid.pathAt; i < autoRaid.path.size() && i < autoRaid.pathAt + 12; i++) {
+        for (size_t i = autoRaid.pathAt; i < autoRaid.path.size() && i < autoRaid.pathAt + 16; i++) {
             if (flat(at, autoRaid.path[i]) < flat(at, autoRaid.path[best]) && std::fabs(autoRaid.path[i].y - at.y) < 1.2) best = i;
         }
         autoRaid.pathAt = best;
-        while (autoRaid.pathAt + 1 < autoRaid.path.size() && flat(at, autoRaid.path[autoRaid.pathAt]) < 0.6) autoRaid.pathAt++;
-        const glm::dvec3 last = autoRaid.path.back();
-        if (flat(at, autoRaid.goal) <= autoRaid.goalRadius + 0.2 && std::fabs(at.y - autoRaid.goal.y) < 2.0) {
+        while (autoRaid.pathAt + 1 < autoRaid.path.size() && flat(at, autoRaid.path[autoRaid.pathAt]) < 0.35) autoRaid.pathAt++;
+        if (autoRaid.pathAt + 1 >= autoRaid.path.size() && flat(at, autoRaid.path.back()) < 0.35) {
+            release();
             return true;
         }
-        if (autoRaid.pathAt + 1 >= autoRaid.path.size() && flat(at, last) < 0.5) {
-            return true;
+        // Steer for the farthest node (up to 4 m on) the box reaches in a straight line: smooth, and never cutting a corner
+        // into a wall (RaidPath::clearLine checks the whole box along the line).
+        size_t ahead = std::min(autoRaid.pathAt + 1, autoRaid.path.size() - 1);
+        for (size_t i = ahead + 1; i < autoRaid.path.size() && i <= autoRaid.pathAt + 8; i++) {
+            if (flat(at, autoRaid.path[i]) > 4.0 || std::fabs(autoRaid.path[i].y - at.y) > 0.45) break;
+            if (!RaidPath::clearLine(terrain, blocked, at, autoRaid.path[i])) break;
+            ahead = i;
         }
-        // Aim a little ahead along the way (smoother than node to node).
-        size_t ahead = autoRaid.pathAt;
-        while (ahead + 1 < autoRaid.path.size() && ahead < autoRaid.pathAt + 5 && flat(at, autoRaid.path[ahead + 1]) < 2.5
-               && std::fabs(autoRaid.path[ahead + 1].y - at.y) < 0.6) {
-            ahead++;
-        }
-        lookAt = autoRaid.path[ahead] + glm::dvec3(0.0, 1.3, 0.0);
-        autoRaidFace(lookAt, frameSeconds);
+        const glm::dvec3 steer = autoRaid.path[ahead];
+        autoRaidFace(steer + glm::dvec3(0.0, 1.2, 0.0), frameSeconds);
         const glm::vec3 front = camera->getFront();
         const float facing = glm::degrees(std::atan2(front.z, front.x));
-        const float want = glm::degrees(static_cast<float>(std::atan2(lookAt.z - at.z, lookAt.x - at.x)));
-        const bool aligned = std::fabs(wrapDegrees(want - facing)) < 70.0f;
-        double left = 0.0;
-        for (size_t i = autoRaid.pathAt; i + 1 < autoRaid.path.size(); i++) left += glm::distance(autoRaid.path[i], autoRaid.path[i + 1]);
-        cameraController->setSyntheticKey(GLFW_KEY_W, aligned);
-        cameraController->setSyntheticKey(GLFW_KEY_LEFT_SHIFT, aligned && left > 10.0);
-        // Up a step, or caught on something: jump.
-        if (glm::distance(at, autoRaid.lastSpot) > 0.35) {
+        const float want = glm::degrees(static_cast<float>(std::atan2(steer.z - at.z, steer.x - at.x)));
+        const float off = std::fabs(wrapDegrees(want - facing));
+        double left = flat(at, steer);
+        for (size_t i = ahead; i + 1 < autoRaid.path.size(); i++) left += glm::distance(autoRaid.path[i], autoRaid.path[i + 1]);
+        release();
+        // Walk only roughly facing the way (turning on the spot first in tight places), sprint on long straight runs.
+        cameraController->setSyntheticKey(GLFW_KEY_W, off < 45.0f);
+        cameraController->setSyntheticKey(GLFW_KEY_LEFT_SHIFT, off < 15.0f && left > 10.0);
+        const glm::dvec3 next = autoRaid.path[std::min(autoRaid.pathAt + 1, autoRaid.path.size() - 1)];
+        const bool stepUp = next.y > at.y + Tomulo::World::MaxStepUp - 0.05 && flat(at, next) < 1.3;
+        cameraController->setSyntheticKey(GLFW_KEY_SPACE, off < 45.0f && stepUp);
+        // Stuck: no headway for StuckSeconds while walking.
+        if (glm::distance(at, autoRaid.lastSpot) > 0.25) {
             autoRaid.lastSpot = at;
             autoRaid.lastMoved = now;
-        }
-        const bool stepUp = autoRaid.path[std::min(autoRaid.pathAt + 1, autoRaid.path.size() - 1)].y > at.y + 0.45;
-        cameraController->setSyntheticKey(GLFW_KEY_SPACE, aligned && (stepUp || now - autoRaid.lastMoved > 0.8));
-        if (now - autoRaid.lastMoved > 4.0) {
-            autoRaid.failures++;
-            std::cout << "[autoraid] stuck at (" << static_cast<int>(at.x) << ", " << static_cast<int>(at.y) << ", " << static_cast<int>(at.z) << "), try " << autoRaid.failures << std::endl;
-            autoRaid.hasPath = false;
+        } else if (off >= 45.0f) {
             autoRaid.lastMoved = now;
+        }
+        if (now - autoRaid.lastMoved > StuckSeconds) {
+            autoRaid.failures++;
+            // The squares just ahead are kept off by the next way.
+            const glm::dvec3 heading = glm::normalize(glm::dvec3(steer.x - at.x, 0.0, steer.z - at.z) + glm::dvec3(1.0e-6, 0.0, 0.0));
+            for (double d : {0.5, 0.9}) {
+                const glm::dvec3 p = at + heading * d;
+                autoRaid.avoid.insert(RaidPath::cellKey(RaidPath::cellOf(p.x), RaidPath::cellOf(p.z)));
+            }
+            autoRaid.unstickSide = -autoRaid.unstickSide;
+            autoRaid.unstickUntil = now + 0.7;
+            autoRaid.lastMoved = now;
+            std::cout << "[autoraid] stuck at " << where(at) << " heading for " << where(steer) << ", try " << autoRaid.failures << " of " << StuckTries << std::endl;
+            if (autoRaid.failures >= StuckTries) {
+                // Nothing helps: as an admin, straight to where the way was going.
+                std::ostringstream tp;
+                tp << "/tp " << autoRaid.goal.x << " " << autoRaid.goal.y + 0.2 << " " << autoRaid.goal.z;
+                std::cout << "[autoraid] still stuck, repositioning: " << tp.str() << std::endl;
+                net->sendChat(tp.str());
+                autoRaid.failures = 0;
+                autoRaid.avoid.clear();
+                autoRaid.unstickUntil = 0.0;
+                autoRaid.hasPath = false;
+                release();
+            }
         }
         return false;
     }
@@ -370,42 +371,45 @@ namespace Tomulo {
             return;
         }
         const double now = glfwGetTime();
-        if (chatOpen || menuOpen) {
-            cameraController->clearSynthetic();
-            return;
-        }
-        if (autoRaid.stage != AutoRaid::Stage::Asking && cameraController->realInputPressed()) {
-            stopAutoRaid("a key was pressed");
-            return;
-        }
-        if (now - autoRaid.runStart > RunLimit) {
-            stopAutoRaid("took too long");
-            return;
-        }
         Tomulo::GameObject* self = ownPlayerObject();
         if (net == nullptr || self == nullptr) {
             stopAutoRaid("not in a world");
             return;
         }
         if (autoRaid.stage != AutoRaid::Stage::Asking && health <= 0.0f) {
-            stopAutoRaid("died");
+            stopAutoRaid("the player died");
+            return;
+        }
+        if (chatOpen || menuOpen) {
+            // (Keys held for us would type into the chat.) The run goes on when it is closed.
+            cameraController->clearSynthetic();
             return;
         }
         const glm::dvec3 at = self->transform.position;
         const double inStage = now - autoRaid.stageStart;
         auto releaseAll = [&]() {
-            cameraController->setSyntheticKey(GLFW_KEY_W, false);
-            cameraController->setSyntheticKey(GLFW_KEY_LEFT_SHIFT, false);
-            cameraController->setSyntheticKey(GLFW_KEY_SPACE, false);
-            cameraController->setSyntheticButton(GLFW_MOUSE_BUTTON_LEFT, false);
+            cameraController->clearSynthetic();
         };
+        auto timedOut = [&](double limit, const char* what) {
+            if (inStage <= limit || autoRaid.timeoutLogged) return inStage > limit;
+            autoRaid.timeoutLogged = true;
+            std::cout << "[autoraid] timeout: " << what << " (" << static_cast<int>(limit) << " s)" << std::endl;
+            return true;
+        };
+        if (now - autoRaid.runStart > RunLimit && now - autoRaid.lastLog > 60.0) {
+            std::cout << "[autoraid] the run has taken over " << static_cast<int>(RunLimit / 60.0) << " min" << std::endl;
+        }
         if (now - autoRaid.lastLog > 10.0 && autoRaid.stage != AutoRaid::Stage::Asking) {
             autoRaid.lastLog = now;
-            std::cout << "[autoraid] " << stageName(static_cast<int>(autoRaid.stage)) << " at (" << static_cast<int>(at.x) << ", " << static_cast<int>(at.y) << ", "
-                      << static_cast<int>(at.z) << "), health " << static_cast<int>(health * 100.0f) << "%" << std::endl;
+            std::cout << "[autoraid] " << stageName(static_cast<int>(autoRaid.stage)) << " at " << where(at) << ", health " << static_cast<int>(health * 100.0f) << "%"
+                      << (autoRaid.target != 0 ? ", fighting " + std::to_string(autoRaid.target) : std::string()) << std::endl;
+        }
+        // Which room we are in (the route goes on from there).
+        for (size_t i = 0; i < autoRaid.rooms.size(); i++) {
+            if (autoRaid.graph.reachable.size() > i && autoRaid.graph.reachable[i] && insideRoom(autoRaid.rooms[i], at, -0.5f)) autoRaid.room = static_cast<int>(i);
         }
 
-        // The best weapon and food carried.
+        // The best weapon (one the Attack level wields) and food carried.
         Tomulo::Terrain::ItemKind weapon = 0, food = 0;
         float bestDamage = -1.0f, bestHeal = 0.0f;
         auto consider = [&](const BagCell& cell) {
@@ -430,46 +434,46 @@ namespace Tomulo {
         for (const BagCell& cell : bagCells) consider(cell);
 
         switch (autoRaid.stage) {
-            case AutoRaid::Stage::Asking: {
+            case AutoRaid::Stage::Asking:
                 if (inStage > StageAsking) {
                     stopAutoRaid("the server did not allow it (admins only)");
                 }
                 return;
-            }
-            case AutoRaid::Stage::Travel: {
+            case AutoRaid::Stage::Travel:
                 if (now >= autoRaid.waitUntil) {
                     autoRaidStage(AutoRaid::Stage::Settle, "in the first room");
                 }
                 return;
-            }
             case AutoRaid::Stage::Settle: {
                 releaseAll();
                 autoRaidHold(weapon, 0);
-                const Terrain::DungeonRoom& first = autoRaid.rooms[autoRaid.order.empty() ? 0 : autoRaid.order[0]];
-                autoRaidFace(glm::dvec3(first.center.x, first.floor + 1.3, first.center.y) + glm::dvec3(first.half.x, 0.0, 0.0), frameSeconds);
+                if (autoRaid.order.size() > 1) {
+                    const glm::dvec3 next = autoRaid.graph.spots[autoRaid.order[1]];
+                    autoRaidFace(next + glm::dvec3(0.0, 1.3, 0.0), frameSeconds);
+                }
                 if (inStage > StageSettle) {
                     if (autoRaid.record && !videoRecorder.isRecording()) {
                         startRecording();
                         autoRaid.recordingOurs = videoRecorder.isRecording();
                         std::cout << "[autoraid] recording " << (autoRaid.recordingOurs ? "started" : "could not start") << std::endl;
                     }
-                    autoRaid.roomAt = 0;
+                    autoRaid.roomAt = 1;
                     autoRaid.roomStart = now;
                     autoRaidStage(AutoRaid::Stage::Rooms, std::to_string(autoRaid.order.size()) + " rooms to clear");
                 }
                 return;
             }
-            default: break;
-        }
-        if (autoRaid.stage == AutoRaid::Stage::Done) {
-            releaseAll();
-            if (now - autoRaid.chestOpened > 4.0) {
-                stopAutoRaid("the raid chest is open", true);
-            }
-            return;
+            case AutoRaid::Stage::Done:
+                releaseAll();
+                if (now - autoRaid.chestOpened > 4.0) {
+                    stopAutoRaid("the raid chest is open", true);
+                }
+                return;
+            default:
+                break;
         }
 
-        // Eating: below half health, the best food for a moment, then the weapon again.
+        // Eating: below half health, the best food (held down as a player does), then the weapon again.
         if (autoRaid.eatUntil > 0.0) {
             releaseAll();
             cameraController->setSyntheticButton(GLFW_MOUSE_BUTTON_LEFT, true);
@@ -492,14 +496,16 @@ namespace Tomulo {
         auto inDungeon = [&](const glm::dvec3& p) {
             return p.x > autoRaid.boxLow.x - 3.0 && p.x < autoRaid.boxHigh.x + 3.0 && p.z > autoRaid.boxLow.y - 3.0 && p.z < autoRaid.boxHigh.y + 3.0 && p.y < autoRaid.top;
         };
-        // Fights the target: up to it, faced, the button held while it is in reach. False when there is none any more.
+        // Fights the target: closes in until it is well inside the server's reach (the distance between the feet, at most
+        // the weapon's reach + 1 m + the beast's body + Net::MeleeSlack: Server::handleChickenAttack), faces it from the
+        // body, and strikes with the attack a click sends, as often as the weapon allows. False when there is none any more.
         auto fight = [&](double limit) {
             if (autoRaid.target == 0 || chickenView == nullptr || !chickenView->alive(autoRaid.target)) {
                 autoRaid.target = 0;
                 return false;
             }
             if (now - autoRaid.targetStart > limit) {
-                std::cout << "[autoraid] giving up on target " << autoRaid.target << std::endl;
+                std::cout << "[autoraid] timeout: target " << autoRaid.target << " (" << static_cast<int>(limit) << " s), on to another" << std::endl;
                 autoRaid.skipUntil[autoRaid.target] = now + 30.0;
                 autoRaid.target = 0;
                 return false;
@@ -510,38 +516,47 @@ namespace Tomulo {
             for (const auto& living : chickenView->living()) {
                 if (living.id == autoRaid.target) feet = living.position;
             }
-            const double distance = glm::distance(glm::dvec2(at.x, at.z), glm::dvec2(feet.x, feet.z));
-            const float reach = Net::weaponReach(heldWeapon());
-            autoRaidFace(aim, frameSeconds);
-            if (distance > reach * 0.75) {
-                cameraController->setSyntheticButton(GLFW_MOUSE_BUTTON_LEFT, false);
-                const bool straight = distance < 9.0 && std::fabs(feet.y - at.y) < 1.2;
-                if (straight) {
-                    autoRaid.path = {feet};
-                    autoRaid.pathAt = 0;
-                    autoRaid.goal = feet;
-                    autoRaid.goalRadius = reach * 0.6f;
-                    if (!autoRaid.hasPath) {
+            const uint8_t held = heldWeapon();
+            const uint8_t species = chickenView->speciesOf(autoRaid.target);
+            const float serverReach = Net::weaponReach(held) + 1.0f + Tomulo::Chickens::bodyRadius(species) + Net::MeleeSlack;
+            const double distance = glm::distance(at, feet);
+            autoRaidFace(aim, frameSeconds, true);
+            const glm::vec3 front = camera->getFront();
+            const float off = std::fabs(wrapDegrees(glm::degrees(static_cast<float>(std::atan2(aim.z - at.z, aim.x - at.x))) - glm::degrees(std::atan2(front.z, front.x))));
+            if (distance > serverReach * 0.7) {
+                // Closer: straight at it when the box can go straight there, else along a way (again as it moves).
+                const float stop = static_cast<float>(std::max(0.8, serverReach * 0.6 - std::fabs(feet.y - at.y)));
+                const RaidPath::Blocked blocked = [this](double x, float y, double z) { return autoRaidBlocked(x, y, z); };
+                if (distance < 10.0 && std::fabs(feet.y - at.y) < 0.5 && RaidPath::clearLine(terrain, blocked, at, feet)) {
+                    if (!autoRaid.hasPath || autoRaid.path.size() != 2 || glm::distance(autoRaid.path.back(), feet) > 0.5) {
+                        autoRaid.path = {at, feet};
+                        autoRaid.pathAt = 0;
+                        autoRaid.goal = feet;
+                        autoRaid.goalRadius = stop;
+                        autoRaid.hasPath = true;
                         autoRaid.lastMoved = now;
                         autoRaid.lastSpot = at;
                     }
-                    autoRaid.hasPath = true;
-                } else if (!autoRaid.hasPath || now - autoRaid.planAt > 2.5 || glm::distance(autoRaid.goal, feet) > 3.0) {
-                    autoRaidPlan(feet, reach * 0.6f);
+                } else if (!autoRaid.hasPath || now - autoRaid.planAt > 2.0 || glm::distance(autoRaid.goal, feet) > 2.0) {
+                    autoRaidPlan(feet, stop);
                 }
-                glm::dvec3 lookAt;
-                autoRaidWalk(frameSeconds, lookAt);
-                autoRaidFace(aim, frameSeconds);
+                autoRaidWalk(frameSeconds);
+                autoRaidFace(aim, frameSeconds, true);
             } else {
-                releaseAll();
-                const glm::vec3 front = camera->getFront();
-                const float facing = glm::degrees(std::atan2(front.z, front.x));
-                const float want = glm::degrees(static_cast<float>(std::atan2(aim.z - at.z, aim.x - at.x)));
-                cameraController->setSyntheticButton(GLFW_MOUSE_BUTTON_LEFT, std::fabs(wrapDegrees(want - facing)) < 20.0f);
+                // In reach: stand (no walking into it) and keep facing it.
+                cameraController->clearSynthetic();
+                autoRaid.hasPath = false;
+            }
+            // Strike only in reach and facing it, at the weapon's pace (the server takes no more).
+            if (distance <= serverReach * 0.85 && off < 25.0f && now >= attackReadyTime) {
+                net->sendAttack(autoRaid.target, held, combatStyle);
+                attackReadyTime = now + Net::weaponSeconds(held);
+                swingAge = 0.0;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.6f);
             }
             return true;
         };
-        // The nearest living beast (not the boss unless boss) that counts: in the room (when given), or close by in the dungeon.
+        // The nearest living beast that counts (the boss only when boss): in the room (when given), or close by.
         auto pickTarget = [&](const Terrain::DungeonRoom* room, bool boss, float near) {
             if (chickenView == nullptr) return;
             uint32_t best = 0;
@@ -550,9 +565,7 @@ namespace Tomulo {
                 auto skipped = autoRaid.skipUntil.find(living.id);
                 if (skipped != autoRaid.skipUntil.end() && skipped->second > now) continue;
                 const bool isBoss = living.species == Net::Species::Krikkenkakkelkookel;
-                if (isBoss != boss && boss) continue;
-                if (isBoss && !boss) continue;
-                if (!inDungeon(living.position)) continue;
+                if (isBoss != boss || !inDungeon(living.position)) continue;
                 const double distance = glm::distance(living.position, at);
                 const bool counts = (room != nullptr && insideRoom(*room, living.position, 1.5f)) || (distance < near && std::fabs(living.position.y - at.y) < 3.0);
                 if (counts && distance < bestDistance) {
@@ -567,26 +580,35 @@ namespace Tomulo {
                 std::cout << "[autoraid] target " << best << " (" << static_cast<int>(bestDistance) << " m)" << std::endl;
             }
         };
-        auto walkTo = [&](const glm::dvec3& goal, float radius) {
-            if (!autoRaid.hasPath || glm::distance(autoRaid.goal, goal) > 0.5) {
-                cameraController->setSyntheticButton(GLFW_MOUSE_BUTTON_LEFT, false);
-                if (!autoRaidPlan(goal, radius)) {
-                    autoRaid.failures++;
+        // Towards a room, room by room along the graph (each leg a short way). True once in it, near its middle.
+        auto goToRoom = [&](size_t index) {
+            const glm::dvec3 spot = autoRaid.graph.spots[index];
+            const float radius = RaidPath::roomRadius(autoRaid.rooms[index]);
+            if (flat(at, spot) <= radius && std::fabs(at.y - spot.y) < 1.6) {
+                releaseAll();
+                return true;
+            }
+            int hop = static_cast<int>(index);
+            std::vector<int> hops;
+            if (autoRaid.room >= 0 && RaidPath::roomRoute(autoRaid.graph, autoRaid.room, static_cast<int>(index), hops) && hops.size() > 1) {
+                hop = hops[1];
+            }
+            const glm::dvec3 legGoal = autoRaid.graph.spots[static_cast<size_t>(hop)];
+            const float legRadius = static_cast<size_t>(hop) == index ? radius : std::min(2.5f, RaidPath::roomRadius(autoRaid.rooms[static_cast<size_t>(hop)]));
+            if (!autoRaid.hasPath || glm::distance(autoRaid.goal, legGoal) > 0.5) {
+                if (!autoRaidPlan(legGoal, legRadius)) {
+                    // Straight there over the whole dungeon then (slower to find).
+                    if (!autoRaidPlan(spot, radius)) {
+                        releaseAll();
+                        return false;
+                    }
                 }
             }
-            if (autoRaid.failures >= 4) {
-                // No way there on foot (dug, or a placed box in the way): straight there, as an admin.
-                std::ostringstream tp;
-                tp << "/tp " << goal.x << " " << goal.y + 0.3 << " " << goal.z;
-                std::cout << "[autoraid] no way on foot: " << tp.str() << std::endl;
-                net->sendChat(tp.str());
-                autoRaid.failures = 0;
+            if (autoRaidWalk(frameSeconds)) {
+                autoRaid.room = hop;
                 autoRaid.hasPath = false;
-                releaseAll();
-                return false;
             }
-            glm::dvec3 lookAt;
-            return autoRaidWalk(frameSeconds, lookAt);
+            return false;
         };
 
         if (autoRaid.stage == AutoRaid::Stage::Rooms) {
@@ -594,63 +616,55 @@ namespace Tomulo {
                 autoRaidStage(AutoRaid::Stage::Lair, "every room visited, to the lair");
                 return;
             }
-            const Terrain::DungeonRoom& room = autoRaid.rooms[autoRaid.order[autoRaid.roomAt]];
+            const size_t index = autoRaid.order[autoRaid.roomAt];
+            const Terrain::DungeonRoom& room = autoRaid.rooms[index];
             if (now - autoRaid.roomStart > StageRoom) {
-                std::cout << "[autoraid] room " << autoRaid.roomAt << " took too long, on to the next" << std::endl;
+                std::cout << "[autoraid] timeout: room " << index << " (" << static_cast<int>(StageRoom) << " s), on to the next" << std::endl;
                 autoRaid.roomAt++;
                 autoRaid.roomStart = now;
                 autoRaid.hasPath = false;
-                autoRaid.failures = 0;
                 return;
             }
             if (autoRaid.target == 0) pickTarget(&room, false, 7.0f);
             if (fight(60.0)) return;
-            const glm::dvec3 middle(room.center.x, room.floor, room.center.y);
-            if (walkTo(middle, 2.0f)) {
+            if (goToRoom(index)) {
                 pickTarget(&room, false, 9.0f);
                 if (autoRaid.target == 0) {
-                    std::cout << "[autoraid] room " << autoRaid.roomAt + 1 << "/" << autoRaid.order.size() << " clear" << std::endl;
+                    std::cout << "[autoraid] room " << autoRaid.roomAt + 1 << "/" << autoRaid.order.size() << " (" << index << ") clear" << std::endl;
                     autoRaid.roomAt++;
                     autoRaid.roomStart = now;
                     autoRaid.hasPath = false;
-                    autoRaid.failures = 0;
                 }
             }
             return;
         }
         if (autoRaid.stage == AutoRaid::Stage::Lair) {
-            if (inStage > StageLair) {
-                stopAutoRaid("the lair did not open in time");
-                return;
-            }
             if (insideRoom(lairRoom, at, -0.5f)) {
                 autoRaidStage(AutoRaid::Stage::Boss, "in the lair");
                 return;
             }
+            if (timedOut(StageLair, "the lair did not open")) {
+                // The safety net: as an admin, into the lair.
+                const glm::dvec3 spot = autoRaid.graph.spots[autoRaid.lair];
+                std::ostringstream tp;
+                tp << "/tp " << spot.x << " " << spot.y + 0.2 << " " << spot.z;
+                std::cout << "[autoraid] " << tp.str() << std::endl;
+                net->sendChat(tp.str());
+                autoRaid.stageStart = now;
+                autoRaid.timeoutLogged = false;
+                return;
+            }
             if (autoRaid.target == 0) pickTarget(nullptr, false, 8.0f);
             if (fight(60.0)) return;
-            const glm::dvec3 middle(lairRoom.center.x, lairRoom.floor, lairRoom.center.y);
-            if (!autoRaid.hasPath && now - autoRaid.planAt > 3.0) {
-                if (!autoRaidPlan(middle, 3.0f)) {
-                    // The gate is shut: a gatekeeper (or a pack) still lives somewhere; go and find it.
-                    pickTarget(nullptr, false, 1.0e6f);
-                    return;
-                }
-            }
-            if (autoRaid.hasPath) {
-                glm::dvec3 lookAt;
-                autoRaidWalk(frameSeconds, lookAt);
-            } else {
-                releaseAll();
+            if (!goToRoom(autoRaid.lair) && !autoRaid.hasPath) {
+                // The gate is shut: a gatekeeper (or a pack) still lives somewhere; go and find it.
+                pickTarget(nullptr, false, 1.0e6f);
             }
             return;
         }
         if (autoRaid.stage == AutoRaid::Stage::Boss) {
-            if (inStage > StageBoss) {
-                stopAutoRaid("the boss fight took too long");
-                return;
-            }
-            if (autoRaid.target == 0) pickTarget(&lairRoom, true, 30.0f);
+            timedOut(StageBoss, "the boss fight goes on");
+            if (autoRaid.target == 0) pickTarget(&lairRoom, true, 40.0f);
             if (autoRaid.target == 0) pickTarget(&lairRoom, false, 12.0f);
             if (fight(StageBoss)) return;
             bool bossLeft = false;
@@ -668,10 +682,6 @@ namespace Tomulo {
             return;
         }
         if (autoRaid.stage == AutoRaid::Stage::Chest) {
-            if (inStage > StageChest) {
-                stopAutoRaid("could not reach the raid chest (the reward is in the bag if there is none)");
-                return;
-            }
             if (autoRaid.chest == 0) {
                 double nearest = 1.0e9;
                 for (const auto& entry : placed.getObjects()) {
@@ -689,18 +699,37 @@ namespace Tomulo {
             }
             const Tomulo::Building::PlacedObject* chest = placed.find(autoRaid.chest);
             if (chest == nullptr) {
-                stopAutoRaid("the raid chest is gone");
+                stopAutoRaid("the raid chest is gone", true);
                 return;
             }
-            const glm::dvec3 spot(chest->position.x, chest->position.y - 0.55, chest->position.z);
-            if (walkTo(spot, 1.9f) || glm::distance(glm::dvec2(at.x, at.z), glm::dvec2(spot.x, spot.z)) < 2.0) {
-                releaseAll();
-                autoRaidFace(chest->position, frameSeconds);
-                if (inStage > 1.0 && !storageOpen) {
-                    openChest(autoRaid.chest);
-                    autoRaid.chestOpened = now;
-                    autoRaidStage(AutoRaid::Stage::Done, "the raid chest is open");
-                }
+            // In front of it (it faces into the room), its middle in reach.
+            const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(chest->asset);
+            const float depth = asset != nullptr ? asset->size.z * 0.5f : 0.5f;
+            const double r = glm::radians(static_cast<double>(chest->rotation.y));
+            glm::dvec3 front(std::sin(r), 0.0, std::cos(r));
+            if (glm::dot(front, glm::dvec3(lairRoom.center.x - chest->position.x, 0.0, lairRoom.center.y - chest->position.z)) < 0.0) front = -front;
+            const glm::dvec3 spot = glm::dvec3(chest->position.x, chest->position.y - (asset != nullptr ? asset->size.y * 0.5f : 0.5f), chest->position.z) + front * (depth + 1.0);
+            if (timedOut(StageChest, "the raid chest is out of reach")) {
+                std::ostringstream tp;
+                tp << "/tp " << spot.x << " " << spot.y + 0.2 << " " << spot.z;
+                std::cout << "[autoraid] " << tp.str() << std::endl;
+                net->sendChat(tp.str());
+                autoRaid.stageStart = now;
+                autoRaid.timeoutLogged = false;
+                return;
+            }
+            const bool there = flat(at, spot) < 0.8 || glm::distance(at, chest->position) < 2.2;
+            if (!there) {
+                if (!autoRaid.hasPath || glm::distance(autoRaid.goal, spot) > 0.5) autoRaidPlan(spot, 0.6f);
+                autoRaidWalk(frameSeconds);
+                return;
+            }
+            releaseAll();
+            autoRaidFace(chest->position, frameSeconds, true);
+            if (inStage > 1.0 && !storageOpen) {
+                openChest(autoRaid.chest);
+                autoRaid.chestOpened = now;
+                autoRaidStage(AutoRaid::Stage::Done, "the raid chest is open");
             }
             return;
         }
