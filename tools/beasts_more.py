@@ -252,3 +252,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=1.3, H=.6, W=.5, leg=.6, legT=.12, coat=T("olive"), belly=T("green"), head=(.36, .3, .3), headTex=T("chitin"), snout=(.2, .12, .16, T("hyena")), eyes=G, mane=T("darkbrown"),
                tail=(.3, .1, .1, T("olive"), -.1), extra=[("front", (.15, .1, .25), (.5, .08, .08), T("chitin"), True), ("front", (.45, -.15, .25), (.08, .35, .06), T("green"), True)]),
           "hyena + praying-mantis scythe arms and head")
+    beast("torchmaw", "Torchmaw", True, 540, A, "Dungeon", (1, 1), 0.55, 5.8, "Growl", basic(540),
+          quad(L=1.7, H=.9, W=.8, leg=.45, legT=.22, coat=T("black"), belly=T("ember"), head=(.5, .42, .44), snout=(.2, .2, .26, X("pig_snout")), eyes=G, mane=T("ember"), hoof=T("hoof"),
+               tail=(.4, .1, .1, T("ember"), .1), extra=[("front", (.04, -.2, .2), (.06, .3, .05), T("ivory"), True), ("body", (0, .5, 0), (1.5, .2, .3), X("boss_quill"), False)]),
+          "black boar + ember mane and quills + fire-lit maw")

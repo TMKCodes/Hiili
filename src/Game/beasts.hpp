@@ -317,6 +317,8 @@ namespace Tomulo {
             {"Bonewarden", true, 260, 24.05f, 0.26f, 1.05f, 1.57f, 0.55f, 5.6f, Temper::Aggressive, 22.0f, 1.94f, 1.57f, 1, 2, Land::Dungeon, 450.0f, 0.76f, 2, Voice::Low, {{54, 3, 4, 100}, {3, 2, 3, 100}, {53, 1, 2, 100}, {207, 1, 1, 5}, {107, 1, 1, 19}, {70, 1, 2, 22}}, 0x7ff},
             // hyena + praying-mantis scythe arms and head (chimera)
             {"Ghoulmantis", true, 380, 29.25f, 0.26f, 0.9f, 1.36f, 0.65f, 6.0f, Temper::Aggressive, 22.0f, 1.82f, 1.51f, 1, 2, Land::Dungeon, 450.0f, 0.78f, 2, Voice::Growl, {{54, 4, 5, 100}, {3, 3, 4, 100}, {53, 1, 3, 100}, {285, 1, 1, 2}, {228, 1, 1, 5}, {109, 1, 2, 25}}, 0x7ff},
+            // black boar + ember mane and quills + fire-lit maw (chimera)
+            {"Torchmaw", true, 540, 32.37f, 0.26f, 1.1f, 1.51f, 0.55f, 5.8f, Temper::Aggressive, 22.0f, 1.98f, 1.58f, 1, 1, Land::Dungeon, 450.0f, 0.78f, 1, Voice::Growl, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}, {285, 1, 1, 4}, {209, 1, 1, 5}, {112, 1, 2, 30}}, 0x7ff},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
