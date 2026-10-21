@@ -8660,6 +8660,7 @@ namespace {
         return false;
     }
 
+    static const char* AutoRaidGranted = "Autoraid: granted";
     void Server::handleCommand(Player& player, const std::string& text) {
         std::istringstream in(text.substr(1));
         std::string command;
@@ -8692,6 +8693,56 @@ namespace {
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");
             tellPlayer(player, "/level <skill or all> <1 to 99> [player] sets a skill's level: /level sorcery 50, /level mining 99 Ann");
+            tellPlayer(player, "/maxout: every skill 99, full health, astralite sword and armour, a sunstone staff and the best food");
+            tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
+            return;
+        }
+        if (command == "autoraid") {
+            // The client's raid autopilot asks first and starts only on this answer (only admins get past the check above).
+            tellPlayer(player, AutoRaidGranted);
+            std::cout << "[server] admin " << player.name << " started the raid autopilot" << std::endl;
+            return;
+        }
+        if (command == "maxout") {
+            // Every skill 99 (Hitpoints 990), health full, and the best arms: astralite sword and armour (put on), a sunstone staff,
+            // and a stack of the food that heals most.
+            handleCommand(player, "/level all " + std::to_string(Skills::MaxLevel));
+            std::vector<Terrain::ItemKind> wanted = {Combat::weaponItem(Combat::Sword, Combat::Astralite), Sorcery::staffItem(Sorcery::GemKinds - 1)};
+            for (int piece = 0; piece < Terrain::ArmourPieces; piece++) {
+                wanted.push_back(Combat::armourItem(Combat::Astralite, piece));
+            }
+            int bestFood = -1;
+            for (int loot = 0; loot < Terrain::LootKinds; loot++) {
+                if (Cooking::edible(Terrain::lootItem(loot)) && (bestFood < 0 || Cooking::healthOf(loot) > Cooking::healthOf(bestFood))) {
+                    bestFood = loot;
+                }
+            }
+            std::string missed;
+            for (Terrain::ItemKind kind : wanted) {
+                int metal = 0, piece = 0;
+                const bool armour = Combat::armourOf(kind, metal, piece);
+                if (armour && player.inventory.worn[static_cast<size_t>(piece)] == kind) continue;
+                if (!armour && player.inventory.items(kind) > 0) continue;
+                if (Storage::conjure(player.inventory, Terrain::CarrySlots, kind, 1) == 0) {
+                    missed += (missed.empty() ? "" : ", ") + Crafting::kindName(kind);
+                } else if (armour) {
+                    Combat::putOn(player.inventory, kind);
+                }
+            }
+            if (bestFood >= 0) {
+                const Terrain::ItemKind food = Terrain::lootItem(bestFood);
+                const uint32_t have = player.inventory.items(food);
+                if (have < 28) Storage::conjure(player.inventory, Terrain::CarrySlots, food, 28 - have);
+            }
+            if (player.health > 0.0f) {
+                player.health = player.maxHealth();
+                sendVitals(player, 0);
+                player.sentHealth = player.healthByte();
+            }
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+            std::cout << "[server] admin " << player.name << " maxed out" << std::endl;
+            tellPlayer(player, "Maxed out: every skill 99, astralite sword and armour on, sunstone staff, food" + (missed.empty() ? std::string() : " (no room for " + missed + ")"));
             return;
         }
 

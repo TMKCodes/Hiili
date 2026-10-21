@@ -47,6 +47,13 @@ namespace Tomulo {
             // While forced the mouse is captured and turns the view as if the look button were held (drawing a bow), without
             // counting as a press or a click of that button.
             void setLookForced(bool forced);
+            // Keys and mouse buttons held by a program (the raid autopilot), counted as held as if pressed on the keyboard, so
+            // the game reads them the same way (and the server judges what they do as it judges a player's).
+            void setSyntheticKey(int key, bool down);
+            void setSyntheticButton(int button, bool down);
+            void clearSynthetic();
+            // True once when a real key or mouse button went down since the last call (the first call only takes stock).
+            bool realInputPressed();
             static constexpr double ClickSeconds = 0.3;
             static constexpr double ClickPixels = 6.0;
         private:
@@ -72,5 +79,8 @@ namespace Tomulo {
             std::unordered_map<int, bool> keyWasDown;
             std::unordered_map<int, bool> buttonWasDown;
             void setMouseCaptured(bool captured);
+            std::unordered_map<int, bool> syntheticKeys;
+            std::unordered_map<int, bool> syntheticButtons;
+            std::unordered_map<int, bool> realWasDown;
     };
 }

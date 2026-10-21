@@ -1284,6 +1284,7 @@ namespace Tomulo {
             // The cap avoids a big jump after a stall, e.g. while the window is resized.
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
             // Drawing a bow the mouse turns the view (aimed with the crosshair in the middle) without the right button.
+            updateAutoRaid(frameSeconds);
             cameraController->setLookForced(bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow);
             cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen || skillsOpen || mapOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
 
@@ -1598,6 +1599,9 @@ namespace Tomulo {
                 }
                 case Tomulo::NetClient::WorldEvent::Type::Chat:
                     addChatLine(event.chat.name + ": " + event.chat.text);
+                    if (autoRaid.stage == AutoRaid::Stage::Asking && event.chat.name == "Server" && event.chat.text == "Autoraid: granted") {
+                        autoRaidGranted();
+                    }
                     // A spell refused by the server (Map teleport: too far, water, ...) is said where it is seen, the map too.
                     if (event.chat.name == "Sorcery") showMessage(event.chat.text, 3.0);
                     break;
@@ -3290,7 +3294,23 @@ namespace Tomulo {
             cameraController->keyPressed(key);
         }
         if (send || cancel) {
-            if (send && chatInput.rfind("/name", 0) == 0) {
+            if (send && chatInput.rfind("/autoraid", 0) == 0) {
+                // /autoraid [record], /autoraid stop: the raid autopilot (admins only: the server is asked first).
+                std::string word = chatInput.size() > 9 ? chatInput.substr(9) : std::string();
+                word.erase(0, word.find_first_not_of(' '));
+                word.erase(word.find_last_not_of(' ') + 1);
+                if (word == "stop") {
+                    stopAutoRaid("/autoraid stop");
+                } else if (word.empty() || word == "record") {
+                    if (autoRaid.stage != AutoRaid::Stage::Off) {
+                        showMessage("The autopilot is already running (/autoraid stop)");
+                    } else {
+                        startAutoRaid(word == "record");
+                    }
+                } else {
+                    showMessage("/autoraid, /autoraid record or /autoraid stop");
+                }
+            } else if (send && chatInput.rfind("/name", 0) == 0) {
                 // "/name <text>": names the sculpture selected on the hotbar.
                 const size_t at = hotbar.getSelectedIndex();
                 const std::string name = Tomulo::Sculpt::cleanName(chatInput.size() > 5 ? chatInput.substr(5) : std::string());

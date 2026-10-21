@@ -118,17 +118,49 @@ namespace Tomulo {
         }
     }
     bool CameraController::keyDown(int key) {
-        return glfwGetKey(window, key) == GLFW_PRESS;
+        if (glfwGetKey(window, key) == GLFW_PRESS) return true;
+        auto synthetic = syntheticKeys.find(key);
+        return synthetic != syntheticKeys.end() && synthetic->second;
+    }
+    void CameraController::setSyntheticKey(int key, bool down) {
+        syntheticKeys[key] = down;
+    }
+    void CameraController::setSyntheticButton(int button, bool down) {
+        syntheticButtons[button] = down;
+    }
+    void CameraController::clearSynthetic() {
+        syntheticKeys.clear();
+        syntheticButtons.clear();
+    }
+    bool CameraController::realInputPressed() {
+        bool pressed = false;
+        const bool first = realWasDown.empty();
+        for (int key = GLFW_KEY_SPACE; key <= GLFW_KEY_LAST; key++) {
+            if (key > GLFW_KEY_GRAVE_ACCENT && key < GLFW_KEY_ESCAPE) continue;
+            const bool down = glfwGetKey(window, key) == GLFW_PRESS;
+            bool& was = realWasDown[key];
+            if (down && !was && !first) pressed = true;
+            was = down;
+        }
+        for (int button = GLFW_MOUSE_BUTTON_1; button <= GLFW_MOUSE_BUTTON_LAST; button++) {
+            const bool down = glfwGetMouseButton(window, button) == GLFW_PRESS;
+            bool& was = realWasDown[1000 + button];
+            if (down && !was && !first) pressed = true;
+            was = down;
+        }
+        return pressed;
     }
     bool CameraController::mousePressed(int button) {
-        bool down = glfwGetMouseButton(window, button) == GLFW_PRESS;
+        bool down = mouseDown(button);
         bool& wasDown = buttonWasDown[button];
         bool pressed = down && !wasDown;
         wasDown = down;
         return pressed;
     }
     bool CameraController::mouseDown(int button) {
-        return glfwGetMouseButton(window, button) == GLFW_PRESS;
+        if (glfwGetMouseButton(window, button) == GLFW_PRESS) return true;
+        auto synthetic = syntheticButtons.find(button);
+        return synthetic != syntheticButtons.end() && synthetic->second;
     }
     double CameraController::takeScroll() {
         double steps = scrollSteps;

@@ -635,6 +635,59 @@ namespace Tomulo {
             bool recordPaused = false;
             // A buffer passed back and forth between the renderer and the recorder (Renderer::takeCapturedFrame).
             std::vector<uint8_t> recordPixels;
+            // The raid autopilot (/autoraid, Client/autoraid.cpp): for an admin's showcase video it plays the nearest dungeon
+            // raid with the keys and the mouse the player would use (held for them, CameraController::setSyntheticKey), so the
+            // server judges everything as usual. Any real key or button stops it.
+            struct AutoRaid {
+                enum class Stage { Off, Asking, Travel, Settle, Rooms, Lair, Boss, Chest, Done };
+                Stage stage = Stage::Off;
+                bool record = false;
+                bool recordingOurs = false;
+                double stageStart = 0.0;
+                double runStart = 0.0;
+                double waitUntil = 0.0;
+                uint64_t key = 0;
+                std::vector<Tomulo::Terrain::DungeonRoom> rooms;
+                std::vector<size_t> order;
+                size_t roomAt = 0;
+                double roomStart = 0.0;
+                glm::dvec2 boxLow = glm::dvec2(0.0), boxHigh = glm::dvec2(0.0);
+                float top = 0.0f;
+                size_t lair = 0;
+                // The way being walked, and to where.
+                std::vector<glm::dvec3> path;
+                size_t pathAt = 0;
+                glm::dvec3 goal = glm::dvec3(0.0);
+                float goalRadius = 1.0f;
+                bool hasPath = false;
+                int failures = 0;
+                double planAt = 0.0;
+                uint32_t target = 0;
+                double targetStart = 0.0;
+                glm::dvec3 lastSpot = glm::dvec3(0.0);
+                double lastMoved = 0.0;
+                double eatUntil = 0.0;
+                double eatNext = 0.0;
+                double lastLog = 0.0;
+                uint32_t chest = 0;
+                double chestOpened = 0.0;
+                float savedFollow = 0.0f;
+                std::unordered_map<uint32_t, double> skipUntil;
+                // Placed boxes near the dungeon that stand in the way: middle, and half size x, y, z and yaw (degrees).
+                std::vector<std::pair<glm::dvec3, glm::vec4>> obstacles;
+            };
+            AutoRaid autoRaid;
+            void startAutoRaid(bool record);
+            void stopAutoRaid(const std::string& why, bool finished = false);
+            void autoRaidGranted();
+            void updateAutoRaid(double frameSeconds);
+            void autoRaidStage(AutoRaid::Stage stage, const std::string& log);
+            bool autoRaidPlan(const glm::dvec3& goal, float radius);
+            bool autoRaidWalk(double frameSeconds, glm::dvec3& lookAt);
+            void autoRaidFace(const glm::dvec3& point, double frameSeconds);
+            bool autoRaidHold(Tomulo::Terrain::ItemKind kind, size_t slot);
+            bool autoRaidFloor(double x, double z, float nearY, float& floor) const;
+            bool autoRaidBlocked(double x, float y, double z) const;
             void startRecording();
             // reason: why it stopped by itself, for the message (empty: the player stopped it).
             void stopRecording(const std::string& reason = std::string());
