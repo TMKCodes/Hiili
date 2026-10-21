@@ -7140,20 +7140,12 @@ namespace {
                 terrainDirty = true;
             }
         }
-        // The boss slain: each who fought it gets the raid's reward, once a day.
+        // The boss slain: each who fought it gets the raid's reward, every run (raids may be farmed).
         for (const Tomulo::Chickens::Flock::RaidCleared& cleared : flock.takeRaidClears()) {
-            const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
             for (uint32_t id : cleared.fighters) {
                 auto found = players.find(id);
                 if (found == players.end()) continue;
                 Player& player = found->second;
-                auto lockout = raidLockout.find(player.name);
-                if (lockout != raidLockout.end() && now < lockout->second) {
-                    const int hours = static_cast<int>(std::ceil((lockout->second - now) / 3600.0));
-                    tellPlayer(player, "Raid reward already taken today (again in about " + std::to_string(hours) + " h).");
-                    continue;
-                }
-                raidLockout[player.name] = now + 20.0 * 3600.0;
                 Terrain::Inventory reward;
                 rollChestLoot(reward, 5, 0.75f, random);
                 std::string got;
