@@ -324,7 +324,9 @@ void Application::updateWorldMap() {
                     std::pair<bool, glm::dvec2> entry{false, glm::dvec2(0.0)};
                     if (dungeon) {
                         double ex = 0.0, ez = 0.0;
-                        if (terrain.dungeonEntrance(cx, cz, ex, ez)) entry = {true, glm::dvec2(ex, ez)};
+                        bool solo = false;
+                        if (terrain.dungeonEntrance(cx, cz, ex, ez, &solo)) entry = {true, glm::dvec2(ex, ez)};
+                        if (entry.first && solo) mapSoloDungeons.insert(key);
                     } else {
                         Tomulo::Terrain::TownSite site;
                         if (Tomulo::Terrain::townSite(cx, cz, terrain.getSeed(), site)) entry = {true, glm::dvec2(site.x, site.z)};
@@ -429,7 +431,8 @@ void Application::updateWorldMap() {
                 for (const auto& entry : mapDungeons) {
                     if (!entry.second.first || !toScreen(entry.second.second.x, entry.second.second.y, sx, sy) || !visibleThere(entry.second.second.x, entry.second.second.y)) continue;
                     diamond(sx, sy, 0.017f, glm::vec3(0.05f, 0.0f, 0.0f), 0.0004f);
-                    diamond(sx, sy, 0.012f, glm::vec3(0.75f, 0.08f, 0.08f), 0.0005f);
+                    const bool solo = mapSoloDungeons.count(entry.first) != 0;
+                    diamond(sx, sy, 0.012f, solo ? glm::vec3(0.15f, 0.75f, 0.25f) : glm::vec3(0.75f, 0.08f, 0.08f), 0.0005f);
                 }
             }
             if (waypointOn && toScreen(waypointX, waypointZ, sx, sy)) {

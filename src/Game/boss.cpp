@@ -169,6 +169,10 @@ namespace Tomulo {
                     if (player.position.y < lair.floor - 8.0f || player.position.y > lair.floor + lair.height + 8.0f) {
                         continue;
                     }
+                    // (A solo dungeon has no Krikkenkakkelkookel: a mini-boss of its own beasts, spawnRaid.)
+                    if (lair.solo) {
+                        continue;
+                    }
                     auto empty = lairEmptyUntil.find(lair.key);
                     const bool there = std::any_of(chickens.begin(), chickens.end(), [&](const Chicken& chicken) {
                         return chicken.species == Net::Species::Krikkenkakkelkookel && chicken.lair.key == lair.key;
@@ -309,6 +313,10 @@ namespace Tomulo {
             raid.fresh = true;
             const std::vector<uint8_t> species = dungeonSpecies();
             const int top = static_cast<int>(species.size()) - 1;
+            if (rooms.front().solo) {
+                spawnSolo(key, raid, rooms, species);
+                return;
+            }
             const int levels = rooms.front().levels;
             // One gatekeeper on each level: in its biggest room (not the lair, nor the first room); the deepest level's
             // is the strongest beast of the dungeon.
@@ -369,15 +377,64 @@ namespace Tomulo {
             }
         }
 
+        void Flock::spawnSolo(uint64_t key, Raid& raid, const std::vector<Tomulo::Terrain::DungeonRoom>& rooms, const std::vector<uint8_t>& species) {
+            // A solo dungeon: no gatekeepers; a pack of one or two of the two weakest beasts in every room but the
+            // entrance and the lair, and in the lair a mini-boss (a middling beast made tougher, miniBoss).
+            raid.solo = true;
+            raid.packs.assign(rooms.size(), 0);
+            raid.packSpecies.assign(rooms.size(), species.front());
+            raid.clearedAt.assign(rooms.size(), -1.0);
+            const int weak = std::min(1, static_cast<int>(species.size()) - 1);
+            raid.miniBossSpecies = species[static_cast<size_t>(std::min(2, static_cast<int>(species.size()) - 1))];
+            for (size_t i = 0; i < rooms.size(); i++) {
+                const Tomulo::Terrain::DungeonRoom& room = rooms[i];
+                if (room.lair) {
+                    spawnMiniBoss(key, raid, room);
+                    continue;
+                }
+                if (room.entry) continue;
+                raid.packs[i] = static_cast<uint8_t>(1 + (uniform(0.0f, 1.0f) < 0.5f ? 1 : 0));
+                raid.packSpecies[i] = species[static_cast<size_t>(uniform(0.0f, 1.0f) < 0.5f ? 0 : weak)];
+                for (int k = 0; k < raid.packs[i]; k++) {
+                    raidMob(raid, key, raid.packSpecies[i], room, false);
+                }
+            }
+        }
+
+        void Flock::spawnMiniBoss(uint64_t key, Raid& raid, const Tomulo::Terrain::DungeonRoom& lair) {
+            if (raidMob(raid, key, raid.miniBossSpecies, lair, false)) {
+                chickens.back().miniBoss = true;
+                raid.miniBossGoneAt = -1.0;
+            }
+        }
+
         void Flock::refillRaid(uint64_t key, Raid& raid, const std::vector<Target>& players) {
             if (clock - raid.refillClock < 5.0) return;
             raid.refillClock = clock;
             std::vector<Tomulo::Terrain::DungeonRoom> rooms;
             if (!terrain.dungeonRooms(key, rooms) || rooms.size() != raid.packs.size()) return;
+            if (raid.solo) {
+                // (The mini-boss too comes back RaidRefillSeconds after it died, out of sight: farmable like the packs.)
+                const bool alive = std::any_of(chickens.begin(), chickens.end(), [&](const Chicken& c) { return c.raid == key && c.miniBoss && !c.dead; });
+                if (alive) {
+                    raid.miniBossGoneAt = -1.0;
+                } else if (raid.miniBossGoneAt < 0.0) {
+                    raid.miniBossGoneAt = clock;
+                } else if (clock - raid.miniBossGoneAt >= RaidRefillSeconds) {
+                    for (const Tomulo::Terrain::DungeonRoom& room : rooms) {
+                        if (!room.lair) continue;
+                        const bool watched = std::any_of(players.begin(), players.end(), [&](const Target& p) {
+                            return std::fabs(p.position.x - room.center.x) < room.half.x + 12.0 && std::fabs(p.position.z - room.center.y) < room.half.y + 12.0
+                                   && std::fabs(p.position.y - room.floor) < 6.0f;
+                        });
+                        if (!watched) spawnMiniBoss(key, raid, room);
+                    }
+                }
+            }
             for (size_t i = 0; i < rooms.size(); i++) {
                 if (raid.packs[i] == 0) continue;
                 const Tomulo::Terrain::DungeonRoom& room = rooms[i];
-                const bool alive = std::any_of(chickens.begin(), chickens.end(), [&](const Chicken& c) { return c.raid == key && !c.dead && !c.gatekeeper && c.home == room.center && std::fabs(c.homeFloor - room.floor) < 1.0f; });
+                const bool alive = std::any_of(chickens.begin(), chickens.end(), [&](const Chicken& c) { return c.raid == key && !c.dead && !c.gatekeeper && !c.miniBoss && c.home == room.center && std::fabs(c.homeFloor - room.floor) < 1.0f; });
                 if (alive) {
                     raid.clearedAt[i] = -1.0;
                     continue;
@@ -433,6 +490,7 @@ namespace Tomulo {
                 RaidState state;
                 state.key = entry.first;
                 state.fresh = raid.fresh;
+                state.solo = raid.solo;
                 raid.fresh = false;
                 for (uint32_t id : raid.mobs) {
                     const Chicken* mob = find(id);

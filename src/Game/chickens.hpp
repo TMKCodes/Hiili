@@ -108,6 +108,9 @@ namespace Tomulo {
             // die before the lair opens.
             uint64_t raid = 0;
             bool gatekeeper = false;
+            // A solo dungeon's boss: a beast of the dungeon in its lair, MiniBossToughness times as hard to kill (each
+            // blow counts that much less) and hitting MiniBossStrength times as hard; its death clears the dungeon.
+            bool miniBoss = false;
             glm::dvec2 home = glm::dvec2(0.0);
             glm::vec2 homeHalf = glm::vec2(0.0f);
             // A raid's beast (not the lair's adds) chases a player out of its room through the corridors and stairs, along a
@@ -433,6 +436,8 @@ namespace Tomulo {
                 static constexpr int RaidChaseSearch = 2500;
                 // Ways searched for chasing beasts in one update at most (each a few ms, a failed one up to ~60 ms).
                 static constexpr int RaidSearchesPerUpdate = 2;
+                static constexpr float MiniBossToughness = 4.0f;
+                static constexpr float MiniBossStrength = 1.5f;
                 int raidSearchBudget = RaidSearchesPerUpdate;
                 struct RaidState {
                     uint64_t key = 0;
@@ -441,6 +446,8 @@ namespace Tomulo {
                     int gatekeepersLeft = 0;
                     // A new raid (just filled): the server furnishes the dungeon and fills its chests.
                     bool fresh = false;
+                    // A solo dungeon (no gatekeepers, a mini-boss), not a group raid.
+                    bool solo = false;
                 };
                 std::vector<RaidState> raidStates();
                 // The boss of a raid was slain: who fought it (hit it, or stood in its room then), and where.
@@ -448,6 +455,7 @@ namespace Tomulo {
                     uint64_t key = 0;
                     std::vector<uint32_t> fighters;
                     glm::dvec3 at = glm::dvec3(0.0);
+                    bool solo = false;
                 };
                 std::vector<RaidCleared> takeRaidClears();
             private:
@@ -601,6 +609,10 @@ namespace Tomulo {
                     std::vector<uint8_t> packSpecies;
                     std::vector<double> clearedAt;
                     double refillClock = 0.0;
+                    // A solo dungeon's: its mini-boss's beast and since when it has been dead (-1: alive).
+                    bool solo = false;
+                    uint8_t miniBossSpecies = 0;
+                    double miniBossGoneAt = -1.0;
                 };
                 std::map<uint64_t, Raid> raids;
                 std::vector<RaidCleared> raidClears;
@@ -609,6 +621,8 @@ namespace Tomulo {
                 std::vector<uint8_t> dungeonSpecies() const;
                 void spawnRaid(uint64_t key, Raid& raid);
                 void refillRaid(uint64_t key, Raid& raid, const std::vector<Target>& players);
+                void spawnSolo(uint64_t key, Raid& raid, const std::vector<Tomulo::Terrain::DungeonRoom>& rooms, const std::vector<uint8_t>& species);
+                void spawnMiniBoss(uint64_t key, Raid& raid, const Tomulo::Terrain::DungeonRoom& lair);
                 bool raidMob(Raid& raid, uint64_t key, uint8_t species, const Tomulo::Terrain::DungeonRoom& room, bool gatekeeper, bool lairAdd = false);
                 void summonAdds(Chicken& boss, int count);
                 bool intoLair(const Chicken& chicken, const glm::dvec3& to) const;

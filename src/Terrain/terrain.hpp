@@ -913,6 +913,8 @@ namespace Tomulo {
             float height = 0.0f;
             // The pillars standing in it: (x0, z0, x1, z1).
             std::vector<glm::dvec4> pillars;
+            // A solo dungeon's (a lesser boss, for one player), not a raid's.
+            bool solo = false;
         };
 
         // A room of a dungeon (Field::dungeonRooms): meters, as Lair. level 0 is the top one (of levels); lair: the boss's room;
@@ -927,6 +929,7 @@ namespace Tomulo {
             bool lair = false;
             bool stairs = false;
             bool entry = false;
+            bool solo = false;
             std::vector<glm::dvec4> pillars;
         };
 
@@ -1056,11 +1059,12 @@ namespace Tomulo {
                 // The entrance of the dungeon nearest to (x, z), in meters; false if none is within about 800 m.
                 bool nearestDungeon(double x, double z, double& entranceX, double& entranceZ) const;
                 // The entrance of the dungeon of the cell (cellX, cellZ) of DungeonCellSize; false if it has none.
-                bool dungeonEntrance(int32_t cellX, int32_t cellZ, double& x, double& z) const;
+                bool dungeonEntrance(int32_t cellX, int32_t cellZ, double& x, double& z, bool* solo = nullptr) const;
                 // The lairs whose rooms come within reach meters (along the ground) of (x, z).
                 void lairsNear(double x, double z, float reach, std::vector<Lair>& lairs) const;
                 // The lair nearest (x, z) (the middle of its room) within maxRadius meters (up to 64 dungeon cells, 16 km), if any.
-                bool nearestLair(double x, double z, float maxRadius, Lair& lair) const;
+                // (kind: 0 either, 1 a solo dungeon's only, 2 a raid's only.)
+                bool nearestLair(double x, double z, float maxRadius, Lair& lair, int kind = 0) const;
                 // The rooms of the dungeon of a lair (Lair::key), and (if asked) where corridors go through the lair's walls
                 // (lines along the wall: x0, z0, x1, z1). False if that cell has no dungeon.
                 bool dungeonRooms(uint64_t key, std::vector<DungeonRoom>& rooms, std::vector<glm::dvec4>* lairDoors = nullptr) const;

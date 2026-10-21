@@ -90,13 +90,14 @@ namespace Tomulo {
         AutoLog() << stageName(static_cast<int>(stage)) << (log.empty() ? "" : ": " + log);
     }
 
-    void Application::startAutoRaid(bool record) {
+    void Application::startAutoRaid(bool record, int kind) {
         if (net == nullptr) {
             showMessage("/autoraid needs a server");
             return;
         }
         autoRaid = AutoRaid();
         autoRaid.record = record;
+        autoRaid.kind = kind;
         autoRaid.runStart = glfwGetTime();
         // The server says if we may (admins only); nothing moves before it does.
         net->sendChat("/autoraid");
@@ -111,10 +112,12 @@ namespace Tomulo {
         }
         const glm::dvec3 at = self->transform.position;
         Terrain::Lair lair;
-        if (!terrain.nearestLair(at.x, at.z, 16000.0f, lair) || !terrain.dungeonRooms(lair.key, autoRaid.rooms) || autoRaid.rooms.empty()) {
+        if (!terrain.nearestLair(at.x, at.z, 16000.0f, lair, autoRaid.kind) || !terrain.dungeonRooms(lair.key, autoRaid.rooms) || autoRaid.rooms.empty()) {
             stopAutoRaid("no dungeon found");
             return;
         }
+        autoRaid.solo = lair.solo;
+        autoRaidLog(std::string("target: ") + (lair.solo ? "solo dungeon" : "raid (group)") + " at " + std::to_string(static_cast<int>(lair.center.x)) + ", " + std::to_string(static_cast<int>(lair.center.y)));
         size_t entry = 0;
         autoRaid.boxLow = autoRaid.boxHigh = autoRaid.rooms[0].center;
         autoRaid.top = -1.0e9f;
@@ -691,7 +694,8 @@ namespace Tomulo {
             for (const auto& living : chickenView->living()) {
                 auto skipped = autoRaid.skipUntil.find(living.id);
                 if (skipped != autoRaid.skipUntil.end() && skipped->second > now) continue;
-                const bool isBoss = living.species == Net::Species::Krikkenkakkelkookel;
+                // (A solo dungeon's boss: whatever beast is in its lair, the mini-boss.)
+                const bool isBoss = autoRaid.solo ? insideRoom(autoRaid.rooms[autoRaid.lair], living.position, 1.5f) : living.species == Net::Species::Krikkenkakkelkookel;
                 if (isBoss != boss || !inDungeon(living.position)) continue;
                 const double distance = glm::distance(living.position, at);
                 const bool counts = (room != nullptr && insideRoom(*room, living.position, 1.5f)) || (distance < near && std::fabs(living.position.y - at.y) < 3.0);
@@ -824,11 +828,11 @@ namespace Tomulo {
             bool bossLeft = false;
             if (chickenView != nullptr) {
                 for (const auto& living : chickenView->living()) {
-                    if (living.species == Net::Species::Krikkenkakkelkookel && insideRoom(lairRoom, living.position, 2.0f)) bossLeft = true;
+                    if ((autoRaid.solo || living.species == Net::Species::Krikkenkakkelkookel) && insideRoom(lairRoom, living.position, 2.0f)) bossLeft = true;
                 }
             }
             if (!bossLeft && inStage > 3.0) {
-                autoRaidStage(AutoRaid::Stage::Chest, "Krikkenkakkelkookel is down, to the raid chest");
+                autoRaidStage(AutoRaid::Stage::Chest, autoRaid.solo ? "the mini-boss is down, to the solo chest" : "Krikkenkakkelkookel is down, to the raid chest");
             } else {
                 releaseAll();
                 autoRaidFace(glm::dvec3(lairRoom.center.x, lairRoom.floor + 2.0, lairRoom.center.y), frameSeconds);

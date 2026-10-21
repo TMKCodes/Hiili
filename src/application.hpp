@@ -647,6 +647,9 @@ namespace Tomulo {
                 enum class Stage { Off, Asking, Travel, Settle, Rooms, Lair, Boss, Chest, Done };
                 Stage stage = Stage::Off;
                 bool record = false;
+                // Which dungeon: the nearest of either kind (0), a solo dungeon (1) or a raid (2); and whether it is solo.
+                int kind = 0;
+                bool solo = false;
                 bool recordingOurs = false;
                 double stageStart = 0.0;
                 double runStart = 0.0;
@@ -733,7 +736,7 @@ namespace Tomulo {
                 uint64_t droppedSeen = 0;
             };
             AutoRaid autoRaid;
-            void startAutoRaid(bool record);
+            void startAutoRaid(bool record, int kind = 0);
             void stopAutoRaid(const std::string& why, bool finished = false);
             void autoRaidGranted();
             void updateAutoRaid(double frameSeconds);
@@ -1256,6 +1259,8 @@ namespace Tomulo {
             uint32_t waypointBeaconId = 0;
             // Dungeon cells and village cells looked at for the map (found: the entrance or the plot).
             std::unordered_map<uint64_t, std::pair<bool, glm::dvec2>> mapDungeons;
+            // Which of them are solo dungeons (green on the map; raids red).
+            std::unordered_set<uint64_t> mapSoloDungeons;
             std::unordered_map<uint64_t, std::pair<bool, glm::dvec2>> mapTowns;
             void createWorldMap();
             void handleMapKeys();

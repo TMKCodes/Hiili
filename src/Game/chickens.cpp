@@ -1071,7 +1071,7 @@ namespace Tomulo {
                 // it strikes (Fighting: a ram, a bite, a tail slap or a grip that pulls in), then backs off for a moment.
                 const float above = target->position.y - (sea ? chicken.position.y + bodyHeight(chicken.species) : chicken.position.y);
                 if (distance < fighting->reach && above < 1.5f && chicken.ramCooldown <= 0.0f) {
-                    rams.push_back({chicken.id, target->id, fighting->damage, chicken.position, fighting->throwSpeed, fighting->lift});
+                    rams.push_back({chicken.id, target->id, fighting->damage * (chicken.miniBoss ? MiniBossStrength : 1.0f), chicken.position, fighting->throwSpeed, fighting->lift});
                     chicken.ramCooldown = fighting->pause;
                     chicken.backOff = fighting->backOff;
                     return;
@@ -1976,6 +1976,26 @@ namespace Tomulo {
                     if (!by.remote && std::find(raid->second.fighters.begin(), raid->second.fighters.end(), by.id) == raid->second.fighters.end()) {
                         raid->second.fighters.push_back(by.id);
                     }
+                }
+            }
+            if (chicken.miniBoss) {
+                damage /= MiniBossToughness;
+                auto raid = raids.find(chicken.raid);
+                if (raid != raids.end() && !by.remote && std::find(raid->second.fighters.begin(), raid->second.fighters.end(), by.id) == raid->second.fighters.end()) {
+                    raid->second.fighters.push_back(by.id);
+                }
+                if (raid != raids.end() && chicken.health - damage <= 0.0f) {
+                    // (Slain: the solo dungeon is cleared, its reward to whoever fought it.)
+                    RaidCleared cleared;
+                    cleared.key = chicken.raid;
+                    cleared.at = chicken.position;
+                    cleared.solo = true;
+                    cleared.fighters = raid->second.fighters;
+                    raid->second.fighters.clear();
+                    if (std::find(cleared.fighters.begin(), cleared.fighters.end(), by.id) == cleared.fighters.end() && !by.remote) {
+                        cleared.fighters.push_back(by.id);
+                    }
+                    raidClears.push_back(cleared);
                 }
             }
             chicken.health -= damage;

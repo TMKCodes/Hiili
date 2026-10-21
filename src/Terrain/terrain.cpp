@@ -889,13 +889,17 @@ namespace Tomulo {
             };
             std::vector<Room> rooms;
             int levels = 1;
+            // A solo dungeon (for one player): one level of 8 to 12 rooms, a lesser beast for a boss. The others are raids.
+            bool solo = false;
         };
         namespace {
             std::unique_ptr<Dungeon> buildDungeonLayout(int32_t cellX, int32_t cellZ, uint32_t seed) {
                 // The columns measured here stay the natural ground. A village plot must not shift the rooms.
                 TownDepthGuard naturalGround;
                 auto rnd = [&](int32_t a, int32_t b) { return hash(cellX * 97 + a, cellZ * 89 + b, seed ^ 0xD0D0D0D0u); };
-                if (rnd(0, 0) % 100 >= 35) {
+                // A raid in 35% of the cells (as ever); a solo dungeon in 80% of the rest (more of them than raids).
+                const bool solo = rnd(0, 0) % 100 >= 35;
+                if (solo && rnd(0, 7) % 100 >= 80) {
                     return nullptr;
                 }
                 const int32_t ax = cellX * DungeonCellMm + 40000 + static_cast<int32_t>(rnd(1, 0) % 176) * 1000;
@@ -961,7 +965,8 @@ namespace Tomulo {
                 ramp.rampLength = rampLength;
                 const int32_t entryEnd = rampLength;
                 // Two or three levels, each below the other, joined by stairs.
-                const int levels = 2 + (rnd(5, 0) % 3 == 0 ? 1 : 0);
+                const int levels = solo ? 1 : 2 + (rnd(5, 0) % 3 == 0 ? 1 : 0);
+                dungeon->solo = solo;
                 auto centerU = [&](int i) { return entryEnd + 10000 + i * 30000; };
                 auto centerV = [&](int j) { return (j - 2) * 30000; };
                 // The column (1 to 3) of the room that the stairs down to a level arrive in.
@@ -984,9 +989,24 @@ namespace Tomulo {
                     for (int i = 0; i < Rooms; i++) {
                         for (int j = 0; j < Rooms; j++) {
                             exists[i][j] = j == 2 || rnd(10 + i + o, 10 + j) % 100 < (level == 0 ? 75u : 65u);
+                            // (A solo dungeon: four columns of the three middle rows.)
+                            if (solo && (i >= 4 || j < 1 || j > 3)) exists[i][j] = false;
                             halfU[i][j] = 4000 + static_cast<int32_t>(rnd(20 + i + o, 20 + j) % 8) * 1000;
                             halfV[i][j] = 4000 + static_cast<int32_t>(rnd(30 + i + o, 30 + j) % 8) * 1000;
                             height[i][j] = 4000 + static_cast<int32_t>(rnd(40 + i + o, 40 + j) % 5) * 1000;
+                        }
+                    }
+                    if (solo) {
+                        // (At least 8 rooms: the side rows filled in from the front until there are.)
+                        int count = 0;
+                        for (int i = 0; i < Rooms; i++) for (int j = 0; j < Rooms; j++) count += exists[i][j] ? 1 : 0;
+                        for (int i = 0; i < 4 && count < 8; i++) {
+                            for (int j = 1; j <= 3 && count < 8; j += 2) {
+                                if (!exists[i][j]) {
+                                    exists[i][j] = true;
+                                    count++;
+                                }
+                            }
                         }
                     }
                     if (arrive >= 0) {
@@ -1014,7 +1034,8 @@ namespace Tomulo {
                             }
                             const int32_t cu = centerU(i), cv = roomCenterV(i, j);
                             // The lair: the biggest room of the middle row on the deepest level (the first of equals).
-                            const bool lair = level + 1 == levels && j == 2
+                            // (A solo dungeon's: the far end of the middle row, never the entrance room.)
+                            const bool lair = solo ? i == 3 && j == 2 : level + 1 == levels && j == 2
                                               && (dungeon->lairShape < 0 || static_cast<int64_t>(halfU[i][j]) * halfV[i][j] > lairArea);
                             if (lair) {
                                 dungeon->lairShape = static_cast<int>(dungeon->shapes.size());
@@ -1182,11 +1203,22 @@ namespace Tomulo {
                 int32_t ax0, ax1, az0, az1, ay0, ay1;
                 bounds(*dungeon, ax0, ax1, az0, az1, ay0, ay1);
                 constexpr int32_t Apart = 4000;
-                for (int32_t dz = -1; dz <= 0; dz++) {
+                // (A solo dungeon also gives way to a raid of any neighbouring cell: the raids are as they were.)
+                for (int32_t dz = -1; dz <= 1; dz++) {
                     for (int32_t dx = -1; dx <= 1; dx++) {
-                        if (dz == 0 && dx >= 0) continue;
+                        if (dz == 0 && dx == 0) continue;
+                        const bool earlier = dz < 0 || (dz == 0 && dx < 0);
+                        if (!earlier && !dungeon->solo) continue;
+                        if (!earlier) {
+                            const std::unique_ptr<Dungeon> later = buildDungeonLayout(cellX + dx, cellZ + dz, seed);
+                            if (!later || later->solo) continue;
+                            int32_t bx0, bx1, bz0, bz1, by0, by1;
+                            bounds(*later, bx0, bx1, bz0, bz1, by0, by1);
+                            if (ax0 < bx1 + Apart && bx0 < ax1 + Apart && az0 < bz1 + Apart && bz0 < az1 + Apart && ay0 < by1 + Apart && by0 < ay1 + Apart) return nullptr;
+                            continue;
+                        }
                         const std::unique_ptr<Dungeon> other = buildDungeonLayout(cellX + dx, cellZ + dz, seed);
-                        if (!other) continue;
+                        if (!other || (other->solo && !dungeon->solo)) continue;
                         int32_t bx0, bx1, bz0, bz1, by0, by1;
                         bounds(*other, bx0, bx1, bz0, bz1, by0, by1);
                         if (ax0 < bx1 + Apart && bx0 < ax1 + Apart && az0 < bz1 + Apart && bz0 < az1 + Apart && ay0 < by1 + Apart && by0 < ay1 + Apart) {
@@ -2760,7 +2792,7 @@ namespace Tomulo {
             return true;
         }
 
-        bool Field::dungeonEntrance(int32_t cellX, int32_t cellZ, double& x, double& z) const {
+        bool Field::dungeonEntrance(int32_t cellX, int32_t cellZ, double& x, double& z, bool* solo) const {
             const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ);
             auto found = dungeons.find(key);
             if (found == dungeons.end()) {
@@ -2770,6 +2802,7 @@ namespace Tomulo {
                 return false;
             }
             const Shape& ramp = found->second->shapes.front();
+            if (solo != nullptr) *solo = found->second->solo;
             x = static_cast<double>(ramp.rx) * 0.001;
             z = static_cast<double>(ramp.rz) * 0.001;
             return true;
@@ -2821,6 +2854,7 @@ namespace Tomulo {
             lair.half = glm::vec2(static_cast<float>(room.x1 - room.x0) * 0.0005f, static_cast<float>(room.z1 - room.z0) * 0.0005f);
             lair.floor = static_cast<float>(room.y0) * 0.001f;
             lair.height = static_cast<float>(room.y1 - room.y0) * 0.001f;
+            lair.solo = dungeon.solo;
             for (int p = 1; p <= dungeon.lairPillars; p++) {
                 const Shape& pillar = dungeon.shapes[static_cast<size_t>(dungeon.lairShape + p)];
                 lair.pillars.push_back(glm::dvec4(pillar.x0, pillar.z0, pillar.x1, pillar.z1) * 0.001);
@@ -2853,6 +2887,7 @@ namespace Tomulo {
                 room.lair = mark.shape == dungeon.lairShape;
                 room.stairs = mark.stairs;
                 room.entry = mark.entry;
+                room.solo = dungeon.solo;
                 for (int p = 1; p <= mark.pillars; p++) {
                     const Shape& pillar = dungeon.shapes[static_cast<size_t>(mark.shape + p)];
                     room.pillars.push_back(glm::dvec4(pillar.x0, pillar.z0, pillar.x1, pillar.z1) * 0.001);
@@ -2899,7 +2934,7 @@ namespace Tomulo {
             }
         }
 
-        bool Field::nearestLair(double x, double z, float maxRadius, Lair& nearest) const {
+        bool Field::nearestLair(double x, double z, float maxRadius, Lair& nearest, int kind) const {
             // Ring by ring of the 256 m cells round (x, z), until a ring can hold none nearer than the nearest found. (About
             // one cell in three has a dungeon, none within 150 m of spawn: the first rings find one.)
             const int32_t cellX = floorDiv(static_cast<int32_t>(std::floor(x * 1000.0)), DungeonCellMm);
@@ -2915,7 +2950,7 @@ namespace Tomulo {
                 }
                 for (int32_t cz = cellZ - r; cz <= cellZ + r; cz++) {
                     for (int32_t cx = cellX - r; cx <= cellX + r; cx++) {
-                        if (std::max(std::abs(cx - cellX), std::abs(cz - cellZ)) != r || !lairOfCell(cx, cz, lair)) {
+                        if (std::max(std::abs(cx - cellX), std::abs(cz - cellZ)) != r || !lairOfCell(cx, cz, lair) || (kind == 1 && !lair.solo) || (kind == 2 && lair.solo)) {
                             continue;
                         }
                         const double distance = glm::distance(glm::dvec2(x, z), lair.center);

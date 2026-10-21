@@ -7145,7 +7145,33 @@ namespace {
         static const std::string DungeonOwner = "dungeon";
         static std::mt19937 random{std::random_device{}()};
         const bool objects = worldClock();
-        for (const Tomulo::Chickens::Flock::RaidState& state : flock.raidStates()) {
+        const std::vector<Tomulo::Chickens::Flock::RaidState> states = flock.raidStates();
+        // The entrance's word: a player stepping into a dungeon's first room is told which kind it is.
+        for (auto& entry : players) {
+            Player& player = entry.second;
+            const Tomulo::GameObject* body = scene.findById(entry.first);
+            if (body == nullptr) continue;
+            const glm::dvec3 at = body->transform.position;
+            uint64_t in = 0;
+            bool solo = false;
+            std::vector<Terrain::DungeonRoom> rooms;
+            for (const Tomulo::Chickens::Flock::RaidState& state : states) {
+                if (!terrain.dungeonRooms(state.key, rooms)) continue;
+                for (const Terrain::DungeonRoom& room : rooms) {
+                    if (room.entry && std::fabs(at.x - room.center.x) < room.half.x + 1.0 && std::fabs(at.z - room.center.y) < room.half.y + 1.0 && at.y > room.floor - 2.0f && at.y < room.floor + room.height + 1.0f) {
+                        in = state.key;
+                        solo = state.solo;
+                    }
+                }
+            }
+            uint64_t& told = dungeonToldAt[entry.first];
+            if (in != 0 && in != told) {
+                tellPlayer(player, solo ? "Solo dungeon: for one player. Packs of lesser beasts and a mini-boss in its lair; slay it for the solo chest's reward."
+                                        : "Raid (group): gatekeepers guard the lair of the Krikkenkakkelkookel. Bring friends.");
+            }
+            told = in;
+        }
+        for (const Tomulo::Chickens::Flock::RaidState& state : states) {
             if (!objects) break;
             if (raidFurnished.insert(state.key).second) {
                 furnishDungeon(state.key);
@@ -7217,7 +7243,14 @@ namespace {
                 if (found == players.end()) continue;
                 Player& player = found->second;
                 Terrain::Inventory reward;
-                rollChestLoot(reward, 5, 0.75f, random);
+                // (A solo dungeon's mini-boss: a lesser reward, two rolls of poorer loot.)
+                if (cleared.solo) {
+                    rollChestLoot(reward, 2, 0.4f, random);
+                } else {
+                    rollChestLoot(reward, 5, 0.75f, random);
+                }
+                const std::string what = cleared.solo ? "Solo dungeon cleared!" : "Raid cleared!";
+                std::cout << "[server] " << (cleared.solo ? "solo dungeon" : "raid") << " cleared by " << player.name << std::endl;
                 // Into the raid chest, for this player alone (taken out with E there); into the bag if there is no chest.
                 auto chestOf = raidRewardChest.find(cleared.key);
                 if (chestOf != raidRewardChest.end() && world.find(chestOf->second) != nullptr) {
@@ -7226,7 +7259,7 @@ namespace {
                         waiting.loot[static_cast<size_t>(kind)] += reward.loot[static_cast<size_t>(kind)];
                     }
                     if (player.openChest == chestOf->second) sendChest(chestOf->second);
-                    tellPlayer(player, "Raid cleared! Your reward waits in the raid chest by the lair's far wall (E to open it).");
+                    tellPlayer(player, what + " Your reward waits in the " + (cleared.solo ? "solo" : "raid") + " chest by the lair's far wall (E to open it).");
                     std::cout << "[server] raid reward for " << player.name << " put in the raid chest" << std::endl;
                     continue;
                 }
@@ -7238,7 +7271,7 @@ namespace {
                     got += (got.empty() ? "" : ", ") + std::to_string(count) + " " + Terrain::lootName(kind);
                 }
                 sendInventory(player);
-                tellPlayer(player, "Raid cleared! The raid chest gives you: " + (got.empty() ? std::string("nothing (your bag is full)") : got) + ".");
+                tellPlayer(player, what + " The chest gives you: " + (got.empty() ? std::string("nothing (your bag is full)") : got) + ".");
                 std::cout << "[server] raid reward for " << player.name << ": " << got << std::endl;
             }
         }
@@ -8320,7 +8353,7 @@ namespace {
             // The nearest ones when there are more than a message takes (a full dungeon has a hundred beasts): before, the
             // first found were sent, in no order, so beasts right by the player could be left out and vanish now and then.
             snapshot.chickens.clear();
-            std::vector<std::pair<float, uint32_t>> near;
+            std::vector<std::pair<float, uint32_t>> closest;
             const auto [ax, az] = cellOf(self.position, Net::ChickenRange);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
@@ -8330,15 +8363,15 @@ namespace {
                     }
                     for (uint32_t index : cell->second) {
                         const float distance = static_cast<float>(glm::distance(animals[index].position, self.position));
-                        if (distance <= Net::ChickenRange) near.push_back({distance, index});
+                        if (distance <= Net::ChickenRange) closest.push_back({distance, index});
                     }
                 }
             }
-            if (near.size() > Net::MaxChickensPerMessage) {
-                std::nth_element(near.begin(), near.begin() + Net::MaxChickensPerMessage, near.end());
-                near.resize(Net::MaxChickensPerMessage);
+            if (closest.size() > Net::MaxChickensPerMessage) {
+                std::nth_element(closest.begin(), closest.begin() + Net::MaxChickensPerMessage, closest.end());
+                closest.resize(Net::MaxChickensPerMessage);
             }
-            for (const auto& entry : near) {
+            for (const auto& entry : closest) {
                 snapshot.chickens.push_back(animals[entry.second]);
             }
             packets[k] = Net::encode(snapshot);

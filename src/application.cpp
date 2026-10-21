@@ -3315,20 +3315,29 @@ namespace Tomulo {
         }
         if (send || cancel) {
             if (send && chatInput.rfind("/autoraid", 0) == 0) {
-                // /autoraid [record], /autoraid stop: the raid autopilot (admins only: the server is asked first).
-                std::string word = chatInput.size() > 9 ? chatInput.substr(9) : std::string();
-                word.erase(0, word.find_first_not_of(' '));
-                word.erase(word.find_last_not_of(' ') + 1);
-                if (word == "stop") {
+                // /autoraid [solo|raid] [record], /autoraid stop: the dungeon autopilot (admins only: the server is asked
+                // first), to the nearest dungeon of either kind, or of the one named.
+                std::istringstream words(chatInput.substr(9));
+                std::string word;
+                bool record = false, stop = false, bad = false;
+                int kind = 0;
+                while (words >> word) {
+                    if (word == "stop") stop = true;
+                    else if (word == "record") record = true;
+                    else if (word == "solo") kind = 1;
+                    else if (word == "raid") kind = 2;
+                    else bad = true;
+                }
+                if (stop) {
                     stopAutoRaid("/autoraid stop");
-                } else if (word.empty() || word == "record") {
+                } else if (!bad) {
                     if (autoRaid.stage != AutoRaid::Stage::Off) {
                         showMessage("The autopilot is already running (/autoraid stop)");
                     } else {
-                        startAutoRaid(word == "record");
+                        startAutoRaid(record, kind);
                     }
                 } else {
-                    showMessage("/autoraid, /autoraid record or /autoraid stop");
+                    showMessage("/autoraid [solo|raid] [record], or /autoraid stop");
                 }
             } else if (send && chatInput.rfind("/name", 0) == 0) {
                 // "/name <text>": names the sculpture selected on the hotbar.
