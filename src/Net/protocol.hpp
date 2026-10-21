@@ -202,7 +202,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 151;
+        constexpr uint16_t ProtocolVersion = 152;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -739,7 +739,7 @@ namespace Tomulo {
         };
         // Chickens are the server's and have ids of their own, from ChickenIdBase up (players' ids are small).
         constexpr uint32_t ChickenIdBase = 0x80000000u;
-        constexpr uint8_t MaxChickensPerMessage = 64;
+        constexpr uint8_t MaxChickensPerMessage = 96;
         // A player is told of the chickens this close (meters), and loots a dead one this close.
         constexpr float ChickenRange = 110.0f;
         constexpr float LootReach = 3.5f;

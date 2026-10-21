@@ -3,6 +3,7 @@
 #include "Game/raidpath.hpp"
 
 #include <algorithm>
+#include <iostream>
 #include <cmath>
 
 #include "Net/protocol.hpp"
@@ -1141,6 +1142,15 @@ namespace Tomulo {
                     if (chicken.unreached < 8.0f) {
                         return;
                     }
+                    // Put back home only where nobody sees it go (no player within 40 m): else it keeps trying to walk.
+                    const bool seen = std::any_of(players.begin(), players.end(), [&](const Target& p) { return glm::distance(p.position, chicken.position) < 40.0; });
+                    if (seen) {
+                        chicken.unreached = 4.0f;
+                        chicken.wayClock = 0.0f;
+                        return;
+                    }
+                    std::cout << "[flock] raid beast " << chicken.id << " (" << speciesName(chicken.species) << ") could not walk home from (" << static_cast<int>(chicken.position.x)
+                              << ", " << static_cast<int>(chicken.position.y) << ", " << static_cast<int>(chicken.position.z) << "): put back unseen" << std::endl;
                     const float ground = terrain.groundHeight(home3.x, home3.z, chicken.homeFloor + 2.0f);
                     chicken.position = glm::dvec3(home3.x, ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.homeFloor, home3.z);
                 }

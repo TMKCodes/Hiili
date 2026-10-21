@@ -1,6 +1,7 @@
 #include "chickens.hpp"
 
 #include <algorithm>
+#include <iostream>
 #include <cmath>
 
 #include "Net/protocol.hpp"
@@ -228,6 +229,7 @@ namespace Tomulo {
                     if (clock - raid.emptySince > RaidResetSeconds) {
                         // Cleared: its beasts go (the dead ones too); the next visit brings it back whole.
                         const uint64_t key = it->first;
+                        std::cout << "[flock] raid " << key << " left empty for " << static_cast<int>(RaidResetSeconds) << " s: cleared (its beasts removed)" << std::endl;
                         chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& c) { return c.raid == key; }), chickens.end());
                         it = raids.erase(it);
                         continue;

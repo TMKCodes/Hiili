@@ -8317,7 +8317,10 @@ namespace {
             player.inSnapshot.swap(seen);
 
             // The chickens nearby it (the whole list each time, so a lost packet costs nothing).
+            // The nearest ones when there are more than a message takes (a full dungeon has a hundred beasts): before, the
+            // first found were sent, in no order, so beasts right by the player could be left out and vanish now and then.
             snapshot.chickens.clear();
+            std::vector<std::pair<float, uint32_t>> near;
             const auto [ax, az] = cellOf(self.position, Net::ChickenRange);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
@@ -8326,13 +8329,17 @@ namespace {
                         continue;
                     }
                     for (uint32_t index : cell->second) {
-                        const Net::ChickenEntry& chicken = animals[index];
-                        if (snapshot.chickens.size() >= Net::MaxChickensPerMessage || glm::distance(chicken.position, self.position) > Net::ChickenRange) {
-                            continue;
-                        }
-                        snapshot.chickens.push_back(chicken);
+                        const float distance = static_cast<float>(glm::distance(animals[index].position, self.position));
+                        if (distance <= Net::ChickenRange) near.push_back({distance, index});
                     }
                 }
+            }
+            if (near.size() > Net::MaxChickensPerMessage) {
+                std::nth_element(near.begin(), near.begin() + Net::MaxChickensPerMessage, near.end());
+                near.resize(Net::MaxChickensPerMessage);
+            }
+            for (const auto& entry : near) {
+                snapshot.chickens.push_back(animals[entry.second]);
             }
             packets[k] = Net::encode(snapshot);
         };
