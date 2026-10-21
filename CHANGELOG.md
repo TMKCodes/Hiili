@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 142: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 143: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- A desert beast: Giant scorpion (level 175, aggressive, alone or in pairs): a pony-sized amber scorpion with great pincers and a red sting. It lives only in the desert of the far south; /tp giant scorpion finds it.
 - Beasts live only in their home biomes: snow beasts in the arctic and the tundra steppe, hot-land ones in the savanna, badlands and desert, jungle beasts (gorilla, tiger, jaguar, cassowary, gaur, ...) in the jungle, the swamp's (hippo, water buffalo, Mirejaw, ...) in the swamp, fire chimeras (Worldspine, Cragtitan, Sunmane, ...) in the ash fields, and the common forest, grass and hill animals in the temperate land, meadows and autumn forest. No warm patches in the temperate land any more. Cave beasts are everywhere. /tp <beast> without a radius searches the whole world, finding the biome first.
 - A desert beast: Addax (level 92, skittish, in herds of 3-6): a pale desert antelope with long spiral horns. It lives only in the desert of the far south; /tp addax finds it.
 - A desert beast: Rattlesnake (level 58, aggressive, alone): a long blotched snake with an ivory rattle. It lives only in the desert of the far south; /tp rattlesnake finds it.

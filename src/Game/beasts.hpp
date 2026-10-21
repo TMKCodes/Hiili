@@ -305,6 +305,8 @@ namespace Tomulo {
             {"rattlesnake", false, 58, 4.36f, 0.197f, 0.8f, 0.2f, 0.4f, 4.8f, Temper::Aggressive, 11.3f, 1.74f, 1.48f, 1, 1, Land::Desert, 450.0f, 0.6f, 1, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}, {104, 1, 1, 8}}, 0x200},
             // pale desert antelope, long spiral horns, brown forelock (animal)
             {"addax", false, 92, 6.74f, 0.18f, 0.85f, 1.48f, 0.8f, 6.6f, Temper::Skittish, 12.7f, 1.78f, 1.5f, 3, 6, Land::Desert, 380.0f, 0.6f, 6, Voice::Bleat, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}, {104, 1, 1, 10}}, 0x200},
+            // pony-sized amber scorpion, great pincers, red sting (animal)
+            {"giant scorpion", false, 175, 12.55f, 0.2f, 0.95f, 0.76f, 0.5f, 5.2f, Temper::Aggressive, 16.0f, 1.86f, 1.53f, 1, 2, Land::Desert, 450.0f, 0.66f, 2, Voice::Growl, {{54, 2, 3, 100}, {3, 1, 2, 100}, {53, 1, 2, 100}, {106, 1, 1, 14}}, 0x200},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;

@@ -230,3 +230,8 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=1.2, H=.5, W=.38, leg=.6, legT=.09, coat=T("cream"), belly=T("white"), head=(.3, .2, .18), neck=.15, neckUp=.25, snout=(.08, .1, .12, T("white")), ears=(.05, .08, .03, T("cream")), hoof=T("hoof"),
                tail=(.08, .25, .06, T("tan"), -.15), extra=[("head", (-.12, .3, .05), (.04, .6, .04), T("darkbrown"), True), ("head", (.0, .08, 0), (.12, .08, .19), T("brown"), True)]),
           "pale desert antelope, long spiral horns, brown forelock")
+    beast("dunestalker", "giant scorpion", False, 175, A, "Desert", (1, 2), 0.5, 5.2, "Growl", basic(175),
+          quad(L=1.4, H=.35, W=.9, leg=.25, legT=.08, coat=T("chitin"), head=(.3, .2, .5), headTex=T("chitin"), snout=(.3, .1, .14, T("black")), eyes=X("chicken_eye"),
+               tail=(.9, .14, .14, T("chitin"), .55), extra=[("front", (.25, -.05, .38), (.45, .12, .14), T("chitin"), True), ("front", (.25, -.05, -.38), (.45, .12, .14), T("chitin"), True),
+                                                       ("body", (-1.25, 1.05, 0), (.14, .22, .1), T("red"), False)]),
+          "pony-sized amber scorpion, great pincers, red sting")
