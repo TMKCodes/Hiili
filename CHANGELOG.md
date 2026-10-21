@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 144: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 145: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- Cacti and dead thorn bushes in the desert, a few in the badlands and the savanna (on worlds with biomes): a cactus is a ribbed green column, 1.8 to 3.4 m, with one or two arms; its trunk is solid. Dead bushes are walked through. Neither can be harvested.
 - A desert beast: Duneworm (level 420, chimera, aggressive, alone): a giant sand worm with a lamprey maw of ivory teeth, the desert's terror. It lives only in the desert of the far south; /tp Duneworm finds it.
 - A desert beast: Giant scorpion (level 175, aggressive, alone or in pairs): a pony-sized amber scorpion with great pincers and a red sting. It lives only in the desert of the far south; /tp giant scorpion finds it.
 - Beasts live only in their home biomes: snow beasts in the arctic and the tundra steppe, hot-land ones in the savanna, badlands and desert, jungle beasts (gorilla, tiger, jaguar, cassowary, gaur, ...) in the jungle, the swamp's (hippo, water buffalo, Mirejaw, ...) in the swamp, fire chimeras (Worldspine, Cragtitan, Sunmane, ...) in the ash fields, and the common forest, grass and hill animals in the temperate land, meadows and autumn forest. No warm patches in the temperate land any more. Cave beasts are everywhere. /tp <beast> without a radius searches the whole world, finding the biome first.

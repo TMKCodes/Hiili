@@ -411,6 +411,31 @@ namespace Tomulo {
                         blade(foot + glm::vec3(std::cos(angle) * reach, -0.03f, std::sin(angle) * reach), random() * 3.1416f, 0.06f, 0.2f + 0.25f * random(), 0.1f + 0.15f * random(),
                               glm::vec3(0.85f * tone, 0.7f * tone, 0.3f * tone));
                     }
+                } else if (kind == Tomulo::Terrain::Clutter::Cactus) {
+                    // A cactus: a ribbed green column with one or two arms bent upwards (the trunk is solid, Clutter::solidsOf).
+                    const float height = 1.8f + 1.6f * random();
+                    const float side = random() < 0.5f ? 1.0f : -1.0f;
+                    const float arm1 = 0.35f + 0.25f * random();
+                    const float arm2 = random();
+                    const glm::vec3 green(0.32f, 0.55f, 0.28f);
+                    box(glm::vec3(0.0f), glm::vec3(0.42f, height, 0.42f), petals, green);
+                    box(glm::vec3(0.0f), glm::vec3(0.5f, height * 0.96f, 0.3f), petals, green * 0.85f);
+                    box(glm::vec3(0.0f, height - 0.02f, 0.0f), glm::vec3(0.3f, 0.06f, 0.3f), petals, glm::vec3(0.85f, 0.8f, 0.45f));
+                    auto arm = [&](float s, float at, float up) {
+                        box(glm::vec3(s * 0.38f, height * at, 0.0f), glm::vec3(0.4f, 0.24f, 0.24f), petals, green * 0.95f);
+                        box(glm::vec3(s * 0.52f, height * at, 0.0f), glm::vec3(0.26f, up, 0.26f), petals, green * 1.05f);
+                    };
+                    arm(side, arm1, 0.6f + 0.4f * arm1);
+                    if (arm2 < 0.6f) {
+                        arm(-side, arm1 + 0.15f, 0.4f + 0.5f * arm2);
+                    }
+                } else if (kind == Tomulo::Terrain::Clutter::DeadBush) {
+                    // A dead thorn bush: a tangle of grey-brown twigs.
+                    for (int i = 0; i < 7; i++) {
+                        const float angle = static_cast<float>(i) * 0.9f + random() * 0.5f;
+                        blade(foot + glm::vec3(std::cos(angle) * 0.05f, -0.03f, std::sin(angle) * 0.05f), angle, 0.05f, 0.35f + 0.3f * random(), 0.25f + 0.2f * random(), glm::vec3(0.55f, 0.47f, 0.38f));
+                    }
+                    box(glm::vec3(0.0f), glm::vec3(0.5f, 0.3f, 0.5f), bark, glm::vec3(0.62f, 0.55f, 0.45f));
                 } else {
                     // A hay bale (a second one on top for some), tied with twine.
                     const bool alongX = random() < 0.5f;
@@ -504,7 +529,7 @@ namespace Tomulo {
             const Clutter::Grows grows = [&](int32_t x, int32_t z, int32_t lakeMm, float& ground) {
                 for (const Spot& spot : *spots) {
                     if (spot.xMm == x && spot.zMm == z && spot.lakeMm == lakeMm) {
-                        return spot.may && Clutter::groundGrowsAt(own, x, z, ground);
+                        return spot.may && (lakeMm == Clutter::DryLakeMm ? Clutter::groundGrowsDryAt(own, x, z, ground) : Clutter::groundGrowsAt(own, x, z, ground));
                     }
                 }
                 return false;

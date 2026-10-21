@@ -22,6 +22,10 @@ namespace Tomulo {
             constexpr uint32_t LooseHay = 17;
             constexpr uint32_t HayBale = 18;
             constexpr uint32_t HayStack = 19;
+            // The dry land's plants, on sand too: a saguaro-like cactus (solid) and a dead, grey thorn bush (walked through).
+            // Thick in the desert, sparse in the badlands and the savanna (on worlds with biomes).
+            constexpr uint32_t Cactus = 20;
+            constexpr uint32_t DeadBush = 21;
             struct Item {
                 uint32_t kind = 0;
                 // The cell's hash: the item's random numbers start from it.
@@ -46,6 +50,11 @@ namespace Tomulo {
             // Items lie only above the highest the lakes rise (Server::updateWeather keeps them within -3.2 to -0.9 m), so
             // the weather never changes which items are there: the server and the clients always agree on what is solid.
             constexpr int32_t ItemLakeMm = -900;
+            // The lake level asked for a cell's dry-land plant (a millimeter under ItemLakeMm): growsAt, given it, also takes
+            // sand at the surface (and keeps no memory of the answer: soil only is remembered).
+            constexpr int32_t DryLakeMm = ItemLakeMm - 1;
+            // groundGrowsAt for the dry-land plants: sand, clay, gravel or soil at the surface.
+            bool groundGrowsDryAt(const Field& field, int32_t xMm, int32_t zMm, float& ground);
             // The item of one 3 m cell, if there is one. grows, if given, is asked instead of growsAt.
             bool itemInCell(const Field& field, int32_t cellX, int32_t cellZ, Item& item, const Grows* grows = nullptr);
             // A solid part of an item: a box turned by yaw (radians) around the vertical, local X along (cos, 0, sin).

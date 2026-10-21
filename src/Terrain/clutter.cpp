@@ -15,7 +15,7 @@ namespace Tomulo {
 
                 // growsAt's checks of the voxels around the spot (column vx, vz, whose generated ground is at surface): the
                 // ground drawn there is at the voxel surface, not steep, and the soil around it is untouched.
-                bool groundGrows(const Field& field, int32_t x, int32_t z, int32_t vx, int32_t vz, int32_t surface, float& ground) {
+                bool groundGrows(const Field& field, int32_t x, int32_t z, int32_t vx, int32_t vz, int32_t surface, float& ground, bool dry = false) {
                     const int32_t originY = static_cast<int32_t>(OriginY * 1000.0f);
                     ground = field.drawnGround(x * 0.001, z * 0.001);
                     if (std::fabs(ground * 1000.0f - static_cast<float>(surface)) > 150.0f) {
@@ -38,7 +38,7 @@ namespace Tomulo {
                                     return false;
                                 }
                                 // Only on soil: not on sand, gravel, clay or rock showing at the surface.
-                                if (dy >= -1 && voxel.fill > 0 && voxel.material != Soil && voxel.material != Air) {
+                                if (dy >= -1 && voxel.fill > 0 && voxel.material != Soil && voxel.material != Air && !(dry && (voxel.material == Sand || voxel.material == Clay || voxel.material == Gravel))) {
                                     return false;
                                 }
                             }
@@ -49,7 +49,15 @@ namespace Tomulo {
             }
 
             bool growsAt(const Field& field, int32_t x, int32_t z, float& ground, int32_t lake) {
-                return mayGrowAt(field, x, z, lake) && groundGrowsAt(field, x, z, ground);
+                return mayGrowAt(field, x, z, lake) && (lake == DryLakeMm ? groundGrowsDryAt(field, x, z, ground) : groundGrowsAt(field, x, z, ground));
+            }
+            bool groundGrowsDryAt(const Field& field, int32_t x, int32_t z, float& ground) {
+                const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
+                const int32_t originZ = static_cast<int32_t>(OriginZ * 1000.0f);
+                int32_t vx = floorDiv(x - originX, 500);
+                int32_t vz = floorDiv(z - originZ, 500);
+                int32_t surface = 0, rock = 0;
+                return field.columnAt(vx, vz, surface, rock) && groundGrows(field, x, z, vx, vz, surface, ground, true);
             }
             bool mayGrowAt(const Field& field, int32_t x, int32_t z, int32_t lake) {
                 const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
@@ -101,6 +109,30 @@ namespace Tomulo {
                 const int32_t z = iz * ItemCellMm + static_cast<int32_t>((h >> 11) % static_cast<uint32_t>(ItemCellMm));
                 // Clutter gathers in some areas (where the region noise is high) and is thin elsewhere; hay only lies
                 // around in a few farm-like spots.
+                // The dry land: a cactus or a dead bush in some cells (instead of the usual things, which want soil).
+                if ((seed & HotspotSeedBit) != 0) {
+                    const BiomeWeights mix = biomeWeights(x, z, seed);
+                    const int32_t dry = mix.w[BiomeDesert] + (mix.w[BiomeBadlands] + mix.w[BiomeSavanna]) / 6;
+                    if (dry > 0) {
+                        const uint32_t roll = cellHash(ix, iz, seed ^ 0xCAC7u) % 1024000u;
+                        const uint32_t cactus = static_cast<uint32_t>(dry) * 45u, bush = static_cast<uint32_t>(dry) * 90u;
+                        if (roll < bush) {
+                            float ground = 0.0f;
+                            if (!(grows != nullptr ? (*grows)(x, z, DryLakeMm, ground) : growsAt(field, x, z, ground, DryLakeMm))) {
+                                return false;
+                            }
+                            item.kind = roll < cactus ? Cactus : DeadBush;
+                            item.hash = h;
+                            item.xMm = x;
+                            item.zMm = z;
+                            item.ground = ground;
+                            return true;
+                        }
+                        if (mix.main == BiomeDesert) {
+                            return false;
+                        }
+                    }
+                }
                 const int32_t region = noiseMm(x, z, 25000, seed + 777);
                 const bool farm = noiseMm(x, z, 40000, seed + 1313) > 720;
                 if (static_cast<int32_t>((h >> 22) % 1000u) >= (region > 600 ? 330 : 90)) {
@@ -125,7 +157,7 @@ namespace Tomulo {
             }
 
             void solidsOf(const Item& item, std::vector<Solid>& solids) {
-                if (item.kind != Boulder && item.kind != Stump && item.kind != Log && item.kind != HayBale && item.kind != HayStack) {
+                if (item.kind != Boulder && item.kind != Stump && item.kind != Log && item.kind != HayBale && item.kind != HayStack && item.kind != Cactus) {
                     return;
                 }
                 // The same random numbers TerrainView takes while it draws the item, in the same order.
@@ -143,6 +175,13 @@ namespace Tomulo {
                 } else if (item.kind == Log) {
                     const bool alongX = random(state) < 0.5f;
                     parts.push_back({glm::vec3(0.0f), alongX ? glm::vec3(1.5f, 0.28f, 0.28f) : glm::vec3(0.28f, 0.28f, 1.5f)});
+                } else if (item.kind == Cactus) {
+                    // The trunk only (the arms are prickly air): TerrainView takes four numbers for its shape.
+                    const float height = 1.8f + 1.6f * random(state);
+                    random(state);
+                    random(state);
+                    random(state);
+                    parts.push_back({glm::vec3(0.0f), glm::vec3(0.42f, height, 0.42f)});
                 } else {
                     const bool alongX = random(state) < 0.5f;
                     const int bales = item.kind == HayStack && random(state) < 0.7f ? 2 : 1;
