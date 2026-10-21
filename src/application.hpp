@@ -893,7 +893,13 @@ namespace Tomulo {
             uint8_t combatStyle = 0;
             uint32_t skillsPanelId = 0;
             std::vector<uint32_t> skillsGlyphIds;
-            void updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // The skill guide (click a skill in the panel): which skill (-1: the panel), how far down it is scrolled, the wheel
+            // turned since the last frame, and the row bars (hover on the panel; unlocked or locked in the guide).
+            int skillGuide = -1;
+            int skillGuideScroll = 0;
+            double skillGuideWheel = 0.0;
+            std::vector<uint32_t> skillsBarIds;
+            void updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight);
             void applyTradeState(const Net::TradeStateMessage& state);
             struct InventorySlotObjects {
                 uint32_t frameId = 0;

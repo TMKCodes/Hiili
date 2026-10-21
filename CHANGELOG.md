@@ -16,6 +16,7 @@ Network protocol 135: clients and servers of 0.34.0 do not talk to this one.
 - Cooking sitting down: on a bench or a chair by a campfire or a stove, a left click with raw food cooks it, and you stay seated.
 - Melee is easier to land on animals: a blow takes the nearest animal within reach that the view's ray passes within half a metre of (or within 35 degrees of its middle), and a small one right at your feet counts too, so a chicken close below the crosshair is no longer missed. The server allows that reach. Arrows and spells aim as before.
 - Food can burn on the fire: 40% at the level it needs, less with every level, none 30 levels above it (by level 99 + 6 for the best). A burned piece is gone and gives no xp. The bag shows what food heals and, for raw food, the Cooking level it needs or how likely it burns.
+- Skill guides: in the skills panel (U) click a skill to see what each level of it opens, from the game's own tables: what you make (Smithing, Fletching, Herblore, Crafting, gem cutting), the food you cook and what it heals, spells and jewellery (Sorcery), the weapons (Melee), armour (Toughness), bows (Archery), ores, trees, seeds, and for Hitpoints the hit points by level and the creatures by combat level. Unlocked rows are green, locked ones grey; the wheel or the arrow keys scroll. Esc or a click on the guide's title goes back.
 - The first foods are the low rungs of the same ladder: frog legs heal 15, cooked chicken 20, duck 25, beef 30, cooked meat 35, cooked fish 50 (they healed 20 to 70). Their cooking xp is unchanged.
 
 ### Servers

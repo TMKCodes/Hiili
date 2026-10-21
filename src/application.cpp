@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "Game/skillguide.hpp"
 #include "Game/storage.hpp"
 #include "Game/sculpt.hpp"
 #include "Game/combat.hpp"
@@ -1280,7 +1281,7 @@ namespace Tomulo {
             // Holding the right button looks around; a short right click is an item action (updateInteraction).
             // Drawing a bow the mouse turns the view (aimed with the crosshair in the middle) without the right button.
             cameraController->setLookForced(bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow);
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen || mapOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen || skillsOpen || mapOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -3306,6 +3307,11 @@ namespace Tomulo {
 
     void Application::handleHotbarKeys() {
         double scroll = cameraController->takeScroll();
+        if (skillsOpen && skillGuide >= 0) {
+            // The wheel scrolls the open skill guide, not the hotbar.
+            skillGuideWheel += scroll;
+            scroll = 0.0;
+        }
         bool control = cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL);
         bool changed = false;
         if (control) {
@@ -3588,7 +3594,7 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || spellbookOpen || mapOpen) {
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || spellbookOpen || skillsOpen || mapOpen) {
             // The mouse works the inventory (updateInventory), or the spell book (updateSpellbook).
             if (bowDrawStart >= 0.0) {
                 bowDrawStart = -1.0;
@@ -8380,6 +8386,9 @@ namespace Tomulo {
             craftOpen = false;
         } else if (tradeOpen) {
             net->sendTrade(Net::TradeRequestMessage::Cancel, tradeState.partner);
+        } else if (skillsOpen && skillGuide >= 0) {
+            // Esc in a skill's guide goes back to the skills panel.
+            skillGuide = -1;
         } else if (skillsOpen) {
             skillsOpen = false;
         } else if (spellbookOpen) {
@@ -9341,7 +9350,7 @@ namespace Tomulo {
             }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateNpcPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
-            updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
+            updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth, halfHeight);
             updateSpellbook(front * distance + up * (halfHeight * 0.33f), right, up, front, glyphWidth, halfHeight);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
@@ -11344,9 +11353,12 @@ namespace Tomulo {
         }
     }
 
-    void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+    void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight) {
         constexpr size_t Columns = 56;
         constexpr size_t Rows = 26;
+        // The guide's entry rows: under its title, level and note rows and a gap; the help row is the last.
+        constexpr size_t GuideFirst = 4;
+        constexpr size_t GuideRows = Rows - GuideFirst - 1;
         // Its text is smaller than the rest of the HUD's (eighteen skills and the combat styles fit with room around them).
         glyphWidth *= 0.72f;
         if (skillsPanelId == 0) {
@@ -11357,6 +11369,15 @@ namespace Tomulo {
             panel.visible = false;
             bindRenderResources(panel);
             skillsPanelId = panel.id;
+            for (size_t i = 0; i < Rows; i++) {
+                Tomulo::GameObject& bar = scene->addObject("hud:skills bar", nullptr, nullptr);
+                bar.modelName = "primitive:hudcolor_2e5a2e";
+                bar.materialName = "textures/ui_panel.png";
+                bar.solid = false;
+                bar.visible = false;
+                bindRenderResources(bar);
+                skillsBarIds.push_back(bar.id);
+            }
             for (size_t i = 0; i < Columns * Rows; i++) {
                 Tomulo::GameObject& glyph = scene->addObject("hud:skills glyph", nullptr, nullptr);
                 glyph.modelName = "primitive:glyph_0";
@@ -11367,49 +11388,132 @@ namespace Tomulo {
                 skillsGlyphIds.push_back(glyph.id);
             }
         }
-        std::vector<std::string> lines;
-        if (skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !npcOpen && !menuOpen) {
-            // Melee, ranged, sorcery, then the rest in the order they appear in the hotbar and the world.
-            static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Hitpoints, Tomulo::Skills::Ranged, Tomulo::Skills::Magic, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
-                                                           Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Farming, Tomulo::Skills::Crafting,
-                                                           Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
-
-            // How to close it at the right end of the title row (the rows below are all taken).
-            std::string title = "SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel());
-            const std::string close = "U: CLOSE";
-            title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
-            lines.push_back(title + close);
-            lines.push_back("");
-            for (Tomulo::Skills::Skill skill : order) {
-                const size_t index = static_cast<size_t>(skill);
-                const uint64_t xp = skills.xp[index];
-                const int level = skills.level(skill);
-                std::string name = Tomulo::Skills::name(skill);
-                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-                std::ostringstream line;
-                line << std::left << std::setw(13) << name << " LEVEL " << std::setw(3) << level << " XP " << std::setw(9) << xp;
-                if (level < Tomulo::Skills::MaxLevel) {
-                    line << " NEXT " << (Tomulo::Skills::xpForLevel(level + 1) - xp);
-                } else {
-                    line << " MAX";
-                }
-                lines.push_back(line.str());
-            }
-            lines.push_back("");
-            lines.push_back("COMBAT STYLE   H: CHANGE");
-            for (int style = 0; style < Tomulo::Combat::StyleCount; style++) {
-                std::string name = Tomulo::Combat::styleName(style);
-                std::string trains = Tomulo::Combat::styleTrains(style);
-                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-                std::transform(trains.begin(), trains.end(), trains.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-                std::ostringstream line;
-                line << (style == combatStyle ? "> " : "  ") << std::left << std::setw(11) << name << " TRAINS " << trains;
-                lines.push_back(line.str());
-            }
-        }
         const float glyphHeight = glyphWidth * (32.0f / 24.0f);
         const float lineHeight = glyphHeight * 1.3f;
         const glm::mat3 facing(right, up, -front);
+        const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
+        static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Hitpoints, Tomulo::Skills::Ranged, Tomulo::Skills::Magic, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
+                                                       Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Farming, Tomulo::Skills::Crafting,
+                                                       Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
+        constexpr size_t SkillFirst = 2;
+        constexpr size_t SkillCount = sizeof(order) / sizeof(order[0]);
+        auto upper = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            return text;
+        };
+        std::vector<std::string> lines;
+        // Row bar colours: "" for none.
+        std::vector<std::string> bars(Rows);
+        const bool shown = skillsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !npcOpen && !menuOpen;
+        if (!skillsOpen) {
+            skillGuide = -1;
+        }
+        if (shown) {
+            // The row under the mouse (the HUD's camera is at the origin; the panel faces it).
+            int hoveredRow = -1;
+            {
+                int windowWidth = 0, windowHeight = 0;
+                glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+                double mouseX = 0.0, mouseY = 0.0;
+                glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+                const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+                const float ndcX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) : 0.0f;
+                const float ndcY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+                const glm::vec3 mouse = front * glm::dot(center, front) + right * (ndcX * halfHeight * aspect) + up * (ndcY * halfHeight);
+                const float across = glm::dot(mouse - topLeft, right);
+                const float down = glm::dot(topLeft - mouse, up) / lineHeight + 0.5f;
+                if (across >= 0.0f && across <= glyphWidth * Columns && down >= 0.0f && down < static_cast<float>(Rows)) {
+                    hoveredRow = static_cast<int>(down);
+                }
+            }
+            const bool clicked = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+            if (skillGuide < 0) {
+                const int hoveredSkill = hoveredRow >= static_cast<int>(SkillFirst) && hoveredRow < static_cast<int>(SkillFirst + SkillCount) ? hoveredRow - static_cast<int>(SkillFirst) : -1;
+                if (clicked && hoveredSkill >= 0) {
+                    skillGuide = static_cast<int>(order[hoveredSkill]);
+                    skillGuideScroll = 0;
+                    skillGuideWheel = 0.0;
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                } else if (hoveredSkill >= 0) {
+                    bars[SkillFirst + hoveredSkill] = "3a4a6b";
+                }
+            } else if (clicked && hoveredRow >= 0 && hoveredRow < static_cast<int>(GuideFirst)) {
+                // Clicking the skill (the guide's head) again goes back to the panel.
+                skillGuide = -1;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+            }
+            if (skillGuide < 0) {
+                // How to close it at the right end of the title row (the rows below are all taken).
+                std::string title = "SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel());
+                const std::string close = "CLICK: GUIDE  U: CLOSE";
+                title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
+                lines.push_back(title + close);
+                lines.push_back("");
+                for (Tomulo::Skills::Skill skill : order) {
+                    const size_t index = static_cast<size_t>(skill);
+                    const uint64_t xp = skills.xp[index];
+                    const int level = skills.level(skill);
+                    std::ostringstream line;
+                    line << std::left << std::setw(13) << upper(Tomulo::Skills::name(skill)) << " LEVEL " << std::setw(3) << level << " XP " << std::setw(9) << xp;
+                    if (level < Tomulo::Skills::MaxLevel) {
+                        line << " NEXT " << (Tomulo::Skills::xpForLevel(level + 1) - xp);
+                    } else {
+                        line << " MAX";
+                    }
+                    lines.push_back(line.str());
+                }
+                lines.push_back("");
+                lines.push_back("COMBAT STYLE   H: CHANGE");
+                for (int style = 0; style < Tomulo::Combat::StyleCount; style++) {
+                    std::ostringstream line;
+                    line << (style == combatStyle ? "> " : "  ") << std::left << std::setw(11) << upper(Tomulo::Combat::styleName(style)) << " TRAINS "
+                         << upper(Tomulo::Combat::styleTrains(style));
+                    lines.push_back(line.str());
+                }
+            } else {
+                const Tomulo::Skills::Skill skill = static_cast<Tomulo::Skills::Skill>(skillGuide);
+                const int level = skills.level(skill);
+                // Made once per skill and kept: the tables do not change while the game runs.
+                static std::map<int, std::vector<Tomulo::SkillGuide::Entry>> made;
+                auto found = made.find(skillGuide);
+                if (found == made.end()) {
+                    found = made.emplace(skillGuide, Tomulo::SkillGuide::entries(skill)).first;
+                }
+                const std::vector<Tomulo::SkillGuide::Entry>& entries = found->second;
+                const int most = std::max(0, static_cast<int>(entries.size()) - static_cast<int>(GuideRows));
+                int step = static_cast<int>(std::lround(-skillGuideWheel * 3.0));
+                skillGuideWheel = 0.0;
+                if (cameraController->keyPressed(GLFW_KEY_DOWN)) step += 1;
+                if (cameraController->keyPressed(GLFW_KEY_UP)) step -= 1;
+                if (cameraController->keyPressed(GLFW_KEY_PAGE_DOWN)) step += static_cast<int>(GuideRows);
+                if (cameraController->keyPressed(GLFW_KEY_PAGE_UP)) step -= static_cast<int>(GuideRows);
+                skillGuideScroll = std::clamp(skillGuideScroll + step, 0, most);
+                std::string title = upper(Tomulo::Skills::name(skill)) + " GUIDE";
+                const std::string back = "CLICK HERE OR ESC: BACK";
+                title.resize(std::max(title.size() + 1, Columns - back.size()), ' ');
+                lines.push_back(title + back);
+                int open = 0;
+                for (const auto& entry : entries) open += entry.level <= level ? 1 : 0;
+                lines.push_back("YOUR LEVEL " + std::to_string(level) + "   UNLOCKED " + std::to_string(open) + " OF " + std::to_string(entries.size()));
+                lines.push_back(upper(Tomulo::SkillGuide::note(skill)));
+                lines.push_back("");
+                if (entries.empty()) {
+                    lines.push_back("NOTHING HERE WAITS FOR A LEVEL.");
+                }
+                for (size_t row = 0; row < GuideRows && skillGuideScroll + row < entries.size(); row++) {
+                    const Tomulo::SkillGuide::Entry& entry = entries[skillGuideScroll + row];
+                    std::ostringstream line;
+                    line << " LV " << std::left << std::setw(3) << entry.level << " " << upper(entry.text);
+                    lines.push_back(line.str());
+                    bars[GuideFirst + row] = entry.level <= level ? "2e5a2e" : "333333";
+                }
+                while (lines.size() < Rows - 1) lines.push_back("");
+                std::ostringstream help;
+                help << "WHEEL / UP / DOWN: SCROLL";
+                if (most > 0) help << "   " << (skillGuideScroll + 1) << "-" << std::min(entries.size(), skillGuideScroll + GuideRows) << " OF " << entries.size();
+                lines.push_back(help.str());
+            }
+        }
         if (Tomulo::GameObject* panel = scene->findById(skillsPanelId)) {
             panel->visible = !lines.empty();
             if (panel->visible) {
@@ -11418,7 +11522,24 @@ namespace Tomulo {
                 panel->snap();
             }
         }
-        const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
+        for (size_t row = 0; row < Rows; row++) {
+            Tomulo::GameObject* bar = scene->findById(skillsBarIds[row]);
+            if (bar == nullptr) {
+                continue;
+            }
+            bar->visible = !lines.empty() && !bars[row].empty();
+            if (!bar->visible) {
+                continue;
+            }
+            const std::string model = "primitive:hudcolor_" + bars[row];
+            if (bar->modelName != model) {
+                bar->modelName = model;
+                bar->model = resolveModel(model);
+            }
+            bar->transform = Tomulo::Transform(topLeft + right * (glyphWidth * Columns * 0.5f) - up * (static_cast<float>(row) * lineHeight), eulerYXZ(facing),
+                                               glm::vec3(glyphWidth * (Columns + 1), lineHeight * 0.95f, 1.0f));
+            bar->snap();
+        }
         for (size_t row = 0; row < Rows; row++) {
             const std::string text = row < lines.size() ? lines[row].substr(0, Columns) : std::string();
             for (size_t column = 0; column < Columns; column++) {
