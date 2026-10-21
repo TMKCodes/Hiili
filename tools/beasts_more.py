@@ -210,3 +210,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
                tail=(2.0, .35, .4, T("ember"), -.1), extra=[("body", (0, .6, 0), (2.6, .25, 1.4), T("bark"), False), ("body", (-.8, .9, 0), (.25, .45, .1), T("ivory"), False), ("body", (0, .95, 0), (.25, .55, .1), T("ivory"), False),
                                                          ("body", (.8, .9, 0), (.25, .45, .1), T("ivory"), False), ("front", (.15, .25, 0), (.14, .55, .14), T("ivory"), False)]),
           "armadillo shell + dragon back spines + rhino horn, ember hide")
+    beast("fennec", "fennec fox", False, 7, S, "Desert", (1, 3), 0.6, 6.2, "Small", basic(7),
+          quad(L=.4, H=.2, W=.16, leg=.16, legT=.05, coat=T("sand"), belly=T("cream"), head=(.15, .13, .13), snout=(.08, .05, .05, T("cream")), ears=(.05, .17, .03, T("sand")),
+               tail=(.3, .09, .09, T("tan"), .05), eyes=X("chicken_eye"), extra=[("body", (-.52, .1, 0), (.07, .08, .08), T("black"), False)]),
+          "small sand fox, huge ears, black-tipped tail")

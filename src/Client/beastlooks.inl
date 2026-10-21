@@ -2075,6 +2075,23 @@
             {{-0.952f, 0.03f, 0.448f}, {0.432f, 0.06f, 0.432f}, "textures/beast_black.png", false, -1},
             {{-0.952f, 0.03f, -0.448f}, {0.432f, 0.06f, 0.432f}, "textures/beast_black.png", false, 1},
         };
+        // The fennec fox: small sand fox, huge ears, black-tipped tail.
+        const Part BeastParts_fennec[] = {
+            {{0.0f, 0.26f, 0.0f}, {0.4f, 0.2f, 0.16f}, "textures/beast_sand.png", false, 0},
+            {{0.0f, 0.184f, 0.0f}, {0.32f, 0.05f, 0.163f}, "textures/beast_cream.png", false, 0},
+            {{0.253f, 0.4f, 0.0f}, {0.15f, 0.13f, 0.13f}, "textures/beast_sand.png", true, 0},
+            {{0.357f, 0.377f, 0.0f}, {0.08f, 0.05f, 0.05f}, "textures/beast_cream.png", true, 0},
+            {{0.316f, 0.423f, 0.039f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.316f, 0.423f, -0.039f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.23f, 0.54f, 0.042f}, {0.05f, 0.17f, 0.03f}, "textures/beast_sand.png", true, 0},
+            {{0.23f, 0.54f, -0.042f}, {0.05f, 0.17f, 0.03f}, "textures/beast_sand.png", true, 0},
+            {{-0.52f, 0.36f, 0.0f}, {0.07f, 0.08f, 0.08f}, "textures/beast_black.png", false, 0},
+            {{-0.33f, 0.35f, 0.0f}, {0.3f, 0.09f, 0.09f}, "textures/beast_tan.png", false, 0},
+            {{0.136f, 0.11f, 0.051f}, {0.05f, 0.22f, 0.05f}, "textures/beast_sand.png", false, 1},
+            {{0.136f, 0.11f, -0.051f}, {0.05f, 0.22f, 0.05f}, "textures/beast_sand.png", false, -1},
+            {{-0.136f, 0.11f, 0.051f}, {0.05f, 0.22f, 0.05f}, "textures/beast_sand.png", false, -1},
+            {{-0.136f, 0.11f, -0.051f}, {0.05f, 0.22f, 0.05f}, "textures/beast_sand.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2182,6 +2199,7 @@
             {BeastParts_frostmammut, sizeof(BeastParts_frostmammut) / sizeof(BeastParts_frostmammut[0]), 2.0f, 0.675f, 0.5f, 0.263f, 0.438f, 1.75f, 0.33f, 2.05f, 1.59f},
             {BeastParts_titanhart, sizeof(BeastParts_titanhart) / sizeof(BeastParts_titanhart[0]), 1.55f, 0.4f, 0.5f, 0.175f, 0.385f, 1.54f, 0.42f, 1.6f, 1.15f},
             {BeastParts_worldspine, sizeof(BeastParts_worldspine) / sizeof(BeastParts_worldspine[0]), 1.2f, 0.7f, 0.36f, 0.225f, 0.21f, 0.84f, 0.27f, 1.25f, 1.59f},
+            {BeastParts_fennec, sizeof(BeastParts_fennec) / sizeof(BeastParts_fennec[0]), 0.26f, 0.08f, 0.096f, 0.087f, 0.056f, 0.224f, 0.36f, 0.31f, 0.27f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
