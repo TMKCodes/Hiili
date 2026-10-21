@@ -5,6 +5,7 @@
 Network protocol 145: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- The autumn forest turns: its broadleaf trees (birch, oak, maple) wear orange, red, yellow and gold-brown leaves, each tree its own colour, a few still green.
 - Smoke rises from the craters of the volcanoes: a column of grey puffs over a kilometer tall, drifting off with the wind, seen from up to 40 km away (the three nearest volcanoes), darker at night.
 - Cacti and dead thorn bushes in the desert, a few in the badlands and the savanna (on worlds with biomes): a cactus is a ribbed green column, 1.8 to 3.4 m, with one or two arms; its trunk is solid. Dead bushes are walked through. Neither can be harvested.
 - A desert beast: Duneworm (level 420, chimera, aggressive, alone): a giant sand worm with a lamprey maw of ivory teeth, the desert's terror. It lives only in the desert of the far south; /tp Duneworm finds it.

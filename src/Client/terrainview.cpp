@@ -74,7 +74,7 @@ namespace Tomulo {
     // and a tree must not stand on air), and in the farthest ring the small parts are left off.
     // (The mesh is from origin, a point near the tree: small numbers.)
     static void appendTree(std::vector<Tomulo::Vertex>& vertices, std::vector<uint32_t>& indices, const Tomulo::Terrain::Trees::Tree& tree, const glm::dvec3& origin, bool snowy = false,
-                           int lodStep = 1) {
+                           int lodStep = 1, bool autumn = false) {
         // The atlas has 2 x 3 cells (tools/generate_tree_texture.py); these are their middles.
         const glm::vec2 bark(0.25f, 1.0f / 6.0f), greenLeaves(0.75f, 1.0f / 6.0f), needles(0.25f, 0.5f), birchBark(0.75f, 0.5f), paleLeaves(0.25f, 5.0f / 6.0f);
         const float spread = 0.08f;
@@ -163,10 +163,22 @@ namespace Tomulo {
             } else if (aetherwood) {
                 tint = glm::vec3(0.5f, 1.2f, 1.35f) * (0.92f + 0.16f * random());
             }
+            // In the autumn forest the broadleaf trees turn, each its own colour (from its variant bits, not the shape's
+            // numbers): orange, red, yellow, gold-brown, a few still green. The rare kinds keep theirs.
+            glm::vec2 leafCell = leaves;
+            if (autumn && !cherry && !yew && !aetherwood && !mahogany) {
+                const glm::vec3 colours[5] = {{0.98f, 0.5f, 0.12f}, {0.88f, 0.2f, 0.1f}, {1.05f, 0.85f, 0.2f}, {0.78f, 0.46f, 0.16f}, {0.95f, 0.66f, 0.14f}};
+                const uint32_t pick = (tree.variant >> 20) % 100u;
+                if (pick >= 8u) {
+                    leafCell = paleLeaves;
+                    tint = colours[(tree.variant >> 9) % 5u] * (0.9f + 0.2f * static_cast<float>((tree.variant >> 3) % 64u) / 63.0f);
+                }
+            }
+            const glm::vec2& leavesUsed = leafCell;
             const float size = (birch ? 0.8f : cherry ? 1.15f : willow ? 1.2f : mahogany ? 1.25f : yew ? 1.15f : 1.0f) * s;
-            box(x, top - 0.1f * s, z, (3.0f + random() * 0.6f) * size, 1.0f * s, (3.0f + random() * 0.6f) * size, leaves, shade(0.85f, 1.05f, tint));
-            box(x, top + 0.9f * s, z, (3.8f + random() * 0.5f) * size, 1.1f * s, (3.8f + random() * 0.5f) * size, leaves, shade(0.9f, 1.1f, tint));
-            box(x, top + 1.95f * s, z, (2.4f + random() * 0.4f) * size, 1.0f * s, (2.4f + random() * 0.4f) * size, leaves, shade(1.0f, 1.2f, tint));
+            box(x, top - 0.1f * s, z, (3.0f + random() * 0.6f) * size, 1.0f * s, (3.0f + random() * 0.6f) * size, leavesUsed, shade(0.85f, 1.05f, tint));
+            box(x, top + 0.9f * s, z, (3.8f + random() * 0.5f) * size, 1.1f * s, (3.8f + random() * 0.5f) * size, leavesUsed, shade(0.9f, 1.1f, tint));
+            box(x, top + 1.95f * s, z, (2.4f + random() * 0.4f) * size, 1.0f * s, (2.4f + random() * 0.4f) * size, leavesUsed, shade(1.0f, 1.2f, tint));
             if (plain) {
                 return;
             }
@@ -177,7 +189,7 @@ namespace Tomulo {
                 }
                 float angle = (static_cast<float>(blob) + random() * 0.6f) * 1.5708f;
                 float reach = (1.7f + random() * 0.4f) * size;
-                box(x + std::cos(angle) * reach, top + (0.2f + random() * 1.0f) * s, z + std::sin(angle) * reach, 1.3f * s, 1.3f * s, 1.3f * s, leaves, shade(0.85f, 1.1f, tint));
+                box(x + std::cos(angle) * reach, top + (0.2f + random() * 1.0f) * s, z + std::sin(angle) * reach, 1.3f * s, 1.3f * s, 1.3f * s, leavesUsed, shade(0.85f, 1.1f, tint));
             }
             if (willow) {
                 // Long strands hanging from the edge of the crown.
@@ -185,7 +197,7 @@ namespace Tomulo {
                     const float angle = (static_cast<float>(strand) + random() * 0.5f) * 0.5236f;
                     const float reach = (1.5f + random() * 0.6f) * size;
                     const float length = (1.8f + random() * 1.4f) * s;
-                    box(x + std::cos(angle) * reach, top + 0.4f * s - length * 0.5f, z + std::sin(angle) * reach, 0.28f * s, length, 0.28f * s, leaves, shade(0.9f, 1.15f, tint));
+                    box(x + std::cos(angle) * reach, top + 0.4f * s - length * 0.5f, z + std::sin(angle) * reach, 0.28f * s, length, 0.28f * s, leavesUsed, shade(0.9f, 1.15f, tint));
                 }
             }
             if (aetherwood) {
@@ -524,7 +536,8 @@ namespace Tomulo {
             std::vector<Tomulo::Vertex> vertices;
             std::vector<uint32_t> indices;
             for (const Tomulo::Terrain::Trees::Tree& tree : *trees) {
-                appendTree(vertices, indices, tree, corner, Tomulo::Terrain::coldness(tree.xMm, tree.zMm, own.getSeed()) > 600, lodStep);
+                appendTree(vertices, indices, tree, corner, Tomulo::Terrain::coldness(tree.xMm, tree.zMm, own.getSeed()) > 600, lodStep,
+                           Tomulo::Terrain::biomeWeights(tree.xMm, tree.zMm, own.getSeed()).main == Tomulo::Terrain::BiomeAutumnForest);
             }
             const Clutter::Grows grows = [&](int32_t x, int32_t z, int32_t lakeMm, float& ground) {
                 for (const Spot& spot : *spots) {
@@ -748,7 +761,8 @@ namespace Tomulo {
         const glm::dvec3 base(tree.xMm * 0.001, tree.baseMm * 0.001 + 0.3, tree.zMm * 0.001);
         std::vector<Tomulo::Vertex> treeVertices;
         std::vector<uint32_t> treeIndices;
-        appendTree(treeVertices, treeIndices, tree, glm::dvec3(base.x, base.y - 0.3, base.z), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, field.getSeed()) > 600);
+        appendTree(treeVertices, treeIndices, tree, glm::dvec3(base.x, base.y - 0.3, base.z), Tomulo::Terrain::coldness(tree.xMm, tree.zMm, field.getSeed()) > 600, 1,
+                   Tomulo::Terrain::biomeWeights(tree.xMm, tree.zMm, field.getSeed()).main == Tomulo::Terrain::BiomeAutumnForest);
         falling_.model = assets->createDynamicModel(treeVertices, treeIndices);
         Tomulo::GameObject& object = scene->addObject("falling tree", falling_.model, treeMaterial);
         object.materialName = TreeMaterial;
