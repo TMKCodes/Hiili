@@ -684,9 +684,17 @@ namespace Tomulo {
                 uint32_t chest = 0;
                 double chestOpened = 0.0;
                 float savedFollow = 0.0f;
+                int savedCamera = -1;
+                // Last time it did something (walked, struck, ate): idle for long, it moves on (never just stands).
+                double busyAt = 0.0;
+                // A way not found: not again for a moment (a failed search is the slowest kind).
+                double planFailedAt = -100.0;
+                // Placed boxes counted: all, or only walls (the lair's gates), when a way past the furnishings is not found.
+                bool onlyWalls = false;
                 std::unordered_map<uint32_t, double> skipUntil;
                 // Placed boxes near the dungeon that stand in the way: middle, and half size x, y, z and yaw (degrees).
                 std::vector<std::pair<glm::dvec3, glm::vec4>> obstacles;
+                std::vector<bool> obstacleIsWall;
             };
             AutoRaid autoRaid;
             void startAutoRaid(bool record);
@@ -694,7 +702,8 @@ namespace Tomulo {
             void autoRaidGranted();
             void updateAutoRaid(double frameSeconds);
             void autoRaidStage(AutoRaid::Stage stage, const std::string& log);
-            bool autoRaidPlan(const glm::dvec3& goal, float radius);
+            bool autoRaidPlan(const glm::dvec3& goal, float radius, int maxExpanded = 20000);
+            void autoRaidLog(const std::string& line);
             bool autoRaidWalk(double frameSeconds);
             void autoRaidFace(const glm::dvec3& point, double frameSeconds, bool fromBody = false);
             bool autoRaidHold(Tomulo::Terrain::ItemKind kind, size_t slot);

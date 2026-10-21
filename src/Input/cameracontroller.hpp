@@ -52,6 +52,8 @@ namespace Tomulo {
             void setSyntheticKey(int key, bool down);
             void setSyntheticButton(int button, bool down);
             void clearSynthetic();
+            // Is a program holding any key or button now?
+            bool anySynthetic() const;
             // True once when a real key or mouse button went down since the last call (the first call only takes stock).
             bool realInputPressed();
             static constexpr double ClickSeconds = 0.3;

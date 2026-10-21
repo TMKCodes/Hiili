@@ -730,7 +730,7 @@ namespace Tomulo {
     void Application::cleanup() {
         // Closing the game ends the raid autopilot's run; its recording is finished (and its sound put in) first.
         if (autoRaid.stage != AutoRaid::Stage::Off) {
-            std::cout << "[autoraid] the game is closing" << std::endl;
+            autoRaidLog("the game is closing");
         }
         if (videoRecorder.isRecording() && renderer != nullptr) {
             finishRecording();

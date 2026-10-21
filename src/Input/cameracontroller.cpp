@@ -128,6 +128,15 @@ namespace Tomulo {
     void CameraController::setSyntheticButton(int button, bool down) {
         syntheticButtons[button] = down;
     }
+    bool CameraController::anySynthetic() const {
+        for (const auto& key : syntheticKeys) {
+            if (key.second) return true;
+        }
+        for (const auto& button : syntheticButtons) {
+            if (button.second) return true;
+        }
+        return false;
+    }
     void CameraController::clearSynthetic() {
         syntheticKeys.clear();
         syntheticButtons.clear();

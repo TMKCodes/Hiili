@@ -1,6 +1,8 @@
 #include "application.hpp"
 
 #include <chrono>
+#include <cstdio>
+#include <ctime>
 #include <cmath>
 #include <iostream>
 #include <sstream>
@@ -44,11 +46,38 @@ namespace Tomulo {
         double flat(const glm::dvec3& a, const glm::dvec3& b) {
             return glm::distance(glm::dvec2(a.x, a.z), glm::dvec2(b.x, b.z));
         }
+        // A line of the log: the console and autoraid.log (next to the game, appended, with the time), so a run can be
+        // looked into afterwards.
+        void writeLog(const std::string& line) {
+            std::cout << "[autoraid] " << line << std::endl;
+            const std::time_t now = std::time(nullptr);
+            char stamp[32] = {};
+            std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+            if (std::FILE* file = std::fopen("autoraid.log", "a")) {
+                std::fprintf(file, "%s %s\n", stamp, line.c_str());
+                std::fclose(file);
+            }
+        }
+        struct AutoLog {
+            std::ostringstream text;
+            template <typename T>
+            AutoLog& operator<<(const T& value) {
+                text << value;
+                return *this;
+            }
+            ~AutoLog() {
+                writeLog(text.str());
+            }
+        };
         std::string where(const glm::dvec3& at) {
             std::ostringstream text;
             text << "(" << static_cast<int>(std::lround(at.x)) << ", " << static_cast<int>(std::lround(at.y)) << ", " << static_cast<int>(std::lround(at.z)) << ")";
             return text.str();
         }
+    }
+
+    void Application::autoRaidLog(const std::string& line) {
+        writeLog(line);
     }
 
     void Application::autoRaidStage(AutoRaid::Stage stage, const std::string& log) {
@@ -59,7 +88,7 @@ namespace Tomulo {
         autoRaid.avoid.clear();
         autoRaid.target = 0;
         autoRaid.timeoutLogged = false;
-        std::cout << "[autoraid] " << stageName(static_cast<int>(stage)) << (log.empty() ? "" : ": " + log) << std::endl;
+        AutoLog() << stageName(static_cast<int>(stage)) << (log.empty() ? "" : ": " + log);
     }
 
     void Application::startAutoRaid(bool record) {
@@ -107,13 +136,23 @@ namespace Tomulo {
             if (autoRaid.graph.reachable[i]) {
                 reachable++;
             } else {
-                std::cout << "[autoraid] room " << i << " " << where(glm::dvec3(autoRaid.rooms[i].center.x, autoRaid.rooms[i].floor, autoRaid.rooms[i].center.y))
-                          << " has no way in on foot: left out" << std::endl;
+                AutoLog() << "room " << i << " " << where(glm::dvec3(autoRaid.rooms[i].center.x, autoRaid.rooms[i].floor, autoRaid.rooms[i].center.y))
+                          << " has no way in on foot: left out";
             }
         }
-        if (!autoRaid.graph.hasSpot[entry]) {
-            stopAutoRaid("the first room has no floor to stand on");
-            return;
+        // Start in the first room if corridors lead on from it, else in the room with the most ways on.
+        if (!autoRaid.graph.hasSpot[entry] || autoRaid.graph.edges[entry].empty()) {
+            size_t best = autoRaid.rooms.size();
+            for (size_t i = 0; i < autoRaid.rooms.size(); i++) {
+                if (i != autoRaid.lair && autoRaid.graph.hasSpot[i] && (best == autoRaid.rooms.size() || autoRaid.graph.edges[i].size() > autoRaid.graph.edges[best].size())) best = i;
+            }
+            if (best == autoRaid.rooms.size() || autoRaid.graph.edges[best].empty()) {
+                stopAutoRaid("no room of this dungeon has a way on");
+                return;
+            }
+            AutoLog() << "the first room " << entry << " has no way on: starting in room " << best;
+            entry = best;
+            RaidPath::roomGraph(terrain, autoRaid.rooms, entry, autoRaid.graph);
         }
         // The order: from the first room, always the nearest one along the ways not yet visited; the lair last.
         std::vector<bool> done(autoRaid.rooms.size(), false);
@@ -137,18 +176,18 @@ namespace Tomulo {
             autoRaid.order.push_back(static_cast<size_t>(next));
             current = next;
         }
-        cameraMode = CameraMode::ThirdPerson;
-        autoRaid.savedFollow = followDistance;
-        followDistance = 4.5f;
+        // Filmed through the player's own eyes; the camera mode is put back when the run ends.
+        autoRaid.savedCamera = cameraMode == CameraMode::FirstPerson ? 1 : 0;
+        cameraMode = CameraMode::FirstPerson;
         const glm::dvec3 spot = autoRaid.graph.spots[entry];
         std::ostringstream tp;
         tp << "/tp " << spot.x << " " << spot.y + 0.2 << " " << spot.z;
         net->sendChat(tp.str());
         autoRaid.room = static_cast<int>(entry);
         autoRaid.waitUntil = glfwGetTime() + 3.5;
-        std::cout << "[autoraid] dungeon with " << autoRaid.rooms.size() << " rooms (" << reachable << " on foot from the first, ways found in " << static_cast<int>(took * 1000.0)
+        AutoLog() << "dungeon with " << autoRaid.rooms.size() << " rooms (" << reachable << " on foot from the first, ways found in " << static_cast<int>(took * 1000.0)
                   << " ms), lair " << where(glm::dvec3(lair.center.x, lair.floor, lair.center.y)) << (autoRaid.graph.reachable[autoRaid.lair] ? "" : " (no way found into it)")
-                  << "; " << tp.str() << std::endl;
+                  << "; " << tp.str();
         autoRaidStage(AutoRaid::Stage::Travel, "to the first room");
     }
 
@@ -157,13 +196,13 @@ namespace Tomulo {
             return;
         }
         cameraController->clearSynthetic();
-        if (autoRaid.savedFollow > 0.0f) {
-            followDistance = autoRaid.savedFollow;
+        if (autoRaid.savedCamera >= 0) {
+            cameraMode = autoRaid.savedCamera == 1 ? CameraMode::FirstPerson : CameraMode::ThirdPerson;
         }
         const double took = glfwGetTime() - autoRaid.runStart;
-        std::cout << "[autoraid] " << (finished ? "finished" : "stopped") << " after " << static_cast<int>(took) << " s: " << why << std::endl;
+        AutoLog() << (finished ? "finished" : "stopped") << " after " << static_cast<int>(took) << " s: " << why;
         if (autoRaid.recordingOurs && videoRecorder.isRecording()) {
-            std::cout << "[autoraid] stopping the recording: " << why << std::endl;
+            AutoLog() << "stopping the recording: " << why;
             stopRecording(finished ? std::string() : "autoraid stopped: " + why);
         }
         showMessage(std::string(finished ? "Autoraid finished: " : "Autoraid stopped: ") + why, 4.0);
@@ -171,7 +210,9 @@ namespace Tomulo {
     }
 
     bool Application::autoRaidBlocked(double x, float y, double z) const {
-        for (const auto& box : autoRaid.obstacles) {
+        for (size_t i = 0; i < autoRaid.obstacles.size(); i++) {
+            if (autoRaid.onlyWalls && !autoRaid.obstacleIsWall[i]) continue;
+            const auto& box = autoRaid.obstacles[i];
             const glm::dvec3& c = box.first;
             const glm::vec4& h = box.second;
             if (y + Tomulo::World::PlayerHeight < c.y - h.y || y + 0.2f > c.y + h.y) continue;
@@ -189,18 +230,24 @@ namespace Tomulo {
         // The placed boxes in the way: the walls on the lair's doorways, crates, chests and cages (what hangs overhead is
         // left out by its height, in autoRaidBlocked).
         autoRaid.obstacles.clear();
+        autoRaid.obstacleIsWall.clear();
         for (const auto& entry : placed.getObjects()) {
             const Tomulo::Building::PlacedObject& object = entry.second;
             if (flat(object.position, around) > reach) continue;
             const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(object.asset);
             if (asset == nullptr || asset->size.y < 0.3f || std::max(asset->size.x, asset->size.z) < 0.35f) continue;
             autoRaid.obstacles.push_back({object.position, glm::vec4(asset->size * 0.5f, object.rotation.y)});
+            autoRaid.obstacleIsWall.push_back(object.asset.find("wall") != std::string::npos);
         }
     }
 
-    bool Application::autoRaidPlan(const glm::dvec3& goal, float radius) {
+    bool Application::autoRaidPlan(const glm::dvec3& goal, float radius, int maxExpanded) {
         const Tomulo::GameObject* self = ownPlayerObject();
         if (self == nullptr) return false;
+        if (glfwGetTime() - autoRaid.planFailedAt < 2.0 && glm::distance(goal, autoRaid.goal) < 1.0) {
+            // Failed just now: not every frame (each failed search takes a while), the caller moves on meanwhile.
+            return false;
+        }
         const glm::dvec3 from = self->transform.position;
         if (glm::distance(goal, autoRaid.goal) > 1.0) {
             // A new goal: the squares found stuck on the way to the last one may be fine on this way.
@@ -213,13 +260,21 @@ namespace Tomulo {
         autoRaidObstacles(from, flat(from, goal) + 30.0);
         const RaidPath::Blocked blocked = [this](double x, float y, double z) { return autoRaidBlocked(x, y, z); };
         int expanded = 0;
-        const bool ok = RaidPath::find(terrain, blocked, from, goal, radius, &autoRaid.avoid, autoRaid.path, &expanded);
+        autoRaid.onlyWalls = false;
+        bool ok = RaidPath::find(terrain, blocked, from, goal, radius, &autoRaid.avoid, autoRaid.path, &expanded, maxExpanded);
+        if (!ok) {
+            // Past the furnishings then (crates, bones, cages: the stuck handling gets round them), only walls in the way.
+            autoRaid.onlyWalls = true;
+            ok = RaidPath::find(terrain, blocked, from, goal, radius, &autoRaid.avoid, autoRaid.path, &expanded, maxExpanded);
+            if (ok) AutoLog() << "a way to " << where(goal) << " only past the furnishings";
+        }
         autoRaid.pathAt = 0;
         autoRaid.hasPath = ok;
         autoRaid.lastMoved = glfwGetTime();
         autoRaid.lastSpot = from;
         if (!ok) {
-            std::cout << "[autoraid] no way from " << where(from) << " to " << where(goal) << " (" << expanded << " squares tried)" << std::endl;
+            autoRaid.planFailedAt = glfwGetTime();
+            AutoLog() << "no way from " << where(from) << " to " << where(goal) << " (" << expanded << " squares tried)";
         }
         return ok;
     }
@@ -349,12 +404,12 @@ namespace Tomulo {
             autoRaid.unstickSide = -autoRaid.unstickSide;
             autoRaid.unstickUntil = now + 0.7;
             autoRaid.lastMoved = now;
-            std::cout << "[autoraid] stuck at " << where(at) << " heading for " << where(steer) << ", try " << autoRaid.failures << " of " << StuckTries << std::endl;
+            AutoLog() << "stuck at " << where(at) << " heading for " << where(steer) << ", try " << autoRaid.failures << " of " << StuckTries;
             if (autoRaid.failures >= StuckTries) {
                 // Nothing helps: as an admin, straight to where the way was going.
                 std::ostringstream tp;
                 tp << "/tp " << autoRaid.goal.x << " " << autoRaid.goal.y + 0.2 << " " << autoRaid.goal.z;
-                std::cout << "[autoraid] still stuck, repositioning: " << tp.str() << std::endl;
+                AutoLog() << "still stuck, repositioning: " << tp.str();
                 net->sendChat(tp.str());
                 autoRaid.failures = 0;
                 autoRaid.avoid.clear();
@@ -393,16 +448,16 @@ namespace Tomulo {
         auto timedOut = [&](double limit, const char* what) {
             if (inStage <= limit || autoRaid.timeoutLogged) return inStage > limit;
             autoRaid.timeoutLogged = true;
-            std::cout << "[autoraid] timeout: " << what << " (" << static_cast<int>(limit) << " s)" << std::endl;
+            AutoLog() << "timeout: " << what << " (" << static_cast<int>(limit) << " s)";
             return true;
         };
         if (now - autoRaid.runStart > RunLimit && now - autoRaid.lastLog > 60.0) {
-            std::cout << "[autoraid] the run has taken over " << static_cast<int>(RunLimit / 60.0) << " min" << std::endl;
+            AutoLog() << "the run has taken over " << static_cast<int>(RunLimit / 60.0) << " min";
         }
         if (now - autoRaid.lastLog > 10.0 && autoRaid.stage != AutoRaid::Stage::Asking) {
             autoRaid.lastLog = now;
-            std::cout << "[autoraid] " << stageName(static_cast<int>(autoRaid.stage)) << " at " << where(at) << ", health " << static_cast<int>(health * 100.0f) << "%"
-                      << (autoRaid.target != 0 ? ", fighting " + std::to_string(autoRaid.target) : std::string()) << std::endl;
+            AutoLog() << stageName(static_cast<int>(autoRaid.stage)) << " at " << where(at) << ", health " << static_cast<int>(health * 100.0f) << "%"
+                      << (autoRaid.target != 0 ? ", fighting " + std::to_string(autoRaid.target) : std::string());
         }
         // Which room we are in (the route goes on from there).
         for (size_t i = 0; i < autoRaid.rooms.size(); i++) {
@@ -455,10 +510,11 @@ namespace Tomulo {
                     if (autoRaid.record && !videoRecorder.isRecording()) {
                         startRecording();
                         autoRaid.recordingOurs = videoRecorder.isRecording();
-                        std::cout << "[autoraid] recording " << (autoRaid.recordingOurs ? "started" : "could not start") << std::endl;
+                        AutoLog() << "recording " << (autoRaid.recordingOurs ? "started" : "could not start");
                     }
                     autoRaid.roomAt = 1;
                     autoRaid.roomStart = now;
+                    autoRaid.busyAt = now;
                     autoRaidStage(AutoRaid::Stage::Rooms, std::to_string(autoRaid.order.size()) + " rooms to clear");
                 }
                 return;
@@ -486,7 +542,7 @@ namespace Tomulo {
             return;
         }
         if (health < 0.5f && now >= autoRaid.eatNext && food != 0 && autoRaidHold(food, 1)) {
-            std::cout << "[autoraid] eating at " << static_cast<int>(health * 100.0f) << "% health" << std::endl;
+            AutoLog() << "eating at " << static_cast<int>(health * 100.0f) << "% health";
             autoRaid.eatUntil = now + Tomulo::Cooking::EatSeconds + 0.25;
             return;
         }
@@ -505,7 +561,7 @@ namespace Tomulo {
                 return false;
             }
             if (now - autoRaid.targetStart > limit) {
-                std::cout << "[autoraid] timeout: target " << autoRaid.target << " (" << static_cast<int>(limit) << " s), on to another" << std::endl;
+                AutoLog() << "timeout: target " << autoRaid.target << " (" << static_cast<int>(limit) << " s), on to another";
                 autoRaid.skipUntil[autoRaid.target] = now + 30.0;
                 autoRaid.target = 0;
                 return false;
@@ -548,6 +604,7 @@ namespace Tomulo {
                 autoRaid.hasPath = false;
             }
             // Strike only in reach and facing it, at the weapon's pace (the server takes no more).
+            autoRaid.busyAt = now;
             if (distance <= serverReach * 0.85 && off < 25.0f && now >= attackReadyTime) {
                 net->sendAttack(autoRaid.target, held, combatStyle);
                 attackReadyTime = now + Net::weaponSeconds(held);
@@ -577,7 +634,7 @@ namespace Tomulo {
                 autoRaid.target = best;
                 autoRaid.targetStart = now;
                 autoRaid.hasPath = false;
-                std::cout << "[autoraid] target " << best << " (" << static_cast<int>(bestDistance) << " m)" << std::endl;
+                AutoLog() << "target " << best << " (" << static_cast<int>(bestDistance) << " m)";
             }
         };
         // Towards a room, room by room along the graph (each leg a short way). True once in it, near its middle.
@@ -598,7 +655,7 @@ namespace Tomulo {
             if (!autoRaid.hasPath || glm::distance(autoRaid.goal, legGoal) > 0.5) {
                 if (!autoRaidPlan(legGoal, legRadius)) {
                     // Straight there over the whole dungeon then (slower to find).
-                    if (!autoRaidPlan(spot, radius)) {
+                    if (!autoRaidPlan(spot, radius, 40000)) {
                         releaseAll();
                         return false;
                     }
@@ -611,6 +668,33 @@ namespace Tomulo {
             return false;
         };
 
+        // Never just standing: idle (nothing held, nothing struck) for 3 s, it moves on, and says why.
+        if (cameraController->anySynthetic() || autoRaid.target != 0) {
+            autoRaid.busyAt = now;
+        } else if (now - autoRaid.busyAt > 3.0) {
+            autoRaid.busyAt = now;
+            autoRaid.hasPath = false;
+            autoRaid.planFailedAt = -100.0;
+            if (autoRaid.stage == AutoRaid::Stage::Rooms && autoRaid.roomAt < autoRaid.order.size()) {
+                AutoLog() << "idle 3 s on the way to room " << autoRaid.order[autoRaid.roomAt] << " (no way found, or nothing to fight): on to the next room";
+                autoRaid.roomAt++;
+                autoRaid.roomStart = now;
+            } else if (autoRaid.stage == AutoRaid::Stage::Lair) {
+                const glm::dvec3 spot = autoRaid.graph.spots[autoRaid.lair];
+                std::ostringstream tp;
+                tp << "/tp " << spot.x << " " << spot.y + 0.2 << " " << spot.z;
+                AutoLog() << "idle 3 s outside the lair (no way in, no beast left to hunt): " << tp.str();
+                net->sendChat(tp.str());
+            } else if (autoRaid.stage == AutoRaid::Stage::Boss) {
+                AutoLog() << "idle 3 s in the lair: looking for the boss anywhere";
+                pickTarget(nullptr, true, 1.0e6f);
+            } else if (autoRaid.stage == AutoRaid::Stage::Chest) {
+                autoRaid.stageStart = now - StageChest - 1.0;
+                AutoLog() << "idle 3 s by the raid chest: going straight to it";
+            }
+            return;
+        }
+
         if (autoRaid.stage == AutoRaid::Stage::Rooms) {
             if (autoRaid.roomAt >= autoRaid.order.size()) {
                 autoRaidStage(AutoRaid::Stage::Lair, "every room visited, to the lair");
@@ -619,7 +703,7 @@ namespace Tomulo {
             const size_t index = autoRaid.order[autoRaid.roomAt];
             const Terrain::DungeonRoom& room = autoRaid.rooms[index];
             if (now - autoRaid.roomStart > StageRoom) {
-                std::cout << "[autoraid] timeout: room " << index << " (" << static_cast<int>(StageRoom) << " s), on to the next" << std::endl;
+                AutoLog() << "timeout: room " << index << " (" << static_cast<int>(StageRoom) << " s), on to the next";
                 autoRaid.roomAt++;
                 autoRaid.roomStart = now;
                 autoRaid.hasPath = false;
@@ -630,7 +714,7 @@ namespace Tomulo {
             if (goToRoom(index)) {
                 pickTarget(&room, false, 9.0f);
                 if (autoRaid.target == 0) {
-                    std::cout << "[autoraid] room " << autoRaid.roomAt + 1 << "/" << autoRaid.order.size() << " (" << index << ") clear" << std::endl;
+                    AutoLog() << "room " << autoRaid.roomAt + 1 << "/" << autoRaid.order.size() << " (" << index << ") clear";
                     autoRaid.roomAt++;
                     autoRaid.roomStart = now;
                     autoRaid.hasPath = false;
@@ -648,7 +732,7 @@ namespace Tomulo {
                 const glm::dvec3 spot = autoRaid.graph.spots[autoRaid.lair];
                 std::ostringstream tp;
                 tp << "/tp " << spot.x << " " << spot.y + 0.2 << " " << spot.z;
-                std::cout << "[autoraid] " << tp.str() << std::endl;
+                AutoLog() << tp.str();
                 net->sendChat(tp.str());
                 autoRaid.stageStart = now;
                 autoRaid.timeoutLogged = false;
@@ -712,7 +796,7 @@ namespace Tomulo {
             if (timedOut(StageChest, "the raid chest is out of reach")) {
                 std::ostringstream tp;
                 tp << "/tp " << spot.x << " " << spot.y + 0.2 << " " << spot.z;
-                std::cout << "[autoraid] " << tp.str() << std::endl;
+                AutoLog() << tp.str();
                 net->sendChat(tp.str());
                 autoRaid.stageStart = now;
                 autoRaid.timeoutLogged = false;
