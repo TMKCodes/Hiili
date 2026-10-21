@@ -261,6 +261,36 @@ FIRST = len(B)
 import beasts_more  # noqa: E402  (appends to B)
 beasts_more.add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL)
 
+# Home biomes (Terrain::Biome): a beast's hotspots and spawns are only where the biome that weighs most is one of these.
+BIOME_BITS = dict(Temperate=0, Savanna=1, Swamp=2, Badlands=3, Autumn=4, Tundra=5, Jungle=6, Meadow=7, Ash=8, Desert=9, Arctic=10)
+LAND_BIOMES = dict(Grass=("Temperate", "Meadow"), Forest=("Temperate", "Autumn"), Snow=("Arctic", "Tundra"), Hot=("Savanna", "Badlands", "Desert"),
+                   Desert=("Desert",), Lowland=("Swamp", "Temperate"), Mountain=("Temperate", "Tundra", "Badlands"), Cave=tuple(BIOME_BITS))
+BEAST_BIOMES = {
+    # the savanna and the badlands
+    "emu": ("Savanna", "Meadow"), "kangaroo": ("Savanna", "Meadow"), "cheetah": ("Savanna",), "lion": ("Savanna",), "elephant": ("Savanna",),
+    "zebra": ("Savanna",), "giraffe": ("Savanna",), "warthog": ("Savanna", "Badlands"), "hyena": ("Savanna", "Badlands"), "baboon": ("Savanna", "Badlands"),
+    "ostrich": ("Savanna", "Desert"), "camel": ("Desert", "Badlands"), "oryx": ("Desert", "Savanna"), "Dunestrider": ("Desert",), "meerkat": ("Desert", "Savanna"),
+    "armadillo": ("Savanna", "Badlands"), "jackal": ("Savanna", "Desert", "Badlands"), "rhinoceros": ("Savanna",), "giant tortoise": ("Savanna", "Swamp"),
+    "Tuskscorp": ("Badlands", "Desert"), "Shellhorn": ("Badlands",), "Mammothrax": ("Badlands", "Savanna"), "Armadhorn": ("Badlands",), "Hyenadon": ("Savanna", "Badlands"),
+    "coyote": ("Meadow", "Savanna", "Badlands"), "Thundertusk": ("Savanna", "Meadow"), "Hydrabison": ("Meadow", "Savanna"),
+    # the jungle
+    "peacock": ("Jungle", "Meadow"), "cassowary": ("Jungle",), "leopard": ("Jungle", "Savanna"), "jaguar": ("Jungle", "Swamp"), "gorilla": ("Jungle",),
+    "tiger": ("Jungle", "Autumn"), "Coilhart": ("Jungle",), "giant anteater": ("Jungle", "Savanna"), "gaur": ("Jungle",), "sloth bear": ("Jungle",),
+    "Scalegrip": ("Jungle",), "Tigrizzly": ("Jungle", "Autumn"), "megatherium": ("Jungle",), "capybara": ("Swamp", "Jungle"), "Tuskapir": ("Jungle", "Swamp"),
+    "Plumecat": ("Jungle", "Meadow"), "komodo dragon": ("Jungle", "Badlands"), "Mandrillisk": ("Jungle",),
+    # the swamp
+    "moose": ("Swamp", "Tundra", "Temperate"), "hippopotamus": ("Swamp", "Savanna"), "water buffalo": ("Swamp", "Savanna"), "Pincerelk": ("Swamp",),
+    "Behemoroth": ("Swamp",), "Basiliskunk": ("Swamp",), "Antlerwyrm": ("Swamp",), "Hornasp": ("Swamp",), "Mirejaw": ("Swamp",),
+    # the ash fields
+    "Worldspine": ("Ash",), "Cragtitan": ("Ash", "Badlands"), "Sunmane": ("Ash", "Desert"), "Wyrmibex": ("Ash", "Tundra"), "Gorgox": ("Ash", "Badlands"),
+    # meadows and the steppe
+    "rabbit": ("Temperate", "Meadow", "Autumn"), "tarpan": ("Meadow", "Tundra"), "bison": ("Meadow", "Tundra", "Temperate"), "aurochs": ("Meadow", "Temperate"),
+    "Gorehare": ("Meadow", "Temperate"), "smilodon": ("Tundra", "Meadow"), "yak": ("Tundra",), "lynx": ("Arctic", "Tundra", "Autumn"),
+}
+def biomes(b):
+    names = BEAST_BIOMES.get(b["name"], LAND_BIOMES[b["land"]])
+    return sum(1 << BIOME_BITS[n] for n in set(names))
+
 def stats(b):
     parts, look, radius, height = b["model"]
     lvl, chim = b["level"], b["chim"]
@@ -392,6 +422,8 @@ namespace Tomulo {
             uint8_t wanted;
             uint8_t voice;
             Drop drops[6];
+            // Its home biomes: bit Terrain::Biome of each (Flock::beastGround spawns it only where the biome there is one).
+            uint16_t biomes;
         };
         constexpr uint8_t FirstSpecies = 21;
         // (The last, empty one only ends the list.)
@@ -416,9 +448,9 @@ def write(root, n):
     for b in B[:n]:
         s = stats(b)
         drops = ", ".join("{%d, %d, %d, %d}" % d for d in loot(b))
-        rows.append('            // %s (%s)\n            {"%s", %s, %d, %s, %s, %s, %s, %s, %s, Temper::%s, %s, %s, %s, %d, %d, Land::%s, %s, %s, %d, Voice::%s, {%s}},\n' % (
+        rows.append('            // %s (%s)\n            {"%s", %s, %d, %s, %s, %s, %s, %s, %s, Temper::%s, %s, %s, %s, %d, %d, Land::%s, %s, %s, %d, Voice::%s, {%s}, 0x%03x},\n' % (
             b["about"], "chimera" if b["chim"] else "animal", b["name"], "true" if b["chim"] else "false", b["level"], f(s["health"]), f(s["damage"]), f(s["radius"]), f(s["height"]),
-            f(b["walk"]), f(b["run"]), b["temper"], f(s["sense"]), f(s["reach"]), f(s["pause"]), b["herd"][0], b["herd"][1], b["land"], f(s["cell"]), f(s["thr"]), s["wanted"], b["voice"], drops))
+            f(b["walk"]), f(b["run"]), b["temper"], f(s["sense"]), f(s["reach"]), f(s["pause"]), b["herd"][0], b["herd"][1], b["land"], f(s["cell"]), f(s["thr"]), s["wanted"], b["voice"], drops, biomes(b)))
         parts, look, _, _ = b["model"]
         lines = []
         for off, size, tex, head, leg in parts:
@@ -439,7 +471,7 @@ if __name__ == "__main__":
     if n < 0:
         for b in B:
             s = stats(b)
-            print(json.dumps(dict(name=b["name"], chim=b["chim"], level=b["level"], temper=b["temper"], land=b["land"], herd=b["herd"], drops=[(LOOT.get(d[0], d[0]), d[1], d[2], d[3]) for d in loot(b)], health=s["health"], radius=s["radius"])))
+            print(json.dumps(dict(biomes=[k for k, v in BIOME_BITS.items() if biomes(b) >> v & 1], name=b["name"], chim=b["chim"], level=b["level"], temper=b["temper"], land=b["land"], herd=b["herd"], drops=[(LOOT.get(d[0], d[0]), d[1], d[2], d[3]) for d in loot(b)], health=s["health"], radius=s["radius"])))
     else:
         write(root, n)
         print(len(B))

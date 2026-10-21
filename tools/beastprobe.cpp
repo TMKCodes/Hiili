@@ -49,11 +49,11 @@ int main(int argc, char** argv) {
         const Beasts::Beast& beast = *Beasts::of(species);
         if (beast.level < minLevel || (!only.empty() && only != beast.name)) continue;
         total++;
-        static const char* lands[] = {"grass", "forest", "mountain", "snow", "hot", "lowland", "cave"};
+        static const char* lands[] = {"grass", "forest", "mountain", "snow", "hot", "lowland", "cave", "desert"};
         Chickens::Flock flock(*terrain);
         flock.setNight(night);
         glm::dvec3 home(0.0);
-        if (!flock.beastHome(species, glm::dvec3(fromX, 0.0f, fromZ), 24000.0f, home)) {
+        if (!flock.beastHome(species, glm::dvec3(fromX, 0.0f, fromZ), 1100000.0f, home)) {
             std::printf("%-22s %5d %-9s %10s %10s %7s %6s %6s NO HOME\n", beast.name, beast.level, lands[beast.land], "-", "-", "-", "-", "-");
             failed++;
             continue;

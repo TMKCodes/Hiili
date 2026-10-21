@@ -8562,11 +8562,10 @@ namespace {
                 if (species >= 0) {
                     const uint8_t kind = static_cast<uint8_t>(species);
                     const std::string name = Tomulo::Chickens::speciesName(kind);
-                    // The desert's beasts live 400 km south: without a radius given, the search reaches there.
-                    if (words == args.size()) {
-                        if (const Tomulo::Beasts::Beast* desert = Tomulo::Beasts::of(kind); desert != nullptr && desert->land == Tomulo::Beasts::Land::Desert) {
-                            maxRadius = 700000.0f;
-                        }
+                    // A beast lives only in its home biomes, which may be far (the desert and the arctic 400 km out): without a
+                    // radius given, the search reaches across the world (beastHome finds the biome first).
+                    if (words == args.size() && Tomulo::Beasts::of(kind) != nullptr) {
+                        maxRadius = 1100000.0f;
                     }
                     const glm::dvec3 at = body->transform.position;
                     // The nearest living one about (the flock has them near the players only).

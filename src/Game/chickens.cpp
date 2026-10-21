@@ -63,15 +63,17 @@ namespace Tomulo {
             }
             const float noise = valueNoise(x, z, cell, seed, 1000u + species);
             float strength = std::clamp((noise - threshold) / ((1.0f - threshold) * 0.6f), 0.0f, 1.0f);
-            // Wolves keep out of the snow less than the rest: sheep, horses and unicorns stay out of it.
-            const bool cold = Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), seed) > 600;
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
-                // A beast of the snow lives only in it; one of the heights or of the caves anywhere; the rest out of it.
-                namespace Land = Tomulo::Beasts::Land;
-                if (beast->land == Land::Snow ? !cold : cold && beast->land != Land::Mountain && beast->land != Land::Cave) {
+                // A beast lives only in its home biomes (Beast::biomes).
+                const uint8_t main = Tomulo::Terrain::biomeWeights(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), seed).main;
+                if (((beast->biomes >> main) & 1u) == 0) {
                     strength = 0.0f;
                 }
-            } else if (species != Net::Species::Wolf && cold) {
+                return strength;
+            }
+            // Wolves keep out of the snow less than the rest: sheep, horses and unicorns stay out of it.
+            const bool cold = Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), seed) > 600;
+            if (species != Net::Species::Wolf && cold) {
                 strength = 0.0f;
             }
             return strength;
@@ -179,27 +181,25 @@ namespace Tomulo {
             const uint32_t seed = terrain.getSeed();
             const int32_t xMm = static_cast<int32_t>(x * 1000.0f), zMm = static_cast<int32_t>(z * 1000.0f);
             const float lake = terrain.lakeLevel();
-            const int32_t coldness = Tomulo::Terrain::coldness(xMm, zMm, seed);
-            // The biome (Terrain::biomeWeights): the arctic and the tundra steppe count as snow country, the desert,
-            // savanna and badlands as hot, the jungle and autumn forest as woods; the ash fields and the desert keep no grass beasts.
+            // Strictly in its home biomes (Beast::biomes, by the biome that weighs most here); a cave beast's set is every biome.
             const Tomulo::Terrain::BiomeWeights biome = Tomulo::Terrain::biomeWeights(xMm, zMm, seed);
+            if (((beast.biomes >> biome.main) & 1u) == 0) {
+                return false;
+            }
             const uint8_t main = biome.main;
-            const bool cold = coldness > 600 || main == Tomulo::Terrain::BiomeTundraSteppe;
-            const bool hotLand = main == Tomulo::Terrain::BiomeDesert || main == Tomulo::Terrain::BiomeSavanna || main == Tomulo::Terrain::BiomeBadlands;
-            const bool barren = main == Tomulo::Terrain::BiomeAshFields || main == Tomulo::Terrain::BiomeDesert;
-            const bool wood = Tomulo::Terrain::forestHotspot(xMm, zMm, seed) > 350 || main == Tomulo::Terrain::BiomeJungle || main == Tomulo::Terrain::BiomeAutumnForest;
+            // A forest hotspot (anywhere), or the jungle's and the autumn forest's woods (for the forest beasts).
+            const bool grove = Tomulo::Terrain::forestHotspot(xMm, zMm, seed) > 350;
+            const bool wood = grove || main == Tomulo::Terrain::BiomeJungle || main == Tomulo::Terrain::BiomeAutumnForest;
+            // Within its biomes, the lie of the land it wants.
             switch (beast.land) {
-                case Land::Grass: return !cold && !wood && !barren && ground > lake + 0.5f && ground < 35.0f;
-                case Land::Forest: return !cold && !barren && wood && ground < 60.0f;
+                case Land::Grass: return !grove && ground > lake + 0.5f && ground < 60.0f;
+                case Land::Forest: return wood && ground < 80.0f;
                 case Land::Mountain: return ground >= 30.0f;
-                case Land::Snow: return cold;
-                // Hot, dry ground: the desert, savanna and badlands, and (in the temperate land) the broad patches of a noise of its own.
-                case Land::Hot: return !wood && ground > lake + 0.5f && (hotLand ? ground < 120.0f
-                                                                                  : main == Tomulo::Terrain::BiomeTemperate && coldness < 150 && ground < 30.0f && valueNoise(x, z, 1400.0f, seed, 977u) > 0.5f);
-                case Land::Lowland: return !cold && ground > lake - 0.5f && ground < lake + 5.0f;
+                case Land::Snow: return ground > lake + 0.5f;
+                case Land::Hot: return !grove && ground > lake + 0.5f && ground < 140.0f;
+                case Land::Lowland: return ground > lake - 0.5f && ground < lake + 5.0f;
                 case Land::Cave: return inDark(glm::dvec3(x, ground + 1.0f, z));
-                // The desert of the far south (its dunes and its rock), not the oases' water.
-                case Land::Desert: return main == Tomulo::Terrain::BiomeDesert && ground > lake + 0.5f;
+                case Land::Desert: return ground > lake + 0.5f;
                 default: return false;
             }
         }
@@ -218,12 +218,33 @@ namespace Tomulo {
             const float near = Tomulo::Beasts::nearestFromSpawn(beast->level);
             // (The rings that lie wholly inside that are skipped.)
             float skip = std::max(0.0f, near - static_cast<float>(std::sqrt(from.x * from.x + from.z * from.z)) - step);
-            if (beast->land == Tomulo::Beasts::Land::Desert) {
-                // The desert starts some 400 km south (its border wanders by up to about 22 km): the rings before it are skipped.
-                const float desertFrom = static_cast<float>(Tomulo::Terrain::HalfWidthMm) * 0.0008f - 25000.0f;
-                skip = std::max(skip, desertFrom - static_cast<float>(from.z) - step);
+            // Its home biomes may be far: rings of 2 km first find the nearest point of one (out of spawn far enough for its
+            // level), and the fine rings search from a little short of it to 40 km past it.
+            float last = maxRadius;
+            if (beast->biomes != 0 && (beast->biomes & 0x7FFu) != 0x7FFu) {
+                bool reached = false;
+                const float coarse = 2000.0f;
+                for (float r = std::floor(skip / coarse) * coarse; r <= maxRadius && !reached; r += coarse) {
+                    const int steps = r <= 0.0f ? 1 : std::max(8, static_cast<int>(2.0f * 3.14159265f * r / coarse));
+                    for (int i = 0; i < steps && !reached; i++) {
+                        const float angle = (2.0f * 3.14159265f * static_cast<float>(i)) / static_cast<float>(steps);
+                        const double x = from.x + std::cos(angle) * r, z = from.z + std::sin(angle) * r;
+                        if (std::fabs(x) > edge || std::fabs(z) > edge || x * x + z * z < near * near) {
+                            continue;
+                        }
+                        const uint8_t main = Tomulo::Terrain::biomeWeights(static_cast<int32_t>(x * 1000.0), static_cast<int32_t>(z * 1000.0), seed).main;
+                        if ((beast->biomes >> main) & 1u) {
+                            reached = true;
+                            skip = std::max(skip, r - 3000.0f);
+                            last = std::min(maxRadius, r + 40000.0f);
+                        }
+                    }
+                }
+                if (!reached) {
+                    return false;
+                }
             }
-            for (float r = std::floor(skip / step) * step; r <= maxRadius; r += step) {
+            for (float r = std::floor(skip / step) * step; r <= last; r += step) {
                 const int steps = r <= 0.0f ? 1 : std::max(8, static_cast<int>(2.0f * 3.14159265f * r / step));
                 for (int i = 0; i < steps; i++) {
                     const float angle = (2.0f * 3.14159265f * static_cast<float>(i)) / static_cast<float>(steps);
