@@ -240,6 +240,14 @@ namespace Tomulo {
                 if (leg.leg == 0 || leg.size.y <= 0.12f || has(leg, "hoof") || hoofed) continue;
                 // Only a leg's lowest part (one reaching the ground) gets a foot.
                 if (leg.offset.y - 0.5f * leg.size.y > 0.05f) continue;
+                // Nor one that has a foot of its own already (a short part at its bottom: a hoof or a paw).
+                bool shod = false;
+                for (size_t j = 0; j < count; j++) {
+                    const P& foot = parts[j];
+                    shod = shod || (j != i && foot.leg != 0 && std::fabs(foot.offset.x - leg.offset.x) < 0.02f && std::fabs(foot.offset.z - leg.offset.z) < 0.02f
+                                    && foot.size.y < 0.3f * leg.size.y && foot.offset.y - 0.5f * foot.size.y <= leg.offset.y - 0.5f * leg.size.y + 0.02f);
+                }
+                if (shod) continue;
                 // The foot, flush with the leg's tapered end and the same swing: a beast's (level 40 or higher) two
                 // claws in front, a grazer's dark hoof.
                 const float footWidthX = leg.size.x * 0.96f, footWidthZ = leg.size.z * 0.96f;

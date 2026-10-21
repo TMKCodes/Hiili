@@ -1,5 +1,7 @@
 # Changelog
 
+## Feet only where a leg has none of its own (no extra hooves or claws on authored hoof caps: camel, goat, elk, rhino, elephant, ...).
+
 ## Legs fixed: no knee blocks; a leg is never thinner than its old box (95 % at the foot, 106 % at the top), so upper and lower parts meet flush; feet are flush hooves (grazers) or claws (level 40+); cow and sheep legs thicker; saddle parts stay flat.
 
 ## Beasts redrawn with more shape: rounded bodies and heads, tapered legs, horns and tails that swell to a point, faceted eyes with a glint, shading darker underneath; added knees, claws (unhoofed), fangs (level 40+), back spines (level 120+), horn tips and tail tufts on every non-bird species and the boss. Average ~2.8x triangles (197 -> 554 a species, max 956; boss 1356 -> 4452).

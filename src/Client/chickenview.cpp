@@ -490,7 +490,7 @@ namespace Tomulo {
             }
             return Looks[species < Tomulo::Beasts::FirstSpecies ? species : 0];
         }
-        // Its look with the details added (BeastShapes::withDetails: knees, claws, fangs, spines, horn tips, tail tufts),
+        // Its look with the details added (BeastShapes::withDetails: feet, fangs, spines, horn tips, tail tufts),
         // made once a species. Birds (placed part by part) and the boss (bossview.cpp) keep their own.
         const SpeciesLook& lookOf(uint8_t species) {
             const SpeciesLook& base = baseLookOf(species);
