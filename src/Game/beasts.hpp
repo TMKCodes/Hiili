@@ -30,6 +30,8 @@ namespace Tomulo {
             constexpr uint8_t Lowland = 5;
             constexpr uint8_t Cave = 6;
             constexpr uint8_t Desert = 7;
+            // Only in the dungeons' raids (Game/boss.cpp, Flock::spawnRaid): never out in the land.
+            constexpr uint8_t Dungeon = 8;
         }
         // Its voice (the client's sounds): a bird's, a bleat, a grunt, a low moo and bellow, a growl and roar, a neigh,
         // a howl, a small one's squeak.

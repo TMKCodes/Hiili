@@ -877,6 +877,17 @@ namespace Tomulo {
             // The boss's room (Lair): the index of its box in shapes and how many pillar boxes follow it; -1 for none.
             int lairShape = -1;
             int lairPillars = 0;
+            // Every room (DungeonRoom): its box in shapes, the pillar boxes after it, its level, whether stairs come or go
+            // there, and whether it is the first room (where the entrance comes in).
+            struct Room {
+                int shape = 0;
+                int pillars = 0;
+                int level = 0;
+                bool stairs = false;
+                bool entry = false;
+            };
+            std::vector<Room> rooms;
+            int levels = 1;
         };
         namespace {
             std::unique_ptr<Dungeon> buildDungeon(int32_t cellX, int32_t cellZ, uint32_t seed) {
@@ -1002,19 +1013,26 @@ namespace Tomulo {
                                 dungeon->lairPillars = 0;
                                 lairArea = static_cast<int64_t>(halfU[i][j]) * halfV[i][j];
                             }
+                            Dungeon::Room mark;
+                            mark.shape = static_cast<int>(dungeon->shapes.size());
+                            mark.level = level;
                             box(cu - halfU[i][j], cu + halfU[i][j], cv - halfV[i][j], cv + halfV[i][j], levelFloor, levelFloor + height[i][j], ShapeAir);
                             // Pillars in the bigger rooms (not where stairs come or go).
                             const bool stairsHere = (j == 2 && i == depart) || (j == 3 && i == arrive);
+                            mark.stairs = stairsHere;
+                            mark.entry = level == 0 && i == 0 && j == 2;
                             if (halfU[i][j] >= 6000 && halfV[i][j] >= 6000 && rnd(50 + i + o, 50 + j) % 2 == 0 && !(level == 0 && i == 0 && j == 2) && !stairsHere) {
                                 for (int sign = 0; sign < 4; sign++) {
                                     int32_t pu = cu + ((sign & 1) ? 1 : -1) * (halfU[i][j] / 2);
                                     int32_t pv = cv + ((sign & 2) ? 1 : -1) * (halfV[i][j] / 2);
                                     box(pu - 750, pu + 750, pv - 750, pv + 750, levelFloor, levelFloor + height[i][j], ShapeSolid);
+                                    mark.pillars++;
                                     if (lair) {
                                         dungeon->lairPillars++;
                                     }
                                 }
                             }
+                            dungeon->rooms.push_back(mark);
                             // Corridors on to the next rooms (the row of the entrance always). Next to the arrival room they
                             // keep to its near edge, away from the foot of the stairs.
                             const bool nextToArrival = j == 3 && (i == arrive || i + 1 == arrive);
@@ -1046,6 +1064,7 @@ namespace Tomulo {
                         stairs.rampLength = stairsLength;
                     }
                 }
+                dungeon->levels = levels;
                 // A dungeon that would reach past the edge of the world (the grid ends there, and its rooms would open
                 // to the outside) is left out.
                 for (const Shape& shape : dungeon->shapes) {
@@ -2674,6 +2693,56 @@ namespace Tomulo {
             for (int p = 1; p <= dungeon.lairPillars; p++) {
                 const Shape& pillar = dungeon.shapes[static_cast<size_t>(dungeon.lairShape + p)];
                 lair.pillars.push_back(glm::dvec4(pillar.x0, pillar.z0, pillar.x1, pillar.z1) * 0.001);
+            }
+            return true;
+        }
+
+        bool Field::dungeonRooms(uint64_t key, std::vector<DungeonRoom>& rooms, std::vector<glm::dvec4>* lairDoors) const {
+            rooms.clear();
+            if (lairDoors != nullptr) {
+                lairDoors->clear();
+            }
+            auto found = dungeons.find(key);
+            if (found == dungeons.end()) {
+                found = dungeons.emplace(key, buildDungeon(static_cast<int32_t>(key >> 32), static_cast<int32_t>(key & 0xFFFFFFFFu), seed)).first;
+            }
+            if (!found->second) {
+                return false;
+            }
+            const Dungeon& dungeon = *found->second;
+            for (const Dungeon::Room& mark : dungeon.rooms) {
+                const Shape& box = dungeon.shapes[static_cast<size_t>(mark.shape)];
+                DungeonRoom room;
+                room.center = glm::dvec2(static_cast<double>(box.x0 + box.x1) * 0.0005, static_cast<double>(box.z0 + box.z1) * 0.0005);
+                room.half = glm::vec2(static_cast<float>(box.x1 - box.x0) * 0.0005f, static_cast<float>(box.z1 - box.z0) * 0.0005f);
+                room.floor = static_cast<float>(box.y0) * 0.001f;
+                room.height = static_cast<float>(box.y1 - box.y0) * 0.001f;
+                room.level = mark.level;
+                room.levels = dungeon.levels;
+                room.lair = mark.shape == dungeon.lairShape;
+                room.stairs = mark.stairs;
+                room.entry = mark.entry;
+                for (int p = 1; p <= mark.pillars; p++) {
+                    const Shape& pillar = dungeon.shapes[static_cast<size_t>(mark.shape + p)];
+                    room.pillars.push_back(glm::dvec4(pillar.x0, pillar.z0, pillar.x1, pillar.z1) * 0.001);
+                }
+                rooms.push_back(room);
+            }
+            // Where the corridors pass through the lair's walls: each a line along the wall (x0, z0, x1, z1), meters.
+            if (lairDoors != nullptr && dungeon.lairShape >= 0) {
+                const Shape& lair = dungeon.shapes[static_cast<size_t>(dungeon.lairShape)];
+                for (size_t index = 0; index < dungeon.shapes.size(); index++) {
+                    const Shape& c = dungeon.shapes[index];
+                    if (static_cast<int>(index) == dungeon.lairShape || c.kind != ShapeAir || c.y0 != lair.y0 || c.y1 - c.y0 != CorridorHeightMm) {
+                        continue;
+                    }
+                    const bool acrossZ = c.z0 >= lair.z0 && c.z1 <= lair.z1 && c.x0 < lair.x1 && c.x1 > lair.x0;
+                    const bool acrossX = c.x0 >= lair.x0 && c.x1 <= lair.x1 && c.z0 < lair.z1 && c.z1 > lair.z0;
+                    if (acrossZ && c.x1 > lair.x1) lairDoors->push_back(glm::dvec4(lair.x1, c.z0, lair.x1, c.z1) * 0.001);
+                    if (acrossZ && c.x0 < lair.x0) lairDoors->push_back(glm::dvec4(lair.x0, c.z0, lair.x0, c.z1) * 0.001);
+                    if (acrossX && c.z1 > lair.z1) lairDoors->push_back(glm::dvec4(c.x0, lair.z1, c.x1, lair.z1) * 0.001);
+                    if (acrossX && c.z0 < lair.z0) lairDoors->push_back(glm::dvec4(c.x0, lair.z0, c.x1, lair.z0) * 0.001);
+                }
             }
             return true;
         }

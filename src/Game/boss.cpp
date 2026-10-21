@@ -185,30 +185,202 @@ namespace Tomulo {
                     boss.health = Net::maxHealth(Net::Species::Krikkenkakkelkookel);
                     boss.move = Net::BossState::Asleep;
                     chickens.push_back(boss);
-                    // Its guards: two chimeras in the room, away from the middle and the pillars (they come back with it).
-                    for (int guards = 0, tries = 0; guards < 2 && tries < 24; tries++) {
-                        const double x = lair.center.x + uniform(-0.8f, 0.8f) * lair.half.x;
-                        const double z = lair.center.y + uniform(-0.8f, 0.8f) * lair.half.y;
-                        bool free = glm::distance(glm::dvec2(x, z), lair.center) > 3.5;
-                        for (const glm::dvec4& pillar : lair.pillars) {
-                            free = free && !(x > pillar.x - 1.0f && x < pillar.z + 1.0f && z > pillar.y - 1.0f && z < pillar.w + 1.0f);
-                        }
-                        const float ground = terrain.groundHeight(x, z, lair.floor + 2.0f);
-                        if (!free || ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - lair.floor) > 1.0f) {
-                            continue;
-                        }
-                        Chicken guard;
-                        guard.id = newId();
-                        guard.species = Net::Species::Chimera;
-                        guard.position = glm::dvec3(x, ground, z);
-                        guard.yaw = uniform(0.0f, 360.0f);
-                        guard.health = Net::maxHealth(Net::Species::Chimera);
-                        guard.rest = uniform(0.5f, 3.0f);
-                        chickens.push_back(guard);
-                        guards++;
+                }
+            }
+            // ---- The raids: a dungeon with a player down in it is filled; one left empty long enough is cleared. ----
+            activeLairs.clear();
+            std::vector<uint64_t> occupied;
+            std::vector<Tomulo::Terrain::DungeonRoom> rooms;
+            for (const Target& player : players) {
+                terrain.lairsNear(player.position.x, player.position.z, 260.0f, lairs);
+                for (const Tomulo::Terrain::Lair& lair : lairs) {
+                    if (std::none_of(activeLairs.begin(), activeLairs.end(), [&](const Tomulo::Terrain::Lair& l) { return l.key == lair.key; })) {
+                        activeLairs.push_back(lair);
+                    }
+                    if (!terrain.dungeonRooms(lair.key, rooms)) {
+                        continue;
+                    }
+                    // Down in it: in (or near, a corridor) one of its rooms, on its level.
+                    const bool down = std::any_of(rooms.begin(), rooms.end(), [&](const Tomulo::Terrain::DungeonRoom& room) {
+                        return std::fabs(player.position.x - room.center.x) < room.half.x + 16.0 && std::fabs(player.position.z - room.center.y) < room.half.y + 16.0
+                               && player.position.y > room.floor - 3.0f && player.position.y < room.floor + room.height + 2.0f;
+                    });
+                    if (down) {
+                        occupied.push_back(lair.key);
                     }
                 }
             }
+            for (uint64_t key : occupied) {
+                Raid& raid = raids[key];
+                raid.emptySince = -1.0;
+                if (!raid.spawned) {
+                    spawnRaid(key, raid);
+                }
+            }
+            for (auto it = raids.begin(); it != raids.end();) {
+                Raid& raid = it->second;
+                if (std::find(occupied.begin(), occupied.end(), it->first) == occupied.end()) {
+                    if (raid.emptySince < 0.0) {
+                        raid.emptySince = clock;
+                    }
+                    if (clock - raid.emptySince > RaidResetSeconds) {
+                        // Cleared: its beasts go (the dead ones too); the next visit brings it back whole.
+                        const uint64_t key = it->first;
+                        chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& c) { return c.raid == key; }), chickens.end());
+                        it = raids.erase(it);
+                        continue;
+                    }
+                }
+                ++it;
+            }
+        }
+
+        std::vector<uint8_t> Flock::dungeonSpecies() const {
+            // The dungeon's own beasts, weakest first (none yet: chimeras).
+            std::vector<std::pair<int, uint8_t>> found;
+            for (int i = 0; i < Tomulo::Beasts::Count; i++) {
+                const Tomulo::Beasts::Beast& beast = Tomulo::Beasts::List[i];
+                if (beast.land == Tomulo::Beasts::Land::Dungeon) {
+                    found.push_back({beast.level, static_cast<uint8_t>(Tomulo::Beasts::FirstSpecies + i)});
+                }
+            }
+            std::sort(found.begin(), found.end());
+            std::vector<uint8_t> species;
+            for (const auto& entry : found) {
+                species.push_back(entry.second);
+            }
+            if (species.empty()) {
+                species.push_back(Net::Species::Chimera);
+            }
+            return species;
+        }
+
+        bool Flock::raidMob(Raid& raid, uint64_t key, uint8_t species, const Tomulo::Terrain::DungeonRoom& room, bool gatekeeper, bool lairAdd) {
+            if (raid.mobs.size() >= RaidMobsMost + (lairAdd ? 8 : 0)) {
+                return false;
+            }
+            const float radius = bodyRadius(species);
+            for (int tries = 0; tries < 24; tries++) {
+                const double x = room.center.x + uniform(-1.0f, 1.0f) * std::max(0.5f, room.half.x - radius - 1.0f);
+                const double z = room.center.y + uniform(-1.0f, 1.0f) * std::max(0.5f, room.half.y - radius - 1.0f);
+                bool free = true;
+                for (const glm::dvec4& pillar : room.pillars) {
+                    free = free && !(x > pillar.x - radius - 0.5 && x < pillar.z + radius + 0.5 && z > pillar.y - radius - 0.5 && z < pillar.w + radius + 0.5);
+                }
+                // (Away from the lair's middle, where the boss lies.)
+                if (lairAdd && glm::distance(glm::dvec2(x, z), room.center) < 4.0) {
+                    free = false;
+                }
+                const float ground = terrain.groundHeight(x, z, room.floor + 2.0f);
+                if (!free || ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - room.floor) > 1.0f) {
+                    continue;
+                }
+                Chicken mob;
+                mob.id = newId();
+                mob.species = species;
+                mob.position = glm::dvec3(x, ground, z);
+                mob.yaw = uniform(0.0f, 360.0f);
+                mob.health = Net::maxHealth(species);
+                mob.rest = uniform(0.5f, 3.0f);
+                mob.raid = key;
+                mob.gatekeeper = gatekeeper;
+                mob.home = room.center;
+                mob.homeHalf = room.half;
+                chickens.push_back(mob);
+                raid.mobs.push_back(mob.id);
+                return true;
+            }
+            return false;
+        }
+
+        void Flock::spawnRaid(uint64_t key, Raid& raid) {
+            std::vector<Tomulo::Terrain::DungeonRoom> rooms;
+            if (!terrain.dungeonRooms(key, rooms) || rooms.empty()) {
+                return;
+            }
+            raid.spawned = true;
+            raid.fresh = true;
+            const std::vector<uint8_t> species = dungeonSpecies();
+            const int top = static_cast<int>(species.size()) - 1;
+            const int levels = rooms.front().levels;
+            // One gatekeeper on each level: in its biggest room (not the lair, nor the first room); the deepest level's
+            // is the strongest beast of the dungeon.
+            for (int level = 0; level < levels; level++) {
+                int best = -1;
+                for (int i = 0; i < static_cast<int>(rooms.size()); i++) {
+                    const Tomulo::Terrain::DungeonRoom& room = rooms[static_cast<size_t>(i)];
+                    if (room.level != level || room.lair || room.entry) continue;
+                    if (best < 0 || room.half.x * room.half.y > rooms[static_cast<size_t>(best)].half.x * rooms[static_cast<size_t>(best)].half.y) best = i;
+                }
+                if (best < 0) continue;
+                const int pick = levels <= 1 ? top : std::clamp(top - (levels - 1 - level), 0, top);
+                raidMob(raid, key, species[static_cast<size_t>(pick)], rooms[static_cast<size_t>(best)], true);
+            }
+            // Packs of two or three in the other rooms, the weaker beasts up top and the stronger deeper down (the room
+            // after a gatekeeper's has some empty).
+            for (const Tomulo::Terrain::DungeonRoom& room : rooms) {
+                if (room.lair || room.entry || uniform(0.0f, 1.0f) < 0.3f) continue;
+                const float depth = levels <= 1 ? 0.5f : static_cast<float>(room.level) / static_cast<float>(levels - 1);
+                const int tier = std::clamp(static_cast<int>(depth * static_cast<float>(std::max(0, top - 1)) + uniform(0.0f, 0.99f)), 0, std::max(0, top - 1));
+                const int pack = 2 + (uniform(0.0f, 1.0f) < 0.4f ? 1 : 0);
+                for (int i = 0; i < pack; i++) {
+                    raidMob(raid, key, species[static_cast<size_t>(tier)], room, false);
+                }
+            }
+        }
+
+        void Flock::summonAdds(Chicken& boss, int count) {
+            auto found = raids.find(boss.lair.key);
+            if (found == raids.end()) return;
+            std::vector<Tomulo::Terrain::DungeonRoom> rooms;
+            if (!terrain.dungeonRooms(boss.lair.key, rooms)) return;
+            const uint8_t weakest = dungeonSpecies().front();
+            for (const Tomulo::Terrain::DungeonRoom& room : rooms) {
+                if (!room.lair) continue;
+                for (int i = 0; i < count; i++) {
+                    if (raidMob(found->second, boss.lair.key, weakest, room, false, true)) {
+                        // (They come for the boss's prey at once.)
+                        Chicken& add = chickens.back();
+                        add.target = boss.target;
+                        add.rage = RageSeconds;
+                    }
+                }
+            }
+        }
+
+        bool Flock::intoLair(const Chicken& chicken, const glm::dvec3& to) const {
+            if (chicken.species == Net::Species::Krikkenkakkelkookel) return false;
+            for (const Tomulo::Terrain::Lair& lair : activeLairs) {
+                if (inRoom(lair, to, 0.6f) && !inRoom(lair, chicken.position, 0.6f)) return true;
+            }
+            return false;
+        }
+
+        std::vector<Flock::RaidState> Flock::raidStates() {
+            std::vector<RaidState> states;
+            for (auto& entry : raids) {
+                Raid& raid = entry.second;
+                RaidState state;
+                state.key = entry.first;
+                state.fresh = raid.fresh;
+                raid.fresh = false;
+                for (uint32_t id : raid.mobs) {
+                    const Chicken* mob = find(id);
+                    if (mob != nullptr && mob->gatekeeper && !mob->dead) state.gatekeepersLeft++;
+                }
+                state.open = raid.spawned && state.gatekeepersLeft == 0;
+                for (const Chicken& c : chickens) {
+                    if (c.species == Net::Species::Krikkenkakkelkookel && c.lair.key == entry.first && !c.dead && c.move != Net::BossState::Asleep) state.fight = true;
+                }
+                states.push_back(state);
+            }
+            return states;
+        }
+
+        std::vector<Flock::RaidCleared> Flock::takeRaidClears() {
+            std::vector<RaidCleared> taken;
+            taken.swap(raidClears);
+            return taken;
         }
 
         void Flock::stepBoss(Chicken& boss, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
@@ -280,6 +452,27 @@ namespace Tomulo {
             }
             if (nearest != nullptr) {
                 boss.alone = 0.0f;
+            }
+            {
+                // The raid: more of them in the room take its blows less hard (Flock::hit), and at two thirds and one third
+                // of its health it calls in beasts of its dungeon (more with more players).
+                auto raid = raids.find(boss.lair.key);
+                if (raid != raids.end()) {
+                    raid->second.inside = std::max(1, inside);
+                    for (const Target& player : players) {
+                        if (inRoom(boss.lair, player.position, 0.0f) && std::find(raid->second.fighters.begin(), raid->second.fighters.end(), player.id) == raid->second.fighters.end()) {
+                            raid->second.fighters.push_back(player.id);
+                        }
+                    }
+                    const int due = boss.health < full * 0.34f ? 2 : boss.health < full * 0.67f ? 1 : 0;
+                    if (nearest != nullptr && due > raid->second.waves) {
+                        raid->second.waves = due;
+                        summonAdds(boss, 1 + std::min(3, inside));
+                    }
+                    if (boss.health >= full * 0.99f) {
+                        raid->second.waves = 0;
+                    }
+                }
             }
             if (nearest != nullptr && (target == nullptr || boss.aggro <= 0.0f)) {
                 target = uniform(0.0f, 1.0f) < 0.5f ? nearest : other;

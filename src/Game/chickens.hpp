@@ -103,6 +103,13 @@ namespace Tomulo {
             // pace (walks, turns, charges, waits between its attacks).
             float chill = 0.0f;
             float slow = 1.0f;
+            // One of a dungeon raid's (Flock::Raid, by its lair's key; 0 for none): it keeps to its room (home, home half;
+            // a step out of it is refused), is not left behind like the others (the raid clears it), and a gatekeeper must
+            // die before the lair opens.
+            uint64_t raid = 0;
+            bool gatekeeper = false;
+            glm::dvec2 home = glm::dvec2(0.0);
+            glm::vec2 homeHalf = glm::vec2(0.0f);
         };
 
         // How a bird is flying (Chicken::flight): down on the ground, going up (after taking off, steeply), wheeling
@@ -400,6 +407,29 @@ namespace Tomulo {
                 // maxRadius meters; found is on the ground there. (A cave beast's: the ground over the hotspot, its caves are
                 // under it.) False if there is none that near, or it is no beast. For the admins' /tp.
                 bool beastHome(uint8_t species, const glm::dvec3& from, float maxRadius, glm::dvec3& found) const;
+                // ---- The dungeon raid (Game/boss.cpp): a dungeon a player is down in fills with packs of its beasts (the
+                // dungeon chimeras, Beasts::Land::Dungeon, stronger the deeper) in its rooms, never in the boss's, and one
+                // gatekeeper on each level. The lair stays shut (the server walls its doorways) until every gatekeeper is
+                // dead, and is shut again while the boss fights. Empty for RaidResetSeconds, it is cleared and comes back
+                // whole on the next visit. ----
+                static constexpr double RaidResetSeconds = 600.0;
+                static constexpr size_t RaidMobsMost = 18;
+                struct RaidState {
+                    uint64_t key = 0;
+                    bool open = false;
+                    bool fight = false;
+                    int gatekeepersLeft = 0;
+                    // A new raid (just filled): the server furnishes the dungeon and fills its chests.
+                    bool fresh = false;
+                };
+                std::vector<RaidState> raidStates();
+                // The boss of a raid was slain: who fought it (hit it, or stood in its room then), and where.
+                struct RaidCleared {
+                    uint64_t key = 0;
+                    std::vector<uint32_t> fighters;
+                    glm::dvec3 at = glm::dvec3(0.0);
+                };
+                std::vector<RaidCleared> takeRaidClears();
             private:
                 bool night = false;
                 uint32_t idBase = 0;
@@ -536,6 +566,25 @@ namespace Tomulo {
                 double clock = 0.0;
                 float lairClock = 0.0f;
                 std::map<uint64_t, double> lairEmptyUntil;
+                struct Raid {
+                    std::vector<uint32_t> mobs;
+                    bool spawned = false;
+                    bool fresh = false;
+                    double emptySince = -1.0;
+                    std::vector<uint32_t> fighters;
+                    // Players in the boss's room (its blows scale down with more of them), and the waves of adds it called.
+                    int inside = 1;
+                    int waves = 0;
+                };
+                std::map<uint64_t, Raid> raids;
+                std::vector<RaidCleared> raidClears;
+                // The lairs near players now: no beast but the boss (and its adds) steps into one.
+                std::vector<Tomulo::Terrain::Lair> activeLairs;
+                std::vector<uint8_t> dungeonSpecies() const;
+                void spawnRaid(uint64_t key, Raid& raid);
+                bool raidMob(Raid& raid, uint64_t key, uint8_t species, const Tomulo::Terrain::DungeonRoom& room, bool gatekeeper, bool lairAdd = false);
+                void summonAdds(Chicken& boss, int count);
+                bool intoLair(const Chicken& chicken, const glm::dvec3& to) const;
                 std::vector<Shout> shouts;
                 // Puts a sleeping boss in the lairs players have come near.
                 void visitLairs(const std::vector<Target>& players);

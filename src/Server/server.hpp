@@ -815,6 +815,16 @@ namespace Tomulo {
             void updateLootChests(float deltaTime);
             // The generated sites (Terrain::lootChestSite, by cell) already given their chest this run.
             std::unordered_set<uint64_t> lootChestsMade;
+            // The dungeon raids (Chickens::Flock::raidStates): the walls shutting each lair's doorways (object ids, while
+            // shut), the dungeons furnished this run (torches, braziers, crates, barrels, chests: owner DungeonOwner, which
+            // nobody takes down), their chests (object ids, filled again with each new raid), and each player's raid
+            // reward lockout (by name: the unix time it ends; not saved, a restart lifts it).
+            void updateRaids();
+            std::unordered_map<uint64_t, std::vector<uint32_t>> raidGates;
+            std::unordered_set<uint64_t> raidFurnished;
+            std::unordered_map<uint64_t, std::vector<uint32_t>> raidChests;
+            std::unordered_map<std::string, double> raidLockout;
+            void furnishDungeon(uint64_t key);
             // Villages (Game/town.hpp) turn up near players, on the plots Terrain::townSite picked. One hamlet per plot.
             void updateTowns(float deltaTime);
             std::unordered_set<uint64_t> townsMade;

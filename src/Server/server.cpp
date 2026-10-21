@@ -2077,6 +2077,7 @@ namespace {
                 flock.setLights(scene, world.getRevision());
             }
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
+            updateRaids();
             animalTimer.reset();
             if (worldClock()) {
                 {
@@ -6785,6 +6786,11 @@ namespace {
             reject(player, request.requestId, Building::Result::NotEmpty);
             return;
         }
+        // The dungeons' furnishings and the walls that shut a lair stay (Server::updateRaids).
+        if (object->owner == "dungeon") {
+            reject(player, request.requestId, Building::Result::NotRemovable);
+            return;
+        }
         // A chest that still holds something stays: nothing in it can be lost (take it out first).
         if (Storage::isChest(object->asset) && !Storage::empty(world.getChest(object->uid))) {
             reject(player, request.requestId, Building::Result::NotEmpty);
@@ -6944,6 +6950,226 @@ namespace {
             sendObjectRemoved(id, where);
         }
     }
+    // Random loot for a chest: rolls picks from a table of food, arrows, bars, gems, weapons, armour, bows and shields;
+    // luck (0 to 1) makes the better kinds of a group come more often.
+    static void rollChestLoot(Terrain::Inventory& contents, int rolls, float luck, std::mt19937& random) {
+        auto uniform = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
+        struct Prize {
+            int first;
+            int kinds;
+            int low;
+            int high;
+            float weight;
+        };
+        static const Prize prizes[] = {
+            {Terrain::CookedMeatLoot, 1, 2, 5, 30.0f}, {Terrain::ArrowLoot, 1, 6, 16, 25.0f},
+            {Terrain::FirstBarLoot, 6, 1, 4, 22.0f}, {Terrain::FirstUncutGemLoot, 10, 1, 2, 10.0f},
+            {Terrain::FirstSwordLoot, 3, 1, 1, 7.0f}, {Terrain::FirstNewSwordLoot, 6, 1, 1, 4.0f},
+            {Terrain::FirstNewWeaponLoot + 1, Terrain::NewWeaponKinds - 1, 1, 1, 6.0f},
+            {Terrain::FirstArmourLoot, 12, 1, 1, 7.0f}, {Terrain::FirstNewArmourLoot, 24, 1, 1, 3.0f},
+            {Terrain::BowLoot, 1, 1, 1, 7.0f}, {Terrain::FirstWoodBowLoot, Combat::WoodBowTiers - 1, 1, 1, 3.0f},
+            {Terrain::FirstShieldLoot, 2, 1, 1, 7.0f}
+        };
+        float total = 0.0f;
+        for (const Prize& prize : prizes) {
+            total += prize.weight;
+        }
+        for (int roll = 0; roll < rolls; roll++) {
+            float pick = uniform(0.0f, total);
+            for (const Prize& prize : prizes) {
+                pick -= prize.weight;
+                if (pick > 0.0f) {
+                    continue;
+                }
+                const float a = uniform(0.0f, 1.0f), b = uniform(0.0f, 1.0f);
+                const float u = std::max(a * b, luck * std::max(a, b));
+                const int which = std::min(static_cast<int>(u * static_cast<float>(prize.kinds)), prize.kinds - 1);
+                const int index = std::min(prize.first + which, Terrain::LootKinds - 1);
+                contents.loot[static_cast<size_t>(index)] += static_cast<uint32_t>(uniform(static_cast<float>(prize.low), static_cast<float>(prize.high) + 0.99f));
+                break;
+            }
+        }
+    }
+
+    void Server::furnishDungeon(uint64_t key) {
+        // Once a run: torches by the walls of every room, braziers (campfires) in the lair's corners, crates and barrels
+        // in some rooms, a chest in about a third of them (and a big one at the far end of the lair). After a restart the
+        // ones already there (saved with the world) are found again instead.
+        static const std::string DungeonOwner = "dungeon";
+        static std::mt19937 random{std::random_device{}()};
+        auto uniform = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
+        std::vector<Terrain::DungeonRoom> rooms;
+        if (!terrain.dungeonRooms(key, rooms)) {
+            return;
+        }
+        auto piece = [](int p, int wood) { return std::string(Terrain::woodPieceName(p)) + "_" + Terrain::woodId(wood); };
+        std::vector<uint32_t>& chests = raidChests[key];
+        for (const Terrain::DungeonRoom& room : rooms) {
+            // Already furnished (before a restart)?
+            bool there = false;
+            std::vector<const Building::PlacedObject*> standing;
+            for (int az = Terrain::areaAlongZ(room.center.y - room.half.y); az <= Terrain::areaAlongZ(room.center.y + room.half.y); az++) {
+                for (int ax = Terrain::areaAlongX(room.center.x - room.half.x); ax <= Terrain::areaAlongX(room.center.x + room.half.x); ax++) {
+                    world.objectsIn(Terrain::areaKey(ax, az), standing);
+                    for (const Building::PlacedObject* object : standing) {
+                        if (object->owner == DungeonOwner && std::fabs(object->position.x - room.center.x) < room.half.x && std::fabs(object->position.z - room.center.y) < room.half.y
+                            && std::fabs(object->position.y - room.floor) < 4.0) {
+                            there = true;
+                            if (Storage::isChest(object->asset)) chests.push_back(object->id);
+                        }
+                    }
+                }
+            }
+            if (there) continue;
+            auto put = [&](const std::string& assetId, double x, double z, float yaw) -> const Building::PlacedObject* {
+                const Building::Asset* asset = Building::findAsset(assetId);
+                if (asset == nullptr) return nullptr;
+                for (const glm::dvec4& pillar : room.pillars) {
+                    if (x > pillar.x - 1.0 && x < pillar.z + 1.0 && z > pillar.y - 1.0 && z < pillar.w + 1.0) return nullptr;
+                }
+                const float ground = terrain.groundHeight(x, z, room.floor + 1.5f);
+                if (ground < Terrain::NoGroundBelow || std::fabs(ground - room.floor) > 0.6f) return nullptr;
+                Building::PlacedObject added;
+                if (world.place(scene, assetId, glm::dvec3(x, ground + asset->size.y * 0.5f + 0.02f, z), glm::vec3(0.0f, yaw, 0.0f), DungeonOwner, &added) != Building::Result::Ok) {
+                    return nullptr;
+                }
+                sendAt(added.position, Net::encode(objectAddMessage(added)));
+                const Building::PlacedObject* placed = world.find(added.id);
+                return placed;
+            };
+            const double hx = room.half.x - 0.6, hz = room.half.y - 0.6;
+            // Torches along the two longer walls, a little off their middles (not in the doorways there).
+            for (int side = -1; side <= 1; side += 2) {
+                if (room.half.x >= room.half.y) {
+                    put(Building::TorchAsset, room.center.x + side * hx * 0.6, room.center.y + side * hz, 0.0f);
+                } else {
+                    put(Building::TorchAsset, room.center.x + side * hx, room.center.y - side * hz * 0.6, 0.0f);
+                }
+            }
+            if (room.lair) {
+                for (int corner = 0; corner < 4; corner++) {
+                    put(Cooking::CampfireAsset, room.center.x + ((corner & 1) ? 1 : -1) * (hx - 0.5), room.center.y + ((corner & 2) ? 1 : -1) * (hz - 0.5), 0.0f);
+                }
+                continue;
+            }
+            if (room.entry) continue;
+            // Crates and barrels heaped in a corner.
+            if (uniform(0.0f, 1.0f) < 0.6f) {
+                const int sx = uniform(0.0f, 1.0f) < 0.5f ? -1 : 1, sz = uniform(0.0f, 1.0f) < 0.5f ? -1 : 1;
+                put(piece(Terrain::PieceCrate, 0), room.center.x + sx * (hx - 0.3), room.center.y + sz * (hz - 0.3), uniform(0.0f, 30.0f));
+                put(piece(Terrain::PieceBarrel, 0), room.center.x + sx * (hx - 1.6), room.center.y + sz * (hz - 0.3), 0.0f);
+                if (uniform(0.0f, 1.0f) < 0.5f) put(piece(Terrain::PieceCrate, 0), room.center.x + sx * (hx - 0.3), room.center.y + sz * (hz - 1.6), uniform(0.0f, 30.0f));
+            }
+            if (uniform(0.0f, 1.0f) < 0.35f) {
+                const int sx = uniform(0.0f, 1.0f) < 0.5f ? -1 : 1;
+                if (const Building::PlacedObject* chest = put(piece(Terrain::PieceChest, 0), room.center.x + sx * (hx - 0.4), room.center.y, sx > 0 ? 90.0f : 270.0f)) {
+                    chests.push_back(chest->id);
+                }
+            }
+        }
+        terrainDirty = true;
+        std::cout << "[server] dungeon furnished (" << chests.size() << " chests)" << std::endl;
+    }
+
+    void Server::updateRaids() {
+        static const std::string DungeonOwner = "dungeon";
+        static std::mt19937 random{std::random_device{}()};
+        const bool objects = worldClock();
+        for (const Tomulo::Chickens::Flock::RaidState& state : flock.raidStates()) {
+            if (!objects) break;
+            if (raidFurnished.insert(state.key).second) {
+                furnishDungeon(state.key);
+            }
+            if (state.fresh) {
+                // A new raid: its chests are filled again (what was left in them goes).
+                for (uint32_t id : raidChests[state.key]) {
+                    if (const Building::PlacedObject* chest = world.find(id)) {
+                        Terrain::Inventory contents;
+                        rollChestLoot(contents, 2 + static_cast<int>(random() % 3u), 0.3f, random);
+                        world.setChest(chest->uid, contents);
+                    }
+                }
+                terrainDirty = true;
+            }
+            // The lair's doorways: walled up while its gatekeepers live and while the boss fights.
+            const bool shut = !state.open || state.fight;
+            std::vector<uint32_t>& gates = raidGates[state.key];
+            if (shut && gates.empty()) {
+                std::vector<Terrain::DungeonRoom> rooms;
+                std::vector<glm::dvec4> doors;
+                terrain.dungeonRooms(state.key, rooms, &doors);
+                float floor = 0.0f;
+                for (const Terrain::DungeonRoom& room : rooms) {
+                    if (room.lair) floor = room.floor;
+                }
+                const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceWall)) + "_" + Terrain::woodId(6);
+                const Building::Asset* asset = Building::findAsset(assetId);
+                for (const glm::dvec4& door : doors) {
+                    if (asset == nullptr) break;
+                    const bool alongZ = std::fabs(door.x - door.z) < 0.01;
+                    const double length = alongZ ? door.w - door.y : door.z - door.x;
+                    for (int k = 0; k < static_cast<int>(std::lround(length)); k++) {
+                        const double x = alongZ ? door.x : door.x + 0.5 + k, z = alongZ ? door.y + 0.5 + k : door.y;
+                        // (One left from before a restart is taken again.)
+                        uint32_t found = 0;
+                        std::vector<const Building::PlacedObject*> standing;
+                        world.objectsIn(Terrain::areaKey(Terrain::areaAlongX(x), Terrain::areaAlongZ(z)), standing);
+                        for (const Building::PlacedObject* object : standing) {
+                            if (object->owner == DungeonOwner && object->asset == assetId && glm::distance(glm::dvec2(object->position.x, object->position.z), glm::dvec2(x, z)) < 0.3) found = object->id;
+                        }
+                        if (found == 0) {
+                            Building::PlacedObject added;
+                            if (world.place(scene, assetId, glm::dvec3(x, floor + asset->size.y * 0.5f + 0.02f, z), glm::vec3(0.0f, alongZ ? 90.0f : 0.0f, 0.0f), DungeonOwner, &added) == Building::Result::Ok) {
+                                sendAt(added.position, Net::encode(objectAddMessage(added)));
+                                found = added.id;
+                            }
+                        }
+                        if (found != 0) gates.push_back(found);
+                    }
+                }
+                terrainDirty = true;
+            } else if (!shut && !gates.empty()) {
+                for (uint32_t id : gates) {
+                    if (const Building::PlacedObject* gate = world.find(id)) {
+                        const glm::dvec3 where = gate->position;
+                        world.remove(scene, id);
+                        sendObjectRemoved(id, where);
+                    }
+                }
+                gates.clear();
+                terrainDirty = true;
+            }
+        }
+        // The boss slain: each who fought it gets the raid's reward, once a day.
+        for (const Tomulo::Chickens::Flock::RaidCleared& cleared : flock.takeRaidClears()) {
+            const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+            for (uint32_t id : cleared.fighters) {
+                auto found = players.find(id);
+                if (found == players.end()) continue;
+                Player& player = found->second;
+                auto lockout = raidLockout.find(player.name);
+                if (lockout != raidLockout.end() && now < lockout->second) {
+                    const int hours = static_cast<int>(std::ceil((lockout->second - now) / 3600.0));
+                    tellPlayer(player, "Raid reward already taken today (again in about " + std::to_string(hours) + " h).");
+                    continue;
+                }
+                raidLockout[player.name] = now + 20.0 * 3600.0;
+                Terrain::Inventory reward;
+                rollChestLoot(reward, 5, 0.75f, random);
+                std::string got;
+                for (int kind = 0; kind < Terrain::LootKinds; kind++) {
+                    const uint32_t count = std::min(reward.loot[static_cast<size_t>(kind)], player.inventory.roomFor(Terrain::lootItem(kind)));
+                    if (count == 0) continue;
+                    player.inventory.loot[static_cast<size_t>(kind)] += count;
+                    got += (got.empty() ? "" : ", ") + std::to_string(count) + " " + Terrain::lootName(kind);
+                }
+                sendInventory(player);
+                tellPlayer(player, "Raid cleared! The raid chest gives you: " + (got.empty() ? std::string("nothing (your bag is full)") : got) + ".");
+                std::cout << "[server] raid reward for " << player.name << ": " << got << std::endl;
+            }
+        }
+    }
+
     void Server::updateLootChests(float deltaTime) {
         // Chests of the world: placed objects owned by this name, filled with loot (so they save with the world). Where they lie
         // is the terrain generator's say (Terrain::lootChestSite); this puts one there when a player comes near.

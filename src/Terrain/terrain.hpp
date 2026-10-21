@@ -915,6 +915,21 @@ namespace Tomulo {
             std::vector<glm::dvec4> pillars;
         };
 
+        // A room of a dungeon (Field::dungeonRooms): meters, as Lair. level 0 is the top one (of levels); lair: the boss's room;
+        // stairs: stairs come or go there; entry: the first room, where the entrance comes in.
+        struct DungeonRoom {
+            glm::dvec2 center = glm::dvec2(0.0);
+            glm::vec2 half = glm::vec2(0.0f);
+            float floor = 0.0f;
+            float height = 0.0f;
+            int level = 0;
+            int levels = 1;
+            bool lair = false;
+            bool stairs = false;
+            bool entry = false;
+            std::vector<glm::dvec4> pillars;
+        };
+
         class Field {
             public:
                 explicit Field(uint32_t seed = DefaultSeed);
@@ -1046,6 +1061,9 @@ namespace Tomulo {
                 void lairsNear(double x, double z, float reach, std::vector<Lair>& lairs) const;
                 // The lair nearest (x, z) (the middle of its room) within maxRadius meters (up to 64 dungeon cells, 16 km), if any.
                 bool nearestLair(double x, double z, float maxRadius, Lair& lair) const;
+                // The rooms of the dungeon of a lair (Lair::key), and (if asked) where corridors go through the lair's walls
+                // (lines along the wall: x0, z0, x1, z1). False if that cell has no dungeon.
+                bool dungeonRooms(uint64_t key, std::vector<DungeonRoom>& rooms, std::vector<glm::dvec4>* lairDoors = nullptr) const;
 
                 // Trees that fell (see Terrain/trees.hpp), by Trees::keyOf. Part of the terrain's state: saved
                 // with it, dropped by generate().

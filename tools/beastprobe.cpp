@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
         const Beasts::Beast& beast = *Beasts::of(species);
         if (beast.level < minLevel || (!only.empty() && only != beast.name)) continue;
         total++;
-        static const char* lands[] = {"grass", "forest", "mountain", "snow", "hot", "lowland", "cave", "desert"};
+        static const char* lands[] = {"grass", "forest", "mountain", "snow", "hot", "lowland", "cave", "desert", "dungeon"};
         Chickens::Flock flock(*terrain);
         flock.setNight(night);
         glm::dvec3 home(0.0);

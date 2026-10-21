@@ -264,7 +264,8 @@ beasts_more.add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL)
 # Home biomes (Terrain::Biome): a beast's hotspots and spawns are only where the biome that weighs most is one of these.
 BIOME_BITS = dict(Temperate=0, Savanna=1, Swamp=2, Badlands=3, Autumn=4, Tundra=5, Jungle=6, Meadow=7, Ash=8, Desert=9, Arctic=10)
 LAND_BIOMES = dict(Grass=("Temperate", "Meadow"), Forest=("Temperate", "Autumn"), Snow=("Arctic", "Tundra"), Hot=("Savanna", "Badlands", "Desert"),
-                   Desert=("Desert",), Lowland=("Swamp", "Temperate"), Mountain=("Temperate", "Tundra", "Badlands"), Cave=tuple(BIOME_BITS))
+                   Desert=("Desert",), Lowland=("Swamp", "Temperate"), Mountain=("Temperate", "Tundra", "Badlands"), Cave=tuple(BIOME_BITS),
+                   Dungeon=tuple(BIOME_BITS))
 BEAST_BIOMES = {
     # the savanna and the badlands
     "emu": ("Savanna", "Meadow"), "kangaroo": ("Savanna", "Meadow"), "cheetah": ("Savanna",), "lion": ("Savanna",), "elephant": ("Savanna",),
@@ -375,6 +376,8 @@ namespace Tomulo {
             constexpr uint8_t Lowland = 5;
             constexpr uint8_t Cave = 6;
             constexpr uint8_t Desert = 7;
+            // Only in the dungeons' raids (Game/boss.cpp, Flock::spawnRaid): never out in the land.
+            constexpr uint8_t Dungeon = 8;
         }
         // Its voice (the client's sounds): a bird's, a bleat, a grunt, a low moo and bellow, a growl and roar, a neigh,
         // a howl, a small one's squeak.

@@ -210,6 +210,23 @@ namespace Tomulo {
                 return false;
             }
             const uint32_t seed = terrain.getSeed();
+            if (beast->land == Tomulo::Beasts::Land::Dungeon) {
+                // A dungeon raid's beast: the deepest room (not the lair) of the nearest dungeon with a lair.
+                Tomulo::Terrain::Lair lair;
+                std::vector<Tomulo::Terrain::DungeonRoom> rooms;
+                if (!terrain.nearestLair(from.x, from.z, std::min(maxRadius, 16000.0f), lair) || !terrain.dungeonRooms(lair.key, rooms)) {
+                    return false;
+                }
+                const Tomulo::Terrain::DungeonRoom* best = nullptr;
+                for (const Tomulo::Terrain::DungeonRoom& room : rooms) {
+                    if (!room.lair && !room.stairs && (best == nullptr || room.level > best->level)) best = &room;
+                }
+                if (best == nullptr) {
+                    return false;
+                }
+                found = glm::dvec3(best->center.x + best->half.x * 0.5, best->floor, best->center.y);
+                return true;
+            }
             const bool cave = beast->land == Tomulo::Beasts::Land::Cave;
             const float top = Tomulo::Terrain::OriginY + static_cast<float>(Tomulo::Terrain::SizeY) * Tomulo::Terrain::VoxelSize - 2.0f;
             const float edge = -Tomulo::Terrain::OriginX - 10.0f;
@@ -296,6 +313,16 @@ namespace Tomulo {
                 return false;
             }
             ground = terrain.groundHeight(x, z, fromY + (cave ? 1.5f : 40.0f));
+            if (cave) {
+                // Never in a boss's lair.
+                std::vector<Tomulo::Terrain::Lair> lairs;
+                terrain.lairsNear(x, z, 1.0f, lairs);
+                for (const Tomulo::Terrain::Lair& lair : lairs) {
+                    if (ground > lair.floor - 3.0f && ground < lair.floor + lair.height) {
+                        return false;
+                    }
+                }
+            }
             return ground > Tomulo::Terrain::NoGroundBelow && std::fabs(ground - fromY) <= (cave ? 6.0f : 25.0f) && beastGround(beast, x, z, ground);
         }
 
@@ -903,6 +930,14 @@ namespace Tomulo {
                 const glm::vec2 way(direction.x * c - direction.y * s, direction.x * s + direction.y * c);
                 const glm::dvec2 to = here + glm::dvec2(way * distance);
                 float ground = 0.0f;
+                // A raid's beast keeps to its room; no beast steps into a boss's lair.
+                if (chicken.raid != 0 && chicken.homeHalf.x > 0.0f
+                    && (std::fabs(to.x - chicken.home.x) > chicken.homeHalf.x + 1.0 || std::fabs(to.y - chicken.home.y) > chicken.homeHalf.y + 1.0)) {
+                    continue;
+                }
+                if (intoLair(chicken, glm::dvec3(to.x, chicken.position.y, to.y))) {
+                    continue;
+                }
                 if (canBe(chicken, to.x, to.y, ground) && !blockedByPlayer(chicken, to) && !blockedByObject(chicken, glm::dvec3(to.x, ground, to.y))) {
                     chicken.position = glm::dvec3(to.x, ground, to.y);
                     // The beak points where it goes, but only half way round when it turns aside (yaw: forward is (cos, 0, -sin)).
@@ -1152,6 +1187,10 @@ namespace Tomulo {
             chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& chicken) {
                 if (chicken.dead) {
                     return chicken.deadTime <= 0.0f;
+                }
+                // (A raid's beasts stay until the raid is cleared.)
+                if (chicken.raid != 0) {
+                    return false;
                 }
                 for (const Target& player : players) {
                     if (glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < DespawnRadius) {
@@ -1810,6 +1849,15 @@ namespace Tomulo {
             if (boss) {
                 // Arrows glance off its dragon's scales; dazed, it is open to every blow.
                 damage *= (arrow ? 0.5f : 1.0f) * (chicken.move == Net::BossState::Dazed ? 1.5f : 1.0f);
+                // A raid boss stands up to a group: each blow counts less the more players are in its room (as if it had
+                // that much more health: 1.6 times for two, 2.2 for three, ...).
+                auto raid = raids.find(chicken.lair.key);
+                if (raid != raids.end()) {
+                    damage /= 1.0f + 0.6f * static_cast<float>(std::max(0, raid->second.inside - 1));
+                    if (!by.remote && std::find(raid->second.fighters.begin(), raid->second.fighters.end(), by.id) == raid->second.fighters.end()) {
+                        raid->second.fighters.push_back(by.id);
+                    }
+                }
             }
             chicken.health -= damage;
             if (boss && chicken.health <= 0.0f) {
@@ -1817,6 +1865,20 @@ namespace Tomulo {
                 chicken.deadTime = BossCorpseSeconds;
                 chicken.move = Net::BossState::Dead;
                 lairEmptyUntil[chicken.lair.key] = clock + LairRespawnSeconds;
+                {
+                    auto raid = raids.find(chicken.lair.key);
+                    RaidCleared cleared;
+                    cleared.key = chicken.lair.key;
+                    cleared.at = chicken.position;
+                    if (raid != raids.end()) {
+                        cleared.fighters = raid->second.fighters;
+                        raid->second.fighters.clear();
+                    }
+                    if (std::find(cleared.fighters.begin(), cleared.fighters.end(), by.id) == cleared.fighters.end() && !by.remote) {
+                        cleared.fighters.push_back(by.id);
+                    }
+                    raidClears.push_back(cleared);
+                }
                 shouts.push_back({Shout::Kind::Slain, chicken.id, by.id, chicken.position});
                 return true;
             }
