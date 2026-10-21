@@ -575,6 +575,21 @@ namespace Tomulo {
                 // Moves along a direction (unit, x z), turning aside up to 90 degrees if something is in the way; false if stuck.
                 bool raidWalk(Chicken& chicken, const glm::dvec3& goal, float radius, float distance, float deltaTime);
                 bool move(Chicken& chicken, glm::vec2 direction, float distance);
+                // ---- Bodies apart: no two animals on the ground stand in each other (Flock::separate, after each update's
+                // steps). Overlapping pairs are pushed apart along the line between them, each its share, never into a wall,
+                // an object, a lair or out of a raid beast's room (nudge: that spot or none). ----
+                bool nudge(Chicken& chicken, const glm::dvec2& by);
+                void separate(float deltaTime);
+                bool separates(const Chicken& chicken) const;
+                // Where no other animal's body is (a raid mob's spawn, a beast put back home).
+                bool spotFree(const glm::dvec3& at, float radius, uint32_t except = 0) const;
+                // A chaser's own side of its prey (by its id), so several surround it rather than stack.
+                glm::dvec3 besideTarget(const Chicken& chicken, const glm::dvec3& target, float reach) const;
+            public:
+                // (The last separate(): pairs that overlapped, and its time in ms.)
+                int separatedPairs = 0;
+                double separateMs = 0.0;
+            private:
                 // The players the animals walk around (set by update).
                 const std::vector<Target>* solidPlayers = nullptr;
                 bool blockedByPlayer(const Chicken& chicken, const glm::dvec2& to) const;

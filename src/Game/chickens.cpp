@@ -3,6 +3,7 @@
 #include "Game/raidpath.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <cmath>
 
@@ -957,6 +958,104 @@ namespace Tomulo {
             return false;
         }
 
+        bool Flock::separates(const Chicken& chicken) const {
+            return !chicken.dead && !bird(chicken.species) && !seaAnimal(chicken.species) && chicken.species != Net::Species::Griffin;
+        }
+
+        bool Flock::nudge(Chicken& chicken, const glm::dvec2& by) {
+            // (Krikkenkakkelkookel is not moved by smaller things: they make way.)
+            if (chicken.species == Net::Species::Krikkenkakkelkookel) return false;
+            const glm::dvec2 to = glm::dvec2(chicken.position.x, chicken.position.z) + by;
+            if (chicken.raid != 0 && chicken.homeHalf.x > 0.0f && !(chicken.roam && (chicken.rage > 0.0f || chicken.homing))
+                && (std::fabs(to.x - chicken.home.x) > chicken.homeHalf.x + 1.0 || std::fabs(to.y - chicken.home.y) > chicken.homeHalf.y + 1.0)) {
+                return false;
+            }
+            if (intoLair(chicken, glm::dvec3(to.x, chicken.position.y, to.y))) return false;
+            float ground = 0.0f;
+            if (!canBe(chicken, to.x, to.y, ground) || std::fabs(ground - chicken.position.y) > 0.6f || blockedByObject(chicken, glm::dvec3(to.x, ground, to.y))) return false;
+            chicken.position = glm::dvec3(to.x, ground, to.y);
+            return true;
+        }
+
+        void Flock::separate(float deltaTime) {
+            const auto started = std::chrono::steady_clock::now();
+            // A grid of 2 m cells of the bodies on the ground (a body is at most ~1.7 m round, the boss more: it is checked
+            // against its neighbours' cells out to its own reach).
+            constexpr double Cell = 2.0;
+            std::unordered_map<uint64_t, std::vector<uint32_t>> grid;
+            grid.reserve(chickens.size());
+            auto keyOf = [&](double x, double z) {
+                return (static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(std::floor(x / Cell)))) << 32) | static_cast<uint32_t>(static_cast<int32_t>(std::floor(z / Cell)));
+            };
+            float largest = 0.0f;
+            for (uint32_t i = 0; i < chickens.size(); i++) {
+                if (!separates(chickens[i])) continue;
+                grid[keyOf(chickens[i].position.x, chickens[i].position.z)].push_back(i);
+                largest = std::max(largest, bodyRadius(chickens[i].species));
+            }
+            int pairs = 0;
+            // (Pushed out by up to 6 m/s: apart in a few ticks, not in a jump.)
+            const float most = std::max(0.02f, 6.0f * deltaTime);
+            for (uint32_t i = 0; i < chickens.size(); i++) {
+                Chicken& a = chickens[i];
+                if (!separates(a)) continue;
+                const float ra = bodyRadius(a.species);
+                const int reach = static_cast<int>(std::ceil((ra + largest) / Cell));
+                const int32_t cx = static_cast<int32_t>(std::floor(a.position.x / Cell)), cz = static_cast<int32_t>(std::floor(a.position.z / Cell));
+                for (int32_t dz = -reach; dz <= reach; dz++) {
+                    for (int32_t dx = -reach; dx <= reach; dx++) {
+                        auto cell = grid.find((static_cast<uint64_t>(static_cast<uint32_t>(cx + dx)) << 32) | static_cast<uint32_t>(cz + dz));
+                        if (cell == grid.end()) continue;
+                        for (uint32_t j : cell->second) {
+                            if (j <= i) continue;
+                            Chicken& b = chickens[j];
+                            const float rb = bodyRadius(b.species);
+                            if (std::fabs(a.position.y - b.position.y) > 1.5) continue;
+                            glm::dvec2 apart(b.position.x - a.position.x, b.position.z - a.position.z);
+                            double distance = glm::length(apart);
+                            const double overlap = static_cast<double>(ra + rb) - distance;
+                            if (overlap <= 0.005) continue;
+                            pairs++;
+                            if (distance < 1.0e-4) {
+                                // (On the very same spot: apart along a way of their own.)
+                                const float angle = static_cast<float>((a.id * 2654435761u ^ b.id) % 6283u) * 0.001f;
+                                apart = glm::dvec2(std::cos(angle), std::sin(angle));
+                                distance = 1.0;
+                            }
+                            const glm::dvec2 along = apart / distance;
+                            const double push = std::min(overlap, static_cast<double>(most));
+                            // Each its share by size (the bigger moves less); if one cannot move (a wall, its room, the boss) the
+                            // other takes all of it.
+                            const double shareA = rb / static_cast<double>(ra + rb);
+                            const bool movedA = nudge(a, -along * push * shareA);
+                            const bool movedB = nudge(b, along * push * (movedA ? 1.0 - shareA : 1.0));
+                            if (!movedB && movedA) nudge(a, -along * push * (1.0 - shareA));
+                        }
+                    }
+                }
+            }
+            separatedPairs = pairs;
+            separateMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        }
+
+        bool Flock::spotFree(const glm::dvec3& at, float radius, uint32_t except) const {
+            for (const Chicken& other : chickens) {
+                if (other.id == except || !separates(other) || std::fabs(other.position.y - at.y) > 1.5) continue;
+                const double room = radius + bodyRadius(other.species) + 0.2;
+                const double dx = other.position.x - at.x, dz = other.position.z - at.z;
+                if (dx * dx + dz * dz < room * room) return false;
+            }
+            return true;
+        }
+
+        glm::dvec3 Flock::besideTarget(const Chicken& chicken, const glm::dvec3& target, float reach) const {
+            // Round the prey at the reach, each chaser at its own angle (by its id, the golden angle apart): the near ones go
+            // there, so a pack surrounds rather than stacks.
+            const double angle = static_cast<double>(chicken.id % 1000u) * 2.39996323;
+            const double r = std::max(0.3, static_cast<double>(reach) * 0.8);
+            return target + glm::dvec3(std::cos(angle) * r, 0.0, std::sin(angle) * r);
+        }
+
         bool Flock::raidWalk(Chicken& chicken, const glm::dvec3& goal, float radius, float distance, float deltaTime) {
             const glm::dvec2 here(chicken.position.x, chicken.position.z), there(goal.x, goal.z);
             chicken.wayClock -= deltaTime;
@@ -1082,7 +1181,9 @@ namespace Tomulo {
                     // and goes home healed rather than be hit for free.
                     bool going = true;
                     if (distance > fighting->close) {
-                        going = raidWalk(chicken, target->position, std::max(0.5f, fighting->close), std::min(distance - fighting->close, fighting->charge * deltaTime), deltaTime);
+                        // (Near it, to its own side of it: a pack comes at it from round about.)
+                        const glm::dvec3 aim = distance < 6.0f ? besideTarget(chicken, target->position, fighting->close) : target->position;
+                        going = raidWalk(chicken, aim, std::max(0.5f, fighting->close), std::min(distance - fighting->close, fighting->charge * deltaTime), deltaTime);
                     } else {
                         chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
                         going = above < 1.5f;
@@ -1101,7 +1202,13 @@ namespace Tomulo {
                     return;
                 }
                 if (distance > fighting->close) {
-                    move(chicken, toward, std::min(distance - fighting->close, fighting->charge * deltaTime));
+                    glm::vec2 way = toward;
+                    if (distance < 6.0f) {
+                        const glm::dvec3 side = besideTarget(chicken, target->position, fighting->close);
+                        const glm::dvec2 offset = glm::dvec2(side.x, side.z) - here;
+                        if (glm::length(offset) > 0.05) way = glm::vec2(glm::normalize(offset));
+                    }
+                    move(chicken, way, std::min(distance - fighting->close, fighting->charge * deltaTime));
                 } else {
                     chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
                 }
@@ -1151,8 +1258,19 @@ namespace Tomulo {
                     }
                     std::cout << "[flock] raid beast " << chicken.id << " (" << speciesName(chicken.species) << ") could not walk home from (" << static_cast<int>(chicken.position.x)
                               << ", " << static_cast<int>(chicken.position.y) << ", " << static_cast<int>(chicken.position.z) << "): put back unseen" << std::endl;
-                    const float ground = terrain.groundHeight(home3.x, home3.z, chicken.homeFloor + 2.0f);
-                    chicken.position = glm::dvec3(home3.x, ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.homeFloor, home3.z);
+                    // (On a free spot of the room: not in another of its pack.)
+                    glm::dvec3 spot = home3;
+                    for (int tries = 0; tries < 16; tries++) {
+                        const glm::dvec3 tried = tries == 0 ? home3 : glm::dvec3(chicken.home.x + uniform(-1.0f, 1.0f) * std::max(0.5f, chicken.homeHalf.x - 1.5f), home3.y,
+                                                                                 chicken.home.y + uniform(-1.0f, 1.0f) * std::max(0.5f, chicken.homeHalf.y - 1.5f));
+                        float g = 0.0f;
+                        if (canBe(chicken, tried.x, tried.z, g) && std::fabs(g - chicken.homeFloor) < 1.0f && spotFree(glm::dvec3(tried.x, g, tried.z), bodyRadius(chicken.species), chicken.id)) {
+                            spot = tried;
+                            break;
+                        }
+                    }
+                    const float ground = terrain.groundHeight(spot.x, spot.z, chicken.homeFloor + 2.0f);
+                    chicken.position = glm::dvec3(spot.x, ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.homeFloor, spot.z);
                 }
                 chicken.homing = false;
                 chicken.unreached = 0.0f;
@@ -1302,6 +1420,7 @@ namespace Tomulo {
                 }
             }
             deltaTime = wholeStep;
+            separate(deltaTime);
             // Gone: eaten by time, looted, or left behind by everyone.
             chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& chicken) {
                 if (chicken.dead) {

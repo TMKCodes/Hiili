@@ -269,7 +269,7 @@ namespace Tomulo {
                 return false;
             }
             const float radius = bodyRadius(species);
-            for (int tries = 0; tries < 24; tries++) {
+            for (int tries = 0; tries < 40; tries++) {
                 const double x = room.center.x + uniform(-1.0f, 1.0f) * std::max(0.5f, room.half.x - radius - 1.0f);
                 const double z = room.center.y + uniform(-1.0f, 1.0f) * std::max(0.5f, room.half.y - radius - 1.0f);
                 bool free = true;
@@ -281,6 +281,10 @@ namespace Tomulo {
                     free = false;
                 }
                 const float ground = terrain.groundHeight(x, z, room.floor + 2.0f);
+                // (Apart from the rest of its pack, after the first tries: a full room may only fit them close.)
+                if (free && tries < 32 && ground > Tomulo::Terrain::NoGroundBelow && !spotFree(glm::dvec3(x, ground, z), radius)) {
+                    free = false;
+                }
                 if (!free || ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - room.floor) > 1.0f) {
                     continue;
                 }
