@@ -321,7 +321,7 @@ namespace Tomulo {
                 const int pick = levels <= 1 ? top : std::clamp(top - (levels - 1 - level), 0, top);
                 raidMob(raid, key, species[static_cast<size_t>(pick)], rooms[static_cast<size_t>(best)], true);
             }
-            // A pack of two or three in every other room (not the entrance, where players come down, nor the lair), the
+            // A pack of one to four in every other room (not the entrance, where players come down, nor the lair), the
             // beasts stronger the further in the room is: by level, and on a level by how far it is from where the level
             // is come into (the entrance, or the foot of the stairs from above).
             std::vector<glm::dvec2> start(static_cast<size_t>(std::max(1, levels)), glm::dvec2(0.0));
@@ -357,7 +357,9 @@ namespace Tomulo {
             for (size_t rank = 0; rank < order.size(); rank++) {
                 const size_t i = order[rank].second;
                 const int tier = std::clamp(static_cast<int>(static_cast<double>(rank) * tiers / static_cast<double>(order.size())), 0, tiers - 1);
-                raid.packs[i] = static_cast<uint8_t>(2 + (uniform(0.0f, 1.0f) < 0.4f ? 1 : 0));
+                // (One to four, more likely more the further in.)
+                const float further = order.size() > 1 ? static_cast<float>(rank) / static_cast<float>(order.size() - 1) : 0.5f;
+                raid.packs[i] = static_cast<uint8_t>(std::clamp(1 + static_cast<int>(uniform(0.0f, 2.99f) + further), 1, 4));
                 raid.packSpecies[i] = species[static_cast<size_t>(tier)];
                 for (int k = 0; k < raid.packs[i]; k++) {
                     raidMob(raid, key, raid.packSpecies[i], rooms[i], false);
