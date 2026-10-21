@@ -2176,8 +2176,12 @@ namespace {
         victim.lastHurt = rammedAt;
         const float blocked = shieldTakes(victim, body, from, false);
         const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
-        victim.hitDamage += damage * Skills::hitShare(attack, victim.effectiveLevel(Skills::Defence)) * (1.0f - blocked) * (1.0f - armour)
-                            * (rammedAt < victim.guardUntil ? Combat::GuardShare : 1.0f);
+        // (Rolled: Combat::damageRoll.)
+        const float rammed = damage * Combat::damageRoll(damageRandom) * Skills::hitShare(attack, victim.effectiveLevel(Skills::Defence)) * (1.0f - blocked) * (1.0f - armour)
+                             * (rammedAt < victim.guardUntil ? Combat::GuardShare : 1.0f);
+        sendSplat(victim.id, body.transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), std::clamp(victim.health - victim.hitDamage, 0.0f, rammed),
+                  Net::HitSplatMessage::Melee);
+        victim.hitDamage += rammed;
         if (armour > 0.0f) {
             wearArmour(victim);
         }
@@ -2898,7 +2902,7 @@ namespace {
         damage *= 1.0f - blocked;
         throwSpeed *= blocked > 0.0f ? Combat::BlockThrow : 1.0f;
         // As much of the blow lands as the striker's attack against the victim's Defence lets.
-        damage *= Skills::hitShare(attack, victim.effectiveLevel(Skills::Defence));
+        damage *= Skills::hitShare(attack, victim.effectiveLevel(Skills::Defence)) * Combat::damageRoll(damageRandom);
         const float armour = Combat::protection(Combat::wornArmour(victim.inventory));
         const float taken = damage * (1.0f - armour) * (guarding ? Combat::GuardShare : 1.0f);
         if (took != nullptr) {
@@ -3887,7 +3891,7 @@ namespace {
     }
     float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed, uint8_t spell) {
         const float before = std::max(animal.health, 0.0f);
-        const bool died = flock.hit(animal, damage * Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(animal.species), 1)), by, arrow);
+        const bool died = flock.hit(animal, damage * Combat::damageRoll(damageRandom) * Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(animal.species), 1)), by, arrow);
         if (killed != nullptr) {
             *killed = died;
         }

@@ -1166,7 +1166,7 @@ namespace Tomulo {
         if (entry == nullptr) {
             return 0.0f;
         }
-        damage *= Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(entry->species), 1));
+        damage *= Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(entry->species), 1)) * Combat::damageRoll(damageRandom);
         Cluster::AnimalHitMessage hit;
         hit.animal = animal;
         hit.attacker = player.id;

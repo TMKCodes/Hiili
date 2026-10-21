@@ -14,6 +14,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <random>
 #include <vector>
 
 #include "Scene/scene.hpp"
@@ -227,6 +228,8 @@ namespace Tomulo {
             void run();
             static void stop();
         private:
+            // Every blow's damage roll (Combat::damageRoll).
+            std::mt19937 damageRandom{std::random_device{}()};
             struct Player {
                 uint32_t id = 0;
                 std::string name;

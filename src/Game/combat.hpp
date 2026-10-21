@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,18 @@ namespace Tomulo {
         int weaponLevel(int material);
         // What a worn piece takes off a hit (a share, 0 to 1); a full set of copper 0.2, iron 0.35, gold 0.5, up to astralite 0.75.
         float pieceProtection(int metal, int piece);
+        // A blow's damage roll, as in OSRS a hit is any number up to the max hit: what lands (after the accuracy share) times
+        // this. Uniform from DamageRollMin of the max to the max, and a DamageCritChance of the max itself; the max is
+        // DamageRollMax times the damage computed, so a blow lands the same on average as before the rolls (0.05 + 0.95 x
+        // 0.575 = 0.59625 of the max).
+        constexpr float DamageRollMin = 0.15f;
+        constexpr float DamageCritChance = 0.05f;
+        constexpr float DamageRollMax = 1.0f / (DamageCritChance + (1.0f - DamageCritChance) * (1.0f + DamageRollMin) * 0.5f);
+        inline float damageRoll(std::mt19937& random) {
+            std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+            if (unit(random) < DamageCritChance) return DamageRollMax;
+            return DamageRollMax * (DamageRollMin + (1.0f - DamageRollMin) * unit(random));
+        }
         // What a player wears (Inventory::worn, put on in the inventory's armour slots): the metal of each piece, -1 for none.
         struct Worn {
             int metal[Tomulo::Terrain::ArmourPieces] = {-1, -1, -1, -1};
