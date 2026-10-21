@@ -94,7 +94,8 @@ namespace Tomulo {
             // wood (Terrain::Trees::Kind). An arrow in meters, the tip at the origin and the shaft back along -X
             // (Combat::ArrowLength); its picture, about 0.45 across on a slant.
             static void bow(float draw, int wood, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            static void arrow(bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // tier: Combat::arrowItem's, its tip tinted (0 stone).
+            static void arrow(bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int tier = 0);
             // A shield (Game/combat.hpp; kind 0 wooden, 1 iron) on the item atlas, in meters: about 0.62 tall and 0.5 wide in
             // the YZ plane, its face toward +X, the grip behind at the origin. Its picture: smaller, the face toward +Z.
             static void shield(int kind, bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

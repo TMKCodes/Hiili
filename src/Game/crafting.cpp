@@ -381,6 +381,16 @@ namespace Tomulo {
                 {"wooden_shield", "Wooden shield", {"WWW", "WIW", "WWW"}, {{'W', AnyWood}, {'I', IronIngot}}, {Tomulo::Combat::shieldItem(0), 1}},
                 {"iron_shield", "Iron shield", {"III", "IWI", "III"}, {{'W', AnyWood}, {'I', IronIngot}}, {Tomulo::Combat::shieldItem(1), 1}},
                 {"arrows", "Arrows", {"S", "W", "F"}, {{'S', Tomulo::Terrain::Rock}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(), 4}},
+                // Better tips (Combat::arrowItem tiers): a bar (or an ingot) or a cut gem on top makes four.
+                {"bronze_arrows", "Bronze arrows", {"S", "W", "F"}, {{'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 0)}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(1), 4}},
+                {"iron_arrows", "Iron arrows", {"S", "W", "F"}, {{'S', IronIngot}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(2), 4}},
+                {"steel_arrows", "Steel arrows", {"S", "W", "F"}, {{'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(3), 4}},
+                {"mithril_arrows", "Mithril arrows", {"S", "W", "F"}, {{'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(4), 4}},
+                {"tungstenite_arrows", "Tungstenite arrows", {"S", "W", "F"}, {{'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(5), 4}},
+                {"astralite_arrows", "Astralite arrows", {"S", "W", "F"}, {{'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(6), 4}},
+                {"diamond_arrows", "Diamond arrows", {"S", "W", "F"}, {{'S', Tomulo::Sorcery::gemItem(6)}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(7), 4}},
+                {"obsidian_arrows", "Obsidian arrows", {"S", "W", "F"}, {{'S', Tomulo::Sorcery::gemItem(8)}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(8), 4}},
+                {"sunstone_arrows", "Sunstone arrows", {"S", "W", "F"}, {{'S', Tomulo::Sorcery::gemItem(9)}, {'W', AnyWood}, {'F', Feather}}, {Tomulo::Combat::arrowItem(9), 4}},
                 // A board on two posts, and a feather (a quill) to write the notices with.
                 // A cloning machine: a wooden cabinet, iron works and a glass chamber (Terrain::PieceCloner).
                 {"cloning_machine", "Cloning machine", {"IGI", "GWG", "WIW"}, {{'W', AnyWood}, {'I', IronIngot}, {'G', Glass}}, {0, 1}, Tomulo::Terrain::PieceCloner},
@@ -507,7 +517,9 @@ namespace Tomulo {
                     int level;
                     float xp;
                 };
-                static const Fletch fletches[] = {{"arrows", 1, 10.5f}, {"bow", 5, 10.0f},    {"oak_bow", 20, 33.0f},
+                static const Fletch fletches[] = {{"arrows", 1, 10.5f}, {"bronze_arrows", 1, 20.0f}, {"iron_arrows", 15, 40.0f}, {"steel_arrows", 30, 60.0f},
+                                                  {"mithril_arrows", 45, 80.0f}, {"tungstenite_arrows", 60, 100.0f}, {"astralite_arrows", 75, 125.0f},
+                                                  {"diamond_arrows", 82, 140.0f}, {"obsidian_arrows", 88, 160.0f}, {"sunstone_arrows", 94, 180.0f}, {"bow", 5, 10.0f},    {"oak_bow", 20, 33.0f},
                                                   {"willow_bow", 35, 66.5f}, {"cherry_bow", 40, 75.0f}, {"maple_bow", 50, 100.0f},
                                                   {"mahogany_bow", 55, 110.0f}, {"yew_bow", 65, 135.0f}, {"aetherwood_bow", 80, 166.5f},
                                                   {"giant_cedar_bow", 90, 200.0f}, {"wooden_shield", 27, 50.0f},

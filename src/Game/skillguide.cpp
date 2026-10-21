@@ -77,6 +77,9 @@ namespace Tomulo {
                     for (int tier = 0; tier < Combat::BowTiers; tier++) {
                         add(Combat::bowLevel(tier), "Shoot the " + Crafting::kindName(Combat::bowItem(tier)));
                     }
+                    for (int tier = 1; tier < Combat::ArrowTiers; tier++) {
+                        add(Combat::arrowLevel(tier), "Shoot " + Crafting::kindName(Combat::arrowItem(tier)) + " (x" + std::to_string(Combat::arrowTierDamage(tier)).substr(0, 4) + " damage)");
+                    }
                     break;
                 case Skills::Mining:
                     for (int material = 1; material < Terrain::MaterialCount; material++) {

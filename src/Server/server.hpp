@@ -644,6 +644,8 @@ namespace Tomulo {
                 bool peaceful = false;
                 // A spell's bolt: its Sorcery::SpellId + 1 (0: an arrow).
                 uint8_t spell = 0;
+                // An arrow's tier (Combat::arrowItem): picked up again as the same.
+                uint8_t arrowTier = 0;
                 bool stuck = false;
                 double stuckUntil = 0.0;
             };

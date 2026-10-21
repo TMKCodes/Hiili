@@ -374,7 +374,11 @@ namespace Tomulo {
         constexpr int cookedMeatLoot(int tier) { return FirstMeatLoot + 2 * tier + 1; }
         // Then the stove (338): a cast-iron range built into a house; it cooks as a campfire does, burning less (Game/cooking.hpp).
         constexpr int StoveLoot = FirstMeatLoot + 2 * MeatTiers;
-        constexpr int LootKinds = StoveLoot + 1;
+        // Then the arrows tipped with what is mined and smelted (Combat::arrowItem tiers 1 to 9; 339 to 347): bronze, iron,
+        // steel, mithril, tungstenite and astralite, then the diamond, obsidian and sunstone. The stone arrow is ArrowLoot.
+        constexpr int FirstNewArrowLoot = StoveLoot + 1;
+        constexpr int NewArrowKinds = 9;
+        constexpr int LootKinds = FirstNewArrowLoot + NewArrowKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

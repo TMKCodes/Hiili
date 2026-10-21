@@ -512,8 +512,9 @@ namespace Tomulo {
             material = ItemsMaterial;
             return;
         }
-        if (const int bow = Tomulo::Combat::bowTier(kind); bow >= 0 || kind == Tomulo::Combat::arrowItem()) {
-            model = bow >= 0 ? std::string(BowModelPrefix) + "0" + (bow > 0 ? "_" + std::to_string(bow) : std::string()) : std::string(ArrowIconModel);
+        if (const int bow = Tomulo::Combat::bowTier(kind), arrow = Tomulo::Combat::arrowTier(kind); bow >= 0 || arrow >= 0) {
+            model = bow >= 0 ? std::string(BowModelPrefix) + "0" + (bow > 0 ? "_" + std::to_string(bow) : std::string())
+                             : std::string(ArrowIconModel) + (arrow > 0 ? "_" + std::to_string(arrow) : std::string());
             material = ItemsMaterial;
             return;
         }
@@ -1075,8 +1076,10 @@ namespace Tomulo {
             Tomulo::Primitives::shield(std::atoi(name.c_str() + (icon ? std::strlen("primitive:shieldicon_") : std::strlen("primitive:shield_"))), icon, vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        if (name == ArrowModel || name == ArrowIconModel) {
-            Tomulo::Primitives::arrow(name == ArrowIconModel, vertices, indices);
+        if (name == ArrowModel || name.rfind(ArrowIconModel, 0) == 0) {
+            // (An arrow icon of a better tier: "primitive:arrowicon_<tier>", its tip tinted.)
+            const size_t mark = name.find('_');
+            Tomulo::Primitives::arrow(name != ArrowModel, vertices, indices, mark == std::string::npos ? 0 : std::atoi(name.c_str() + mark + 1));
             return assets->createModel(name, vertices, indices);
         }
         if (name.rfind(SlotHintModelPrefix, 0) == 0) {
@@ -5647,9 +5650,10 @@ namespace Tomulo {
             if (!down || now < attackReadyTime) {
                 return;
             }
-            if (carried().items(Tomulo::Combat::arrowItem()) < 1) {
+            if (Tomulo::Combat::bestArrow(carried(), skills.level(Tomulo::Skills::Ranged)) < 0) {
                 if (leftPressed) {
-                    showMessage("You have no arrows: make them at a crafting table (stone, wood and a feather)");
+                    showMessage(Tomulo::Combat::arrowsCarried(carried()) > 0 ? "Your Archery level is too low for the arrows you carry"
+                                                                              : "You have no arrows: make them at a crafting table (a tip of stone, a bar or a cut gem, wood and a feather)");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
                 }
                 return;
@@ -6415,6 +6419,10 @@ namespace Tomulo {
             std::string name = upperCase(Tomulo::Terrain::lootName(loot));
             if (Tomulo::Cooking::edible(cell.material) && loot != Tomulo::Herblore::PoulticeLoot) {
                 name += "  HEALS " + std::to_string(static_cast<int>(std::lround(Tomulo::Skills::hitpoints(Tomulo::Cooking::healthOf(loot)))));
+            } else if (const int arrow = Tomulo::Combat::arrowTier(cell.material); arrow >= 0) {
+                std::ostringstream stats;
+                stats << std::fixed << std::setprecision(2) << "  X" << Tomulo::Combat::arrowTierDamage(arrow) << " DAMAGE  ARCHERY " << Tomulo::Combat::arrowLevel(arrow);
+                name += stats.str();
             } else if (Tomulo::Cooking::cooks(cell.material)) {
                 const int need = Tomulo::Cooking::cookLevel(loot);
                 const int level = skills.level(Tomulo::Skills::Cooking);
@@ -9247,7 +9255,10 @@ namespace Tomulo {
             } else if (heldItem().kind == Tomulo::Items::Kind::Bow) {
                 // The arrows carried, and while drawing how far (a full draw shoots farthest and hardest): a GUI
                 // bar under the crosshair (below), not text here.
-                bag << "BOW   ARROWS " << carried().items(Tomulo::Combat::arrowItem());
+                bag << "BOW   ARROWS " << Tomulo::Combat::arrowsCarried(carried());
+                if (const int best = Tomulo::Combat::bestArrow(carried(), skills.level(Tomulo::Skills::Ranged)); best > 0) {
+                    bag << " (SHOOTING " << Tomulo::Crafting::kindName(Tomulo::Combat::arrowItem(best)) << ")";
+                }
                 if (bowDrawStart < 0.0) {
                     bag << "   HOLD LEFT: DRAW   LET GO: SHOOT";
                 }

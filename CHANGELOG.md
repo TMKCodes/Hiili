@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 151: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 153: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- Nine better arrows, tipped with what is mined and smelted: bronze, iron, steel, mithril, tungstenite and astralite (a bar or ingot), then diamond, obsidian and sunstone (a cut gem), four from one tip, a shaft of wood and a feather at the crafting table. Fletching 1 to 94 to make, Archery 1 to 80 to shoot, striking 1.05 to 1.5 times as hard as the stone arrow. The bow shoots the best arrows you carry that your Archery allows; a stuck arrow is picked up as what it was. The arrow's tooltip shows its damage and level, the skill guide (U) lists them, and /maxout also gives the Krikken talon bow and 200 sunstone arrows. (Protocol 153.)
 - Dungeon beasts no longer appear stuck behind crates and barrels by the walls. The furnishings stand flush against the walls now (a heap of crates and a barrel flush with each other too), leaving no gap behind them, and a beast is only ever put down (spawned, respawned, put back home, or moved when the room is furnished around it) on a room's open floor: clear of the rock and of everything placed, and joined on foot to the rest of the room.
 - /autoraid eats again: it never saw its food (cooked food is numbered past the first loot items, and it looked up how much each heals by the wrong number, so every food healed "nothing"), and under 55% it drank a healing potion or went without.
 - Animals no longer stand inside each other (three dungeon beasts could stack on one spot and look like one): bodies that overlap are pushed apart every server tick, never into a wall, an object, a lair or out of a dungeon beast's room. A pack chasing a player comes at it from all round instead of piling up. Dungeon packs (and their respawns) are put down apart, and a beast put back home lands on a free spot.

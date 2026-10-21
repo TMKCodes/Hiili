@@ -1093,10 +1093,25 @@ namespace Tomulo {
             }
         }
         // An arrow from its tip back to its nock: a stone head, a wooden shaft, white feathers in a cross at the back.
-        void addArrow(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& tip, const glm::vec3& nock, float thickness) {
+        // An arrow tier's tip (Combat::arrowItem): stone, then the metals' tints, then the gems'.
+        glm::vec3 arrowTipTint(int tier) {
+            switch (tier) {
+                case 1: return metalTint(3);
+                case 2: return metalTint(1);
+                case 3: return metalTint(4);
+                case 4: return metalTint(6);
+                case 5: return metalTint(7);
+                case 6: return metalTint(8);
+                case 7: return glm::vec3(0.92f, 0.97f, 1.1f);
+                case 8: return glm::vec3(0.2f, 0.16f, 0.26f);
+                case 9: return glm::vec3(1.15f, 0.62f, 0.18f);
+                default: return glm::vec3(0.55f, 0.55f, 0.58f);
+            }
+        }
+        void addArrow(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& tip, const glm::vec3& nock, float thickness, int tier = 0) {
             const glm::vec3 along = glm::normalize(tip - nock);
             const float length = glm::length(tip - nock);
-            const glm::vec3 stone(0.55f, 0.55f, 0.58f);
+            const glm::vec3 stone = arrowTipTint(tier);
             addRod(vertices, indices, nock, tip - along * (length * 0.07f), glm::vec2(thickness), WoodUV, glm::vec3(0.95f, 0.8f, 0.6f));
             addRod(vertices, indices, tip - along * (length * 0.1f), tip, glm::vec2(thickness * 2.4f, thickness * 1.2f), MetalUV, stone);
             const glm::vec3 side = std::fabs(along.z) < 0.9f ? glm::normalize(glm::cross(along, glm::vec3(0.0f, 0.0f, 1.0f))) : glm::vec3(1.0f, 0.0f, 0.0f);
@@ -1145,11 +1160,11 @@ namespace Tomulo {
             addArrow(vertices, indices, nock + glm::vec3(0.37f, 0.0f, 0.018f), nock + glm::vec3(0.0f, 0.0f, 0.018f), 0.009f);
         }
     }
-    void Primitives::arrow(bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::arrow(bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int tier) {
         vertices.clear();
         indices.clear();
         if (icon) {
-            addArrow(vertices, indices, glm::vec3(0.16f, 0.16f, 0.0f), glm::vec3(-0.16f, -0.16f, 0.0f), 0.022f);
+            addArrow(vertices, indices, glm::vec3(0.16f, 0.16f, 0.0f), glm::vec3(-0.16f, -0.16f, 0.0f), 0.022f, tier);
         } else {
             addArrow(vertices, indices, glm::vec3(0.0f), glm::vec3(-0.75f, 0.0f, 0.0f), 0.014f);
         }

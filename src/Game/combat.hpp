@@ -220,7 +220,46 @@ namespace Tomulo {
             static const int levels[BowTiers] = {1, 5, 20, 25, 30, 35, 40, 50, 60, 70, 80};
             return levels[std::clamp(tier, 0, BowTiers - 1)];
         }
-        inline Tomulo::Terrain::ItemKind arrowItem() { return Tomulo::Terrain::lootItem(Tomulo::Terrain::ArrowLoot); }
+        // ---- Arrows by their tips, of what the ground gives (Terrain::FirstNewArrowLoot): stone (tier 0, the plain arrow),
+        // then bronze, iron, steel, mithril, tungstenite and astralite bars, then the diamond, obsidian and sunstone cut gems
+        // (tiers 1 to 9). A better tip strikes harder (arrowTierDamage, times the bow's), takes a Ranged level to shoot
+        // (arrowLevel) and a Fletching level to make (Crafting::training). The bow looses the best its archer may shoot. ----
+        constexpr int ArrowTiers = 1 + Tomulo::Terrain::NewArrowKinds;
+        inline Tomulo::Terrain::ItemKind arrowItem(int tier = 0) {
+            return Tomulo::Terrain::lootItem(tier <= 0 ? Tomulo::Terrain::ArrowLoot : Tomulo::Terrain::FirstNewArrowLoot + std::min(tier, ArrowTiers - 1) - 1);
+        }
+        // The tier of an arrow item kind, -1 if it is none.
+        inline int arrowTier(Tomulo::Terrain::ItemKind kind) {
+            for (int tier = 0; tier < ArrowTiers; tier++) {
+                if (kind == arrowItem(tier)) return tier;
+            }
+            return -1;
+        }
+        // Times the stone arrow's blow: 1, then 1.05 (bronze) up to 1.5 (sunstone): with the best bow about a melee blow of the
+        // best arms over the same time (a full draw takes 0.9 s).
+        inline float arrowTierDamage(int tier) {
+            static const float damage[ArrowTiers] = {1.0f, 1.05f, 1.1f, 1.15f, 1.2f, 1.26f, 1.32f, 1.38f, 1.44f, 1.5f};
+            return damage[std::clamp(tier, 0, ArrowTiers - 1)];
+        }
+        // The Ranged level to shoot it: stone and bronze 1, iron 10, steel 20, mithril 30, tungstenite 40, astralite 50, diamond
+        // 60, obsidian 70, sunstone 80 (OSRS's arrows by their metal, the gems above).
+        inline int arrowLevel(int tier) {
+            static const int levels[ArrowTiers] = {1, 1, 10, 20, 30, 40, 50, 60, 70, 80};
+            return levels[std::clamp(tier, 0, ArrowTiers - 1)];
+        }
+        // The best arrow tier a bag holds that this Ranged level may shoot (-1: none it may).
+        inline int bestArrow(const Tomulo::Terrain::Inventory& bag, int rangedLevel) {
+            for (int tier = ArrowTiers - 1; tier >= 0; tier--) {
+                if (bag.items(arrowItem(tier)) > 0 && rangedLevel >= arrowLevel(tier)) return tier;
+            }
+            return -1;
+        }
+        // All the arrows a bag holds, of every tier.
+        inline uint32_t arrowsCarried(const Tomulo::Terrain::Inventory& bag) {
+            uint32_t sum = 0;
+            for (int tier = 0; tier < ArrowTiers; tier++) sum += bag.items(arrowItem(tier));
+            return sum;
+        }
         constexpr double BowDrawSeconds = 0.9;
         // Drawn less than this (a share of a full draw), letting go shoots nothing.
         constexpr float MinDraw = 0.2f;

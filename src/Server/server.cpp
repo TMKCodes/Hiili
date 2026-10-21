@@ -3015,12 +3015,14 @@ namespace {
             }
             return;
         }
-        if (player.inventory.items(Combat::arrowItem()) < 1) {
+        // The best arrow carried that the archer's Ranged level may shoot.
+        const int arrowTier = Combat::bestArrow(player.inventory, player.experience.level(Skills::Ranged));
+        if (arrowTier < 0) {
             reject(player, 0, Building::Result::NeedIngredients);
             return;
         }
         player.lastShot = now;
-        player.inventory.loot[static_cast<size_t>(Terrain::ArrowLoot)] -= 1;
+        player.inventory.loot[static_cast<size_t>(Terrain::lootOf(Combat::arrowItem(arrowTier)))] -= 1;
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         const float draw = std::min(request.draw, 1.0f);
@@ -3032,7 +3034,8 @@ namespace {
         // From in front of the eye (the tip a little past the bow).
         arrow.position = eye + glm::dvec3(direction * 0.6f);
         arrow.velocity = direction * Combat::arrowSpeed(draw);
-        arrow.damage = Combat::arrowDamage(draw) * Combat::bowDamage(bow) * Skills::damageFactor(player.effectiveLevel(Skills::Ranged));
+        arrow.damage = Combat::arrowDamage(draw) * Combat::bowDamage(bow) * Combat::arrowTierDamage(arrowTier) * Skills::damageFactor(player.effectiveLevel(Skills::Ranged));
+        arrow.arrowTier = static_cast<uint8_t>(arrowTier);
         arrow.throwSpeed = Combat::arrowThrow(draw);
         arrow.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
         arrows.push_back(arrow);
@@ -3544,8 +3547,8 @@ namespace {
                     }
                     const glm::vec3 to(arrow.position - body->transform.position);
                     if (glm::length(glm::vec2(to.x, to.z)) < Combat::ArrowPickupReach && to.y > -0.8f && to.y < Tomulo::World::PlayerHeight + 0.3f
-                        && entry.second.inventory.roomFor(Combat::arrowItem()) > 0) {
-                        entry.second.inventory.loot[static_cast<size_t>(Terrain::ArrowLoot)] += 1;
+                        && entry.second.inventory.roomFor(Combat::arrowItem(arrow.arrowTier)) > 0) {
+                        entry.second.inventory.loot[static_cast<size_t>(Terrain::lootOf(Combat::arrowItem(arrow.arrowTier)))] += 1;
                         world.setInventory(entry.second.name, entry.second.inventory);
                         sendInventory(entry.second);
                         gone = true;
@@ -8715,7 +8718,7 @@ namespace {
             // Every skill 99 (Hitpoints 990), health full, and the best arms: astralite sword and armour (put on), a sunstone staff,
             // and a stack of the food that heals most.
             handleCommand(player, "/level all " + std::to_string(Skills::MaxLevel));
-            std::vector<Terrain::ItemKind> wanted = {Combat::weaponItem(Combat::Sword, Combat::Astralite), Sorcery::staffItem(Sorcery::GemKinds - 1)};
+            std::vector<Terrain::ItemKind> wanted = {Combat::weaponItem(Combat::Sword, Combat::Astralite), Sorcery::staffItem(Sorcery::GemKinds - 1), Combat::bowItem(Combat::BowTiers - 1)};
             for (int piece = 0; piece < Terrain::ArmourPieces; piece++) {
                 wanted.push_back(Combat::armourItem(Combat::Astralite, piece));
             }
@@ -8741,6 +8744,12 @@ namespace {
                 const Terrain::ItemKind food = Terrain::lootItem(bestFood);
                 const uint32_t have = player.inventory.items(food);
                 if (have < 28) Storage::conjure(player.inventory, Terrain::CarrySlots, food, 28 - have);
+            }
+            // A quiver of the best arrows.
+            {
+                const Terrain::ItemKind arrows = Combat::arrowItem(Combat::ArrowTiers - 1);
+                const uint32_t have = player.inventory.items(arrows);
+                if (have < 200) Storage::conjure(player.inventory, Terrain::CarrySlots, arrows, 200 - have);
             }
             // And the best fighting potions (ten of each): Warlord's draught (super attack, strength, defence and archery,
             // and stoneskin), super stoneskin, and for the worst moments the elixir of life and super healing.
