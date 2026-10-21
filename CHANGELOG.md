@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 139: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 140: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- A desert beast: Rattlesnake (level 58, aggressive, alone): a long blotched snake with an ivory rattle. It lives only in the desert of the far south; /tp rattlesnake finds it.
 - A desert beast: Dune scarab (level 33, neutral, in groups of 2-4): a dog-sized beetle with a glossy blue-green shell. It lives only in the desert of the far south; /tp dune scarab finds it.
 - A desert beast: Sand lizard (level 19, skittish): a low sandy lizard with an orange back stripe. It lives only in the desert of the far south; /tp sand lizard finds it.
 - A desert beast: Fennec fox (level 7, skittish, in twos and threes): a small sand fox with huge ears. It lives only in the desert of the far south; /tp fennec fox finds it.

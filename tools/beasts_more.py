@@ -222,3 +222,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=.7, H=.3, W=.55, leg=.12, legT=.05, coat=T("chitin"), head=(.18, .14, .3), headTex=T("black"), snout=(.1, .05, .26, T("golden")), eyes=X("chicken_eye"),
                extra=[("body", (0, .16, 0), (.66, .06, .5), T("teal"), False), ("front", (.05, .05, .12), (.18, .03, .03), T("black"), True), ("front", (.05, .05, -.12), (.18, .03, .03), T("black"), True)]),
           "dog-sized beetle, glossy blue-green shell, golden horn")
+    beast("rattlesnake", "rattlesnake", False, 58, A, "Desert", (1, 1), 0.4, 4.8, "Small", basic(58),
+          quad(L=1.4, H=.12, W=.14, leg=.01, legT=.02, coat=T("leopard"), belly=T("cream"), head=(.16, .08, .12), headUp=.0, snout=(.05, .04, .08, T("tan")),
+               tail=(.4, .07, .07, T("leopard"), -.02), eyes=X("chicken_eye"), extra=[("body", (-.95, .08, 0), (.08, .12, .08), T("ivory"), False)]),
+          "long blotched snake, ivory rattle")

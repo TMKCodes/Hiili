@@ -2124,6 +2124,21 @@
             {{-0.238f, 0.105f, 0.176f}, {0.05f, 0.21f, 0.05f}, "textures/beast_chitin.png", false, -1},
             {{-0.238f, 0.105f, -0.176f}, {0.05f, 0.21f, 0.05f}, "textures/beast_chitin.png", false, 1},
         };
+        // The rattlesnake: long blotched snake, ivory rattle.
+        const Part BeastParts_rattlesnake[] = {
+            {{0.0f, 0.07f, 0.0f}, {1.4f, 0.12f, 0.14f}, "textures/beast_leopard.png", false, 0},
+            {{0.0f, 0.024f, 0.0f}, {1.12f, 0.03f, 0.143f}, "textures/beast_cream.png", false, 0},
+            {{0.756f, 0.106f, 0.0f}, {0.16f, 0.08f, 0.12f}, "textures/beast_leopard.png", true, 0},
+            {{0.851f, 0.092f, 0.0f}, {0.05f, 0.04f, 0.08f}, "textures/beast_tan.png", true, 0},
+            {{0.824f, 0.12f, 0.036f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{0.824f, 0.12f, -0.036f}, {0.03f, 0.025f, 0.025f}, "textures/chicken_eye.png", true, 0},
+            {{-0.95f, 0.15f, 0.0f}, {0.08f, 0.12f, 0.08f}, "textures/beast_ivory.png", false, 0},
+            {{-0.88f, 0.074f, 0.0f}, {0.4f, 0.07f, 0.07f}, "textures/beast_leopard.png", false, 0},
+            {{0.476f, 0.023f, 0.045f}, {0.02f, 0.046f, 0.02f}, "textures/beast_leopard.png", false, 1},
+            {{0.476f, 0.023f, -0.045f}, {0.02f, 0.046f, 0.02f}, "textures/beast_leopard.png", false, -1},
+            {{-0.476f, 0.023f, 0.045f}, {0.02f, 0.046f, 0.02f}, "textures/beast_leopard.png", false, -1},
+            {{-0.476f, 0.023f, -0.045f}, {0.02f, 0.046f, 0.02f}, "textures/beast_leopard.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2234,6 +2249,7 @@
             {BeastParts_fennec, sizeof(BeastParts_fennec) / sizeof(BeastParts_fennec[0]), 0.26f, 0.08f, 0.096f, 0.087f, 0.056f, 0.224f, 0.36f, 0.31f, 0.27f},
             {BeastParts_sandlizard, sizeof(BeastParts_sandlizard) / sizeof(BeastParts_sandlizard[0]), 0.13f, 0.1f, 0.042f, 0.085f, 0.04f, 0.2f, 0.3f, 0.18f, 0.38f},
             {BeastParts_dunescarab, sizeof(BeastParts_dunescarab) / sizeof(BeastParts_dunescarab[0]), 0.27f, 0.275f, 0.072f, 0.095f, 0.042f, 0.2f, 0.24f, 0.32f, 0.435f},
+            {BeastParts_rattlesnake, sizeof(BeastParts_rattlesnake) / sizeof(BeastParts_rattlesnake[0]), 0.07f, 0.07f, 0.006f, 0.09f, 0.04f, 0.2f, 0.24f, 0.12f, 0.82f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");
