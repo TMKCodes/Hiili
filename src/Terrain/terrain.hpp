@@ -785,10 +785,58 @@ namespace Tomulo {
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed);
         // 0..1024: how far inside a forest hotspot of the generator the place is (trees grow thick there).
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed);
-        // 0..1024: how cold the place is. North (-Z, as the HUD compass has it) gets colder from about 2.5 km out of
-        // spawn; 0 everywhere for a seed without HotspotSeedBit. Snow covers the ground from about 600, and the
+        // 0..1024: how cold the place is: the arctic north (-Z, as the HUD compass has it: the northernmost tenth of the
+        // world, biomeWeights) is cold, the tundra steppe cool (about 450); 0 everywhere for a seed without HotspotSeedBit. Snow covers the ground from about 600, and the
         // hotspots turn wintry (snowy massifs, frozen lakes, snowy pine woods, glaciers) from about 600 too.
         int32_t coldness(int32_t xMm, int32_t zMm, uint32_t seed);
+        // Biomes (hotspot generator only; a seed without HotspotSeedBit is all temperate). Regions of organic shapes (a
+        // warped Voronoi of 24 km cells) each of one style, blended over about 2 km; the arctic north is the northernmost
+        // tenth of the world and the desert south the southernmost, behind wandering borders. Spawn (4 km) is temperate.
+        enum Biome : uint8_t {
+            BiomeTemperate = 0,
+            BiomeSavanna,
+            BiomeSwamp,
+            BiomeBadlands,
+            BiomeAutumnForest,
+            BiomeTundraSteppe,
+            BiomeJungle,
+            BiomeMeadow,
+            BiomeAshFields,
+            BiomeDesert,
+            BiomeArctic,
+            BiomeCount
+        };
+        const char* biomeName(int biome);
+        // 0..1024 each, summing to 1024.
+        struct BiomeWeights {
+            int32_t w[BiomeCount] = {};
+            // The one that weighs most.
+            uint8_t main = BiomeTemperate;
+        };
+        BiomeWeights biomeWeights(int32_t xMm, int32_t zMm, uint32_t seed);
+        // Colour multipliers of the ground's materials (rgb), blended by the biomes: grass, bare soil, rock, sand,
+        // gravel (ash) and clay.
+        struct BiomeTint {
+            float grass[3] = {1.0f, 1.0f, 1.0f};
+            float soil[3] = {1.0f, 1.0f, 1.0f};
+            float rock[3] = {1.0f, 1.0f, 1.0f};
+            float sand[3] = {1.0f, 1.0f, 1.0f};
+            float gravel[3] = {1.0f, 1.0f, 1.0f};
+            float clay[3] = {1.0f, 1.0f, 1.0f};
+        };
+        BiomeTint biomeTint(int32_t xMm, int32_t zMm, uint32_t seed);
+        // Volcanoes, in the ash fields (one per ash region at most, 40 km or more from spawn): the middle of the crater
+        // in meters, the cone's height and foot radius.
+        struct Volcano {
+            double x = 0.0;
+            double z = 0.0;
+            float height = 0.0f;
+            float radius = 0.0f;
+        };
+        // Every volcano whose middle lies in the box.
+        void volcanoesIn(double x0, double z0, double x1, double z1, uint32_t seed, std::vector<Volcano>& out);
+        // The nearest volcano to (x, z) within about maxMeters (rings of 24 km cells), false when none.
+        bool nearestVolcano(double x, double z, uint32_t seed, double maxMeters, Volcano& out);
         // The world map (Game/worldmap.hpp): size x size pixels of the ground as the seed makes it (no edits, villages
         // not flattened), RGB, top row first. Pixel (i, j) shows the point (x0 + (i + 0.5) * metersPerPixel, z0 + (j + 0.5) *
         // metersPerPixel), +Z down: water by its depth, sand, grass and forest by how high and cold, bare rock on steep or

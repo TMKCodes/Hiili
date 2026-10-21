@@ -406,6 +406,21 @@ void Application::updateWorldMap() {
                 square(sx, sy, 0.019f, glm::vec3(0.1f, 0.06f, 0.02f), 0.0004f);
                 square(sx, sy, 0.014f, glm::vec3(1.0f, 0.62f, 0.15f), 0.0005f);
             }
+            // Volcanoes (in the ash fields): an orange peak over a dark one, at every zoom.
+            {
+                std::vector<Tomulo::Terrain::Volcano> volcanoes;
+                Tomulo::Terrain::volcanoesIn(mapCenterX - mapHalf * aspect, mapCenterZ - mapHalf, mapCenterX + mapHalf * aspect, mapCenterZ + mapHalf, terrain.getSeed(), volcanoes);
+                for (const Tomulo::Terrain::Volcano& v : volcanoes) {
+                    if (!toScreen(v.x, v.z, sx, sy) || !visibleThere(v.x, v.z)) continue;
+                    const float size = std::max(0.02f, static_cast<float>(v.radius / mapHalf) * 0.5f);
+                    for (int layer = 0; layer < 2; layer++) {
+                        const float k = layer == 0 ? size * 1.3f : size;
+                        const glm::vec3 colour = layer == 0 ? glm::vec3(0.08f, 0.03f, 0.02f) : glm::vec3(1.0f, 0.38f, 0.06f);
+                        const float lift = layer == 0 ? 0.0004f : 0.0005f;
+                        triangle(vertex(sx - k, sy - k * 0.8f, lift, colour), vertex(sx + k, sy - k * 0.8f, lift, colour), vertex(sx, sy + k, lift, colour));
+                    }
+                }
+            }
             if (mapHalf <= 4000.0) {
                 for (const auto& entry : mapDungeons) {
                     if (!entry.second.first || !toScreen(entry.second.second.x, entry.second.second.y, sx, sy) || !visibleThere(entry.second.second.x, entry.second.second.y)) continue;

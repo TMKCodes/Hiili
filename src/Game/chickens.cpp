@@ -180,15 +180,22 @@ namespace Tomulo {
             const int32_t xMm = static_cast<int32_t>(x * 1000.0f), zMm = static_cast<int32_t>(z * 1000.0f);
             const float lake = terrain.lakeLevel();
             const int32_t coldness = Tomulo::Terrain::coldness(xMm, zMm, seed);
-            const bool cold = coldness > 600;
-            const bool wood = Tomulo::Terrain::forestHotspot(xMm, zMm, seed) > 350;
+            // The biome (Terrain::biomeWeights): the arctic and the tundra steppe count as snow country, the desert,
+            // savanna and badlands as hot, the jungle and autumn forest as woods; the ash fields and the desert keep no grass beasts.
+            const Tomulo::Terrain::BiomeWeights biome = Tomulo::Terrain::biomeWeights(xMm, zMm, seed);
+            const uint8_t main = biome.main;
+            const bool cold = coldness > 600 || main == Tomulo::Terrain::BiomeTundraSteppe;
+            const bool hotLand = main == Tomulo::Terrain::BiomeDesert || main == Tomulo::Terrain::BiomeSavanna || main == Tomulo::Terrain::BiomeBadlands;
+            const bool barren = main == Tomulo::Terrain::BiomeAshFields || main == Tomulo::Terrain::BiomeDesert;
+            const bool wood = Tomulo::Terrain::forestHotspot(xMm, zMm, seed) > 350 || main == Tomulo::Terrain::BiomeJungle || main == Tomulo::Terrain::BiomeAutumnForest;
             switch (beast.land) {
-                case Land::Grass: return !cold && !wood && ground > lake + 0.5f && ground < 35.0f;
-                case Land::Forest: return !cold && wood && ground < 60.0f;
+                case Land::Grass: return !cold && !wood && !barren && ground > lake + 0.5f && ground < 35.0f;
+                case Land::Forest: return !cold && !barren && wood && ground < 60.0f;
                 case Land::Mountain: return ground >= 30.0f;
                 case Land::Snow: return cold;
-                // Hot, dry ground: open land of the warm parts of the world, in the broad patches of a noise of its own.
-                case Land::Hot: return coldness < 150 && !wood && ground > lake + 0.5f && ground < 30.0f && valueNoise(x, z, 1400.0f, seed, 977u) > 0.5f;
+                // Hot, dry ground: the desert, savanna and badlands, and (in the temperate land) the broad patches of a noise of its own.
+                case Land::Hot: return !wood && ground > lake + 0.5f && (hotLand ? ground < 120.0f
+                                                                                  : main == Tomulo::Terrain::BiomeTemperate && coldness < 150 && ground < 30.0f && valueNoise(x, z, 1400.0f, seed, 977u) > 0.5f);
                 case Land::Lowland: return !cold && ground > lake - 0.5f && ground < lake + 5.0f;
                 case Land::Cave: return inDark(glm::dvec3(x, ground + 1.0f, z));
                 default: return false;

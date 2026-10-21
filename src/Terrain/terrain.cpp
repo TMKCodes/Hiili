@@ -156,6 +156,13 @@ namespace Tomulo {
                 // frozen lake filled up to over the lake level, or a glacier lying on the ground).
                 int16_t snowMm = 0;
                 int16_t iceMm = 0;
+                // Biomes: the top sandMm of the soil is desert sand, the top ashMm is ash (gravel), and the top lavaMm of
+                // the ground is lava (a volcano's crater lake and flows).
+                int16_t sandMm = 0;
+                int16_t ashMm = 0;
+                int32_t lavaMm = 0;
+                // The biome that weighs most here (Biome), for the world map.
+                uint8_t biome = BiomeTemperate;
             };
 
             // Village plots (townSite). While this is above zero, makeColumn leaves the ground natural: the plot measures
@@ -259,11 +266,146 @@ namespace Tomulo {
                 }
                 return result;
             }
-            // 0..1024, north (-Z) gets cold from about 2.5 km out to full cold at about 4 km, the line wandering by
-            // some 600 m (cells of 900 m). Only for the hotspot generator.
+            // --- Biomes (hotspot generator only): regions of a jittered Voronoi grid of 24 km cells, the point looked up
+            // through a 16 km warp of up to 7 km so the borders wander and the regions come out in organic shapes and
+            // sizes. Each region is one style; two meet over a band of about 2 km. Over that lie the two latitude zones:
+            // the arctic north (the northernmost tenth of the world) and the desert south (the southernmost tenth), each
+            // behind a border that wanders by up to some 20 km. Nothing within 4 km of spawn changes; it fades in by 8 km. ---
+            constexpr int32_t RegionCellMm = 24000000;
+            constexpr int64_t ZoneEdgeMm = static_cast<int64_t>(HalfWidthMm) * 8 / 10;
+            struct RegionSite {
+                int64_t x = 0, z = 0;
+                int biome = 0;
+                uint32_t hash = 0;
+            };
+            RegionSite regionSite(int32_t cx, int32_t cz, uint32_t seed) {
+                const uint32_t h = hash(cx, cz, seed ^ 0xB10BE5u);
+                RegionSite site;
+                site.hash = h;
+                site.x = static_cast<int64_t>(cx) * RegionCellMm + 2000000 + static_cast<int64_t>(h % 20000u) * 1000;
+                site.z = static_cast<int64_t>(cz) * RegionCellMm + 2000000 + static_cast<int64_t>((h >> 15) % 20000u) * 1000;
+                const uint32_t roll = mixBits(h ^ 0x5EEDu) % 100u;
+                // Shares of the regions: temperate 35, savanna 9, swamp 8, badlands 8, autumn 9, tundra 7, jungle 8,
+                // meadow 9, ash 7. The north keeps no jungle (tundra instead) and the south no tundra (savanna).
+                static const int cut[] = {35, 44, 52, 60, 69, 76, 84, 93, 100};
+                static const int kinds[] = {BiomeTemperate, BiomeSavanna, BiomeSwamp, BiomeBadlands, BiomeAutumnForest, BiomeTundraSteppe, BiomeJungle, BiomeMeadow, BiomeAshFields};
+                int biome = BiomeTemperate;
+                for (int i = 0; i < 9; i++) {
+                    if (static_cast<int>(roll) < cut[i]) {
+                        biome = kinds[i];
+                        break;
+                    }
+                }
+                if (biome == BiomeJungle && site.z < -ZoneEdgeMm / 2) biome = BiomeTundraSteppe;
+                if (biome == BiomeTundraSteppe && site.z > ZoneEdgeMm / 2) biome = BiomeSavanna;
+                site.biome = biome;
+                return site;
+            }
+            struct Mix {
+                int64_t w[BiomeCount] = {};
+            };
+            Mix regionMix(int32_t xMm, int32_t zMm, uint32_t seed) {
+                Mix mix;
+                const int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
+                const int64_t away = smoothRamp(radius, 4000000, 8000000);
+                if (away == 0) {
+                    mix.w[BiomeTemperate] = 1024;
+                    return mix;
+                }
+                const int64_t wx = static_cast<int64_t>(xMm) + (valueNoise(xMm, zMm, 16000000, seed + 7101) - 500) * 14000;
+                const int64_t wz = static_cast<int64_t>(zMm) + (valueNoise(xMm, zMm, 16000000, seed + 7102) - 500) * 14000;
+                const int32_t cx = floorDiv(static_cast<int32_t>(std::clamp<int64_t>(wx, INT32_MIN / 2, INT32_MAX / 2)), RegionCellMm);
+                const int32_t cz = floorDiv(static_cast<int32_t>(std::clamp<int64_t>(wz, INT32_MIN / 2, INT32_MAX / 2)), RegionCellMm);
+                int64_t best = INT64_MAX, second = INT64_MAX;
+                int bestBiome = BiomeTemperate, secondBiome = BiomeTemperate;
+                for (int32_t dz = -1; dz <= 1; dz++) {
+                    for (int32_t dx = -1; dx <= 1; dx++) {
+                        const RegionSite site = regionSite(cx + dx, cz + dz, seed);
+                        const int64_t ex = (wx - site.x) / 1000, ez = (wz - site.z) / 1000;
+                        const int64_t d = isqrt(ex * ex + ez * ez);
+                        if (d < best) {
+                            second = best;
+                            secondBiome = bestBiome;
+                            best = d;
+                            bestBiome = site.biome;
+                        } else if (d < second) {
+                            second = d;
+                            secondBiome = site.biome;
+                        }
+                    }
+                }
+                // Half way between two sites both weigh 512; 1 km to either side the nearer one has it all.
+                const int64_t lead = 512 + smoothRamp(second - best, 0, 1000) / 2;
+                int64_t region[BiomeCount] = {};
+                region[bestBiome] += lead;
+                region[secondBiome] += 1024 - lead;
+                // The zones, behind borders that wander (a 40 km noise and a 9 km one), over 4 km.
+                const int64_t wobbleN = (valueNoise(xMm, zMm, 40000000, seed + 7201) - 500) * 36000 + (valueNoise(xMm, zMm, 9000000, seed + 7202) - 500) * 8000;
+                const int64_t wobbleS = (valueNoise(xMm, zMm, 40000000, seed + 7203) - 500) * 36000 + (valueNoise(xMm, zMm, 9000000, seed + 7204) - 500) * 8000;
+                const int64_t north = smoothRamp(-static_cast<int64_t>(zMm) + wobbleN, ZoneEdgeMm - 2000000, ZoneEdgeMm + 2000000);
+                const int64_t south = smoothRamp(static_cast<int64_t>(zMm) + wobbleS, ZoneEdgeMm - 2000000, ZoneEdgeMm + 2000000);
+                const int64_t rest = 1024 - north - south;
+                for (int b = 0; b < BiomeCount; b++) {
+                    mix.w[b] = region[b] * rest / 1024 * away / 1024;
+                }
+                mix.w[BiomeArctic] += north * away / 1024;
+                mix.w[BiomeDesert] += south * away / 1024;
+                mix.w[BiomeTemperate] += 1024 - away;
+                return mix;
+            }
+            // Volcanoes: one at the site of an ash-field region (where the site really lies in the ash fields), at least
+            // 40 km from spawn and inside the middle zone. A cone of 400 to 1200 m, with a crater holding a lake of lava,
+            // and 3 to 5 thin lava flows down its upper flanks.
+            struct VolcanoShape {
+                bool ok = false;
+                int64_t x = 0, z = 0;
+                int64_t height = 0, radius = 0, crater = 0, depth = 0;
+                uint32_t hash = 0;
+            };
+            VolcanoShape volcanoOf(int32_t cx, int32_t cz, uint32_t seed) {
+                VolcanoShape v;
+                const RegionSite site = regionSite(cx, cz, seed);
+                if (site.biome != BiomeAshFields) return v;
+                if (site.x * site.x + site.z * site.z < 40000000LL * 40000000LL) return v;
+                if (std::abs(site.x) > HalfWidthMm - 30000000LL || std::abs(site.z) > ZoneEdgeMm - 30000000LL) return v;
+                if (regionMix(static_cast<int32_t>(site.x), static_cast<int32_t>(site.z), seed).w[BiomeAshFields] < 900) return v;
+                v.ok = true;
+                v.x = site.x;
+                v.z = site.z;
+                v.hash = mixBits(site.hash ^ 0x7015u);
+                v.height = 400000 + static_cast<int64_t>(v.hash % 801u) * 1000;
+                v.radius = v.height * 26 / 10;
+                v.crater = v.radius * 11 / 100 + 60000;
+                v.depth = v.height * 18 / 100;
+                return v;
+            }
+            // The volcano whose cone covers the point (the nearest site within reach), if any.
+            bool volcanoAt(int32_t xMm, int32_t zMm, uint32_t seed, VolcanoShape& found) {
+                const int32_t cx = floorDiv(xMm, RegionCellMm);
+                const int32_t cz = floorDiv(zMm, RegionCellMm);
+                for (int32_t dz = -1; dz <= 1; dz++) {
+                    for (int32_t dx = -1; dx <= 1; dx++) {
+                        // Cheap test first: the site, before the biome is looked up.
+                        const RegionSite site = regionSite(cx + dx, cz + dz, seed);
+                        const int64_t ex = xMm - site.x, ez = zMm - site.z;
+                        if (site.biome != BiomeAshFields || ex * ex + ez * ez >= 3200000LL * 3200000LL) continue;
+                        VolcanoShape v = volcanoOf(cx + dx, cz + dz, seed);
+                        if (v.ok && ex * ex + ez * ez < v.radius * v.radius) {
+                            found = v;
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            thread_local int volcanoDepth = 0;
+            // 0..1024: the arctic north is cold (its weight), the tundra steppe cool (under the snow line). Only for the
+            // hotspot generator. (It used to turn cold from 2.5 km north of spawn.)
+            int64_t coldOf(const Mix& mix) {
+                return std::min<int64_t>(1024, mix.w[BiomeArctic] + mix.w[BiomeTundraSteppe] * 450 / 1024);
+            }
             int64_t coldAt(int32_t xMm, int32_t zMm, uint32_t seed) {
-                const int64_t wobble = (valueNoise(xMm, zMm, 900000, seed + 5150) - 500) * 1200;
-                return smoothRamp(-static_cast<int64_t>(zMm) + wobble, 2500000, 4000000);
+                return coldOf(regionMix(xMm, zMm, seed));
             }
             // The generated ground of one place, in millimeters.
             Column makeColumn(int32_t xMm, int32_t zMm, uint32_t fullSeed) {
@@ -290,7 +432,13 @@ namespace Tomulo {
                 int64_t ridge = 1000 - 2 * std::abs(ridgeNoise - 500);
                 int64_t range = smoothRamp(valueNoise(xMm, zMm, 5000000, seed + 910), 400, 600);
                 const Hotspots spots = hot ? hotspotsAt(xMm, zMm, seed) : Hotspots{};
-                const int64_t cold = hot ? coldAt(xMm, zMm, seed) : 0;
+                Mix biomes;
+                if (hot) {
+                    biomes = regionMix(xMm, zMm, seed);
+                } else {
+                    biomes.w[BiomeTemperate] = 1024;
+                }
+                const int64_t cold = hot ? coldOf(biomes) : 0;
                 // Winter hotspots: the far north turns crags into glaciers (below), lakes freeze over, and the
                 // massifs stand taller with snow caps.
                 const int64_t winter = smoothRamp(cold, 500, 800);
@@ -324,6 +472,22 @@ namespace Tomulo {
                     broad += spots.weight[HotHills] * awayFromSpawn / 1024 * (22000 + (valueNoise(xMm, zMm, 120000, seed + 4412) - 500) * 24) / 1024;
                     // A forest patch sits on a low rise.
                     broad += spots.weight[HotForest] * awayFromSpawn / 1024 * 4000 / 1024;
+                }
+                // Desert dunes: ridges along a 140 m noise's middle line, up to about 11 m, rippled by a 55 m one.
+                if (biomes.w[BiomeDesert] > 0) {
+                    const int64_t ridgeD = 1000 - 2 * std::abs(valueNoise(xMm, zMm, 140000, seed + 7301) - 500);
+                    broad += biomes.w[BiomeDesert] * (ridgeD * 8 + valueNoise(xMm, zMm, 55000, seed + 7302) * 3) / 1024;
+                }
+                // Badlands: mesas, plateaus up to 70 m (a 2 km noise) climbing in 8 m steps with steep risers.
+                if (biomes.w[BiomeBadlands] > 0) {
+                    const int64_t mesa = smoothRamp(valueNoise(xMm, zMm, 2000000, seed + 7303), 420, 640) * 70000 / 1024
+                                         + valueNoise(xMm, zMm, 300000, seed + 7304) * 12;
+                    const int64_t stepped = mesa / 8000 * 8000 + smoothRamp(mesa % 8000, 5500, 8000) * 8000 / 1024;
+                    broad += biomes.w[BiomeBadlands] * stepped / 1024;
+                }
+                // Tundra steppe: wide and open, the hills pressed down to half.
+                if (biomes.w[BiomeTundraSteppe] > 0) {
+                    broad -= broad * biomes.w[BiomeTundraSteppe] / 2048;
                 }
                 int64_t hills = broad + shortHills;
                 int64_t surface = -500 + hills * hillWeight / 1024 + rim;
@@ -386,7 +550,19 @@ namespace Tomulo {
                         surface -= cut * river / 1024;
                     }
                 }
+                // Swamp: the low ground pressed flat to just over the water, with shallow pools (a 25 m noise) in it.
+                if (biomes.w[BiomeSwamp] > 0 && surface < WaterLevelMm + 30000) {
+                    const int64_t ws = biomes.w[BiomeSwamp] * (1024 - smoothRamp(surface, WaterLevelMm + 15000, WaterLevelMm + 30000)) / 1024;
+                    surface -= (surface - (WaterLevelMm + 300)) * ws * 85 / (1024 * 100);
+                    const int64_t pool = smoothRamp(valueNoise(xMm, zMm, 25000, seed + 7305), 600, 680);
+                    if (pool > 0 && surface > WaterLevelMm - 800) {
+                        surface -= (surface - (WaterLevelMm - 800)) * pool / 1024 * ws / 1024;
+                    }
+                }
                 int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
+                // Badlands soil is thin (the rock shows on every riser); desert sand lies deep.
+                soilDepth -= soilDepth * biomes.w[BiomeBadlands] / 2048;
+                soilDepth += 2000 * biomes.w[BiomeDesert] / 1024;
                 // The soil is thin on the mountains: bare rock on the slopes and peaks.
                 // How thin it gets varies in broad swells, so grass gives way to rock over a stretch of the slope, not in specks.
                 soilDepth = soilDepth - mountain * 1500 / 1024 + valueNoise(xMm, zMm, 24000, seed + 111) * 500 / 1000 * mountain / 1024;
@@ -429,15 +605,85 @@ namespace Tomulo {
                         rock = surface - soil;
                     }
                 }
+                // A volcano: its cone stands on the ground of its middle (blended into the land around over the outer
+                // half), so its crater and the lava lake in it are level.
+                int64_t lavaMm = 0;
+                bool volcanic = false;
+                if (hot && volcanoDepth == 0) {
+                    VolcanoShape v;
+                    if (volcanoAt(xMm, zMm, seed, v)) {
+                        int64_t baseMid = 0;
+                        {
+                            ++volcanoDepth;
+                            TownDepthGuard natural;
+                            baseMid = makeColumn(static_cast<int32_t>(v.x), static_cast<int32_t>(v.z), fullSeed).surface;
+                            --volcanoDepth;
+                        }
+                        const int64_t ex = xMm - v.x, ez = zMm - v.z;
+                        const int64_t d = isqrt(ex * ex + ez * ez);
+                        const int64_t top = std::max(surface, rock);
+                        const int64_t onMid = 1024 - smoothRamp(d, v.radius / 2, v.radius);
+                        const int64_t base = top + (std::max<int64_t>(baseMid, WaterLevelMm + 2000) - top) * onMid / 1024;
+                        int64_t cone = 0;
+                        if (d >= v.crater) {
+                            // (1 - d/R)^1.6, as a smooth curve: steep near the top, easing into the plain.
+                            const double t = static_cast<double>(v.radius - d) / static_cast<double>(v.radius - v.crater);
+                            cone = static_cast<int64_t>(static_cast<double>(v.height) * std::pow(std::max(0.0, t), 1.6));
+                        } else {
+                            const double f = static_cast<double>(d) / static_cast<double>(v.crater);
+                            cone = v.height - v.depth + static_cast<int64_t>(static_cast<double>(v.depth) * f * f);
+                        }
+                        const int64_t newSurface = base + cone;
+                        if (newSurface > top || d < v.radius / 2) {
+                            surface = newSurface;
+                            // Bare dark rock up high, a skin of ash lower down.
+                            const int64_t skin = d < v.radius * 7 / 10 ? 150 : 900;
+                            rock = surface - skin;
+                            volcanic = true;
+                            const int64_t lake = base + v.height - v.depth + v.depth * 6 / 10;
+                            if (d < v.crater && surface < lake) {
+                                lavaMm = lake - surface;
+                                surface = lake;
+                            } else if (d >= v.crater && d < v.radius * 7 / 10) {
+                                // Flows: 3 to 5 lines down the flanks, about 6 m wide, wandering, 0.6 m of lava.
+                                const int flows = 3 + static_cast<int>(v.hash % 3u);
+                                const double angle = std::atan2(static_cast<double>(ez), static_cast<double>(ex));
+                                for (int i = 0; i < flows; i++) {
+                                    const double a0 = (static_cast<double>((v.hash >> (4 + 5 * i)) % 360u) + i * 360.0 / flows) * 3.14159265358979 / 180.0;
+                                    const double wiggle = (valueNoise(xMm, zMm, 90000, seed + 7400 + i) - 500) * 0.0006;
+                                    double off = std::remainder(angle - a0 - wiggle, 2.0 * 3.14159265358979);
+                                    if (std::fabs(off) * static_cast<double>(d) < 3000.0) {
+                                        lavaMm = 600;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Column column;
+                column.lavaMm = static_cast<int32_t>(lavaMm);
                 column.surface = static_cast<int32_t>(std::min(std::max(surface, rock), MaxSurfaceMm));
                 column.rock = static_cast<int32_t>(std::min(rock, MaxSurfaceMm));
                 column.clayTop = NoClay;
                 column.clayBottom = NoClay;
                 column.sandTop = NoClay;
                 column.sandBottom = NoClay;
-                column.beach = column.surface < WaterLevelMm + 1400 && valueNoise(xMm, zMm, 9000, seed + 808) > 380 && cold < 400;
-                if (hot) {
+                column.beach = column.surface < WaterLevelMm + 1400 && valueNoise(xMm, zMm, 9000, seed + 808) > 380 && cold < 400 && !volcanic;
+                {
+                    int best = BiomeTemperate;
+                    for (int b = 0; b < BiomeCount; b++) {
+                        if (biomes.w[b] > biomes.w[best]) best = b;
+                    }
+                    column.biome = static_cast<uint8_t>(best);
+                }
+                if (biomes.w[BiomeDesert] > 400 && column.surface > WaterLevelMm) {
+                    column.sandMm = static_cast<int16_t>(std::clamp<int64_t>(column.surface - column.rock, 0, 3500));
+                }
+                if ((biomes.w[BiomeAshFields] > 450 || volcanic) && column.lavaMm == 0) {
+                    column.ashMm = static_cast<int16_t>(std::clamp<int64_t>(column.surface - column.rock, 0, 800));
+                }
+                if (hot && !volcanic) {
                     // Water freezes in the cold north: the lake bed is filled with ice to just over the highest the lakes rise,
                     // so the lake is solid to walk on and has no water sheet (isLakeColumn reads the raised surface).
                     if (cold > 600 && column.surface < LakeHighMm + 150) {
@@ -467,6 +713,11 @@ namespace Tomulo {
                     column.sandTop = static_cast<int32_t>(surface - 900);
                     column.sandBottom = static_cast<int32_t>(surface - 900 - 400 - (sand - 560) * 2);
                 }
+                // Badlands: red clay to the surface.
+                if (biomes.w[BiomeBadlands] > 500 && !volcanic) {
+                    column.clayTop = column.surface;
+                    column.clayBottom = column.surface - 1500;
+                }
                 applyTownPad(xMm, zMm, fullSeed, column);
                 return column;
             }
@@ -492,12 +743,19 @@ namespace Tomulo {
                 const bool rockHere = surfaceVoxel ? surface - column.rock < 300 : middle < column.rock;
                 // Snow on top (the surface voxel by the thickness, like the rock), then ice.
                 const bool snowHere = column.snowMm > 0 && (surfaceVoxel ? column.snowMm >= 150 : depth < column.snowMm);
-                if (snowHere) {
+                if (column.lavaMm > 0 && (surfaceVoxel ? column.lavaMm >= 250 : depth < column.lavaMm)) {
+                    material = Lava;
+                } else if (snowHere) {
                     material = Snow;
                 } else if (column.iceMm > 0 && depth < column.snowMm + column.iceMm) {
                     material = Ice;
                 } else if (rockHere) {
                     material = rockMaterial(x, y, z, depth);
+                } else if (column.sandMm > 0 && depth < column.sandMm) {
+                    material = Sand;
+                } else if (column.ashMm > 0 && depth < column.ashMm) {
+                    // Ash: grey gravel.
+                    material = Gravel;
                 } else if (column.beach && depth < 900) {
                     material = Sand;
                 } else if (middle <= column.clayTop && middle >= column.clayBottom) {
@@ -1088,6 +1346,103 @@ namespace Tomulo {
             }
             return static_cast<int32_t>(coldAt(xMm, zMm, seed & ~HotspotSeedBit));
         }
+        const char* biomeName(int biome) {
+            static const char* const names[BiomeCount] = {"temperate", "savanna", "swamp", "badlands", "autumn forest", "tundra steppe",
+                                                          "jungle", "flower meadow", "ash fields", "desert", "arctic"};
+            return biome >= 0 && biome < BiomeCount ? names[biome] : "temperate";
+        }
+        BiomeWeights biomeWeights(int32_t xMm, int32_t zMm, uint32_t seed) {
+            BiomeWeights out;
+            if ((seed & HotspotSeedBit) == 0) {
+                out.w[BiomeTemperate] = 1024;
+                return out;
+            }
+            const Mix mix = regionMix(xMm, zMm, seed & ~HotspotSeedBit);
+            for (int b = 0; b < BiomeCount; b++) {
+                out.w[b] = static_cast<int32_t>(mix.w[b]);
+                if (out.w[b] > out.w[out.main]) out.main = static_cast<uint8_t>(b);
+            }
+            return out;
+        }
+        BiomeTint biomeTint(int32_t xMm, int32_t zMm, uint32_t seed) {
+            // grass, soil, rock, sand, gravel, clay: multipliers of materialColor's own colours.
+            struct Style {
+                float grass[3], soil[3], rock[3], sand[3], gravel[3], clay[3];
+            };
+            static const Style styles[BiomeCount] = {
+                /* temperate */ {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}},
+                /* savanna */ {{1.75f, 1.18f, 0.95f}, {1.1f, 1.0f, 0.85f}, {1.08f, 1.0f, 0.9f}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}},
+                /* swamp */ {{0.95f, 0.82f, 0.85f}, {0.7f, 0.72f, 0.65f}, {0.85f, 0.9f, 0.85f}, {0.85f, 0.85f, 0.8f}, {1, 1, 1}, {0.8f, 0.85f, 0.8f}},
+                /* badlands */ {{1.6f, 1.05f, 0.8f}, {1.25f, 0.95f, 0.8f}, {1.4f, 0.95f, 0.7f}, {1.1f, 0.9f, 0.75f}, {1.15f, 0.95f, 0.85f}, {1.1f, 1.0f, 0.95f}},
+                /* autumn */ {{1.7f, 1.0f, 0.62f}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}},
+                /* tundra */ {{1.35f, 1.12f, 1.25f}, {0.95f, 0.95f, 1.0f}, {0.95f, 0.97f, 1.02f}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}},
+                /* jungle */ {{0.62f, 1.02f, 0.72f}, {0.85f, 0.85f, 0.85f}, {0.9f, 0.95f, 0.9f}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}},
+                /* meadow */ {{1.05f, 1.18f, 0.85f}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}},
+                /* ash */ {{0.75f, 0.72f, 0.8f}, {0.55f, 0.55f, 0.6f}, {0.38f, 0.36f, 0.38f}, {0.6f, 0.6f, 0.6f}, {0.52f, 0.52f, 0.54f}, {0.7f, 0.65f, 0.65f}},
+                /* desert */ {{1.6f, 1.15f, 0.8f}, {1.25f, 1.08f, 0.85f}, {1.25f, 1.08f, 0.88f}, {1.07f, 1.0f, 0.9f}, {1.1f, 1.0f, 0.9f}, {1, 1, 1}},
+                /* arctic */ {{1.2f, 1.05f, 1.2f}, {0.95f, 0.95f, 1.0f}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}},
+            };
+            BiomeTint tint;
+            const BiomeWeights mix = biomeWeights(xMm, zMm, seed);
+            if (mix.w[BiomeTemperate] >= 1024) {
+                return tint;
+            }
+            for (int c = 0; c < 3; c++) {
+                tint.grass[c] = tint.soil[c] = tint.rock[c] = tint.sand[c] = tint.gravel[c] = tint.clay[c] = 0.0f;
+            }
+            for (int b = 0; b < BiomeCount; b++) {
+                const float f = static_cast<float>(mix.w[b]) / 1024.0f;
+                if (f <= 0.0f) continue;
+                for (int c = 0; c < 3; c++) {
+                    tint.grass[c] += styles[b].grass[c] * f;
+                    tint.soil[c] += styles[b].soil[c] * f;
+                    tint.rock[c] += styles[b].rock[c] * f;
+                    tint.sand[c] += styles[b].sand[c] * f;
+                    tint.gravel[c] += styles[b].gravel[c] * f;
+                    tint.clay[c] += styles[b].clay[c] * f;
+                }
+            }
+            return tint;
+        }
+        void volcanoesIn(double x0, double z0, double x1, double z1, uint32_t seed, std::vector<Volcano>& out) {
+            if ((seed & HotspotSeedBit) == 0) {
+                return;
+            }
+            const uint32_t s = seed & ~HotspotSeedBit;
+            const double cell = RegionCellMm / 1000.0;
+            const double half = HalfWidthMm / 1000.0;
+            x0 = std::max(x0, -half); z0 = std::max(z0, -half); x1 = std::min(x1, half); z1 = std::min(z1, half);
+            for (int32_t cz = static_cast<int32_t>(std::floor(z0 / cell)); cz <= static_cast<int32_t>(std::floor(z1 / cell)); cz++) {
+                for (int32_t cx = static_cast<int32_t>(std::floor(x0 / cell)); cx <= static_cast<int32_t>(std::floor(x1 / cell)); cx++) {
+                    const VolcanoShape v = volcanoOf(cx, cz, s);
+                    if (!v.ok) continue;
+                    const double x = v.x / 1000.0, z = v.z / 1000.0;
+                    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+                    out.push_back({x, z, static_cast<float>(v.height / 1000.0), static_cast<float>(v.radius / 1000.0)});
+                }
+            }
+        }
+        bool nearestVolcano(double x, double z, uint32_t seed, double maxMeters, Volcano& out) {
+            const double cell = RegionCellMm / 1000.0;
+            double best = maxMeters;
+            bool found = false;
+            // Ring by ring of cells; a ring further out than the best found cannot hold a nearer one.
+            for (int ring = 0; ring * cell <= best + cell; ring++) {
+                std::vector<Volcano> list;
+                const double r = (ring + 1) * cell;
+                volcanoesIn(x - r, z - r, x + r, z + r, seed, list);
+                for (const Volcano& v : list) {
+                    const double d = std::hypot(v.x - x, v.z - z);
+                    if (d < best) {
+                        best = d;
+                        out = v;
+                        found = true;
+                    }
+                }
+                if (found && ring * cell > best) break;
+            }
+            return found;
+        }
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed) {
             if ((seed & HotspotSeedBit) == 0) {
                 return 0;
@@ -1138,15 +1493,25 @@ namespace Tomulo {
                     if (water) {
                         const double depth = std::min(1.0, (WaterLevelMm - c.surface) * 0.001 / 9.0);
                         r = 0.20 - 0.12 * depth; g = 0.42 - 0.16 * depth; b = 0.66 - 0.12 * depth;
+                    } else if (c.lavaMm > 0) {
+                        r = 1.0; g = 0.42; b = 0.08;
                     } else if (c.iceMm > 0) {
                         r = 0.78; g = 0.88; b = 0.95;
                     } else if (c.snowMm > 0) {
                         r = 0.93; g = 0.95; b = 0.98;
-                    } else if (c.beach) {
-                        r = 0.84; g = 0.78; b = 0.56;
                     } else if (c.surface - c.rock < 400 || slope > 1.2) {
                         const double v = 0.50 + std::min(0.12, h * 0.0002);
                         r = v; g = v * 0.97; b = v * 0.93;
+                        if (c.biome == BiomeAshFields) { r = 0.20; g = 0.19; b = 0.20; }
+                        else if (c.biome == BiomeBadlands) { r = 0.70; g = 0.42; b = 0.28; }
+                        else if (c.biome == BiomeDesert) { r = 0.74; g = 0.62; b = 0.46; }
+                    } else if (c.sandMm > 0) {
+                        // Desert sand, a little warmer than a beach.
+                        r = 0.90; g = 0.78; b = 0.52;
+                    } else if (c.beach) {
+                        r = 0.84; g = 0.78; b = 0.56;
+                    } else if (c.ashMm > 0) {
+                        r = 0.30; g = 0.29; b = 0.30;
                     } else {
                         // Grass: lush low, olive higher; forests darker; the cold north paler.
                         const double up = std::clamp(h / 160.0, 0.0, 1.0);
@@ -1154,6 +1519,10 @@ namespace Tomulo {
                         const int32_t xMm = static_cast<int32_t>(std::floor((x0 + (i + 0.5) * metersPerPixel) * 1000.0));
                         const int32_t zMm = static_cast<int32_t>(std::floor((z0 + (j + 0.5) * metersPerPixel) * 1000.0));
                         if (hot) {
+                            // The biomes' grass tints (as the ground's mesh has them).
+                            const BiomeTint tint = biomeTint(xMm, zMm, seed);
+                            r *= tint.grass[0]; g *= tint.grass[1]; b *= tint.grass[2];
+                            if (c.biome == BiomeBadlands) { r = 0.68; g = 0.45; b = 0.32; }
                             const double forest = forestHotspot(xMm, zMm, seed) / 1024.0;
                             r -= 0.12 * forest; g -= 0.10 * forest; b -= 0.08 * forest;
                             const double cold = std::clamp((coldness(xMm, zMm, seed) - 300) / 500.0, 0.0, 1.0);
@@ -6061,6 +6430,27 @@ namespace Tomulo {
                     if (chunkCoord == chunkCount - 1) hi = size;
                 }
             }
+            // The biome tint of the chunk being meshed (set by setMeshTint at the start of a mesh; biomes change over
+            // kilometres, so one per chunk does).
+            thread_local BiomeTint meshTint;
+            void setMeshTint(const Field& field, ChunkIndex chunk) {
+                int cx, cy, cz;
+                Field::chunkCoords(chunk, cx, cy, cz);
+                const int32_t xMm = OriginXMm + (cx * ChunkVoxels + ChunkVoxels / 2) * VoxelMm;
+                const int32_t zMm = OriginZMm + (cz * ChunkVoxels + ChunkVoxels / 2) * VoxelMm;
+                meshTint = biomeTint(xMm, zMm, field.getSeed());
+            }
+            glm::vec3 tintOf(const float* m) { return glm::vec3(m[0], m[1], m[2]); }
+            glm::vec3 tintedColor(uint8_t material, glm::vec3 color) {
+                switch (material) {
+                    case Soil: return color * tintOf(meshTint.soil);
+                    case Rock: return color * tintOf(meshTint.rock);
+                    case Sand: return color * tintOf(meshTint.sand);
+                    case Gravel: return color * tintOf(meshTint.gravel);
+                    case Clay: return color * tintOf(meshTint.clay);
+                    default: return color;
+                }
+            }
             glm::vec3 materialColor(uint8_t material, bool grass) {
                 switch (material) {
                     case Soil: return grass ? glm::vec3(0.40f, 0.62f, 0.26f) : glm::vec3(0.52f, 0.37f, 0.24f);
@@ -6157,6 +6547,7 @@ namespace Tomulo {
             int cy = static_cast<int>(chunk / (ChunksX * ChunksZ));
             // The vertices are from the chunk's low corner (Field::chunkCorner), in meters.
             const int bx = cx * ChunkVoxels, by = cy * ChunkVoxels, bz = cz * ChunkVoxels;
+            setMeshTint(field, chunk);
             int lo[3], hi[3];
             cellRange(cx, ChunksX, SizeX, false, lo[0], hi[0]);
             cellRange(cy, ChunksY, SizeY, true, lo[1], hi[1]);
@@ -6329,7 +6720,7 @@ namespace Tomulo {
                             VoxelIndex i = Field::index(fx, fy, fz);
                             canGrass = field.at(i) == field.base(i);
                         }
-                        glm::vec3 color = materialColor(material, false);
+                        glm::vec3 color = tintedColor(material, materialColor(material, false));
                         // A little variation per cell.
                         uint32_t h = hash(wx * 7 + fy, wz * 13 - wy, 0xC0FFEEu);
                         color *= 0.92f + (h % 1000) * 0.00016f;
@@ -6431,7 +6822,7 @@ namespace Tomulo {
                 c.normal += face;
             }
             const glm::vec3 soil = materialColor(Soil, false);
-            const glm::vec3 toGrass = materialColor(Soil, true) / soil;
+            const glm::vec3 toGrass = materialColor(Soil, true) / soil * tintOf(meshTint.grass) / tintOf(meshTint.soil);
             for (size_t i = 0; i < vertices.size(); i++) {
                 float length = glm::length(vertices[i].normal);
                 vertices[i].normal = length > 1.0e-8f ? vertices[i].normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
@@ -6457,6 +6848,7 @@ namespace Tomulo {
             vertices.clear();
             meshRims.clear();
             indices.clear();
+            setMeshTint(field, chunk);
             const int s = step;
             const int half = s / 2;
             const int lo[3] = {cx * ChunkVoxels, cy * ChunkVoxels, cz * ChunkVoxels};
@@ -6614,7 +7006,7 @@ namespace Tomulo {
                             }
                         }
                         const bool canGrass = material == Soil && untouched;
-                        glm::vec3 color = materialColor(material, false);
+                        glm::vec3 color = tintedColor(material, materialColor(material, false));
                         const uint32_t h = hash(wx * 7 + hitY, wz * 13 - wy, 0xC0FFEEu);
                         color *= 0.92f + (h % 1000) * 0.00016f;
                         // (From the chunk's low corner, Field::chunkCorner.)
@@ -6706,7 +7098,7 @@ namespace Tomulo {
                 c.normal += face;
             }
             const glm::vec3 soil = materialColor(Soil, false);
-            const glm::vec3 toGrass = materialColor(Soil, true) / soil;
+            const glm::vec3 toGrass = materialColor(Soil, true) / soil * tintOf(meshTint.grass) / tintOf(meshTint.soil);
             for (size_t i = 0; i < vertices.size(); i++) {
                 const float length = glm::length(vertices[i].normal);
                 vertices[i].normal = length > 1.0e-8f ? vertices[i].normal / length : glm::vec3(0.0f, 1.0f, 0.0f);

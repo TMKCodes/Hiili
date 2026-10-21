@@ -27,6 +27,25 @@ namespace Tomulo {
                     int32_t vz = floorDiv(zMm - OriginZMm, 500);
                     return field.columnAt(vx, vz, surface, rock);
                 }
+                // How thick the woods of the biomes are (per mille of the usual chance), blended by their weights.
+                int32_t biomeChance(int32_t chance, const BiomeWeights& mix) {
+                    static const int32_t factor[BiomeCount] = {1000, 300, 800, 100, 1200, 250, 1600, 350, 40, 0, 1000};
+                    int64_t sum = 0;
+                    for (int b = 0; b < BiomeCount; b++) sum += static_cast<int64_t>(mix.w[b]) * factor[b];
+                    return static_cast<int32_t>(std::min<int64_t>(950, chance * sum / (1024 * 1000)));
+                }
+                // The biome's own trees: birch and maple in the autumn forest, willow, oak and some mahogany in the jungle, willows
+                // in the swamp, pines on the tundra steppe. Rare trees stay.
+                uint8_t biomeSpecies(uint8_t kind, const BiomeWeights& mix, uint32_t pick) {
+                    if (kind == Yew || kind == Aetherwood || kind == GiantCedar) return kind;
+                    switch (mix.main) {
+                        case BiomeAutumnForest: return pick < 50 ? Birch : pick < 90 ? Maple : kind;
+                        case BiomeJungle: return pick < 15 ? Mahogany : pick < 50 ? Willow : Oak;
+                        case BiomeSwamp: return pick < 60 ? Willow : kind;
+                        case BiomeTundraSteppe: return Pine;
+                        default: return kind;
+                    }
+                }
                 // The species that grows on a spot: pines high up, willows in the low wet land, otherwise a mix of birch, oak,
                 // maple and the odd cherry, with pines among them. pick is 0 to 99. rare (0 to 999, a roll of its own) makes
                 // the odd one a rare tree: a giant giant cedar among the pines (about one in 80), else an aetherwood tree (one in 125),
@@ -131,6 +150,7 @@ namespace Tomulo {
                         return false;
                     }
                     tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed), cellHash(px, pz, seed ^ 0x4A2Eu) % 1000u);
+                    tree.kind = biomeSpecies(tree.kind, biomeWeights(x, z, seed), (h >> 16) % 100u);
                     int32_t spread = static_cast<int32_t>((h2 >> 8) % 1000u);
                     int32_t trunk = trunkFor(tree.kind, spread);
                     tree.scale = scale;
@@ -157,6 +177,8 @@ namespace Tomulo {
                     }
                     // Forest hotspots are thick woods (up to 90 %).
                     chance = std::max(chance, forestHotspot(centerX, centerZ, seed) * 950 / 1024);
+                    // The biomes thin or thicken the woods (hotspot generator only: elsewhere all is temperate).
+                    chance = biomeChance(chance, biomeWeights(centerX, centerZ, seed));
                     if (static_cast<int32_t>(h % 1000u) >= chance) {
                         return false;
                     }
@@ -190,6 +212,7 @@ namespace Tomulo {
                         }
                     }
                     tree.kind = speciesFor(surface, (h >> 6) % 100u, coldness(x, z, seed), cellHash(ix, iz, seed ^ 0x4A2Eu) % 1000u);
+                    tree.kind = biomeSpecies(tree.kind, biomeWeights(x, z, seed), (h >> 6) % 100u);
                     tree.trunkMm = trunkFor(tree.kind, static_cast<int32_t>((h2 >> 20) % 1000u));
                     tree.xMm = x;
                     tree.zMm = z;

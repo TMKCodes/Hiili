@@ -8396,6 +8396,7 @@ namespace {
             tellPlayer(player, "/tp <x> <z>, /tp <x> <y> <z>, /tp <player>, /where");
             tellPlayer(player, "/tp <animal or monster> [max radius] goes to the nearest one, else to its nearest hotspot: /tp polar bear, /tp wild_turkey, /tp behemoroth 9000");
             tellPlayer(player, "/tp beasts lists the animals and monsters /tp knows");
+            tellPlayer(player, "/tp volcano [max radius] goes to the crater rim of the nearest volcano (ash fields)");
             tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too, and drains poured water");
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
@@ -8452,6 +8453,31 @@ namespace {
                     all += (all.empty() ? "" : ", ") + std::string(Tomulo::Beasts::List[i].name) + " " + std::to_string(Tomulo::Beasts::List[i].level);
                 }
                 tellPlayer(player, "unicorn, Krikkenkakkelkookel 1000 (every dungeon), " + all);
+                return;
+            }
+            // /tp volcano [max radius]: onto the crater rim of the nearest volcano (they are in the ash fields).
+            if (!args.empty() && squash(args[0]) == "volcano" && args.size() <= 2) {
+                double maxRadius = 400000.0;
+                if (args.size() == 2 && (!number(args[1], maxRadius) || maxRadius <= 0.0)) {
+                    tellPlayer(player, "Usage: /tp volcano [max radius]");
+                    return;
+                }
+                const glm::dvec3 at = body->transform.position;
+                Terrain::Volcano volcano;
+                if (!Terrain::nearestVolcano(at.x, at.z, terrain.getSeed(), maxRadius, volcano)) {
+                    tellPlayer(player, "No volcano within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                    return;
+                }
+                // The north rim: the crater is 11% of the foot's radius and 60 m more across; stand a little outside it.
+                const double rx = std::clamp(volcano.x, -edge, edge);
+                const double rz = std::clamp(volcano.z - (volcano.radius * 0.11 + 75.0), -edge, edge);
+                to = glm::dvec3(rx, terrain.groundHeight(rx, rz, top), rz);
+                teleport(player, *body, to);
+                std::ostringstream out;
+                out << std::fixed << std::setprecision(1) << "Teleported to the rim of the volcano at x " << volcano.x << ", z " << volcano.z << " ("
+                    << static_cast<int>(volcano.height) << " m high), standing at y " << to.y;
+                std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
+                tellPlayer(player, out.str());
                 return;
             }
             if (!args.empty() && !number(args[0], x) && !(args.size() == 1 && findOnline(args[0]) != nullptr)) {

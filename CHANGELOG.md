@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Network protocol 135: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 136: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
 - A world map: M opens it over the whole screen (Shift+M now turns the sound on and off). The server draws it from the world's seed (relief shading, the land by its kind, water by its depth, snow and ice) in tiles from 1 km to 1 m a pixel, each when first asked for, and keeps them; edits show at the closest zooms. The wheel zooms around the pointer, dragging moves the map. It shows you and which way you look, villages, dungeon entrances (zoomed in) and your own parcels.
@@ -16,6 +16,8 @@ Network protocol 135: clients and servers of 0.34.0 do not talk to this one.
 - Cooking sitting down: on a bench or a chair by a campfire or a stove, a left click with raw food cooks it, and you stay seated.
 - Melee is easier to land on animals: a blow takes the nearest animal within reach that the view's ray passes within half a metre of (or within 35 degrees of its middle), and a small one right at your feet counts too, so a chicken close below the crosshair is no longer missed. The server allows that reach. Arrows and spells aim as before.
 - Food can burn on the fire: 40% at the level it needs, less with every level, none 30 levels above it (by level 99 + 6 for the best). A burned piece is gone and gives no xp. The bag shows what food heals and, for raw food, the Cooking level it needs or how likely it burns.
+- Biomes: new worlds (the hotspot generator) are made of regions of organic shapes, tens of kilometres across and blended at their edges, each of a style: temperate land as before, savanna (golden grass, few trees), swamp (flat ground just over the water, pools, willows), badlands (red clay mesas climbing in steps, bare red rock), autumn forest (birch and maple, russet grass), tundra steppe (flattened, grey-green, sparse pines), jungle (thick woods of willow, oak and mahogany), flower meadow (bright, open) and ash fields (grey ash over black rock). The arctic (snow, frozen lakes, glaciers, snowy pines) is now only the northernmost tenth of the world, and the southernmost tenth is a desert of sand dunes, both behind wandering borders. Spawn and the 4 km around it are unchanged. The world map draws every biome in its colours. Hot-land beasts live in the desert, savanna and badlands, snow beasts in the arctic and the tundra steppe, and grass beasts no longer in the desert or the ash fields.
+- Volcanoes in the ash fields: a cone of 400 to 1200 m with a crater holding a lake of lava, and a few lava flows down its upper flanks, of dark rock and ash. None within 40 km of spawn. They are marked on the world map (an orange peak), and /tp volcano takes an admin to the crater rim of the nearest.
 - Skill guides: in the skills panel (U) click a skill to see what each level of it opens, from the game's own tables: what you make (Smithing, Fletching, Herblore, Crafting, gem cutting), the food you cook and what it heals, spells and jewellery (Sorcery), the weapons (Melee), armour (Toughness), bows (Archery), ores, trees, seeds, and for Hitpoints the hit points by level and the creatures by combat level. Unlocked rows are green, locked ones grey; the wheel or the arrow keys scroll. Esc or a click on the guide's title goes back.
 - The first foods are the low rungs of the same ladder: frog legs heal 15, cooked chicken 20, duck 25, beef 30, cooked meat 35, cooked fish 50 (they healed 20 to 70). Their cooking xp is unchanged.
 
