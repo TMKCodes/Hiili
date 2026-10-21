@@ -23,7 +23,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::RawMeatLoot: return Tomulo::Terrain::CookedMeatLoot;
                 default: break;
             }
-            if (loot >= Tomulo::Terrain::FirstMeatLoot && loot < Tomulo::Terrain::LootKinds && (loot - Tomulo::Terrain::FirstMeatLoot) % 2 == 0) {
+            if (Tomulo::Terrain::isMeatLoot(loot) && (loot - Tomulo::Terrain::FirstMeatLoot) % 2 == 0) {
                 return loot + 1;
             }
             // The fish of Game/fishing.hpp; the last two catches are an old boot and a pearl.
@@ -43,7 +43,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::CookedMeatLoot: return 7.0f;
                 default: break;
             }
-            if (cookedOf(loot) >= Tomulo::Terrain::FirstMeatLoot) {
+            if (Tomulo::Terrain::isMeatLoot(cookedOf(loot))) {
                 return 7.0f + 0.5f * static_cast<float>((loot - Tomulo::Terrain::FirstMeatLoot) / 2);
             }
             return 0.0f;
@@ -64,7 +64,7 @@ namespace Tomulo {
                 case Tomulo::Herblore::PoulticeLoot: return 0.3f;
                 default: break;
             }
-            if (loot >= Tomulo::Terrain::FirstMeatLoot && loot < Tomulo::Terrain::LootKinds && (loot - Tomulo::Terrain::FirstMeatLoot) % 2 == 1) {
+            if (Tomulo::Terrain::isMeatLoot(loot) && (loot - Tomulo::Terrain::FirstMeatLoot) % 2 == 1) {
                 return static_cast<float>(MeatLadder[(loot - Tomulo::Terrain::FirstMeatLoot) / 2].heals) / 100.0f;
             }
             return 0.0f;
@@ -91,14 +91,14 @@ namespace Tomulo {
         }
 
         int cookLevel(int loot) {
-            if (loot >= Tomulo::Terrain::FirstMeatLoot && loot < Tomulo::Terrain::LootKinds) {
+            if (Tomulo::Terrain::isMeatLoot(loot)) {
                 return MeatLadder[(loot - Tomulo::Terrain::FirstMeatLoot) / 2].cookLevel;
             }
             return 1;
         }
 
         float cookXp(int loot) {
-            if (loot >= Tomulo::Terrain::FirstMeatLoot && loot < Tomulo::Terrain::LootKinds) {
+            if (Tomulo::Terrain::isMeatLoot(loot)) {
                 return MeatLadder[(loot - Tomulo::Terrain::FirstMeatLoot) / 2].xp;
             }
             // The first foods keep the xp they always gave (Skills::cookingXpFor of what they healed before: chicken and

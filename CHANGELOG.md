@@ -1,5 +1,7 @@
 # Changelog
 
+## Fix: wool boots (and every item after the meats: stove, new arrows, boss arms, archer/mage armour) were read as meat, edible and cookable, past the end of the meat ladder. Meats are now bounded (Terrain::EndMeatLoot); cluster refunds carry u16 loot kinds. tools/probe_item_ids.cpp audits all ids.
+
 ## Solo dungeon chest: three rolls at luck 0.55 plus one guaranteed good prize (mid/high cooked meat, super potions, mithril-astralite arrows, crafted archer/mage armour, rare herbs, high bars, cut gems). Raid chest unchanged.
 
 ## Damage rolls: every melee, arrow and spell blow (players on monsters, monsters on players, PvP) rolls 15-100% of a max hit 1.677x the old damage, 5% crits at the max; average unchanged; animal hits on players now show splats. Burns and lava stay fixed.

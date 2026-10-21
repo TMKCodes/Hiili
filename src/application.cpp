@@ -311,7 +311,7 @@ namespace Tomulo {
             return "primitive:herbplant_99";
         }
         // The meats of the beasts (Cooking::MeatLadder): a steak or a chunk on the bone by tier, raw or browned.
-        if (const int loot = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)); loot >= Tomulo::Terrain::FirstMeatLoot && loot < Tomulo::Terrain::LootKinds) {
+        if (const int loot = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)); Tomulo::Terrain::isMeatLoot(loot)) {
             // "primitive:meattier_<tier>_<0 raw, 1 cooked>": tinted by tier (resolveModel).
             static const std::vector<std::string> names = [] {
                 std::vector<std::string> list;
@@ -1567,7 +1567,9 @@ namespace Tomulo {
                                                   || (kind >= Tomulo::Terrain::FirstBarLoot && kind < Tomulo::Terrain::FirstUncutGemLoot)
                                                   || (kind >= Tomulo::Terrain::FirstWoodBowLoot && kind < Tomulo::Herblore::FirstHerbLoot)
                                                   || (kind >= Tomulo::Herblore::VialLoot && kind <= Tomulo::Herblore::PoulticeLoot)
-                                                  || Tomulo::Herblore::potionOf(kind) >= 0;
+                                                  || Tomulo::Herblore::potionOf(kind) >= 0
+                                                  || (kind >= Tomulo::Terrain::FirstNewArrowLoot && kind < Tomulo::Terrain::FirstBossArmsLoot)
+                                                  || (kind >= Tomulo::Terrain::FirstGearLoot && kind < Tomulo::Terrain::LootKinds);
                                 if (made && !craftAwaiting) {
                                     continue;
                                 }

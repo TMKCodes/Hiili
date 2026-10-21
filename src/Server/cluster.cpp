@@ -283,7 +283,7 @@ namespace Tomulo {
             Writer w = begin(Type::Refund);
             w.str(message.name);
             w.var(message.wood);
-            w.u8(message.lootKind);
+            w.u16(message.lootKind);
             w.var(message.loot);
             return w.data();
         }
@@ -292,7 +292,7 @@ namespace Tomulo {
             if (!expect(r, Type::Refund)) return false;
             message.name = r.str();
             message.wood = r.var();
-            message.lootKind = r.u8();
+            message.lootKind = r.u16();
             message.loot = r.var();
             return finish(r);
         }

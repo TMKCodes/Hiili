@@ -6961,7 +6961,7 @@ namespace {
                     Cluster::RefundMessage refund;
                     refund.name = holder->name;
                     refund.wood = wood;
-                    refund.lootKind = static_cast<uint8_t>(lootKind >= 0 && lootKind < Terrain::LootKinds ? lootKind : 255);
+                    refund.lootKind = static_cast<uint16_t>(lootKind >= 0 && lootKind < Terrain::LootKinds ? lootKind : 0xFFFF);
                     refund.loot = lootRefund;
                     clusterSend(holder->node, Cluster::encode(refund));
                 } else if (holder != nullptr) {

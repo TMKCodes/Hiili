@@ -36,7 +36,7 @@
 namespace Tomulo {
     namespace Cluster {
         // Bumped when these messages change (Net::ProtocolVersion must match too).
-        constexpr uint32_t Version = 2;
+        constexpr uint32_t Version = 3;
         constexpr int MaxNodes = 64;
         // The objects each server makes: uids in its own range (Building::PlacedObjects::setUidRange).
         constexpr uint64_t UidBits = 40;
@@ -170,7 +170,7 @@ namespace Tomulo {
         struct RefundMessage {
             std::string name;
             uint32_t wood = 0;
-            uint8_t lootKind = 0;
+            uint16_t lootKind = 0;
             uint32_t loot = 0;
         };
         // An object's record (uid) or a player's (name), Building::PlacedObjects::objectRecord; an account's line.

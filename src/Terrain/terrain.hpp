@@ -372,6 +372,10 @@ namespace Tomulo {
         constexpr int MeatTiers = 25;
         constexpr int rawMeatLoot(int tier) { return FirstMeatLoot + 2 * tier; }
         constexpr int cookedMeatLoot(int tier) { return FirstMeatLoot + 2 * tier + 1; }
+        // One past the last meat: the meats are only [FirstMeatLoot, EndMeatLoot); what comes after (the stove, arrows, arms,
+        // armour) is no meat.
+        constexpr int EndMeatLoot = FirstMeatLoot + 2 * MeatTiers;
+        constexpr bool isMeatLoot(int loot) { return loot >= FirstMeatLoot && loot < EndMeatLoot; }
         // Then the stove (338): a cast-iron range built into a house; it cooks as a campfire does, burning less (Game/cooking.hpp).
         constexpr int StoveLoot = FirstMeatLoot + 2 * MeatTiers;
         // Then the arrows tipped with what is mined and smelted (Combat::arrowItem tiers 1 to 9; 339 to 347): bronze, iron,
