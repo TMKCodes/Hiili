@@ -235,3 +235,8 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
                tail=(.9, .14, .14, T("chitin"), .55), extra=[("front", (.25, -.05, .38), (.45, .12, .14), T("chitin"), True), ("front", (.25, -.05, -.38), (.45, .12, .14), T("chitin"), True),
                                                        ("body", (-1.25, 1.05, 0), (.14, .22, .1), T("red"), False)]),
           "pony-sized amber scorpion, great pincers, red sting")
+    beast("duneworm", "Duneworm", True, 420, A, "Desert", (1, 1), 0.45, 5.4, "Low", basic(420, extra=[(FE, 3, 6, 100)]),
+          quad(L=3.6, H=1.2, W=1.2, leg=.12, legT=.2, coat=T("sand"), belly=T("tan"), head=(.9, 1.1, 1.1), headTex=T("scales"), headUp=.3, snout=(.3, .8, .8, T("red")), eyes=X("boss_eye"),
+               tail=(2.0, .9, .9, T("sand"), -.05), extra=[("front", (.08, .3, .3), (.3, .25, .12), T("ivory"), True), ("front", (.08, -.3, -.3), (.3, .25, .12), T("ivory"), True),
+                                                     ("body", (-1.2, .62, 0), (.5, .08, 1.25), T("tan"), False), ("body", (.4, .62, 0), (.5, .08, 1.25), T("tan"), False)]),
+          "giant sand worm + lamprey maw ringed in ivory teeth, ringed hide")
