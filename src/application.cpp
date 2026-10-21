@@ -8369,9 +8369,9 @@ namespace Tomulo {
         constexpr const char* ShadowDistanceNames[] = {"NEAR", "MEDIUM", "FAR"};
         constexpr int ShadowDistanceLevelCount = 3;
         // Field of view presets, in degrees. The default matches Application::baseFov.
-        constexpr float FovLevels[] = {55.0f, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f};
-        constexpr const char* FovNames[] = {"55", "60", "70", "80", "90", "100"};
-        constexpr int FovLevelCount = 6;
+        constexpr float FovLevels[] = {55.0f, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f, 110.0f, 120.0f};
+        constexpr const char* FovNames[] = {"55", "60", "70", "80", "90", "100", "110", "120"};
+        constexpr int FovLevelCount = 8;
         // Sound volume presets (Audio::setVolume). The default matches Audio's own, 80%.
         constexpr float VolumeLevels[] = {0.2f, 0.4f, 0.6f, 0.8f, 1.0f};
         constexpr const char* VolumeNames[] = {"20%", "40%", "60%", "80%", "100%"};
@@ -9014,7 +9014,7 @@ namespace Tomulo {
             else if (key == "shadows") renderer->setShadowsEnabled(value != 0.0);
             else if (key == "shadowQuality") renderer->setShadowSize(static_cast<uint32_t>(value));
             else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
-            else if (key == "fov") baseFov = static_cast<float>(value);
+            else if (key == "fov") baseFov = std::clamp(static_cast<float>(value), 30.0f, 120.0f);
             else if (key == "showFps") showFps = value != 0.0;
             // Not "hudInVideo": that was saved as 0 (the old default) by every click on the options page, which would keep
             // the HUD out of the video for anyone who never chose so.
@@ -10342,6 +10342,10 @@ namespace Tomulo {
         const glm::vec3 right = camera->getRight();
         const glm::vec3 up = glm::normalize(glm::cross(right, front));
         const glm::mat3 view(front, up, right);
+        // A field of view wider than 100 degrees would shrink the hands and push them into the middle of the screen: there
+        // they are moved out (up, down and sideways, not forward) and grown by as much, so they look as at 100.
+        const float wide = std::max(1.0f, std::tan(glm::radians(camera->getFov()) * 0.5f) / std::tan(glm::radians(50.0f)));
+        auto spread = [wide](const glm::vec3& at) { return glm::vec3(at.x, at.y * wide, at.z * wide); };
 
         std::string lookCode = Tomulo::Appearance::code(Tomulo::Appearance::defaultLook(0));
         const auto& entities = net->getEntities();
@@ -10358,7 +10362,7 @@ namespace Tomulo {
             arm->materialName = PlayerMaterial;
             arm->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
         }
-        arm->transform = Tomulo::Transform(view * (shoulder + lift), eulerYXZ(view * armAxes), glm::vec3(armScale));
+        arm->transform = Tomulo::Transform(view * spread(shoulder + lift), eulerYXZ(view * armAxes), glm::vec3(armScale * wide));
         // The shield up: in front of the left half of the view, its face forward, its edge in sight.
         if (shieldUp && Tomulo::Combat::shieldKind(carried().shield) >= 0) {
             const std::string model = "primitive:shield_" + std::to_string(Tomulo::Combat::shieldKind(carried().shield));
@@ -10371,7 +10375,7 @@ namespace Tomulo {
                 raised->material = renderer->getAssets()->loadMaterial(ItemsMaterial);
             }
             const glm::mat3 facing = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(14.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
-            raised->transform = Tomulo::Transform(view * (glm::vec3(0.4f, -0.1f, -0.2f) + bob), eulerYXZ(view * facing), glm::vec3(0.55f));
+            raised->transform = Tomulo::Transform(view * spread(glm::vec3(0.4f, -0.1f, -0.2f) + bob), eulerYXZ(view * facing), glm::vec3(0.55f * wide));
             raised->snap();
             raised->visible = true;
         }
@@ -10427,7 +10431,7 @@ namespace Tomulo {
             itemCenter = gripPoint + itemTurn * (-grip * scale);
             if (bucket) {
                 // The hand is drawn over the scene from the eye: the stream starts where the rim shows.
-                bucketLip = bucketRimLow(camera->getPosition() + glm::dvec3(view * itemCenter), glm::mat4(view * itemTurn) * glm::scale(glm::mat4(1.0f), glm::vec3(scale)));
+                bucketLip = bucketRimLow(camera->getPosition() + glm::dvec3(view * spread(itemCenter)), glm::mat4(view * itemTurn) * glm::scale(glm::mat4(1.0f), glm::vec3(scale * wide)));
                 bucketLipValid = true;
             }
         } else if (bow) {
@@ -10470,7 +10474,7 @@ namespace Tomulo {
             itemTurn = rotation(lift, glm::vec3(0.0f, 0.0f, 1.0f)) * turn * glm::mat3(glm::cross(y, z), y, z);
             itemCenter = hand + itemTurn * (-glm::vec3(0.0f, -0.07f, 0.0f) * scale);
             // The hand is drawn over the scene from the eye: the line starts where the tip shows.
-            rodTip = camera->getPosition() + glm::dvec3(view * (itemCenter + itemTurn * (glm::vec3(0.0f, 0.42f, 0.0f) * scale)));
+            rodTip = camera->getPosition() + glm::dvec3(view * (spread(itemCenter) + itemTurn * (glm::vec3(0.0f, 0.42f, 0.0f) * scale * wide)));
             rodTipValid = true;
         } else if (kind == Tomulo::Items::Kind::Staff) {
             // Upright in the fist, leaning forward and a little toward the middle of the view, the gem at its head in sight
@@ -10500,7 +10504,7 @@ namespace Tomulo {
                 item->materialName = material;
                 item->material = renderer->getAssets()->loadMaterial(material);
             }
-            item->transform = Tomulo::Transform(view * itemCenter, eulerYXZ(view * itemTurn), size);
+            item->transform = Tomulo::Transform(view * spread(itemCenter), eulerYXZ(view * itemTurn), size * wide);
             item->snap();
             item->visible = true;
         }
