@@ -1346,6 +1346,7 @@ namespace Tomulo {
             updateMenu();
             updateWorldMap();
             updateWaypointHud();
+            updateVolcanoSmoke();
             updateTooltip();
             renderer->setTimeOfDay(dayFraction());
             renderer->setCloudDrift(cloudDrift());

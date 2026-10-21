@@ -3,6 +3,7 @@
 #include "Game/crafting.hpp"
 #include "Game/sorcery.hpp"
 #include "Game/worldmap.hpp"
+#include "Renderer/primitives.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -59,6 +60,9 @@ std::string distanceText(double meters) {
 } // namespace
 
 void Application::createWorldMap() {
+    // (A new scene: the smoke's puffs are made again.)
+    smokePlumes.clear();
+    smokeLookedX = smokeLookedZ = 1.0e18;
     Tomulo::GameObject& map = scene->addObject("menu:map", nullptr, nullptr);
     map.materialName = MapWhiteMaterial;
     map.solid = false;
@@ -620,6 +624,91 @@ void Application::castMapTeleport(double x, double z) {
     Tomulo::Audio::playUi(Tomulo::Sfx::Hiss, 0.45f, 1.6f + 0.05f * static_cast<float>(cast.colour));
     mapOpen = false;
     mapTeleportMode = false;
+}
+
+void Application::updateVolcanoSmoke() {
+    constexpr int Puffs = 14;
+    constexpr double Reach = 40000.0;
+    constexpr double Near = 850.0;
+    const glm::dvec3 eye = camera->getPosition();
+    // Which volcanoes: looked up again after moving 2 km.
+    if (std::fabs(eye.x - smokeLookedX) > 2000.0 || std::fabs(eye.z - smokeLookedZ) > 2000.0) {
+        smokeLookedX = eye.x;
+        smokeLookedZ = eye.z;
+        std::vector<Tomulo::Terrain::Volcano> found;
+        Tomulo::Terrain::volcanoesIn(eye.x - Reach, eye.z - Reach, eye.x + Reach, eye.z + Reach, terrain.getSeed(), found);
+        std::sort(found.begin(), found.end(), [&](const Tomulo::Terrain::Volcano& a, const Tomulo::Terrain::Volcano& b) {
+            return std::hypot(a.x - eye.x, a.z - eye.z) < std::hypot(b.x - eye.x, b.z - eye.z);
+        });
+        if (found.size() > 3) found.resize(3);
+        for (SmokePlume& plume : smokePlumes) {
+            for (uint32_t id : plume.puffIds) scene->removeObject(id);
+        }
+        smokePlumes.clear();
+        if (smokeModels[0] == nullptr && !found.empty()) {
+            // A puff: a few boxes heaped into a rough ball (unit size), in four shades for the time of day. No normals: unlit,
+            // no fog.
+            for (int shade = 0; shade < 4; shade++) {
+                std::vector<Tomulo::Vertex> vertices;
+                std::vector<uint32_t> indices;
+                const float light = 0.12f + 0.2f * static_cast<float>(shade);
+                const glm::vec3 grey(light, light * 0.97f, light * 0.95f);
+                const glm::vec2 uv(0.5f);
+                Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(0.0f), glm::vec3(1.0f, 0.8f, 1.0f), uv, 0.0f, grey);
+                Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(0.0f), glm::vec3(0.75f, 1.05f, 0.75f), uv, 0.0f, grey * 0.92f);
+                Tomulo::Primitives::coloredBox(vertices, indices, glm::vec3(0.18f, 0.15f, -0.1f), glm::vec3(0.8f, 0.7f, 0.85f), uv, 0.0f, grey * 1.06f);
+                for (Tomulo::Vertex& v : vertices) v.normal = glm::vec3(0.0f);
+                smokeModels[shade] = renderer->getAssets()->createModel("volcano_smoke_" + std::to_string(shade), vertices, indices);
+            }
+        }
+        for (const Tomulo::Terrain::Volcano& v : found) {
+            SmokePlume plume;
+            plume.x = v.x;
+            plume.z = v.z;
+            int32_t surfaceMm = 0, rockMm = 0;
+            const int vx = static_cast<int>(std::floor((v.x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int vz = static_cast<int>(std::floor((v.z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+            plume.base = terrain.columnAt(vx, vz, surfaceMm, rockMm) ? surfaceMm * 0.001f : v.height;
+            plume.height = 700.0f + 0.6f * v.height;
+            for (int i = 0; i < Puffs; i++) {
+                Tomulo::GameObject& puff = scene->addObject("volcano:smoke", smokeModels[2], nullptr);
+                puff.materialName = MapWhiteMaterial;
+                puff.solid = false;
+                bindRenderResources(puff);
+                plume.puffIds.push_back(puff.id);
+            }
+            smokePlumes.push_back(std::move(plume));
+        }
+    }
+    // Daylight: the sun's height (Renderer::setTimeOfDay), dark grey at night.
+    const float sunHeight = std::sin(6.2831853f * (dayFraction() - 0.25f));
+    const int shade = std::clamp(static_cast<int>(std::floor((sunHeight + 0.15f) / 0.3f * 3.0f)), 0, 3);
+    const double now = glfwGetTime();
+    // The wind of the clouds, towards (-2, -1).
+    const glm::dvec2 wind = glm::normalize(glm::dvec2(-2.0, -1.0));
+    for (SmokePlume& plume : smokePlumes) {
+        for (int i = 0; i < static_cast<int>(plume.puffIds.size()); i++) {
+            Tomulo::GameObject* puff = scene->findById(plume.puffIds[i]);
+            if (puff == nullptr) continue;
+            // Each puff takes 70 s to rise, the next a fourteenth of that behind; a little sway of its own.
+            const double t = std::fmod(now / 70.0 + static_cast<double>(i) / Puffs, 1.0);
+            const double sway = std::sin(static_cast<double>(i) * 2.3 + now * 0.05) * 40.0 * t;
+            const double rise = plume.height * (1.0 - (1.0 - t) * (1.0 - t)) ;
+            const double drift = 500.0 * t * t;
+            glm::dvec3 at(plume.x + wind.x * drift - wind.y * sway, plume.base + 20.0 + rise, plume.z + wind.y * drift + wind.x * sway);
+            double size = (60.0 + 260.0 * t) * std::min(1.0, (1.0 - t) / 0.12) * std::min(1.0, t / 0.05 + 0.3);
+            const glm::dvec3 toward = at - eye;
+            const double distance = glm::length(toward);
+            if (distance > Near) {
+                at = eye + toward * (Near / distance);
+                size *= Near / distance;
+            }
+            puff->model = smokeModels[shade];
+            puff->visible = size > 0.01;
+            puff->transform = Tomulo::Transform(at, glm::vec3(0.0f, static_cast<float>(i) * 37.0f, 0.0f), glm::vec3(static_cast<float>(size)));
+            puff->snap();
+        }
+    }
 }
 
 void Application::updateWaypointHud() {

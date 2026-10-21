@@ -1151,6 +1151,18 @@ namespace Tomulo {
             void handleMapKeys();
             void updateWorldMap();
             void updateWaypointHud();
+            // Smoke over the craters of the volcanoes within 40 km (the three nearest): puffs that rise from the lava lake,
+            // swell and drift off with the wind, a column a kilometer and more tall. Unlit and past the fog (like the waypoint's
+            // beacon), and drawn at most 850 m away, shrunk to look the same from there, so it shows from far off.
+            struct SmokePlume {
+                double x = 0.0, z = 0.0;
+                float base = 0.0f, height = 0.0f;
+                std::vector<uint32_t> puffIds;
+            };
+            std::vector<SmokePlume> smokePlumes;
+            Tomulo::Model* smokeModels[4] = {nullptr, nullptr, nullptr, nullptr};
+            double smokeLookedX = 1.0e18, smokeLookedZ = 1.0e18;
+            void updateVolcanoSmoke();
             // Map teleport (Sorcery::MapTeleport): Shift+click on the map casts it to that point with the best staff carried
             // that channels it (checked here first, then by the server). The range shows as a ring on the map.
             void castMapTeleport(double x, double z);
