@@ -384,7 +384,11 @@ namespace Tomulo {
         constexpr int FirstBossArmsLoot = FirstNewArrowLoot + NewArrowKinds;
         constexpr int BossMetalKinds = 3;
         constexpr int FirstBossArmourLoot = FirstBossArmsLoot + BossMetalKinds * 4;
-        constexpr int LootKinds = FirstBossArmourLoot + BossMetalKinds * 4;
+        // Then the archer's and the mage's armour (Combat's gear materials from FirstGearMaterial; 372 to 411): for each of the
+        // ten sets its helmet (coif, hood), chestplate (body, robe top), leggings (chaps, robe bottom) and boots.
+        constexpr int FirstGearLoot = FirstBossArmourLoot + BossMetalKinds * 4;
+        constexpr int GearKinds = 10;
+        constexpr int LootKinds = FirstGearLoot + GearKinds * 4;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -421,7 +425,9 @@ namespace Tomulo {
         // Every material armour is made of (Combat::Metal; 9 is stone, of which only weapons are made): the metals, then the
         // boss metals from FirstBossMetal.
         constexpr int FirstBossMetal = MetalKinds + 1;
-        constexpr int ArmourMaterialKinds = FirstBossMetal + 3;
+        // Then the archer's and the mage's armour (Combat::gearStyle): five sets each, armour only.
+        constexpr int FirstGearMaterial = FirstBossMetal + 3;
+        constexpr int ArmourMaterialKinds = FirstGearMaterial + 10;
         constexpr int FirstNewSwordLoot = 73;
         constexpr int FirstNewArmourLoot = 79;
         static_assert(NewWeaponKinds == 1 + 3 * (MetalKinds + 1), "a dagger, a spear and a warhammer of every metal and of stone");

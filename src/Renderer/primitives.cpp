@@ -286,6 +286,19 @@ namespace Tomulo {
                 case 10: return glm::vec3(0.72f, 0.22f, 0.16f);
                 case 11: return glm::vec3(0.28f, 0.2f, 0.36f);
                 case 12: return glm::vec3(1.05f, 0.98f, 0.78f);
+                // The archer's (leathers: tan, studded darker, mithril-studded blue-grey, wyrmhide red-brown, stormstalker
+                // storm grey-teal) and the mage's (wool off-white, silverweave silver-lilac, sapphire-woven blue, voidweave
+                // deep purple, starfall midnight with gold).
+                case 13: return glm::vec3(0.62f, 0.42f, 0.24f);
+                case 14: return glm::vec3(0.44f, 0.30f, 0.18f);
+                case 15: return glm::vec3(0.40f, 0.44f, 0.62f);
+                case 16: return glm::vec3(0.55f, 0.20f, 0.14f);
+                case 17: return glm::vec3(0.32f, 0.52f, 0.56f);
+                case 18: return glm::vec3(0.88f, 0.85f, 0.76f);
+                case 19: return glm::vec3(0.78f, 0.74f, 0.90f);
+                case 20: return glm::vec3(0.18f, 0.32f, 0.85f);
+                case 21: return glm::vec3(0.30f, 0.10f, 0.42f);
+                case 22: return glm::vec3(0.16f, 0.16f, 0.40f);
                 default: return glm::vec3(0.74f, 0.76f, 0.8f);
             }
         }

@@ -1985,7 +1985,13 @@ namespace Tomulo {
                                                     "wyrmsteel sword", "wyrmsteel dagger", "wyrmsteel spear", "wyrmsteel warhammer", "dreadforged sword", "dreadforged dagger", "dreadforged spear", "dreadforged warhammer",
                                                     "starforged sword", "starforged dagger", "starforged spear", "starforged warhammer",
                                                     "wyrmsteel helmet", "wyrmsteel chestplate", "wyrmsteel leggings", "wyrmsteel boots", "dreadforged helmet", "dreadforged chestplate", "dreadforged leggings", "dreadforged boots",
-                                                    "starforged helmet", "starforged chestplate", "starforged leggings", "starforged boots"};
+                                                    "starforged helmet", "starforged chestplate", "starforged leggings", "starforged boots",
+                                                    "leather coif", "leather body", "leather chaps", "leather boots", "studded coif", "studded body", "studded chaps", "studded boots",
+                                                    "mithril-studded coif", "mithril-studded body", "mithril-studded chaps", "mithril-studded boots",
+                                                    "wyrmhide coif", "wyrmhide body", "wyrmhide chaps", "wyrmhide boots", "stormstalker coif", "stormstalker body", "stormstalker chaps", "stormstalker boots",
+                                                    "wool hood", "wool robe top", "wool robe bottom", "wool boots", "silverweave hood", "silverweave robe top", "silverweave robe bottom", "silverweave boots",
+                                                    "sapphire-woven hood", "sapphire-woven robe top", "sapphire-woven robe bottom", "sapphire-woven boots",
+                                                    "voidweave hood", "voidweave robe top", "voidweave robe bottom", "voidweave boots", "starfall hood", "starfall robe top", "starfall robe bottom", "starfall boots"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

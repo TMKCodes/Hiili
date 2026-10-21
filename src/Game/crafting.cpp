@@ -272,6 +272,32 @@ namespace Tomulo {
                 {"astralite_chestplate", "Astralite chestplate", {"M M", "MMM", "MMM"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Astralite, Tomulo::Combat::Chestplate), 1}},
                 {"astralite_leggings", "Astralite leggings", {"MMM", "M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Astralite, Tomulo::Combat::Leggings), 1}},
                 {"astralite_boots", "Astralite boots", {"M M", "M M"}, {{'M', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Astralite, Tomulo::Combat::Boots), 1}},
+                // The archer's leathers (leather, studded with steel or mithril) and the mage's robes (wool, woven with silver or a
+                // sapphire): Crafting (Crafting::training).
+                {"leather_coif", "Leather coif", {"LLL", "L L"}, {{'L', Leather}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Leather, Tomulo::Combat::Helmet), 1}},
+                {"leather_body", "Leather body", {"L L", "LLL", "LLL"}, {{'L', Leather}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Leather, Tomulo::Combat::Chestplate), 1}},
+                {"leather_chaps", "Leather chaps", {"LLL", "L L", "L L"}, {{'L', Leather}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Leather, Tomulo::Combat::Leggings), 1}},
+                {"leather_boots", "Leather boots", {"L L", "L L"}, {{'L', Leather}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Leather, Tomulo::Combat::Boots), 1}},
+                {"studded_coif", "Studded coif", {"LSL", "L L"}, {{'L', Leather}, {'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Studded, Tomulo::Combat::Helmet), 1}},
+                {"studded_body", "Studded body", {"L L", "LSL", "LLL"}, {{'L', Leather}, {'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Studded, Tomulo::Combat::Chestplate), 1}},
+                {"studded_chaps", "Studded chaps", {"LSL", "L L", "L L"}, {{'L', Leather}, {'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Studded, Tomulo::Combat::Leggings), 1}},
+                {"studded_boots", "Studded boots", {"L L", "S S"}, {{'L', Leather}, {'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Studded, Tomulo::Combat::Boots), 1}},
+                {"mithril_studded_coif", "Mithril-studded coif", {"LSL", "L L"}, {{'L', Leather}, {'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::MithrilStudded, Tomulo::Combat::Helmet), 1}},
+                {"mithril_studded_body", "Mithril-studded body", {"L L", "LSL", "LLL"}, {{'L', Leather}, {'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::MithrilStudded, Tomulo::Combat::Chestplate), 1}},
+                {"mithril_studded_chaps", "Mithril-studded chaps", {"LSL", "L L", "L L"}, {{'L', Leather}, {'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::MithrilStudded, Tomulo::Combat::Leggings), 1}},
+                {"mithril_studded_boots", "Mithril-studded boots", {"L L", "S S"}, {{'L', Leather}, {'S', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::MithrilStudded, Tomulo::Combat::Boots), 1}},
+                {"wool_hood", "Wool hood", {"LLL", "L L"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Wool, Tomulo::Combat::Helmet), 1}},
+                {"wool_robe_top", "Wool robe top", {"L L", "LLL", "LLL"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Wool, Tomulo::Combat::Chestplate), 1}},
+                {"wool_robe_bottom", "Wool robe bottom", {"LLL", "L L", "L L"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Wool, Tomulo::Combat::Leggings), 1}},
+                {"wool_boots", "Wool boots", {"L L", "L L"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Wool, Tomulo::Combat::Boots), 1}},
+                {"silverweave_hood", "Silverweave hood", {"LSL", "L L"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'S', SilverBar}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Silverweave, Tomulo::Combat::Helmet), 1}},
+                {"silverweave_robe_top", "Silverweave robe top", {"L L", "LSL", "LLL"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'S', SilverBar}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Silverweave, Tomulo::Combat::Chestplate), 1}},
+                {"silverweave_robe_bottom", "Silverweave robe bottom", {"LSL", "L L", "L L"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'S', SilverBar}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Silverweave, Tomulo::Combat::Leggings), 1}},
+                {"silverweave_boots", "Silverweave boots", {"L L", "S S"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'S', SilverBar}}, {Tomulo::Combat::armourItem(Tomulo::Combat::Silverweave, Tomulo::Combat::Boots), 1}},
+                {"sapphire_woven_hood", "Sapphire-woven hood", {"LSL", "L L"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'S', Tomulo::Sorcery::gemItem(3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::SapphireWoven, Tomulo::Combat::Helmet), 1}},
+                {"sapphire_woven_robe_top", "Sapphire-woven robe top", {"L L", "LSL", "LLL"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'S', Tomulo::Sorcery::gemItem(3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::SapphireWoven, Tomulo::Combat::Chestplate), 1}},
+                {"sapphire_woven_robe_bottom", "Sapphire-woven robe bottom", {"LSL", "L L", "L L"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'S', Tomulo::Sorcery::gemItem(3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::SapphireWoven, Tomulo::Combat::Leggings), 1}},
+                {"sapphire_woven_boots", "Sapphire-woven boots", {"L L", "S S"}, {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'S', Tomulo::Sorcery::gemItem(3)}}, {Tomulo::Combat::armourItem(Tomulo::Combat::SapphireWoven, Tomulo::Combat::Boots), 1}},
                 // The other melee weapons (Game/combat.hpp's WeaponType), of stone dug from the rock or of any ingot or bar: a
                 // stone sword like the others; a dagger one piece on a grip; a spear a head on a long shaft; a warhammer a
                 // heavy head round the top of its handle.
@@ -525,6 +551,16 @@ namespace Tomulo {
                                                   {"giant_cedar_bow", 90, 200.0f}, {"wooden_shield", 27, 50.0f},
                                                   {"fishing_rod", 1, 6.0f}, {"pickaxe", 1, 10.0f}, {"axe", 1, 8.0f},
                                                   {"chisel", 1, 4.0f}};
+                // The archer's and the mage's armour: Crafting, the set's level (leather and wool 1, studded and silverweave 20,
+                // mithril-studded and sapphire-woven 40) plus the piece's (helmet 0, boots 2, leggings 4, chestplate 6), and the
+                // set's xp for every cell of it.
+                struct Gear {
+                    const char* prefix;
+                    int level;
+                    float xpPerCell;
+                };
+                static const Gear gears[] = {{"leather_", 1, 14.0f}, {"studded_", 20, 28.0f}, {"mithril_studded_", 40, 45.0f},
+                                             {"wool_", 1, 14.0f}, {"silverweave_", 20, 28.0f}, {"sapphire_woven_", 40, 45.0f}};
                 std::vector<Training> result;
                 for (const Recipe& recipe : recipes()) {
                     Training made;
@@ -544,6 +580,14 @@ namespace Tomulo {
                     for (const Bar& bar : bars) {
                         if (id == bar.id) {
                             made = {Tomulo::Skills::Smithing, bar.level, bar.xp};
+                        }
+                    }
+                    for (const Gear& gear : gears) {
+                        int metal = -1, piece = -1;
+                        if (id.rfind(gear.prefix, 0) == 0 && id.find("arrows") == std::string::npos && Tomulo::Combat::armourOf(recipe.output.kind, metal, piece)
+                            && metal >= Tomulo::Terrain::FirstGearMaterial) {
+                            static const int pieceLevel[Tomulo::Terrain::ArmourPieces] = {0, 6, 4, 2};
+                            made = {Tomulo::Skills::Crafting, gear.level + pieceLevel[piece], gear.xpPerCell * static_cast<float>(filled)};
                         }
                     }
                     for (const Fletch& fletch : fletches) {

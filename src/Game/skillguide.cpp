@@ -25,6 +25,21 @@ namespace Tomulo {
             std::set<std::pair<int, std::string>> found;
             auto add = [&](int level, const std::string& text) { found.insert({std::clamp(level, 1, Skills::MaxLevel), text}); };
             using Terrain::ItemKind;
+            // The archer's or the mage's armour sets, a whole set's bonuses (Combat::gearAccuracy, gearDamage).
+            auto gearSets = [&](int style) {
+                for (int metal = Terrain::FirstGearMaterial; metal < Terrain::ArmourMaterialKinds; metal++) {
+                    if (Combat::gearStyle(metal) != style) continue;
+                    Combat::Worn set;
+                    for (int piece = 0; piece < Terrain::ArmourPieces; piece++) set.metal[piece] = metal;
+                    std::string name = Terrain::lootName(Terrain::lootOf(Combat::armourItem(metal, Combat::Boots)));
+                    name = name.substr(0, name.size() - 6);
+                    const bool dropped = metal == Combat::Wyrmhide || metal == Combat::Stormstalker || metal == Combat::Voidweave || metal == Combat::Starfall;
+                    add(Combat::armourLevel(metal), "Wear the " + name + " set: +" + std::to_string(Combat::gearAccuracy(set, style)) + " accuracy, +"
+                                                        + std::to_string(static_cast<int>(std::lround((Combat::gearDamage(set, style) - 1.0f) * 100.0f))) + "% damage, "
+                                                        + std::to_string(static_cast<int>(std::lround(Combat::protection(set) * 100.0f))) + "% protection (Defence "
+                                                        + std::to_string(Combat::armourLevel(metal)) + (dropped ? "; dropped by level 300+ beasts)" : "; crafted)"));
+                }
+            };
             // Everything made at a crafting table, by what it trains (Smithing, Fletching, Herblore, Crafting).
             const std::vector<Crafting::Recipe>& recipes = Crafting::recipes();
             for (size_t i = 0; i < recipes.size(); i++) {
@@ -54,6 +69,7 @@ namespace Tomulo {
                     for (int gem = 0; gem < Terrain::GemKinds; gem++) {
                         add(Jewellery::wearLevel(gem), std::string("Wear ") + Terrain::lootName(Terrain::FirstGemLoot + gem) + " jewellery");
                     }
+                    gearSets(Combat::MageGear);
                     break;
                 case Skills::Attack:
                     for (int loot = 0; loot < Terrain::LootKinds; loot++) {
@@ -69,7 +85,8 @@ namespace Tomulo {
                         int metal = 0, piece = 0;
                         const ItemKind kind = Terrain::lootItem(loot);
                         if (Combat::armourOf(kind, metal, piece)) {
-                            add(Combat::armourLevel(metal), "Wear " + Crafting::kindName(kind) + (Combat::bossMetal(metal) ? " (dropped by level 300+ beasts)" : ""));
+                            const bool dropped = Combat::bossMetal(metal) || metal == Combat::Wyrmhide || metal == Combat::Stormstalker || metal == Combat::Voidweave || metal == Combat::Starfall;
+                            add(Combat::armourLevel(metal), "Wear " + Crafting::kindName(kind) + " (" + Combat::armourStats(metal, piece).substr(9) + ")" + (dropped ? " (dropped by level 300+ beasts)" : ""));
                         }
                     }
                     break;
@@ -80,6 +97,7 @@ namespace Tomulo {
                     for (int tier = 1; tier < Combat::ArrowTiers; tier++) {
                         add(Combat::arrowLevel(tier), "Shoot " + Crafting::kindName(Combat::arrowItem(tier)) + " (x" + std::to_string(Combat::arrowTierDamage(tier)).substr(0, 4) + " damage)");
                     }
+                    gearSets(Combat::ArcherGear);
                     break;
                 case Skills::Mining:
                     for (int material = 1; material < Terrain::MaterialCount; material++) {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace Tomulo {
     namespace Combat {
@@ -86,7 +87,8 @@ namespace Tomulo {
         float pieceProtection(int metal, int piece) {
             // Of a full set: the chestplate 40 %, the leggings 30 %, the helmet 20 %, the boots 10 %.
             static const float share[Tomulo::Terrain::ArmourPieces] = {0.2f, 0.4f, 0.3f, 0.1f};
-            static const float full[Tomulo::Terrain::ArmourMaterialKinds] = {0.2f, 0.35f, 0.5f, 0.22f, 0.45f, 0.3f, 0.55f, 0.65f, 0.75f, 0.0f, 0.79f, 0.83f, 0.87f};
+            static const float full[Tomulo::Terrain::ArmourMaterialKinds] = {0.2f, 0.35f, 0.5f, 0.22f, 0.45f, 0.3f, 0.55f, 0.65f, 0.75f, 0.0f, 0.79f, 0.83f, 0.87f,
+                                                                             0.12f, 0.22f, 0.32f, 0.44f, 0.55f, 0.08f, 0.15f, 0.24f, 0.35f, 0.45f};
             if (!armourMaterial(metal) || piece < 0 || piece >= Tomulo::Terrain::ArmourPieces) {
                 return 0.0f;
             }
@@ -120,6 +122,11 @@ namespace Tomulo {
                 piece = boss % Tomulo::Terrain::ArmourPieces;
                 return true;
             }
+            if (const int gear = loot - Tomulo::Terrain::FirstGearLoot; gear >= 0 && gear < Tomulo::Terrain::GearKinds * Tomulo::Terrain::ArmourPieces) {
+                metal = Tomulo::Terrain::FirstGearMaterial + gear / Tomulo::Terrain::ArmourPieces;
+                piece = gear % Tomulo::Terrain::ArmourPieces;
+                return true;
+            }
             index = loot - Tomulo::Terrain::FirstNewArmourLoot;
             if (index < 0 || index >= (Tomulo::Terrain::MetalKinds - Tomulo::Terrain::FirstNewMetal) * Tomulo::Terrain::ArmourPieces) {
                 return false;
@@ -131,7 +138,7 @@ namespace Tomulo {
         }
 
         int armourLevel(int metal) {
-            static const int levels[Tomulo::Terrain::ArmourMaterialKinds] = {1, 1, 10, 1, 5, 5, 20, 30, 40, 1, 60, 75, 90};
+            static const int levels[Tomulo::Terrain::ArmourMaterialKinds] = {1, 1, 10, 1, 5, 5, 20, 30, 40, 1, 60, 75, 90, 1, 20, 40, 60, 80, 1, 20, 40, 60, 80};
             return metal >= 0 && metal < Tomulo::Terrain::ArmourMaterialKinds ? levels[metal] : 1;
         }
 
@@ -148,6 +155,16 @@ namespace Tomulo {
                 case Wyrmsteel: return 1500;
                 case Dreadforged: return 1800;
                 case Starforged: return 2200;
+                case Leather: return 300;
+                case Studded: return 500;
+                case MithrilStudded: return 700;
+                case Wyrmhide: return 1000;
+                case Stormstalker: return 1400;
+                case Wool: return 250;
+                case Silverweave: return 400;
+                case SapphireWoven: return 600;
+                case Voidweave: return 900;
+                case Starfall: return 1200;
                 default: return 400;
             }
         }
@@ -277,20 +294,71 @@ namespace Tomulo {
             return std::min(sum, 0.9f);
         }
 
-        uint16_t packWorn(const Worn& worn) {
-            uint16_t packed = 0;
+        uint32_t packWorn(const Worn& worn) {
+            uint32_t packed = 0;
             for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
-                packed |= static_cast<uint16_t>((worn.metal[piece] + 1) << (piece * 4));
+                packed |= static_cast<uint32_t>(std::clamp(worn.metal[piece] + 1, 0, 31)) << (piece * 5);
             }
             return packed;
         }
 
-        Worn unpackWorn(uint16_t packed) {
+        Worn unpackWorn(uint32_t packed) {
             Worn worn;
             for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
-                worn.metal[piece] = ((packed >> (piece * 4)) & 15) - 1;
+                worn.metal[piece] = static_cast<int>((packed >> (piece * 5)) & 31u) - 1;
             }
             return worn;
+        }
+
+        namespace {
+            constexpr float GearShare[Tomulo::Terrain::ArmourPieces] = {0.2f, 0.4f, 0.3f, 0.1f};
+            constexpr float GearAccuracy[5] = {3.0f, 8.0f, 14.0f, 22.0f, 30.0f};
+            constexpr float GearDamage[5] = {1.05f, 1.10f, 1.16f, 1.24f, 1.32f};
+            int gearTier(int metal) { return metal >= Tomulo::Terrain::FirstGearMaterial && metal < Tomulo::Terrain::ArmourMaterialKinds ? (metal - Tomulo::Terrain::FirstGearMaterial) % 5 : -1; }
+        }
+
+        float pieceAccuracy(int metal, int piece) {
+            const int tier = gearTier(metal);
+            return tier < 0 || piece < 0 || piece >= Tomulo::Terrain::ArmourPieces ? 0.0f : GearAccuracy[tier] * GearShare[piece];
+        }
+
+        float pieceDamage(int metal, int piece) {
+            const int tier = gearTier(metal);
+            return tier < 0 || piece < 0 || piece >= Tomulo::Terrain::ArmourPieces ? 0.0f : (GearDamage[tier] - 1.0f) * GearShare[piece];
+        }
+
+        int gearAccuracy(const Worn& worn, int style) {
+            float sum = 0.0f;
+            for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
+                if (worn.metal[piece] >= 0 && gearStyle(worn.metal[piece]) == style) sum += pieceAccuracy(worn.metal[piece], piece);
+            }
+            return static_cast<int>(std::lround(sum));
+        }
+
+        float gearDamage(const Worn& worn, int style) {
+            float sum = 1.0f;
+            for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
+                if (worn.metal[piece] >= 0 && gearStyle(worn.metal[piece]) == style) sum += pieceDamage(worn.metal[piece], piece);
+            }
+            return sum;
+        }
+
+        std::string armourStats(int metal, int piece) {
+            std::string text = "PROTECTS " + std::to_string(static_cast<int>(std::lround(pieceProtection(metal, piece) * 100.0f))) + "%  DEFENCE "
+                               + std::to_string(armourLevel(metal));
+            if (const int style = gearStyle(metal); style != MeleeGear) {
+                const char* skill = style == ArcherGear ? " ARCHERY" : " SORCERY";
+                char bonus[96];
+                std::snprintf(bonus, sizeof(bonus), "  +%.1f%s ACCURACY  +%d%%%s DAMAGE", pieceAccuracy(metal, piece), skill,
+                              static_cast<int>(std::lround(pieceDamage(metal, piece) * 100.0f)), skill);
+                text += bonus;
+            }
+            return text;
+        }
+
+        std::string weaponStats(int type, int material) {
+            return "DAMAGE " + std::to_string(static_cast<int>(std::lround(weaponDamage(type, material) * 100.0f))) + "%  ATTACK "
+                   + std::to_string(weaponLevel(material));
         }
 
         const char* skillName(int skill) {

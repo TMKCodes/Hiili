@@ -370,6 +370,13 @@ namespace Tomulo {
                     return Tomulo::Skills::effectiveLevel(experience.level(skill) + potionBoost(skill),
                                                           skill == Tomulo::Skills::Ranged || skill == Tomulo::Skills::Magic ? 0 : Combat::styleBonus(combatStyle, skill));
                 }
+                // The effective level a shot (Ranged) or a spell (Magic) lands with: the archer's or the mage's armour worn
+                // adds to it (Combat::gearAccuracy); for the rest effectiveLevel.
+                int attackLevel(Tomulo::Skills::Skill skill) const {
+                    const int gear = skill == Tomulo::Skills::Ranged ? Combat::gearAccuracy(Combat::wornArmour(inventory), Combat::ArcherGear)
+                                   : skill == Tomulo::Skills::Magic ? Combat::gearAccuracy(Combat::wornArmour(inventory), Combat::MageGear) : 0;
+                    return effectiveLevel(skill) + gear;
+                }
                 // Potions drunk (Game/herblore.hpp), and the effects of spells (Herblore::Chilled): steady clock seconds
                 // until each one's effect ends (0: not on), and the levels the Attack, Strength and Defence ones add while
                 // on (the others' tier). Server::updateVitals ends them.

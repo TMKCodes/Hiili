@@ -2232,6 +2232,14 @@ namespace Tomulo {
             for (float w : weights) sum += w;
             float roll = uniform(0.0f, sum);
             int pick = 0;
+            // (The archer's and the mage's sets are armour only: the pieces' weights alone.)
+            const bool armourOnly = metal >= Tomulo::Terrain::FirstGearMaterial;
+            if (armourOnly) {
+                sum = 0.0f;
+                for (int i = 4; i < 8; i++) sum += weights[i];
+                roll = uniform(0.0f, sum);
+                pick = 4;
+            }
             while (pick < 7 && roll >= weights[pick]) roll -= weights[pick++];
             return pick < 4 ? Tomulo::Combat::weaponItem(pick, metal) : Tomulo::Combat::armourItem(metal, pick - 4);
         }
@@ -2266,6 +2274,10 @@ namespace Tomulo {
                 if (uniform(0.0f, 100.0f) < 25.0f) {
                     dropped.pieces[static_cast<size_t>(Tomulo::Terrain::lootOf(bossArmsDrop(Tomulo::Combat::Starforged)))] += 1;
                 }
+                // (And for some a piece of the archer's or the mage's best: stormstalker or starfall.)
+                if (uniform(0.0f, 100.0f) < 15.0f) {
+                    dropped.pieces[static_cast<size_t>(Tomulo::Terrain::lootOf(bossArmsDrop(uniform(0.0f, 1.0f) < 0.5f ? Tomulo::Combat::Stormstalker : Tomulo::Combat::Starfall)))] += 1;
+                }
                 // Its hoard of coins: a big share for everyone who comes.
                 dropped.pieces[Tomulo::Terrain::CoinLoot] = some(1500, 2500);
                 // And the best meat there is.
@@ -2280,12 +2292,22 @@ namespace Tomulo {
                     }
                     dropped.pieces[drop.loot] += drop.low + static_cast<uint32_t>(uniform(0.0f, static_cast<float>(drop.high - drop.low) + 0.999f));
                 }
-                // From level 300 on, seldom a piece of the boss metals' arms or armour (Combat's wyrmsteel from 300,
-                // dreadforged from 450, starforged from 550): 1% a kill at 300 up to 4% at 600 and over; the beast's best metal
-                // two times in three, else one below it.
+                // From level 300 on, seldom a piece of the boss arms or armour: 1% a kill at 300 up to 4% at 600 and over.
+                // Half the time melee (Combat's wyrmsteel from 300, dreadforged from 450, starforged from 550; the beast's best
+                // metal two times in three, else one below it), a quarter the archer's (wyrmhide, from 450 stormstalker two
+                // times in three) and a quarter the mage's (voidweave, from 450 starfall two times in three).
                 if (beast->level >= BossArmsLevel && uniform(0.0f, 100.0f) < bossArmsChance(beast->level)) {
-                    const int best = beast->level >= 550 ? Tomulo::Combat::Starforged : beast->level >= 450 ? Tomulo::Combat::Dreadforged : Tomulo::Combat::Wyrmsteel;
-                    const int metal = best > Tomulo::Combat::Wyrmsteel && uniform(0.0f, 1.0f) < 1.0f / 3.0f ? best - 1 : best;
+                    const float line = uniform(0.0f, 1.0f);
+                    const bool lower = uniform(0.0f, 1.0f) < 1.0f / 3.0f;
+                    int metal = 0;
+                    if (line < 0.5f) {
+                        const int best = beast->level >= 550 ? Tomulo::Combat::Starforged : beast->level >= 450 ? Tomulo::Combat::Dreadforged : Tomulo::Combat::Wyrmsteel;
+                        metal = best > Tomulo::Combat::Wyrmsteel && lower ? best - 1 : best;
+                    } else {
+                        const bool archer = line < 0.75f;
+                        const bool top = beast->level >= 450 && !lower;
+                        metal = archer ? (top ? Tomulo::Combat::Stormstalker : Tomulo::Combat::Wyrmhide) : (top ? Tomulo::Combat::Starfall : Tomulo::Combat::Voidweave);
+                    }
                     dropped.pieces[static_cast<size_t>(Tomulo::Terrain::lootOf(bossArmsDrop(metal)))] += 1;
                 }
                 // Its meat is the meat of its level's band (Cooking::MeatLadder): from level 5 on, not plain raw meat.

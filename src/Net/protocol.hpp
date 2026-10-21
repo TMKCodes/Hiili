@@ -41,7 +41,7 @@ namespace Tomulo {
     //                                                time: count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
     //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss), health u8 (0 to 255 of its full health)).
     //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
-    //                                                [armour u16 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
+    //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
     //                                                ridden and its coat)], [held var (as in Held)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
     //                                                (the angles f32 for the own player, angle for the others). What is left out is 0 (scale 1).
     //                                                var = unsigned, 7 bits a byte, low bits first, the top bit set on all but the last;
@@ -202,7 +202,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 154;
+        constexpr uint16_t ProtocolVersion = 155;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -427,7 +427,7 @@ namespace Tomulo {
             // Players: Crouched and further movement flags (shared simulation).
             uint8_t flags = 0;
             // Players: the armour worn (Combat::packWorn), drawn on the body.
-            uint16_t armour = 0;
+            uint32_t armour = 0;
             // Players: the shield worn (Combat::packShield: its kind + 1, and ShieldRaised while it blocks).
             uint8_t shield = 0;
             // Players: the horse or unicorn ridden and its coat (World::packMount), 0 on foot.

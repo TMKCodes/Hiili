@@ -417,7 +417,7 @@ namespace Tomulo {
                                    | (state.jewellery != 0 ? EntityState::HasJewellery : 0);
             w.u8(state.flags);
             w.u8(extras);
-            if ((extras & EntityState::HasArmour) != 0) w.u16(state.armour);
+            if ((extras & EntityState::HasArmour) != 0) w.u32(state.armour);
             if ((extras & EntityState::HasShield) != 0) w.u8(state.shield);
             if ((extras & EntityState::HasMount) != 0) w.u8(state.mount);
             if ((extras & EntityState::HasHeld) != 0) w.var(state.held);
@@ -442,7 +442,7 @@ namespace Tomulo {
         void readBody(Reader& r, EntityState& state, bool exact) {
             state.flags = r.u8();
             const uint8_t extras = r.u8();
-            state.armour = (extras & EntityState::HasArmour) != 0 ? r.u16() : 0;
+            state.armour = (extras & EntityState::HasArmour) != 0 ? r.u32() : 0;
             state.shield = (extras & EntityState::HasShield) != 0 ? r.u8() : 0;
             state.mount = (extras & EntityState::HasMount) != 0 ? r.u8() : 0;
             state.held = (extras & EntityState::HasHeld) != 0 ? static_cast<uint16_t>(r.var()) : 0;

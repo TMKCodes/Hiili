@@ -2360,7 +2360,7 @@ namespace Tomulo {
                 const int packed = worn != net->getEntities().end() ? worn->second.armour : 0;
                 if (packed != rig.armourWorn) {
                     rig.armourWorn = packed;
-                    const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint16_t>(packed));
+                    const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint32_t>(packed));
                     for (int i = 0; i < 6; i++) {
                         // Part 0 the head (helmet), 1 the torso and 2, 3 the arms (chestplate), 4, 5 the legs (leggings, boots).
                         const int partKind = i == 0 ? 0 : i == 1 ? 1 : i < 4 ? 2 : 3;
@@ -6423,6 +6423,10 @@ namespace Tomulo {
                 std::ostringstream stats;
                 stats << std::fixed << std::setprecision(2) << "  X" << Tomulo::Combat::arrowTierDamage(arrow) << " DAMAGE  ARCHERY " << Tomulo::Combat::arrowLevel(arrow);
                 name += stats.str();
+            } else if (int metal = 0, piece = 0; Tomulo::Combat::armourOf(cell.material, metal, piece)) {
+                name += "  " + Tomulo::Combat::armourStats(metal, piece);
+            } else if (int type = 0, weaponMaterial = 0; Tomulo::Combat::weaponOf(cell.material, type, weaponMaterial)) {
+                name += "  " + Tomulo::Combat::weaponStats(type, weaponMaterial);
             } else if (Tomulo::Cooking::cooks(cell.material)) {
                 const int need = Tomulo::Cooking::cookLevel(loot);
                 const int level = skills.level(Tomulo::Skills::Cooking);
@@ -6432,6 +6436,9 @@ namespace Tomulo {
             return name;
         }
         if (cell.type == 5 && Tomulo::Terrain::isTool(cell.material)) {
+            if (int type = 0, weaponMaterial = 0; Tomulo::Combat::weaponOf(cell.material, type, weaponMaterial)) {
+                return upperCase(Tomulo::Crafting::kindName(cell.material)) + "  " + Tomulo::Combat::weaponStats(type, weaponMaterial);
+            }
             return upperCase(Tomulo::Crafting::kindName(cell.material));
         }
         if (cell.type == 6) {
@@ -6993,7 +7000,9 @@ namespace Tomulo {
                                  : "  +" + std::to_string(percent) + (jewelType == Tomulo::Jewellery::Ring ? "% MANA BACK" : "% SPELL DAMAGE"))
                               + "   CLICK: TAKE OFF";
             } else if (wornKind != 0) {
-                tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + "  " + std::to_string(left) + " / " + std::to_string(full) + " HITS LEFT   CLICK: TAKE OFF"
+                int metal = -1, piece = -1;
+                const std::string stats = Tomulo::Combat::armourOf(wornKind, metal, piece) ? "  " + Tomulo::Combat::armourStats(metal, piece) : std::string();
+                tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + stats + "  " + std::to_string(left) + " / " + std::to_string(full) + " HITS LEFT   CLICK: TAKE OFF"
                               + (hoverArmour == Tomulo::Combat::ShieldSlot ? "   HOLD Q: RAISE IT" : "");
             } else {
                 tooltipText = upperCase(std::string(PieceNames[hoverArmour])) + ": PUT ONE ON HERE";
@@ -9256,6 +9265,11 @@ namespace Tomulo {
                 // The arrows carried, and while drawing how far (a full draw shoots farthest and hardest): a GUI
                 // bar under the crosshair (below), not text here.
                 bag << "BOW   ARROWS " << Tomulo::Combat::arrowsCarried(carried());
+                // What the archer's armour worn adds.
+                if (const Tomulo::Combat::Worn worn = Tomulo::Combat::wornArmour(carried()); Tomulo::Combat::gearDamage(worn, Tomulo::Combat::ArcherGear) > 1.0f) {
+                    bag << "   ARCHER SET +" << Tomulo::Combat::gearAccuracy(worn, Tomulo::Combat::ArcherGear) << " ACC +"
+                        << static_cast<int>(std::lround((Tomulo::Combat::gearDamage(worn, Tomulo::Combat::ArcherGear) - 1.0f) * 100.0f)) << "% DMG";
+                }
                 if (const int best = Tomulo::Combat::bestArrow(carried(), skills.level(Tomulo::Skills::Ranged)); best > 0) {
                     bag << " (SHOOTING " << Tomulo::Crafting::kindName(Tomulo::Combat::arrowItem(best)) << ")";
                 }

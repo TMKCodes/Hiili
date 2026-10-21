@@ -1,5 +1,7 @@
 # Changelog
 
+## Archer and mage armour: leather, studded, mithril-studded (crafted), wyrmhide, stormstalker (level 300+ drops) and wool, silverweave, sapphire-woven (crafted), voidweave, starfall (drops); +3..+30 accuracy and x1.05..1.32 shot/spell damage per full set, less protection; tooltips show protection/damage/levels for all arms and armour; /maxout melee|archer|mage. Protocol 155 (worn armour u32).
+
 ## Boss arms and armour: wyrmsteel, dreadforged and starforged swords, daggers, spears, warhammers and armour (Attack/Defence 60/75/90), dropped only by beasts of level 300+ (1-4%) and the Krikken hoard; /maxout gives starforged. Protocol 154.
 
 ## Unreleased

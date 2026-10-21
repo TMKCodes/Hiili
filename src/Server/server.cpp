@@ -3034,7 +3034,8 @@ namespace {
         // From in front of the eye (the tip a little past the bow).
         arrow.position = eye + glm::dvec3(direction * 0.6f);
         arrow.velocity = direction * Combat::arrowSpeed(draw);
-        arrow.damage = Combat::arrowDamage(draw) * Combat::bowDamage(bow) * Combat::arrowTierDamage(arrowTier) * Skills::damageFactor(player.effectiveLevel(Skills::Ranged));
+        arrow.damage = Combat::arrowDamage(draw) * Combat::bowDamage(bow) * Combat::arrowTierDamage(arrowTier) * Skills::damageFactor(player.effectiveLevel(Skills::Ranged))
+                       * Combat::gearDamage(Combat::wornArmour(player.inventory), Combat::ArcherGear);
         arrow.arrowTier = static_cast<uint8_t>(arrowTier);
         arrow.throwSpeed = Combat::arrowThrow(draw);
         arrow.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
@@ -3091,7 +3092,8 @@ namespace {
             return;
         }
         // (A gem's necklace worn makes it strike harder: Jewellery::spellBonus.)
-        const float damage = cast.power * Skills::damageFactor(player.effectiveLevel(Skills::Magic)) * (1.0f + Jewellery::spellBonus(player.inventory));
+        const float damage = cast.power * Skills::damageFactor(player.effectiveLevel(Skills::Magic)) * (1.0f + Jewellery::spellBonus(player.inventory))
+                            * Combat::gearDamage(Combat::wornArmour(player.inventory), Combat::MageGear);
         const glm::dvec3 feet = self->transform.position;
         sendSpellEffect(player.id, spell, Net::SpellEffectMessage::Cast, feet);
         if (cast.kind == Sorcery::Nova) {
@@ -3307,7 +3309,7 @@ namespace {
     }
     bool Server::spellHit(Player& caster, int spell, float damage, const glm::dvec3& from, uint32_t target, float* took) {
         const Sorcery::Spell& cast = Sorcery::spell(spell);
-        const int attack = caster.effectiveLevel(Skills::Magic);
+        const int attack = caster.attackLevel(Skills::Magic);
         const uint8_t splat = static_cast<uint8_t>(spell + 1);
         float landed = 0.0f;
         bool local = true;
@@ -3705,7 +3707,7 @@ namespace {
                 Tomulo::GameObject* body = scene.findById(victim);
                 if (target != players.end() && body != nullptr && shooter != players.end() && !arrow.peaceful) {
                     float took = 0.0f;
-                    if (strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, shooter->second.effectiveLevel(skill), true,
+                    if (strikePlayer(shooter->second, cameFrom, target->second, *body, arrow.damage, arrow.throwSpeed, shooter->second.attackLevel(skill), true,
                                      &took, arrow.spell)) {
                         grantXp(shooter->second, skill, took * xpPerDamage);
                     }
@@ -3713,7 +3715,7 @@ namespace {
                 }
             } else if (Tomulo::Chickens::Chicken* animal = flock.find(victim)) {
                 // (A shooter gone meanwhile shoots as a level 1.)
-                const int attack = shooter != players.end() ? shooter->second.effectiveLevel(skill) : Skills::effectiveLevel(1, 0);
+                const int attack = shooter != players.end() ? shooter->second.attackLevel(skill) : Skills::effectiveLevel(1, 0);
                 bool killed = false;
                 const float took = strikeAnimal(*animal, arrow.damage, attack, {arrow.shooter, cameFrom}, true, &killed, arrow.spell);
                 if (shooter != players.end()) {
@@ -3723,7 +3725,7 @@ namespace {
                     }
                 }
             } else if (shooter != players.end() && remoteAnimal(victim) != nullptr) {
-                const float took = hitRemoteAnimal(shooter->second, victim, cameFrom, arrow.damage, shooter->second.effectiveLevel(skill), true);
+                const float took = hitRemoteAnimal(shooter->second, victim, cameFrom, arrow.damage, shooter->second.attackLevel(skill), true);
                 grantXp(shooter->second, skill, took * xpPerDamage);
             }
             sendNear(arrow.position, Net::encode(arrowMessage(arrow, Net::ArrowMessage::Struck)));
@@ -8704,7 +8706,7 @@ namespace {
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");
             tellPlayer(player, "/level <skill or all> <1 to 99> [player] sets a skill's level: /level sorcery 50, /level mining 99 Ann");
-            tellPlayer(player, "/maxout: every skill 99, full health, astralite sword and armour, a sunstone staff, the best food and fighting potions");
+            tellPlayer(player, "/maxout [melee|archer|mage]: every skill 99, full health, starforged sword, starforged (or stormstalker, starfall) armour, a sunstone staff, the best food and fighting potions");
             tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
             return;
         }
@@ -8717,10 +8719,18 @@ namespace {
         if (command == "maxout") {
             // Every skill 99 (Hitpoints 990), health full, and the best arms: astralite sword and armour (put on), a sunstone staff,
             // and a stack of the food that heals most.
+            // "/maxout archer" puts on the stormstalker set, "/maxout mage" the starfall one, else (melee) the starforged.
+            std::string style = args.empty() ? "melee" : args[0];
+            std::transform(style.begin(), style.end(), style.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (style != "melee" && style != "archer" && style != "mage") {
+                tellPlayer(player, "/maxout [melee|archer|mage]");
+                return;
+            }
             handleCommand(player, "/level all " + std::to_string(Skills::MaxLevel));
+            const int set = style == "archer" ? Combat::Stormstalker : style == "mage" ? Combat::Starfall : Combat::Starforged;
             std::vector<Terrain::ItemKind> wanted = {Combat::weaponItem(Combat::Sword, Combat::Starforged), Sorcery::staffItem(Sorcery::GemKinds - 1), Combat::bowItem(Combat::BowTiers - 1)};
             for (int piece = 0; piece < Terrain::ArmourPieces; piece++) {
-                wanted.push_back(Combat::armourItem(Combat::Starforged, piece));
+                wanted.push_back(Combat::armourItem(set, piece));
             }
             int bestFood = -1;
             for (int loot = 0; loot < Terrain::LootKinds; loot++) {

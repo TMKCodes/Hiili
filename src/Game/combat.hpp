@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -21,7 +22,17 @@ namespace Tomulo {
         // Past astralite (and stone, 9) the boss metals: arms and armour no recipe makes, dropped only by the beasts of level 300
         // and over (Flock::loot): wyrmsteel (Attack and Defence 60), dreadforged (75) and starforged (90).
         enum Metal : int { Copper = 0, Iron = 1, Gold = 2, Bronze = 3, Steel = 4, Silver = 5, Mithril = 6, Tungstenite = 7, Astralite = 8,
-                           Wyrmsteel = 10, Dreadforged = 11, Starforged = 12 };
+                           Wyrmsteel = 10, Dreadforged = 11, Starforged = 12,
+                           // The archer's armour (leather, studded and mithril-studded made at a crafting table; wyrmhide and
+                           // stormstalker dropped by the beasts of level 300 and over) and the mage's (wool, silverweave and
+                           // sapphire-woven made; voidweave and starfall dropped): little protection, but better shots or spells.
+                           Leather = 13, Studded = 14, MithrilStudded = 15, Wyrmhide = 16, Stormstalker = 17,
+                           Wool = 18, Silverweave = 19, SapphireWoven = 20, Voidweave = 21, Starfall = 22 };
+        // Whom a piece's material is for: melee (the metals), the archer or the mage.
+        enum GearStyle : int { MeleeGear = 0, ArcherGear = 1, MageGear = 2 };
+        inline int gearStyle(int metal) {
+            return metal < Tomulo::Terrain::FirstGearMaterial ? MeleeGear : metal < Tomulo::Terrain::FirstGearMaterial + 5 ? ArcherGear : MageGear;
+        }
         inline bool bossMetal(int metal) { return metal >= Tomulo::Terrain::FirstBossMetal && metal < Tomulo::Terrain::FirstBossMetal + Tomulo::Terrain::BossMetalKinds; }
         enum Piece : int { Helmet = 0, Chestplate = 1, Leggings = 2, Boots = 3 };
         // Copper, iron and gold keep the loot numbers they always had; the metals after them sit at FirstNewSwordLoot and
@@ -33,6 +44,7 @@ namespace Tomulo {
         }
         inline Tomulo::Terrain::ItemKind armourItem(int metal, int piece) {
             if (bossMetal(metal)) return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBossArmourLoot + (metal - Tomulo::Terrain::FirstBossMetal) * 4 + piece);
+            if (metal >= Tomulo::Terrain::FirstGearMaterial) return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstGearLoot + (metal - Tomulo::Terrain::FirstGearMaterial) * 4 + piece);
             return Tomulo::Terrain::lootItem(metal < Tomulo::Terrain::FirstNewMetal
                 ? Tomulo::Terrain::FirstArmourLoot + metal * Tomulo::Terrain::ArmourPieces + piece
                 : Tomulo::Terrain::FirstNewArmourLoot + (metal - Tomulo::Terrain::FirstNewMetal) * Tomulo::Terrain::ArmourPieces + piece);
@@ -50,7 +62,7 @@ namespace Tomulo {
         constexpr int StoneWeapon = Tomulo::Terrain::MetalKinds;
         // Every weapon material (the boss metals' too), as the held weapon is told in a byte (Net::meleeWeapon); the loot
         // numbers of the daggers, spears and warhammers of the metals and stone go by OldWeaponMaterials.
-        constexpr int WeaponMaterials = Tomulo::Terrain::ArmourMaterialKinds;
+        constexpr int WeaponMaterials = Tomulo::Terrain::FirstGearMaterial;
         constexpr int OldWeaponMaterials = Tomulo::Terrain::MetalKinds + 1;
         // The swords keep their loot numbers (swordItem); the stone sword and the other kinds are the loot from
         // Terrain::FirstNewWeaponLoot.
@@ -100,9 +112,21 @@ namespace Tomulo {
         // A hit taken: every piece worn loses one; broken: the kinds of those that broke (and are gone).
         void wearDown(Tomulo::Terrain::Inventory& bag, std::vector<Tomulo::Terrain::ItemKind>& broken);
         float protection(const Worn& worn);
-        // Packed in two bytes for the snapshots: four bits a piece (0 none, else the metal + 1).
-        uint16_t packWorn(const Worn& worn);
-        Worn unpackWorn(uint16_t packed);
+        // What the archer's or the mage's armour worn adds (each piece by its share, as protection: the chestplate 40 %, the
+        // leggings 30 %, the helmet 20 %, the boots 10 %): effective levels to every shot's or spell's attack (Skills::hitShare;
+        // a full set +3, +8, +14, +22, +30 by tier), and a damage factor (x1.05, 1.10, 1.16, 1.24, 1.32).
+        int gearAccuracy(const Worn& worn, int style);
+        float gearDamage(const Worn& worn, int style);
+        // For one piece (its share of the set's).
+        float pieceAccuracy(int metal, int piece);
+        float pieceDamage(int metal, int piece);
+        // A tooltip's numbers for a piece: "PROTECTS 17%  DEFENCE 90" and, for the archer's or mage's, its bonuses.
+        std::string armourStats(int metal, int piece);
+        // And for a weapon: "DAMAGE 75%  ATTACK 90" (a strike's share of a level-1 body's health, before Strength).
+        std::string weaponStats(int type, int material);
+        // Packed for the snapshots: five bits a piece (0 none, else the metal + 1).
+        uint32_t packWorn(const Worn& worn);
+        Worn unpackWorn(uint32_t packed);
 
         // A weapon's skills: F1 to F4. They strike as hard with any kind of weapon (as a sword of its material).
         enum Skill : uint8_t {
