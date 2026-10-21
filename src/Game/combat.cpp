@@ -16,6 +16,11 @@ namespace Tomulo {
             if (!Tomulo::Terrain::isLoot(kind)) {
                 return false;
             }
+            if (const int boss = Tomulo::Terrain::lootOf(kind) - Tomulo::Terrain::FirstBossArmsLoot; boss >= 0 && boss < Tomulo::Terrain::BossMetalKinds * 4) {
+                type = boss % 4;
+                material = Tomulo::Terrain::FirstBossMetal + boss / 4;
+                return true;
+            }
             const int index = Tomulo::Terrain::lootOf(kind) - Tomulo::Terrain::FirstNewWeaponLoot;
             if (index < 0 || index >= Tomulo::Terrain::NewWeaponKinds) {
                 return false;
@@ -25,8 +30,8 @@ namespace Tomulo {
                 material = StoneWeapon;
                 return true;
             }
-            type = 1 + (index - 1) / WeaponMaterials;
-            material = (index - 1) % WeaponMaterials;
+            type = 1 + (index - 1) / OldWeaponMaterials;
+            material = (index - 1) % OldWeaponMaterials;
             return true;
         }
 
@@ -71,6 +76,9 @@ namespace Tomulo {
                 case Mithril: return 0.45f;
                 case Tungstenite: return 0.5f;
                 case Astralite: return 0.56f;
+                case Wyrmsteel: return 0.62f;
+                case Dreadforged: return 0.68f;
+                case Starforged: return 0.75f;
                 default: return 0.04f;
             }
         }
@@ -78,8 +86,8 @@ namespace Tomulo {
         float pieceProtection(int metal, int piece) {
             // Of a full set: the chestplate 40 %, the leggings 30 %, the helmet 20 %, the boots 10 %.
             static const float share[Tomulo::Terrain::ArmourPieces] = {0.2f, 0.4f, 0.3f, 0.1f};
-            static const float full[Tomulo::Terrain::MetalKinds] = {0.2f, 0.35f, 0.5f, 0.22f, 0.45f, 0.3f, 0.55f, 0.65f, 0.75f};
-            if (metal < 0 || metal >= Tomulo::Terrain::MetalKinds || piece < 0 || piece >= Tomulo::Terrain::ArmourPieces) {
+            static const float full[Tomulo::Terrain::ArmourMaterialKinds] = {0.2f, 0.35f, 0.5f, 0.22f, 0.45f, 0.3f, 0.55f, 0.65f, 0.75f, 0.0f, 0.79f, 0.83f, 0.87f};
+            if (!armourMaterial(metal) || piece < 0 || piece >= Tomulo::Terrain::ArmourPieces) {
                 return 0.0f;
             }
             return full[metal] * share[piece];
@@ -107,6 +115,11 @@ namespace Tomulo {
                 piece = index % Tomulo::Terrain::ArmourPieces;
                 return true;
             }
+            if (const int boss = loot - Tomulo::Terrain::FirstBossArmourLoot; boss >= 0 && boss < Tomulo::Terrain::BossMetalKinds * Tomulo::Terrain::ArmourPieces) {
+                metal = Tomulo::Terrain::FirstBossMetal + boss / Tomulo::Terrain::ArmourPieces;
+                piece = boss % Tomulo::Terrain::ArmourPieces;
+                return true;
+            }
             index = loot - Tomulo::Terrain::FirstNewArmourLoot;
             if (index < 0 || index >= (Tomulo::Terrain::MetalKinds - Tomulo::Terrain::FirstNewMetal) * Tomulo::Terrain::ArmourPieces) {
                 return false;
@@ -118,8 +131,8 @@ namespace Tomulo {
         }
 
         int armourLevel(int metal) {
-            static const int levels[Tomulo::Terrain::MetalKinds] = {1, 1, 10, 1, 5, 5, 20, 30, 40};
-            return metal >= 0 && metal < Tomulo::Terrain::MetalKinds ? levels[metal] : 1;
+            static const int levels[Tomulo::Terrain::ArmourMaterialKinds] = {1, 1, 10, 1, 5, 5, 20, 30, 40, 1, 60, 75, 90};
+            return metal >= 0 && metal < Tomulo::Terrain::ArmourMaterialKinds ? levels[metal] : 1;
         }
 
         uint16_t durability(int metal) {
@@ -132,6 +145,9 @@ namespace Tomulo {
                 case Mithril: return 700;
                 case Tungstenite: return 900;
                 case Astralite: return 1200;
+                case Wyrmsteel: return 1500;
+                case Dreadforged: return 1800;
+                case Starforged: return 2200;
                 default: return 400;
             }
         }

@@ -1,4 +1,5 @@
 #include "chickens.hpp"
+#include "Game/combat.hpp"
 #include "Game/cooking.hpp"
 #include "Game/raidpath.hpp"
 
@@ -2219,6 +2220,22 @@ namespace Tomulo {
             return low + static_cast<uint32_t>(uniform(0.0f, static_cast<float>(high - low) + 0.999f));
         }
 
+        float bossArmsChance(int level) {
+            return std::clamp(1.0f + 3.0f * static_cast<float>(level - BossArmsLevel) / 300.0f, 1.0f, 4.0f);
+        }
+
+        Tomulo::Terrain::ItemKind Flock::bossArmsDrop(int metal) {
+            // Which piece, by weight: the sword 3, the dagger, spear, warhammer, helmet and boots 2 each, the leggings 1.5 and
+            // the chestplate (the best piece) 1.
+            static const float weights[8] = {3.0f, 2.0f, 2.0f, 2.0f, 2.0f, 1.0f, 1.5f, 2.0f};
+            float sum = 0.0f;
+            for (float w : weights) sum += w;
+            float roll = uniform(0.0f, sum);
+            int pick = 0;
+            while (pick < 7 && roll >= weights[pick]) roll -= weights[pick++];
+            return pick < 4 ? Tomulo::Combat::weaponItem(pick, metal) : Tomulo::Combat::armourItem(metal, pick - 4);
+        }
+
         Loot Flock::loot(Chicken& chicken, uint32_t looter) {
             Loot dropped;
             if (!chicken.dead || chicken.deadTime <= 0.0f) {
@@ -2245,6 +2262,10 @@ namespace Tomulo {
                 if (uniform(0.0f, 100.0f) < 12.0f) {
                     dropped.pieces[Tomulo::Terrain::FirstBossBowLoot + 1] = 1;
                 }
+                // (And for a quarter of those who come a piece of starforged arms or armour.)
+                if (uniform(0.0f, 100.0f) < 25.0f) {
+                    dropped.pieces[static_cast<size_t>(Tomulo::Terrain::lootOf(bossArmsDrop(Tomulo::Combat::Starforged)))] += 1;
+                }
                 // Its hoard of coins: a big share for everyone who comes.
                 dropped.pieces[Tomulo::Terrain::CoinLoot] = some(1500, 2500);
                 // And the best meat there is.
@@ -2258,6 +2279,14 @@ namespace Tomulo {
                         continue;
                     }
                     dropped.pieces[drop.loot] += drop.low + static_cast<uint32_t>(uniform(0.0f, static_cast<float>(drop.high - drop.low) + 0.999f));
+                }
+                // From level 300 on, seldom a piece of the boss metals' arms or armour (Combat's wyrmsteel from 300,
+                // dreadforged from 450, starforged from 550): 1% a kill at 300 up to 4% at 600 and over; the beast's best metal
+                // two times in three, else one below it.
+                if (beast->level >= BossArmsLevel && uniform(0.0f, 100.0f) < bossArmsChance(beast->level)) {
+                    const int best = beast->level >= 550 ? Tomulo::Combat::Starforged : beast->level >= 450 ? Tomulo::Combat::Dreadforged : Tomulo::Combat::Wyrmsteel;
+                    const int metal = best > Tomulo::Combat::Wyrmsteel && uniform(0.0f, 1.0f) < 1.0f / 3.0f ? best - 1 : best;
+                    dropped.pieces[static_cast<size_t>(Tomulo::Terrain::lootOf(bossArmsDrop(metal)))] += 1;
                 }
                 // Its meat is the meat of its level's band (Cooking::MeatLadder): from level 5 on, not plain raw meat.
                 if (const int tier = Tomulo::Cooking::meatTierFor(beast->name, beast->level); tier >= 0) {

@@ -1,5 +1,7 @@
 # Changelog
 
+## Boss arms and armour: wyrmsteel, dreadforged and starforged swords, daggers, spears, warhammers and armour (Attack/Defence 60/75/90), dropped only by beasts of level 300+ (1-4%) and the Krikken hoard; /maxout gives starforged. Protocol 154.
+
 ## Unreleased
 
 Network protocol 153: clients and servers of 0.34.0 do not talk to this one.

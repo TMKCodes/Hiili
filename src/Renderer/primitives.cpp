@@ -282,6 +282,10 @@ namespace Tomulo {
                 case 8: return glm::vec3(0.34f, 0.84f, 0.88f);
                 // Stone (Combat::StoneWeapon: arms only, no armour is made of it).
                 case 9: return glm::vec3(0.6f, 0.6f, 0.62f);
+                // The boss metals: wyrmsteel a deep bronzed red, dreadforged near black with a violet sheen, starforged pale gold-white.
+                case 10: return glm::vec3(0.72f, 0.22f, 0.16f);
+                case 11: return glm::vec3(0.28f, 0.2f, 0.36f);
+                case 12: return glm::vec3(1.05f, 0.98f, 0.78f);
                 default: return glm::vec3(0.74f, 0.76f, 0.8f);
             }
         }

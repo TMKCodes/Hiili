@@ -8718,9 +8718,9 @@ namespace {
             // Every skill 99 (Hitpoints 990), health full, and the best arms: astralite sword and armour (put on), a sunstone staff,
             // and a stack of the food that heals most.
             handleCommand(player, "/level all " + std::to_string(Skills::MaxLevel));
-            std::vector<Terrain::ItemKind> wanted = {Combat::weaponItem(Combat::Sword, Combat::Astralite), Sorcery::staffItem(Sorcery::GemKinds - 1), Combat::bowItem(Combat::BowTiers - 1)};
+            std::vector<Terrain::ItemKind> wanted = {Combat::weaponItem(Combat::Sword, Combat::Starforged), Sorcery::staffItem(Sorcery::GemKinds - 1), Combat::bowItem(Combat::BowTiers - 1)};
             for (int piece = 0; piece < Terrain::ArmourPieces; piece++) {
-                wanted.push_back(Combat::armourItem(Combat::Astralite, piece));
+                wanted.push_back(Combat::armourItem(Combat::Starforged, piece));
             }
             int bestFood = -1;
             for (int loot = 0; loot < Terrain::LootKinds; loot++) {

@@ -60,7 +60,7 @@ namespace Tomulo {
                         int type = 0, material = 0;
                         const ItemKind kind = Terrain::lootItem(loot);
                         if (Combat::weaponOf(kind, type, material)) {
-                            add(Combat::weaponLevel(material), "Wield " + Crafting::kindName(kind));
+                            add(Combat::weaponLevel(material), "Wield " + Crafting::kindName(kind) + (Combat::bossMetal(material) ? " (dropped by level 300+ beasts)" : ""));
                         }
                     }
                     break;
@@ -69,7 +69,7 @@ namespace Tomulo {
                         int metal = 0, piece = 0;
                         const ItemKind kind = Terrain::lootItem(loot);
                         if (Combat::armourOf(kind, metal, piece)) {
-                            add(Combat::armourLevel(metal), "Wear " + Crafting::kindName(kind));
+                            add(Combat::armourLevel(metal), "Wear " + Crafting::kindName(kind) + (Combat::bossMetal(metal) ? " (dropped by level 300+ beasts)" : ""));
                         }
                     }
                     break;

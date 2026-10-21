@@ -378,7 +378,13 @@ namespace Tomulo {
         // steel, mithril, tungstenite and astralite, then the diamond, obsidian and sunstone. The stone arrow is ArrowLoot.
         constexpr int FirstNewArrowLoot = StoveLoot + 1;
         constexpr int NewArrowKinds = 9;
-        constexpr int LootKinds = FirstNewArrowLoot + NewArrowKinds;
+        // Then the arms and armour only the beasts of level 300 and over drop (Combat's boss metals: wyrmsteel, dreadforged,
+        // starforged; 348 to 371): for each metal its sword, dagger, spear and warhammer, then for each its helmet,
+        // chestplate, leggings and boots.
+        constexpr int FirstBossArmsLoot = FirstNewArrowLoot + NewArrowKinds;
+        constexpr int BossMetalKinds = 3;
+        constexpr int FirstBossArmourLoot = FirstBossArmsLoot + BossMetalKinds * 4;
+        constexpr int LootKinds = FirstBossArmourLoot + BossMetalKinds * 4;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -412,6 +418,10 @@ namespace Tomulo {
         // metals (bronze, steel, silver, mithril, tungstenite, astralite), whose swords and armour are the loot from FirstNewSwordLoot.
         constexpr int MetalKinds = 9;
         constexpr int FirstNewMetal = 3;
+        // Every material armour is made of (Combat::Metal; 9 is stone, of which only weapons are made): the metals, then the
+        // boss metals from FirstBossMetal.
+        constexpr int FirstBossMetal = MetalKinds + 1;
+        constexpr int ArmourMaterialKinds = FirstBossMetal + 3;
         constexpr int FirstNewSwordLoot = 73;
         constexpr int FirstNewArmourLoot = 79;
         static_assert(NewWeaponKinds == 1 + 3 * (MetalKinds + 1), "a dagger, a spear and a warhammer of every metal and of stone");
@@ -730,7 +740,7 @@ namespace Tomulo {
             // was taken off and lies in the bag (the next one put on carries them; index metal * ArmourPieces + piece).
             std::array<ItemKind, ArmourPieces> worn{};
             std::array<uint16_t, ArmourPieces> wornLeft{};
-            std::array<uint16_t, MetalKinds * ArmourPieces> wear{};
+            std::array<uint16_t, ArmourMaterialKinds * ArmourPieces> wear{};
             // The shield worn (its slot under the armour; 0 none), the hits it still takes, and the hits used up on a spare
             // of each kind (wooden, iron), as for the armour.
             ItemKind shield = 0;

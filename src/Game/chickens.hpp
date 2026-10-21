@@ -284,6 +284,10 @@ namespace Tomulo {
         };
         void dungeonDecor(const Tomulo::Terrain::DungeonRoom& room, const std::function<float(float, float)>& uniform, std::vector<DungeonDecor>& out);
 
+        // The beasts of this level and over seldom drop the boss metals' arms and armour (Flock::loot), this likely a kill (%).
+        constexpr int BossArmsLevel = 300;
+        float bossArmsChance(int level);
+
         class Flock {
             public:
                 // Animals near a player (within NearRadius) the flock tries to keep, and the most there are in all.
@@ -596,6 +600,8 @@ namespace Tomulo {
                 bool separates(const Chicken& chicken) const;
                 // Where no other animal's body is (a raid mob's spawn, a beast put back home).
                 bool spotFree(const glm::dvec3& at, float radius, uint32_t except = 0) const;
+                // A random piece of a boss metal's arms or armour (Flock::loot of the beasts of BossArmsLevel and over).
+                Tomulo::Terrain::ItemKind bossArmsDrop(int metal);
                 // ---- Open floor: a dungeon room's 0.5 m squares where a body of a radius stands clear of the rock and of the
                 // objects, and that join the room's biggest open stretch on foot (its doorways and middle; not a pocket behind
                 // a crate). Flooded once per room, radius and obstacle revision. Every raid mob is put down, back home or

@@ -18,15 +18,21 @@ namespace Tomulo {
     // every hit (protection), and every hit wears each of them down until it breaks (durability). The server decides every
     // hit with these rules. No rendering or networking code.
     namespace Combat {
-        enum Metal : int { Copper = 0, Iron = 1, Gold = 2, Bronze = 3, Steel = 4, Silver = 5, Mithril = 6, Tungstenite = 7, Astralite = 8 };
+        // Past astralite (and stone, 9) the boss metals: arms and armour no recipe makes, dropped only by the beasts of level 300
+        // and over (Flock::loot): wyrmsteel (Attack and Defence 60), dreadforged (75) and starforged (90).
+        enum Metal : int { Copper = 0, Iron = 1, Gold = 2, Bronze = 3, Steel = 4, Silver = 5, Mithril = 6, Tungstenite = 7, Astralite = 8,
+                           Wyrmsteel = 10, Dreadforged = 11, Starforged = 12 };
+        inline bool bossMetal(int metal) { return metal >= Tomulo::Terrain::FirstBossMetal && metal < Tomulo::Terrain::FirstBossMetal + Tomulo::Terrain::BossMetalKinds; }
         enum Piece : int { Helmet = 0, Chestplate = 1, Leggings = 2, Boots = 3 };
         // Copper, iron and gold keep the loot numbers they always had; the metals after them sit at FirstNewSwordLoot and
         // FirstNewArmourLoot.
         inline Tomulo::Terrain::ItemKind swordItem(int metal) {
+            if (bossMetal(metal)) return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBossArmsLoot + (metal - Tomulo::Terrain::FirstBossMetal) * 4);
             return Tomulo::Terrain::lootItem(metal < Tomulo::Terrain::FirstNewMetal ? Tomulo::Terrain::FirstSwordLoot + metal
                                                                                     : Tomulo::Terrain::FirstNewSwordLoot + metal - Tomulo::Terrain::FirstNewMetal);
         }
         inline Tomulo::Terrain::ItemKind armourItem(int metal, int piece) {
+            if (bossMetal(metal)) return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBossArmourLoot + (metal - Tomulo::Terrain::FirstBossMetal) * 4 + piece);
             return Tomulo::Terrain::lootItem(metal < Tomulo::Terrain::FirstNewMetal
                 ? Tomulo::Terrain::FirstArmourLoot + metal * Tomulo::Terrain::ArmourPieces + piece
                 : Tomulo::Terrain::FirstNewArmourLoot + (metal - Tomulo::Terrain::FirstNewMetal) * Tomulo::Terrain::ArmourPieces + piece);
@@ -42,14 +48,18 @@ namespace Tomulo {
         constexpr int WeaponTypes = 4;
         // A weapon's material: a Metal, or stone (no armour is made of it).
         constexpr int StoneWeapon = Tomulo::Terrain::MetalKinds;
-        constexpr int WeaponMaterials = Tomulo::Terrain::MetalKinds + 1;
+        // Every weapon material (the boss metals' too), as the held weapon is told in a byte (Net::meleeWeapon); the loot
+        // numbers of the daggers, spears and warhammers of the metals and stone go by OldWeaponMaterials.
+        constexpr int WeaponMaterials = Tomulo::Terrain::ArmourMaterialKinds;
+        constexpr int OldWeaponMaterials = Tomulo::Terrain::MetalKinds + 1;
         // The swords keep their loot numbers (swordItem); the stone sword and the other kinds are the loot from
         // Terrain::FirstNewWeaponLoot.
         inline Tomulo::Terrain::ItemKind weaponItem(int type, int material) {
             if (type == Sword) {
                 return material == StoneWeapon ? Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstNewWeaponLoot) : swordItem(material);
             }
-            return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstNewWeaponLoot + 1 + (type - 1) * WeaponMaterials + material);
+            if (bossMetal(material)) return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBossArmsLoot + (material - Tomulo::Terrain::FirstBossMetal) * 4 + type);
+            return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstNewWeaponLoot + 1 + (type - 1) * OldWeaponMaterials + material);
         }
         // The kind and the material of a weapon item kind (false if it is none).
         bool weaponOf(Tomulo::Terrain::ItemKind kind, int& type, int& material);
@@ -72,6 +82,8 @@ namespace Tomulo {
         struct Worn {
             int metal[Tomulo::Terrain::ArmourPieces] = {-1, -1, -1, -1};
         };
+        // Whether an armour material is one (a metal or a boss metal; not stone).
+        inline bool armourMaterial(int metal) { return metal >= 0 && metal < Tomulo::Terrain::ArmourMaterialKinds && metal != StoneWeapon; }
         Worn wornArmour(const Tomulo::Terrain::Inventory& bag);
         // The level a metal's arms take, as in Old School RuneScape: Defence to put its armour on, Attack to wield its sword
         // (the same number): copper, bronze and iron 1, silver and steel 5, gold 10, mithril 20, tungstenite 30, astralite 40.
