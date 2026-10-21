@@ -70,10 +70,10 @@ namespace Tomulo {
             {{0.99f, 1.20f, 0.15f}, {0.03f, 0.05f, 0.04f}, Eye, true, 0},
             {{0.99f, 1.20f, -0.15f}, {0.03f, 0.05f, 0.04f}, Eye, true, 0},
             {{-0.68f, 0.82f, 0.00f}, {0.06f, 0.55f, 0.06f}, Dark, false, 0},
-            {{0.45f, 0.30f, 0.20f}, {0.14f, 0.60f, 0.14f}, Dark, false, 1},
-            {{0.45f, 0.30f, -0.20f}, {0.14f, 0.60f, 0.14f}, Dark, false, -1},
-            {{-0.45f, 0.30f, 0.20f}, {0.14f, 0.60f, 0.14f}, Dark, false, -1},
-            {{-0.45f, 0.30f, -0.20f}, {0.14f, 0.60f, 0.14f}, Dark, false, 1},
+            {{0.45f, 0.30f, 0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, 1},
+            {{0.45f, 0.30f, -0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, -1},
+            {{-0.45f, 0.30f, 0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, -1},
+            {{-0.45f, 0.30f, -0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, 1},
             // The saddle of a ridden cow.
             {{0.00f, 1.325f, 0.00f}, {0.50f, 0.06f, 0.68f}, "textures/horse_saddle.png", false, 0, true},
             {{-0.20f, 1.38f, 0.00f}, {0.08f, 0.10f, 0.45f}, "textures/horse_saddle.png", false, 0, true},
@@ -126,10 +126,10 @@ namespace Tomulo {
             {{0.62f, 0.87f, 0.075f}, {0.02f, 0.03f, 0.03f}, Eye, true, 0},
             {{0.62f, 0.87f, -0.075f}, {0.02f, 0.03f, 0.03f}, Eye, true, 0},
             {{0.625f, 0.75f, 0.00f}, {0.02f, 0.05f, 0.09f}, Dark, true, 0},
-            {{0.28f, 0.20f, 0.15f}, {0.09f, 0.40f, 0.09f}, SheepFace, false, 1},
-            {{0.28f, 0.20f, -0.15f}, {0.09f, 0.40f, 0.09f}, SheepFace, false, -1},
-            {{-0.28f, 0.20f, 0.15f}, {0.09f, 0.40f, 0.09f}, SheepFace, false, -1},
-            {{-0.28f, 0.20f, -0.15f}, {0.09f, 0.40f, 0.09f}, SheepFace, false, 1}
+            {{0.28f, 0.20f, 0.15f}, {0.11f, 0.40f, 0.11f}, SheepFace, false, 1},
+            {{0.28f, 0.20f, -0.15f}, {0.11f, 0.40f, 0.11f}, SheepFace, false, -1},
+            {{-0.28f, 0.20f, 0.15f}, {0.11f, 0.40f, 0.11f}, SheepFace, false, -1},
+            {{-0.28f, 0.20f, -0.15f}, {0.11f, 0.40f, 0.11f}, SheepFace, false, 1}
         };
         // A grey wolf: pale belly and muzzle, yellow eyes, ears up and a bushy tail.
         const char* WolfFur = "textures/wolf_fur.png";
@@ -579,7 +579,8 @@ namespace Tomulo {
             // horns and tails swelling to a point, eyes with a glint.
             const Part& part = look.parts[i];
             const std::string texture = partTexture(part, view.coat, view.black);
-            Tomulo::Model* model = beastShapeModel(assets, BeastShapes::shapeFor(part.size, part.leg != 0, part.texture != nullptr ? part.texture : ""));
+            // (The saddle's straps and flaps stay flat boxes.)
+            Tomulo::Model* model = beastShapeModel(assets, part.saddle ? BeastShapes::Box : BeastShapes::shapeFor(part.size, part.leg != 0, part.texture != nullptr ? part.texture : ""));
             Tomulo::GameObject& object = scene->addObject("animal", model, assets->loadMaterial(texture));
             // Things the player aims at are found through ChickenView, not the scene's raycast.
             object.solid = false;

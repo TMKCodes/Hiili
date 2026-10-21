@@ -26,7 +26,7 @@ namespace Tomulo {
             Box = 0,
             // A box with its edges and corners cut off: bodies, heads, snouts, ears.
             Rounded,
-            // A leg: six-sided, narrowing to the foot, a little fuller at the knee.
+            // A leg: eight-sided, narrowing a little to the foot (never thinner than the box it replaces).
             Limb,
             // A horn, a tail, a tusk, a spine (long and thin): six-sided, swelling then narrowing to a point. One for each axis
             // it may lie along (SpindleX, SpindleY, SpindleZ).
@@ -49,7 +49,9 @@ namespace Tomulo {
             const float small = std::min({size.x, size.y, size.z});
             const float middle = size.x + size.y + size.z - big - small;
             // (Small parts stay boxes: at their size the shape does not show, and the triangles add up.)
-            if (leg) return size.y >= 0.25f ? Limb : Box;
+            // (A leg's long parts all tapered alike, so an upper and a lower part meet flush; its short ones, hooves and
+            // paws, boxes.)
+            if (leg) return size.y >= 1.5f * std::max(size.x, size.z) ? Limb : Box;
             if (big < 0.12f) return Box;
             if (big >= 2.5f * middle && middle <= 0.14f) return size.x == big ? SpindleX : size.y == big ? SpindleY : SpindleZ;
             (void)small;
@@ -162,7 +164,9 @@ namespace Tomulo {
                     }
                     break;
                 }
-                case Limb: lathe(mesh, 1, 6, {-0.5f, -0.05f, 0.5f}, {0.74f, 0.9f, 1.0f}); break;
+                // (Eight sides, flat to flat never narrower than the box it replaces (0.5 / cos 22.5 degrees the corner radius):
+                // 95 % at the foot, 106 % at the top.)
+                case Limb: lathe(mesh, 1, 8, {-0.5f, 0.5f}, {0.95f / 0.9238795f, 1.06f / 0.9238795f}); break;
                 case SpindleX: lathe(mesh, 0, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleY: lathe(mesh, 1, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleZ: lathe(mesh, 2, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
@@ -201,8 +205,8 @@ namespace Tomulo {
             return mesh;
         }
 
-        // The details added to an animal's own parts (appended after them, so the rig's parts keep their places): a knee on
-        // every leg 30 cm or longer, two claws at the front of each foot (none on hoofed ones), fangs under the snout (a
+        // The details added to an animal's own parts (appended after them, so the rig's parts keep their places): a foot on
+        // every leg reaching the ground (a dark hoof, or from level 40 two claws; none where it has hooves of its own), fangs under the snout (a
         // level 40 or higher), a ridge of three spines along the back (level 120 or higher), a curved tip on each horn or antler and
         // a tuft at the end of a long tail. P is ChickenView's Part (offset, size, texture, head, leg).
         template <class P>
@@ -233,14 +237,21 @@ namespace Tomulo {
             const char* bone = "textures/beast_ivory.png";
             for (size_t i = 0; i < count; i++) {
                 const P& leg = parts[i];
-                if (leg.leg == 0 || leg.size.y <= 0.12f || has(leg, "hoof")) continue;
-                if (leg.size.y >= 0.3f) part(leg, leg.offset + glm::vec3(0.0f, -0.05f * leg.size.y, 0.0f), glm::vec3(leg.size.x * 1.22f, std::max(0.03f, leg.size.y * 0.16f), leg.size.z * 1.22f), nullptr);
-                if (!hoofed) {
-                    const glm::vec3 claw(0.35f * leg.size.x + 0.01f, 0.22f * leg.size.x + 0.005f, 0.2f * leg.size.z + 0.004f);
+                if (leg.leg == 0 || leg.size.y <= 0.12f || has(leg, "hoof") || hoofed) continue;
+                // Only a leg's lowest part (one reaching the ground) gets a foot.
+                if (leg.offset.y - 0.5f * leg.size.y > 0.05f) continue;
+                // The foot, flush with the leg's tapered end and the same swing: a beast's (level 40 or higher) two
+                // claws in front, a grazer's dark hoof.
+                const float footWidthX = leg.size.x * 0.96f, footWidthZ = leg.size.z * 0.96f;
+                if (level >= 40) {
+                    const glm::vec3 claw(0.3f * leg.size.x + 0.01f, 0.2f * leg.size.x + 0.005f, 0.2f * leg.size.z + 0.004f);
                     for (float side : {-1.0f, 1.0f}) {
-                        part(leg, leg.offset + glm::vec3(0.5f * leg.size.x + 0.3f * claw.x, -0.5f * leg.size.y + 0.5f * claw.y, side * 0.25f * leg.size.z), claw,
-                             level >= 40 ? bone : "textures/beast_darkgrey.png");
+                        part(leg, leg.offset + glm::vec3(0.5f * footWidthX + 0.3f * claw.x, -0.5f * leg.size.y + 0.5f * claw.y, side * 0.22f * footWidthZ), claw, bone);
                     }
+                } else {
+                    const float tall = std::min(0.1f * leg.size.y, 0.06f);
+                    part(leg, leg.offset + glm::vec3(0.0f, -0.5f * leg.size.y + 0.5f * tall - 0.002f, 0.0f), glm::vec3(footWidthX + 0.006f, tall, footWidthZ + 0.006f),
+                         "textures/beast_hoof.png");
                 }
             }
             if (level >= 40) {
@@ -273,6 +284,7 @@ namespace Tomulo {
             }
             for (size_t i = 0; i < count; i++) {
                 const P& p = parts[i];
+                if (p.saddle) continue;
                 const int shape = shapeFor(p.size, p.leg != 0, p.texture != nullptr ? p.texture : "");
                 if (p.head && shape == SpindleY && (has(p, "horn") || has(p, "antler"))) {
                     // A horn's tip, bent out and back.
