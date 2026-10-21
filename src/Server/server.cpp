@@ -4322,6 +4322,11 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedWood);
             return;
         }
+        // The raid's furnishings are the server's alone.
+        if (request.asset.rfind("raid_", 0) == 0) {
+            reject(player, request.requestId, Building::Result::UnknownAsset);
+            return;
+        }
         const int lootKind = Building::lootKindOf(request.asset);
         const uint32_t lootCost = Building::lootCostOf(request.asset);
         if (lootKind >= 0 && player.inventory.loot[static_cast<size_t>(lootKind)] < lootCost) {
@@ -4803,6 +4808,14 @@ namespace {
                 }
             }
             if (viewer.peer != nullptr) {
+                if (chest != nullptr && chest->asset == Building::RaidChestAsset) {
+                    // The raid chest shows each player their own reward.
+                    Net::StorageMessage own = message;
+                    auto mine = raidRewards.find({chestId, viewer.name});
+                    own.contents = mine != raidRewards.end() ? mine->second : Terrain::Inventory();
+                    send(viewer.peer, Net::encode(own), Net::ReliableChannel, true);
+                    continue;
+                }
                 send(viewer.peer, bytes, Net::ReliableChannel, true);
             }
         }
@@ -6649,7 +6662,13 @@ namespace {
             moveChestStatue(player, *chest, request.toChest, request.kind);
             return;
         }
-        Terrain::Inventory contents = world.getChest(chest->uid);
+        // The raid chest: only taking out of it, from the player's own reward.
+        const bool raidChest = chest->asset == Building::RaidChestAsset;
+        if (raidChest && request.toChest) {
+            reject(player, 0, Building::Result::NotStorable);
+            return;
+        }
+        Terrain::Inventory contents = raidChest ? raidRewards[{chest->id, player.name}] : world.getChest(chest->uid);
         uint32_t moved = 0;
         const Storage::Outcome outcome = request.toChest
             ? Storage::move(player.inventory, contents, Storage::ChestSlots, request.kind, request.items, &moved)
@@ -6670,7 +6689,11 @@ namespace {
                 return;
         }
         const uint32_t chestId = chest->id;
-        world.setChest(chest->uid, contents);
+        if (raidChest) {
+            raidRewards[{chestId, player.name}] = contents;
+        } else {
+            world.setChest(chest->uid, contents);
+        }
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         sendChest(chestId);
@@ -7015,13 +7038,17 @@ namespace {
                         if (object->owner == DungeonOwner && std::fabs(object->position.x - room.center.x) < room.half.x && std::fabs(object->position.z - room.center.y) < room.half.y
                             && std::fabs(object->position.y - room.floor) < 4.0) {
                             there = true;
-                            if (Storage::isChest(object->asset)) chests.push_back(object->id);
+                            if (object->asset == Building::RaidChestAsset) {
+                                raidRewardChest[key] = object->id;
+                            } else if (Storage::isChest(object->asset)) {
+                                chests.push_back(object->id);
+                            }
                         }
                     }
                 }
             }
             if (there) continue;
-            auto put = [&](const std::string& assetId, double x, double z, float yaw) -> const Building::PlacedObject* {
+            auto put = [&](const std::string& assetId, double x, double z, float yaw, float lift = 0.0f) -> const Building::PlacedObject* {
                 const Building::Asset* asset = Building::findAsset(assetId);
                 if (asset == nullptr) return nullptr;
                 for (const glm::dvec4& pillar : room.pillars) {
@@ -7030,7 +7057,7 @@ namespace {
                 const float ground = terrain.groundHeight(x, z, room.floor + 1.5f);
                 if (ground < Terrain::NoGroundBelow || std::fabs(ground - room.floor) > 0.6f) return nullptr;
                 Building::PlacedObject added;
-                if (world.place(scene, assetId, glm::dvec3(x, ground + asset->size.y * 0.5f + 0.02f, z), glm::vec3(0.0f, yaw, 0.0f), DungeonOwner, &added) != Building::Result::Ok) {
+                if (world.place(scene, assetId, glm::dvec3(x, ground + asset->size.y * 0.5f + 0.02f + lift, z), glm::vec3(0.0f, yaw, 0.0f), DungeonOwner, &added) != Building::Result::Ok) {
                     return nullptr;
                 }
                 sendAt(added.position, Net::encode(objectAddMessage(added)));
@@ -7046,13 +7073,42 @@ namespace {
                     put(Building::TorchAsset, room.center.x + side * hx, room.center.y - side * hz * 0.6, 0.0f);
                 }
             }
+            // Banners on the two walls along x (off the middle, where the corridors come in), facing into the room.
+            if (room.half.x > 4.0f) {
+                for (int side = -1; side <= 1; side += 2) {
+                    for (int wall = -1; wall <= 1; wall += 2) {
+                        if (!room.lair && uniform(0.0f, 1.0f) < 0.5f) continue;
+                        put(Building::RaidBannerAsset, room.center.x + side * hx * 0.55, room.center.y + wall * (room.half.y - 0.12), wall < 0 ? 0.0f : 180.0f, 0.9f);
+                    }
+                }
+            }
+            // Bones heaped by a wall; a cage hanging under the ceiling in the bigger rooms.
+            for (int heap = 0, heaps = room.lair ? 3 : static_cast<int>(uniform(0.0f, 2.99f)); heap < heaps; heap++) {
+                put(Building::RaidBonesAsset, room.center.x + uniform(-1.0f, 1.0f) * (hx - 0.6), room.center.y + (uniform(0.0f, 1.0f) < 0.5f ? -1 : 1) * (hz - 0.6), uniform(0.0f, 360.0f));
+            }
+            if (room.height >= 4.5f && room.half.x >= 5.0f && (room.lair || uniform(0.0f, 1.0f) < 0.4f)) {
+                put(Building::RaidHangingCageAsset, room.center.x + hx * 0.35, room.center.y - hz * 0.35, uniform(0.0f, 90.0f), room.height - 1.6f - 0.35f);
+                if (room.lair) put(Building::RaidHangingCageAsset, room.center.x - hx * 0.35, room.center.y + hz * 0.35, uniform(0.0f, 90.0f), room.height - 1.6f - 0.35f);
+            }
             if (room.lair) {
                 for (int corner = 0; corner < 4; corner++) {
                     put(Cooking::CampfireAsset, room.center.x + ((corner & 1) ? 1 : -1) * (hx - 0.5), room.center.y + ((corner & 2) ? 1 : -1) * (hz - 0.5), 0.0f);
                 }
+                // The raid chest against the far wall (its front to the room): each player who fought the boss finds their own
+                // reward in it.
+                if (const Building::PlacedObject* chest = put(Building::RaidChestAsset, room.center.x, room.center.y + hz - 0.5, 180.0f)) {
+                    raidRewardChest[key] = chest->id;
+                }
                 continue;
             }
             if (room.entry) continue;
+            // A cage on the floor, a broken crate.
+            if (uniform(0.0f, 1.0f) < 0.3f) {
+                put(Building::RaidCageAsset, room.center.x - (hx - 0.8), room.center.y + (uniform(0.0f, 1.0f) < 0.5f ? -1 : 1) * (hz - 0.8), uniform(0.0f, 20.0f));
+            }
+            if (uniform(0.0f, 1.0f) < 0.5f) {
+                put(Building::RaidDebrisAsset, room.center.x + uniform(-0.5f, 0.5f) * hx, room.center.y + (uniform(0.0f, 1.0f) < 0.5f ? -1 : 1) * (hz - 0.7), uniform(0.0f, 360.0f));
+            }
             // Crates and barrels heaped in a corner.
             if (uniform(0.0f, 1.0f) < 0.6f) {
                 const int sx = uniform(0.0f, 1.0f) < 0.5f ? -1 : 1, sz = uniform(0.0f, 1.0f) < 0.5f ? -1 : 1;
@@ -7148,6 +7204,18 @@ namespace {
                 Player& player = found->second;
                 Terrain::Inventory reward;
                 rollChestLoot(reward, 5, 0.75f, random);
+                // Into the raid chest, for this player alone (taken out with E there); into the bag if there is no chest.
+                auto chestOf = raidRewardChest.find(cleared.key);
+                if (chestOf != raidRewardChest.end() && world.find(chestOf->second) != nullptr) {
+                    Terrain::Inventory& waiting = raidRewards[{chestOf->second, player.name}];
+                    for (int kind = 0; kind < Terrain::LootKinds; kind++) {
+                        waiting.loot[static_cast<size_t>(kind)] += reward.loot[static_cast<size_t>(kind)];
+                    }
+                    if (player.openChest == chestOf->second) sendChest(chestOf->second);
+                    tellPlayer(player, "Raid cleared! Your reward waits in the raid chest by the lair's far wall (E to open it).");
+                    std::cout << "[server] raid reward for " << player.name << " put in the raid chest" << std::endl;
+                    continue;
+                }
                 std::string got;
                 for (int kind = 0; kind < Terrain::LootKinds; kind++) {
                     const uint32_t count = std::min(reward.loot[static_cast<size_t>(kind)], player.inventory.roomFor(Terrain::lootItem(kind)));

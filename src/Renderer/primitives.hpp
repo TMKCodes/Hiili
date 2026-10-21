@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vector>
 #include <cstdint>
 
@@ -162,6 +163,11 @@ namespace Tomulo {
             // A stove filling the unit cube: a dark iron body on short legs, a hob with two rings on top, a stove pipe at the
             // back and a fire glowing behind the door's grate (front, +Z).
             static void stove(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // The raid's furnishings (Building::RaidBones and the rest), each filling the unit cube: "bones" (a heap of bones
+            // and skulls), "cage" (a floor cage, a skeleton inside), "hanging_cage" (a round cage on a chain), "banner" (a
+            // crimson and black banner on a bar, a gold sigil), "debris" (a broken crate, its boards about) and "chest" (the
+            // big ornate raid chest, dark wood bound in gold).
+            static void raidObject(const std::string& kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A workbench filling the unit cube: a thick top, legs, a shelf and a vise. The asset scales it by
             // (1, 0.9, 0.6), so the depth of each piece is already fatter here and comes out square.
             // UVs expect textures/crafting_table.png: oak planks on the left, brushed steel on the right.

@@ -66,7 +66,7 @@ namespace Tomulo {
         }
 
         bool isChest(const std::string& assetId) {
-            return assetId.rfind(std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceChest)) + "_", 0) == 0;
+            return assetId.rfind(std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceChest)) + "_", 0) == 0 || assetId == "raid_chest";
         }
 
         bool storable(Tomulo::Terrain::ItemKind kind) {

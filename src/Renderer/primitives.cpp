@@ -860,6 +860,101 @@ namespace Tomulo {
         // The oven door's line under the hob.
         addBox(vertices, indices, {0.0f, 0.08f, 0.465f}, {0.90f, 0.02f, 0.02f}, white, nullptr, spread, steel);
     }
+    void Primitives::raidObject(const std::string& kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.05f;
+        const glm::vec3 bone(0.86f, 0.82f, 0.7f), boneDark(0.7f, 0.66f, 0.55f), iron(0.2f, 0.2f, 0.22f), rust(0.42f, 0.25f, 0.16f), wood(0.42f, 0.28f, 0.16f),
+            woodDark(0.26f, 0.17f, 0.1f), gold(0.95f, 0.72f, 0.2f), crimson(0.6f, 0.06f, 0.08f), black(0.08f, 0.07f, 0.08f);
+        auto box = [&](glm::vec3 c, glm::vec3 s, glm::vec3 tint) { addBox(vertices, indices, c, s, white, nullptr, spread, tint); };
+        // A skull: the cranium, the jaw, two dark eye holes (facing +Z), at c, size s (about 0.2).
+        auto skull = [&](glm::vec3 c, float s) {
+            box(c, glm::vec3(s, s * 0.85f, s * 0.95f), bone);
+            box(c + glm::vec3(0.0f, -s * 0.5f, s * 0.12f), glm::vec3(s * 0.7f, s * 0.25f, s * 0.6f), boneDark);
+            box(c + glm::vec3(-s * 0.22f, s * 0.02f, s * 0.48f), glm::vec3(s * 0.22f, s * 0.2f, 0.02f), black);
+            box(c + glm::vec3(s * 0.22f, s * 0.02f, s * 0.48f), glm::vec3(s * 0.22f, s * 0.2f, 0.02f), black);
+        };
+        if (kind == "bones") {
+            // Long bones crossed every way in a low heap, three skulls on and against it.
+            box({0.0f, -0.4f, 0.0f}, {0.8f, 0.2f, 0.75f}, boneDark);
+            const float bones[7][4] = {{-0.2f, -0.28f, 0.1f, 0.0f}, {0.15f, -0.27f, -0.15f, 1.0f}, {0.0f, -0.22f, 0.2f, 0.0f}, {-0.25f, -0.2f, -0.2f, 1.0f},
+                                       {0.3f, -0.25f, 0.2f, 1.0f}, {0.05f, -0.15f, -0.05f, 0.0f}, {-0.05f, -0.12f, 0.05f, 1.0f}};
+            for (const auto& b : bones) {
+                const bool alongX = b[3] < 0.5f;
+                box({b[0], b[1], b[2]}, alongX ? glm::vec3(0.6f, 0.07f, 0.07f) : glm::vec3(0.07f, 0.07f, 0.6f), bone);
+                box({b[0] + (alongX ? 0.3f : 0.0f), b[1], b[2] + (alongX ? 0.0f : 0.3f)}, glm::vec3(0.11f), bone);
+            }
+            skull({0.05f, 0.02f, 0.05f}, 0.24f);
+            skull({-0.3f, -0.18f, 0.28f}, 0.2f);
+            skull({0.3f, -0.2f, -0.25f}, 0.2f);
+        } else if (kind == "cage" || kind == "hanging_cage") {
+            const bool hanging = kind == "hanging_cage";
+            const float top = hanging ? 0.2f : 0.45f, bottom = -0.48f;
+            // Floor and roof plates, bars all round, a skeleton slumped inside; a hanging one on a chain to the top.
+            box({0.0f, bottom, 0.0f}, {0.9f, 0.05f, 0.9f}, rust);
+            box({0.0f, top, 0.0f}, {0.9f, 0.05f, 0.9f}, rust);
+            for (int i = 0; i < 6; i++) {
+                const float t = -0.42f + 0.168f * static_cast<float>(i);
+                for (const glm::vec2& at : {glm::vec2(t, -0.42f), glm::vec2(t, 0.42f), glm::vec2(-0.42f, t), glm::vec2(0.42f, t)}) {
+                    box({at.x, (top + bottom) * 0.5f, at.y}, {0.04f, top - bottom, 0.04f}, iron);
+                }
+            }
+            box({0.0f, (top + bottom) * 0.5f, 0.0f}, {0.88f, 0.04f, 0.88f}, iron);
+            skull({0.1f, bottom + 0.35f, -0.1f}, 0.18f);
+            box({0.1f, bottom + 0.16f, -0.15f}, {0.18f, 0.22f, 0.1f}, boneDark);
+            box({-0.1f, bottom + 0.06f, 0.1f}, {0.06f, 0.06f, 0.4f}, bone);
+            if (hanging) {
+                for (int i = 0; i < 5; i++) {
+                    box({0.0f, top + 0.06f + 0.06f * static_cast<float>(i), 0.0f}, i % 2 == 0 ? glm::vec3(0.06f, 0.06f, 0.02f) : glm::vec3(0.02f, 0.06f, 0.06f), iron);
+                }
+            }
+        } else if (kind == "banner") {
+            // A bar at the top, the cloth hanging from it (pointed at the foot), black borders, a gold sigil: a horned skull.
+            box({0.0f, 0.46f, 0.0f}, {1.0f, 0.06f, 0.08f}, woodDark);
+            box({-0.48f, 0.46f, 0.0f}, {0.06f, 0.1f, 0.1f}, gold);
+            box({0.48f, 0.46f, 0.0f}, {0.06f, 0.1f, 0.1f}, gold);
+            box({0.0f, 0.02f, 0.0f}, {0.8f, 0.86f, 0.03f}, crimson);
+            box({0.0f, -0.44f, 0.0f}, {0.4f, 0.1f, 0.03f}, crimson);
+            box({-0.38f, 0.02f, 0.01f}, {0.05f, 0.86f, 0.03f}, black);
+            box({0.38f, 0.02f, 0.01f}, {0.05f, 0.86f, 0.03f}, black);
+            box({0.0f, 0.05f, 0.02f}, {0.26f, 0.22f, 0.02f}, gold);
+            box({0.0f, -0.1f, 0.02f}, {0.16f, 0.08f, 0.02f}, gold);
+            box({-0.17f, 0.2f, 0.02f}, {0.06f, 0.16f, 0.02f}, gold);
+            box({0.17f, 0.2f, 0.02f}, {0.06f, 0.16f, 0.02f}, gold);
+            box({-0.06f, 0.06f, 0.035f}, {0.06f, 0.06f, 0.02f}, black);
+            box({0.06f, 0.06f, 0.035f}, {0.06f, 0.06f, 0.02f}, black);
+        } else if (kind == "debris") {
+            // A crate stove in: two sides still standing, boards and splinters strewn about, a nail-studded lid askew.
+            box({-0.2f, -0.3f, -0.25f}, {0.5f, 0.4f, 0.06f}, wood);
+            box({-0.42f, -0.3f, -0.05f}, {0.06f, 0.4f, 0.45f}, wood);
+            box({-0.2f, -0.48f, -0.05f}, {0.5f, 0.04f, 0.45f}, woodDark);
+            const float boards[5][4] = {{0.25f, 0.1f, 0.0f, 0.5f}, {0.2f, -0.25f, 1.0f, 0.4f}, {-0.1f, 0.3f, 0.0f, 0.35f}, {0.35f, 0.3f, 1.0f, 0.3f}, {0.0f, 0.05f, 1.0f, 0.2f}};
+            for (const auto& b : boards) {
+                box({b[0], -0.47f, b[1]}, b[2] < 0.5f ? glm::vec3(b[3], 0.04f, 0.12f) : glm::vec3(0.12f, 0.04f, b[3]), wood * (b[3] < 0.3f ? 0.8f : 1.0f));
+            }
+            box({0.1f, -0.38f, -0.1f}, {0.55f, 0.05f, 0.45f}, woodDark);
+            box({0.3f, -0.34f, 0.05f}, {0.03f, 0.04f, 0.03f}, iron);
+        } else {
+            // The raid chest: a dark wooden body on gold feet, a domed lid, gold bands and corners, a great lock, red gems.
+            for (int i = 0; i < 4; i++) {
+                box({i % 2 == 0 ? -0.45f : 0.45f, -0.46f, i < 2 ? -0.42f : 0.42f}, {0.1f, 0.08f, 0.1f}, gold);
+            }
+            box({0.0f, -0.18f, 0.0f}, {1.0f, 0.5f, 0.9f}, woodDark);
+            box({0.0f, 0.15f, 0.0f}, {1.0f, 0.16f, 0.9f}, wood);
+            box({0.0f, 0.3f, 0.0f}, {1.0f, 0.14f, 0.7f}, wood);
+            box({0.0f, 0.4f, 0.0f}, {1.0f, 0.08f, 0.4f}, wood);
+            for (float x : {-0.42f, 0.0f, 0.42f}) {
+                box({x, -0.05f, 0.0f}, {0.07f, 0.95f, 0.94f}, gold);
+            }
+            box({0.0f, 0.06f, 0.46f}, {1.02f, 0.05f, 0.02f}, gold);
+            box({0.0f, 0.02f, 0.47f}, {0.18f, 0.2f, 0.04f}, gold);
+            box({0.0f, 0.0f, 0.495f}, {0.05f, 0.08f, 0.02f}, black);
+            box({-0.22f, -0.2f, 0.46f}, {0.08f, 0.08f, 0.03f}, glm::vec3(0.8f, 0.05f, 0.1f));
+            box({0.22f, -0.2f, 0.46f}, {0.08f, 0.08f, 0.03f}, glm::vec3(0.8f, 0.05f, 0.1f));
+            box({0.0f, 0.46f, 0.0f}, {0.2f, 0.06f, 0.2f}, gold);
+        }
+    }
     void Primitives::axe(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();

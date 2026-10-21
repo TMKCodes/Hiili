@@ -76,6 +76,15 @@ namespace Tomulo {
         uint32_t woodCostOf(const std::string& id);
         // The asset a torch in the bag places, and the loot kind (Terrain::lootItem) of the torch.
         constexpr const char* TorchAsset = "torch";
+        // The raid's furnishings (Server::furnishDungeon), drawn by Primitives::raidObject: placed by the server only (not
+        // made or placed by players), solid. RaidChestAsset is a chest (Storage::isChest) that shows each player their own
+        // raid reward.
+        constexpr const char* RaidBonesAsset = "raid_bones";
+        constexpr const char* RaidCageAsset = "raid_cage";
+        constexpr const char* RaidHangingCageAsset = "raid_hanging_cage";
+        constexpr const char* RaidBannerAsset = "raid_banner";
+        constexpr const char* RaidDebrisAsset = "raid_debris";
+        constexpr const char* RaidChestAsset = "raid_chest";
         constexpr int TorchLoot = 9;
         // Stackable pieces made at the crafting table (loot kinds, see Terrain::lootName).
         constexpr int CrateLoot = 10;

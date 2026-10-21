@@ -48,6 +48,12 @@ namespace Tomulo {
                 // The light sits at the flame, about 12 m out, warm.
                 // A sculpture put down in the world (Game/sculpt.hpp): its 1 m block, solid as a box.
                 {StatueAsset, "statue", StatueModel, "textures/wood_oak.png", glm::vec3(Tomulo::Sculpt::BlockSize, Tomulo::Sculpt::BlockSize + StatueBase, Tomulo::Sculpt::BlockSize), 0},
+                {RaidBonesAsset, "bones", "primitive:raid_bones", "textures/player_base.png", glm::vec3(0.9f, 0.4f, 0.9f), 0},
+                {RaidCageAsset, "cage", "primitive:raid_cage", "textures/player_base.png", glm::vec3(1.2f, 2.0f, 1.2f), 0},
+                {RaidHangingCageAsset, "hanging cage", "primitive:raid_hanging_cage", "textures/player_base.png", glm::vec3(0.9f, 1.6f, 0.9f), 0},
+                {RaidBannerAsset, "banner", "primitive:raid_banner", "textures/player_base.png", glm::vec3(1.0f, 2.2f, 0.12f), 0},
+                {RaidDebrisAsset, "broken crate", "primitive:raid_debris", "textures/player_base.png", glm::vec3(1.0f, 0.5f, 1.0f), 0},
+                {RaidChestAsset, "raid chest", "primitive:raid_chest", "textures/player_base.png", glm::vec3(1.6f, 1.1f, 1.0f), 0},
                 {TorchAsset, "torch", TorchModel, "textures/items.png", glm::vec3(0.14f, 0.7f, 0.14f), 0, TorchLoot, 1, true, 12.0f, glm::vec3(1.15f, 0.62f, 0.24f), glm::vec3(0.0f, 0.26f, 0.0f)},
                 // A campfire from the bag (made at the crafting table): logs on a ring of stones, low and wide. E at it cooks
                 // (Game/cooking.hpp). It lights up further than a torch, a little redder.

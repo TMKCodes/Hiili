@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 150: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 151: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- The raid's own furnishings: heaps of bones and skulls, floor cages and cages hanging from the ceiling (a skeleton in each), crimson and black banners with a gold horned skull on the walls, and broken crates, about the dungeon's rooms. In the lair a big ornate raid chest stands against the far wall: everyone who fought the boss finds their own reward in it (E opens it; only taking out), every run. With no raid chest there, the reward goes into the bag as before. None of these can be made or placed by players.
 - A dungeon raid beast: Vaultwyrm (level 760, aggressive): a drake with antlers, dark scales, a golden belly and wings; the deepest gatekeeper. It lives only in the dungeon raids (the deeper, the stronger); /tp Vaultwyrm takes you into the nearest dungeon.
 - A dungeon raid beast: Torchmaw (level 540, aggressive): a huge black boar with an ember mane, quills and a fire-lit maw. It lives only in the dungeon raids (the deeper, the stronger); /tp Torchmaw takes you into the nearest dungeon.
 - A dungeon raid beast: Ghoulmantis (level 380, aggressive): a hyena with a mantis's head and scythe arms. It lives only in the dungeon raids (the deeper, the stronger); /tp Ghoulmantis takes you into the nearest dungeon.

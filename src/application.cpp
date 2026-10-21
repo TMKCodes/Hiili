@@ -977,6 +977,10 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name.rfind("primitive:raid_", 0) == 0) {
+            Tomulo::Primitives::raidObject(name.substr(std::strlen("primitive:raid_")), vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == StoveModel) {
             Tomulo::Primitives::stove(vertices, indices);
             return assets->createModel(name, vertices, indices);
