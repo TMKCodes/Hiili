@@ -110,6 +110,17 @@ namespace Tomulo {
             bool gatekeeper = false;
             glm::dvec2 home = glm::dvec2(0.0);
             glm::vec2 homeHalf = glm::vec2(0.0f);
+            // A raid's beast (not the lair's adds) chases a player out of its room through the corridors and stairs, along a
+            // way found on foot (Game/raidpath.hpp), as long as the player stays within RaidLeash of its room; then it goes
+            // home (homing) and heals up. Its way, where it was going, the seconds until it looks for a new one, and the
+            // seconds it has got nowhere (unreached: past RaidUnreachedSeconds it gives up and heals rather than be shot at).
+            bool roam = false;
+            float homeFloor = 0.0f;
+            bool homing = false;
+            std::vector<glm::dvec3> way;
+            glm::dvec3 wayGoal = glm::dvec3(0.0);
+            float wayClock = 0.0f;
+            float unreached = 0.0f;
         };
 
         // How a bird is flying (Chicken::flight): down on the ground, going up (after taking off, steeply), wheeling
@@ -414,6 +425,9 @@ namespace Tomulo {
                 // whole on the next visit. ----
                 static constexpr double RaidResetSeconds = 600.0;
                 static constexpr size_t RaidMobsMost = 18;
+                static constexpr float RaidLeash = 40.0f;
+                static constexpr float RaidUnreachedSeconds = 5.0f;
+                static constexpr int RaidChaseSearch = 4000;
                 struct RaidState {
                     uint64_t key = 0;
                     bool open = false;
@@ -545,6 +559,7 @@ namespace Tomulo {
                 // or burned to death).
                 bool burnInLava(Chicken& chicken, float deltaTime);
                 // Moves along a direction (unit, x z), turning aside up to 90 degrees if something is in the way; false if stuck.
+                bool raidWalk(Chicken& chicken, const glm::dvec3& goal, float radius, float distance, float deltaTime);
                 bool move(Chicken& chicken, glm::vec2 direction, float distance);
                 // The players the animals walk around (set by update).
                 const std::vector<Target>* solidPlayers = nullptr;

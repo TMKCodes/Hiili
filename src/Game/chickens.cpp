@@ -1,5 +1,6 @@
 #include "chickens.hpp"
 #include "Game/cooking.hpp"
+#include "Game/raidpath.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -916,7 +917,8 @@ namespace Tomulo {
             return false;
         }
         bool Flock::blockedByObject(const Chicken& chicken, const glm::dvec3& to) const {
-            const float radius = flying(chicken) ? 0.4f : bodyRadius(chicken.species);
+            // (A raid's beast squeezes through the doorways past the furnishings.)
+            const float radius = flying(chicken) ? 0.4f : chicken.raid != 0 ? std::min(0.5f, bodyRadius(chicken.species)) : bodyRadius(chicken.species);
             const float height = flying(chicken) ? 0.5f : bodyHeight(chicken.species);
             const float stepUp = flying(chicken) ? 0.0f : 0.35f;
             return inObstacle(to, radius, height, stepUp) && !inObstacle(chicken.position, radius, height, stepUp);
@@ -931,7 +933,7 @@ namespace Tomulo {
                 const glm::dvec2 to = here + glm::dvec2(way * distance);
                 float ground = 0.0f;
                 // A raid's beast keeps to its room; no beast steps into a boss's lair.
-                if (chicken.raid != 0 && chicken.homeHalf.x > 0.0f
+                if (chicken.raid != 0 && chicken.homeHalf.x > 0.0f && !(chicken.roam && (chicken.rage > 0.0f || chicken.homing))
                     && (std::fabs(to.x - chicken.home.x) > chicken.homeHalf.x + 1.0 || std::fabs(to.y - chicken.home.y) > chicken.homeHalf.y + 1.0)) {
                     continue;
                 }
@@ -954,6 +956,40 @@ namespace Tomulo {
             return false;
         }
 
+        bool Flock::raidWalk(Chicken& chicken, const glm::dvec3& goal, float radius, float distance, float deltaTime) {
+            const glm::dvec2 here(chicken.position.x, chicken.position.z), there(goal.x, goal.z);
+            chicken.wayClock -= deltaTime;
+            const bool direct = glm::distance(here, there) < 2.5 && std::fabs(goal.y - chicken.position.y) < 1.0;
+            if (!direct && chicken.wayClock <= 0.0f && (chicken.way.empty() || glm::distance(goal, chicken.wayGoal) > 1.5)) {
+                chicken.way.clear();
+                chicken.wayGoal = goal;
+                const Tomulo::RaidPath::Blocked blocked = [this](double x, float y, double z) { return inObstacle(glm::dvec3(x, y, z), 0.3f, 1.8f, 0.35f); };
+                std::vector<glm::dvec3> path;
+                if (Tomulo::RaidPath::find(terrain, blocked, chicken.position, goal, radius, nullptr, path, nullptr, RaidChaseSearch)) {
+                    chicken.way.assign(path.size() > 1 ? path.begin() + 1 : path.begin(), path.end());
+                    chicken.wayClock = 1.0f;
+                } else {
+                    // (No way: not again for a while, a failed search is the dear one.)
+                    chicken.wayClock = 3.0f;
+                }
+            }
+            while (!chicken.way.empty() && glm::distance(glm::dvec2(chicken.way.front().x, chicken.way.front().z), here) < 0.35) {
+                chicken.way.erase(chicken.way.begin());
+            }
+            glm::dvec2 aim = there;
+            if (!direct) {
+                if (chicken.way.empty()) {
+                    return false;
+                }
+                aim = glm::dvec2(chicken.way.front().x, chicken.way.front().z);
+            }
+            const double left = glm::distance(aim, here);
+            if (left < 0.01) {
+                return true;
+            }
+            return move(chicken, glm::vec2((aim - here) / left), std::min(distance, static_cast<float>(left)));
+        }
+
         void Flock::step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
             const glm::dvec2 here(chicken.position.x, chicken.position.z);
             const bool cow = chicken.species == Net::Species::Cow;
@@ -971,7 +1007,11 @@ namespace Tomulo {
                 float nearest = fighting->sense;
                 for (const Target& player : players) {
                     const float distance = static_cast<float>(glm::distance(glm::dvec2(player.position.x, player.position.z), here));
-                    if (!player.safe && distance < nearest && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
+                    // (A raid's beast only sees a player in its own room, not through the walls nor down a corridor.)
+                    const bool unseen = chicken.raid != 0 && chicken.homeHalf.x > 0.0f
+                                        && (std::fabs(player.position.x - chicken.home.x) > chicken.homeHalf.x || std::fabs(player.position.z - chicken.home.y) > chicken.homeHalf.y
+                                            || std::fabs(player.position.y - chicken.homeFloor) > 2.5f);
+                    if (!player.safe && !unseen && distance < nearest && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
                         nearest = distance;
                         prey = &player;
                     }
@@ -992,7 +1032,21 @@ namespace Tomulo {
                 }
                 const glm::dvec2 there = target != nullptr ? glm::dvec2(target->position.x, target->position.z) : here;
                 const float distance = static_cast<float>(glm::length(there - here));
-                if (target == nullptr || distance > fighting->giveUp || chicken.rage <= 0.0f) {
+                if (chicken.roam && target != nullptr) {
+                    // A raid's beast keeps after a player who stays within the leash of its room; one who gets away, it lets go.
+                    if (glm::distance(target->position, glm::dvec3(chicken.home.x, chicken.homeFloor, chicken.home.y)) <= RaidLeash) {
+                        chicken.rage = RageSeconds;
+                    } else {
+                        chicken.rage = 0.0f;
+                    }
+                }
+                if (target == nullptr || (!chicken.roam && distance > fighting->giveUp) || chicken.rage <= 0.0f) {
+                    if (chicken.roam) {
+                        chicken.homing = true;
+                        chicken.way.clear();
+                        chicken.wayClock = 0.0f;
+                        chicken.unreached = 0.0f;
+                    }
                     chicken.rage = 0.0f;
                     chicken.target = 0;
                     chicken.walking = false;
@@ -1017,6 +1071,29 @@ namespace Tomulo {
                     return;
                 }
                 const glm::vec2 toward = distance > 0.01f ? glm::vec2((there - here) / static_cast<double>(distance)) : glm::vec2(1.0f, 0.0f);
+                if (chicken.roam) {
+                    // Along the corridors to it. Getting nowhere (no way there, or it is up out of reach) for long, it gives up
+                    // and goes home healed rather than be hit for free.
+                    bool going = true;
+                    if (distance > fighting->close) {
+                        going = raidWalk(chicken, target->position, std::max(0.5f, fighting->close), std::min(distance - fighting->close, fighting->charge * deltaTime), deltaTime);
+                    } else {
+                        chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
+                        going = above < 1.5f;
+                    }
+                    chicken.unreached = going ? 0.0f : chicken.unreached + deltaTime;
+                    if (chicken.unreached > RaidUnreachedSeconds) {
+                        chicken.health = Net::maxHealth(chicken.species);
+                        chicken.rage = 0.0f;
+                        chicken.target = 0;
+                        chicken.calm = 4.0f;
+                        chicken.homing = true;
+                        chicken.way.clear();
+                        chicken.wayClock = 0.0f;
+                        chicken.unreached = 0.0f;
+                    }
+                    return;
+                }
                 if (distance > fighting->close) {
                     move(chicken, toward, std::min(distance - fighting->close, fighting->charge * deltaTime));
                 } else {
@@ -1042,6 +1119,32 @@ namespace Tomulo {
                 if (!move(chicken, glm::vec2(away.x * c - away.y * s, away.x * s + away.y * c), fleeSpeed * deltaTime)) {
                     chicken.panic = 0.0f;
                 }
+                return;
+            }
+            // A raid's beast out of its room walks home along the corridors and heals up there (put back if it cannot get there).
+            if (chicken.roam && (chicken.homing || std::fabs(here.x - chicken.home.x) > chicken.homeHalf.x || std::fabs(here.y - chicken.home.y) > chicken.homeHalf.y)) {
+                chicken.homing = true;
+                const glm::dvec3 home3(chicken.home.x, chicken.homeFloor, chicken.home.y);
+                const bool inside = std::fabs(here.x - chicken.home.x) < chicken.homeHalf.x - 0.5 && std::fabs(here.y - chicken.home.y) < chicken.homeHalf.y - 0.5
+                                    && std::fabs(chicken.position.y - chicken.homeFloor) < 1.5;
+                if (!inside) {
+                    if (raidWalk(chicken, home3, 1.5f, 2.0f * deltaTime, deltaTime)) {
+                        chicken.unreached = 0.0f;
+                        return;
+                    }
+                    chicken.unreached += deltaTime;
+                    if (chicken.unreached < 8.0f) {
+                        return;
+                    }
+                    const float ground = terrain.groundHeight(home3.x, home3.z, chicken.homeFloor + 2.0f);
+                    chicken.position = glm::dvec3(home3.x, ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.homeFloor, home3.z);
+                }
+                chicken.homing = false;
+                chicken.unreached = 0.0f;
+                chicken.way.clear();
+                chicken.health = Net::maxHealth(chicken.species);
+                chicken.walking = false;
+                chicken.rest = uniform(1.0f, 3.0f);
                 return;
             }
             // Wandering: rest, then walk to a place a few meters off.
@@ -1921,7 +2024,7 @@ namespace Tomulo {
                 if (chicken.species == Net::Species::Wolf || Tomulo::Beasts::of(chicken.species) != nullptr) {
                     // And its pack (its herd) with it.
                     for (Chicken& other : chickens) {
-                        if (other.species == chicken.species && !other.dead && other.rage <= 0.0f
+                        if (other.species == chicken.species && !other.dead && other.rage <= 0.0f && (chicken.raid == 0 || (other.raid == chicken.raid && other.home == chicken.home))
                             && glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < PackDistance) {
                             other.target = by.id;
                             other.rage = RageSeconds;

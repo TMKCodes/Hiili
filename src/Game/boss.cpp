@@ -286,6 +286,8 @@ namespace Tomulo {
                 mob.gatekeeper = gatekeeper;
                 mob.home = room.center;
                 mob.homeHalf = room.half;
+                mob.homeFloor = room.floor;
+                mob.roam = !lairAdd && !room.lair;
                 chickens.push_back(mob);
                 raid.mobs.push_back(mob.id);
                 return true;
