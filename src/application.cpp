@@ -1222,6 +1222,7 @@ namespace Tomulo {
         double statsWorstFrame = 0.0;
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
+        std::cout << "Materials at startup: " << renderer->getAssets()->materialCount() << " of " << Tomulo::MAX_MATERIALS << std::endl;
         std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: world map (Shift+click on it: Map teleport, Sorcery 52), Shift+M: mute." << std::endl;
         buildSoundsAt = glfwGetTime() + 1.0;
         std::cout << "Hotbar: 1-" << hotbar.size() << " or wheel select, I: inventory (";

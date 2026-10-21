@@ -1,6 +1,7 @@
 #include "assets.hpp"
 
 #include <algorithm>
+#include <iostream>
 
 namespace Tomulo {
     Assets::Assets(Tomulo::Device* device, Tomulo::CommandPool* commandpool, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool) : device{device}, commandpool{commandpool}, descriptors{descriptors}, descriptorpool{descriptorpool} {
@@ -204,6 +205,7 @@ namespace Tomulo {
             return found->second;
         }
         if (materials.size() >= MAX_MATERIALS) {
+            std::cerr << "Materials: " << materials.size() << " of " << MAX_MATERIALS << ", none left for " << textureFilename << std::endl;
             throw std::runtime_error("Too many materials, raise MAX_MATERIALS in assets.hpp!");
         }
         // Without waiting for the GPU: the copy goes with the next frame (recordUploads), before it draws anything. New
@@ -214,6 +216,9 @@ namespace Tomulo {
         pendingTextures.emplace_back(std::move(upload), staging);
         Tomulo::Material* material = new Tomulo::Material(device, descriptors, descriptorpool, texture);
         materials[textureFilename] = material;
+        if (materials.size() % 64 == 0 || materials.size() == MAX_MATERIALS * 3 / 4) {
+            std::cout << "Materials: " << materials.size() << " of " << MAX_MATERIALS << (materials.size() >= MAX_MATERIALS * 3 / 4 ? " (raise MAX_MATERIALS soon)" : "") << std::endl;
+        }
         return material;
     }
 }

@@ -20,13 +20,16 @@
 #include "gltfasset.hpp"
 
 namespace Tomulo {
-    // Size of the descriptor pool share reserved for materials.
-    const uint32_t MAX_MATERIALS = 96;
+    // Size of the descriptor pool share reserved for materials: one per texture file (loadMaterial caches by file), and there
+    // are some 160 of them (textures/), so 512 leaves room to grow. Only the descriptor pool is sized by it (Renderer: one
+    // set and one combined image sampler each); shaders bind one material set at a time, no arrays.
+    const uint32_t MAX_MATERIALS = 512;
 
     // Owns and caches GPU resources so several objects can share one model or material.
     // Requesting the same path twice returns the same object.
     class Assets {
         public:
+            size_t materialCount() const { return materials.size(); }
             Assets(Tomulo::Device* device, Tomulo::CommandPool* commandpool, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool);
             ~Assets();
             Tomulo::Model* loadModel(const std::string& filename);
