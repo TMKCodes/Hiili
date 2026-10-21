@@ -1,5 +1,7 @@
 # Changelog
 
+## Solo dungeon chest: three rolls at luck 0.55 plus one guaranteed good prize (mid/high cooked meat, super potions, mithril-astralite arrows, crafted archer/mage armour, rare herbs, high bars, cut gems). Raid chest unchanged.
+
 ## Damage rolls: every melee, arrow and spell blow (players on monsters, monsters on players, PvP) rolls 15-100% of a max hit 1.677x the old damage, 5% crits at the max; average unchanged; animal hits on players now show splats. Burns and lava stay fixed.
 
 ## Archer and mage armour: leather, studded, mithril-studded (crafted), wyrmhide, stormstalker (level 300+ drops) and wool, silverweave, sapphire-woven (crafted), voidweave, starfall (drops); +3..+30 accuracy and x1.05..1.32 shot/spell damage per full set, less protection; tooltips show protection/damage/levels for all arms and armour; /maxout melee|archer|mage. Protocol 155 (worn armour u32).

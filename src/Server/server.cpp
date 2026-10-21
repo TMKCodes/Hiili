@@ -15,6 +15,7 @@
 #include "Game/storage.hpp"
 #include "Terrain/trees.hpp"
 #include "Game/crafting.hpp"
+#include "Game/chestloot.hpp"
 #include "Game/combat.hpp"
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
@@ -6982,47 +6983,6 @@ namespace {
             sendObjectRemoved(id, where);
         }
     }
-    // Random loot for a chest: rolls picks from a table of food, arrows, bars, gems, weapons, armour, bows and shields;
-    // luck (0 to 1) makes the better kinds of a group come more often.
-    static void rollChestLoot(Terrain::Inventory& contents, int rolls, float luck, std::mt19937& random) {
-        auto uniform = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
-        struct Prize {
-            int first;
-            int kinds;
-            int low;
-            int high;
-            float weight;
-        };
-        static const Prize prizes[] = {
-            {Terrain::CookedMeatLoot, 1, 2, 5, 30.0f}, {Terrain::ArrowLoot, 1, 6, 16, 25.0f},
-            {Terrain::FirstBarLoot, 6, 1, 4, 22.0f}, {Terrain::FirstUncutGemLoot, 10, 1, 2, 10.0f},
-            {Terrain::FirstSwordLoot, 3, 1, 1, 7.0f}, {Terrain::FirstNewSwordLoot, 6, 1, 1, 4.0f},
-            {Terrain::FirstNewWeaponLoot + 1, Terrain::NewWeaponKinds - 1, 1, 1, 6.0f},
-            {Terrain::FirstArmourLoot, 12, 1, 1, 7.0f}, {Terrain::FirstNewArmourLoot, 24, 1, 1, 3.0f},
-            {Terrain::BowLoot, 1, 1, 1, 7.0f}, {Terrain::FirstWoodBowLoot, Combat::WoodBowTiers - 1, 1, 1, 3.0f},
-            {Terrain::FirstShieldLoot, 2, 1, 1, 7.0f}
-        };
-        float total = 0.0f;
-        for (const Prize& prize : prizes) {
-            total += prize.weight;
-        }
-        for (int roll = 0; roll < rolls; roll++) {
-            float pick = uniform(0.0f, total);
-            for (const Prize& prize : prizes) {
-                pick -= prize.weight;
-                if (pick > 0.0f) {
-                    continue;
-                }
-                const float a = uniform(0.0f, 1.0f), b = uniform(0.0f, 1.0f);
-                const float u = std::max(a * b, luck * std::max(a, b));
-                const int which = std::min(static_cast<int>(u * static_cast<float>(prize.kinds)), prize.kinds - 1);
-                const int index = std::min(prize.first + which, Terrain::LootKinds - 1);
-                contents.loot[static_cast<size_t>(index)] += static_cast<uint32_t>(uniform(static_cast<float>(prize.low), static_cast<float>(prize.high) + 0.99f));
-                break;
-            }
-        }
-    }
-
     void Server::furnishDungeon(uint64_t key) {
         // Once a run: torches by the walls of every room, braziers (campfires) in the lair's corners, crates and barrels
         // in some rooms, a chest in about a third of them (and a big one at the far end of the lair). After a restart the
@@ -7144,7 +7104,7 @@ namespace {
                 for (uint32_t id : raidChests[state.key]) {
                     if (const Building::PlacedObject* chest = world.find(id)) {
                         Terrain::Inventory contents;
-                        rollChestLoot(contents, 2 + static_cast<int>(random() % 3u), 0.3f, random);
+                        ChestLoot::roll(contents, 2 + static_cast<int>(random() % 3u), 0.3f, random);
                         world.setChest(chest->uid, contents);
                     }
                 }
@@ -7206,11 +7166,13 @@ namespace {
                 if (found == players.end()) continue;
                 Player& player = found->second;
                 Terrain::Inventory reward;
-                // (A solo dungeon's mini-boss: a lesser reward, two rolls of poorer loot.)
+                // (A solo dungeon's mini-boss: a lesser reward, three rolls of somewhat poorer loot and one good prize for a lone
+                // player: ChestLoot::soloPrize.)
                 if (cleared.solo) {
-                    rollChestLoot(reward, 2, 0.4f, random);
+                    ChestLoot::roll(reward, 3, 0.55f, random);
+                    ChestLoot::soloPrize(reward, random);
                 } else {
-                    rollChestLoot(reward, 5, 0.75f, random);
+                    ChestLoot::roll(reward, 5, 0.75f, random);
                 }
                 const std::string what = cleared.solo ? "Solo dungeon cleared!" : "Raid cleared!";
                 std::cout << "[server] " << (cleared.solo ? "solo dungeon" : "raid") << " cleared by " << player.name << std::endl;
