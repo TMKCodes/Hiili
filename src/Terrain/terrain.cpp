@@ -1475,10 +1475,103 @@ namespace Tomulo {
             return static_cast<int32_t>(hotspotsAt(xMm, zMm, seed & ~HotspotSeedBit).weight[HotForest]);
         }
 
+        namespace {
+            // The world map zoomed out (16 m a pixel and more): one sample a pixel aliases the ground's fine detail (rivers,
+            // cracks, soil noise) into static. Here each pixel is the mean of k x k samples (4 x 4 from 64 m a pixel, else 2 x 2),
+            // the land coloured by the biomes that weigh there (a field of tens of km, so the regions read as clean patches), water,
+            // snow and lava by the share of the samples that are, and the relief shaded gently from the mean heights.
+            void mapPixelsCoarse(uint32_t seed, double x0, double z0, double metersPerPixel, int size, uint8_t* rgb) {
+                static const double palette[BiomeCount][3] = {
+                    {0.36, 0.52, 0.25}, {0.70, 0.62, 0.32}, {0.30, 0.38, 0.24}, {0.70, 0.42, 0.28}, {0.62, 0.45, 0.20}, {0.55, 0.58, 0.48},
+                    {0.16, 0.42, 0.18}, {0.48, 0.66, 0.30}, {0.26, 0.25, 0.26}, {0.88, 0.76, 0.50}, {0.93, 0.95, 0.98}};
+                const int k = metersPerPixel >= 64.0 ? 4 : 2;
+                const int n = size + 1;
+                const double half = static_cast<double>(HalfWidthMm) * 0.001;
+                struct Cell {
+                    double height = 0.0, water = 0.0, snow = 0.0, lava = 0.0, depth = 0.0;
+                    bool inside = false;
+                };
+                std::vector<Cell> cells(static_cast<size_t>(n) * n);
+                for (int j = 0; j < n; j++) {
+                    for (int i = 0; i < n; i++) {
+                        Cell& cell = cells[static_cast<size_t>(j) * n + i];
+                        const double cx = x0 + (i + 0.5) * metersPerPixel, cz = z0 + (j + 0.5) * metersPerPixel;
+                        cell.inside = std::fabs(cx) < half && std::fabs(cz) < half;
+                        if (!cell.inside) continue;
+                        int count = 0;
+                        for (int b = 0; b < k; b++) {
+                            for (int a = 0; a < k; a++) {
+                                const double x = x0 + (i + (a + 0.5) / k) * metersPerPixel, z = z0 + (j + (b + 0.5) / k) * metersPerPixel;
+                                const Column c = makeColumn(static_cast<int32_t>(std::floor(x * 1000.0)), static_cast<int32_t>(std::floor(z * 1000.0)), seed);
+                                const double h = c.surface * 0.001;
+                                cell.height += std::max(h, WaterLevelMm * 0.001);
+                                if (c.surface < WaterLevelMm && c.iceMm == 0) {
+                                    cell.water += 1.0;
+                                    cell.depth += (WaterLevelMm - c.surface) * 0.001;
+                                }
+                                cell.snow += (c.snowMm > 0 || c.iceMm > 0) ? 1.0 : 0.0;
+                                cell.lava += c.lavaMm > 0 ? 1.0 : 0.0;
+                                count++;
+                            }
+                        }
+                        cell.depth = cell.water > 0.0 ? cell.depth / cell.water : 0.0;
+                        cell.height /= count; cell.water /= count; cell.snow /= count; cell.lava /= count;
+                    }
+                }
+                const double exaggerate = 0.4 * std::pow(metersPerPixel, 0.45);
+                for (int j = 0; j < size; j++) {
+                    for (int i = 0; i < size; i++) {
+                        const size_t idx = static_cast<size_t>(j) * n + i;
+                        uint8_t* out = rgb + (static_cast<size_t>(j) * size + i) * 3;
+                        const Cell& c = cells[idx];
+                        if (!c.inside) {
+                            out[0] = 8; out[1] = 8; out[2] = 12;
+                            continue;
+                        }
+                        const int32_t xMm = static_cast<int32_t>(std::floor((x0 + (i + 0.5) * metersPerPixel) * 1000.0));
+                        const int32_t zMm = static_cast<int32_t>(std::floor((z0 + (j + 0.5) * metersPerPixel) * 1000.0));
+                        const BiomeWeights mix = biomeWeights(xMm, zMm, seed);
+                        double r = 0.0, g = 0.0, b = 0.0;
+                        for (int bi = 0; bi < BiomeCount; bi++) {
+                            const double w = mix.w[bi] / 1024.0;
+                            r += palette[bi][0] * w; g += palette[bi][1] * w; b += palette[bi][2] * w;
+                        }
+                        // Higher ground a little paler and greyer; snow, then lava over it.
+                        const double up = std::clamp((c.height - 60.0) / 900.0, 0.0, 1.0);
+                        r += (0.55 - r) * up * 0.5; g += (0.54 - g) * up * 0.5; b += (0.52 - b) * up * 0.5;
+                        // (Snow caps on single peaks are a speck at this zoom: they count for a third.)
+                        const double snow = std::max(mix.w[BiomeArctic] / 1024.0 * c.snow, c.snow * 0.35);
+                        r += (0.93 - r) * snow; g += (0.95 - g) * snow; b += (0.98 - b) * snow;
+                        const double lava = std::min(1.0, c.lava * 2.0);
+                        r += (1.0 - r) * lava; g += (0.42 - g) * lava; b += (0.08 - b) * lava;
+                        const Cell& east = cells[idx + 1];
+                        const Cell& south = cells[idx + n];
+                        const double de = (east.inside ? east.height : c.height) - c.height, ds = (south.inside ? south.height : c.height) - c.height;
+                        const double shade = std::clamp(1.0 + (de + ds) / metersPerPixel * exaggerate * 0.5, 0.82, 1.18);
+                        r *= shade; g *= shade; b *= shade;
+                        // Water where it is most of the pixel (a river a few metres wide is lost at this zoom, not a dot).
+                        const double water = std::clamp((c.water - 0.3) / 0.5, 0.0, 1.0);
+                        if (water > 0.0) {
+                            const double depth = std::min(1.0, c.depth / 9.0);
+                            const double wr = 0.20 - 0.12 * depth, wg = 0.42 - 0.16 * depth, wb = 0.66 - 0.12 * depth;
+                            r += (wr - r) * water; g += (wg - g) * water; b += (wb - b) * water;
+                        }
+                        out[0] = static_cast<uint8_t>(std::clamp(r, 0.0, 1.0) * 255.0 + 0.5);
+                        out[1] = static_cast<uint8_t>(std::clamp(g, 0.0, 1.0) * 255.0 + 0.5);
+                        out[2] = static_cast<uint8_t>(std::clamp(b, 0.0, 1.0) * 255.0 + 0.5);
+                    }
+                }
+            }
+        }
+
         void mapPixels(uint32_t seed, double x0, double z0, double metersPerPixel, int size, uint8_t* rgb) {
             // The ground as generated (no village flats: they are a few meters and cost a lookup each).
             TownDepthGuard natural;
             const bool hot = (seed & HotspotSeedBit) != 0;
+            if (hot && metersPerPixel >= 16.0) {
+                mapPixelsCoarse(seed, x0, z0, metersPerPixel, size, rgb);
+                return;
+            }
             const int n = size + 1;
             const double half = static_cast<double>(HalfWidthMm) * 0.001;
             std::vector<Column> columns(static_cast<size_t>(n) * n);
