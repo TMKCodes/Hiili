@@ -489,7 +489,7 @@ namespace Tomulo {
                 }
             }
             if (Tomulo::Cooking::edible(cell.material)) {
-                const float heal = Tomulo::Cooking::healthOf(static_cast<int>(cell.material) - static_cast<int>(Tomulo::Terrain::lootItem(0)));
+                const float heal = Tomulo::Cooking::healthOf(Tomulo::Terrain::lootOf(cell.material));
                 if (heal > bestHeal) {
                     bestHeal = heal;
                     food = cell.material;
