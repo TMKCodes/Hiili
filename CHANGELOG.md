@@ -1,5 +1,7 @@
 # Changelog
 
+## Beasts redrawn with more shape: rounded bodies and heads, tapered legs, horns and tails that swell to a point, faceted eyes with a glint, shading darker underneath; added knees, claws (unhoofed), fangs (level 40+), back spines (level 120+), horn tips and tail tufts on every non-bird species and the boss. Average ~2.8x triangles (197 -> 554 a species, max 956; boss 1356 -> 4452).
+
 ## Fix: wool boots (and every item after the meats: stove, new arrows, boss arms, archer/mage armour) were read as meat, edible and cookable, past the end of the meat ladder. Meats are now bounded (Terrain::EndMeatLoot); cluster refunds carry u16 loot kinds. tools/probe_item_ids.cpp audits all ids.
 
 ## Solo dungeon chest: three rolls at luck 0.55 plus one guaranteed good prize (mid/high cooked meat, super potions, mithril-astralite arrows, crafted archer/mage armour, rare herbs, high bars, cut gems). Raid chest unchanged.

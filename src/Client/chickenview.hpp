@@ -9,7 +9,24 @@
 #include "Game/world.hpp"
 #include "Net/protocol.hpp"
 #include "Renderer/assets.hpp"
+#include "Client/beastshapes.hpp"
 #include "Scene/scene.hpp"
+
+namespace Tomulo {
+    // The model of a BeastShapes shape (made once, then shared by every animal's parts).
+    inline Tomulo::Model* beastShapeModel(Tomulo::Assets* assets, int shape) {
+        if (shape == BeastShapes::Box) return assets->loadModel("models/cube.obj");
+        const BeastShapes::Mesh mesh = BeastShapes::build(shape);
+        std::vector<Vertex> vertices(mesh.positions.size());
+        for (size_t i = 0; i < vertices.size(); i++) {
+            vertices[i].pos = mesh.positions[i];
+            vertices[i].color = mesh.colors[i];
+            vertices[i].texCoord = mesh.uvs[i];
+            vertices[i].normal = mesh.normals[i];
+        }
+        return assets->createModel(BeastShapes::modelName(shape), vertices, mesh.indices);
+    }
+}
 
 namespace Tomulo {
     // Draws the animals (chickens, cows, ducks and frogs, sheep, wolves, horses and unicorns) the server tells about

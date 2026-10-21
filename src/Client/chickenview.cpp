@@ -484,11 +484,26 @@ namespace Tomulo {
         };
         // The beasts' parts and looks (BeastLooks, by species from Beasts::FirstSpecies).
 #include "beastlooks.inl"
-        const SpeciesLook& lookOf(uint8_t species) {
+        const SpeciesLook& baseLookOf(uint8_t species) {
             if (species >= Tomulo::Beasts::FirstSpecies && species < Net::Species::Count) {
                 return BeastLooks[species - Tomulo::Beasts::FirstSpecies];
             }
             return Looks[species < Tomulo::Beasts::FirstSpecies ? species : 0];
+        }
+        // Its look with the details added (BeastShapes::withDetails: knees, claws, fangs, spines, horn tips, tail tufts),
+        // made once a species. Birds (placed part by part) and the boss (bossview.cpp) keep their own.
+        const SpeciesLook& lookOf(uint8_t species) {
+            const SpeciesLook& base = baseLookOf(species);
+            if (base.parts == nullptr || Tomulo::Chickens::bird(species)) return base;
+            static std::map<uint8_t, std::pair<std::vector<Part>, SpeciesLook>> detailed;
+            auto found = detailed.find(species);
+            if (found == detailed.end()) {
+                std::vector<Part> parts = Tomulo::BeastShapes::withDetails(base.parts, base.count, Net::combatLevel(species));
+                found = detailed.emplace(species, std::make_pair(std::move(parts), base)).first;
+                found->second.second.parts = found->second.first.data();
+                found->second.second.count = found->second.first.size();
+            }
+            return found->second.second;
         }
         // The picture of a part of this animal: its own coat, a black fleece.
         std::string partTexture(const Part& part, int coat, bool black) {
@@ -558,10 +573,14 @@ namespace Tomulo {
             createBossParts(view);
             return;
         }
-        Tomulo::Model* model = assets->loadModel("models/cube.obj");
         const SpeciesLook& look = lookOf(view.species);
         for (size_t i = 0; i < look.count; i++) {
-            Tomulo::GameObject& object = scene->addObject("animal", model, assets->loadMaterial(partTexture(look.parts[i], view.coat, view.black)));
+            // Each part drawn in the shape that suits it (BeastShapes::shapeFor): rounded bodies and heads, tapered legs,
+            // horns and tails swelling to a point, eyes with a glint.
+            const Part& part = look.parts[i];
+            const std::string texture = partTexture(part, view.coat, view.black);
+            Tomulo::Model* model = beastShapeModel(assets, BeastShapes::shapeFor(part.size, part.leg != 0, part.texture != nullptr ? part.texture : ""));
+            Tomulo::GameObject& object = scene->addObject("animal", model, assets->loadMaterial(texture));
             // Things the player aims at are found through ChickenView, not the scene's raycast.
             object.solid = false;
             view.parts.push_back(object.id);

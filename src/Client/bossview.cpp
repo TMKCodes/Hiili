@@ -165,23 +165,23 @@ namespace Tomulo {
     }
 
     void ChickenView::createBossParts(View& view) {
-        Tomulo::Model* model = assets->loadModel("models/cube.obj");
-        auto add = [&](const char* texture) {
-            Tomulo::GameObject& object = scene->addObject("boss", model, assets->loadMaterial(texture));
+        auto add = [&](const char* texture, int shape) {
+            Tomulo::GameObject& object = scene->addObject("boss", beastShapeModel(assets, shape), assets->loadMaterial(texture));
             object.solid = false;
             view.parts.push_back(object.id);
         };
         for (const BossPart& part : bossBody().parts) {
-            add(part.texture);
+            add(part.texture, BeastShapes::shapeFor(part.size, false, part.texture));
         }
+        // (The tentacles' and the tail's segments rounded; the stars stay boxes.)
         for (int i = 0; i < Tentacles * TentacleSegments; i++) {
-            add(Tentacle);
+            add(Tentacle, BeastShapes::Rounded);
         }
         for (int i = 0; i < TailStrands * TailSegments; i++) {
-            add(Mane);
+            add(Mane, BeastShapes::Rounded);
         }
         for (int i = 0; i < StarCount; i++) {
-            add(Star);
+            add(Star, BeastShapes::Box);
         }
     }
 
